@@ -49,7 +49,6 @@ internal class TreatmentService : ITreatmentService
     private readonly V4TreatmentChanges? _meals;
     private readonly ServedRowChanges? _rowChanges;
     private readonly TreatmentTelling? _telling;
-    private readonly TimeProvider _clock;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -68,7 +67,6 @@ internal class TreatmentService : ITreatmentService
     /// <param name="meals">Sends the meals that do not go upstream as one document; none in tests that send none.</param>
     /// <param name="rowChanges">Announces the writes that name rows; none in tests that do not look.</param>
     /// <param name="telling">Told that this service tells of its own writes; none in tests where no one else would.</param>
-    /// <param name="clock">Says which treatments are in force; the system's in tests that do not look.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
@@ -83,14 +81,12 @@ internal class TreatmentService : ITreatmentService
         OverlappingWrites? overlapping = null,
         V4TreatmentChanges? meals = null,
         ServedRowChanges? rowChanges = null,
-        TreatmentTelling? telling = null,
-        TimeProvider? clock = null)
+        TreatmentTelling? telling = null)
     {
         _meals = meals;
         _rowChanges = rowChanges;
         _overlapping = overlapping;
         _telling = telling;
-        _clock = clock ?? TimeProvider.System;
         _told = new ServedTreatmentEvents(
             events, overlapping, rows => store.ReadServedRowsAsync(rows, CancellationToken.None),
             (copies, besideStored) => store.ReadReshapedAsync(copies, besideStored, CancellationToken.None), logger,
@@ -347,7 +343,7 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     public async Task<T> AnnouncingPurgeAsync<T>(
-        Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
+        DateTime now, Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
         CancellationToken cancellationToken = default)
     {
         // A purge that fails has deleted what its earlier tables held, however many that was.
@@ -368,7 +364,6 @@ internal class TreatmentService : ITreatmentService
 
         async Task<IReadOnlyList<StoredTreatmentRow>> PurgedRowsAsync()
         {
-            var now = _clock.GetUtcNow().UtcDateTime;
             var rows = (await current(now - CurrentTreatments.Window, now))
                 .SelectMany(ofModel => ofModel.Select(id => new StoredTreatmentRow(ofModel.Key, id))).ToList();
             foreach (var (eventType, within) in CurrentTreatments.LatestOf)

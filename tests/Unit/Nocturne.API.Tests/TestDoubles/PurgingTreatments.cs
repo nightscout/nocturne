@@ -13,9 +13,9 @@ internal static class PurgingTreatments
             var treatments = new Mock<ITreatmentService>();
             treatments
                 .Setup(t => t.AnnouncingPurgeAsync(
-                    It.IsAny<Func<DateTime, DateTime, Task<ILookup<Type, Guid>>>>(), It.IsAny<Func<Task<SourcePurgeResult>>>(),
+                    It.IsAny<DateTime>(), It.IsAny<Func<DateTime, DateTime, Task<ILookup<Type, Guid>>>>(), It.IsAny<Func<Task<SourcePurgeResult>>>(),
                     It.IsAny<Func<SourcePurgeResult, long>>(), It.IsAny<CancellationToken>()))
-                .Returns((Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> _, Func<Task<SourcePurgeResult>> purge,
+                .Returns((DateTime _, Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> _, Func<Task<SourcePurgeResult>> purge,
                     Func<SourcePurgeResult, long> _, CancellationToken _) => purge());
             return treatments.Object;
         }

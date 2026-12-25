@@ -908,7 +908,12 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     {
         ProfileActivationEntity Switch(TimeSpan length) => new()
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Now.AddDays(-3), DataSource = Source, BaseProfileName = "Day", Phase = nameof(ProfileActivationPhase.Requested),
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = Now.AddDays(-3),
+            DataSource = Source,
+            BaseProfileName = "Day",
+            Phase = nameof(ProfileActivationPhase.Requested),
             Origin = nameof(ProfileActivationOrigin.User),
             RequestedDurationMs = (long)length.TotalMilliseconds,
         };
@@ -996,7 +1001,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         var dose = await new Scope(this).Boluses.CreateAsync(Bolus(Now, source: Source, key: "dose"), WriteOrigin.Live);
         var scope = new Scope(this);
         Func<Task> purge = () => scope.Service.AnnouncingPurgeAsync<long>(
-            (_, _) => Task.FromResult(new[] { dose.Id }.ToLookup(_ => typeof(Bolus))),
+            Now, (_, _) => Task.FromResult(new[] { dose.Id }.ToLookup(_ => typeof(Bolus))),
             async () =>
             {
                 await scope.Boluses.DeleteAsync(dose.Id, WriteOrigin.Live);
@@ -1054,7 +1059,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
             _contexts, new AuditContext { AuthType = "bearer", SubjectId = Guid.NewGuid() }, Mock.Of<IStatusOverrideKeeper>());
         var selector = RecordSelector.ForSource(source);
         var result = await new Scope(this).Service.AnnouncingPurgeAsync(
-            (since, now) => purge.CurrentTreatmentRowsAsync(selector, since, now, CancellationToken.None),
+            Now, (since, now) => purge.CurrentTreatmentRowsAsync(selector, since, now, CancellationToken.None),
             () => purge.SoftDeleteAsync(selector, CancellationToken.None),
             purged => purged.DeletedCounts.Values.Sum());
         if (allowReimport)
@@ -1131,7 +1136,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
                 deviceEvent: DeviceEvents, bolusCalculation: Calculations, foods: foods.Object, audit: audit, changes: changes);
             Service = WritingTreatmentService.Over(
                 decomposer, TempBasals, Boluses, Carbs, Checks, Notes, DeviceEvents, Calculations, contexts, foods.Object,
-                test._events, hiddenCopies, overlapping, telling: Telling, clock: test._clock);
+                test._events, hiddenCopies, overlapping, telling: Telling);
         }
 
         public TreatmentTelling Telling { get; }

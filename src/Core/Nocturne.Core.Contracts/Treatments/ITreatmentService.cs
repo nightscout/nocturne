@@ -410,12 +410,13 @@ public interface ITreatmentService
     /// told what it changed of the treatments in force, and once that the collection changed, so that one that keeps older
     /// treatments reads them again.
     /// </summary>
+    /// <param name="now">When the purge runs, which says what is in force.</param>
     /// <param name="current">The rows the purge names that start from the first time on, or still run at the second.</param>
     /// <param name="purge">The delete.</param>
     /// <param name="deleted">How many treatment records it deleted.</param>
     /// <param name="cancellationToken">Cancels the delete.</param>
     Task<T> AnnouncingPurgeAsync<T>(
-        Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
+        DateTime now, Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
         CancellationToken cancellationToken = default);
 }
 

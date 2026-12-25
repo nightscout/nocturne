@@ -179,18 +179,11 @@ public static class LoopRecords
     }
 
     /// <summary>The links of the duplicate groups <paramref name="rows"/> are in, deleted members included.</summary>
-    private static async Task<List<LinkedRecordEntity>> GroupsOfAsync<T>(NocturneDbContext db, IReadOnlyCollection<Guid> rows, CancellationToken ct)
-        where T : class
-    {
-        if (DuplicateGroupPrimaries.RecordTypeOf<T>() is not { } type)
-            return [];
-
-        var key = RecordTypeKeys.Key(type);
-        return await db.LinkedRecords.AsNoTracking()
-            .Where(link => link.RecordType == key && db.LinkedRecords
-                .Any(own => own.RecordType == key && own.CanonicalId == link.CanonicalId && rows.Contains(own.RecordId)))
-            .ToListAsync(ct);
-    }
+    private static async Task<List<GroupLink>> GroupsOfAsync<T>(NocturneDbContext db, IReadOnlyCollection<Guid> rows, CancellationToken ct)
+        where T : class =>
+        DuplicateGroupPrimaries.RecordTypeOf<T>() is { } type
+            ? await DuplicateGroupPrimaries.GroupLinksAsync(db, type, [.. rows], ct)
+            : [];
 
     /// <summary>The ids of the rows of <paramref name="rows"/> AAPS recorded.</summary>
     private static async Task<List<Guid>> RecordedByAapsAsync<T>(IQueryable<T> rows, CancellationToken ct) where T : class
@@ -268,8 +261,10 @@ public static class LoopRecords
                         && EF.Property<LoopWithholding>(e, NocturneDbContext.LoopWithholdingProperty) != LoopWithholding.None)
                     .Select(e => new
                     {
-                        Id = EF.Property<Guid>(e, "Id"), Mark = EF.Property<LoopWithholding>(e, NocturneDbContext.LoopWithholdingProperty),
-                        Source = EF.Property<string?>(e, source), At = EF.Property<DateTime>(e, time),
+                        Id = EF.Property<Guid>(e, "Id"),
+                        Mark = EF.Property<LoopWithholding>(e, NocturneDbContext.LoopWithholdingProperty),
+                        Source = EF.Property<string?>(e, source),
+                        At = EF.Property<DateTime>(e, time),
                     })
                     .ToListAsync(token), ct);
             List<Marked> marked =

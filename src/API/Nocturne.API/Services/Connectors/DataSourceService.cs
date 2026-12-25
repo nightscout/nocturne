@@ -943,6 +943,7 @@ public class DataSourceService : IDataSourceService
         Add(nameof(SyncDataType.ManualBG), meterGlucoseDeleted);
         Add(nameof(SyncDataType.Calibrations), calibrationsDeleted);
         var purged = await _treatments.AnnouncingPurgeAsync(
+            _time.GetUtcNow().UtcDateTime,
             (since, now) => _sourcePurge.CurrentTreatmentRowsAsync(selector, since, now, cancellationToken),
             () => _sourcePurge.SoftDeleteAsync(selector, cancellationToken),
             result => _sourceData.TreatmentDataTypes.Append(SourceDataTypes.StateSpans).Sum(type => result.DeletedCounts.GetValueOrDefault(type)),
