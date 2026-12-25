@@ -133,15 +133,15 @@ describe("the server's clock on the People pages", () => {
     roots.push(holder);
     flushSync();
     await settle();
-    await answer(0, Date.now());
+    await answer(0, Date.now() + 10 * MINUTE);
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
 
     await follow();
     expect(serverClockKnown()).toBe(false);
     expect(opened).toHaveLength(2);
-    await answer(1, Date.now());
+    await answer(1, Date.now() + 10 * MINUTE);
 
-    expect(Math.abs(ahead())).toBeLessThan(1_000);
+    expect(Math.abs(ahead() - 10 * MINUTE)).toBeLessThan(1_000);
     expect(opened).toHaveLength(2);
   });
 });

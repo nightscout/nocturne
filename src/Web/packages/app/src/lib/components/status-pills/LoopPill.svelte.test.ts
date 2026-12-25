@@ -162,15 +162,15 @@ describe("LoopPill on a device whose clock is wrong", () => {
     [-15, "fast"],
   ])("gives the ages by the server's clock %d minutes ahead: %s", async (ahead) => {
     serverAhead(ahead);
-    const at = Date.now() + (ahead - 5) * MINUTE;
+    const minutesAgo = (minutes: number) => Date.now() + (ahead - minutes) * MINUTE;
     await render(LoopPill, {
-      data: { ...loop({ time: at, type: "cancel" }), lastLoopTime: at },
+      data: { ...loop({ time: minutesAgo(7), type: "cancel" }), lastLoopTime: minutesAgo(5) },
       variant: "nightscout",
     });
 
     const pill = page.getByRole("button", { name: /AAPS/ });
     await expect.element(pill).toMatchTextContent(/5\s*m ago/);
     await pill.click();
-    await expect.element(page.getByText(/^5\s*m ago$/).last()).toBeVisible();
+    await expect.element(page.getByText(/^7\s*m ago$/)).toBeVisible();
   });
 });
