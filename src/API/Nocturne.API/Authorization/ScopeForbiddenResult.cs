@@ -55,10 +55,10 @@ public sealed class ScopeForbiddenResult : ObjectResult
     /// bare 403 it answered before the scope was named, which the clients that call it already
     /// handle: one on a V1 or V2 path, or one marked <see cref="NightscoutEndpointAttribute"/>
     /// outside those paths (<c>/pebble</c>). On a V3 path it names the permission as Nightscout does
-    /// (<see cref="NightscoutV3Errors.MissingPermission"/>).
+    /// (<see cref="NightscoutErrors.MissingPermission"/>).
     /// </summary>
     public static IActionResult For(HttpContext httpContext, IReadOnlyList<string> scopes, bool requiresAll = false) =>
-        NightscoutV3Errors.IsV3(httpContext) ? NightscoutV3Errors.MissingPermission(httpContext.Request, scopes)
+        NightscoutErrors.IsV3(httpContext) ? NightscoutErrors.MissingPermission(httpContext.Request, scopes)
             : IsNightscoutAction(httpContext) ? new ForbidResult()
             : new ScopeForbiddenResult(scopes, requiresAll);
 

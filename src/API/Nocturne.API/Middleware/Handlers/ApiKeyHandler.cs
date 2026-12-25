@@ -47,18 +47,7 @@ public class ApiKeyHandler : IAuthHandler
 
     public async Task<AuthResult> AuthenticateAsync(HttpContext context)
     {
-        // 1. Extract value from the api-secret header or ?secret= query param.
-        //    Accept the api_secret (underscore) spelling too — some legacy Nightscout
-        //    clients send it, and the V1 OpenAPI docs advertise it as accepted.
-        var apiKey = context.Request.Headers["api-secret"].FirstOrDefault();
-        if (string.IsNullOrEmpty(apiKey))
-        {
-            apiKey = context.Request.Headers["api_secret"].FirstOrDefault();
-        }
-        if (string.IsNullOrEmpty(apiKey))
-        {
-            apiKey = context.Request.Query["secret"].FirstOrDefault();
-        }
+        var apiKey = context.Request.GetApiSecret();
 
         // 2. If null/empty -> Skip
         if (string.IsNullOrEmpty(apiKey))

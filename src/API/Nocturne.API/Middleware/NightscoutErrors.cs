@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
-using Nocturne.API.Authorization;
 using Nocturne.API.Configuration;
 using Nocturne.Core.Models.Authorization;
 
@@ -12,19 +11,33 @@ namespace Nocturne.API.Middleware;
 
 /// <summary>
 /// Gives the errors the framework answers on a <c>/api/v3/</c> path the <c>{status, message}</c> body Nightscout
-/// 15.0.9 answers every v3 error with (<c>lib/api3/const.json</c>), which AAPS writes to the log its user reads. A
-/// controller's own refusals have it already.
+/// 15.0.9 answers every v3 error with (<c>lib/api3/const.json</c>), which AAPS writes to the log its user reads, and a
+/// 401 on a <c>/api/v1/</c> path the body Nightscout's v1 answers it with. A controller's own refusals have the v3
+/// body already.
 /// </summary>
 /// <remarks>
-/// An error with no body reaches the status code pages, a status an action or its filters answer reaches
-/// <see cref="NightscoutV3ClientErrorFactory"/>, and a request that cannot be bound the <see cref="ApiBehaviorOptions"/>.
+/// An error with no body, a challenge of the authorization middleware included, reaches the status code pages, a status
+/// an action or its filters answer reaches <see cref="NightscoutClientErrorFactory"/>, and a request that cannot be
+/// bound the <see cref="ApiBehaviorOptions"/>.
 /// </remarks>
-internal sealed class NightscoutV3Errors : IConfigureOptions<StatusCodePagesOptions>, IPostConfigureOptions<ApiBehaviorOptions>
+internal sealed class NightscoutErrors : IConfigureOptions<StatusCodePagesOptions>, IPostConfigureOptions<ApiBehaviorOptions>
 {
     internal const string UnknownOperation = "Bad operation or collection";
     internal const string BadBody = "Bad or missing request body";
+    internal const string BadCredential = "Missing or bad access token or JWT";
 
     internal static bool IsV3(HttpContext context) => NightscoutApiPath.Version(context.Request.Path) == 3;
+
+    /// <summary>
+    /// The Nightscout body of <paramref name="status"/> on the path of the request, or null where the framework's own
+    /// body stands.
+    /// </summary>
+    internal static object? BodyOf(HttpContext context, int status) => (NightscoutApiPath.Version(context.Request.Path), status) switch
+    {
+        (3, _) => ApiErrorEnvelope.V3(status, MessageOf(context, status)),
+        (1, StatusCodes.Status401Unauthorized) => ApiErrorEnvelope.V1Unauthorized,
+        _ => null,
+    };
 
     public void Configure(StatusCodePagesOptions options)
     {
@@ -32,21 +45,18 @@ internal sealed class NightscoutV3Errors : IConfigureOptions<StatusCodePagesOpti
         options.HandleAsync = context =>
         {
             var http = context.HttpContext;
-            if (!IsV3(http))
-                return inner(context);
-
             // Nightscout has no route for the method, so it answers one as it answers an unknown path. It does answer HEAD.
-            if (http.Response.StatusCode == StatusCodes.Status405MethodNotAllowed && !HttpMethods.IsHead(http.Request.Method))
+            if (IsV3(http) && http.Response.StatusCode == StatusCodes.Status405MethodNotAllowed && !HttpMethods.IsHead(http.Request.Method))
             {
                 http.Response.StatusCode = StatusCodes.Status404NotFound;
                 http.Response.Headers.Remove("Allow");
-                return WriteAsync(UnknownOperation);
+                return WriteAsync(ApiErrorEnvelope.V3(StatusCodes.Status404NotFound, UnknownOperation));
             }
 
-            return WriteAsync(MessageOf(http, http.Response.StatusCode));
+            return BodyOf(http, http.Response.StatusCode) is { } body ? WriteAsync(body) : inner(context);
 
-            Task WriteAsync(string message) => http.Response.WriteAsJsonAsync(
-                ApiErrorEnvelope.V3(http.Response.StatusCode, message),
+            Task WriteAsync(object body) => http.Response.WriteAsJsonAsync(
+                body,
                 ApiErrorEnvelope.NightscoutOptions,
                 ApiErrorEnvelope.ContentType,
                 http.RequestAborted);
@@ -60,9 +70,9 @@ internal sealed class NightscoutV3Errors : IConfigureOptions<StatusCodePagesOpti
             IsV3(context.HttpContext) ? new BadRequestObjectResult(ApiErrorEnvelope.V3(StatusCodes.Status400BadRequest, UnreadMessage(context))) : inner(context);
     }
 
-    internal static string MessageOf(HttpContext context, int status) => status switch
+    private static string MessageOf(HttpContext context, int status) => status switch
     {
-        StatusCodes.Status401Unauthorized => NightscoutV3ChallengeResultHandler.Message,
+        StatusCodes.Status401Unauthorized => BadCredential,
         StatusCodes.Status404NotFound when context.GetEndpoint() is null => UnknownOperation,
         _ => ReasonPhrases.GetReasonPhrase(status),
     };
@@ -108,16 +118,23 @@ internal sealed class NightscoutV3Errors : IConfigureOptions<StatusCodePagesOpti
 }
 
 /// <summary>
-/// The body of a status an action or its filters answer without one: <see cref="NightscoutV3Errors"/> on a v3 path, and
-/// what the framework's own factory answers on any other.
+/// The body of a status an action or its filters answer without one: what <see cref="NightscoutErrors"/> gives it, else
+/// what the framework's own factory answers.
 /// </summary>
-internal sealed class NightscoutV3ClientErrorFactory(ProblemDetailsFactory problemDetails) : IClientErrorFactory
+internal sealed class NightscoutClientErrorFactory(ProblemDetailsFactory problemDetails) : IClientErrorFactory
 {
     public IActionResult GetClientError(ActionContext actionContext, IClientErrorActionResult clientError)
     {
         var context = actionContext.HttpContext;
-        if (NightscoutV3Errors.IsV3(context) && clientError.StatusCode is { } status)
-            return new ObjectResult(ApiErrorEnvelope.V3(status, NightscoutV3Errors.MessageOf(context, status))) { StatusCode = status };
+        if (clientError.StatusCode is { } status && NightscoutErrors.BodyOf(context, status) is { } body)
+        {
+            // Not an ObjectResult: the refused request may accept only text or an image, and the body is JSON all the same.
+            return new JsonResult(body, ApiErrorEnvelope.NightscoutOptions)
+            {
+                StatusCode = status,
+                ContentType = ApiErrorEnvelope.ContentType,
+            };
+        }
 
         var problem = problemDetails.CreateProblemDetails(context, clientError.StatusCode);
         return new ObjectResult(problem)

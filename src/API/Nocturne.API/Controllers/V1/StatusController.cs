@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 using Nocturne.API.Attributes;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
 using IAuthorizationService = Nocturne.Core.Contracts.Identity.IAuthorizationService;
@@ -17,6 +18,11 @@ namespace Nocturne.API.Controllers.V1;
 /// <remarks>
 /// Provides 1:1 compatibility with Nightscout status endpoint. For detailed JSON status, use the V4 status
 /// endpoint at <c>/api/v4/status</c>.
+/// <para>
+/// A client checks a new address and credential with this call, so a refused credential
+/// (<see cref="LegacyCredentialExtensions.HasRefusedCredential"/>) answers 401 in every format. No credential
+/// answers 200, which uptime monitors and the install scripts rely on.
+/// </para>
 /// </remarks>
 /// <seealso cref="IStatusService"/>
 /// <seealso cref="StatusResponse"/>
@@ -72,14 +78,22 @@ public class StatusController : ControllerBase
     /// Nightscout's order: HTML, PNG, SVG, JavaScript, plain text, then JSON. A wildcard-only
     /// header therefore gets HTML, and JSON needs <c>application/json</c> (or <c>.json</c>).
     /// A <c>?token=</c> that the access-token exchange accepts puts that exchange's result in
-    /// <c>authorized</c>, as Nightscout does; any other token leaves it null.
+    /// <c>authorized</c>, as Nightscout does. A wrong, revoked or expired token or secret answers 401.
     /// </summary>
     /// <returns>The status as HTML, plain text, JavaScript or JSON, or a redirect to a badge.</returns>
     [HttpGet]
     [NightscoutEndpoint("/api/v1/status")]
     [ErrorEnvelope]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetStatus()
     {
+        if (HttpContext.HasRefusedCredential())
+        {
+            Response.Headers.CacheControl = "no-store";
+            return Unauthorized();
+        }
+
         Response.Headers.Append(HeaderNames.Vary, "Accept");
 
         var format = NegotiateFormat();
@@ -104,7 +118,7 @@ public class StatusController : ControllerBase
     /// </remarks>
     private async Task<StatusResponse> AuthorizeAsync(StatusResponse status)
     {
-        var token = Request.Query["token"].FirstOrDefault();
+        var token = Request.GetQueryToken();
         if (string.IsNullOrEmpty(token))
         {
             return status;
