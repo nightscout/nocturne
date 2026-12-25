@@ -82,14 +82,12 @@ public class GlookoXtConnectorService(
     /// <summary>What every step of one run works with.</summary>
     private sealed record Run(
         GlookoXtReader Reader, SyncResult Result, HashSet<SyncDataType> Types, GlookoXtConnectorConfiguration Config,
-        CancellationToken Cancellation)
-    {
-        /// <summary>Where the last step started and its first basal change, for the step below that meets it.</summary>
-        public (DateTime From, DateTime? FirstBasalAt)? Above { get; set; }
+        CancellationToken Cancellation);
 
-        /// <summary>Whether the export failed, so that the run asks for no other.</summary>
-        public bool ExportFailed { get; set; }
-    }
+    /// <param name="Stored">Whether all that was mapped is stored.</param>
+    /// <param name="Whole">Whether the export and the glucose could be mapped too.</param>
+    /// <param name="FirstBasalAt">The first basal change from the start of the step on, or null when none is known.</param>
+    private readonly record struct Step(bool Stored, bool Whole, DateTime? FirstBasalAt);
 
     private DateTime End(DateTime now) => now + GlookoXtConstants.FutureSlack;
 
@@ -100,16 +98,17 @@ public class GlookoXtConnectorService(
         if (from >= to)
             return;
 
+        DateTime? nextBasalAt = null;
         foreach (var (start, end) in DateChunker.ChunkNewestFirst(from, to, GlookoXtConstants.Step))
-            await StoreStepAsync(run, start, end);
+            nextBasalAt = (await StoreStepAsync(run, start, end, nextBasalAt)).FirstBasalAt;
     }
 
     private static DateTime AsUtc(DateTime time) => DateTime.SpecifyKind(time, DateTimeKind.Utc);
 
     /// <summary>
-    ///     A scheduled run: what is new since the last one, once a day the last
-    ///     <see cref="GlookoXtConstants.LateRecords"/>, then the history still owed until the run has used its time
-    ///     for it. The position is stored after each step that was stored whole.
+    ///     A scheduled run: what is new since the last one, then the history still owed until the run has used its time
+    ///     for it. Once a day the new part goes back <see cref="GlookoXtConstants.LateRecords"/>, and the steps that
+    ///     were not whole are owed again. The position is stored after each step that was stored.
     /// </summary>
     private async Task ReadOnAsync(Run run)
     {
@@ -126,10 +125,18 @@ public class GlookoXtConnectorService(
         var late = position is null || now - position.LateReadAt >= TimeSpan.FromDays(1);
         var from = position?.ReadUpTo - GlookoXtConstants.ReadOverlap ?? start;
         if (late)
+        {
             from = TimeBounds.Earlier(from, now - GlookoXtConstants.LateRecords);
+            position = position?.OwingWhatWasNotWhole();
+        }
 
-        var next = new GlookoXtReadPosition(
-            now, late ? now : position!.LateReadAt, account, types, position?.OwedFrom, position?.OwedTo).Owing(from, End(now));
+        var next = (position ?? new GlookoXtReadPosition(now, now, account, types)) with
+        {
+            ReadUpTo = now,
+            LateReadAt = late ? now : position!.LateReadAt,
+            Types = types,
+        };
+        next = next.Owing(from, End(now)) with { BasalAfterOwed = null };
         while (next is { OwedFrom: { } owedFrom, OwedTo: { } owedTo })
         {
             var step = TimeBounds.Later(AsUtc(owedFrom), AsUtc(owedTo) - GlookoXtConstants.Step);
@@ -137,21 +144,26 @@ public class GlookoXtConnectorService(
             // The new part alone, so that what lies between it and the older part is not read again.
             if (from < owedTo && from > step)
                 step = from;
-            if (!await StoreStepAsync(run, step, AsUtc(owedTo)))
+            var read = await StoreStepAsync(run, step, AsUtc(owedTo), next.BasalAfterOwed);
+            if (!read.Stored)
                 return;
 
-            var below = step == from && position is { OwedTo: { } olderTo } ? TimeBounds.Earlier(step, AsUtc(olderTo)) : step;
-            next = below > owedFrom ? next with { OwedTo = below } : next with { OwedFrom = null, OwedTo = null };
+            if (!read.Whole)
+                next = next.NotWhole(step, owedTo);
+            next = step == from && position?.OwedTo < step
+                ? next with { OwedTo = position.OwedTo, BasalAfterOwed = position.BasalAfterOwed }
+                : next with { OwedTo = step, BasalAfterOwed = read.FirstBasalAt };
+            if (next.OwedTo <= owedFrom)
+                next = next with { OwedFrom = null, OwedTo = null, BasalAfterOwed = null };
             await SetVendorStateAsync(GlookoXtReadPosition.StateKey, next, run.Cancellation);
 
             // A stop inside the last days would join them with the older part.
-            if (BackfillBudgetSpent && (below <= from || from < now - GlookoXtConstants.LateRecords))
+            if (BackfillBudgetSpent && (step <= from || from < now - GlookoXtConstants.LateRecords))
                 return;
         }
     }
 
-    /// <returns>Whether everything of the step was read and stored.</returns>
-    private async Task<bool> StoreStepAsync(Run run, DateTime from, DateTime to)
+    private async Task<Step> StoreStepAsync(Run run, DateTime from, DateTime to, DateTime? nextBasalAt)
     {
         var (reader, result, types, config, cancellationToken) = run;
         cancellationToken.ThrowIfCancellationRequested();
@@ -166,15 +178,18 @@ public class GlookoXtConnectorService(
 
         var records = await reader.RecordsAsync(from, to, cancellationToken);
         var unit = GlookoXtGlucoseUnits.Resolve(reader.Account?.Unit, records);
-        if (unit is null && records.Any(record => record.Glycemia > 0 || record.GlycemiaCgm > 0))
+        var whole = unit is not null || !records.Any(record => record.Glycemia > 0 || record.GlycemiaCgm > 0);
+        if (!whole)
             RecordNamedFailure(
                 result, ConnectorSyncReason.AnswerUnreadable,
                 "The Glooko XT account and its values do not agree on one glucose unit; no glucose was stored");
 
-        var batch = _recordMapper.Map(records, unit, reader.ProductNames, run.Above?.From == to ? run.Above?.FirstBasalAt : null);
-        run.Above = (from, batch.TempBasals.Count > 0 ? batch.TempBasals.Min(basal => basal.StartTimestamp) : null);
-        await MapExportAsync(run, from, to, unit, batch);
+        var batch = _recordMapper.Map(records, unit, reader.ProductNames, nextBasalAt);
+        whole &= await MapExportAsync(run, from, to, unit, batch);
 
+        // The result is of the whole run, and what the publishes add to it is of this step.
+        var succeeded = result.Success;
+        result.Success = true;
         await PublishRecordTypeAsync(result, types, batch.SensorGlucose, config, cancellationToken);
         await PublishRecordTypeAsync(result, types, batch.BGChecks, config, cancellationToken);
         await PublishRecordTypeAsync(result, types, batch.Boluses, config, cancellationToken);
@@ -187,21 +202,31 @@ public class GlookoXtConnectorService(
         await PublishRecordTypeAsync(result, types, batch.StateSpans, config, cancellationToken);
         await PublishRecordTypeAsync(result, types, batch.Profiles, config, cancellationToken);
         await PublishRecordTypeAsync(result, types, batch.Notes, config, cancellationToken);
-        return result.Success;
+        var stored = result.Success;
+        result.Success = succeeded && stored;
+        return new Step(
+            stored, whole, batch.TempBasals.Count > 0 ? batch.TempBasals.Min(basal => basal.StartTimestamp) : nextBasalAt);
     }
 
     /// <summary>
     ///     Adds what the export holds to <paramref name="batch"/>. An export that fails must hold back no reading and no
     ///     dose, so it fails the run and the step is stored without it.
     /// </summary>
-    private async Task MapExportAsync(Run run, DateTime from, DateTime to, GlucoseUnit? unit, GlookoXtMappedBatch batch)
+    /// <returns>Whether the export was mapped, or is not wanted.</returns>
+    private async Task<bool> MapExportAsync(Run run, DateTime from, DateTime to, GlucoseUnit? unit, GlookoXtMappedBatch batch)
     {
-        if (run.ExportFailed || !ExportTypes.Any(run.Types.Contains))
-            return;
+        if (!ExportTypes.Any(run.Types.Contains))
+            return true;
 
         try
         {
-            _exportMapper.Map([await run.Reader.ExportAsync(from, to, run.Cancellation)], from, to, unit, batch);
+            var exports = new List<GlookoXtExport> { await run.Reader.ExportAsync(from, to, run.Cancellation) };
+            var modesEnd = TimeBounds.Earlier(
+                GlookoXtExportMapper.LatestModeEnd(exports[0], from, to) ?? to, End(Clock.GetUtcNow().UtcDateTime));
+            if (modesEnd > to + GlookoXtReader.ExportSlack)
+                exports.Add(await run.Reader.ExportAsync(to, modesEnd, run.Cancellation));
+
+            _exportMapper.Map(exports, from, to, unit, batch);
             if (batch.CoveredModes.Count > 0 && Publisher is { } publisher && run.Types.Contains(SyncDataType.StateSpans))
             {
                 var stored = (await publisher.Metadata.GetStateSpansKeyedAsync(
@@ -209,11 +234,13 @@ public class GlookoXtConnectorService(
                     .Select(span => span.OriginalId).ToHashSet();
                 batch.StateSpans.AddRange(batch.CoveredModes.Where(mode => stored.Contains(mode.OriginalId)));
             }
+
+            return true;
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, run.Cancellation) && !ConnectorFaults.IsFinalRefusal(ex))
         {
-            run.ExportFailed = true;
             RecordSyncError(run.Result, ex);
+            return false;
         }
     }
 

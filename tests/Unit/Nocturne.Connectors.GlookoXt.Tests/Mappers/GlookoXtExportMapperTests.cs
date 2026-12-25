@@ -143,16 +143,17 @@ public class GlookoXtExportMapperTests
         batch.DeviceEvents.Should().ContainSingle();
     }
 
-    /// <summary>The rows beside the window only cut its modes; the step they lie in stores them.</summary>
+    /// <summary>The rows beside the window only cut its modes; the step they start in stores them.</summary>
     [Fact]
-    public void OnlyWhatStartsInTheWindow_IsMapped()
+    public void OnlyWhatStartsInTheWindow_IsMapped_WithEachOfItsPieces()
     {
-        var export = Rows((0, 60, Loop), (30, 60, Boost), (60, 60, Loop), (180, 60, Loop), (10, 0, "ReservoirChange"), (180, 0, "ReservoirChange"));
+        var export = Rows((0, 90, Loop), (100, 200, Loop), (190, 30, Boost), (10, 0, "ReservoirChange"), (180, 0, "ReservoirChange"));
 
         var batch = Map(export, Noon.AddMinutes(60), Noon.AddMinutes(180));
 
-        batch.StateSpans.Should().ContainSingle().Which.StartTimestamp.Should().Be(Noon.AddMinutes(90));
+        batch.StateSpans.Select(s => (s.StartTimestamp - Noon).TotalMinutes).Should().Equal(100, 220);
         batch.DeviceEvents.Should().BeEmpty();
+        GlookoXtExportMapper.LatestModeEnd(export, Noon.AddMinutes(60), Noon.AddMinutes(180)).Should().Be(Noon.AddMinutes(300));
     }
 
     /// <summary>Glooko XT did not say what the pump did then, so the timeline and the reports show no mode.</summary>

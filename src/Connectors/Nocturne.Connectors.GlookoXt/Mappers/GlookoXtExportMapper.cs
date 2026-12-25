@@ -36,9 +36,9 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 
     /// <summary>
     ///     Maps every row of every export in one pass into <paramref name="batch"/>, so a row two of them hold lands
-    ///     once. Only what starts from <paramref name="from"/> to before <paramref name="to"/> is mapped. The exports
-    ///     hold a day more on each side, so that they hold each mode that cuts one of the window
-    ///     (<see cref="WithoutTimeOf"/>).
+    ///     once. Only what starts from <paramref name="from"/> to before <paramref name="to"/> is mapped. A mode is
+    ///     stored whole, with each piece that others leave of it, by the window it starts in, so the exports must
+    ///     reach to <see cref="LatestModeEnd"/>.
     /// </summary>
     public void Map(IEnumerable<GlookoXtExport> exports, DateTime from, DateTime to, GlucoseUnit? unit, GlookoXtMappedBatch batch)
     {
@@ -107,14 +107,22 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
         // The loop reports that it runs also while Boost or Ease-off adjusts it, and a pump is in one mode at a time.
         // Any other mode says that the loop does not run, so there is nothing to adjust.
         var running = modes.ToLookup(mode => mode.State == nameof(PumpModeState.Automatic));
-        var pieces = running[true].SelectMany(mode => WithoutTimeOf(mode, overrides))
-            .Concat(overrides.SelectMany(adjusted => WithoutTimeOf(adjusted, running[false])))
-            .Concat(running[false])
-            .Where(span => span.StartTimestamp >= from && span.StartTimestamp < to)
+        var pieces = running[true].Where(StartsInWindow).SelectMany(mode => WithoutTimeOf(mode, overrides))
+            .Concat(overrides.Where(StartsInWindow).SelectMany(adjusted => WithoutTimeOf(adjusted, running[false])))
+            .Concat(running[false].Where(StartsInWindow))
             .ToLookup(span => span.EndTimestamp > span.StartTimestamp);
         batch.StateSpans.AddRange(pieces[true]);
         batch.CoveredModes.AddRange(pieces[false]);
+
+        bool StartsInWindow(StateSpan mode) => mode.StartTimestamp >= from && mode.StartTimestamp < to;
     }
+
+    /// <summary>When the last mode ends that starts from <paramref name="from"/> to before <paramref name="to"/>.</summary>
+    public static DateTime? LatestModeEnd(GlookoXtExport export, DateTime from, DateTime to) => export.Rows
+        .Where(row => row.TimestampUtc >= from && row.TimestampUtc < to && row.DurationMs > 0
+                      && (row.Event?.StartsWith(ModePrefix, StringComparison.OrdinalIgnoreCase) == true
+                          || row.Event?.StartsWith(OverridePrefix, StringComparison.OrdinalIgnoreCase) == true))
+        .Max(row => (DateTime?)row.TimestampUtc.AddMilliseconds(row.DurationMs!.Value));
 
     /// <summary>
     ///     What is left of <paramref name="mode"/> outside <paramref name="others"/>. The pieces are numbered, and

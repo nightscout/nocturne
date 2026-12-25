@@ -51,7 +51,10 @@ internal sealed class FakeGlookoXtDataClient : IGlookoXtDataClient, IGlookoXtSes
     {
         ExportWindows.Add((firstDay, lastDay));
         if (ExportFailure is not null) throw ExportFailure;
-        return Task.FromResult(Export);
+        return Task.FromResult(new GlookoXtExport
+        {
+            Rows = [.. Export.Rows.Where(r => DateOnly.FromDateTime(r.TimestampUtc) >= firstDay && DateOnly.FromDateTime(r.TimestampUtc) <= lastDay)],
+        });
     }
 
     public Task<GlookoXtAccount?> GetAccountAsync(CancellationToken ct) => Task.FromResult(Account);

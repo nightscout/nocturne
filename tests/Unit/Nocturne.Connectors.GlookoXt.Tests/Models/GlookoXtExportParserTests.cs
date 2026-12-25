@@ -59,11 +59,13 @@ public class GlookoXtExportParserTests
         settings.Time.Should().Be(new DateTime(2026, 9, 19, 10, 38, 55, 895, DateTimeKind.Utc));
     }
 
+    /// <summary>An error that reads as an export with no rows would leave its week without modes for good.</summary>
     [Fact]
-    public void Parse_EmptyOrHeaderless_IsEmpty()
+    public void ATextWithoutRows_IsAnExportOnlyByItsTitle()
     {
-        GlookoXtExportParser.Parse("").Rows.Should().BeEmpty();
-        GlookoXtExportParser.Parse("GLOOKO XT EXPORT\nTIMEZONE;Europe/Paris\n").Rows.Should().BeEmpty();
+        GlookoXtExportParser.Parse("GLOOKO XT EXPORT - 20/09/2026\nTIMEZONE;Europe/Paris\n").Rows.Should().BeEmpty();
+        foreach (var text in new[] { "", "Internal server error" })
+            FluentActions.Invoking(() => GlookoXtExportParser.Parse(text)).Should().Throw<InvalidDataException>();
     }
 
     [Theory]

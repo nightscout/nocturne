@@ -29,6 +29,9 @@ public sealed class GlookoXtReader : IAsyncDisposable
         Account = account;
     }
 
+    /// <summary>How far past its window an export reaches in every zone.</summary>
+    public static readonly TimeSpan ExportSlack = TimeSpan.FromHours(10);
+
     /// <summary>The device catalogue, by the id a record carries.</summary>
     public IReadOnlyDictionary<long, string> ProductNames { get; }
 
@@ -64,7 +67,7 @@ public sealed class GlookoXtReader : IAsyncDisposable
 
     /// <summary>
     ///     The export of the days around the window, which are asked for in the zone of the account. The day more on each
-    ///     side covers the offset of that zone, and holds the modes that reach into the window.
+    ///     side covers the offset of that zone, and leaves <see cref="ExportSlack"/> for the modes that reach into the window.
     /// </summary>
     public Task<GlookoXtExport> ExportAsync(DateTime from, DateTime to, CancellationToken ct) =>
         _session.ExportRecordsAsync(

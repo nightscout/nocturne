@@ -259,21 +259,83 @@ public class GlookoXtConnectorServiceTests
         result.ItemsSynced[SyncDataType.Boluses].Should().Be(1);
     }
 
+    /// <summary>What makes an export or the unit of one week fail can last, and the doses before it must still arrive.</summary>
     [Fact]
-    public async Task AnExportThatFails_HoldsBackNoDose_IsNotAskedForAgain_AndTheStepIsReadAgain()
+    public async Task AnExportThatFails_HoldsBackNoDoseOfTheHistory_AndIsReadAgainADayLater()
     {
-        _source.Records = [At(TimeSpan.FromHours(3), 1, r => r.FastInsulin = 2)];
+        _source.Records = [At(TimeSpan.FromHours(3), 1, r => r.FastInsulin = 2), At(TimeSpan.FromDays(100), 2, r => r.FastInsulin = 3)];
         _source.ExportFailure = new InvalidDataException("no zone");
 
         (await SyncAsync()).Success.Should().BeFalse();
-
-        _store.Stored.Keys.Should().Equal((nameof(Bolus), "glookoxt_1_fast"));
-        _source.ExportWindows.Should().ContainSingle();
+        _store.Stored.Keys.Should().BeEquivalentTo([(nameof(Bolus), "glookoxt_1_fast"), (nameof(Bolus), "glookoxt_2_fast")]);
 
         _source.ExportFailure = null;
         _source.Windows.Clear();
+        _clock.Advance(TimeSpan.FromMinutes(15));
         (await SyncAsync()).Success.Should().BeTrue();
+        _source.Windows.Should().ContainSingle();
+
+        _clock.Advance(TimeSpan.FromDays(1));
+        await SyncAsync();
         ReadBack().Should().BeGreaterThan(TimeSpan.FromDays(150));
+
+        _source.Windows.Clear();
+        _clock.Advance(TimeSpan.FromDays(1));
+        await SyncAsync();
+        ReadBack().Should().Be(TimeSpan.FromDays(14), "nothing is left to read again");
+    }
+
+    [Fact]
+    public async Task AStoreThatDoesNotTakeAStep_LeavesTheRestToTheNextRun()
+    {
+        _source.Records = [At(TimeSpan.FromHours(3), 1, r => { r.BasalRate = 1; r.Duration = 30; })];
+        _store.FailRedates = true;
+
+        (await SyncAsync()).Success.Should().BeFalse();
+
+        _source.Windows.Should().ContainSingle();
+    }
+
+    /// <summary>Boost ends some days after the step in which the loop started.</summary>
+    [Fact]
+    public async Task AModeOfManyDays_IsCutByABoostOfALaterStep()
+    {
+        var loop = Start.UtcDateTime.AddDays(-7);
+        var boost = loop.AddDays(4);
+        _source.Export = new GlookoXtExport
+        {
+            Rows =
+            [
+                new() { TimestampUtc = loop, DurationMs = (long)TimeSpan.FromDays(6).TotalMilliseconds, Event = "pumpMode - Closed loop" },
+                new() { TimestampUtc = boost, DurationMs = 3_600_000, Event = "pumpSettingsOverride - boost" },
+            ],
+        };
+
+        await SyncAsync();
+
+        _store.Stored.Values.OfType<StateSpan>().OrderBy(s => s.StartTimestamp)
+            .Select(s => (s.State, s.StartTimestamp, s.EndTimestamp)).Should().Equal(
+                ("Automatic", loop, boost), ("Boost", boost, boost.AddHours(1)), ("Automatic", boost.AddHours(1), loop.AddDays(6)));
+    }
+
+    [Fact]
+    public async Task ARateBelowTheStepWhereARunStopped_EndsAtTheStoredOneAboveIt()
+    {
+        var border = Start.UtcDateTime + GlookoXtConstants.FutureSlack - TimeSpan.FromDays(7);
+        _source.Records =
+        [
+            At(Start.UtcDateTime - border + TimeSpan.FromHours(1), 1, r => r.BasalRate = 0.8),
+            At(Start.UtcDateTime - border - TimeSpan.FromHours(1), 2, r => r.BasalRate = 0.5),
+        ];
+        _source.OnRead = (_, _) => _clock.Advance(TimeSpan.FromMinutes(2));
+        await SyncAsync();
+        _source.Windows.Should().ContainSingle();
+
+        _source.OnRead = null;
+        await SyncAsync();
+
+        _store.Stored.Values.OfType<TempBasal>().Single(t => t.LegacyId == "glookoxt_1_basal").EndTimestamp
+            .Should().Be(border + TimeSpan.FromHours(1));
     }
 
     [Fact]

@@ -49,22 +49,24 @@ public sealed class GlookoXtExportRow
 /// </summary>
 public static class GlookoXtExportParser
 {
+    private const string Title = "GLOOKO XT EXPORT";
     private const string DateFormat = "dd/MM/yyyy HH:mm";
 
     /// <param name="csv">The export.</param>
     /// <param name="accountZone">The zone of the account, for an export that names none that is known.</param>
-    /// <exception cref="InvalidDataException">The export holds rows, and neither names a known zone to read them in.</exception>
+    /// <exception cref="InvalidDataException">The text is no export, or it holds rows and neither names a known zone to read them in.</exception>
     public static GlookoXtExport Parse(string csv, string? accountZone = null)
     {
-        if (string.IsNullOrWhiteSpace(csv)) return new GlookoXtExport();
-
         var lines = csv.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
         var tzLine = lines.FirstOrDefault(l => l.StartsWith("TIMEZONE;", StringComparison.OrdinalIgnoreCase));
         var tzId = tzLine?.Split(';').Skip(1).FirstOrDefault()?.Trim();
         var zone = ResolveZone(tzId) ?? ResolveZone(accountZone);
 
         var headerIndex = lines.FindIndex(l => l.StartsWith("Date;", StringComparison.OrdinalIgnoreCase));
-        if (headerIndex < 0) return new GlookoXtExport { TimeZoneId = tzId };
+        if (headerIndex < 0)
+            return lines[0].Contains(Title, StringComparison.OrdinalIgnoreCase)
+                ? new GlookoXtExport { TimeZoneId = tzId }
+                : throw new InvalidDataException("Glooko XT answered with a text that is no export.");
 
         var header = SplitRow(lines[headerIndex]);
         int Col(string name) => header.FindIndex(h => h.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
