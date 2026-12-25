@@ -80,7 +80,12 @@ export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "m
             : isForecastCurve(point.curve)
               ? CURVE_NAMES[point.curve]
               : point.curve;
-        const at = point.offsetMinutes === undefined ? "" : ` in ${minutes(point.offsetMinutes)}`;
+        const at =
+          point.offsetMinutes === undefined
+            ? ""
+            : point.offsetMinutes === 0
+              ? " now"
+              : ` in ${minutes(point.offsetMinutes)}`;
         return [
           {
             key,

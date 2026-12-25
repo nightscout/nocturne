@@ -62,6 +62,7 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             alerts,
             new AlertRuleRepository(contexts, TimeProvider.System),
+            new DndWindowRepository(contexts, TimeProvider.System),
             accessor,
             new AlertReferenceService(alerts, accessor, NullLogger<AlertReferenceService>.Instance),
             Mock.Of<IAlertDeliveryService>(),

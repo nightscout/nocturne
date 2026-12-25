@@ -521,4 +521,4 @@ public sealed record RelaySendOwingFallback(
     bool Pending,
     string? FallbackReason,
     AlertRuleSeverity Severity,
-    RuleScopeClass ScopeClass);
+    RuleScope Rule);
