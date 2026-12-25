@@ -36,6 +36,7 @@ internal sealed class RustAlertReplayEngine(AlertEngineErrors errors) : IAlertRe
             }).ToList(),
             IncludeTicks = input.IncludeTicks,
             Until = input.Until is { } until ? DateTime.SpecifyKind(until, DateTimeKind.Utc) : null,
+            UndeliveredRuleIds = input.UndeliveredRuleIds is { Count: > 0 } undelivered ? [.. undelivered] : null,
         };
         try
         {

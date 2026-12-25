@@ -40,7 +40,7 @@ public readonly record struct AuditedSoftDeleteResult<T>(
     /// <summary>The ids of <see cref="Entities"/> that reads already hid as copies before the delete.</summary>
     public IReadOnlyList<Guid> Copies { get; init; } = [];
 
-    /// <summary>The ids of the state spans the deleted ones had ended, for <see cref="ReopenedSpans.AnnounceAsync"/>.</summary>
+    /// <summary>The ids of the state spans the deleted ones had ended, for <see cref="Repositories.ReopenedSpans.AnnounceAsync"/>.</summary>
     public IReadOnlyCollection<Guid> Reopened { get; init; } = [];
 
     /// <summary>
@@ -206,7 +206,7 @@ public static class AuditedBulkDeleteExtensions
     /// <param name="duplicates">What happens to the other copies in the deleted rows' duplicate groups.</param>
     /// <param name="reopened">
     /// Receives the ids of the state spans the deleted ones had ended, which the delete opens or ends anew, for
-    /// <see cref="ReopenedSpans.AnnounceAsync"/>. An attempt that was rolled back can leave some in it.
+    /// <see cref="Repositories.ReopenedSpans.AnnounceAsync"/>. An attempt that was rolled back can leave some in it.
     /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
@@ -559,6 +559,18 @@ public static class AuditedBulkDeleteExtensions
         IAuditContext? auditContext,
         CancellationToken ct)
         => AppendSummaryAsync<T>(context, "bulk_delete", count, scope, auditContext, ct);
+
+    /// <summary>The audit action of <see cref="RecordSourceChangeAsync{T}"/>.</summary>
+    internal const string SourceChangeAction = "source_change";
+
+    /// <summary>
+    /// Records that <paramref name="source"/> changed <paramref name="count"/> stored records of its own in place,
+    /// because it now reports them with other values. It is written for a system actor too, whose changes leave
+    /// no row per record. Nothing is recorded for no rows.
+    /// </summary>
+    internal static Task RecordSourceChangeAsync<T>(
+        this NocturneDbContext context, int count, string source, IAuditContext? auditContext, CancellationToken ct)
+        => AppendSummaryAsync<T>(context, SourceChangeAction, count, $"data_source={source}", auditContext, ct);
 
     private static Task WriteBulkSummaryAsync<T>(
         NocturneDbContext context,

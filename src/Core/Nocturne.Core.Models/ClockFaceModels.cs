@@ -550,6 +550,12 @@ public class ClockGlucoseDto
     /// <summary>Reading time as Unix milliseconds.</summary>
     public long Mills { get; set; }
 
+    /// <summary>
+    /// The server's time of this answer in Unix milliseconds, so the clock gives the reading its age by the
+    /// server's clock, not by its own.
+    /// </summary>
+    public long ServerMills { get; set; }
+
     /// <summary>Glucose value in mg/dL.</summary>
     public double Mgdl { get; set; }
 

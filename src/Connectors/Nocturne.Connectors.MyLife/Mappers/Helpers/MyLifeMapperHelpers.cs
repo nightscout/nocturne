@@ -163,7 +163,7 @@ internal static class MyLifeMapperHelpers
         return null;
     }
 
-    private static readonly string[] BolusCarbNames =
+    internal static readonly string[] BolusCarbNames =
         [MyLifeJsonKeys.CalcCarbs, MyLifeJsonKeys.Carbs, MyLifeJsonKeys.CalcCarb];
 
     /// <summary>Whether the field holds a text, so that one no number can be read from is unknown and not absent.</summary>

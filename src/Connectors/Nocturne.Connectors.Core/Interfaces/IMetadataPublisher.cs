@@ -41,6 +41,15 @@ public interface IMetadataPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The food entries of <paramref name="source"/> stored under <paramref name="externalEntryIds"/>, a deleted one
+    /// included. A read that fails throws, as for <see cref="GetStoredFoodEntriesAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(
+        IReadOnlyCollection<string> externalEntryIds,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The external entry ids of the food entries <see cref="ReconcileConnectorFoodEntriesAsync"/> would
     /// withdraw, or <c>null</c> if they could not be read.
     /// </summary>
@@ -121,6 +130,14 @@ public interface IMetadataPublisher
     /// the rows a publish of those ids writes over.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Those of <paramref name="originalIds"/> that a live state span of any category or source holds, or that a span
+    /// a person deleted held. A publish of one of the others stores a new span.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetTakenStateSpanKeysAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default);
 

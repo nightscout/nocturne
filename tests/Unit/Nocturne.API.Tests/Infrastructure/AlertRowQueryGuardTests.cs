@@ -89,7 +89,7 @@ public class AlertRowQueryGuardTests
             "the recipients a named excursion was delivered to, which a notice's resolution clears too",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRepository.cs:AlertRepository.MarkInstanceSuppressedAsync"] =
             "writes a named instance; Do Not Disturb silences a notice as it silences an excursion",
-        ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRuleRepository.cs:AlertRuleRepository.GetScopeClassOfInstanceAsync"] =
+        ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRuleRepository.cs:AlertRuleRepository.GetScopeOfInstanceAsync"] =
             "reads the rule of a named instance being sent through the relay; a notice's rule has a scope class like any other",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.GetExcursionAsync"] =
             "the engine's own excursion, named by the tracker state; never a notice",

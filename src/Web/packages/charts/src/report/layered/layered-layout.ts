@@ -8,12 +8,13 @@ import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
 import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
-import { loneRunPoints } from "../../view/glucose-runs.js";
+import { dotScale, loneRunPoints } from "../../view/glucose-runs.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
 import {
   boundFields,
   rowSentence,
+  wordOf,
   type ReportField,
   type ReportLayer,
   type ReportPanel,
@@ -291,13 +292,15 @@ export function stepValueAt(layer: ReportLayer, at: number): number | null {
 export function lineEnds(
   layer: ReportLayer,
   at: number
-): { field: ReportField; value: number; color: string }[] {
+): { field: ReportField; value: number; word: string | null; color: string }[] {
   if (layer.mark !== "line" || layer.bindings.series) return [];
   const last = layer.rows.find((row) => num(row, layer.bindings.x) === at);
   if (!last) return [];
   return boundFields(layer, layer.bindings.y).flatMap((field) => {
     const value = num(last, field.name);
-    return value === null ? [] : [{ field, value, color: fieldColor(layer, field) }];
+    return value === null
+      ? []
+      : [{ field, value, word: wordOf(last, field), color: fieldColor(layer, field) }];
   });
 }
 
@@ -605,6 +608,9 @@ function runRows(
   return sortedBy(rows, xName).flatMap((row) => (startsRun(row, field) ? [{}, row] : [row]));
 }
 
+/** The radius, in pixels, of a dot of a run too short for a line. */
+export const LONE_DOT_RADIUS = 2;
+
 /** Where a line of a field draws a dot: the rows of a field whose run is too short for a line. */
 export function loneRunMarks(
   rows: readonly ReportRow[],
@@ -621,7 +627,9 @@ export function loneRunMarks(
       ? []
       : [{ time: new Date(at), value, startsRun: startsRun(row, field) }];
   });
-  return loneRunPoints(points).map(({ time, value }) => ({
+  const [first, last] = [points.at(0)?.time ?? 0, points.at(-1)?.time ?? 0];
+  const dots = dotScale(first, last, x(Number(last)) - x(Number(first)), LONE_DOT_RADIUS);
+  return loneRunPoints(points, (p) => p.value, dots).map(({ time, value }) => ({
     key: time.getTime(),
     cx: x(time.getTime()),
     cy: y(value),
@@ -1346,6 +1354,8 @@ export function tipEntries(
   text: TipValue
 ): TipEntry[] {
   const notes = rows.map(rowSentence).filter((s): s is string => s !== null);
+  const shown = (row: ReportRow, field: ReportField, unit: boolean) =>
+    wordOf(row, field) ?? text(row[field.name], field, unit);
   const withNotes = (entries: TipEntry[]) =>
     entries.length > 0
       ? entries.map((e, i) => (i === entries.length - 1 ? { ...e, notes } : e))
@@ -1383,7 +1393,7 @@ export function tipEntries(
           {
             key: `${layer.id}-${i}`,
             label: medianLabel,
-            value: text(row[middle.name], middle, true),
+            value: shown(row, middle, true),
             range: null,
             color: fieldColor(layer, middle),
             notes: [],
@@ -1393,7 +1403,7 @@ export function tipEntries(
             .map(([low, high]) => ({
               key: `${layer.id}-${i}-${low.name}`,
               label: spanLabel(low.label, high.label),
-              value: `${text(row[low.name], low, false)}–${text(row[high.name], high, true)}`,
+              value: `${shown(row, low, false)}–${shown(row, high, true)}`,
               range: null,
               color: null,
               notes: [],
@@ -1409,10 +1419,10 @@ export function tipEntries(
         .map((row, i) => ({
           key: `${layer.id}-${i}`,
           label: title,
-          value: text(row[middle.name], middle, true),
+          value: shown(row, middle, true),
           range:
             low && high && row[low.name] != null && row[high.name] != null
-              ? `${text(row[low.name], low, false)}–${text(row[high.name], high, false)}`
+              ? `${shown(row, low, false)}–${shown(row, high, false)}`
               : null,
           color: fieldColor(layer, middle),
           notes: [],
@@ -1433,7 +1443,7 @@ export function tipEntries(
         .map((row, i) => ({
           key: `${layer.id}-${i}`,
           label: title,
-          value: `${text(row[low.name], low, false)}–${text(row[high.name], high, true)}`,
+          value: `${shown(row, low, false)}–${shown(row, high, true)}`,
           range: null,
           color: fieldColor(layer, low),
           notes: [],
@@ -1457,7 +1467,7 @@ export function tipEntries(
           ]
             .filter(Boolean)
             .join(" · "),
-          value: text(row[field.name], field, true),
+          value: shown(row, field, true),
           range: null,
           color: fieldColor(layer, field),
           notes: [],

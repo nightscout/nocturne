@@ -132,6 +132,11 @@ public class ErroneousReadingsReport
     public ErroneousReadingsSummary Summary { get; set; } = new();
 
     /// <summary>
+    /// Every data exclusion with no end, whatever the report's window, oldest first.
+    /// </summary>
+    public List<OpenDataExclusion> OpenExclusions { get; set; } = [];
+
+    /// <summary>
     /// Whether the report read the glucose category: the readings, the sensor-error spans and the
     /// finger sticks. Without it, a note episode has no end and an empty report says nothing about
     /// the readings.
@@ -140,6 +145,31 @@ public class ErroneousReadingsReport
 
     /// <summary>Whether the report read the treatments category: Trio's sensor-state notes.</summary>
     public bool NotesIncluded { get; set; } = true;
+}
+
+/// <summary>
+/// A <see cref="StateSpanCategory.DataExclusion"/> span with no end
+/// (<see cref="StateSpan.LeavesOutEveryLaterReading"/>).
+/// </summary>
+public class OpenDataExclusion
+{
+    public string Id { get; set; } = "";
+    public long StartMills { get; set; }
+
+    /// <summary>Null when the span was stored with a state that is not one of <see cref="DataExclusionState"/>.</summary>
+    public DataExclusionState? State { get; set; }
+
+    /// <summary>
+    /// Whether a Nocturne Remote sync copied the span from another instance, which a change made here does not reach.
+    /// </summary>
+    public bool CopiedFromRemote { get; set; }
+}
+
+/// <summary>The end to give a data exclusion that has none.</summary>
+public class EndDataExclusionRequest
+{
+    /// <summary>The instant the period ends, after its last reading, in Unix milliseconds.</summary>
+    public long EndMills { get; set; }
 }
 
 /// <summary>A period to mark as inaccurate: <c>[StartMills, EndMills)</c>, Unix milliseconds.</summary>

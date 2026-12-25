@@ -55,6 +55,7 @@ public class AlertSweepJobRelayBackstopTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
         services.AddSingleton(_repository.Object);
         services.AddSingleton(_deliveries.Object);
         services.AddSingleton<IRelayChannelGate>(_relay);
@@ -66,7 +67,7 @@ public class AlertSweepJobRelayBackstopTests
     private static RelaySendOwingFallback Send(
         TimeSpan age, bool pending = true, string? reason = null,
         AlertRuleSeverity severity = AlertRuleSeverity.Critical, RuleScopeClass scope = RuleScopeClass.Low) =>
-        new(Guid.NewGuid(), Now - age, pending, reason, severity, scope);
+        new(Guid.NewGuid(), Now - age, pending, reason, severity, new RuleScope(scope, AlertConditionType.Threshold, "{}"));
 
     [Fact]
     public async Task A_watched_send_with_no_status_past_the_bound_falls_back_and_counts_against_the_relay()
@@ -120,6 +121,26 @@ public class AlertSweepJobRelayBackstopTests
 
         _unsentBefore.Should().Be(Now - AlertSweepJob.UnsentFallbackAfter);
         _deliveries.Verify(d => d.DispatchFallbackAsync(unsent, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task One_fallback_that_fails_does_not_hold_back_the_others()
+    {
+        var sends = new[] { Send(TimeSpan.FromMinutes(3), pending: false), Send(TimeSpan.FromMinutes(3), pending: false) };
+        _owing.AddRange(sends);
+        _unsent.AddRange([Guid.NewGuid(), Guid.NewGuid()]);
+        _deliveries
+            .Setup(d => d.FallBackAsync(sends[0].DeliveryId, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("no payload"));
+        _deliveries
+            .Setup(d => d.DispatchFallbackAsync(_unsent[0], It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("no payload"));
+
+        await SweepAsync();
+
+        _deliveries.Verify(d => d.FallBackAsync(
+            sends[1].DeliveryId, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+        _deliveries.Verify(d => d.DispatchFallbackAsync(_unsent[1], It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
