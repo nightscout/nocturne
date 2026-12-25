@@ -93,7 +93,7 @@ public enum PeriodComparisonMetric
     /// <summary>Coefficient of variation, a percentage.</summary>
     Cv,
 
-    /// <summary>Glycemic risk index score.</summary>
+    /// <summary>Glycemia Risk Index score.</summary>
     Gri,
 
     /// <summary>Mean glucose, in <see cref="PeriodComparison.Units"/>.</summary>

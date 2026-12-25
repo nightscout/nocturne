@@ -111,7 +111,8 @@ public sealed record ExternalNotificationSendResult(
 /// <param name="SubjectId">The member.</param>
 /// <param name="Status">Whether the member has the notice.</param>
 /// <param name="NotificationId">
-/// The member's notification, when it still exists. Null for <see cref="ExternalNotificationDelivery.AlreadySent"/>.
+/// The member's notification, when it still exists. Null for <see cref="ExternalNotificationDelivery.AlreadySent"/>,
+/// and for <see cref="ExternalNotificationDelivery.Created"/> while another send of the key has yet to make it.
 /// </param>
 public sealed record ExternalNotificationRecipient(
     Guid SubjectId,
