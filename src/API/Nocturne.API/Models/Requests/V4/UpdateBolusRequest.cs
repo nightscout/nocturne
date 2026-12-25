@@ -47,7 +47,7 @@ public class UpdateBolusRequest : IV4RecordHeader
     /// <summary>
     /// Total insulin amount in units.
     /// </summary>
-    public double Insulin { get; set; }
+    public required double Insulin { get; set; }
 
     /// <summary>
     /// Programmed insulin amount in units.
@@ -60,9 +60,10 @@ public class UpdateBolusRequest : IV4RecordHeader
     public double? Delivered { get; set; }
 
     /// <summary>
-    /// Whether this bolus was delivered automatically by an APS/loop system.
+    /// Whether this bolus was delivered automatically by an APS/loop system. <c>true</c> or <c>false</c> also sets
+    /// <see cref="Bolus.Kind"/>. When omitted, the stored bolus stays as it is.
     /// </summary>
-    public bool Automatic { get; set; }
+    public bool? Automatic { get; set; }
 
     /// <summary>
     /// How long the extended part of a square or dual bolus took to give, in minutes.
