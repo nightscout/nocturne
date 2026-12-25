@@ -25,6 +25,13 @@ public enum SensorRangeSide
 
 public static class SensorRangeSideExtensions
 {
+    /// <summary>
+    /// Whether a reading takes the place of the lowest or highest one found so far when both have the same value: when
+    /// only it is a stand-in, since glucose was then past that value.
+    /// </summary>
+    public static bool WinsTieOver(this SensorRangeSide? candidate, SensorRangeSide? current) =>
+        candidate is not null && current is null;
+
     /// <summary>What a text the server writes says in place of the value, as the CGM shows it.</summary>
     public static string ToShownText(this SensorRangeSide side) => side switch
     {

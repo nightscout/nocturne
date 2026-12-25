@@ -119,9 +119,12 @@ internal sealed class RecurringEventsScenario
         return this;
     }
 
+    /// <summary>Times whose reading was measured, whatever its value.</summary>
+    public HashSet<long> Measured { get; } = [];
+
     /// <summary>A sensor of 40 to 400, whose stand-ins are 39 and 401.</summary>
-    private static SensorRangeSide? StandIn(double mgdl) =>
-        mgdl <= 39 ? SensorRangeSide.Below : mgdl >= 401 ? SensorRangeSide.Above : null;
+    private SensorRangeSide? StandIn(long at, double mgdl) =>
+        Measured.Contains(at) ? null : mgdl <= 39 ? SensorRangeSide.Below : mgdl >= 401 ? SensorRangeSide.Above : null;
 
     /// <summary>Readings every five minutes from a day before the scenario to a day after it, the last setting that covers each one winning.</summary>
     public List<GlucoseSample> Readings()
@@ -135,7 +138,7 @@ internal sealed class RecurringEventsScenario
             foreach (var (from, to, value) in _glucose)
                 if (at >= from && at < to)
                     mgdl = value((at - from) / Minute);
-            readings.Add(new GlucoseSample(at, mgdl, StandIn(mgdl)));
+            readings.Add(new GlucoseSample(at, mgdl, StandIn(at, mgdl)));
         }
         return readings;
     }

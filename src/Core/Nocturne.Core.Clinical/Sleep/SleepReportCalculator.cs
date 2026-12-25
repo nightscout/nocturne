@@ -187,6 +187,9 @@ public static class SleepReportCalculator
         var trough = (int)Math.Round(troughReading.Mgdl);
         var peak   = (int)Math.Round(peakReading.Mgdl);
 
+        SensorRangeSide? SideAt(double mgdl) =>
+            readings.FirstOrDefault(g => g.Mgdl == mgdl && g.OutsideSensorRange is not null)?.OutsideSensorRange;
+
         // Use the net change from first to last reading for direction (positive = rising into wake).
         var signedDelta  = (int)Math.Round(readings.Last().Mgdl - readings.First().Mgdl);
         var windowHours  = (readings.Last().Timestamp - readings.First().Timestamp).TotalHours;
@@ -200,6 +203,9 @@ public static class SleepReportCalculator
             PeakBg             = peak,
             DeltaBg            = signedDelta,
             RateOfClimbPerHour = rate,
+            TroughOutsideSensorRange = SideAt(troughReading.Mgdl),
+            PeakOutsideSensorRange   = SideAt(peakReading.Mgdl),
+            ChangeIsEstimate         = readings[0].OutsideSensorRange is not null || readings[^1].OutsideSensorRange is not null,
         };
     }
 

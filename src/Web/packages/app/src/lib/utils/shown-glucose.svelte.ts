@@ -34,6 +34,6 @@ export const shownGlucoseWithUnit = (
   side: SensorRangeSide | null | undefined
 ): string => (side ? shownGlucose(mgdl, side) : `${bgText(mgdl)} ${bgLabel()}`);
 
-/** A forecast value as text, marked when the forecast starts from a reading past the sensor's range. */
+/** A forecast or a change as text, marked when it is taken from a reading past the sensor's range. */
 export const estimated = (text: string, isEstimate: boolean | undefined): string =>
   isEstimate ? `≈${text}` : text;

@@ -447,12 +447,13 @@ internal sealed class RecurringEventsContext
         return i >= 0 && Readings[i].Mills >= from ? Readings[i] : null;
     }
 
-    /// <summary>The highest reading in <c>[from, to]</c>, the first of equals.</summary>
+    /// <summary>The highest reading in <c>[from, to]</c>, the first of equals, a stand-in before a measured one.</summary>
     public GlucoseSample? Peak(long from, long to)
     {
         GlucoseSample? peak = null;
         foreach (var reading in ReadingsBetween(from, to))
-            if (peak is null || reading.Mgdl > peak.Value.Mgdl)
+            if (peak is not { } highest || reading.Mgdl > highest.Mgdl
+                || (reading.Mgdl == highest.Mgdl && reading.OutsideSensorRange.WinsTieOver(highest.OutsideSensorRange)))
                 peak = reading;
         return peak;
     }

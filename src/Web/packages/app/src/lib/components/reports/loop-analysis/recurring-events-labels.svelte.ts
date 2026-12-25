@@ -262,7 +262,7 @@ export function occurrenceFigures(o: RecurringEventOccurrence): string[] {
   else if (o.peak != null) figures.push(`Peak ${shownGlucoseWithUnit(o.peak, peakSide)}`);
   if (o.rise != null) figures.push(`Increase ${bgDelta(o.rise, false)} ${units}`);
   if (o.drop != null) figures.push(`Decrease ${bgDelta(o.drop, false)} ${units}`);
-  if (o.nadir != null) 
+  if (o.nadir != null)
     figures.push(`Lowest ${shownGlucoseWithUnit(o.nadir, o.nadirOutsideSensorRange)}`);
   if (o.mean != null) figures.push(`Mean ${bgText(o.mean)} ${units}`);
   if (o.hoursAfterMeal != null)

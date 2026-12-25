@@ -189,4 +189,17 @@ public class EarlyMorningRiseDetectorTests
         occurrence.PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
         occurrence.Rise.Should().BeNull();
     }
+
+    [Fact]
+    public void APeakMeasuredFirstAndThenAStandInOfTheSameValue_IsTheStandIn()
+    {
+        var scenario = new RecurringEventsScenario { Days = 1 }
+            .Glucose(Local(0, 0), Local(0, 4, 5), 100).Ramp(Local(0, 4), Local(0, 5), 100, 401, Local(0, 9));
+        scenario.Measured.Add(Local(0, 5));
+
+        var occurrence = Result(scenario).Occurrences.Single();
+
+        occurrence.PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+        occurrence.Rise.Should().BeNull();
+    }
 }

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import Sunrise from "@lucide/svelte/icons/sunrise";
-  import { bgDelta, bgLabel, formatLocale, toDate, bgText } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, formatLocale, toDate } from "#lib/utils/formatting.js";
+  import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import type { SleepDawnPhenomenon } from "#lib/api/index.js";
 
   interface Props {
@@ -32,20 +33,24 @@
       </p>
     {/if}
     <p class="text-lg font-medium tabular-nums">
-      Trough {bgText(dawnPhenomenon.troughBg ?? 0)} &rarr; peak {bgText(dawnPhenomenon.peakBg ?? 0)}
+      Trough {shownGlucose(dawnPhenomenon.troughBg ?? 0, dawnPhenomenon.troughOutsideSensorRange)}
+      &rarr; peak {shownGlucose(dawnPhenomenon.peakBg ?? 0, dawnPhenomenon.peakOutsideSensorRange)}
     </p>
     <div class="grid grid-cols-2 gap-4 text-sm">
       <div>
         <div class="text-muted-foreground">Net change</div>
         <div class="font-medium tabular-nums">
-          {bgDelta(dawnPhenomenon.deltaBg ?? 0, true)}
+          {estimated(bgDelta(dawnPhenomenon.deltaBg ?? 0, true), dawnPhenomenon.changeIsEstimate)}
           {bgLabel()}
         </div>
       </div>
       <div>
         <div class="text-muted-foreground">Rate of climb</div>
         <div class="font-medium tabular-nums">
-          {bgDelta(dawnPhenomenon.rateOfClimbPerHour ?? 0, true)}
+          {estimated(
+            bgDelta(dawnPhenomenon.rateOfClimbPerHour ?? 0, true),
+            dawnPhenomenon.changeIsEstimate
+          )}
           {bgLabel()}/h
         </div>
       </div>

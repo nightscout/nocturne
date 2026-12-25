@@ -38,9 +38,9 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
     [
         new("time", "Time", ReportFieldKind.Time, null, "When the reading was taken, Unix milliseconds."),
         new("glucose", "Glucose", ReportFieldKind.Number, ReportField.GlucoseUnit,
-            "The reading in the user's display unit (mg/dL, or mmol/L to one decimal).",
+            "The reading in the user's display unit (mg/dL, or mmol/L to one decimal). For a reading past the range of the sensor the row also has sensorRange, LOW or HIGH, and the number was not measured.",
             Color: ChartColor.GlucoseInRange, GlucoseScale: true, WordField: ReportField.SensorRangeWord, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
-        new("glucoseMgdl", "Glucose (mg/dL)", ReportFieldKind.Number, "mg/dL", "The reading in mg/dL.",
+        new("glucoseMgdl", "Glucose (mg/dL)", ReportFieldKind.Number, "mg/dL", "The reading in mg/dL. For a reading past the range of the sensor the row also has sensorRange, LOW or HIGH, and the number was not measured.",
             Color: ChartColor.GlucoseInRange, WordField: ReportField.SensorRangeWord, RunField: ReportField.StartsRunField, Aggregate: ReportAggregate.Mean),
         new("direction", "Trend", ReportFieldKind.Category, null,
             "The trend arrow: DoubleUp, SingleUp, FortyFiveUp, Flat, FortyFiveDown, SingleDown, DoubleDown, or empty. Empty in place of Flat for a reading past the range of the sensor."),

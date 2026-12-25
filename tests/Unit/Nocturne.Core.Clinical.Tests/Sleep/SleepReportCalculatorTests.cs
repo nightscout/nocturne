@@ -457,6 +457,43 @@ public class SleepReportCalculatorTests
         result.RateOfClimbPerHour.Should().BePositive();
     }
 
+    [Theory]
+    [InlineData(39, 200, SensorRangeSide.Below, null, true)]
+    [InlineData(100, 401, null, SensorRangeSide.Above, true)]
+    [InlineData(100, 200, null, null, false)]
+    public void ComputeDawnPhenomenon_SaysWhichFiguresAreFromAStandIn(
+        double first, double last, SensorRangeSide? trough, SensorRangeSide? peak, bool estimate)
+    {
+        var session = MakeSession();
+        SensorGlucose At(int minutes, double mgdl)
+        {
+            var reading = MakeGlucose(session.EndTime.AddMinutes(-minutes), mgdl);
+            reading.OutsideSensorRange = mgdl == 39 ? SensorRangeSide.Below : mgdl == 401 ? SensorRangeSide.Above : null;
+            return reading;
+        }
+
+        var result = Clinical.Sleep.SleepReportCalculator.ComputeDawnPhenomenon(
+            session, [At(110, first), At(80, 130), At(40, 150), At(5, last)])!;
+
+        result.TroughOutsideSensorRange.Should().Be(trough);
+        result.PeakOutsideSensorRange.Should().Be(peak);
+        result.ChangeIsEstimate.Should().Be(estimate);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ComputeHypoEvents_ALowestValueBothMeasuredAndPastTheRange_IsPastIt(bool measuredFirst)
+    {
+        var session = MakeSession();
+        var t0 = session.StartTime.AddMinutes(60);
+        var readings = new[] { MakeGlucose(t0, 60), MakeGlucose(t0.AddMinutes(5), 39), MakeGlucose(t0.AddMinutes(10), 39), MakeGlucose(t0.AddMinutes(15), 60) };
+        readings[measuredFirst ? 2 : 1].OutsideSensorRange = SensorRangeSide.Below;
+
+        Clinical.Sleep.SleepReportCalculator.ComputeHypoEvents(session, readings, [], _thresholds)
+            .Should().ContainSingle().Which.LowestOutsideSensorRange.Should().Be(SensorRangeSide.Below);
+    }
+
     [Fact]
     public void ComputeDawnPhenomenon_ReportsNegativeDelta_WhenGlucoseDeclining()
     {

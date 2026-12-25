@@ -131,4 +131,16 @@ public class RiseAfterMealDetectorTests
         occurrence.PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
         occurrence.Rise.Should().BeNull();
     }
+
+    [Fact]
+    public void APeakMeasuredFirstAndThenAStandInOfTheSameValue_IsTheStandIn()
+    {
+        var scenario = MealSpike(new RecurringEventsScenario(), 0, 8, peak: 401);
+        scenario.Measured.Add(Local(0, 9));
+
+        var occurrence = Result(scenario).Occurrences.Single();
+
+        occurrence.PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+        occurrence.Rise.Should().BeNull();
+    }
 }

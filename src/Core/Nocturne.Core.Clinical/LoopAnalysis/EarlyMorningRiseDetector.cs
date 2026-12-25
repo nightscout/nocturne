@@ -75,9 +75,10 @@ public static class EarlyMorningRiseDetector
             {
                 if (reading.Mgdl <= lowest.Mgdl)
                     lowest = reading;
-                if (reading.Mgdl - lowest.Mgdl > rise)
+                var climb = reading.Mgdl - lowest.Mgdl;
+                if (climb > rise || (climb == rise && rise > 0 && reading.OutsideSensorRange.WinsTieOver(peak.OutsideSensorRange)))
                 {
-                    rise = reading.Mgdl - lowest.Mgdl;
+                    rise = climb;
                     riseFrom = lowest;
                     peak = reading;
                 }
