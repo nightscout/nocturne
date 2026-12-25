@@ -49,6 +49,13 @@
       desc: "Install Nocturne as an app on Home Assistant OS. Home Assistant backups include its data.",
     },
     {
+      id: "kubernetes",
+      href: resolve("/docs/[...slug]", { slug: "installation/kubernetes" }),
+      logo: "/logos/kubernetes.svg",
+      title: "Kubernetes",
+      desc: "Install the Helm chart on a cluster that you already operate, with your own PostgreSQL database.",
+    },
+    {
       id: "byo-postgres",
       href: resolve("/docs/installation/byo-postgres"),
       logo: "/logos/postgresql.svg",

@@ -21,6 +21,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   "installation/oracle-cloud": { artwork: "chat-bubble", palette: "water" },
   "installation/proxmox": { artwork: "overlapping-shapes", palette: "slate" },
   "installation/home-assistant": { artwork: "apartment", palette: "moss" },
+  "installation/kubernetes": { artwork: "world-globe", palette: "slate" },
   "installation/byo-postgres": { artwork: "key", palette: "ember" },
   "installation/reverse-proxy": { artwork: "shield", palette: "water" },
   "installation/lost-env-file": { artwork: "key", palette: "moonlight" },

@@ -136,18 +136,23 @@ ask() { # host path, curl arguments: prints the status code
   curl -sS --noproxy '*' --max-time 20 --cacert "$work/tls.crt" --resolve "$host:$port:127.0.0.1" \
     -o "$reply" -w '%{http_code}' "$@" "https://$host:$port$path"
 }
-answers() { # host: a new instance answers 503 with setupRequired until its first site exists
+answers() { # host, text of the reply
   local deadline=$((SECONDS + 60))
-  until ask "$1" /api/v1/status.json >/dev/null && grep -q '"setupRequired":true' "$reply"; do
+  until ask "$1" /api/v1/status.json >/dev/null && grep -q "$2" "$reply"; do
     ((SECONDS < deadline)) || { head -c 400 "$reply" >&2; fail "$1 does not answer"; }
     sleep 2
   done
 }
+new_instance='"setupRequired":true'
+# The API's own answer for a site or a share link that does not exist.
+unknown_site='"title":"Not Found"'
 
 deploy install
 kubectl -n ingress port-forward pod/traefik "$port:8443" >/dev/null &
 forward=$!
-for host in "$domain" "anna.$domain" "token.share.$domain"; do answers "$host"; done
+answers "$domain" "$new_instance"
+answers "anna.$domain" "$unknown_site"
+answers "token.share.$domain" "$unknown_site"
 
 names="$(kubectl -n nocturne get ingress nocturne -o 'jsonpath={.spec.tls[*].hosts[*]}')"
 [ "$names" = "$domain *.$domain *.share.$domain" ] || fail "the Ingress asks for a certificate for: $names"
@@ -161,6 +166,6 @@ code="$(ask "$domain" /api/oauth/token -d grant_type=refresh_token)"
 if grep -qi 'cross-site' "$reply"; then fail "the form post of an app to /api/oauth/token is refused (status $code)"; fi
 
 deploy upgrade
-answers "$domain"
+answers "$domain" "$new_instance"
 
 echo "OK: the guide's values install and upgrade Nocturne, and each of its hosts and API paths answers"

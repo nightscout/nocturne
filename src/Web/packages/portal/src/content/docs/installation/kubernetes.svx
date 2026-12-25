@@ -1,0 +1,174 @@
+---
+title: Kubernetes
+installSteps:
+  step-1-create-the-database: "1"
+  step-2-create-the-secrets: "2"
+  step-3-write-your-values: "3"
+  step-4-install: "4"
+  step-5-create-your-first-site: "5"
+  next-steps: next-steps
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import CodeBlock from '#lib/components/docs/CodeBlock.svelte';
+  import guideValues from '#lib/release/helm/guide-values.yaml?raw';
+</script>
+
+# Kubernetes
+
+This guide installs Nocturne on a Kubernetes cluster with Helm. Use it only if you
+already operate a cluster. On one server, the
+[install script](/docs/installation/install-script) is much less work.
+
+The guide covers one usual setup. The
+[README of the chart](https://github.com/nightscout/nocturne/blob/main/deploy/helm/nocturne/README.md)
+has every setting, Argo CD, managed databases and telemetry.
+
+## Before you start
+
+You need:
+
+- Kubernetes 1.27 or newer, and Helm 3.10 or newer.
+- A Nocturne release that is newer than 0.4.1. A first install with older charts does
+  not finish on your own database.
+- A PostgreSQL 17 server that the cluster can connect to, with its administrator
+  password. Your health data is in this database, so make sure that it has backups. To
+  look at Nocturne first, see [Try it with a built-in database](#try-it-with-a-built-in-database).
+- An ingress controller, such as Traefik.
+- A domain with an **A** record for `nocturne.example.com` and a wildcard **A** record for
+  `*.nocturne.example.com`. Both point at your ingress controller.
+- A way to get wildcard certificates, such as [cert-manager](https://cert-manager.io) with
+  a DNS-01 issuer. The issuer needs access to your DNS provider.
+
+Nocturne uses three names: `nocturne.example.com`, `*.nocturne.example.com` for the sites,
+and `*.share.nocturne.example.com` for public share links. In a certificate, a wildcard
+matches one label only, so the certificate must have all three.
+
+## Step 1: Create the database
+
+Connect to your PostgreSQL server as its administrator and create an empty database:
+
+```sql
+CREATE DATABASE nocturne;
+```
+
+Nocturne must be able to open 130 connections. If `SHOW max_connections;` shows a smaller
+number, increase it.
+
+## Step 2: Create the Secrets
+
+Put the administrator password of the database in `ADMIN_PASSWORD`. If the administrator
+is not `postgres`, change `admin-username` too.
+
+```bash
+read -rs ADMIN_PASSWORD
+kubectl create namespace nocturne
+kubectl -n nocturne create secret generic nocturne-keys \
+  --from-literal=instance-key="$(openssl rand -hex 32)" \
+  --from-literal=data-protection-key="$(openssl rand -hex 32)"
+kubectl -n nocturne create secret generic nocturne-db \
+  --from-literal=admin-username=postgres \
+  --from-literal=admin-password="$ADMIN_PASSWORD" \
+  --from-literal=app-password="$(openssl rand -hex 24)" \
+  --from-literal=migrator-password="$(openssl rand -hex 24)" \
+  --from-literal=web-password="$(openssl rand -hex 24)"
+```
+
+<Callout type="warning" title="Keep a copy of nocturne-keys">
+
+  Keep both keys in a password manager, apart from the backups of the database. Without
+  the instance key, Nocturne cannot read the connector passwords that it stores. Without
+  the data protection key, Nocturne does not start.
+
+</Callout>
+
+## Step 3: Write your values
+
+Copy these lines to a file with the name `my-values.yaml`. Change the domain, the address
+of the database, the class of your ingress controller and the name of your certificate
+issuer.
+
+<CodeBlock code={guideValues} />
+
+If you do not use cert-manager, remove the `annotations` lines and put your certificate in
+the Secret `nocturne-tls`.
+
+You do not list the three names. The chart makes them from `baseDomain`. If you set
+`ingress.host` or `ingress.hosts`, the chart uses only those.
+
+## Step 4: Install
+
+```bash
+helm install nocturne oci://ghcr.io/nightscout/charts/nocturne \
+  --namespace nocturne -f my-values.yaml
+```
+
+Helm first makes the database roles, and then starts Nocturne. This takes some minutes.
+Wait until both pods are ready:
+
+```bash
+kubectl -n nocturne get pods
+```
+
+Then make sure that Nocturne answers:
+
+```bash
+curl https://nocturne.example.com/api/v1/status.json
+```
+
+Before your first site exists, the answer contains `"setupRequired":true`. This is correct.
+
+If a pod does not start, read its log:
+
+```bash
+kubectl -n nocturne logs deploy/nocturne-api
+```
+
+## Step 5: Create your first site
+
+Open [https://nocturne.example.com](https://nocturne.example.com) in a browser. Name your
+first site and create the owner account, with a passkey or a sign-in provider. If you use a
+passkey, register a second device as soon as you can, because there is no password to fall
+back on.
+
+## Next steps
+
+- [Connect your apps and devices](/docs/connecting-apps).
+- Make sure that the backups of your database work.
+
+## Update
+
+A chart starts the Nocturne release that has the same version. Nocturne does not update by
+itself on Kubernetes. To install the newest release, run:
+
+```bash
+helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne \
+  --namespace nocturne -f my-values.yaml
+```
+
+Nocturne is not available until the new version has updated the database.
+
+Each release updates only from the release before it. If you are more than one release
+behind, install each release in order. Add `--version` with the number of the release,
+without the `v`, and wait until the pods are ready before you continue.
+
+<Callout type="info" title="If your chart is version 0.4.1 or older">
+
+  Those charts used the newest images, and a restart sometimes updated Nocturne.
+  With newer charts, only <code>helm upgrade</code> updates it.
+
+</Callout>
+
+## Try it with a built-in database
+
+The chart can run PostgreSQL in the cluster. Use this only to try Nocturne: it has one copy
+of the data, and no backups. In Step 2, create only `nocturne-keys`. In `my-values.yaml`,
+replace the `externalDatabase` and `bootstrap` parts with:
+
+```yaml
+postgresql:
+  enabled: true
+```
+
+The data does not move by itself if you change to your own database later.

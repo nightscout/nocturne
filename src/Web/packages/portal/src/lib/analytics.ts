@@ -54,6 +54,7 @@ export const INSTALL_PLATFORM_IDS = [
   "oracle-cloud",
   "proxmox",
   "home-assistant",
+  "kubernetes",
   "byo-postgres",
   "reverse-proxy",
   "lost-env-file",
