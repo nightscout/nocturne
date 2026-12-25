@@ -51,6 +51,14 @@ public class ConnectorFoodEntryEntity : ITenantScoped, ISystemTimestamped
     public Guid? FoodId { get; set; }
 
     /// <summary>
+    /// The name of the food as the connector source sent it, null on a row stored before it was recorded
+    /// </summary>
+    [Column("food_name")]
+    [MaxLength(ColumnLengths.ConnectorFoodEntry.FoodName)]
+    [FitToColumn]
+    public string? FoodName { get; set; }
+
+    /// <summary>
     /// When the food was consumed
     /// </summary>
     [Column("consumed_at")]
@@ -71,28 +79,28 @@ public class ConnectorFoodEntryEntity : ITenantScoped, ISystemTimestamped
     public string MealName { get; set; } = string.Empty;
 
     /// <summary>
-    /// Total carbs for the entry
+    /// Total carbs for the entry, when the source reports them
     /// </summary>
     [Column("carbs")]
-    public decimal Carbs { get; set; }
+    public decimal? Carbs { get; set; }
 
     /// <summary>
-    /// Total protein for the entry
+    /// Total protein for the entry, when the source reports it
     /// </summary>
     [Column("protein")]
-    public decimal Protein { get; set; }
+    public decimal? Protein { get; set; }
 
     /// <summary>
-    /// Total fat for the entry
+    /// Total fat for the entry, when the source reports it
     /// </summary>
     [Column("fat")]
-    public decimal Fat { get; set; }
+    public decimal? Fat { get; set; }
 
     /// <summary>
-    /// Energy in kilojoules for the consumed serving
+    /// Energy in kilojoules for the consumed serving, when the source reports it
     /// </summary>
     [Column("energy")]
-    public decimal Energy { get; set; }
+    public decimal? Energy { get; set; }
 
     /// <summary>
     /// Dietary fibre in grams for the entry, when the source reports it

@@ -92,7 +92,7 @@ public class MealMatchLinkerTests
         _foodEntryRepository.Verify(
             r => r.AcceptMatchAsync(
                 foodEntryId,
-                It.Is<TreatmentFood>(f => f.CarbIntakeId == carbIntakeId && f.Carbs == 30 && f.TimeOffsetMinutes == 15),
+                It.Is<TreatmentFood>(f => f.Id == foodEntryId && f.CarbIntakeId == carbIntakeId && f.Carbs == 30 && f.TimeOffsetMinutes == 15),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -150,6 +150,54 @@ public class MealMatchLinkerTests
         var outcome = await NewLinker().LinkAsync(foodEntryId, carbIntakeId, 30, 0);
 
         outcome.Should().Be(decided);
+    }
+
+    /// <summary>What <see cref="MealMatchLinker.LinkAsync"/> writes for an entry linked to a carb intake of 48 g.</summary>
+    private async Task<TreatmentFood> LineOfAsync(ConnectorFoodEntry entry, decimal? carbs)
+    {
+        var carbIntakeId = Guid.CreateVersion7();
+        TreatmentFood? line = null;
+        _foodEntryRepository
+            .Setup(r => r.GetByIdAsync(entry.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(entry);
+        _carbIntakeRepository
+            .Setup(r => r.GetByIdAsync(carbIntakeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CarbIntake { Id = carbIntakeId, Carbs = 48 });
+        _foodEntryRepository
+            .Setup(r => r.AcceptMatchAsync(entry.Id, It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, TreatmentFood, CancellationToken>((_, written, _) => line = written)
+            .ReturnsAsync(AcceptMatchOutcome.Linked);
+        await NewLinker().LinkAsync(entry.Id, carbIntakeId, carbs, 0);
+        return line!;
+    }
+
+    [Theory]
+    [InlineData(null, null, 0, true)]
+    [InlineData(null, 12, 12, false)]
+    [InlineData(null, 0, 0, false)]
+    [InlineData(30, null, 30, false)]
+    [InlineData(0, null, 0, false)]
+    public async Task LinkAsync_AssignsNoneOfTheCarbsOnlyWhenNobodyKnowsThem(
+        int? logged, int? chosen, int assigned, bool unknown)
+    {
+        var entry = Entry(Guid.NewGuid());
+        (entry.Carbs, entry.Servings) = (logged, 2);
+
+        var line = await LineOfAsync(entry, chosen);
+
+        (line.Carbs, line.CarbsUnknown).Should().Be((assigned, unknown));
+        line.CarbsPerPortion.Should().Be(unknown ? null : assigned / 2m);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "soup")]
+    public async Task LinkAsync_NamesAFoodTheFoodListDoesNotHoldInTheNote(bool listed, string? note)
+    {
+        var entry = Entry(Guid.NewGuid());
+        (entry.FoodName, entry.FoodId) = ("soup", listed ? Guid.NewGuid() : null);
+
+        (await LineOfAsync(entry, null)).Note.Should().Be(note);
     }
 
     private void VerifyNothingWritten() =>
