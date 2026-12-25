@@ -72,7 +72,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
-    /// The ids among <paramref name="rowIds"/> of boluses and carbs, live or deleted, whose duplicate group holds another
+    /// The ids among <paramref name="rowIds"/> of boluses, their extended parts and carbs, live or deleted, whose duplicate group holds another
     /// record that is live: another source reports the same dose. It answers for copies a caller's history clamp hides too.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);

@@ -129,6 +129,31 @@ public class TreatmentClassificationTests : IDisposable
         }
     }
 
+    [Fact]
+    public void AnUnreadExtendedPartLeavesTheInsulinGivenAtOnce() =>
+        _describe(new Treatment { EventType = "Combo Bolus", Insulin = 3, Carbs = 20, Relative = 1, UnreadDoses = UnreadDoses.Rate })
+            .Should().Be("Bolus+CarbIntake");
+
+    /// <summary>The document may have been the bolus that is stored, and what it says now cannot be read.</summary>
+    [Fact]
+    public void AnUnreadExtendedPartAloneDropsNoStoredBolus()
+    {
+        using var context = TestDbContextFactory.CreateInMemoryContext();
+        TreatmentDecomposerDoubles.Build(context.AsFactory())
+            .ClassifyTreatment(new Treatment { EventType = "Combo Bolus", EnteredInsulin = 3, Duration = 60, UnreadDoses = UnreadDoses.Rate })
+            .Keeps.Should().BeEquivalentTo([typeof(Nocturne.Core.Models.V4.Bolus), typeof(Nocturne.Core.Models.V4.TempBasal)]);
+    }
+
+    [Theory]
+    [InlineData(null, null, "TempBasal")]
+    [InlineData(0.0, 0.0, "TempBasal")]
+    [InlineData(2.0, null, "Bolus+TempBasal")]
+    [InlineData(null, 20.0, "CarbIntake+TempBasal")]
+    [InlineData(2.0, 20.0, "Bolus+CarbIntake+TempBasal")]
+    public void AComboBolusWritesItsExtendedPartAndNoEmptyDoseBesideIt(double? insulin, double? carbs, string tables) =>
+        _describe(new Treatment { EventType = "Combo Bolus", Relative = 1, Duration = 60, Insulin = insulin, Carbs = carbs })
+            .Should().Be(tables);
+
     /// <summary>Two records under the event type would be served as two events, such as two site changes.</summary>
     [Theory]
     [InlineData("Snack Bolus", true)]

@@ -72,7 +72,10 @@ internal sealed class BasalSeriesBuilder(
                 continue;
             }
 
-            var point = PointOf(tbStart, delivered, scheduled.Under(tb, tbStart), tb.Origin.ToDeliveryOrigin());
+            var under = scheduled.Under(tb, tbStart);
+            var point = PointOf(
+                tbStart, delivered, under, tb.Origin.ToDeliveryOrigin(),
+                under is null ? tb.KnownBolusRate : tb.ExtendedBolusRate, tb.Beside?.Temp.Origin.ToDeliveryOrigin());
             point.IsMomentary = tb.IsMomentary;
             series.Add(point);
 
@@ -136,9 +139,10 @@ internal sealed class BasalSeriesBuilder(
         series.Add(PointOf(start, rate: null, scheduledRate: null, BasalDeliveryOrigin.Unknown));
     }
 
-    private static BasalPoint PointOf(long timestamp, double? rate, double? scheduledRate, BasalDeliveryOrigin origin)
+    private static BasalPoint PointOf(long timestamp, double? rate, double? scheduledRate, BasalDeliveryOrigin origin, double? extendedBolusRate = null,
+        BasalDeliveryOrigin? besideOrigin = null)
     {
-        var bolus = new BasalPiece(timestamp, timestamp, rate, scheduledRate, NetInsulinAboveSchedule.OriginOf(origin)).Bolus;
+        var bolus = new BasalPiece(timestamp, timestamp, rate, scheduledRate, NetInsulinAboveSchedule.OriginOf(origin), extendedBolusRate).Bolus;
         // An extended bolus with nothing above a known schedule counts as basal, so it is drawn as a temp basal
         var drawnAs = origin == BasalDeliveryOrigin.ExtendedBolus && bolus == 0 ? BasalDeliveryOrigin.Manual : origin;
         return new()
@@ -148,6 +152,7 @@ internal sealed class BasalSeriesBuilder(
             ScheduledRate = scheduledRate,
             ExtendedBolusRate = bolus > 0 ? bolus : null,
             Origin = origin,
+            BesideOrigin = besideOrigin,
             FillColor = ChartColorMapper.FillFromBasalOrigin(drawnAs),
             StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(drawnAs),
         };

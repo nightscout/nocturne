@@ -47,7 +47,7 @@ public class TbrBasedStrategy : IAidDetectionStrategy
 
         return new AidSegmentMetrics
         {
-            AidActivePercent = Percent(delivered.Where(t => t.Origin == TempBasalOrigin.Algorithm), total),
+            AidActivePercent = Percent(delivered.Where(t => (t.Beside?.Temp ?? t).Origin == TempBasalOrigin.Algorithm), total),
             PumpUsePercent = Percent(delivered, total),
             LoopCycleCount = null,
             EnactedCount = null,

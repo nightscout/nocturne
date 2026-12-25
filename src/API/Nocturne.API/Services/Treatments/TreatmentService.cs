@@ -562,7 +562,7 @@ internal class TreatmentService : ITreatmentService
     private static bool IsFromASource => NightscoutPull.IsUnderWay || UpstreamFingerprintScope.IsConnectorPublish;
 
     /// <summary>
-    /// Takes back upstream the boluses among the records <paramref name="copies"/> deleted that
+    /// Takes back upstream the boluses, also those only given over time, among the records <paramref name="copies"/> deleted that
     /// <paramref name="isTakenBack"/> picks, those an upload sent with <c>isValid: false</c>, with what went with them
     /// (<see cref="V4TreatmentChanges.SendTakenBackAsync"/>).
     /// </summary>
@@ -571,7 +571,8 @@ internal class TreatmentService : ITreatmentService
         if (_meals is null || copies is null || IsFromASource)
             return;
 
-        var boluses = copies.DeletedRows.Where(row => row.Model == typeof(Bolus) && isTakenBack(row)).ToList();
+        var boluses = copies.DeletedRows
+            .Where(row => row.Record is Core.Models.V4.Bolus or Core.Models.V4.TempBasal { ExtendedBolusRate: not null } && isTakenBack(row)).ToList();
         if (boluses.Count == 0)
             return;
 
@@ -591,7 +592,7 @@ internal class TreatmentService : ITreatmentService
     /// <summary>The halves an edit or a delete took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
     private static List<V4TreatmentChanges.Row> TakenOutOf(Treatment written, LinkedCopies? copies) =>
     [
-        .. (copies?.DeletedRows ?? []).Where(half => half.Record is Bolus or CarbIntake && !copies!.DeletedCopies.Contains(half.Id)
+        .. (copies?.DeletedRows ?? []).Where(half => HiddenTreatmentCopies.IsDose(half.Record) && !copies!.DeletedCopies.Contains(half.Id)
             && (half.Key != (written.LegacyId ?? written.RecordId?.ToString())
                 || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource))),
     ];

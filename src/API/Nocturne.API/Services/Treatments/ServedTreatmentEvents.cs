@@ -50,7 +50,7 @@ internal sealed class ServedTreatmentEvents(
         {
             var now = await read(
                 [.. moved.SelectMany(row => documents.Contains(row) ? documents[row].SelectMany(rows => rows) : [row]).Distinct()]);
-            // A treatment that took over carbs or a calculation sent apart, and that no write has told of, is left to its
+            // A treatment that took over carbs or a part of its dose sent apart, and that no write has told of, is left to its
             // own write: clients count the carbs where they hold them. A crossed one was told of, and is this write's.
             var crossedIds = crossed.Select(c => c.Document).ToHashSet();
             var leftAlone = now.Served.Where(t => !crossedIds.Contains(t.Id!) && TookPartsUntold(t)).ToHashSet();
@@ -116,7 +116,7 @@ internal sealed class ServedTreatmentEvents(
                     : null;
 
             IEnumerable<Guid> PartsOf(Treatment t) =>
-                now.Calculations[t.RecordId ?? Guid.Empty].Concat(t.CarbsRecordId is { } half ? [half] : []);
+                now.DoseParts[t.RecordId ?? Guid.Empty].Concat(t.CarbsRecordId is { } half ? [half] : []);
 
             IReadOnlyCollection<Guid> CopiesOf(Guid row) => now.Groups.FirstOrDefault(group => group.Contains(row)) ?? [row];
         }, began, again: () => crossed.Select(c => c.Row));
@@ -208,8 +208,8 @@ internal sealed class ServedTreatmentEvents(
             var carbsElsewhere = change.Served.CarbsRecordId is { } carbs
                 && overlapping.Tell(
                     CopiesOf(carbs), document, sent, holdsDocument || LosesItsDocument(carbs), began) == Telling.Elsewhere;
-            if (change.Served.CalculationRecordId is { } calculation && LosesItsDocument(calculation))
-                overlapping.Tell(CopiesOf(calculation), document, sent, creates: true, began);
+            foreach (var part in new[] { change.Served.CalculationRecordId, change.Served.ExtendedRecordId }.OfType<Guid>().Where(LosesItsDocument))
+                overlapping.Tell(CopiesOf(part), document, sent, creates: true, began);
             changes.Add(new ServedChange(
                 carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
                 telling == Telling.Moved || (creates && telling == Telling.Unknown) || (removed.Contains(document) && telling != Telling.Coming)));

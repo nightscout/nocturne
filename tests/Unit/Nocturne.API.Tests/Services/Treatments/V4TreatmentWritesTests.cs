@@ -32,6 +32,7 @@ public class V4TreatmentWritesTests
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
     private readonly Guid _tenant = Guid.CreateVersion7();
+    private readonly Dictionary<Guid, Treatment> _servedOtherwise = [];
     private readonly List<IReadOnlyCollection<string>> _absorbed = [];
     private readonly List<Treatment> _creates = [];
     private IReadOnlyList<IV4Record> _stored = [];
@@ -61,7 +62,7 @@ public class V4TreatmentWritesTests
             .ReturnsAsync((IEnumerable<string> ids, CancellationToken _) => UnderIds<BolusCalculation>(ids));
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) =>
-                new TreatmentReadBack([.. rows.Select(row => ServedAs(Guid.Parse(row.Created.Id!)))], new HashSet<Guid>()));
+                new TreatmentReadBack([.. rows.Select(row => _servedOtherwise.GetValueOrDefault(Guid.Parse(row.Created.Id!)) ?? ServedAs(Guid.Parse(row.Created.Id!)))], new HashSet<Guid>()));
         _sent.Setup(s => s.GetSentDeletedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
         _sent.Setup(s => s.GetSentRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -181,6 +182,31 @@ public class V4TreatmentWritesTests
             true => [(4d, (double?)null)],
             false => new (double?, double?)[] { (4, 25) },
         });
+    }
+
+    /// <summary>Another app sent the carbs of the pulled meal too, and reads show its row in place of the meal's.</summary>
+    [Fact]
+    public async Task ABolusWhoseCarbsAreServedAsAnotherAppsCopy_IsSentAlone()
+    {
+        _bolus.LegacyId = "pulled-meal";
+        _bolus.DataSource = DataSources.NightscoutConnector;
+        var carbs = Carbs(DataSources.NightscoutConnector);
+        carbs.LegacyId = "pulled-meal";
+        var changes = Collecting();
+        changes.Regrouped(
+            new Bolus { Id = _bolus.Id, Timestamp = At, Insulin = 4, CorrelationId = _bolus.CorrelationId, LegacyId = _bolus.LegacyId, DataSource = _bolus.DataSource },
+            null);
+
+        _servedOtherwise[carbs.Id] = new Treatment
+        { Id = carbs.Id.ToString(), LegacyId = "copy", Mills = carbs.Mills, EventType = TreatmentTypes.CarbCorrection, Carbs = 25 };
+        _servedOtherwise[_bolus.Id] = new Treatment
+        {
+            Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
+            LegacyId = _bolus.LegacyId, Insulin = _bolus.Insulin,
+        };
+        await SendAsync(carbs, changes);
+
+        _updates.Should().ContainSingle(sent => sent.Insulin == 4);
     }
 
     [Theory]

@@ -106,4 +106,19 @@ public class CopiedValuesTests
 
         (stored.SmoothedMgdl, stored.UnsmoothedMgdl).Should().Be((110d, 90d));
     }
+
+    /// <summary>The source has no schedule, or another one, so its rate is not the rate here.</summary>
+    [Theory]
+    [InlineData(0.8, 2.0, 2.8)]
+    [InlineData(null, 2.0, 2.0)]
+    public void An_extended_bolus_takes_its_own_rate_and_keeps_the_schedule_of_this_store(double? scheduled, double extended, double rate)
+    {
+        TempBasal Part(double own) => new() { StartTimestamp = At, Rate = own + 0.3, ExtendedBolusRate = own, Origin = TempBasalOrigin.ExtendedBolus };
+        var stored = Part(1);
+        (stored.ScheduledRate, stored.Rate) = (scheduled, (scheduled ?? 0) + 1);
+
+        CopiedValues.Take(stored, Part(1)).Should().BeFalse("only its schedule differs");
+        CopiedValues.Take(stored, Part(extended)).Should().BeTrue();
+        (stored.ExtendedBolusRate, stored.Rate, stored.ScheduledRate).Should().Be((extended, rate, scheduled));
+    }
 }

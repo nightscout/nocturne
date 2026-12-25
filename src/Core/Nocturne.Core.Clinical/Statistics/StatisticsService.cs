@@ -2617,6 +2617,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// suspended temp as well as the suspension counts it once.
     /// </para>
     /// <para>
+    /// An extended bolus the pump gives beside its basal (<see cref="TempBasal.ExtendedBolusRate"/>) is no record of a
+    /// stream: it is laid over the pieces of the others (<see cref="ExtendedBolusOverlay"/>).
+    /// </para>
+    /// <para>
     /// The pieces are records again, so clipping them again changes nothing.
     /// </para>
     /// </remarks>
@@ -2629,7 +2633,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     public static List<TempBasal> ClipOverlappingTempBasals(
         IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, long untilMills)
     {
-        var streams = tempBasals
+        var records = tempBasals as IReadOnlyCollection<TempBasal> ?? [.. tempBasals];
+        var beside = records.Where(tb => tb.ExtendedBolusRate is not null).ToList();
+        if (beside.Count > 0)
+            return ExtendedBolusOverlay.Over(
+                ClipOverlappingTempBasals(records.Where(tb => tb.ExtendedBolusRate is null).ToList(), suspensions, untilMills),
+                beside, untilMills);
+
+        var streams = records
             .GroupBy(TempBasalStreamKey)
             .Select(g => (g.Key, Temps: g.OrderBy(tb => tb.StartMills).ThenBy(tb => tb.EndMills != tb.StartMills).ThenBy(tb => tb.DeliveredRate() is not null).ToList()))
             .OrderByDescending(s => s.Temps.Any(IsLoopTemp))
@@ -2890,7 +2901,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var temps = new DistinctTempBasals(tempBasals).Of(counted);
         var extendedBolusCount = temps.Count(pieces =>
-            pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && DeliveredPieceSplit.Of(tb).Known));
+            pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && DeliveredPieceSplit.Of(tb) is { Known: true } or { Bolus: > 0 }));
 
         var stats = CalculateBolusDeliveryStatistics(
             boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin,

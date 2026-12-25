@@ -350,4 +350,90 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         refused.Should().BeTrue();
         (await HeldAsync()).Should().Equal(IsOldest ? [] : new[] { (2d, 30d) });
     }
+
+    /// <summary>A Combo Bolus of 1.5 U over 90 minutes, with <paramref name="insulin"/> given at once.</summary>
+    private JsonObject Combo(double insulin, bool? isValid = null) => And(Uploaded(insulin, isValid: isValid), d =>
+    {
+        d["eventType"] = "Combo Bolus";
+        if (insulin == 0)
+            d.Remove("insulin");
+        d["enteredinsulin"] = insulin + 1.5;
+        d["splitNow"] = 100 * insulin / (insulin + 1.5);
+        d["splitExt"] = 150 / (insulin + 1.5);
+        d["relative"] = 1;
+        d["duration"] = 90;
+    });
+
+    private async Task<(double Insulin, double Minutes, double Rate)> OneHeldComboAsync()
+    {
+        var document = await TreatmentUpstreamAsync();
+        return (Number(document, "insulin") ?? 0, Number(document, "duration") ?? 0, Number(document, "relative") ?? 0);
+    }
+
+    [Theory]
+    [InlineData("v1 POST", 0)]
+    [InlineData("v1 PUT", 0)]
+    [InlineData("v3 POST", 0)]
+    [InlineData("v1 POST", 1.5)]
+    public async Task AComboBolusTakenBack_LeavesNightscout_AlsoWhenNothingWasGivenAtOnce(string over, double insulin)
+    {
+        await UploadAsync("v1 POST", Combo(insulin));
+        (await OneHeldComboAsync()).Should().Be((insulin, 90, 1));
+
+        await UploadAsync(over, Combo(insulin, isValid: false));
+
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        (await HeldAsync()).Should().BeEmpty();
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    [Fact]
+    public async Task AComboBolusTakenBack_WhoseBolusAPumpStillReports_LeavesThatBolusAloneInNightscout()
+    {
+        await UploadAsync("v1 POST", Combo(1.5));
+        await ReportFromPumpAsync(1.5);
+
+        await UploadAsync("v1 POST", Combo(1.5, isValid: false));
+
+        (await OneHeldComboAsync()).Should().Be((1.5, 0, 0));
+    }
+
+    /// <summary>Both parts are in the other app's document, which stays whole.</summary>
+    [Fact]
+    public async Task CarbsAddedToAComboBolusPulledFromNightscout_LeaveItWhole_WhenAnUploadTakesItBack()
+    {
+        await WriteUpstreamAsync(Treatments, Combo(1.5));
+        await SyncAsync();
+        var pulled = await OneServedAsync();
+        await AddCarbsAsAnotherPersonAsync(30);
+        pulled["isValid"] = false;
+
+        await UploadAsync("v1 POST", pulled);
+
+        var documents = await TreatmentsUpstreamAsync();
+        documents.Sum(d => Number(d, "carbs") ?? 0).Should().Be(30);
+        var combo = documents.Should().ContainSingle(d => (Number(d, "insulin") ?? 0) > 0).Subject;
+        (Number(combo, "insulin"), Number(combo, "duration"), Number(combo, "relative")).Should().Be((1.5, 90, 1));
+    }
+
+    [Theory]
+    [InlineData("v3 length", 60)]
+    [InlineData("v3 length", 0)]
+    [InlineData("v4 delete", 0)]
+    public async Task AnEditOfTheLengthOfAnExtendedBolus_IsWhatNightscoutHolds(string edit, int minutes)
+    {
+        await UploadAsync("v1 POST", Combo(1.5));
+        var part = (string)(await OneV4Async("insulin/temp-basals"))["id"]!;
+
+        await (edit switch
+        {
+            "v3 length" => SendAsync(
+                AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{_uploadId}", new JsonObject { ["duration"] = minutes }),
+            _ => AuthenticatedClient.DeleteAsync($"/api/v4/insulin/temp-basals/{part}"),
+        });
+
+        (await OneHeldComboAsync()).Should().Match<(double Insulin, double Minutes, double Rate)>(
+            held => held.Insulin == 1.5 && held.Minutes == minutes && (minutes == 0 || held.Rate > 0));
+        await AssertPullsBackAsEchoAsync();
+    }
 }

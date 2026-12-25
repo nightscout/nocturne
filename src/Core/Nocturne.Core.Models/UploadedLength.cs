@@ -31,11 +31,12 @@ public static class UploadedLength
 
     /// <summary>
     /// Keeps the length of carbs eaten over a time. The carb intake has no column for it, so the record keeps one no
-    /// uploader sent too, whole (<see cref="Treatment.DisownDuration"/>). A length sent beside insulin is the bolus's.
+    /// uploader sent too, whole (<see cref="Treatment.DisownDuration"/>). A length sent beside insulin is the bolus's, and one
+    /// with an extended part (<see cref="ExtendedBolusPart"/>) is that part's.
     /// </summary>
     public static Dictionary<string, object?>? KeepOfCarbs(Dictionary<string, object?>? record, Treatment treatment)
     {
-        if (treatment.LengthInMilliseconds == 0 || treatment.Insulin is > 0)
+        if (treatment.LengthInMilliseconds == 0 || treatment.Insulin is > 0 || ExtendedBolusPart.Of(treatment) is not null)
             return record;
 
         record = Keep(record, treatment);
@@ -60,6 +61,13 @@ public static class UploadedLength
             record!.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
         return record;
     }
+
+    /// <summary>
+    /// <paramref name="record"/>, the fields of carbs whose write takes the extended part beside them away, as one of no
+    /// length and no split.
+    /// </summary>
+    public static Dictionary<string, object?> WithoutPart(Dictionary<string, object?>? record) =>
+        UploadedRest.KeepNoMore(KeptField.Add(record, StateSpanMetadataExtensions.UploadedDurationKey, 0d));
 
     /// <summary>Whether <paramref name="record"/> says how long its treatment lasted, also when that is no time.</summary>
     public static bool IsKept(IReadOnlyDictionary<string, object?>? record) =>

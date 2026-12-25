@@ -47,6 +47,7 @@ public sealed class ServedRowChangesTests : IDisposable
     private readonly CarbIntakeRepository _carbs;
     private readonly NoteRepository _notes;
     private readonly BolusCalculationRepository _calculations;
+    private readonly TempBasalRepository _tempBasals;
     private readonly IV4ToLegacyProjectionService _projection;
     private readonly ServedRowChanges _changes;
     private readonly ITreatmentService _service;
@@ -83,20 +84,20 @@ public sealed class ServedRowChangesTests : IDisposable
         _notes = new NoteRepository(_contexts, linker, audit, NullLogger<NoteRepository>.Instance, changes);
         var checks = new BGCheckRepository(_contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes);
         var events = new DeviceEventRepository(_contexts, linker, audit, NullLogger<DeviceEventRepository>.Instance, changes);
-        var tempBasals = new TempBasalRepository(_contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, changes);
+        _tempBasals = new TempBasalRepository(_contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, changes);
         _calculations = new BolusCalculationRepository(_contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance, changes);
         var decomposer = TreatmentDecomposerDoubles.Build(
-            _contexts, bolus: _boluses, tempBasal: tempBasals, carbIntake: _carbs, bgCheck: checks, note: _notes,
+            _contexts, bolus: _boluses, tempBasal: _tempBasals, carbIntake: _carbs, bgCheck: checks, note: _notes,
             deviceEvent: events, bolusCalculation: _calculations, foods: foods.Object, audit: audit, changes: changes);
         var sink = new CompositeDataEventSink<Treatment>([new SignalRTreatmentEventSink(broadcast.Object), writeBack.Object]);
         _projection = new V4ToLegacyProjectionService(
             TestLegacyRepositories.Of(
                 boluses: _boluses, carbIntakes: _carbs, bgChecks: checks, notes: _notes, deviceEvents: events,
-                tempBasals: tempBasals, bolusCalculations: _calculations),
+                tempBasals: _tempBasals, bolusCalculations: _calculations),
             foods.Object, _contexts, NullLogger<V4ToLegacyProjectionService>.Instance);
         _changes = new ServedRowChanges(_projection, sink, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance);
         _service = WritingTreatmentService.Over(
-            decomposer, tempBasals, _boluses, _carbs, checks, _notes, events, _calculations, _contexts, foods.Object, sink, hiddenCopies);
+            decomposer, _tempBasals, _boluses, _carbs, checks, _notes, events, _calculations, _contexts, foods.Object, sink, hiddenCopies);
     }
 
     public void Dispose() => _db.Dispose();
@@ -379,6 +380,56 @@ public sealed class ServedRowChangesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_v4_delete_and_restore_of_the_extended_part_of_a_combo_bolus_update_the_dose()
+    {
+        await UploadAsync(Combo());
+        var extended = await SingleIdAsync(db => db.TempBasals.Select(t => t.Id));
+
+        await DeleteAsync(typeof(TempBasal), extended, () => _tempBasals.DeleteAsync(extended, WriteOrigin.Live));
+
+        _sent.Select(s => s.Action).Should().Equal("update");
+        await HoldsWhatReadsServeAsync(1);
+        Held().Single().Relative.Should().BeNull();
+
+        await DeleteAsync(typeof(TempBasal), extended, () => _tempBasals.RestoreAsync(extended, WriteOrigin.Live));
+
+        _sent.Select(s => s.Action).Should().Equal("update", "update");
+        await HoldsWhatReadsServeAsync(1);
+        Held().Single().Relative.Should().Be(1.5);
+    }
+
+    [Fact]
+    public async Task A_v4_delete_and_restore_of_a_combo_boluss_dose_leave_and_take_back_its_extended_part()
+    {
+        await UploadAsync(Combo());
+        var held = Held().Single().Id;
+        var bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
+
+        await DeleteAsync(typeof(Bolus), bolus, () => _boluses.DeleteAsync(bolus, WriteOrigin.Live));
+
+        _sent.Select(s => s.Action).Should().Equal("delete", "create");
+        await HoldsWhatReadsServeAsync(1);
+        Held().Single().Relative.Should().Be(1.5);
+        Held().Single().Id.Should().NotBe(held);
+
+        await DeleteAsync(typeof(Bolus), bolus, () => _boluses.RestoreAsync(bolus, WriteOrigin.Live));
+
+        await HoldsWhatReadsServeAsync(1);
+        Held().Single().Id.Should().Be(held);
+    }
+
+    [Fact]
+    public async Task A_time_range_takes_a_combo_bolus_as_one_treatment()
+    {
+        await UploadAsync(Combo());
+
+        (await _service.DeleteTreatmentsAsync(Window(At.AddMinutes(-1), At.AddMinutes(1)))).Should().Be(1);
+
+        _sent.Select(s => s.Action).Should().Equal("delete");
+        await HoldsWhatReadsServeAsync(0);
+    }
+
+    [Fact]
     public async Task A_v4_delete_of_a_span_takes_its_treatment_from_clients()
     {
         var span = await AddSpanAsync("override-1", First);
@@ -642,6 +693,13 @@ public sealed class ServedRowChangesTests : IDisposable
         var wizard = Dose("Bolus Wizard", First);
         (wizard.Carbs, wizard.InsulinOnBoard) = (null, 0.7);
         return wizard;
+    }
+
+    private Treatment Combo()
+    {
+        var combo = Dose("Combo Bolus", First);
+        (combo.Carbs, combo.Relative, combo.Duration) = (null, 1.5, 120);
+        return combo;
     }
 
     private Treatment Dose(string eventType, string source, double minutes = 0)

@@ -41,6 +41,8 @@ public static class UnreadDoseFields
     /// </remarks>
     private static bool HoldsUnreadRate(JsonElement document, Treatment treatment)
     {
+        if (ExtendedBolusPart.IsComboBolus(treatment.EventType))
+            return ExtendedBolusPart.Of(treatment) is null && HoldsUnreadExtendedPart(document, treatment);
         if (!TreatmentTypes.IsTempBasal(treatment.EventType))
             return false;
         var duration = treatment.DurationInMilliseconds is null or 0 ? Given(document, "duration") : null;
@@ -61,6 +63,20 @@ public static class UnreadDoseFields
     }
 
     private static readonly JsonSerializerOptions NumberOptions = new() { Converters = { new FlexibleNullableDoubleConverter() } };
+
+    /// <summary>
+    ///     Whether a Combo Bolus gave insulin over time, or may have, and its rate or its length cannot be read. One that
+    ///     says nothing of either, or a length of zero, has no such part.
+    /// </summary>
+    private static bool HoldsUnreadExtendedPart(JsonElement document, Treatment treatment)
+    {
+        var length = treatment.DurationInMilliseconds is null or 0 ? Given(document, "duration") : null;
+        if ((length is null && treatment.DurationInMilliseconds is null or 0) || (length is { } sent && IsZero(sent)))
+            return false;
+        JsonElement?[] amounts = [Given(document, "relative"), Given(document, "enteredinsulin")];
+        return amounts.Any(a => a is { } amount && !IsRead(amount))
+            || (length is { } unread && !IsRead(unread) && amounts.Any(a => a is { } amount && !IsZero(amount)));
+    }
 
     private static bool IsRead(JsonElement value) => value.Deserialize<double?>(NumberOptions) is not null;
 

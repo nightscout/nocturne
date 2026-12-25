@@ -124,6 +124,15 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
                         Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, CorrelationId = meal, Carbs = 20 + i % 7,
                         Timestamp = at.AddHours(i % 72 - 48),
                     });
+                    if (i % 18 == 0)
+                    {
+                        // The extended part of a Combo Bolus, some of them moved away from their dose.
+                        db.TempBasals.Add(new TempBasalEntity
+                        {
+                            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, CorrelationId = meal, Rate = 1, ExtendedBolusRate = 1,
+                            Origin = "ExtendedBolus", Timestamp = at.AddHours(i % 4 == 0 ? 0 : -10), EndTimestamp = at.AddHours(i % 4 == 0 ? 1 : -9),
+                        });
+                    }
                     if (i % 27 == 0)
                     {
                         db.Boluses.Add(new BolusEntity

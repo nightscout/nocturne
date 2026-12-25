@@ -37,12 +37,13 @@ public sealed class ScheduledBasal
     /// <summary>
     /// The one rate the whole of <paramref name="temp"/> is measured against: its own, or for an extended bolus that
     /// reports none the rate at its start, since it runs at that rate plus the bolus until it ends.
+    /// Where it ran over another temp basal, that one is measured as it is alone.
     /// </summary>
     private double? Measured(TempBasal temp) =>
         temp.ScheduledRate ?? (IsMeasuredAtItsStart(temp) ? At(temp.RecordStartMills) : null);
 
     private static bool IsMeasuredAtItsStart(TempBasal temp) =>
-        temp.ScheduledRate is null && temp.Origin == TempBasalOrigin.ExtendedBolus;
+        temp is { ScheduledRate: null, Origin: TempBasalOrigin.ExtendedBolus, Beside: null };
 
     /// <summary>
     /// Where the profile and the overrides must be read from to measure <paramref name="temps"/> from

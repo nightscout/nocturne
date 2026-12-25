@@ -294,6 +294,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             {
                 if (scheduleAsRead)
                     await ForgetUnknownSchedulesAsync(recordList, source, cancellationToken);
+                // Another server's record may come from before it had a schedule.
+                await new RelativeTempBasalRates(_basalRateResolver).ResolveAsync(
+                    recordList.Where(t => t is { ExtendedBolusRate: not null, ScheduledRate: null }), cancellationToken);
                 await ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken);
             });
 

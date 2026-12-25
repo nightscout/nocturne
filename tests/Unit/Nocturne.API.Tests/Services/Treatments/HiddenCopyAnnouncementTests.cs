@@ -1397,6 +1397,97 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>A Combo Bolus as AAPS sends one: all of it extended.</summary>
+    private const string ExtendedOnly = "Combo Bolus with nothing at once";
+
+    [Theory]
+    [InlineData("Combo Bolus")]
+    [InlineData(ExtendedOnly)]
+    public async Task A_combo_bolus_is_created_changed_and_taken_back_as_one_treatment(string combo)
+    {
+        var id = await UploadAsync(Combo(combo));
+        _sent.Should().Equal(("create", id));
+        await HoldsWhatReadsServeAsync(id);
+        Forget();
+
+        var longer = Combo(combo);
+        longer.Id = id;
+        longer.Duration = 90;
+        await Service.UpdateTreatmentAsync(id, longer);
+        _sent.Should().Equal(("update", id));
+        _writeBack.Should().Equal(("update", id));
+        await HoldsWhatReadsServeAsync(id);
+        Forget();
+
+        await Service.DeleteTreatmentAsync(id);
+        _sent.Should().Equal(("delete", id));
+        await HoldsWhatReadsServeAsync();
+        await HoldsShownRecordsAsync();
+    }
+
+    [Theory]
+    [InlineData("Combo Bolus")]
+    [InlineData(ExtendedOnly)]
+    public async Task A_combo_bolus_two_sources_report_is_served_once(string combo)
+    {
+        await UploadAsync(Combo(combo));
+        await UploadAsync(Combo(combo, OtherPump));
+
+        (await ServedAsync()).Should().ContainSingle().Which.SetRelative.Should().Be(0.8);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>Of a dose two apps report, the one its app takes back goes whole, and the other stays whole.</summary>
+    [Theory]
+    [InlineData("Combo Bolus", true)]
+    [InlineData("Combo Bolus", false)]
+    [InlineData(ExtendedOnly, true)]
+    [InlineData(ExtendedOnly, false)]
+    public async Task A_combo_bolus_its_app_takes_back_leaves_the_copy_of_another_app_whole(string combo, bool shownOne)
+    {
+        var ids = new[] { Combo(combo), Combo(combo, OtherPump) };
+        string[] keys = [ids[0].Id!, ids[1].Id!];
+        await UploadAsync(ids[0]);
+        await UploadAsync(ids[1]);
+        var shown = (await ServedAsync()).Should().ContainSingle().Which.LegacyId;
+        var taken = shownOne ? shown! : keys.Single(key => key != shown);
+
+        (await Service.GetUploadedTreatmentAsync(taken))!.SetRelative.Should().Be(0.8, "an upload is read with its extended part");
+        await Service.TakeBackTreatmentAsync(taken);
+
+        var left = (await ServedAsync()).Should().ContainSingle().Which;
+        left.LegacyId.Should().Be(keys.Single(key => key != taken));
+        (left.SetRelative, left.Duration).Should().Be((0.8, 60));
+        await HoldsWhatReadsServeAsync();
+
+        await Service.TakeBackTreatmentAsync(left.LegacyId!);
+        (await ServedAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_combo_bolus_taken_back_leaves_the_extended_part_that_alone_another_app_reports()
+    {
+        await UploadAsync(Combo(ExtendedOnly, OtherPump));
+        var whole = Combo("Combo Bolus");
+        var key = whole.Id!;
+        await UploadAsync(whole);
+
+        await Service.TakeBackTreatmentAsync(key);
+
+        var left = (await ServedAsync()).Should().ContainSingle().Which;
+        (left.SetRelative, left.Insulin).Should().Be((0.8, null));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    private Treatment Combo(string combo, string source = Pump)
+    {
+        var treatment = Dose("Combo Bolus", source);
+        (treatment.Relative, treatment.Duration) = (0.8, 60);
+        if (combo == ExtendedOnly)
+            treatment.Insulin = treatment.Carbs = null;
+        return treatment;
+    }
+
     /// <summary>The records of the new type are stored in place of the old ones, under ids no client holds.</summary>
     [Theory]
     [InlineData("Meal Bolus", "Carb Correction", false)]
@@ -1414,6 +1505,14 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Bolus Wizard", UndosedWizard, true)]
     [InlineData(UndosedWizard, "Bolus Wizard", false)]
     [InlineData(UndosedWizard, "Bolus Wizard", true)]
+    [InlineData("Combo Bolus", "Meal Bolus", false)]
+    [InlineData("Combo Bolus", "Meal Bolus", true)]
+    [InlineData("Meal Bolus", "Combo Bolus", false)]
+    [InlineData("Combo Bolus", ExtendedOnly, true)]
+    [InlineData(ExtendedOnly, "Combo Bolus", false)]
+    [InlineData(ExtendedOnly, "Combo Bolus", true)]
+    [InlineData(ExtendedOnly, "Correction Bolus", true)]
+    [InlineData("Carb Correction", ExtendedOnly, false)]
     public async Task A_retyped_treatment_leaves_clients_what_reads_serve(string from, string to, bool edit)
     {
         var stored = Typed(from);
@@ -1436,7 +1535,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         Treatment Typed(string eventType)
         {
-            var treatment = Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
+            var treatment = eventType is "Combo Bolus" or ExtendedOnly ? Combo(eventType)
+                : Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
             if (eventType == UndosedWizard)
                 treatment.Insulin = null;
             treatment.Notes = eventType == "Temp Basal" ? null : "before lunch";
@@ -2474,6 +2574,26 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         _v1.Should().ContainSingle();
         HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>An extended bolus with nothing at once has a document of its own too, until the dose given at once joins it.</summary>
+    [Fact]
+    public async Task An_extended_part_that_a_legacy_write_gives_a_held_dose_before_its_late_event_counts_once()
+    {
+        await UploadAsync(Dose("Correction Bolus", Relay));
+        var extended = Combo(ExtendedOnly);
+        var key = extended.Id;
+        await UploadAsync(extended);
+        await HoldsWhatReadsServeAsync();
+        var writer = Writer(new Between(
+            WriteStep.BeforeTheSend, () => UploadAsync(Resent(Combo("Combo Bolus"), key))));
+        var again = Resent(Combo(ExtendedOnly), key);
+        again.Duration = 90;
+
+        await writer.CreateTreatmentsAsync([again]);
+
+        _v1.Should().ContainSingle();
         await HoldsWhatReadsServeAsync();
     }
 

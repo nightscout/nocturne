@@ -115,15 +115,19 @@ internal static class CopiedValues
             c.InsulinRecommendationForCarbs, c.CarbRatio, c.InsulinProgrammed, c.EnteredInsulin, c.SplitNow, c.SplitExt, c.PreBolus));
     }
 
-    /// <remarks>The scheduled rate and the origin are judged here, against the schedule and the snapshots this store has.</remarks>
+    /// <remarks>
+    /// The scheduled rate and the origin are judged here, against the schedule and the snapshots this store has. The rate of
+    /// an extended bolus beside the basal is that schedule plus its own.
+    /// </remarks>
     private static bool TempBasal(TempBasal to, TempBasal from)
     {
         var before = Of(to);
         (to.StartTimestamp, to.EndTimestamp, to.UtcOffset) = (from.StartTimestamp, from.EndTimestamp ?? to.EndTimestamp, from.UtcOffset);
-        (to.Rate, to.Percent) = (from.Rate, from.Percent);
+        (to.ExtendedBolusRate, to.Percent) = (from.ExtendedBolusRate, from.Percent);
+        to.Rate = from.ExtendedBolusRate is { } extended ? (to.ScheduledRate ?? 0) + extended : from.Rate;
         return before != Of(to);
 
-        static ValueKey Of(TempBasal b) => new((b.StartTimestamp, b.EndTimestamp, b.UtcOffset, b.Rate, b.Percent));
+        static ValueKey Of(TempBasal b) => new((b.StartTimestamp, b.EndTimestamp, b.UtcOffset, b.Rate, b.Percent, b.ExtendedBolusRate));
     }
 
     private readonly record struct ValueKey(object Values);

@@ -484,9 +484,10 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         await AddAsync(db.Boluses.Where(e => e.WriterGrantId == null && e.EditedFields == null));
         await AddAsync(db.CarbIntakes.Where(e => e.WriterGrantId == null && e.EditedFields == null));
         await AddAsync(db.BolusCalculations.Where(e => e.WriterGrantId == null));
+        await AddAsync(db.TempBasals.Where(TempBasalRepository.IsExtendedBolus).Where(e => e.WriterGrantId == null));
         return own;
 
-        async Task AddAsync<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase, IWriteBackSent
+        async Task AddAsync<T>(IQueryable<T> rows) where T : class, IV4TimeSeriesEntity, IWriteBackSent
         {
             var untouched = await rows.AsNoTracking()
                 .Where(e => ids.Contains(e.Id)
@@ -524,7 +525,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             return found;
 
         await using var db = await contexts.CreateAsync(ct);
-        foreach (var type in (RecordType[])[RecordType.Bolus, RecordType.CarbIntake])
+        foreach (var type in (RecordType[])[RecordType.Bolus, RecordType.CarbIntake, RecordType.TempBasal])
             found.UnionWith(await DuplicateGroupServing.WithLiveCopiesAsync(db, type, [.. rowIds], ct));
         return found;
     }

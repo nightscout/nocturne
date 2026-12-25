@@ -468,6 +468,71 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(35);
     }
 
+    /// <summary>Another app's extended bolus of 1.5 U over 90 minutes, pulled. Answers its group.</summary>
+    private async Task<Guid> PullExtendedBolusAsync(int? grams = null)
+    {
+        await WriteUpstreamAsync(Treatments, And(Dated(_at), d =>
+        {
+            d["_id"] = MongoObjectId.NewObjectId();
+            d["eventType"] = "Combo Bolus";
+            d["enteredBy"] = "openaps://AndroidAPS";
+            d["enteredinsulin"] = 1.5;
+            d["splitNow"] = 0;
+            d["splitExt"] = 100;
+            d["relative"] = 1;
+            d["duration"] = 90;
+            if (grams is not null)
+                d["carbs"] = grams;
+        }));
+        await SyncAsync();
+        return Guid.Parse((string)(await OneV4Async("insulin/temp-basals"))["correlationId"]!);
+    }
+
+    /// <summary>The length is of the extended part, which upstream has in its own document.</summary>
+    [Fact]
+    public async Task AnEditOfTheExtendedPartOfSuchAMeal_ReachesTheDocumentThatHoldsIt()
+    {
+        await CreateV4Async(Boluses, BolusOf(3, await PullExtendedBolusAsync()));
+        var id = (string)(await StoredAsync(Treatments)).Should().ContainSingle().Subject["_id"]!;
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { ["duration"] = 60 });
+
+        var documents = await TreatmentsUpstreamAsync();
+        documents.Should().HaveCount(2);
+        Number(documents.Should().ContainSingle(d => (Number(d, "relative") ?? 0) > 0).Subject, "duration").Should().Be(60);
+        documents.Sum(d => Number(d, "insulin") ?? 0).Should().Be(3);
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    /// <summary>AAPS's extended bolus is a document of its own upstream, with or without carbs, so its insulin goes up with no other.</summary>
+    [Theory]
+    [InlineData(Carbs, null, false)]
+    [InlineData(Carbs, null, true)]
+    [InlineData(Boluses, null, false)]
+    [InlineData(Boluses, null, true)]
+    [InlineData(Boluses, 25, false)]
+    public async Task ADoseAPersonAddsToAPulledExtendedBolus_IsSentWithoutIt(string route, int? grams, bool editThroughV3)
+    {
+        var group = await PullExtendedBolusAsync(grams);
+
+        await CreateV4Async(route, route == Carbs ? CarbsOf(30, group) : BolusOf(3, group));
+        if (editThroughV3)
+        {
+            var id = (string)(await StoredAsync(Treatments)).Should().ContainSingle().Subject["_id"]!;
+            await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { ["notes"] = "synthetic text" });
+        }
+
+        var documents = await TreatmentsUpstreamAsync();
+        documents.Should().HaveCount(2);
+        documents.Should().ContainSingle(d => (Number(d, "relative") ?? 0) > 0)
+            .Which["enteredBy"]!.ToString().Should().Be("openaps://AndroidAPS");
+        documents.Sum(d => Number(d, "insulin") ?? 0).Should().Be(route == Carbs ? 0 : 3);
+        documents.Sum(d => Number(d, "carbs") ?? 0).Should().Be(route == Carbs ? 30 : grams ?? 0);
+
+        await SyncAsync();
+        (await OneV4Async("insulin/temp-basals"))["extendedBolusRate"]!.GetValue<double>().Should().Be(1);
+    }
+
     /// <summary>The meal's document names both, so its carbs stay in it when they are served with another bolus.</summary>
     [Theory]
     [InlineData(true)]
@@ -545,6 +610,41 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
         (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The extended part stays here with the bolus its connector stored, or alone when nothing was given at once.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CarbsAPersonAddsToAConnectorsComboBolus_AreSentWithoutItsExtendedPart(bool withBolus)
+    {
+        const string remote = DataSources.NocturneRemoteConnector;
+        var group = Guid.CreateVersion7();
+        await using (var scope = OpenScope())
+        {
+            var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
+            if (withBolus)
+                (await treatments.PublishBolusesAsync(
+                    [new Bolus { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Insulin = 1.2, DataSource = remote, LegacyId = "combo-1", CorrelationId = group }],
+                    remote, WriteOrigin.Live)).Should().BeTrue();
+            (await treatments.PublishTempBasalsAsync(
+                [
+                    new TempBasal
+                    {
+                        Id = Guid.CreateVersion7(), StartTimestamp = _at.UtcDateTime, EndTimestamp = _at.UtcDateTime.AddHours(1), Rate = 0.8,
+                        ExtendedBolusRate = 0.8, Origin = TempBasalOrigin.ExtendedBolus, DataSource = remote, LegacyId = "combo-1", CorrelationId = group,
+                    },
+                ],
+                remote, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        await CreateV4Async(Carbs, CarbsOf(30, group));
+
+        var sent = await TreatmentUpstreamAsync();
+        Number(sent, "carbs").Should().Be(30);
+        (Number(sent, "insulin") ?? 0).Should().Be(0);
+        (Number(sent, "relative") ?? 0).Should().Be(0);
+        (Number((await StoredAsync(Treatments)).Should().ContainSingle().Subject, "relative") ?? 0).Should().Be(0.8);
     }
 
     /// <summary>

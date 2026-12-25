@@ -178,10 +178,22 @@ public sealed class InsulinDeliveryReader(
     public Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
         ReadTempBasalsAsync(tempBasalRepository, from, to, ct);
 
-    /// <summary>The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none.</summary>
-    public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct) =>
-        (await tempBasalRepository.GetAsync(null, to, null, null, limit: 1, offset: 0, descending: true, ct: ct))
-        .FirstOrDefault();
+    /// <summary>
+    /// The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none. An
+    /// extended bolus given beside the basal (<see cref="TempBasal.ExtendedBolusRate"/>) sets no basal rate, so it is none.
+    /// </summary>
+    public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct)
+    {
+        const int page = 20;
+        for (var offset = 0; ; offset += page)
+        {
+            var read = (await tempBasalRepository.GetAsync(null, to, null, null, limit: page, offset: offset, descending: true, ct: ct)).ToList();
+            if (read.Find(t => t.ExtendedBolusRate is null) is { } newest)
+                return newest;
+            if (read.Count < page)
+                return null;
+        }
+    }
 
     /// <inheritdoc cref="IStateSpanRepository.GetNewestPumpSuspensionAsync"/>
     public Task<StateSpan?> ReadNewestPumpSuspensionAsync(DateTime to, CancellationToken ct) =>
@@ -271,7 +283,11 @@ public sealed class InsulinDeliveryReader(
 
         var scheduled = new ScheduledBasal(profile.Segments, profile.Overrides);
         foreach (var tb in unfilled)
+        {
             tb.ScheduledRate = scheduled.At(tb.StartMills);
+            if (tb.ExtendedBolusRate is { } extended)
+                tb.Rate = (tb.ScheduledRate ?? 0) + extended;
+        }
     }
 
     private static bool MissesScheduledRate(TempBasal tempBasal) =>
