@@ -28,6 +28,8 @@
     dosesUnreadable?: number;
     /** Carb entries left out because only the graph of the source has them. */
     carbsLeftOut?: number;
+    /** Carbs a sync did not add because the source holds them in exchanges. */
+    carbsInExchanges?: number;
     /** Basal programs left out because Nocturne could not read a rate in them. */
     unreadableBasalPrograms?: UnreadableBasalProgram[];
     /** Records not added because a record from another source uses their ID. */
@@ -45,6 +47,7 @@
     unreadable = 0,
     dosesUnreadable = 0,
     carbsLeftOut = 0,
+    carbsInExchanges = 0,
     unreadableBasalPrograms = [],
     heldByAnotherSource = 0,
     class: className = "",
@@ -112,6 +115,14 @@
     {plural(carbsLeftOut, [
       "# carb entry was not added because only the graph of the source shows it. It can be the same carbs as a meal or a bolus.",
       "# carb entries were not added because only the graph of the source shows them. They can be the same carbs as a meal or a bolus.",
+    ])}
+  </p>
+{/if}
+{#if carbsInExchanges > 0}
+  <p class={className}>
+    {plural(carbsInExchanges, [
+      "The carbs of # bolus were not added because they are in exchanges. Nocturne reads carbs in grams only.",
+      "The carbs of # boluses were not added because they are in exchanges. Nocturne reads carbs in grams only.",
     ])}
   </p>
 {/if}

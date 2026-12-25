@@ -225,6 +225,7 @@
               unreadable={result.itemsUnreadable}
               dosesUnreadable={result.dosesUnreadable}
               carbsLeftOut={result.carbsLeftOut}
+              carbsInExchanges={result.carbsInExchanges}
               unreadableBasalPrograms={result.unreadableBasalPrograms}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
             />

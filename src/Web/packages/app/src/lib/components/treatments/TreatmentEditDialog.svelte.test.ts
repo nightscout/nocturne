@@ -23,7 +23,10 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import { BolusType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
-import { toUpdateEntryInput } from "#routes/(authenticated)/reports/treatments/entry-request.js";
+import {
+  toCreateEntryInput,
+  toUpdateEntryInput,
+} from "#routes/(authenticated)/reports/treatments/entry-request.js";
 
 async function openWith(record: EntryRecord | null, onSave = vi.fn()) {
   await renderDialog(TreatmentEditDialog, {
@@ -163,6 +166,42 @@ describe("TreatmentEditDialog", () => {
     });
     await expect.element(type).toBeEnabled();
     await expect.element(reason).not.toBeInTheDocument();
+  });
+
+  it("holds a new dual bolus until its parts are entered, and sends them", async () => {
+    const onSave = await openWith({ kind: "bolus", data: { mills, insulin: 5 } });
+    const save = page.getByRole("button", { name: "Create record" });
+
+    await expect.element(page.getByLabelText("Given at once (U)")).not.toBeInTheDocument();
+    await page.getByLabelText("Bolus type").click();
+    await page.getByRole("option", { name: "Dual" }).click();
+    await expect.element(page.getByText(/Enter the insulin given at once/)).toBeVisible();
+    await expect.element(page.getByText(/Enter the duration/)).toBeVisible();
+    await expect.element(save).toBeDisabled();
+    await page.getByLabelText("Given at once (U)").fill("2");
+    await page.getByLabelText("Duration (min)").fill("120");
+    await save.click();
+
+    const saved = onSave.mock.calls[0][0] as EntryRecord;
+    expect(toCreateEntryInput(saved).data).toMatchObject({
+      insulin: 5,
+      bolusType: "Dual",
+      duration: 120,
+      immediateInsulin: 2,
+    });
+  });
+
+  it("fills in the part given at once of a stored dual bolus", async () => {
+    const onSave = await openWith({
+      kind: "bolus",
+      data: { id: "b1", mills, insulin: 5, bolusType: BolusType.Dual, duration: 60 },
+    });
+
+    await page.getByLabelText("Given at once (U)").fill("2");
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    const saved = onSave.mock.calls[0][0] as EntryRecord;
+    expect(toUpdateEntryInput(saved).data).toMatchObject({ duration: 60, immediateInsulin: 2 });
   });
 
   it("says no record is selected when given none", async () => {

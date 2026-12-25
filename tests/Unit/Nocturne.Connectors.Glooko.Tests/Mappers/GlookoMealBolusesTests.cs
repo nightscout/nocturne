@@ -33,6 +33,24 @@ public class GlookoMealBolusesTests
         Pair(At("m", (0, 60)), At("b", (10, 60), (2, 60))).BolusOfMeal.Should().Equal(new Dictionary<string, string> { ["m0"] = "b1" });
     }
 
+    [Fact]
+    public void A_bolus_is_followed_to_its_stored_row_and_a_meal_whose_bolus_has_no_id_waits()
+    {
+        var boluses = At("b", (0, 60), (60, 45), (120, 30));
+        foreach (var bolus in boluses)
+            bolus.SyncIdentifier = bolus.LegacyId;
+        var meals = At("m", (0, 60), (60, 45), (120, 30));
+        var pairs = Pair(meals, boluses);
+        boluses[1].LegacyId = null;
+        List<CarbIntake> carbs = [boluses[0], boluses[1], .. meals];
+
+        var followed = pairs.FollowStored(carbs, [new CarbIntake { SyncIdentifier = "b0", LegacyId = "first" }]);
+
+        followed.BolusOfMeal.Should().Equal(new Dictionary<string, string> { ["m0"] = "first" });
+        boluses[0].LegacyId.Should().Be("first");
+        carbs.Should().Equal(boluses[0], boluses[1], meals[0]);
+    }
+
     /// <summary>A partner nearer than the one that is seen can lie outside what was read.</summary>
     [Fact]
     public void Carbs_in_the_margin_belong_to_another_window_unless_their_partner_is_in_this_one()

@@ -102,14 +102,15 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         return FakeHttpHandler.Json(root.ToJsonString());
     }
 
-    private Task<SyncResult> SyncAsync(string? histories, bool recorrect = false, DateTime? from = null)
+    private Task<SyncResult> SyncAsync(
+        string? histories, bool recorrect = false, DateTime? from = null, params SyncDataType[] types)
     {
         _histories = histories;
         var (start, to) = (from?.AddDays(1) ?? Noon.AddDays(-1), Noon.AddDays(1).AddHours(1));
         return _service.SyncDataAsync(
             recorrect
                 ? SyncRequest.Recorrection(start, to)
-                : new SyncRequest { DataTypes = [SyncDataType.CarbIntake], From = start, To = to },
+                : new SyncRequest { DataTypes = [SyncDataType.CarbIntake, .. types], From = start, To = to },
             new GlookoConnectorConfiguration
             {
                 Email = "user@example.com",
@@ -273,8 +274,54 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         (await LiveAsync()).Select(row => row.At).Should().Equal(Noon.AddHours(-2), Noon.AddHours(-2));
     }
 
-    private void WithBolusCarbs(int minute, int carbs) =>
-        _otherSeries = $$$"""],"deliveredBolus":[{"x":{{{NoonX + (minute * 60)}}},"y":5,"data":{"deliveredUnits":5,"carbsInput":{{{carbs}}}}}""";
+    /// <remarks>Every bolus series is in the answer, which a change of an amount needs as proof.</remarks>
+    private void WithBolusCarbs(int minute, int carbs, double units = 5) =>
+        _otherSeries = $$$"""],"automaticBolus":[],"injectionBolus":[],"deliveredBolus":[{"x":{{{NoonX + (minute * 60)}}},"y":{{{units}}},"data":{"deliveredUnits":{{{units}}},"carbsInput":{{{carbs}}}}}""";
+
+    /// <summary>The carbs of a bolus that changed keep their row and its first legacy id.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_meal_and_the_carbs_of_a_bolus_whose_amount_changed_are_one_entry(bool mealStored)
+    {
+        WithBolusCarbs(10, 60, units: 5);
+        await SyncAsync(histories: null, types: SyncDataType.Boluses);
+        var first = await _store.Context.CarbIntakes.AsNoTracking().SingleAsync();
+        if (mealStored)
+        {
+            await StoreAsync(Row("glooko_v3meal_m1", Noon));
+            await LinkFoodAsync(await _store.Context.CarbIntakes.AsNoTracking().SingleAsync(row => row.LegacyId == "glooko_v3meal_m1"));
+        }
+
+        foreach (var units in new[] { 4.0, 3, 5 })
+        {
+            WithBolusCarbs(10, 60, units);
+            (await SyncAsync(Lunch, types: SyncDataType.Boluses)).Success.Should().BeTrue();
+
+            var live = await _store.Context.CarbIntakes.AsNoTracking().Where(row => row.DeletedAt == null).ToListAsync();
+            live.Should().ContainSingle().Which.Id.Should().Be(first.Id);
+            (await _store.Context.Boluses.AsNoTracking().Where(row => row.DeletedAt == null).ToListAsync())
+                .Should().ContainSingle().Which.Insulin.Should().Be(units);
+        }
+
+        if (mealStored)
+            (await _store.Context.TreatmentFoods.AsNoTracking().SingleAsync()).CarbIntakeId.Should().Be(first.Id);
+    }
+
+    /// <summary>A window reads boluses in its margin too, and publishes them.</summary>
+    [Fact]
+    public async Task A_bolus_in_the_margin_whose_amount_changed_is_stored_once()
+    {
+        WithBolusCarbs(0, 60, units: 5);
+        await SyncAsync(NoMeals, types: SyncDataType.Boluses);
+
+        WithBolusCarbs(0, 60, units: 4);
+        await SyncAsync(NoMeals, from: Noon.AddMinutes(20), types: SyncDataType.Boluses);
+
+        (await _store.Context.Boluses.AsNoTracking().Where(row => row.DeletedAt == null).ToListAsync())
+            .Should().ContainSingle().Which.Insulin.Should().Be(4);
+        (await LiveAsync()).Should().ContainSingle();
+    }
 
     /// <summary>The person entered the lunch in the pump and logged it in the app.</summary>
     [Theory]
