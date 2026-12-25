@@ -10,7 +10,9 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { toast } from "svelte-sonner";
-  import { useToastSubmission } from "#lib/forms/index.js";
+  import { FormError, useToastSubmission } from "#lib/forms/index.js";
+  import { missingFoodAmount, holdReasons } from "#lib/components/entries/held-save.svelte.js";
+  import { numberFields, type NumberFields } from "#lib/components/entries/number-fields.js";
   import {
     getFoodEntry,
     getSuggestions,
@@ -49,7 +51,10 @@
   }: Props = $props();
 
   // Form state
-  /** Null while the carbs of the food are unknown and none are typed. */
+  /**
+   * Null while the field is empty: the carbs of the food are unknown and none are typed, or they
+   * were cleared.
+   */
   let carbs = $state<number | null>(null);
   let selectedTime = $state<string>(""); // HH:mm format for time input
   const accept = useToastSubmission("Failed to accept meal match");
@@ -150,11 +155,19 @@
     onOpenChange(false);
   }
 
+  let fieldState = $state<NumberFields>();
+  const originalCarbs = $derived(foodEntry ? (foodEntry.carbs ?? null) : foodEntryCarbs);
+  // A food with unknown carbs is accepted without an amount, and its carbs stay unknown.
+  const heldReasons = $derived(
+    holdReasons(fieldState, originalCarbs == null ? undefined : missingFoodAmount(carbs))
+  );
+
   async function handleAccept() {
     if (!foodEntryId || !carbIntakeId) {
       toast.error("Missing required data");
       return;
     }
+    if (heldReasons.length > 0) return;
 
     await accept.run(async () => {
       await acceptMatch({
@@ -185,7 +198,6 @@
   }
 
   // Calculate scale factor based on carbs adjustment
-  const originalCarbs = $derived(foodEntry ? (foodEntry.carbs ?? null) : foodEntryCarbs);
   const scaleFactor = $derived(originalCarbs && carbs != null ? carbs / originalCarbs : 1);
 
   // Scaled values for display
@@ -259,7 +271,7 @@
         </div>
       {/if}
 
-      <div class="space-y-2">
+      <div class="space-y-2" {@attach numberFields((fields) => (fieldState = fields))}>
         <Label for="carbs">Carbs (g)</Label>
         <div class="flex items-center gap-2">
           <Input
@@ -290,6 +302,7 @@
             The carbs of this food are unknown. Leave the field empty to keep them unknown.
           </p>
         {/if}
+        <FormError issues={fieldState?.typing ? undefined : heldReasons} />
       </div>
 
       <div class="space-y-2">
@@ -344,7 +357,11 @@
       </Button>
       <div class="flex-1"></div>
       <Button type="button" variant="outline" onclick={resetAndClose}>Cancel</Button>
-      <Button type="button" onclick={handleAccept} disabled={accept.busy || dismiss.busy}>
+      <Button
+        type="button"
+        onclick={handleAccept}
+        disabled={accept.busy || dismiss.busy || heldReasons.length > 0}
+      >
         {accept.busy ? "Saving..." : "Accept"}
       </Button>
     </Dialog.Footer>

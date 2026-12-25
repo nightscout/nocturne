@@ -97,6 +97,7 @@
     inlineDia = null;
     inlinePeak = null;
     inlineCurve = "";
+    inlineConcentration = null;
   }
 
   function onInlineFormulationChange() {
@@ -171,6 +172,7 @@
     insulinDia = null;
     insulinPeak = null;
     insulinCurve = "";
+    insulinConcentration = null;
   }
 
   function onDialogFormulationChange() {
