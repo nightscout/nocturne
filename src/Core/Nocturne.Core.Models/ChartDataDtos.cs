@@ -246,6 +246,11 @@ public class BasalPoint
     /// basal, which <see cref="FillColor"/> then colors; <c>null</c> where there is none.
     /// </summary>
     public double? ExtendedBolusRate { get; set; }
+
+    /// <summary><see cref="TempBasal.IsMomentary"/> of the temp basal delivered here.</summary>
+    [JsonIgnore]
+    public bool IsMomentary { get; set; }
+
     public BasalDeliveryOrigin Origin { get; set; }
 
     /// <summary>The origin of the temp basal an extended bolus ran over (<see cref="V4.TempBasal.Beside"/>), for the reports that split the basal by who set it.</summary>

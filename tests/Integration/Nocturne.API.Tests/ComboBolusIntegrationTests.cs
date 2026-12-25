@@ -633,4 +633,17 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         (part["extendedBolusRate"]!.GetValue<double>() * hours).Should().BeApproximately(extended, 1e-9);
         (await V4Async("insulin/boluses")).Sum(b => b["insulin"]!.GetValue<double>()).Should().Be(atOnce);
     }
+
+    [Fact]
+    public async Task OneSentAgainByItsSyncIdentifierAlone_CountsOnce()
+    {
+        await UploadAsync("v1", With(CarePortal, "syncIdentifier", "combo-1"));
+        var again = With(CarePortal, "syncIdentifier", "combo-1");
+        again["notes"] = "pasta";
+        await UploadAsync("v1", again);
+
+        (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["notes"]!.GetValue<string>().Should().Be("pasta");
+        (await V4Async("insulin/temp-basals")).Should().ContainSingle();
+        (await V4Async("insulin/boluses")).Should().ContainSingle();
+    }
 }
