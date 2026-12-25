@@ -269,7 +269,8 @@ public class AlertSetupServiceTests : IDisposable
 
         var status = await Service().GetAsync(CallerId, CancellationToken.None);
 
-        Rule(status, StarterAlertKind.High).Should().BeEquivalentTo(new { Threshold = 250m, IsEnabled = true });
+        Rule(status, StarterAlertKind.High).Should().BeEquivalentTo(
+            new { Threshold = 250m, IsEnabled = false }, "there is no such rule, so no high alert is sent");
     }
 
     [Fact]

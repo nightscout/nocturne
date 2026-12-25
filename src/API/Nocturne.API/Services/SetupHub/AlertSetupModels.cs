@@ -4,6 +4,7 @@ using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.SetupHub;
 
 namespace Nocturne.API.Services.SetupHub;
 
@@ -34,7 +35,7 @@ public enum AlertThresholdSource
 
 /// <param name="Kind">Which starter alert the rule is.</param>
 /// <param name="RuleId">Null until the starter rules are first saved.</param>
-/// <param name="IsEnabled">Whether the rule is on; before the rules are saved, whether it starts on.</param>
+/// <param name="IsEnabled">Whether the rule is on; before any starter rule is saved, whether it starts on. A rule deleted since is off.</param>
 /// <param name="Threshold">
 /// In <see cref="AlertSetupStatus.GlucoseUnits"/>; null for <see cref="StarterAlertKind.NoReadings"/> and when
 /// <paramref name="SetInRuleEditor"/>.
@@ -63,7 +64,8 @@ public record AlertSetupMember(Guid SubjectId, string Name, bool AlertedToUrgent
 /// <param name="ChannelTypesOffered">The channel types that can be chosen instead of this device: those that deliver while Nocturne is closed.</param>
 /// <param name="DeliversWhileClosed">Whether a saved destination that delivers now reaches the caller with no Nocturne page open.</param>
 /// <param name="NeedsDeliveryWhileClosed">Whether the item needs such a destination to be done, as a caregiver's does.</param>
-/// <param name="Verified">Whether the alerts that are on are known to reach someone (<see cref="AlertDeliveryCheck"/>), as the hub shows the item done.</param>
+/// <param name="Verified">Whether the alerts that are on are known to reach someone (<see cref="AlertDeliveryCheck"/>): <paramref name="Problem"/> is null.</param>
+/// <param name="Problem">What keeps them from it, a test not sent yet included.</param>
 /// <param name="Members">The people who can also be sent urgent low alerts; only listed for <see cref="AlertRouting.ToYou"/>.</param>
 /// <param name="RelayRequirement">
 /// What the rules turned on need of the channels when some go through Nocturne Relay: the strictest
@@ -81,6 +83,7 @@ public record AlertSetupStatus(
     bool DeliversWhileClosed,
     bool NeedsDeliveryWhileClosed,
     bool Verified,
+    AlertsProblem? Problem,
     IReadOnlyList<AlertSetupMember> Members,
     RelayChannelRequirement RelayRequirement);
 

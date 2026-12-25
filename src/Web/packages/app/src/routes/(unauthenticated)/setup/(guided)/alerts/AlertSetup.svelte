@@ -43,6 +43,7 @@
   } from "#lib/audio/alarm-sounds.js";
   import { listenForAlertNotifications } from "#lib/stores/alert-notifications.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
+  import { alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -86,7 +87,9 @@
   );
   const needsClosedChannel = $derived(
     status.needsDeliveryWhileClosed &&
-      (!status.deliversWhileClosed || (arrived.length > 0 && !arrivedWhileClosed))
+      !(arrived.length > 0
+        ? arrivedWhileClosed
+        : status.deliversWhileClosed || sent.some((d) => d.deliversWhileClosed))
   );
   const savedChannelToKeep = $derived(
     (status.channels ?? []).some((c) => c.state === AlertChannelState.Stopped && c.typedIn === true)
@@ -382,7 +385,10 @@
         </p>
       {:else if answer === "yes"}
         <p class="text-sm text-muted-foreground" data-testid="alerts-partly-verified">
-          The test alert arrived, but some alerts do not use a channel where it arrived.
+          The test alert arrived, but the setup is not complete.
+          {#if status.problem}
+            {alertsProblemText(status.problem)}
+          {/if}
         </p>
       {:else if answer === "asking" && test}
         {#if asksWhere}

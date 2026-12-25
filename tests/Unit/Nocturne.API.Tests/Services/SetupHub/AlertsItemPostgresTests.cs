@@ -434,6 +434,16 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
     }
 
     [Fact]
+    public async Task A_test_that_would_go_nowhere_is_refused()
+    {
+        var site = await CreateAsync();
+        await site.StartersAsync(site.ThisDevice);
+
+        await FluentActions.Awaiting(() => site.Setup.SendTestAsync(Guid.NewGuid(), CancellationToken.None))
+            .Should().ThrowAsync<ConflictRefusedException>("the alerts go only to another owner's account");
+    }
+
+    [Fact]
     public async Task Anyone_but_a_caregiver_is_done_with_this_device_alone()
     {
         var site = await CreateAsync();
@@ -497,8 +507,8 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
         var (site, rules) = await DoneAsync(null, Discord);
         await site.CaregiverAsync();
         await site.EnableAsync(false, [.. rules.Values]);
-        await site.RuleAsync("Reminder", null, [site.ThisDevice]);
-        await site.ShouldHaveLapsedAsync(new AlertsProblem(AlertsProblemCause.OnlyWhileOpen, NotSent: false));
+        var reminder = await site.RuleAsync("Reminder", null, [site.ThisDevice]);
+        await site.ShouldHaveLapsedAsync(new AlertsProblem(AlertsProblemCause.OnlyWhileOpen, NotSent: false, "Reminder", reminder));
 
         await site.RuleAsync("Night low", null, [Webhook]);
         await site.ShouldBeDoneAsync();

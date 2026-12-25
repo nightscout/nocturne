@@ -16,8 +16,8 @@ namespace Nocturne.API.Services.SetupHub;
 /// <summary>
 /// Whether a tenant's alerts reach someone now: each of its own rules that is on, starter or not,
 /// has a channel that counts as delivering (<see cref="Counts"/>), and each starter has one whose
-/// test alert the owner confirmed arrived. A caregiver's tested channel must also deliver while
-/// Nocturne is closed.
+/// test alert the owner confirmed arrived. For a caregiver that channel must also deliver while
+/// Nocturne is closed, or, when no starter is on, a channel of one of the other rules.
 /// </summary>
 /// <remarks>
 /// A rule of the tenant that is not a starter and has no channels asks for none, so it is left out;
@@ -28,7 +28,7 @@ namespace Nocturne.API.Services.SetupHub;
 public sealed class AlertDeliveryCheck(
     INocturneDbContextFactory contexts,
     ITenantRepository tenants,
-    IAlertRuleRepository rules,
+    IAlertRepository alerts,
     ITenantMembershipRepository members,
     IRelayChannelGate relay,
     TimeProvider time,
@@ -53,23 +53,16 @@ public sealed class AlertDeliveryCheck(
 
     /// <summary>What keeps the tenant's alerts from reaching someone, or null when nothing does.</summary>
     /// <remarks>
-    /// When the item was done before (<paramref name="wasDone"/>), no test is asked for while no starter is on: the test that
-    /// made it done went with the starter it was sent through if that was deleted, and there is none to
-    /// send another through.
+    /// When the item was done before (<paramref name="wasDone"/>), no test is asked for while no starter
+    /// is on: the test that made it done is gone if the starter it was sent through was deleted, and
+    /// there is none to send another through.
     /// </remarks>
     public async Task<AlertsProblem?> ProblemAsync(bool wasDone, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
-        var on = await db.AlertRules.AsNoTracking()
-            .Where(r => r.IsEnabled && r.ManagedBy == null)
-            .OrderBy(r => r.SortOrder).ThenBy(r => r.Id)
-            .Select(r => new { r.Id, r.Name, r.StarterKind })
-            .ToListAsync(ct);
-        var channels = await rules.GetChannelsAsync(on.Select(r => r.Id).ToList(), ct);
-        var judged = on
-            .Select(r => new Rule(r.Id, r.Name, r.StarterKind, channels.GetValueOrDefault(r.Id) ?? []))
-            .Where(r => r.Starter is not null || r.Channels.Count > 0)
-            .OrderBy(r => r.Starter is null).ThenBy(r => r.Starter)
+        var judged = (await alerts.GetRulesAsync(ct))
+            .Where(r => r.IsEnabled && r.ManagedBy == null && (r.StarterKind is not null || r.Channels.Count > 0))
+            .OrderBy(r => r.StarterKind is null).ThenBy(r => r.StarterKind)
             .ToList();
         if (judged.Count == 0)
             return new AlertsProblem(AlertsProblemCause.NoAlertOn, NotSent: false);
@@ -82,15 +75,15 @@ public sealed class AlertDeliveryCheck(
         var problems = judged.Select(r => ProblemOf(r, states, tested, caregiver)).OfType<AlertsProblem>().ToList();
         if (problems.Count > 0)
             return problems.Find(p => p.NotSent) ?? problems[0];
-        if (judged.Exists(r => r.Starter is not null))
+        if (judged.Exists(r => r.StarterKind is not null))
             return null;
         if (caregiver && !judged.Exists(r => r.Channels.Any(c => DeliversWhileClosed(c.ChannelType) && Counts(states.Of(c)))))
-            return new AlertsProblem(AlertsProblemCause.OnlyWhileOpen, NotSent: false);
+            return new AlertsProblem(AlertsProblemCause.OnlyWhileOpen, NotSent: false, judged[0].Rule.Name, judged[0].Rule.Id);
         return wasDone || tested.Count > 0 ? null : new AlertsProblem(AlertsProblemCause.NotTested, NotSent: false);
     }
 
     private static AlertsProblem? ProblemOf(
-        Rule rule,
+        AlertRuleRecord rule,
         AlertChannelStates states,
         IReadOnlySet<(ChannelType, string)> tested,
         bool caregiver)
@@ -101,7 +94,7 @@ public sealed class AlertDeliveryCheck(
         var judged = rule.Channels.Select(c => (Channel: c, Verdict: states.Of(c))).ToList();
         if (!judged.Exists(c => Counts(c.Verdict)))
             return NotSending(judged[0].Verdict);
-        if (rule.Starter is null)
+        if (rule.StarterKind is null)
             return null;
 
         var reaching = judged.Where(c => !caregiver || DeliversWhileClosed(c.Channel.ChannelType)).ToList();
@@ -120,7 +113,7 @@ public sealed class AlertDeliveryCheck(
 
         AlertsProblem NotSending(AlertChannelVerdict verdict) => Problem(CauseOf(verdict), notSent: true);
         AlertsProblem Problem(AlertsProblemCause cause, bool notSent) =>
-            new(cause, notSent, rule.Name, rule.Starter is null ? rule.Id : null);
+            new(cause, notSent, rule.Rule.Name, rule.StarterKind is null ? rule.Rule.Id : null);
     }
 
     private static AlertsProblemCause CauseOf(AlertChannelVerdict verdict) => verdict.State switch
@@ -157,6 +150,4 @@ public sealed class AlertDeliveryCheck(
             .Select(g => g.Key)
             .ToHashSet();
     }
-
-    private sealed record Rule(Guid Id, string Name, StarterAlertKind? Starter, IReadOnlyList<AlertRuleChannelSnapshot> Channels);
 }

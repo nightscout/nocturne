@@ -81,7 +81,7 @@ public class AlertSetupService(
             var mgdl = rule is null ? start.Mgdl : StoredMgdl(kind, rule);
             var threshold = StarterAlertRules.Of(kind).Operator is not null;
             return new StarterAlertRule(
-                kind, rule?.Rule.Id, rule?.IsEnabled ?? start.IsEnabled,
+                kind, rule?.Rule.Id, rule?.IsEnabled ?? (starters.Count == 0 && start.IsEnabled),
                 threshold && mgdl is { } shown ? Display(shown, units) : null,
                 SetInRuleEditor: threshold && mgdl is null);
         }).ToList();
@@ -104,13 +104,15 @@ public class AlertSetupService(
             ? await MembersAsync(db, callerId, starters.GetValueOrDefault(StarterAlertKind.UrgentLow), ct)
             : [];
 
+        var problem = await check.ProblemAsync(wasDone: false, ct);
         return new AlertSetupStatus(
             routing, units, starters.Count > 0, starterRules, thresholdsFrom, toThisDevice,
             channels.Select(c => c.Response).ToList(),
             ChannelTypesOffered,
             channels.Any(c => c.Verdict.IsActive && AlertDeliveryCheck.DeliversWhileClosed(c.Channel.ChannelType)),
             routing == AlertRouting.ToYouAsCaregiver,
-            await check.ProblemAsync(wasDone: false, ct) is null,
+            problem is null,
+            problem,
             people,
             starterRules.Where(r => r.IsEnabled).Select(r => RelayRequirementOf(r.Kind, starters.GetValueOrDefault(r.Kind))).DefaultIfEmpty().Max());
     }
@@ -415,6 +417,8 @@ public class AlertSetupService(
             .GroupBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
             .Select(copies => copies.MaxBy(c => c.StopsAt ?? DateTime.MaxValue)!)
             .ToList();
+        if (channels.Count == 0)
+            throw new ConflictRefusedException("The alerts that are on have no channel that sends to you. Choose where alerts go.");
         var fired = await delivery.TestFireAsync(
             rule.Rule.Id, channels, AlertPayloads.Test(rule.Rule.ConditionType, rule.Rule.Name, rule.Rule.Severity, db.TenantId, time.GetUtcNow().UtcDateTime), ct);
 

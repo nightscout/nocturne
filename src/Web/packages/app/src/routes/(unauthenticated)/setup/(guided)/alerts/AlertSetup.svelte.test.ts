@@ -46,6 +46,7 @@ vi.mock("#lib/stores/alert-notifications.svelte.js", () => ({
 }));
 
 import {
+  AlertsProblemCause,
   AlertChannelState,
   AlertRouting,
   AlertThresholdSource,
@@ -663,12 +664,20 @@ describe("alerts guided page", () => {
     });
 
     it("says that some alerts go elsewhere when the test does not finish the setup", async () => {
-      api.confirm.mockImplementation(() => status({ saved: true, verified: false }));
+      api.confirm.mockImplementation(() =>
+        status({
+          saved: true,
+          verified: false,
+          problem: { cause: AlertsProblemCause.NotTested, notSent: false, ruleName: "High" },
+        })
+      );
       await sendFrom({});
       await mail().click();
       await confirm().click();
 
-      await expect.element(page.getByTestId("alerts-partly-verified")).toBeVisible();
+      await expect
+        .element(page.getByTestId("alerts-partly-verified"))
+        .toMatchTextContent(/High: Send a test alert/);
       expect(page.getByTestId("alerts-verified").elements()).toHaveLength(0);
     });
 
@@ -703,6 +712,18 @@ describe("alerts guided page", () => {
 
       await mail().click();
       await expect.element(accept).not.toBeInTheDocument();
+      await expect.element(confirm()).toBeEnabled();
+    });
+
+    it("lets a caregiver confirm a channel of another alert than the first", async () => {
+      await sendFrom({
+        routing: AlertRouting.ToYouAsCaregiver,
+        needsDeliveryWhileClosed: true,
+        deliversWhileClosed: false,
+      });
+      expect(page.getByTestId("alerts-needs-closed-channel").elements()).toHaveLength(0);
+
+      await mail().click();
       await expect.element(confirm()).toBeEnabled();
     });
 

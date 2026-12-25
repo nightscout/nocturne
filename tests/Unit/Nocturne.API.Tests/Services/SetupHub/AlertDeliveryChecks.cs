@@ -16,7 +16,7 @@ internal static class AlertDeliveryChecks
         new(
             contexts,
             new TenantRepository(contexts),
-            new AlertRuleRepository(contexts, TimeProvider.System),
+            new AlertRepository(contexts),
             members ?? new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
             relay ?? TestRelayGate.Off,
             TimeProvider.System,
