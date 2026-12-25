@@ -299,22 +299,6 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         }
     }
 
-    /// <summary>
-    /// Keeps in <paramref name="sentIds"/> that upstream accepted <paramref name="sent"/>. The send stands, so neither
-    /// its caller giving up nor a store that fails ends what is still to be sent.
-    /// </summary>
-    protected async Task RecordSentAsync(IWriteBackSentIds<T> sentIds, IReadOnlyCollection<SentDocument> sent)
-    {
-        try
-        {
-            await sentIds.RecordSentAsync(sent, CancellationToken.None);
-        }
-        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, CancellationToken.None))
-        {
-            _logger.LogWarning(ex, "What Nightscout accepted on {Endpoint} could not be recorded, so a delete of it stays here", Endpoint);
-        }
-    }
-
     /// <returns>The response body, or null when the request failed (counted against the breaker) or write-back is paused.</returns>
     protected async Task<string?> ExchangeAsync(
         NightscoutConnectorConfiguration config, HttpMethod method, string pathAndQuery, CancellationToken ct)

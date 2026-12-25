@@ -63,9 +63,9 @@ public class NightscoutDeviceStatusWriteBackSink(
 
     protected override Task AfterWrittenAsync(
         NightscoutConnectorConfiguration config, IReadOnlyList<DeviceStatus> items, CancellationToken ct) =>
-        RecordSentAsync(sentIds, [.. items
+        sentIds.RecordSentAsync([.. items
             .Where(item => !string.IsNullOrEmpty(item.Id))
-            .Select(item => new SentDocument(item.Id!, IsNocturnes: true))]);
+            .Select(item => new SentDocument(item.Id!, IsNocturnes: true))], CancellationToken.None);
 
     public Task<TResult> DeletingAsync<TResult>(
         IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>

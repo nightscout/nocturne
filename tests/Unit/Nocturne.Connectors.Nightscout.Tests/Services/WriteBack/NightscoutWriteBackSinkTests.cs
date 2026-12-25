@@ -560,6 +560,7 @@ public class NightscoutWriteBackSinkTests
             CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = id, Device = "loop" } });
@@ -966,6 +967,7 @@ public class NightscoutWriteBackSinkTests
             CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[]
@@ -994,6 +996,7 @@ public class NightscoutWriteBackSinkTests
             CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new DeviceStatus { Id = "loop_status_1", Device = "loop" });
@@ -1037,7 +1040,8 @@ public class NightscoutWriteBackSinkTests
         NightscoutCircuitBreaker circuitBreaker,
         Nocturne.Core.Contracts.Multitenancy.ITenantAccessor tenant)
         : NightscoutDeviceStatusWriteBackSink(
-            httpClient, configLoader, circuitBreaker, tenant, NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance)
+            httpClient, configLoader, circuitBreaker, tenant, Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
+            NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance)
     {
         public List<DeviceStatus> Written { get; } = [];
 
@@ -1060,6 +1064,7 @@ public class NightscoutWriteBackSinkTests
             CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            Mock.Of<IWriteBackSentIds<DeviceStatus>>(),
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = "a", Device = "loop" }, new DeviceStatus { Id = "b", Device = "loop" } });

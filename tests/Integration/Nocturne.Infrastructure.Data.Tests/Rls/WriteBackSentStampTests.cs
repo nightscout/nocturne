@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -85,6 +86,24 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
                 [unkeyedCarbs] = "unkeyed",
                 [tombstone] = "earlier",
             });
+    }
+
+    [Fact]
+    public async Task AClampedMembersOldDeviceStatus_KeepsTheIdItWasSentUnder()
+    {
+        var id = MongoObjectId.NewObjectId();
+        var row = Guid.CreateVersion7();
+        await using (var owner = await OwnerAsync())
+        {
+            owner.UploaderSnapshots.Add(new UploaderSnapshotEntity { Id = row, LegacyId = id, Timestamp = DateTime.UtcNow.AddDays(-3), Battery = 40 });
+            await owner.SaveChangesAsync();
+        }
+
+        await using var scope = ClampedScope();
+        await scope.ServiceProvider.GetRequiredService<IWriteBackSentIds<DeviceStatus>>().RecordSentAsync([new SentDocument(id, true)]);
+
+        await using var check = await OwnerAsync();
+        (await check.UploaderSnapshots.SingleAsync(e => e.Id == row)).WriteBackSentId.Should().Be(id);
     }
 
     /// <summary>

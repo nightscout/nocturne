@@ -62,9 +62,9 @@ public abstract class NightscoutUpsertWriteBackSink<T>(
 
     protected override Task AfterWrittenAsync(
         NightscoutConnectorConfiguration config, IReadOnlyList<T> items, CancellationToken ct) =>
-        RecordSentAsync(sentIds, [.. items
+        sentIds.RecordSentAsync([.. items
             .Where(item => !string.IsNullOrEmpty(idOf(item)))
-            .Select(item => new SentDocument(idOf(item)!, !MongoObjectId.IsObjectIdAnyCase(idOf(item)) || IsNewHere(item)))]);
+            .Select(item => new SentDocument(idOf(item)!, !MongoObjectId.IsObjectIdAnyCase(idOf(item)) || IsNewHere(item)))], CancellationToken.None);
 
     public Task<TResult> DeletingAsync<TResult>(
         IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>

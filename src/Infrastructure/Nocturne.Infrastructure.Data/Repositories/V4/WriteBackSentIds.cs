@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
@@ -9,7 +10,7 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
 /// <summary><see cref="IWriteBackSentIds{T}"/> over the rows of one kind of document.</summary>
-public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts) : IWriteBackSentIds<T>
+public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts, ILogger logger) : IWriteBackSentIds<T>
 {
     /// <summary>A stored row of a document, deleted ones included.</summary>
     /// <param name="Id">The row's id.</param>
@@ -39,6 +40,18 @@ public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts) : 
         if (sent.Count == 0)
             return;
 
+        try
+        {
+            await StampAsync(sent, ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "{Count} documents upstream accepted could not be recorded, so a delete of them stays here", sent.Count);
+        }
+    }
+
+    private async Task StampAsync(IReadOnlyCollection<SentDocument> sent, CancellationToken ct)
+    {
         await using var db = await contexts.CreateAsync(ct);
         await db.WriteWithHistoryClampLiftedAsync(
             async token =>
@@ -94,7 +107,8 @@ public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts) : 
 /// else the uuid of the row that anchors it, which is the row of its extras while it has no snapshot. An edit that adds
 /// a snapshot can change that id, so the rows of one status may keep more than one.
 /// </summary>
-public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts) : WriteBackSentIds<DeviceStatus>(contexts)
+public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILogger<DeviceStatusSentIds> logger)
+    : WriteBackSentIds<DeviceStatus>(contexts, logger)
 {
     private sealed record Part(
         Guid Id, string? LegacyId, Guid? CorrelationId, string? DataSource, string? SentId, bool IsDeleted, bool IsSnapshot);
@@ -156,7 +170,8 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts) : Wr
 }
 
 /// <summary>The sent ids of foods, each one row that a delete keeps and a create of the same id restores.</summary>
-public sealed class FoodSentIds(INocturneDbContextFactory contexts) : WriteBackSentIds<Food>(contexts)
+public sealed class FoodSentIds(INocturneDbContextFactory contexts, ILogger<FoodSentIds> logger)
+    : WriteBackSentIds<Food>(contexts, logger)
 {
     protected override async Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> RowsAsync(
         NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct)
@@ -180,7 +195,8 @@ public sealed class FoodSentIds(INocturneDbContextFactory contexts) : WriteBackS
 }
 
 /// <summary>The sent ids of profile documents, over the therapy settings, which hold one row for each profile of a document.</summary>
-public sealed class ProfileSentIds(INocturneDbContextFactory contexts) : WriteBackSentIds<Profile>(contexts)
+public sealed class ProfileSentIds(INocturneDbContextFactory contexts, ILogger<ProfileSentIds> logger)
+    : WriteBackSentIds<Profile>(contexts, logger)
 {
     protected override Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> RowsAsync(
         NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct) => StoredRowsAsync(db, ids, ct);

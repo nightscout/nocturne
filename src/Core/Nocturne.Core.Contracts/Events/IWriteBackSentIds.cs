@@ -17,6 +17,10 @@ public interface IWriteBackSentIds<T>
     /// Keeps that upstream accepted each of <paramref name="sent"/>. One that is not proven yet becomes so only when
     /// it <see cref="SentDocument.IsNocturnes"/> and no live row of it is one the Nightscout connector pulled.
     /// </summary>
+    /// <remarks>
+    /// The send stands whatever becomes of this, so a store that fails is logged and never reaches the caller, and a
+    /// caller passes no token of a request that may be dropped.
+    /// </remarks>
     Task RecordSentAsync(IReadOnlyCollection<SentDocument> sent, CancellationToken ct = default);
 
     /// <summary>The ids upstream holds the documents <paramref name="ids"/> name under, those of proven ones alone.</summary>
