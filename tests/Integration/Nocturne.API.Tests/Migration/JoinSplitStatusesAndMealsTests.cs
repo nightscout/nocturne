@@ -289,6 +289,20 @@ public partial class JoinSplitStatusesAndMealsTests(ApiIntegrationTestFixture fi
     }
 
     [Fact]
+    public async Task Carbs_that_two_boluses_could_be_with_stay_apart()
+    {
+        var id = Guid.NewGuid().ToString();
+        await SeedAsync("boluses", id.ToUpperInvariant(), Guid.NewGuid());
+        await SeedAsync("boluses", id, Guid.NewGuid());
+        await SeedAsync("carb_intakes", id, Guid.NewGuid());
+        var before = await RowsAsync();
+
+        await RunAsync();
+
+        (await RowsAsync()).Should().Equal(before);
+    }
+
+    [Fact]
     public async Task Each_tenant_is_joined_alone_when_two_hold_the_same_legacy_id()
     {
         var other = Guid.CreateVersion7();
