@@ -5068,7 +5068,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 legacyIds, Source: null, $"legacy_id={string.Join(",", legacyIds)}", duplicates,
                 Spans: withSpans ? StoredTreatmentSpans(db, legacyIds) : null,
                 CarbIntakes: carbIntakes,
-                ServedNotes: null) { KeptCarbs = keptCarbs ?? [] },
+                ServedNotes: null)
+            { KeptCarbs = keptCarbs ?? [] },
             origin,
             ct);
     }
