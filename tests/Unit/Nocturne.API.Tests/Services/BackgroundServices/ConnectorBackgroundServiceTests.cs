@@ -1047,6 +1047,10 @@ public class ConnectorBackgroundServiceTests
     [Theory]
     [InlineData(ConnectorSyncReason.GoogleHealthNotConnected, ConnectorSyncReason.GoogleHealthReconnectRequired, true)]
     [InlineData(ConnectorSyncReason.GoogleHealthNotConnected, null, false)]
+    [InlineData(ConnectorSyncReason.GoogleHealthNotConnected, ConnectorSyncReason.GoogleHealthRevokeInGoogle, false)]
+    [InlineData(ConnectorSyncReason.GoogleHealthNotConnected, ConnectorSyncReason.GoogleHealthClientChanged, true)]
+    [InlineData(ConnectorSyncReason.GoogleHealthNotConnected, ConnectorSyncReason.GoogleHealthExpiredSignin, null)]
+    [InlineData(ConnectorSyncReason.GoogleHealthNotConnected, ConnectorSyncReason.GoogleHealthGoogleUnavailable, null)]
     [InlineData(ConnectorSyncReason.GoogleHealthClientChanged, null, true)]
     [InlineData(ConnectorSyncReason.UnreadableSettings, ConnectorSyncReason.SignInReconnectRequired, null)]
     [InlineData(ConnectorSyncReason.UnreadableAddress, null, null)]
@@ -1059,10 +1063,14 @@ public class ConnectorBackgroundServiceTests
         config.StopSyncing(stopped);
         using var runs = new HeldRuns { Config = config };
         runs.Shown.LastErrorReason = health;
+        runs.Shown.IsHealthy = health is null;
 
         await runs.RunAsync();
 
         runs.Notices.Calls.Should().Equal(sent is { } expected ? [("TestConnector", expected)] : []);
+        HealthWrites(runs.Health).Should().Be(
+            stopped == ConnectorSyncReason.GoogleHealthClientChanged ? 1 : 0,
+            "an attempt to connect again drops the old grant, and only the health then names why it is gone");
     }
 
     /// <summary>A manual sync records no health, so without this the connector would read as healthy and never sync.</summary>
