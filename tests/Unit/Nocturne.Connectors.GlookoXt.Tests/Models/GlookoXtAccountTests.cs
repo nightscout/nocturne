@@ -4,6 +4,7 @@ using Nocturne.Connectors.GlookoXt.Models;
 using Nocturne.Connectors.GlookoXt.Services;
 using System.Text.Json;
 using FluentAssertions;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.GlookoXt.Tests.Models;
@@ -18,17 +19,15 @@ public class GlookoXtAccountTests
 
         var account = GlookoXtAccount.TryParse(element)!;
 
-        account.Unit.Should().Be(GlookoXtGlucoseUnitSetting.MgDl);
+        account.Unit.Should().Be(GlucoseUnit.MgDl);
         account.TimeZoneId.Should().Be("Europe/Paris");
-        account.TargetFrom.Should().Be(70);
-        account.TargetTo.Should().Be(139);
     }
 
     [Theory]
-    [InlineData("mmol/l", GlookoXtGlucoseUnitSetting.Mmol)]
-    [InlineData("MG/DL", GlookoXtGlucoseUnitSetting.MgDl)]
+    [InlineData("mmol/l", GlucoseUnit.Mmol)]
+    [InlineData("MG/DL", GlucoseUnit.MgDl)]
     [InlineData("cups", null)]
-    public void Unit_ReadsTheProfileSpelling(string spelling, GlookoXtGlucoseUnitSetting? expected)
+    public void Unit_ReadsTheProfileSpelling(string spelling, GlucoseUnit? expected)
     {
         new GlookoXtAccount { BloodGlucoseUnit = spelling }.Unit.Should().Be(expected);
     }

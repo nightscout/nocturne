@@ -1,10 +1,12 @@
+using Nocturne.Connectors.Core.Services;
 using System.Collections.Concurrent;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.TestDoubles;
-using Nocturne.Connectors.Glooko;
-using Nocturne.Connectors.Glooko.Xt;
+using Nocturne.Connectors.GlookoXt;
+using Nocturne.Connectors.GlookoXt.Configurations;
+using Nocturne.Connectors.GlookoXt.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -71,10 +73,10 @@ public class GlookoXtSocketClientTests
             return services.BuildServiceProvider();
         }
 
-        new GlookoConnectorInstaller().Install(
+        new GlookoXtConnectorInstaller().Install(
             services,
             new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["Connectors:Glooko:Enabled"] = "true" })
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Connectors:GlookoXt:Enabled"] = "true" })
                 .Build());
         services.AddHttpClient(GlookoXtConstants.RealtimeHttpClientName)
             .AddHttpMessageHandler(() => new RecordingHandler(sent));

@@ -774,7 +774,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     cancellationToken: stoppingToken);
             }
 
-            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken);
+            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken, result.SignInExpiresAt);
 
             _failedResultsByTenant.TryRemove(tenantId, out _);
             var aligned = await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken);

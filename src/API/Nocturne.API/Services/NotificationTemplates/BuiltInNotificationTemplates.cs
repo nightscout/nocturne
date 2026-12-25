@@ -321,6 +321,26 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
+            Type = InAppNotificationType.ConnectorSignInExpiring,
+            Category = NotificationCategory.Reminder,
+            DefaultUrgency = NotificationUrgency.Info,
+            NamesSubject = false,
+            Icon = "plug",
+            Source = ConnectorSignInNotices.Source,
+            DefaultActions =
+            [
+                new NotificationActionDto
+                {
+                    ActionId = NotificationActionId.OpenConnectors.ToWireString(),
+                    Label = NotificationLabel.OpenConnectors.ToWireString(),
+                    Icon = "plug",
+                    Variant = "default"
+                }
+            ]
+        });
+
+        registry.Register(new NotificationTemplate
+        {
             Type = InAppNotificationType.DataRejectedUploads,
             Category = NotificationCategory.Informational,
             NamesSubject = false

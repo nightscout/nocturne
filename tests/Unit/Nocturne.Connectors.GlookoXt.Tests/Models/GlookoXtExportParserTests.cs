@@ -67,10 +67,25 @@ public class GlookoXtExportParserTests
         GlookoXtExportParser.Parse("GLOOKO XT EXPORT\nTIMEZONE;Europe/Paris\n").Rows.Should().BeEmpty();
     }
 
-    [Fact]
-    public void ResolveZone_UnknownFallsBackToUtc()
+    [Theory]
+    [InlineData("TIMEZONE;Mars/Olympus\n")]
+    [InlineData("")]
+    public void AnExportThatNamesNoKnownZone_IsReadInTheZoneOfTheAccount_OrNotAtAll(string zoneLine)
     {
-        GlookoXtExportParser.ResolveZone("Mars/Olympus").Should().Be(TimeZoneInfo.Utc);
-        GlookoXtExportParser.ResolveZone(null).Should().Be(TimeZoneInfo.Utc);
+        var csv = SampleCsv.Replace("TIMEZONE;Europe/Paris\n", zoneLine);
+
+        GlookoXtExportParser.Parse(csv, "Europe/Paris").Rows.Select(r => r.TimestampUtc)
+            .Should().Equal(GlookoXtExportParser.Parse(SampleCsv).Rows.Select(r => r.TimestampUtc));
+        FluentActions.Invoking(() => GlookoXtExportParser.Parse(csv, "Mars/Olympus"))
+            .Should().Throw<InvalidDataException>("a mode change stored some hours away is worse than none");
+    }
+
+    [Fact]
+    public void AMinuteThatTheClockSkipped_IsReadAnHourLater()
+    {
+        var csv = SampleCsv.Replace("06/09/2026 13:09", "29/03/2026 02:30");
+
+        GlookoXtExportParser.Parse(csv).Rows[0].TimestampUtc
+            .Should().Be(new DateTime(2026, 3, 29, 1, 30, 0, DateTimeKind.Utc));
     }
 }

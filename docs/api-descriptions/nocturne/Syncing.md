@@ -15,6 +15,7 @@ A connection carries several independent streams — glucose, treatments (boluse
 - When a type has **no** data yet, it performs an initial backfill over a bounded window (currently 6 months) so a new connection fills in recent history.
 - Profiles and food are small and fetched in full on every sync rather than windowed.
 - Glooko has no per-type resume point, because Glooko itself receives pump data in batches days after the fact. A scheduled sync reads the last day. Every three hours it re-reads a fixed lookback (`lookbackDays`, default 10), and once a day it walks the full 6-month window so anything that arrived late still lands; a walk that fails is retried after an hour, not on the next cycle. A manual sync (range or no range) is unaffected, and so is the SSV2 cursor mode, except for its pump modes, which have no cursor and follow the same schedule.
+- Glooko XT has no per-type resume point either: one call reads its whole logbook, so all types share one window. A scheduled sync starts one day before the last sync that stored everything, and once a day it reads the last 14 days for records that a phone sent late. Pump modes, safety alerts, consumable changes and the pump settings come from its CSV export, which the same sync reads.
 
 ## Resilient ingestion
 

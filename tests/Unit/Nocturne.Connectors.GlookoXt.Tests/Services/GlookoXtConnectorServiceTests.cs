@@ -1,160 +1,169 @@
-using Nocturne.Connectors.GlookoXt.Configurations;
-using Nocturne.Connectors.GlookoXt.Mappers;
-using Nocturne.Connectors.GlookoXt.Models;
-using Nocturne.Connectors.GlookoXt.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.V4;
+using Nocturne.Connectors.GlookoXt.Configurations;
+using Nocturne.Connectors.GlookoXt.Models;
+using Nocturne.Connectors.GlookoXt.Services;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.GlookoXt.Tests.Services;
 
-/// <summary>The Glooko connector with <c>Server = XT</c>: token handling, attention signals and publishing.</summary>
-public class GlookoXtServiceTests
+public class GlookoXtConnectorServiceTests
 {
-    private static readonly string ValidToken = GlookoXtJwtTests.Token(DateTimeOffset.UtcNow.AddDays(300).ToUnixTimeSeconds());
-    private static readonly string ExpiredToken = GlookoXtJwtTests.Token(DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeSeconds());
+    private static readonly DateTimeOffset Start = new(2026, 10, 1, 8, 0, 0, TimeSpan.Zero);
 
-    [Fact]
-    public async Task Sync_WithoutAStoredToken_FailsAndAsksTheOwnerToReconnect()
+    private readonly FakeTimeProvider _clock = new(Start);
+    private readonly FakeGlookoXtDataClient _source = new() { Account = new GlookoXtAccount { BloodGlucoseUnit = "mg/dl" } };
+    private readonly StoringConnectorPublisher _store = new();
+    private readonly ConnectorTokenCache _tokens;
+
+    public GlookoXtConnectorServiceTests() => _tokens = new ConnectorTokenCache(_clock);
+
+    private string TokenFor(TimeSpan life) => GlookoXtJwtTests.Token((_clock.GetUtcNow() + life).ToUnixTimeSeconds());
+
+    private GlookoXtRecord At(TimeSpan ago, long id, Action<GlookoXtRecord> set)
     {
-        var fixture = new Fixture(accessToken: null);
-
-        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None);
-
-        result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
-        result.Attention.Should().Be(ConnectorAttention.ReconnectRequired());
-        fixture.DataClient.Connections.Should().Be(0);
+        var record = new GlookoXtRecord { Id = id, RecordedAt = (_clock.GetUtcNow() - ago).ToString("O") };
+        set(record);
+        return record;
     }
 
-    [Fact]
-    public async Task Sync_WithAnExpiredToken_FailsAndAsksForANewSignIn()
+    private Task<SyncResult> SyncAsync(string? token = "", SyncRequest? request = null)
     {
-        var fixture = new Fixture(accessToken: ExpiredToken);
-
-        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None);
-
-        result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
-        result.Attention.Should().Be(ConnectorAttention.ReconnectRequired());
-    }
-
-    [Fact]
-    public async Task Sync_PublishesEveryEnabledType_FromOneSession()
-    {
-        var fixture = new Fixture(accessToken: ValidToken);
-        var at = DateTime.UtcNow.AddDays(-3);
-        fixture.DataClient.Records =
-        [
-            new GlookoXtRecord { Id = 1, RecordedAt = at.ToString("O"), GlycemiaCgm = 120 },
-            new GlookoXtRecord { Id = 2, RecordedAt = at.ToString("O"), FastInsulin = 2.5, Carbs = 30 },
-            new GlookoXtRecord { Id = 3, RecordedAt = at.ToString("O"), Note = "Long walk" },
-        ];
-        fixture.DataClient.Export = new GlookoXtExport
+        var resolver = new ConnectorServerResolver<GlookoXtConnectorConfiguration>(null, null, null);
+        var tokens = new GlookoXtAuthTokenProvider(
+            new HttpClient(), _tokens, resolver, ResolvedTenant.Accessor(), NullLogger<GlookoXtAuthTokenProvider>.Instance,
+            Mock.Of<IRetryDelayStrategy>(), _clock);
+        var service = new GlookoXtConnectorService(
+            new HttpClient(), resolver, NullLogger<GlookoXtConnectorService>.Instance, Mock.Of<IRetryDelayStrategy>(),
+            tokens, _source, _clock, _store);
+        var config = new GlookoXtConnectorConfiguration
         {
-            Rows = [new GlookoXtExportRow { TimestampUtc = at, Event = "pumpMode - Closed loop", DurationMs = 3_600_000 }],
+            Enabled = true, Email = "patient@example.com",
+            AccessToken = token == "" ? TokenFor(TimeSpan.FromDays(300)) : token,
         };
+        return service.SyncDataAsync(request ?? new SyncRequest(), config, CancellationToken.None);
+    }
 
-        var now = DateTime.UtcNow;
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { From = now.AddDays(-20), To = now }, fixture.Config, CancellationToken.None);
+    private TimeSpan ReadBack() => _clock.GetUtcNow().UtcDateTime - _source.Windows.Min(w => w.From);
+
+    [Fact]
+    public async Task WithoutAToken_OrWithAnExpiredOne_ThePersonMustSignIn_AndGlookoXtIsNotAsked()
+    {
+        foreach (var token in new[] { null, TokenFor(TimeSpan.FromDays(-1)) })
+        {
+            var result = await SyncAsync(token);
+
+            result.Success.Should().BeFalse();
+            result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
+        }
+
+        _source.Connections.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.SignInReconnectRequired)]
+    [InlineData(ConnectorSyncReason.SignInUnavailable)]
+    public async Task ASessionThatDoesNotOpen_FailsWithItsOwnReason_AndStoresNothing(ConnectorSyncReason reason)
+    {
+        _source.ConnectFailure = new GlookoXtSessionException(reason, "no session");
+
+        var result = await SyncAsync();
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(reason);
+        _store.Stored.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASync_StoresEachTypeOfARecord_FromOneSession_AndNamesTheEndOfTheSignIn()
+    {
+        _source.Records =
+        [
+            At(TimeSpan.FromHours(3), 1, r => r.GlycemiaCgm = 120),
+            At(TimeSpan.FromHours(3), 2, r => { r.FastInsulin = 2.5; r.Carbs = 30; }),
+        ];
+
+        var result = await SyncAsync(TokenFor(TimeSpan.FromDays(5)));
 
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
-        result.Attention.Should().BeNull();
-        fixture.DataClient.Connections.Should().Be(1);
-        result.ItemsSynced.Should().Contain(SyncDataType.Glucose, 1);
-        result.ItemsSynced.Should().Contain(SyncDataType.Boluses, 1);
-        result.ItemsSynced.Should().Contain(SyncDataType.CarbIntake, 1);
-        result.ItemsSynced.Should().Contain(SyncDataType.Notes, 1);
-        result.ItemsSynced.Should().Contain(SyncDataType.StateSpans, 1);
-        result.ItemsSynced.Should().Contain(SyncDataType.ManualBG, 0);
+        result.SignInExpiresAt.Should().Be(Start.UtcDateTime.AddDays(5));
+        _source.Connections.Should().Be(1);
+        _store.Stored.Keys.Should().BeEquivalentTo(
+        [
+            (nameof(SensorGlucose), "glookoxt_1_cgm"), (nameof(Bolus), "glookoxt_2_fast"), (nameof(CarbIntake), "glookoxt_2_carbs"),
+        ]);
     }
 
     [Fact]
-    public async Task Sync_WithATokenExpiringWithinTheNotice_SucceedsButWarns()
+    public async Task LowFingersticksInAnUnknownUnit_AreNotStored()
     {
-        var expiry = DateTimeOffset.UtcNow.AddDays(5);
-        var fixture = new Fixture(accessToken: GlookoXtJwtTests.Token(expiry.ToUnixTimeSeconds()));
+        _source.Account = null;
+        _source.Records = [At(TimeSpan.FromHours(3), 1, r => r.Glycemia = 20)];
 
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { From = DateTime.UtcNow.AddDays(-1), To = DateTime.UtcNow }, fixture.Config, CancellationToken.None);
-
-        result.Success.Should().BeTrue();
-        result.Attention!.Kind.Should().Be(ConnectorAttentionKind.ReconnectSoon);
-        result.Attention.Deadline.Should().BeCloseTo(expiry.UtcDateTime, TimeSpan.FromSeconds(1));
-    }
-
-    [Fact]
-    public async Task Sync_WhenTheServerRefusesTheToken_FailsWithAReconnectMessage()
-    {
-        var fixture = new Fixture(accessToken: ValidToken);
-        fixture.DataClient.ConnectFailure = new GlookoXtAuthenticationException("refused");
-
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { From = DateTime.UtcNow.AddDays(-1), To = DateTime.UtcNow }, fixture.Config, CancellationToken.None);
+        var result = await SyncAsync();
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("sign in again");
-        result.Attention.Should().Be(ConnectorAttention.ReconnectRequired());
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
+        _store.Stored.Should().BeEmpty();
     }
 
     [Fact]
-    public void XtConfiguration_RequiresTheToken_NotThePassword()
+    public async Task TheFirstRunReadsTheHistory_LaterOnesADay_AndOneADayTwoWeeks()
     {
-        new GlookoConnectorConfiguration { Server = "XT", Email = "p@example.com" }.MissingRequiredProperties()
-            .Should().Equal("AccessToken");
-        new GlookoConnectorConfiguration { Server = "EU", Email = "p@example.com" }.MissingRequiredProperties()
-            .Should().Equal("Password");
+        await SyncAsync();
+        ReadBack().Should().BeGreaterThan(TimeSpan.FromDays(150));
+
+        _source.Windows.Clear();
+        _clock.Advance(TimeSpan.FromMinutes(15));
+        await SyncAsync();
+        ReadBack().Should().Be(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(15));
+
+        _source.Windows.Clear();
+        _clock.Advance(TimeSpan.FromDays(1));
+        await SyncAsync();
+        ReadBack().Should().Be(TimeSpan.FromDays(14));
     }
 
-    private sealed class Fixture
+    [Fact]
+    public async Task ARunThatFailed_LeavesItsTimeToTheNextRun()
     {
-        public GlookoConnectorConfiguration Config { get; }
-        public GlookoConnectorService Service { get; }
-        public FakeGlookoXtDataClient DataClient { get; } = new();
-        public Mock<IConnectorPublisher> Publisher { get; } = new();
-
-        public Fixture(string? accessToken)
+        await SyncAsync();
+        _source.ReadFailure = new TimeoutException("no answer");
+        for (var i = 0; i < 3; i++)
         {
-            Config = new GlookoConnectorConfiguration { Server = GlookoConstants.RegionXT, Email = "patient@example.com", AccessToken = accessToken };
-
-            Publisher.Setup(p => p.IsAvailable).Returns(true);
-            Publisher.Setup(p => p.Glucose.PublishSensorGlucoseAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Treatments.PublishBolusesAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Treatments.PublishCarbIntakesAsync(It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Treatments.PublishBGChecksAsync(It.IsAny<IEnumerable<BGCheck>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Treatments.PublishBolusCalculationsAsync(It.IsAny<IEnumerable<BolusCalculation>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Treatments.PublishTempBasalsAsync(It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Treatments.PublishBasalInjectionsAsync(It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Device.PublishDeviceEventsAsync(It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Metadata.PublishNotesAsync(It.IsAny<IEnumerable<Note>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Metadata.PublishStateSpansAsync(It.IsAny<IEnumerable<Nocturne.Core.Models.StateSpan>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Metadata.PublishProfilesAsync(It.IsAny<IEnumerable<Nocturne.Core.Models.Profile>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Metadata.PublishSystemEventsAsync(It.IsAny<IEnumerable<Nocturne.Core.Models.SystemEvent>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTime?)null);
-            Publisher.Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTime?)null);
-
-            var resolver = new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null);
-            var tenant = new Mock<ITenantAccessor>();
-            tenant.Setup(t => t.IsResolved).Returns(true);
-            tenant.Setup(t => t.TenantId).Returns(Guid.NewGuid());
-
-            var tokenProvider = new GlookoAuthTokenProvider(
-                new HttpClient(), new ConnectorTokenCache(TimeProvider.System), resolver, tenant.Object,
-                NullLogger<GlookoAuthTokenProvider>.Instance, Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
-
-            Service = new GlookoConnectorService(
-                new HttpClient(), resolver, NullLogger<GlookoConnectorService>.Instance,
-                Mock.Of<IRetryDelayStrategy>(), tokenProvider, TimeProvider.System,
-                Publisher.Object, xtDataClient: DataClient);
+            _clock.Advance(TimeSpan.FromDays(10));
+            (await SyncAsync()).Success.Should().BeFalse();
         }
+
+        _source.ReadFailure = null;
+        _source.Windows.Clear();
+        await SyncAsync();
+
+        ReadBack().Should().Be(TimeSpan.FromDays(31));
+    }
+
+    /// <summary>A publish skips a stored rate, so its end arrives only by moving the stored row.</summary>
+    [Fact]
+    public async Task ARateThatWasNewestAtTheLastRun_GetsItsEndFromTheNextChange()
+    {
+        _source.Records = [At(TimeSpan.FromHours(2), 1, r => r.BasalRate = 0.8)];
+        await SyncAsync();
+        var open = _store.Stored.Values.OfType<TempBasal>().Single();
+        open.EndTimestamp.Should().BeNull();
+
+        _source.Records.Add(At(TimeSpan.FromHours(1), 2, r => r.BasalRate = 0));
+        await SyncAsync();
+
+        _store.Redated[nameof(TempBasal)].Cast<TempBasal>().Should().ContainSingle(t => t.LegacyId == open.LegacyId)
+            .Which.EndTimestamp.Should().Be(open.StartTimestamp.AddHours(1));
     }
 }

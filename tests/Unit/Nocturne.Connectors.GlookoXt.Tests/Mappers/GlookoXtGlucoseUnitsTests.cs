@@ -1,54 +1,49 @@
-using Nocturne.Connectors.GlookoXt.Configurations;
+using FluentAssertions;
 using Nocturne.Connectors.GlookoXt.Mappers;
 using Nocturne.Connectors.GlookoXt.Models;
-using Nocturne.Connectors.GlookoXt.Services;
-using FluentAssertions;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.GlookoXt.Tests.Mappers;
 
 public class GlookoXtGlucoseUnitsTests
 {
+    private static GlookoXtRecord Sensor(double value) => new() { GlycemiaCgm = value };
+    private static GlookoXtRecord Finger(double value) => new() { Glycemia = value };
+
     [Theory]
-    [InlineData("mgdl", GlookoXtGlucoseUnits.Unit.MgDl)]
-    [InlineData("MG/DL", GlookoXtGlucoseUnits.Unit.MgDl)]
-    [InlineData("mmol", GlookoXtGlucoseUnits.Unit.Mmol)]
-    [InlineData("mmol/L", GlookoXtGlucoseUnits.Unit.Mmol)]
-    public void Resolve_HonoursAnExplicitSetting_WhateverTheValuesSay(string setting, GlookoXtGlucoseUnits.Unit expected)
+    [InlineData(GlucoseUnit.MgDl)]
+    [InlineData(GlucoseUnit.Mmol)]
+    public void TheUnitOfTheAccount_Stands_WhateverTheValuesSay(GlucoseUnit unit)
     {
-        GlookoXtGlucoseUnits.Resolve(setting, [6.7, 120]).Should().Be(expected);
+        GlookoXtGlucoseUnits.Resolve(unit, [Sensor(6.7), Sensor(120)]).Should().Be(unit);
     }
 
     [Fact]
-    public void Resolve_Auto_CallsABatchWithAnyLargeValueMgdl()
+    public void OneValueThatNoMmolReadingReaches_ProvesMgdl()
     {
-        GlookoXtGlucoseUnits.Resolve("Auto", [5.5, 6.7, 120]).Should().Be(GlookoXtGlucoseUnits.Unit.MgDl);
+        GlookoXtGlucoseUnits.Resolve(null, [Finger(20), Finger(120)]).Should().Be(GlucoseUnit.MgDl);
+        GlookoXtGlucoseUnits.Resolve(null, [Sensor(40)]).Should().Be(GlucoseUnit.MgDl);
     }
 
     [Fact]
-    public void Resolve_Auto_CallsABatchOfSmallValuesMmol()
+    public void ASensorValueBelowWhatASensorReportsInMgdl_ProvesMmol()
     {
-        GlookoXtGlucoseUnits.Resolve("Auto", [5.5, 6.7, 12.1]).Should().Be(GlookoXtGlucoseUnits.Unit.Mmol);
+        GlookoXtGlucoseUnits.Resolve(null, [Sensor(5.5), Finger(20)]).Should().Be(GlucoseUnit.Mmol);
+    }
+
+    /// <summary>20 is a severe low in mg/dL and a severe high in mmol/L.</summary>
+    [Fact]
+    public void LowFingersticksAlone_ProveNothing()
+    {
+        GlookoXtGlucoseUnits.Resolve(null, [Finger(20)]).Should().BeNull();
+        GlookoXtGlucoseUnits.Resolve(null, []).Should().BeNull();
     }
 
     [Fact]
-    public void Resolve_Auto_WithNothingToConvert_IsMgdl()
+    public void ToMgdl_GivesWholeMgdl()
     {
-        GlookoXtGlucoseUnits.Resolve(null, []).Should().Be(GlookoXtGlucoseUnits.Unit.MgDl);
-    }
-
-    [Fact]
-    public void Effective_AutoTakesTheAccountUnit_ExplicitStands()
-    {
-        GlookoXtGlucoseUnits.Effective("Auto", GlookoXtGlucoseUnitSetting.Mmol).Should().Be("mmol");
-        GlookoXtGlucoseUnits.Effective("mgdl", GlookoXtGlucoseUnitSetting.Mmol).Should().Be("mgdl");
-        GlookoXtGlucoseUnits.Effective("Auto", null).Should().Be("Auto");
-    }
-
-    [Fact]
-    public void ToMgdl_ConvertsMmolToWholeMgdl()
-    {
-        GlookoXtGlucoseUnits.ToMgdl(6.7, GlookoXtGlucoseUnits.Unit.Mmol).Should().Be(121);
-        GlookoXtGlucoseUnits.ToMgdl(120.4, GlookoXtGlucoseUnits.Unit.MgDl).Should().Be(120);
+        GlookoXtGlucoseUnits.ToMgdl(6.7, GlucoseUnit.Mmol).Should().Be(121);
+        GlookoXtGlucoseUnits.ToMgdl(120.4, GlucoseUnit.MgDl).Should().Be(120);
     }
 }

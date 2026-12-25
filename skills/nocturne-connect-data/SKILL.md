@@ -43,6 +43,7 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 | twiist | Connector **Twiist Insight** (follower) | The follower account |
 | CamAPS FX or YpsoPump | Connector **MyLife** | The mylife account |
 | Glooko (also Omnipod data) | Connector **Glooko** | The Glooko account and server |
+| Glooko XT (formerly Diabnext) | Connector **Glooko XT** | The Glooko XT email and password, then the code that Glooko XT emails. The sign-in lasts about a year. |
 | Tidepool | Connector **Tidepool** | The Tidepool account |
 | Gluroo | Connector **Gluroo** | The Gluroo Global Connect secret |
 | A Nightscout site | Connector **Nightscout** | The Nightscout URL and API secret. See the `nocturne-from-nightscout` skill. |

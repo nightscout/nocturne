@@ -5,20 +5,21 @@ using Nocturne.Connectors.GlookoXt.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.GlookoXt.Tests.Services;
 
-public class GlookoXtSyncPathTests
+public class GlookoXtReaderTests
 {
     [Fact]
-    public async Task Fetch_OpensOneSession_ReadsRecordsWeekly_AndTheExportFortnightly()
+    public async Task Read_OpensOneSession_ReadsRecordsWeekly_AndTheExportFortnightly()
     {
         var client = new FakeGlookoXtDataClient();
-        var path = new GlookoXtSyncPath(client, NullLogger.Instance);
+        var reader = new GlookoXtReader(client, NullLogger.Instance, TimeProvider.System);
         var to = DateTime.UtcNow; var from = to.AddDays(-20);
 
-        var fetched = await path.FetchAsync("jwt", from, to, [SyncDataType.Glucose, SyncDataType.StateSpans], null, CancellationToken.None);
+        var fetched = await reader.ReadAsync("jwt", from, to, [SyncDataType.Glucose, SyncDataType.StateSpans], (_, _) => Task.CompletedTask, CancellationToken.None);
 
         client.Connections.Should().Be(1);
         client.Windows.Should().HaveCount(3, "twenty days a week at a time");
@@ -28,57 +29,40 @@ public class GlookoXtSyncPathTests
     }
 
     [Fact]
-    public async Task Fetch_NarrowedToRecordTypes_SkipsTheExport()
+    public async Task Read_NarrowedToRecordTypes_SkipsTheExport()
     {
         var client = new FakeGlookoXtDataClient();
-        var path = new GlookoXtSyncPath(client, NullLogger.Instance);
+        var reader = new GlookoXtReader(client, NullLogger.Instance, TimeProvider.System);
 
-        await path.FetchAsync("jwt", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow, [SyncDataType.Glucose, SyncDataType.Boluses], null, CancellationToken.None);
+        await reader.ReadAsync("jwt", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow, [SyncDataType.Glucose, SyncDataType.Boluses], (_, _) => Task.CompletedTask, CancellationToken.None);
 
         client.ExportWindows.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Fetch_DedupesARecordTwoWindowsBothReturned()
+    public async Task Read_DedupesARecordTwoWindowsBothReturned()
     {
         var client = new FakeGlookoXtDataClient();
         var at = DateTime.UtcNow.AddDays(-7);
         client.Records = [new GlookoXtRecord { Id = 9, RecordedAt = at.ToString("O"), Carbs = 12 }];
-        var path = new GlookoXtSyncPath(client, NullLogger.Instance);
+        var reader = new GlookoXtReader(client, NullLogger.Instance, TimeProvider.System);
         var now = DateTime.UtcNow;
 
-        var fetched = await path.FetchAsync("jwt", now.AddDays(-14), now, [SyncDataType.CarbIntake], null, CancellationToken.None);
+        var fetched = await reader.ReadAsync("jwt", now.AddDays(-14), now, [SyncDataType.CarbIntake], (_, _) => Task.CompletedTask, CancellationToken.None);
 
         client.Windows.Should().HaveCount(2);
         fetched.Records.Should().ContainSingle();
     }
 
     [Fact]
-    public async Task Map_TakesTheUnitTheAccountReports()
+    public async Task Read_WhenTheServerRefusesTheToken_Throws()
     {
-        var client = new FakeGlookoXtDataClient
-        {
-            Account = new GlookoXtAccount { BloodGlucoseUnit = "mmol/l" },
-            // 20 alone would read as mg/dL on the value heuristic; the account says mmol/L.
-            Records = [new GlookoXtRecord { Id = 1, RecordedAt = DateTime.UtcNow.AddHours(-1).ToString("O"), GlycemiaCgm = 20 }],
-        };
-        var path = new GlookoXtSyncPath(client, NullLogger.Instance);
+        var client = new FakeGlookoXtDataClient { ConnectFailure = new GlookoXtSessionException(ConnectorSyncReason.SignInReconnectRequired, "refused") };
+        var reader = new GlookoXtReader(client, NullLogger.Instance, TimeProvider.System);
 
-        var fetched = await path.FetchAsync("jwt", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow, [SyncDataType.Glucose], null, CancellationToken.None);
-        var batch = path.Map(fetched);
+        var act = () => reader.ReadAsync("jwt", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow, [SyncDataType.Glucose], (_, _) => Task.CompletedTask, CancellationToken.None);
 
-        batch.SensorGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(360);
-    }
-
-    [Fact]
-    public async Task Fetch_WhenTheServerRefusesTheToken_Throws()
-    {
-        var client = new FakeGlookoXtDataClient { ConnectFailure = new GlookoXtAuthenticationException("refused") };
-        var path = new GlookoXtSyncPath(client, NullLogger.Instance);
-
-        var act = () => path.FetchAsync("jwt", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow, [SyncDataType.Glucose], null, CancellationToken.None);
-
-        await act.Should().ThrowAsync<GlookoXtAuthenticationException>();
+        await act.Should().ThrowAsync<GlookoXtSessionException>();
     }
 }
 
@@ -92,6 +76,7 @@ internal sealed class FakeGlookoXtDataClient : IGlookoXtDataClient, IGlookoXtSes
     public int Connections { get; private set; }
     public bool Disposed { get; private set; }
     public Exception? ConnectFailure { get; set; }
+    public Exception? ReadFailure { get; set; }
 
     public Task<IGlookoXtSession> ConnectAsync(string serverUrl, string token, CancellationToken ct)
     {
@@ -103,6 +88,7 @@ internal sealed class FakeGlookoXtDataClient : IGlookoXtDataClient, IGlookoXtSes
     public Task<IReadOnlyList<GlookoXtRecord>> GetCollectedDataAsync(DateTime fromUtc, DateTime toUtc, CancellationToken ct)
     {
         Windows.Add((fromUtc, toUtc));
+        if (ReadFailure is not null) throw ReadFailure;
         IReadOnlyList<GlookoXtRecord> inWindow = Records
             .Where(r => DateTime.Parse(r.RecordedAt!, null, System.Globalization.DateTimeStyles.AdjustToUniversal) is var at
                         && at >= fromUtc.AddDays(-1) && at <= toUtc.AddDays(1))
@@ -113,7 +99,7 @@ internal sealed class FakeGlookoXtDataClient : IGlookoXtDataClient, IGlookoXtSes
     public Task<IReadOnlyList<GlookoXtProduct>> GetProductsAsync(string productType, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<GlookoXtProduct>>(productType == "pump" ? [new GlookoXtProduct { Id = 97, Name = "Ypsomed YpsoPump" }] : []);
 
-    public Task<GlookoXtExport> ExportRecordsAsync(DateOnly firstDay, DateOnly lastDay, CancellationToken ct)
+    public Task<GlookoXtExport> ExportRecordsAsync(DateOnly firstDay, DateOnly lastDay, string? accountZone, CancellationToken ct)
     {
         ExportWindows.Add((firstDay, lastDay));
         return Task.FromResult(Export);

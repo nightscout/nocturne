@@ -8,6 +8,7 @@ using Nocturne.Connectors.GlookoXt.Configurations;
 using Nocturne.Connectors.GlookoXt.Mappers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.GlookoXt.Services;
 
@@ -137,10 +138,10 @@ public class GlookoXtConnectorService(
             return;
         }
 
-        var batch = _recordMapper.Map(read.Records, unit ?? Core.Models.V4.GlucoseUnit.MgDl, read.ProductNames);
+        var batch = _recordMapper.Map(read.Records, unit ?? GlucoseUnit.MgDl, read.ProductNames);
         _exportMapper.Map(read.Exports, from, unit, batch);
         if (batch.Skipped > 0)
-            logger.LogDebug("[{ConnectorSource}] {Skipped} Glooko XT records carried nothing to import", ConnectorSource, batch.Skipped);
+            _logger.LogDebug("[{ConnectorSource}] {Skipped} Glooko XT records carried nothing to import", ConnectorSource, batch.Skipped);
 
         await PublishRecordTypeAsync(result, types, batch.SensorGlucose, config, cancellationToken);
         await PublishRecordTypeAsync(result, types, batch.BGChecks, config, cancellationToken);

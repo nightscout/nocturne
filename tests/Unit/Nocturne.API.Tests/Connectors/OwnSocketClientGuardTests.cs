@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

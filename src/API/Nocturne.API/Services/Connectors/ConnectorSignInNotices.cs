@@ -26,10 +26,13 @@ public interface IConnectorSignInNotices
         IServiceProvider services, ConnectorNoticeName connector, DateTimeOffset runStartedAt, CancellationToken ct);
 
     /// <summary>
-    /// Archives the notice of <paramref name="connector"/> for everyone who has it, for a connector that signed in,
-    /// was turned off or has no configuration.
+    /// Archives the notices of <paramref name="connector"/> for everyone who has them, for a connector that signed in,
+    /// was turned off or has no configuration. When its sign-in ends within
+    /// <see cref="ConnectorSignInNotices.ExpiryNotice"/>, at <paramref name="signInExpiresAt"/>, each owner is told of
+    /// that once instead.
     /// </summary>
-    Task EndAsync(IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct);
+    Task EndAsync(
+        IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct, DateTime? signInExpiresAt = null);
 }
 
 /// <param name="Name">The connector's <c>ConnectorName</c>, which its configuration row carries.</param>
@@ -57,6 +60,12 @@ public sealed class ConnectorSignInNotices(
 {
     /// <summary>The <see cref="NotificationTemplate.Source"/> of the notice.</summary>
     public const string Source = "connector-sign-in";
+
+    /// <summary>
+    /// How far ahead of its end the owners are told of a sign-in that only a person can renew: long enough to come
+    /// back from a holiday.
+    /// </summary>
+    public static readonly TimeSpan ExpiryNotice = TimeSpan.FromDays(14);
 
     /// <summary>
     /// Whether <paramref name="reason"/> says that only a person can make the connector sign in again. A refused
@@ -88,14 +97,13 @@ public sealed class ConnectorSignInNotices(
                     return;
             }
 
-            var tenantId = services.GetRequiredService<ITenantAccessor>().TenantId;
-            var owners = await services.GetRequiredService<ITenantOwnerResolver>().GetOwnerSubjectIdsAsync(tenantId, ct);
-            if (owners.Count == 0)
-                logger.LogWarning(
-                    "Tenant {TenantId} has no owner to tell that {ConnectorName} needs a person", tenantId, connector.Name);
-
-            foreach (var owner in owners)
-                await notices.ReconcileAsync(services, tenantId, owner, NoticeOf(connector, standing.Since), clear: false, ct);
+            await TellOwnersAsync(
+                services, connector,
+                NoticeOf(connector, InAppNotificationType.ConnectorSignInNeeded, $"{standing.Since}") with
+                {
+                    Subtitle = NotificationLabel.ConnectorSignInNeededSubtitle,
+                },
+                ct);
         }, ct);
 
     /// <inheritdoc />
@@ -103,18 +111,25 @@ public sealed class ConnectorSignInNotices(
     /// Reads the notices themselves and not only the occurrence, which goes with a deleted configuration or a
     /// cleared vendor state, and archives those of a person who is no longer an owner.
     /// </remarks>
-    public Task EndAsync(IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct) =>
+    public Task EndAsync(
+        IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct, DateTime? signInExpiresAt = null) =>
         GuardAsync(connector.Name, async () =>
         {
+            var ending = signInExpiresAt is { } end && end - time.GetUtcNow().UtcDateTime <= ExpiryNotice
+                ? ExpiringNotice(connector, end)
+                : null;
             var standing = await services.GetRequiredService<IInAppNotificationRepository>()
                 .GetEveryonesActiveBySourceAsync(Source, ct);
-            foreach (var notice in standing.Where(n => IsOf(connector, n)))
+            foreach (var notice in standing.Where(n => IsOf(connector, n) && n.SourceId != ending?.SourceId))
                 await services.GetRequiredService<IInAppNotificationService>().ArchiveNotificationAsync(
                     notice.Id, NotificationArchiveReason.Completed, notice.UserId, ct);
 
             var configurations = services.GetRequiredService<IConnectorConfigurationRepository>();
             if (await configurations.FindAsync(connector.Name, ct) is { } row && HasOccurrence(row))
                 await configurations.RemoveVendorStateAsync(connector.Name, ConnectorVendorStateKeys.SignInNotice, ct);
+
+            if (ending is not null)
+                await TellOwnersAsync(services, connector, ending, ct);
         }, ct);
 
     /// <summary>
@@ -132,14 +147,39 @@ public sealed class ConnectorSignInNotices(
     private static bool HasOccurrence(ConnectorConfigurationRecord row) =>
         row.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInNotice, StringComparison.Ordinal) == true;
 
-    private static OwnerNotice NoticeOf(ConnectorNoticeName connector, long since) => new(
-        Source, "connector_sign_in", InAppNotificationType.ConnectorSignInNeeded, $"{connector.Name}:{since}",
-        NotificationLabel.ConnectorSignInNeeded, NotificationUrgency.Warn)
+    private static OwnerNotice NoticeOf(ConnectorNoticeName connector, InAppNotificationType type, string occurrence)
     {
-        Subtitle = NotificationLabel.ConnectorSignInNeededSubtitle,
-        Metadata = new Dictionary<string, object> { [NotificationParameters.ConnectorName] = connector.DisplayName },
-        Supersedes = n => IsOf(connector, n),
-    };
+        var needed = type == InAppNotificationType.ConnectorSignInNeeded;
+        return new OwnerNotice(
+            Source, needed ? "connector_sign_in" : "connector_sign_in_expiring", type, $"{connector.Name}:{occurrence}",
+            needed ? NotificationLabel.ConnectorSignInNeeded : NotificationLabel.ConnectorSignInExpiring,
+            needed ? NotificationUrgency.Warn : NotificationUrgency.Info)
+        {
+            Metadata = new Dictionary<string, object> { [NotificationParameters.ConnectorName] = connector.DisplayName },
+            Supersedes = n => IsOf(connector, n),
+        };
+    }
+
+    /// <summary>The end itself names the occurrence, so a new sign-in with a later end is told of again.</summary>
+    private static OwnerNotice ExpiringNotice(ConnectorNoticeName connector, DateTime end)
+    {
+        var notice = NoticeOf(connector, InAppNotificationType.ConnectorSignInExpiring, $"expires:{end.ToMills()}");
+        notice.Metadata![NotificationParameters.SignInExpiresMills] = end.ToMills();
+        return notice with { Subtitle = NotificationLabel.ConnectorSignInExpiringSubtitle };
+    }
+
+    private async Task TellOwnersAsync(
+        IServiceProvider services, ConnectorNoticeName connector, OwnerNotice notice, CancellationToken ct)
+    {
+        var tenantId = services.GetRequiredService<ITenantAccessor>().TenantId;
+        var owners = await services.GetRequiredService<ITenantOwnerResolver>().GetOwnerSubjectIdsAsync(tenantId, ct);
+        if (owners.Count == 0)
+            logger.LogWarning(
+                "Tenant {TenantId} has no owner to tell that {ConnectorName} needs a person", tenantId, connector.Name);
+
+        foreach (var owner in owners)
+            await notices.ReconcileAsync(services, tenantId, owner, notice, clear: false, ct);
+    }
 
     private static bool IsOf(ConnectorNoticeName connector, InAppNotification notice) =>
         notice.SourceId?.StartsWith($"{connector.Name}:", StringComparison.Ordinal) == true;

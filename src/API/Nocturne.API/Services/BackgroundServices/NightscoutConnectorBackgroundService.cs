@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout;

@@ -166,6 +166,12 @@ public enum NotificationLabel
     [EnumMember(Value = "connector_sign_in_needed_subtitle"), JsonStringEnumMemberName("connector_sign_in_needed_subtitle")]
     ConnectorSignInNeededSubtitle,
 
+    [EnumMember(Value = "connector_sign_in_expiring"), JsonStringEnumMemberName("connector_sign_in_expiring")]
+    ConnectorSignInExpiring,
+
+    [EnumMember(Value = "connector_sign_in_expiring_subtitle"), JsonStringEnumMemberName("connector_sign_in_expiring_subtitle")]
+    ConnectorSignInExpiringSubtitle,
+
     [EnumMember(Value = "raw_mmol_profile_values"), JsonStringEnumMemberName("raw_mmol_profile_values")]
     RawMmolProfileValues,
 
