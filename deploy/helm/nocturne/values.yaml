@@ -168,8 +168,8 @@ postgresql:
     database: nocturne
     username: nocturne_bootstrap   # Bitnami creates this user but the chart does not use it
   primary:
-    # The settings of the AppHost's compose bundle, whose Program.cs gives the reasons. max_connections
-    # is sized for the API and one web replica; raise it by 10 per extra web replica.
+    # Sized for the API and one web replica, as the AppHost's compose bundle is; raise it by 10 per
+    # extra web replica.
     extendedConfiguration: |
       max_connections = 130
       random_page_cost = 1.1
