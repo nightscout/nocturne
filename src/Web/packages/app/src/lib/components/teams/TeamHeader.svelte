@@ -191,7 +191,7 @@
           <Button
             {...props}
             variant="ghost"
-            size="icon-touch"
+            size="icon"
             aria-label="More actions for the team"
           >
             <Ellipsis aria-hidden="true" />

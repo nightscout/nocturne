@@ -229,14 +229,14 @@
           <div class="flex flex-wrap gap-2">
             <Button
               variant="outline"
-              size="touch-sm"
+              size="sm"
               disabled={busy}
               onclick={() => (confirmingReplace = true)}
             >
               <Pencil aria-hidden="true" />
               Rename it
             </Button>
-            <Button variant="outline" size="touch-sm" disabled={busy} onclick={cancelRename}>
+            <Button variant="outline" size="sm" disabled={busy} onclick={cancelRename}>
               <RotateCcw aria-hidden="true" />
               Keep the name "{renameConflict.name}"
             </Button>
@@ -309,12 +309,12 @@
                 nameField?.focus();
               }}
             >
-              <DropdownMenu.Item class="max-sm:min-h-11" onSelect={copyLink}>
+              <DropdownMenu.Item class="pointer-coarse:min-h-11" onSelect={copyLink}>
                 <Link aria-hidden="true" />
                 Copy link
               </DropdownMenu.Item>
               {#if canEdit}
-                <DropdownMenu.Item class="max-sm:min-h-11" onSelect={startRename}>
+                <DropdownMenu.Item class="pointer-coarse:min-h-11" onSelect={startRename}>
                   <Pencil aria-hidden="true" />
                   Rename
                 </DropdownMenu.Item>
@@ -322,7 +322,7 @@
               {#if report.canEdit && !handedOff}
                 <DropdownMenu.Separator />
                 <DropdownMenu.Item
-                  class="max-sm:min-h-11"
+                  class="pointer-coarse:min-h-11"
                   variant="destructive"
                   onSelect={() => (confirmingDelete = true)}
                 >
@@ -347,7 +347,7 @@
           Nocturne could not read the patient's time zone, so it cannot show the dates you chose.
           The report shows its saved range.
         </p>
-        <Button variant="outline" size="touch-sm" onclick={() => void timeZone.refresh()}>
+        <Button variant="outline" size="sm" onclick={() => void timeZone.refresh()}>
           <RotateCcw aria-hidden="true" />
           Try again
         </Button>

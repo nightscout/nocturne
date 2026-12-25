@@ -13,5 +13,5 @@
   <p class="m-0 max-w-[24em] text-wrapped-body text-pretty text-muted-foreground">
     Nocturne keeps your glucose data and makes a review of each year.
   </p>
-  <Button size="touch" {href} rel="noopener noreferrer">Get Nocturne</Button>
+  <Button {href} rel="noopener noreferrer">Get Nocturne</Button>
 </div>

@@ -199,7 +199,7 @@
           <Button
             {...props}
             variant="ghost"
-            size="touch-sm"
+            size="sm"
             class="group w-full justify-start"
             data-section={name}
           >

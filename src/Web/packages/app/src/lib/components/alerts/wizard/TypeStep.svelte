@@ -92,7 +92,7 @@
         <Button
           {...props}
           variant="subtle"
-          size="touch-sm"
+          size="sm"
           class="group"
           data-testid="alert-type-more"
         >

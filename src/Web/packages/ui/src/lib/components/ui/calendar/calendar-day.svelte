@@ -13,7 +13,7 @@
 <CalendarPrimitive.Day
   bind:ref
   class={cn(
-    buttonVariants({ variant: "ghost" }),
+    buttonVariants({ variant: "ghost", size: "icon-xs" }),
     "size-8 select-none p-0 font-normal",
     "[&[data-today]:not([data-selected])]:bg-accent [&[data-today]:not([data-selected])]:text-accent-foreground",
     // Selected

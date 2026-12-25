@@ -221,9 +221,9 @@
           <Button
             {...props}
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             type="button"
-            class="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground"
+            class="absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             tabindex={-1}
           >
             <HelpCircle class="h-4 w-4" />

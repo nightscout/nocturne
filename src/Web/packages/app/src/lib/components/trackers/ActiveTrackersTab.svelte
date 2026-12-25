@@ -64,7 +64,7 @@
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props }: { props: Record<string, unknown> })}
-              <Button {...props} variant="outline" size="touch" class="w-full @md:w-auto">
+              <Button {...props} variant="outline" class="w-full @md:w-auto">
                 <Plus class="h-4 w-4 mr-2" />
                 Start tracker
               </Button>
@@ -133,7 +133,7 @@
                 }
                   <Button
                     variant="outline"
-                    size="touch-sm"
+                    size="sm"
                     class="flex-1 @md:flex-none"
                     onclick={openReservoirReportDialog}
                   >
@@ -143,7 +143,7 @@
                 {/if}
                 <Button
                   variant="outline"
-                  size="touch-sm"
+                  size="sm"
                   class="flex-1 @md:flex-none"
                   onclick={() => openCompleteDialog(instance.id!)}
                   data-testid="tracker-complete"
@@ -153,7 +153,7 @@
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-touch"
+                  size="icon"
                   onclick={() => openEditRunDialog(instance)}
                   aria-label="Edit {instance.definitionName}"
                 >
@@ -161,7 +161,7 @@
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon-touch"
+                  size="icon"
                   onclick={() => openDeleteInstanceDialog(instance.id!)}
                   aria-label="Delete {instance.definitionName}"
                 >

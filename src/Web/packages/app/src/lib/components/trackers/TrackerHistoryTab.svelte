@@ -55,7 +55,7 @@
                 {formatDate(instance.completedAt ?? instance.startedAt)}
                 <Button
                   variant="ghost"
-                  size="icon-touch"
+                  size="icon"
                   onclick={() => openEditRunDialog(instance)}
                   aria-label="Edit {instance.definitionName}"
                 >

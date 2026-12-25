@@ -74,7 +74,7 @@
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 id={headingId} class="text-lg font-semibold">Groups</h2>
     {#if !adding && groups.length > 0}
-      <Button variant="outline" size="touch-sm" onclick={startAdding}>
+      <Button variant="outline" size="sm" onclick={startAdding}>
         <Plus aria-hidden="true" />
         New group
       </Button>
@@ -105,7 +105,7 @@
         class="@md:max-w-sm"
       />
       <div class="flex gap-2">
-        <Button type="submit" size="touch-sm" disabled={creating || name.trim() === ""}>
+        <Button type="submit" size="sm" disabled={creating || name.trim() === ""}>
           {#if creating}
             <Loader2 class="animate-spin" aria-hidden="true" />
           {/if}
@@ -114,7 +114,7 @@
         <Button
           type="button"
           variant="ghost"
-          size="touch-sm"
+          size="sm"
           disabled={creating}
           onclick={() => (adding = false)}
         >

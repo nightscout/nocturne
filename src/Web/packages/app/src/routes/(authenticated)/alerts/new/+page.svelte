@@ -324,7 +324,7 @@
   <header class="mb-6 flex min-h-12 items-center gap-2">
     <Button
       variant="ghost"
-      size="icon-touch"
+      size="icon"
       href={resolve("/(authenticated)/alerts")}
       aria-label="Close and go back to alerts"
     >
@@ -419,7 +419,7 @@
       data-testid="alert-wizard-nav"
     >
       {#if step > TYPE}
-        <Button variant="outline" size="touch" onclick={back}>
+        <Button variant="outline" onclick={back}>
           <ArrowLeft aria-hidden="true" />
           Back
         </Button>
@@ -435,7 +435,7 @@
         <span class="flex-1"></span>
       {/if}
       {#if step === CHECK}
-        <Button size="touch" onclick={create} disabled={saving || blocked !== null}>
+        <Button onclick={create} disabled={saving || blocked !== null}>
           {#if saving}
             <Loader2 class="animate-spin" aria-hidden="true" />
           {/if}
@@ -443,7 +443,6 @@
         </Button>
       {:else}
         <Button
-          size="touch"
           onclick={() => open(step + 1)}
           disabled={step > TYPE && blocked !== null}
         >

@@ -166,7 +166,7 @@
             if (e.key === Key.Escape) void endRename();
           }}
         />
-        <Button type="submit" size="touch-sm" disabled={busy !== null || draft.trim() === ""}>
+        <Button type="submit" size="sm" disabled={busy !== null || draft.trim() === ""}>
           {#if busy === "rename"}
             <Loader2 class="animate-spin" aria-hidden="true" />
           {/if}
@@ -175,7 +175,7 @@
         <Button
           type="button"
           variant="ghost"
-          size="touch-sm"
+          size="sm"
           disabled={busy !== null}
           onclick={endRename}
         >
@@ -191,7 +191,7 @@
         {group.name}
       </h2>
       <div class="flex gap-1">
-        <Button variant="ghost" size="touch-sm" disabled={busy !== null} onclick={startRename}>
+        <Button variant="ghost" size="sm" disabled={busy !== null} onclick={startRename}>
           Rename
         </Button>
         <ConfirmDialog
@@ -202,7 +202,7 @@
           onConfirm={removeGroup}
         >
           {#snippet trigger(props)}
-            <Button {...props} variant="ghost-destructive" size="touch-sm" disabled={busy !== null}>
+            <Button {...props} variant="ghost-destructive" size="sm" disabled={busy !== null}>
               Remove group
             </Button>
           {/snippet}
@@ -294,7 +294,7 @@
         <span class="font-normal text-muted-foreground">· {spec.count}</span>
       </h3>
       {#if spec.canAdd}
-        <Button variant="outline" size="touch-sm" disabled={busy !== null} onclick={spec.onAdd}>
+        <Button variant="outline" size="sm" disabled={busy !== null} onclick={spec.onAdd}>
           <Plus aria-hidden="true" />
           {spec.addLabel}
         </Button>
@@ -315,7 +315,7 @@
               </span>
               <Button
                 variant="ghost"
-                size="icon-touch"
+                size="icon"
                 aria-label={`Remove ${row.name} from ${group.name}`}
                 disabled={busy !== null}
                 onclick={(e) => removeRow(e.currentTarget, () => spec.onRemove(row))}

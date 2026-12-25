@@ -162,7 +162,7 @@
   <header class="mb-6 flex min-h-12 items-center gap-2">
     <Button
       variant="ghost"
-      size="icon-touch"
+      size="icon"
       href={resolve("/(authenticated)/trackers")}
       aria-label="Close and go back to trackers"
     >
@@ -246,7 +246,7 @@
         data-testid="tracker-wizard-nav"
       >
         {#if step > TYPE}
-          <Button type="button" variant="outline" size="touch" onclick={back}>
+          <Button type="button" variant="outline" onclick={back}>
             <ArrowLeft aria-hidden="true" />
             Back
           </Button>
@@ -262,14 +262,14 @@
           <span class="flex-1"></span>
         {/if}
         {#if step === REMINDERS}
-          <Button type="submit" size="touch" disabled={!!form.pending || blocked !== null}>
+          <Button type="submit" disabled={!!form.pending || blocked !== null}>
             {#if form.pending}
               <Loader2 class="animate-spin" aria-hidden="true" />
             {/if}
             Create tracker
           </Button>
         {:else}
-          <Button type="submit" size="touch" disabled={step > TYPE && blocked !== null}>
+          <Button type="submit" disabled={step > TYPE && blocked !== null}>
             Next
             <ArrowRight aria-hidden="true" />
           </Button>

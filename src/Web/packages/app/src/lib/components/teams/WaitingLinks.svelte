@@ -160,7 +160,7 @@
             </div>
             <Button
               variant="ghost"
-              size="touch-sm"
+              size="sm"
               class="shrink-0 self-start @md:self-center"
               data-revoke
               aria-label={
