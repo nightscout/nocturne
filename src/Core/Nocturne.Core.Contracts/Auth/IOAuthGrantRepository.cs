@@ -137,7 +137,10 @@ public interface IOAuthGrantRepository
     /// <summary>How many guest links of <paramref name="dataOwnerSubjectId"/> are unrevoked and unexpired at <paramref name="now"/>.</summary>
     Task<int> CountLiveGuestLinksAsync(Guid dataOwnerSubjectId, DateTime now, CancellationToken ct);
 
-    /// <summary>Whether the tenant has a guest code still redeemable at <paramref name="now"/>: not used, revoked or expired.</summary>
+    /// <summary>
+    /// Whether the tenant has a guest code redeemable at <paramref name="now"/>: not used, revoked or expired, and not
+    /// made by a member whose access is paused.
+    /// </summary>
     Task<bool> HasRedeemableGuestCodeAsync(DateTime now, CancellationToken ct);
 
     /// <summary>Whether the tenant has a guest or follower grant unrevoked and unexpired at <paramref name="now"/>.</summary>
@@ -222,10 +225,19 @@ public interface IOAuthGrantRepository
     /// <summary>
     /// Activates the guest link whose code hashes to <paramref name="codeHash"/> if it is
     /// redeemable at <paramref name="now"/>, recording where from, and returns it activated; null
-    /// when no such code is redeemable.
+    /// when no such code is redeemable (<see cref="HasRedeemableGuestCodeAsync"/>).
     /// </summary>
     Task<OAuthGrantRecord?> ActivateGuestAsync(
         string codeHash, DateTime now, GrantPresentation presentation, CancellationToken ct);
+
+    /// <summary>
+    /// Whether the guest code that hashes to <paramref name="codeHash"/> is refused at <paramref name="now"/> only
+    /// because the access of the member who made it is paused.
+    /// </summary>
+    Task<bool> IsGuestCodePausedAsync(string codeHash, DateTime now, CancellationToken ct);
+
+    /// <summary>Whether the member who made grant <paramref name="grantId"/> has paused access to its tenant.</summary>
+    Task<bool> IsMadeByPausedMemberAsync(Guid grantId, CancellationToken ct);
 
     /// <summary>Dismisses grant <paramref name="grantId"/> from the list at <paramref name="now"/>.</summary>
     Task<bool> DismissAsync(Guid grantId, DateTime now, CancellationToken ct);

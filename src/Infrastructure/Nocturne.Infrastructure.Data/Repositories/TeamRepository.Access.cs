@@ -225,6 +225,15 @@ public partial class TeamRepository
     }
 
     /// <summary>
+    /// Whether <paramref name="subjectId"/> is an owner of the active site <paramref name="tenantId"/> at
+    /// <paramref name="now"/>, by the one owner check of a decision about a team (<see cref="DirectOwnerAsync"/>), read
+    /// on <paramref name="unit"/> under the site's owners lock the caller holds.
+    /// </summary>
+    public static async Task<bool> IsDirectOwnerAsync(
+        DbUnitOfWork unit, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
+        (await DirectOwnerAsync(unit.Context, tenantId, subjectId, now, ct)).Outcome == OwnerDecision.Decided;
+
+    /// <summary>
     /// Sets what the team's access to <paramref name="tenantId"/> gives to <paramref name="terms"/>, as
     /// <paramref name="editor"/>, on <paramref name="unit"/>, pinned to the tenant, and saves it. Returns with
     /// it the team reasons that bring the team's staff there into line with it

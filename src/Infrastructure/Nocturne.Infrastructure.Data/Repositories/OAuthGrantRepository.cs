@@ -327,11 +327,39 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     public virtual async Task<bool> HasRedeemableGuestCodeAsync(DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.OAuthGrants.AnyAsync(
-            g => g.GrantType == OAuthGrantTypes.Guest
-                 && g.RevokedAt == null
-                 && g.ActivatedAt == null
-                 && g.ExpiresAt > now, ct);
+        var db = lease.Context;
+        return await UnusedGuestCodes(db.OAuthGrants, now).Where(NotMadeByPausedMember(db)).AnyAsync(ct);
+    }
+
+    /// <summary>The guest links nobody has redeemed that are unrevoked and unexpired at <paramref name="now"/>, whoever made them.</summary>
+    private static IQueryable<OAuthGrantEntity> UnusedGuestCodes(IQueryable<OAuthGrantEntity> grants, DateTime now) =>
+        grants.Where(g => g.GrantType == OAuthGrantTypes.Guest
+                          && g.RevokedAt == null
+                          && g.ActivatedAt == null
+                          && g.ExpiresAt > now);
+
+    private static Expression<Func<OAuthGrantEntity, bool>> MadeByPausedMember(NocturneDbContext db) =>
+        MembershipLiveness.MadeByPausedMember<OAuthGrantEntity>(db.TenantMembers, g => g.TenantId, g => g.CreatedBySubjectId);
+
+    private static Expression<Func<OAuthGrantEntity, bool>> NotMadeByPausedMember(NocturneDbContext db) =>
+        MembershipLiveness.NotMadeByPausedMember<OAuthGrantEntity>(db.TenantMembers, g => g.TenantId, g => g.CreatedBySubjectId);
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> IsGuestCodePausedAsync(string codeHash, DateTime now, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return await UnusedGuestCodes(db.OAuthGrants, now)
+            .Where(g => g.TokenHash == codeHash)
+            .AnyAsync(MadeByPausedMember(db), ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> IsMadeByPausedMemberAsync(Guid grantId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return await db.OAuthGrants.Where(g => g.Id == grantId).AnyAsync(MadeByPausedMember(db), ct);
     }
 
     /// <inheritdoc/>
@@ -530,12 +558,9 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var entity = await db.OAuthGrants.FirstOrDefaultAsync(
-            g => g.TokenHash == codeHash
-                 && g.GrantType == OAuthGrantTypes.Guest
-                 && g.RevokedAt == null
-                 && g.ActivatedAt == null
-                 && g.ExpiresAt > now, ct);
+        var entity = await UnusedGuestCodes(db.OAuthGrants, now)
+            .Where(NotMadeByPausedMember(db))
+            .FirstOrDefaultAsync(g => g.TokenHash == codeHash, ct);
         if (entity is null)
             return null;
 

@@ -32,6 +32,12 @@ public sealed record TenantMemberRecord(
     DateTime SysCreatedAt,
     IReadOnlyList<TenantMemberReasonRecord> Reasons)
 {
+    /// <summary>The pause of the membership; null when it is not paused.</summary>
+    public MembershipPause? Pause { get; init; }
+
+    /// <summary>Whether the member holds a reason from a team, beside a direct one or not, in force or not.</summary>
+    public bool IsOfTeam => HeldReasons.Any(r => r.Kind == MembershipReasonKind.Team);
+
     /// <summary>
     /// The reasons the member holds, as the writer reads them: one direct reason equal to the row when
     /// every stored reason is direct or none is stored, since the row wins over a direct reason
@@ -152,7 +158,15 @@ public sealed record NewTenantMember(
 
     /// <summary>The subject who let them in: the invite's maker, or the approver of a request; null otherwise.</summary>
     public required Guid? By { get; init; }
+
+    /// <summary>The pause the membership starts with, for one that replaces a paused one; null otherwise.</summary>
+    public MembershipPause? Pause { get; init; }
 }
+
+/// <summary>
+/// The pause of a membership: since when, in UTC, and who paused it, null for a credential held to no membership.
+/// </summary>
+public sealed record MembershipPause(DateTime At, Guid? By);
 
 /// <summary>How a subject became a member of a tenant.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<MembershipJoinHow>))]
@@ -399,6 +413,27 @@ public sealed record DirectReasonRemoval(OwnerGuardedChange Outcome, bool Member
 /// end was widened, cleared or left as it was. What the member made outlives that end until it is capped there.
 /// </param>
 public sealed record AccessEndChange(OwnerGuardedChange Outcome, DateTime? AccessEndLoweredTo);
+
+/// <summary>What pausing or resuming a membership did.</summary>
+public enum MemberPauseOutcome
+{
+    /// <summary>The membership is as asked, also when it already was.</summary>
+    Done,
+
+    NotFound,
+
+    /// <summary>The caller may not pause or resume the member as they are now, so nothing was changed.</summary>
+    NotAllowed,
+
+    /// <summary>The member is an owner, who cannot be paused.</summary>
+    Owner,
+
+    /// <summary>The member is a system subject, which cannot be paused.</summary>
+    SystemSubject,
+
+    /// <summary>The member reaches the site through a team, and the caller is not an owner of it.</summary>
+    OwnerOnly,
+}
 
 /// <summary>What a membership change that may not leave the tenant without an owner found.</summary>
 public enum OwnerGuardedChange

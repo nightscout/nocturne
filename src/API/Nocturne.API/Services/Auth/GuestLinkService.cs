@@ -186,7 +186,11 @@ public class GuestLinkService : IGuestLinkService
 
         if (grant is null)
         {
-            return new GuestLinkActivationResult(false, null, "Invalid or expired code");
+            return new GuestLinkActivationResult(
+                false, null,
+                await _grants.IsGuestCodePausedAsync(hash, now, ct)
+                    ? "This guest link does not work now. Try again later."
+                    : "Invalid or expired code");
         }
 
         _logger.LogInformation("Guest link {GrantId} activated", grant.Id);
@@ -195,18 +199,21 @@ public class GuestLinkService : IGuestLinkService
     }
 
     /// <inheritdoc />
-    public async Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default)
-    {
-        var now = Now();
+    public async Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default) =>
+        await FindOpenSessionAsync(grantId, ct) is { } grant && !await _grants.IsMadeByPausedMemberAsync(grantId, ct)
+            ? ToSession(grant)
+            : null;
 
-        var grant = await FindGuestAsync(_grants, grantId, ct);
+    /// <inheritdoc />
+    public async Task<bool> IsSessionPausedAsync(Guid grantId, CancellationToken ct = default) =>
+        await FindOpenSessionAsync(grantId, ct) is not null && await _grants.IsMadeByPausedMemberAsync(grantId, ct);
 
-        if (grant is null || grant.IsRevoked || grant.ExpiresAt is null
-            || OAuthGrantState.IsExpiredAt(grant.ExpiresAt, now) || grant.ActivatedAt is null)
-            return null;
-
-        return ToSession(grant);
-    }
+    /// <summary>The guest link <paramref name="grantId"/> while it is redeemed, unrevoked and unexpired, whoever made it.</summary>
+    private async Task<OAuthGrantRecord?> FindOpenSessionAsync(Guid grantId, CancellationToken ct) =>
+        await FindGuestAsync(_grants, grantId, ct) is { IsRevoked: false, ExpiresAt: not null, ActivatedAt: not null } grant
+        && !OAuthGrantState.IsExpiredAt(grant.ExpiresAt, Now())
+            ? grant
+            : null;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<GuestLinkInfo>> GetGuestLinksAsync(

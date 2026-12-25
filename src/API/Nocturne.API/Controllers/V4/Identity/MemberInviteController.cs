@@ -23,7 +23,8 @@ namespace Nocturne.API.Controllers.V4.Identity;
 /// <summary>
 /// Invites to join the tenant, and the tenant's members. A caller can send, list and revoke
 /// invites, accept an invite, list members, change a member's roles or permissions, set a member's
-/// 24-hour history limit or the date their access ends, remove a member from the tenant, step
+/// 24-hour history limit or the date their access ends, pause and resume a member's access, remove a member from the
+/// tenant, step
 /// themselves down to a more limited role, and list, change and stop the teams given access to the tenant.
 /// </summary>
 /// <seealso cref="IMemberInviteService"/>
@@ -899,6 +900,81 @@ public class MemberInviteController : ControllerBase
             time.GetUtcNow().UtcDateTime,
             ct);
 
+    /// <summary>
+    /// Pauses all access of a member to the current tenant, direct and through teams, until somebody resumes it. Their
+    /// roles, permissions, limit and end date stay, and nothing they made is revoked. Pausing a paused member changes
+    /// nothing.
+    /// </summary>
+    /// <remarks>
+    /// The guest links and public year-in-review links the member made open nothing meanwhile. An owner cannot be
+    /// paused. A member who has access through a team is paused only by an owner.
+    /// </remarks>
+    [HttpPost("members/{id:guid}/pause")]
+    [RequireScope(Scope.MembersManage)]
+    [RemoteCommand(Invalidates = ["GetMembers", "GetMemberHistory"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> PauseMember(Guid id, CancellationToken ct) => SetPausedAsync(id, paused: true, ct);
+
+    /// <summary>
+    /// Resumes the paused access of a member to the current tenant, with the same roles, permissions, limit and end
+    /// date. Their apps work again with no new sign-in. Resuming a member who is not paused changes nothing.
+    /// </summary>
+    [HttpPost("members/{id:guid}/resume")]
+    [RequireScope(Scope.MembersManage)]
+    [RemoteCommand(Invalidates = ["GetMembers", "GetMemberHistory"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> ResumeMember(Guid id, CancellationToken ct) => SetPausedAsync(id, paused: false, ct);
+
+    private async Task<IActionResult> SetPausedAsync(Guid id, bool paused, CancellationToken ct)
+    {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
+        if (HttpContext.CallerGrantCeiling() is not { } ceiling)
+            return this.CallerAccessFromTeamProblem();
+
+        var judge = new ChangeJudge<TenantMemberRecord>(member =>
+            (IsCallersOwnMembership(member.SubjectId) ? this.BadRequestProblem(SelfPauseDetail) : null)
+            ?? this.MemberOutlastsCallerRefusal(member.AccessEndsAt)
+            ?? MemberAboveCallerRefusal(member, ceiling));
+
+        MemberPauseOutcome outcome;
+        try
+        {
+            outcome = await _tenantService.SetMemberPausedAsync(
+                _tenantAccessor.TenantId, id, paused, judge.Allows, HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.MembersManage, () => SetPausedAsync(id, paused, ct));
+        }
+
+        return outcome switch
+        {
+            MemberPauseOutcome.Done => NoContent(),
+            MemberPauseOutcome.NotFound => NotFound(),
+            MemberPauseOutcome.NotAllowed => judge.Refusal!,
+            MemberPauseOutcome.Owner => this.BadRequestProblem("An owner's access cannot be paused."),
+            MemberPauseOutcome.SystemSubject => this.BadRequestProblem("The access of a system member cannot be paused."),
+            MemberPauseOutcome.OwnerOnly => this.ProblemWithCode(
+                MemberPauseProblemCodes.OwnerOnly,
+                "This person has access through a team, so only an owner can pause or resume it.",
+                StatusCodes.Status403Forbidden),
+            _ => throw new ArgumentOutOfRangeException(nameof(id), outcome, null),
+        };
+    }
+
+    private const string SelfPauseDetail =
+        "Cannot pause or resume your own access; ask another member with members.manage.";
+
     private const string SelfEditDetail =
         "Cannot change your own roles or permissions; ask another member with members.manage.";
 
@@ -1156,6 +1232,13 @@ public class MemberInviteController : ControllerBase
         member is { IsSystemSubject: true, SubjectName: DeviceSubjectFilter.DeviceSubjectName }
             ? "This member holds the site's API tokens. Change what a token can do on the token itself."
             : null;
+}
+
+/// <summary>The problem codes pausing and resuming a member answer with, which the web app words itself.</summary>
+public static class MemberPauseProblemCodes
+{
+    /// <summary>The member has access through a team, and the caller is not an owner.</summary>
+    public const string OwnerOnly = "member_pause_owner_only";
 }
 
 /// <summary>The problem codes the member invite routes answer with, which the web app words itself.</summary>

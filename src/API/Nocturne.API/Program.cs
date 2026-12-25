@@ -211,6 +211,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<RefusalFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.Add<RelayOnlyOwnerFilter>();
+    options.Filters.Add<PausedOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })

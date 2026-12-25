@@ -6,34 +6,42 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>
 /// Whether a membership is in force: from its <see cref="TenantMemberEntity.AccessEndsAt"/> onward it
-/// has ended, and with none it never does; and from its <see cref="TenantMemberEntity.NextReasonLapseAt"/>
-/// onward it is due, since the row still holds access a reason no longer gives.
+/// has ended, and with none it never does; from its <see cref="TenantMemberEntity.NextReasonLapseAt"/>
+/// onward it is due, since the row still holds access a reason no longer gives; and while it is paused
+/// (<see cref="TenantMemberEntity.PausedAt"/>) it is not in force, whatever its dates say.
 /// </summary>
 /// <remarks>
 /// Every read that decides what a subject may do on a tenant, which tenants a subject has, or who
 /// receives something for a tenant reads only live memberships through <see cref="LiveAt"/>, so a due
 /// row is absent to it until it is recomputed. The reads that decide a request or a sign-in select by
-/// end alone (<see cref="IsUnended"/>) and recompute a due row they find
+/// end and pause alone (<see cref="IsUnended"/>) and recompute a due row they find
 /// (<see cref="Services.MembershipReasons.ReadInForceAsync{T}"/>). The reads that manage members, the
-/// setup gate and the owner reads see every row: an owner cannot have an end date, and an ended member
-/// must not send a tenant back to first-run setup.
+/// setup gate and the owner reads see every row: an owner can neither have an end date nor be paused, and
+/// an ended or paused member must not send a tenant back to first-run setup.
 /// </remarks>
 public static class MembershipLiveness
 {
-    private static readonly Expression<Func<DateTime?, DateTime, bool>> Unended =
-        (accessEndsAt, now) => accessEndsAt == null || accessEndsAt > now;
+    private static readonly Expression<Func<DateTime?, DateTime?, DateTime, bool>> Unended =
+        (accessEndsAt, pausedAt, now) => pausedAt == null && (accessEndsAt == null || accessEndsAt > now);
 
-    private static readonly Expression<Func<DateTime?, DateTime?, DateTime, bool>> Live =
-        (accessEndsAt, nextReasonLapseAt, now) =>
-            (accessEndsAt == null || accessEndsAt > now) && (nextReasonLapseAt == null || nextReasonLapseAt > now);
-
-    private static readonly Func<DateTime?, DateTime, bool> UnendedNow = Unended.Compile();
+    private static readonly Expression<Func<DateTime?, DateTime?, DateTime?, DateTime, bool>> Live =
+        (accessEndsAt, pausedAt, nextReasonLapseAt, now) =>
+            pausedAt == null
+            && (accessEndsAt == null || accessEndsAt > now)
+            && (nextReasonLapseAt == null || nextReasonLapseAt > now);
 
     private static readonly Expression<Func<IQueryable<TenantMemberEntity>, Guid, Guid, bool>> HeldBy =
         (members, tenantId, subjectId) => members.Any(m => m.TenantId == tenantId && m.SubjectId == subjectId);
 
-    /// <summary>Whether a membership that ends at <paramref name="accessEndsAt"/> has ended at <paramref name="now"/>.</summary>
-    public static bool HasEnded(DateTime? accessEndsAt, DateTime now) => !UnendedNow(accessEndsAt, now);
+    private static readonly Expression<Func<IQueryable<TenantMemberEntity>, Guid, Guid?, bool>> PausedFor =
+        (members, tenantId, subjectId) =>
+            members.Any(m => m.TenantId == tenantId && m.SubjectId == subjectId && m.PausedAt != null);
+
+    /// <summary>
+    /// Whether what ends at <paramref name="accessEndsAt"/> has ended at <paramref name="now"/>: a membership, or one
+    /// reason of it. It says nothing of a pause, which stops the whole membership.
+    /// </summary>
+    public static bool HasEnded(DateTime? accessEndsAt, DateTime now) => accessEndsAt is { } end && end <= now;
 
     /// <summary>Whether a row whose next reason lapses at <paramref name="nextReasonLapseAt"/> must be recomputed at <paramref name="now"/>.</summary>
     public static bool IsDue(DateTime? nextReasonLapseAt, DateTime now) =>
@@ -53,7 +61,9 @@ public static class MembershipLiveness
 
     /// <summary>The predicate <see cref="LiveAt"/> filters by, with <paramref name="now"/> sent as a parameter.</summary>
     public static Expression<Func<TenantMemberEntity, bool>> IsLive(DateTime now) =>
-        Bind(Live, now, nameof(TenantMemberEntity.AccessEndsAt), nameof(TenantMemberEntity.NextReasonLapseAt));
+        Bind(
+            Live, now, nameof(TenantMemberEntity.AccessEndsAt), nameof(TenantMemberEntity.PausedAt),
+            nameof(TenantMemberEntity.NextReasonLapseAt));
 
     /// <summary>
     /// Whether a row a member made was made by a member in force at <paramref name="now"/>: its maker
@@ -62,17 +72,40 @@ public static class MembershipLiveness
     /// </summary>
     public static Expression<Func<T, bool>> MadeByMemberInForce<T>(
         IQueryable<TenantMemberEntity> members, DateTime now,
-        Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid>> maker)
+        Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid>> maker) =>
+        OfMaker(HeldBy, members.LiveAt(now), tenant, maker);
+
+    /// <summary>
+    /// Whether the maker (<paramref name="maker"/>) of a row holds a paused membership on its tenant
+    /// (<paramref name="tenant"/>). It is asked of what outlives a membership that ends, such as a guest link: a maker
+    /// with no membership, or one that has ended, is not paused, so their link goes on to its own expiry.
+    /// </summary>
+    public static Expression<Func<T, bool>> MadeByPausedMember<T>(
+        IQueryable<TenantMemberEntity> members, Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid?>> maker) =>
+        OfMaker(PausedFor, members, tenant, maker);
+
+    /// <summary>The negation of <see cref="MadeByPausedMember{T}"/>.</summary>
+    public static Expression<Func<T, bool>> NotMadeByPausedMember<T>(
+        IQueryable<TenantMemberEntity> members, Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid?>> maker)
+    {
+        var paused = MadeByPausedMember(members, tenant, maker);
+        return Expression.Lambda<Func<T, bool>>(Expression.Not(paused.Body), paused.Parameters);
+    }
+
+    /// <summary><paramref name="rule"/> asked of <paramref name="members"/> and a row's tenant and maker.</summary>
+    private static Expression<Func<T, bool>> OfMaker<T, TMaker>(
+        Expression<Func<IQueryable<TenantMemberEntity>, Guid, TMaker, bool>> rule,
+        IQueryable<TenantMemberEntity> members, Expression<Func<T, Guid>> tenant, Expression<Func<T, TMaker>> maker)
     {
         var row = tenant.Parameters[0];
         var body = ReplacingExpressionVisitor.Replace(
-            HeldBy.Parameters,
+            rule.Parameters,
             [
-                members.LiveAt(now).Expression,
+                members.Expression,
                 tenant.Body,
                 ReplacingExpressionVisitor.Replace(maker.Parameters[0], row, maker.Body),
             ],
-            HeldBy.Body);
+            rule.Body);
         return Expression.Lambda<Func<T, bool>>(body, row);
     }
 
@@ -91,11 +124,11 @@ public static class MembershipLiveness
     }
 
     /// <summary>
-    /// The memberships that have not ended at <paramref name="now"/>, due or not. Only a read that
+    /// The memberships that have not ended at <paramref name="now"/> and are not paused, due or not. Only a read that
     /// recomputes a due row it finds may select by it; <c>EndOnlyMembershipReadGuardTests</c> pins them.
     /// </summary>
     public static Expression<Func<TenantMemberEntity, bool>> IsUnended(DateTime now) =>
-        Bind(Unended, now, nameof(TenantMemberEntity.AccessEndsAt));
+        Bind(Unended, now, nameof(TenantMemberEntity.AccessEndsAt), nameof(TenantMemberEntity.PausedAt));
 
     private static Expression<Func<TenantMemberEntity, bool>> Bind(LambdaExpression rule, DateTime now, params string[] columns)
     {

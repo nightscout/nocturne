@@ -19,6 +19,7 @@ public class GuestSessionHandler : IAuthHandler
     internal const string CookieName = "nocturne-guest-session";
     private const string ProtectorPurpose = "GuestSession";
     private const string InvalidSessionError = "Guest session expired or revoked";
+    private const string PausedSessionError = "The access of the member who made the guest link is paused";
 
     /// <inheritdoc />
     public int Priority => 52;
@@ -100,6 +101,12 @@ public class GuestSessionHandler : IAuthHandler
 
             var guestLinkService = scope.ServiceProvider.GetRequiredService<IGuestLinkService>();
             session = await guestLinkService.ValidateSessionAsync(grantId);
+
+            // A code works once, so the guest could not come back after the resume without the cookie. Not cached
+            // either, so the link works again at once on every instance of the API.
+            if (session is null && await guestLinkService.IsSessionPausedAsync(grantId))
+                return AuthResult.Failure(PausedSessionError);
+
             _sessionCache.Set(tenantCtx.TenantId, grantId, session);
         }
 

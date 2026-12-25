@@ -80,6 +80,12 @@ public static class AuthAuditEventType
     /// </summary>
     public const string MemberRemoved = "member_removed";
 
+    /// <summary>Event type when a member's access to a tenant is paused. Nothing they hold changes.</summary>
+    public const string MemberPaused = "member_paused";
+
+    /// <summary>Event type when a member's paused access to a tenant is resumed.</summary>
+    public const string MemberResumed = "member_resumed";
+
     /// <summary>
     /// Event type when a member makes a member invite. The target is that member; the details name the
     /// invite under <c>invite</c>. Its acceptance is a <see cref="MemberJoined"/> row that names it too.
@@ -496,6 +502,8 @@ public static class AuthAuditEventType
         RolePermissionsChanged,
         MemberJoined,
         MemberRemoved,
+        MemberPaused,
+        MemberResumed,
         TeamAccessGiven,
         TeamAccessStopped,
         TeamAccessChanged,

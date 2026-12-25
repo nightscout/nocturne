@@ -56,7 +56,17 @@ public interface IGuestLinkService
         string? userAgent,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// What the redeemed link <paramref name="grantId"/> reads, or null when it reads nothing now: it is revoked or
+    /// expired, or the access of the member who made it is paused.
+    /// </summary>
     Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether the redeemed link <paramref name="grantId"/> reads nothing only because the access of the member who
+    /// made it is paused, so it works again when that is resumed.
+    /// </summary>
+    Task<bool> IsSessionPausedAsync(Guid grantId, CancellationToken ct = default);
 
     Task<IReadOnlyList<GuestLinkInfo>> GetGuestLinksAsync(
         Guid dataOwnerSubjectId,
@@ -68,8 +78,8 @@ public interface IGuestLinkService
     Task<bool> DismissAsync(Guid grantId, Guid requestingSubjectId, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the current tenant has a guest code that can still be redeemed: not yet used,
-    /// revoked or expired.
+    /// Whether the current tenant has a guest code that can be redeemed now: not yet used,
+    /// revoked or expired, and not made by a member whose access is paused.
     /// </summary>
     Task<bool> HasRedeemableCodeAsync(CancellationToken ct = default);
 }

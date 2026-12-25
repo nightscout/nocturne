@@ -68,15 +68,15 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// lock and the team access lock of every site it touches; making or renaming a group takes only the manager
 /// lock. A group change and a staff member joining the team, and a group change and the switch, are ordered
 /// by the manager lock; a group change and a site's stop of one person by the site's team access lock. A
-/// site's stop of a team's access, the team's deletion and a staff member's removal take the team's
-/// manager lock and the team access lock of each site they touch, the stop after the site's owners lock, so
-/// the owner role of whoever stops it holds still; they only remove reasons and insert no
-/// row naming a subject. The demo clinic's provision (<see cref="Repositories.TeamRepository.LockProvisionAsync"/>)
+/// site's stop of a team's access, the team's deletion and a staff member's removal take the rows of the staff they
+/// may end, then the team's manager lock and the team access lock of each site they touch, the stop after the site's
+/// owners lock, so the owner role of whoever stops it holds still. They only remove reasons, but a paused member who
+/// loses their last one gets a stop that names them. The demo clinic's provision (<see cref="Repositories.TeamRepository.LockProvisionAsync"/>)
 /// takes its staff member's row, the team's manager lock and the team access lock of every site in ascending
 /// tenant id, then syncs the member's team reasons there. The startup sync takes one subject's row, then one
 /// site's team access lock. A site's deletion takes only its team access lock, before it reads the site. A
-/// write that can change whether a subject owns a site (a role change, a step-down, a removal, an access
-/// end, an invite accepted, a request or an access request approved, a member added by the platform)
+/// write that can change whether a subject owns a site, or whether an owner may be paused (a role change, a
+/// step-down, a removal, an access end, a pause or resume, an invite accepted, a request or an access request approved, a member added by the platform)
 /// takes the subject's row, the owners lock and the team access lock, then syncs the subject's team
 /// reasons there. Adding a member takes the subject's row before the membership lock, and a caller
 /// that takes one of these locks before the add takes the row first; setup's adoption of a provider

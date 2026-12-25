@@ -37,6 +37,12 @@ public enum MemberHistoryKind
     /// <summary>The member stopped being a member. <see cref="MemberHistoryEntry.RemovedHow"/> is null when the row no longer says how.</summary>
     Removed,
 
+    /// <summary>The member's access was paused, through teams too.</summary>
+    Paused,
+
+    /// <summary>The member's paused access was resumed.</summary>
+    Resumed,
+
     /// <summary>A team was given access to the site. <see cref="MemberHistoryEntry.Team"/> names it.</summary>
     TeamAccessGiven,
 

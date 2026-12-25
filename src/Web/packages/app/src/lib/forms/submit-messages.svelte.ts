@@ -26,9 +26,12 @@ export function signInRequiredError(): string {
   return "Sign in again to do this. This session started from a sign-in link.";
 }
 
-/** Shown when the browser's guest link has ended. A guest has no account, so no sign-in is offered. */
+/**
+ * Shown when the browser's guest link opens nothing: it has ended, or the access of the member who made it is
+ * paused, which a guest is not told. A guest has no account, so no sign-in is offered.
+ */
 export function guestLinkExpiredError(): string {
-  return "This guest link has expired. Ask the person who shared it for a new link.";
+  return "This guest link does not work now. It can be expired. Ask the person who shared it for a new link.";
 }
 
 /** Shown when a live guest opens a page its guest link does not cover. */

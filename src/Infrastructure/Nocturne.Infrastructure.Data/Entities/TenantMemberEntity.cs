@@ -88,6 +88,22 @@ public class TenantMemberEntity : ISystemTimestamped
     public DateTime? NextReasonLapseAt { get; set; }
 
     /// <summary>
+    /// When a member manager paused the membership, in UTC; null when it is not paused. While it is set every
+    /// access read treats the membership as absent (<see cref="Extensions.MembershipLiveness"/>), through a team
+    /// too, and nothing is revoked, so a resume restores the same access. No other change to the membership clears
+    /// it. An owner's membership and a system subject's never have one.
+    /// </summary>
+    [Column("paused_at")]
+    public DateTime? PausedAt { get; set; }
+
+    /// <summary>
+    /// Who paused the membership, null when it is not paused or a credential held to no membership did. Not a
+    /// foreign key: it may name an account that is gone, so whoever reads it looks the subject up.
+    /// </summary>
+    [Column("paused_by_subject_id")]
+    public Guid? PausedBySubjectId { get; set; }
+
+    /// <summary>
     /// Identifier of the invite used to create this membership, if applicable
     /// </summary>
     [Column("created_from_invite_id")]

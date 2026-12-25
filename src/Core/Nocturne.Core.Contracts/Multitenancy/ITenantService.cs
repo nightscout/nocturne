@@ -163,6 +163,29 @@ public interface ITenantService
         CallerStanding? caller, CancellationToken ct = default);
 
     /// <summary>
+    /// Pauses all access of a member to a tenant, direct and through teams, or resumes it. A pause revokes and changes
+    /// nothing they hold: it stands until a resume, whatever else about the membership changes meanwhile. A member who
+    /// is already as asked is left as they are, with no history row.
+    /// </summary>
+    /// <remarks>
+    /// An owner and a system subject cannot be paused. A member with a reason from a team is paused and resumed only by
+    /// an owner of the site, as every decision about a team's staff is.
+    /// </remarks>
+    /// <param name="tenantId">The tenant the member belongs to; a member of another tenant is not found.</param>
+    /// <param name="memberId">The id of the membership, not of its subject.</param>
+    /// <param name="paused">True to pause, false to resume.</param>
+    /// <param name="allows">
+    /// Whether the caller may do it to the member as read under the locks; false changes nothing and answers
+    /// <see cref="MemberPauseOutcome.NotAllowed"/>. Null when nothing about the member bounds the caller.
+    /// </param>
+    /// <param name="caller">The member who does it, whom the pause names; null for a caller held to no membership.</param>
+    /// <param name="ct">Stops the change.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged this on.</exception>
+    Task<MemberPauseOutcome> SetMemberPausedAsync(
+        Guid tenantId, Guid memberId, bool paused, Func<TenantMemberRecord, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Returns all tenants that the specified subject is a member of: tenants the subject owns
     /// first, then oldest membership, ties on slug. Callers read the first entry as a tenant
     /// that person owns.
@@ -297,8 +320,14 @@ public record TenantMemberDto(
     public MemberHeldAccess? HeldAccess { get; init; }
 
     /// <summary>
+    /// When the member's access was paused, in UTC; null when it is not paused. While it is set the member has no
+    /// access, whatever <see cref="AccessEndsAt"/> says.
+    /// </summary>
+    public DateTime? PausedAt { get; init; }
+
+    /// <summary>
     /// What of the member's access is above what the caller the member was read for could grant, so the
-    /// caller may not remove the member or change their end date or 24-hour limit, nor, for
+    /// caller may not remove, pause or resume the member or change their end date or 24-hour limit, nor, for
     /// <see cref="MemberAboveCaller.History"/>, their roles and direct permissions; null when nothing is.
     /// </summary>
     public MemberAboveCaller? AboveCaller { get; init; }
