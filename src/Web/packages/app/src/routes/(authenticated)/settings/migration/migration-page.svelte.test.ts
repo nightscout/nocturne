@@ -561,6 +561,202 @@ describe("settings/migration source the server gives", () => {
   });
 });
 
+describe("settings/migration credentials the server holds", () => {
+  /** What each of the two forms sends for a field; a missing entry is a field that is not sent. */
+  const sent = (name: string) =>
+    Array.from(
+      document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`),
+      (input) => input.value
+    );
+  const test = () => page.getByRole("button", { name: "Test connection" });
+  const start = () => page.getByRole("button", { name: "Start migration" });
+  const secretLine = () => page.getByTestId("configured-api-secret");
+  const secretField = () => page.getByLabelText(/^API secret/);
+  const mongoLine = () => page.getByTestId("configured-mongo-connection");
+  const mongoField = () => page.getByLabelText("MongoDB connection string");
+  const databaseText = () => page.getByTestId("configured-mongo-database");
+  const databaseField = () => page.getByRole("textbox", { name: "Database name" });
+  const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const passTest = () => remote.testEnhance!({ submit: () => Promise.resolve() });
+
+  const api = {
+    hasPendingConfig: true,
+    mode: MigrationMode.Api,
+    nightscoutUrl: "mine.example",
+    hasApiSecret: true,
+  };
+  const mongo = {
+    hasPendingConfig: true,
+    mode: MigrationMode.MongoDb,
+    hasMongoConnectionString: true,
+    mongoDatabaseName: "server-db",
+  };
+
+  beforeEach(() => {
+    history = [];
+    polled = null;
+    remote.pending = api;
+    remote.testResult = { isSuccess: true };
+  });
+
+  afterEach(() => {
+    remote.pending = { hasPendingConfig: false };
+    remote.testResult = undefined;
+  });
+
+  it("tests and starts with the server's address and secret with nothing typed", async () => {
+    await render(MigrationPage, {});
+
+    await expect.element(secretLine()).toMatchTextContent("The server holds the API secret.");
+    await expect.element(secretField()).not.toBeInTheDocument();
+    await expect.element(test()).toBeEnabled();
+    expect(sent("nightscoutApiSecret")).toEqual(["", ""]);
+
+    await passTest();
+    await expect.element(start()).toBeEnabled();
+  });
+
+  it("opens the secret field, and goes back to the line with nothing typed", async () => {
+    await render(MigrationPage, {});
+
+    await press("Enter another secret");
+    await expect
+      .element(secretField())
+      .toHaveAttribute("placeholder", "Leave blank to use the server's secret");
+    await secretField().fill("typed");
+    await expect.poll(() => sent("nightscoutApiSecret")).toEqual(["typed", "typed"]);
+
+    await press("Keep server secret");
+    await expect.element(secretLine()).toBeVisible();
+    expect(sent("nightscoutApiSecret")).toEqual(["", ""]);
+  });
+
+  it("asks for a secret of its own at a typed address, and drops it with that address", async () => {
+    await render(MigrationPage, {});
+
+    await press("Enter another secret");
+    await secretField().fill("for the server's address");
+    await press("Change address");
+    await expect.element(secretField()).toHaveValue("");
+    await expect
+      .element(secretField())
+      .toHaveAttribute("placeholder", "Leave blank if the site needs none");
+    await expect.element(secretLine()).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Keep server secret" }))
+      .not.toBeInTheDocument();
+
+    await secretField().fill("for the other address");
+    await press("Keep current address");
+    await expect.element(secretLine()).toBeVisible();
+    expect(sent("nightscoutApiSecret")).toEqual(["", ""]);
+  });
+
+  it("shows the normal secret field when the server holds none", async () => {
+    remote.pending = { ...api, hasApiSecret: false };
+    await render(MigrationPage, {});
+
+    await expect.element(secretField()).toBeVisible();
+    await expect.element(secretLine()).not.toBeInTheDocument();
+  });
+
+  it("tests and starts with the server's connection string with nothing typed", async () => {
+    remote.pending = mongo;
+    await render(MigrationPage, {});
+
+    await expect.element(mongoLine()).toMatchTextContent("The server holds the connection string.");
+    await expect.element(databaseText()).toMatchTextContent("server-db");
+    await expect.element(databaseField()).not.toBeInTheDocument();
+    await expect.element(test()).toBeEnabled();
+    expect(sent("mongoConnectionString")).toEqual(["", ""]);
+    expect(sent("mongoDatabaseName")).toEqual(["server-db", "server-db"]);
+
+    await passTest();
+    await expect.element(start()).toBeEnabled();
+  });
+
+  it("asks for a database only beside a typed connection string", async () => {
+    remote.pending = mongo;
+    await render(MigrationPage, {});
+
+    await press("Enter another connection string");
+    await expect
+      .element(mongoField())
+      .toHaveAttribute("placeholder", "Leave blank to use the server's connection string");
+    await expect.element(databaseText()).toBeVisible();
+    await expect.element(test()).toBeEnabled();
+
+    await mongoField().fill("mongodb://typed.example");
+    await expect.element(databaseField()).toHaveValue("");
+    await expect.element(test()).toBeDisabled();
+    await databaseField().fill("typed-db");
+    await expect.element(test()).toBeEnabled();
+    expect(sent("mongoConnectionString")).toEqual(Array(2).fill("mongodb://typed.example"));
+    expect(sent("mongoDatabaseName")).toEqual(["typed-db", "typed-db"]);
+
+    await press("Keep server connection string");
+    await expect.element(mongoLine()).toBeVisible();
+    await expect.element(databaseText()).toMatchTextContent("server-db");
+    expect(sent("mongoConnectionString")).toEqual(["", ""]);
+    expect(sent("mongoDatabaseName")).toEqual(["server-db", "server-db"]);
+  });
+
+  it("asks for a database name when the server holds a connection string and no name", async () => {
+    remote.pending = { ...mongo, mongoDatabaseName: undefined };
+    await render(MigrationPage, {});
+
+    await expect.element(mongoLine()).toBeVisible();
+    await expect.element(databaseField()).toHaveValue("");
+    await expect.element(test()).toBeDisabled();
+    await databaseField().fill("typed-db");
+    await expect.element(test()).toBeEnabled();
+    expect(sent("mongoDatabaseName")).toEqual(["typed-db", "typed-db"]);
+
+    await press("Enter another connection string");
+    await expect.element(databaseField()).toHaveValue("typed-db");
+    await mongoField().fill("mongodb://typed.example");
+    await expect.element(databaseField()).toHaveValue("");
+  });
+
+  it("fills the database field when the server names one and no connection string", async () => {
+    remote.pending = { ...mongo, hasMongoConnectionString: false };
+    await render(MigrationPage, {});
+
+    await expect.element(databaseField()).toHaveValue("server-db");
+    await expect.element(mongoField()).toBeVisible();
+    await expect.element(test()).toBeDisabled();
+  });
+
+  it("drops a test result when a typed value takes the place of the server's", async () => {
+    await render(MigrationPage, {});
+    await expect.element(secretLine()).toBeVisible();
+    await passTest();
+    await expect.element(page.getByText("Connection successful")).toBeVisible();
+
+    await press("Enter another secret");
+    await secretField().fill("typed");
+
+    await expect.element(page.getByText("Connection successful")).not.toBeInTheDocument();
+    await expect.element(start()).toBeDisabled();
+  });
+
+  it("drops a MongoDB test result when a typed connection string takes the server's place", async () => {
+    remote.pending = mongo;
+    await render(MigrationPage, {});
+    await expect.element(mongoLine()).toBeVisible();
+    await passTest();
+    await expect.element(page.getByText("Connection successful")).toBeVisible();
+
+    await press("Enter another connection string");
+    await mongoField().fill("mongodb://typed.example");
+    await databaseField().fill("server-db");
+
+    await expect.element(test()).toBeEnabled();
+    await expect.element(page.getByText("Connection successful")).not.toBeInTheDocument();
+    await expect.element(start()).toBeDisabled();
+  });
+});
+
 describe("settings/migration status", () => {
   beforeEach(() => {
     history = [];

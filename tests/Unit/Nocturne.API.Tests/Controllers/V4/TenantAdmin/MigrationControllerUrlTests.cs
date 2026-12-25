@@ -33,6 +33,9 @@ public class MigrationControllerUrlTests
         _migrations
             .Setup(m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MigrationJobInfo { Id = Guid.CreateVersion7(), Mode = MigrationMode.Api, CreatedAt = DateTime.UtcNow });
+        _migrations
+            .Setup(m => m.ResolveSource(It.IsAny<MigrationSourceFields>(), It.IsAny<bool>()))
+            .Returns((MigrationSourceFields requested, bool _) => requested);
         _connectors
             .Setup(c => c.GetSecretsAsync("nightscout", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string>());
@@ -117,15 +120,17 @@ public class MigrationControllerUrlTests
     private static void ShouldBeRefused(IActionResult? result) =>
         ShouldBeRefused(result, MigrationProblemCodes.UrlInvalid).Detail.Should().Be(NightscoutAddress.InvalidUrlMessage);
 
+    private static HttpContext PlatformAdmin()
+    {
+        var http = new DefaultHttpContext();
+        http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, IsPlatformAdmin = true };
+        return http;
+    }
+
     [Fact]
     public async Task StartMigration_refuses_a_missing_nightscout_url_with_its_code()
     {
-        _migrations.Setup(m => m.ResolveNightscoutUrl(It.IsAny<string?>(), It.IsAny<bool>())).Returns((string?)null);
-
-        var http = new DefaultHttpContext();
-        http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, IsPlatformAdmin = true };
-
-        var response = await Controller(http).StartMigration(
+        var response = await Controller(PlatformAdmin()).StartMigration(
             new StartMigrationRequest { Mode = MigrationMode.Api }, CancellationToken.None);
 
         ShouldBeRefused(response.Result, MigrationProblemCodes.UrlMissing);
@@ -136,7 +141,7 @@ public class MigrationControllerUrlTests
     [InlineData("mongodb://owner:hunter2@db.example", null, MigrationProblemCodes.MongoDatabaseMissing)]
     public async Task StartMigration_refuses_a_missing_mongo_setting_with_its_code(string? connection, string? database, string code)
     {
-        var response = await Controller().StartMigration(
+        var response = await Controller(PlatformAdmin()).StartMigration(
             new StartMigrationRequest { Mode = MigrationMode.MongoDb, MongoConnectionString = connection, MongoDatabaseName = database },
             CancellationToken.None);
 

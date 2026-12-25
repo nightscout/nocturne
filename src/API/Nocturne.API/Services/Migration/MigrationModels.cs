@@ -77,6 +77,42 @@ public sealed class MigrationAlreadyRunningException(Guid jobId)
     public Guid JobId { get; } = jobId;
 }
 
+/// <summary>The fields of a start or a test request that name its source; a blank one is null.</summary>
+public sealed record MigrationSourceFields
+{
+    public MigrationSourceFields(
+        MigrationMode mode,
+        string? nightscoutUrl,
+        string? nightscoutApiSecret,
+        string? mongoConnectionString,
+        string? mongoDatabaseName)
+    {
+        Mode = mode;
+        NightscoutUrl = OrNull(nightscoutUrl);
+        NightscoutApiSecret = OrNull(nightscoutApiSecret);
+        MongoConnectionString = OrNull(mongoConnectionString);
+        MongoDatabaseName = OrNull(mongoDatabaseName);
+    }
+
+    public MigrationMode Mode { get; }
+    public string? NightscoutUrl { get; init; }
+    public string? NightscoutApiSecret { get; init; }
+    public string? MongoConnectionString { get; init; }
+    public string? MongoDatabaseName { get; init; }
+
+    /// <summary>Whether the request leaves open where to read, which only the configured source can fill.</summary>
+    public bool NamesNoSource =>
+        Mode == MigrationMode.Api ? NightscoutUrl is null : MongoConnectionString is null;
+
+    public static MigrationSourceFields Of(StartMigrationRequest request) => new(
+        request.Mode, request.NightscoutUrl, request.NightscoutApiSecret, request.MongoConnectionString, request.MongoDatabaseName);
+
+    public static MigrationSourceFields Of(TestMigrationConnectionRequest request) => new(
+        request.Mode, request.NightscoutUrl, request.NightscoutApiSecret, request.MongoConnectionString, request.MongoDatabaseName);
+
+    internal static string? OrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}
+
 /// <summary>
 /// Parameters for starting a new data migration from Nightscout or MongoDB.
 /// </summary>
@@ -88,22 +124,26 @@ public record StartMigrationRequest
     public MigrationMode Mode { get; init; }
 
     /// <summary>
-    /// Nightscout URL (for API mode)
+    /// Nightscout URL (for API mode). If it is blank, the server's configured source is read for a
+    /// caller who may use it: a platform admin, or a caller on the only site of the server.
     /// </summary>
     public string? NightscoutUrl { get; init; }
 
     /// <summary>
-    /// Nightscout API secret (for API mode)
+    /// Nightscout API secret (for API mode). If it is blank beside a blank URL, the configured secret
+    /// is sent to the configured URL. Beside a typed URL, blank means no secret.
     /// </summary>
     public string? NightscoutApiSecret { get; init; }
 
     /// <summary>
-    /// MongoDB connection string (for MongoDB mode)
+    /// MongoDB connection string (for MongoDB mode). If it is blank, the configured one is used for a
+    /// caller who may use the configured source, with the configured database only.
     /// </summary>
     public string? MongoConnectionString { get; init; }
 
     /// <summary>
-    /// MongoDB database name (for MongoDB mode)
+    /// MongoDB database name (for MongoDB mode). It can be blank only when the configured connection
+    /// string is used and the settings name a database.
     /// </summary>
     public string? MongoDatabaseName { get; init; }
 
@@ -380,7 +420,8 @@ internal sealed class MigrationSourceException(string message, MigrationFailureC
 }
 
 /// <summary>
-/// Request to test a Nightscout connection
+/// Request to test a Nightscout connection. A blank field means what it means in
+/// <see cref="StartMigrationRequest"/>.
 /// </summary>
 public record TestMigrationConnectionRequest
 {
@@ -466,12 +507,13 @@ public record PendingMigrationConfig
     /// <summary>
     /// <c>MIGRATION_NS_URL</c> in its <c>ConnectorAddress.Shown</c> form, never the URL itself: its
     /// path or query can be the credential. An API-mode request that sends no URL reads the
-    /// configured one (<see cref="IMigrationJobService.ResolveNightscoutUrl"/>).
+    /// configured one (<see cref="IMigrationJobService.ResolveSource"/>).
     /// </summary>
     public string? NightscoutUrl { get; init; }
 
     /// <summary>
-    /// Whether MIGRATION_NS_API_SECRET is set (never returns the actual secret)
+    /// Whether MIGRATION_NS_API_SECRET is set beside MIGRATION_NS_URL, the only address it is sent to
+    /// (never returns the actual secret)
     /// </summary>
     public bool HasApiSecret { get; init; }
 

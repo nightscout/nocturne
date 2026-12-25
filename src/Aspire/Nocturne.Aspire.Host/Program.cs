@@ -356,6 +356,14 @@ class Program
         var resendFromName = builder.AddParameter("resend-from-name", "", secret: false);
         var resendWebhookSecret = builder.AddParameter("resend-webhook-secret", "", secret: true);
 
+        // The Nightscout source an operator can name for the import page (ConfiguredMigrationSource in
+        // the API). No publish metadata: with it, the installers would generate a value for the secrets.
+        var migrationMode = builder.AddParameter("migration-mode", "", secret: false);
+        var migrationNightscoutUrl = builder.AddParameter("migration-ns-url", "", secret: false);
+        var migrationNightscoutSecret = builder.AddParameter("migration-ns-api-secret", "", secret: true);
+        var migrationMongoConnection = builder.AddParameter("migration-mongo-connection-string", "", secret: true);
+        var migrationMongoDatabase = builder.AddParameter("migration-mongo-database-name", "", secret: false);
+
         // OpenTelemetry export. Optional and off by default: the OTLP exporters
         // (API .NET SDK and web Node SDK) only start when the endpoint is set, so
         // an empty default means telemetry is collected in-process and dropped
@@ -450,6 +458,13 @@ class Program
         {
             apiEnvironment.WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", otelExporterEndpoint)
                 .WithEnvironment("OTEL_EXPORTER_OTLP_PROTOCOL", otelExporterProtocol);
+
+            // In run mode a blank here would hide a value from the shell or the API's user secrets.
+            apiEnvironment.WithEnvironment("MIGRATION_MODE", migrationMode)
+                .WithEnvironment("MIGRATION_NS_URL", migrationNightscoutUrl)
+                .WithEnvironment("MIGRATION_NS_API_SECRET", migrationNightscoutSecret)
+                .WithEnvironment("MIGRATION_MONGO_CONNECTION_STRING", migrationMongoConnection)
+                .WithEnvironment("MIGRATION_MONGO_DATABASE_NAME", migrationMongoDatabase);
         }
 
         if (
