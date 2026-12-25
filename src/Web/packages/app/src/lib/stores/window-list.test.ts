@@ -31,11 +31,14 @@ afterEach(() => {
 
 describe("RecordList", () => {
   function makeList(cap = 5) {
-    const read = vi.fn<(from: string, to: string, limit: number) => Promise<Row[]>>();
+    const read = vi.fn<(from: string, to: string, limit: number) => Promise<Row[] | "refused">>();
     read.mockResolvedValue([]);
     const list = new RecordList<Row>({ name: "boluses", cap, read });
     /** Reads at `atMs` with `answer` and lands it; returns how many rows were new. */
-    const readAt = async (atMs: number, answer: Row[] | Error = []): Promise<number> => {
+    const readAt = async (
+      atMs: number,
+      answer: Row[] | "refused" | Error = []
+    ): Promise<number> => {
       vi.setSystemTime(atMs);
       if (answer instanceof Error) read.mockRejectedValueOnce(answer);
       else read.mockResolvedValueOnce(answer);
@@ -459,6 +462,16 @@ describe("RecordList", () => {
       expect(list.gap).toEqual({ fromMs: NOW, toMs: NOW + 30 * MINUTE });
     });
 
+    it("does not open on a list whose reads all answered, when the feed goes silent", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+
+      list.feedSilent();
+      list.loseFeed();
+
+      expect(list.failed).toBe(false);
+    });
+
     it("has no known start before any read answers", async () => {
       const { list, readAt } = makeList();
 
@@ -561,6 +574,16 @@ describe("RecordList", () => {
 
       expect(list.failed).toBe(false);
       expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("is what an answer that withholds the rows counts as", async () => {
+      const { list, readAt } = makeList();
+
+      await readAt(NOW, "refused");
+      expect([list.failed, list.refused, list.rows]).toEqual([false, true, []]);
+
+      await readAt(NOW + MINUTE, []);
+      expect(list.refused).toBe(false);
     });
 
     it("marks a list that had answered, until a read answers again", async () => {
@@ -892,6 +915,27 @@ describe("GlucoseList", () => {
 
     expect(first).toHaveBeenLastCalledWith("2026-10-20T09:00:00.000Z");
     expect(names(list)).toEqual(["live"]);
+  });
+
+  it("keeps a live reading stamped a few minutes past the end of a read", async () => {
+    const { list, readAt } = makeList();
+    await readAt(NOW);
+    list.add([reading("ahead", NOW + 4 * MINUTE)]);
+
+    await readAt(NOW + MINUTE);
+
+    expect(names(list)).toEqual(["ahead"]);
+  });
+
+  it("keeps a live finger-stick, which no read serves, when a read answers", async () => {
+    const { list, first, readAt } = makeList();
+    list.add([{ _id: "stick", type: "mbg", mills: NOW - MINUTE } as Entry]);
+    first.mockResolvedValueOnce([reading("a", NOW - 2 * MINUTE)]);
+
+    await readAt(NOW);
+    await readAt(NOW + MINUTE);
+
+    expect(names(list)).toContain("stick");
   });
 
   it("keeps the older readings its first read tops a quiet window up with", async () => {

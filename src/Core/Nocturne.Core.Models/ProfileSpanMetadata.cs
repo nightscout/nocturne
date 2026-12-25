@@ -27,7 +27,7 @@ public sealed record ProfileSpanMetadata
     public const string UploadedTimeshiftKey = "uploadedTimeshift";
     public const string TimeshiftUnitKey = "timeshiftUnit";
     public const string ProfileJsonKey = "profileJson";
-    public const string DurationInMillisecondsKey = "durationInMilliseconds";
+    public const string DurationInMillisecondsKey = UploadedLength.ExactKey;
 
     /// <summary>The flag an AAPS 2.x circadian percentage switch is uploaded with.</summary>
     public const string CircadianPercentageProfileKey = "CircadianPercentageProfile";

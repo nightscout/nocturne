@@ -313,13 +313,22 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         {
             var dict = new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(needs.ReferencedStateSpans.Count);
             var unread = new HashSet<(StateSpanCategory, string?)>();
+            var overrun = new HashSet<(StateSpanCategory, string?)>();
             foreach (var key in needs.ReferencedStateSpans)
             {
                 var read = await ReadAsync(
                     "state spans",
-                    async () => new SpanStart(key.Category == StateSpanCategory.Profile
-                        ? await ActiveProfileStartAsync(key.State, now, ct)
-                        : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp),
+                    async () =>
+                    {
+                        // Before the active span, so that a span stored between the reads is found active.
+                        var isOverrun = await _deps.StateSpans.IsOverrunAtAsync(key.Category, key.State, now, ct);
+                        var startedAt = key.Category == StateSpanCategory.Profile
+                            ? await ActiveProfileStartAsync(key.State, now, ct)
+                            : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp;
+                        if (startedAt is null && isOverrun)
+                            overrun.Add(key);
+                        return new SpanStart(startedAt);
+                    },
                     ct);
                 if (read is null)
                     unread.Add(key);
@@ -328,7 +337,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     dict[key] = new StateSpanSnapshot(key.Category, key.State, start);
                 }
             }
-            enriched = enriched with { ActiveStateSpans = dict, ActiveStateSpansUnknown = unread };
+            enriched = enriched with
+            {
+                ActiveStateSpans = dict,
+                ActiveStateSpansUnknown = unread,
+                OverrunStateSpans = overrun,
+            };
         }
 
         if (needs.NeedsSleepSession)
@@ -656,7 +670,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
-            return result.Iob?.ToDecimal();
+            var reading = new IobCobReading(result, Cob: null, inputs)
+            {
+                InsulinInWindow = IobCobReader.IsInsulinInWindow(result, inputs, now.ToMills()),
+            };
+            return reading.HasIob ? result.Iob?.ToDecimal() : null;
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -674,6 +692,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
                 now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");
+            // Zero with no carbs on record, unlike IobCobReading.HasCob: unknown would hold a rule such as
+            // "low, unless carbs are on board" through every night that nobody logged food.
             return result?.Cob.ToDecimal();
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))

@@ -254,10 +254,10 @@ public class EntriesTextFormatTests : GoldenFileTestBase, IClassFixture<FixedClo
     }
 
     [Fact]
-    public async Task TextExtensionsAreNotStrippedFromV3Routes()
+    public async Task V3WritesNoText()
     {
         var result = await Get("/api/v3/entries.txt");
 
-        result.Status.Should().Be(HttpStatusCode.NotFound);
+        result.Status.Should().Be(HttpStatusCode.NotAcceptable);
     }
 }

@@ -2,6 +2,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Treatments;
@@ -16,8 +17,13 @@ namespace Nocturne.API.Services.Treatments;
 /// What a V4 action changed beside its record reaches write-back through <see cref="V4TreatmentChanges"/>. The projection
 /// is resolved when a span is told of, as it reads through the repositories that publish to this subscriber.
 /// </remarks>
+/// <param name="services">Holds the projection.</param>
+/// <param name="clients">The sends.</param>
+/// <param name="logger">Told of a failed read.</param>
+/// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
 internal sealed class SettledSpanTreatments(
-    IServiceProvider services, SignalRTreatmentEventSink clients, ILogger<SettledSpanTreatments> logger)
+    IServiceProvider services, SignalRTreatmentEventSink clients, ILogger<SettledSpanTreatments> logger,
+    OverlappingWrites? overlapping = null)
     : IRecordChangeSubscriber
 {
     public RecordChangeStage Stage => RecordChangeStage.Announce;
@@ -34,15 +40,16 @@ internal sealed class SettledSpanTreatments(
                 .Where(span => span.RecordId is { } id && change.Settled.Contains(id)))
             .Where(LegacyTreatmentTables.ServesStateSpan)
             .DistinctBy(span => span.RecordId)
-            .ToDictionary(span => span.RecordId!.Value.ToString(), span => span.Source, StringComparer.Ordinal);
+            .ToDictionary(span => span.RecordId!.Value, span => span.Source);
         if (settled.Count == 0)
             return;
 
+        var projection = services.GetRequiredService<IV4ToLegacyProjectionService>();
         IReadOnlyDictionary<string, Treatment> served;
         try
         {
-            served = await services.GetRequiredService<IV4ToLegacyProjectionService>()
-                .GetProjectedStateSpanTreatmentsAsync(settled.Keys, CancellationToken.None);
+            served = await projection.GetProjectedStateSpanTreatmentsAsync(
+                [.. settled.Keys.Select(id => id.ToString())], CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -51,8 +58,10 @@ internal sealed class SettledSpanTreatments(
         }
 
         foreach (var (id, treatment) in served)
-            treatment.DataSource ??= settled[id];
-        await clients.OnServedChangedAsync(
-            created: [], updated: [.. served.Values.DistinctBy(treatment => treatment.Id)], removed: [], CancellationToken.None);
+            treatment.DataSource ??= settled[Guid.Parse(id)];
+        await new ServedTreatmentEvents(clients, overlapping, rows => projection.GetServedRowsAsync(rows, CancellationToken.None))
+            .TellAsync(
+                new ToldChanges([.. served.Values.DistinctBy(treatment => treatment.Id).Select(t => new ServedChange(t, Created: false))]),
+                settled.Keys);
     }
 }

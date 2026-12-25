@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -50,7 +51,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new AuditContext(),
             tempBasal: new Mock<ITempBasalRepository>().AnswersBatchFormsPerRecord().Object,
             devices: deviceService.Object);
     }
@@ -148,7 +149,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
     }
 
     [Fact]
-    public async Task AProfileSwitchWhoseDurationWasUploadedKeepsThatDurationOverItsMilliseconds()
+    public async Task AProfileSwitchLastsItsMillisecondsBeforeItsMinutes()
     {
         var uploaded = TemporarySwitch();
         uploaded.DurationOnWire = 45;
@@ -156,7 +157,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
 
         await _decomposer.DecomposeOneAsync(uploaded, WriteOrigin.Live);
 
-        ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-1")).RequestedDurationMs.Should().Be(2_700_000);
+        ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-1")).RequestedDurationMs.Should().Be(3_600_000);
     }
 
     [Fact]

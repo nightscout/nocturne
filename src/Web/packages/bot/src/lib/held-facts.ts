@@ -1,8 +1,8 @@
 import type { HeldFact } from "@nocturne/api-client";
 
 /**
- * The words for a fact and a reason the engine names a held rule's missing data with. A value
- * this build does not know is shown as the engine sent it.
+ * The words for a fact and a reason the engine names a held rule's missing data with. A value this
+ * build does not know is shown as the engine sent it.
  */
 export const FACT_NAMES: Record<string, string> = {
   glucose: "Glucose readings",
@@ -13,7 +13,7 @@ export const FACT_NAMES: Record<string, string> = {
   aps: "Loop data",
   uploader: "Uploader data",
   transmitter: "Transmitter data",
-  state_spans: "Pump mode and override data",
+  state_spans: "Pump mode, override and other state data",
   device_ages: "Site and sensor change data",
   trackers: "Tracker data",
   sleep: "Sleep data",

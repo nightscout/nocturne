@@ -30,7 +30,7 @@ export class HistorySentinel {
 
   constructor(
     private readonly onBack: () => void,
-    private readonly target?: SentinelWindow,
+    private readonly target?: SentinelWindow
   ) {}
 
   private get win(): SentinelWindow {
@@ -75,7 +75,8 @@ export class HistorySentinel {
 
   /**
    * Callers push and release from effects. The router's page state is reactive, so reading it
-   * tracked would re-run the caller's effect on every pop, and its teardown would pop a second time.
+   * tracked would re-run the caller's effect on every pop, and its teardown would pop a second
+   * time.
    */
   private sync(): void {
     untrack(() => {

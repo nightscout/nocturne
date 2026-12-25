@@ -9,6 +9,7 @@ namespace Nocturne.API.Services.Monitoring;
 /// person names the tracker and a definition always has a name.
 /// </summary>
 /// <param name="Id">The template's stable key; the wizard has its name and description under it.</param>
+/// <param name="Draft">What the wizard fills in at the start.</param>
 public sealed record TrackerTemplate(string Id, TrackerDefinitionDraft Draft);
 
 /// <summary>The trackers the wizard offers, in the order they are offered.</summary>

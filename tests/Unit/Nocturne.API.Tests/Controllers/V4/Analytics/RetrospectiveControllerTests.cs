@@ -81,7 +81,8 @@ public partial class RetrospectiveControllerTests
         return CreateController(reader, timeProvider);
     }
 
-    private RetrospectiveController CreateController(IIobCobSeriesReader seriesReader, TimeProvider? timeProvider = null)
+    private RetrospectiveController CreateController(
+        IIobCobSeriesReader seriesReader, TimeProvider? timeProvider = null, IIobCobReader? pointReader = null)
     {
         var controller = new RetrospectiveController(
             _entryServiceMock.Object,
@@ -89,7 +90,7 @@ public partial class RetrospectiveControllerTests
             _bolusRepoMock.Object,
             _basalSegments.Object,
             _stateSpans.Object,
-            new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
+            pointReader ?? new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
                 _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
                 _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null), new ScheduleConvention(), NullLogger<IobCobReader>.Instance),
@@ -387,6 +388,25 @@ public partial class RetrospectiveControllerTests
         var basal = ((RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!).Basal!;
         basal.Rate.Should().Be(0);
         basal.IsTemp.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetRetrospectiveData_IsNeverReadAsThePresent()
+    {
+        SetupTimelineDependencies();
+        var at = new DateTimeOffset(2024, 1, 15, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var reader = new Mock<IIobCobReader>();
+        reader
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long time, bool live, CancellationToken _) => new IobCobReading(
+                new IobResult { Iob = live ? 9 : 1.5 }, new CobResult { Cob = live ? 90 : 20 },
+                new IobCobInputs([], [], [], PumpSuspensions.None)) { At = time });
+
+        var result = await CreateController(Mock.Of<IIobCobSeriesReader>(), pointReader: reader.Object).GetRetrospectiveData(at);
+
+        var data = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
+        data.Iob!.Total.Should().Be(1.5);
+        data.Cob!.Total.Should().Be(20);
     }
 
     [Fact]

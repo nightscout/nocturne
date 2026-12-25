@@ -1,4 +1,10 @@
-import type { CoachGates, MarkState, MarkRegistration, SequenceConfig, SequenceDefinition } from "./types.js";
+import type {
+  CoachGates,
+  MarkState,
+  MarkRegistration,
+  SequenceConfig,
+  SequenceDefinition,
+} from "./types.js";
 
 export interface SelectionResult {
   key: string;
@@ -10,14 +16,12 @@ export function selectActiveMark(
   registrations: MarkRegistration[],
   sequences: SequenceConfig,
   gates: CoachGates = {},
-  audience?: string,
+  audience?: string
 ): SelectionResult | null {
   const mountedMarkKeys = new Set(registrations.map((r) => r.key));
 
   // Check sequences by priority (highest first)
-  const sortedSequences = Object.entries(sequences).sort(
-    ([, a], [, b]) => b.priority - a.priority,
-  );
+  const sortedSequences = Object.entries(sequences).sort(([, a], [, b]) => b.priority - a.priority);
 
   for (const [, seq] of sortedSequences) {
     if (seq.startOnly || !isForAudience(seq, audience)) continue;
@@ -42,9 +46,7 @@ export function selectActiveMark(
   }
 
   // Check standalone marks
-  const sequenceKeys = new Set(
-    Object.values(sequences).flatMap((s) => s.steps),
-  );
+  const sequenceKeys = new Set(Object.values(sequences).flatMap((s) => s.steps));
 
   const standaloneRegistrations = registrations
     .filter((r) => !sequenceKeys.has(r.key))
@@ -76,7 +78,7 @@ export function isPrerequisiteMet(
   name: string,
   sequences: SequenceConfig,
   states: ReadonlyMap<string, MarkState>,
-  gates: CoachGates,
+  gates: CoachGates
 ): boolean {
   if (Object.hasOwn(gates, name)) return gates[name];
   return Object.hasOwn(sequences, name) && isSequenceDone(name, sequences, states);
@@ -85,7 +87,7 @@ export function isPrerequisiteMet(
 export function isSequenceDone(
   seqName: string,
   sequences: SequenceConfig,
-  states: ReadonlyMap<string, MarkState>,
+  states: ReadonlyMap<string, MarkState>
 ): boolean {
   const seq = sequences[seqName];
   if (!seq) return true;
@@ -99,7 +101,7 @@ export function isSequenceDone(
 export function sequenceProgress(
   seqName: string,
   sequences: SequenceConfig,
-  states: ReadonlyMap<string, MarkState>,
+  states: ReadonlyMap<string, MarkState>
 ): { completed: number; total: number } {
   const seq = sequences[seqName];
   if (!seq) return { completed: 0, total: 0 };

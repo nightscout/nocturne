@@ -4,13 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import TreatmentCategoryTabs from "./TreatmentCategoryTabs.svelte";
 
 const counts = {
-  all: 12,
+  all: 14,
   bolus: 4,
   carbs: 3,
   bgCheck: 2,
   note: 1,
   deviceEvent: 1,
   basalInjection: 1,
+  override: 1,
+  temporaryTarget: 1,
 };
 
 describe("TreatmentCategoryTabs", () => {
@@ -28,7 +30,7 @@ describe("TreatmentCategoryTabs", () => {
     });
 
     const tabs = Array.from(document.querySelectorAll<HTMLElement>("[role='tab']"));
-    expect(tabs).toHaveLength(7);
+    expect(tabs).toHaveLength(9);
     expect(document.querySelector("[data-slot='tabs-list']")?.getAttribute("data-variant")).toBe(
       "tiles"
     );

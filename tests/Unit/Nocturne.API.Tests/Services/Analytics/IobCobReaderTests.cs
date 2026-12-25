@@ -2,12 +2,14 @@ using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Audit;
@@ -760,7 +762,7 @@ public class IobCobReaderTests
             Utc(SeriesFirstTick - 8 * Hour), to, null, null, 12_000, 0, false,
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), cts.Token), Times.Once);
         _timelines.Verify(r => r.BuildAsync(
-            SeriesFirstTick - 24 * Hour, Series.LastTick + 1, It.IsAny<string?>(), cts.Token), Times.Once);
+            SeriesFirstTick - 24 * Hour, Series.LastTick + 1 + 8 * Hour, It.IsAny<string?>(), cts.Token), Times.Once);
         _stateSpans.Verify(r => r.GetByCategories(
             It.Is<IEnumerable<StateSpanCategory>>(c => c.SequenceEqual(new[] { StateSpanCategory.Override })),
             insulinFrom, to, cts.Token), Times.Once);
@@ -835,13 +837,17 @@ public class IobCobReaderTests
 
     /// <summary>
     /// The pump says suspended from 0 to <paramref name="saidUntil"/> hours, then nothing comes until a status that does
-    /// not say expires that. Basal counted before that status still counts after it.
+    /// not say, or that says delivering, expires that. Basal counted before that status still counts after it.
     /// </summary>
     [Theory]
-    [InlineData(0, 48)]
-    [InlineData(2, 26)]
-    [InlineData(20, 44)]
-    public async Task ASuspensionThatExpires_DoesNotLowerInsulinOnBoard(int saidUntil, int expiredAfter)
+    [InlineData(0, 72, false)]
+    [InlineData(0, 48, null)]
+    [InlineData(0, 25, false)]
+    [InlineData(2, 26, null)]
+    [InlineData(2, 26, false)]
+    [InlineData(20, 44, null)]
+    [InlineData(20, 44, false)]
+    public async Task ASuspensionThatExpires_DoesNotLowerInsulinOnBoard(int saidUntil, int expiredAfter, bool? says)
     {
         var now = NowMills;
         var start = now - expiredAfter * Hour - 5 * 60_000;
@@ -850,7 +856,7 @@ public class IobCobReaderTests
         var open = await SpansOfAsync(suspended);
         MockStateSpans.Hold(_stateSpans, open);
         var before = await NewReader().ReadTotalAsync(now, live: false);
-        var expired = await SpansOfAsync([.. suspended, LoopStatus(now, null)]);
+        var expired = await SpansOfAsync([.. suspended, LoopStatus(now, says)]);
         MockStateSpans.Hold(_stateSpans, expired);
         var after = await NewReader().ReadTotalAsync(now, live: false);
 
@@ -858,6 +864,42 @@ public class IobCobReaderTests
         expired.Should().ContainSingle().Which.EndTimestamp.Should().Be(Utc(start + 24 * Hour));
         (after.Iob.Iob ?? 0).Should().BeGreaterThanOrEqualTo(before.Iob.Iob ?? 0);
         (after.Iob.BasalIob ?? 0).Should().BeGreaterThanOrEqualTo(before.Iob.BasalIob ?? 0);
+    }
+
+    /// <summary>
+    /// A bolus, as from a pen, or a temp basal was recorded three hours ago, during a suspension that the last status
+    /// expires. Insulin on board counts the basal from that delivery on, before and after that status.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(true, false)]
+    [InlineData(false, null)]
+    [InlineData(false, false)]
+    public async Task ADeliveryDuringASuspension_CountsTheSameOnceTheSuspensionExpired(bool bolus, bool? says)
+    {
+        var now = NowMills;
+        var start = now - 25 * Hour;
+        var open = await SpansOfAsync(LoopStatus(start, true));
+        var expired = await SpansOfAsync(LoopStatus(start, true), LoopStatus(now, says));
+        async Task<double> BasalIobAsync(StateSpan[] spans)
+        {
+            MockStateSpans.Hold(_stateSpans, spans);
+            return (await NewReader().ReadTotalAsync(now, live: false)).Iob.BasalIob ?? 0;
+        }
+
+        if (bolus)
+            _storedBoluses.Add(new Bolus { Timestamp = Utc(now - 3 * Hour), Insulin = 2 });
+        else
+            _storedTempBasals.Add(new TempBasal { StartTimestamp = Utc(now - 3 * Hour), EndTimestamp = Utc(now - 2 * Hour), Rate = 1 });
+        var before = await BasalIobAsync(open);
+        var after = await BasalIobAsync(expired);
+        _storedBoluses.Clear();
+        _storedTempBasals.Clear();
+        var withheld = await BasalIobAsync(expired);
+
+        expired.Should().ContainSingle().Which.EndTimestamp.Should().Be(Utc(start + 24 * Hour));
+        after.Should().Be(before);
+        after.Should().BeGreaterThan(withheld);
     }
 
     /// <summary>The spans Loop's statuses leave: the pump suspended from two hours to one hour before <paramref name="now"/>.</summary>
@@ -878,16 +920,113 @@ public class IobCobReaderTests
     /// <summary>The pump-mode spans <paramref name="statuses"/>, sent in one upload, leave.</summary>
     private static async Task<StateSpan[]> SpansOfAsync(params DeviceStatus[] statuses)
     {
-        using var db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
-        await using var context = db.CreateContext();
-        var contexts = new TestNocturneDbContextFactory(context);
-        var audit = new SystemAuditContext();
-        var spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
-        var decomposer = DeviceStatusDecomposerDoubles.Stored(
-            contexts, audit, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance));
+        using var fold = new PumpStatusFold();
+        return await fold.UploadAsync(DateTime.UtcNow, statuses);
+    }
 
-        await decomposer.DecomposeBatchAsync([.. statuses], null, WriteOrigin.Live);
-        return [.. await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)];
+    private static readonly DateTime FirstStatus = new(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>One status arriving, and the basal insulin on board at that time by the spans before it and after it.</summary>
+    /// <param name="InsideAnExpired">Whether it is dated in a suspension that had expired when it arrived.</param>
+    private sealed record Arrival(string Status, bool InsideAnExpired, double Before, double After);
+
+    /// <summary>
+    /// Folds <paramref name="uploads"/>, one status each as <see cref="DeviceStatusDecomposerUnsetSuspendedTests"/>
+    /// writes them, and reads insulin on board around each.
+    /// </summary>
+    private async Task<List<Arrival>> ArriveAsync(string uploads)
+    {
+        using var fold = new PumpStatusFold();
+        var arrivals = new List<Arrival>();
+        StateSpan[] spans = [];
+        foreach (var upload in uploads.Split(" | "))
+        {
+            var (arrives, status) = (At(upload.Split(' ')[0]), upload.Split(' ')[1]);
+            var sent = FirstStatus.AddMinutes(DeviceStatusDecomposerUnsetSuspendedTests.SentAt(status));
+            var clock = DeviceStatusDecomposerUnsetSuspendedTests.ClockOf(status);
+            var inside = spans.Any(s => s.EndedByExpiry() && s.StartTimestamp <= sent && sent < s.EndTimestamp);
+            var before = await BasalIobAsync(spans, arrives);
+            spans = await fold.UploadAsync(
+                arrives,
+                PumpStatusFold.Status(
+                    sent, status[0] switch { 'S' => true, 'D' => false, _ => null },
+                    clock is { } minute ? FirstStatus.AddMinutes(minute) : null));
+            arrivals.Add(new(status, inside, before, await BasalIobAsync(spans, arrives)));
+        }
+
+        return arrivals;
+
+        static DateTime At(string time) => FirstStatus.AddMinutes(DeviceStatusDecomposerUnsetSuspendedTests.Minute(time));
+    }
+
+    private async Task<double> BasalIobAsync(StateSpan[] spans, DateTime at)
+    {
+        MockStateSpans.Hold(_stateSpans, spans);
+        return (await NewReader().ReadTotalAsync(new DateTimeOffset(at).ToUnixTimeMilliseconds(), live: false)).Iob.BasalIob ?? 0;
+    }
+
+    /// <summary>
+    /// A status that says suspended, dated before the end at which the suspension expired, says nothing of the time after
+    /// it, so the basal that counted before it arrived still counts.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALateSuspendedStatus_DatedBeforeTheExpiredEnd_LeavesInsulinOnBoard(bool bolusAtEight)
+    {
+        if (bolusAtEight)
+            _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
+
+        var late = (await ArriveAsync("0 S0 | 10 U10 | 25 U25 | 26:30 S5"))[^1];
+
+        late.InsideAnExpired.Should().BeTrue();
+        late.After.Should().Be(late.Before);
+    }
+
+    /// <summary>The last upload of each history is a status that is sent again, and says nothing new.</summary>
+    [Theory]
+    [InlineData("0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26", false)]
+    [InlineData("0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26", true)]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S5", false)]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S5", true)]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 U29:10 | 29:15 S5", false)]
+    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S5", false)]
+    public async Task AStatusSentAgainAfterTheSuspensionExpired_LeavesInsulinOnBoard(string uploads, bool bolusAtEight)
+    {
+        if (bolusAtEight)
+            _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
+
+        var again = (await ArriveAsync(uploads))[^1];
+
+        again.After.Should().Be(again.Before);
+    }
+
+    /// <summary>The end counts what each of them says, however many arrive.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuspendedStatusesOneByOne_DatedByTheExpiredEnd_LowerNoInsulinOnBoard(bool bolusAtEight)
+    {
+        if (bolusAtEight)
+            _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
+        var late = string.Join(" | ", Enumerable.Range(1, 10).Select(h => $"26:{h:00} S{h}"));
+
+        var arrivals = (await ArriveAsync($"0 S0 | 10 U10 | 25 U25 | {late}"))[3..];
+
+        arrivals.Where(a => a.After < a.Before).Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(
+        nameof(DeviceStatusDecomposerUnsetSuspendedTests.OrdersAroundAnExpiry),
+        MemberType = typeof(DeviceStatusDecomposerUnsetSuspendedTests))]
+    public async Task ASuspendedStatusDatedInAnExpiredSuspension_NeverLowersInsulinOnBoard_InAnyOrderOfArrival(string uploads)
+    {
+        var arrivals = await ArriveAsync(uploads);
+        _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
+        arrivals.AddRange(await ArriveAsync(uploads));
+
+        arrivals.Where(a => a.InsideAnExpired && a.Status[0] == 'S' && a.After < a.Before).Should().BeEmpty();
     }
 
     [Fact]
@@ -990,5 +1129,16 @@ public class IobCobReaderTests
 
         open.Ticks.Select(t => t.BasalIob).Should().Equal(throughTheSeries.Ticks.Select(t => t.BasalIob));
         open.Ticks[^1].BasalIob.Should().BeLessThan(forAnHour.Ticks[^1].BasalIob!.Value - 0.1);
+    }
+
+    [Fact]
+    public async Task PumpSuspensionThatEndedBeforeTheInsulinWindow_HasNoIob()
+    {
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(NowMills - 28 * Hour, NowMills - 26 * Hour));
+
+        var current = await Live(NewReader());
+
+        current.Inputs.Suspensions.Until(NowMills).Should().ContainSingle();
+        current.HasIob.Should().BeFalse();
     }
 }

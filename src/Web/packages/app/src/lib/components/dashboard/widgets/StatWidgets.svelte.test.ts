@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   GlycemicVariabilityStatus,
   SensorRangeSide,
+  StatisticsPart,
   TimeZoneUnavailableReason,
 } from "#lib/api/index.js";
 import { deferredQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
@@ -36,7 +37,8 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 }));
 
 import { afterHydration } from "#lib/utils/after-hydration.js";
-import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
+import { openDocument, silentPulse } from "#lib/test-utils/document-pulse.js";
+import { ARRIVAL_LIMIT_MS, type DocumentPulse } from "#lib/utils/served-with-document.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
 import TirChartWidget from "./TirChartWidget.svelte";
@@ -110,8 +112,12 @@ describe("stat widgets", () => {
   });
 
   describe("in a document that came with statistics", () => {
-    const show = async (served: unknown, servedAt = Date.now()) => {
-      pageState.data = { statistics: served, servedAt };
+    const show = async (
+      served: unknown,
+      servedAt = Date.now(),
+      pulse: DocumentPulse = silentPulse
+    ) => {
+      pageState.data = { statistics: served, servedAt, pulse };
       await render(WidgetContainerHarness, { props: { component: TddWidget, wide: true } });
     };
     const total = () => page.getByText("40.0", { exact: true });
@@ -155,6 +161,20 @@ describe("stat widgets", () => {
         await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS);
 
         expect(statistics.reads).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not read them while the server says that it still does", async () => {
+      await new Promise<void>((resolve) => afterHydration(resolve));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { pulse, outlastLimit } = openDocument();
+        await show(new Promise(() => {}), Date.now(), pulse);
+        await outlastLimit();
+
+        expect(statistics.reads).toBe(0);
       } finally {
         vi.useRealTimers();
       }
@@ -423,6 +443,64 @@ describe("stat widgets", () => {
 
     await expect.element(page.getByText("Not available with your access")).toBeVisible();
     expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+
+  describe("for a viewer whose access leaves a part out", () => {
+    const REFUSED = "Not available with your access";
+    const withheld = (...withheldParts: StatisticsPart[]) => ({
+      lastDay: { withheldParts },
+      last90Days: { withheldParts },
+    });
+
+    it.each([
+      ["Time in range", TirChartWidget, StatisticsPart.Glucose],
+      ["Total daily dose", TddWidget, StatisticsPart.Treatments],
+      ["Last 24h summary", DailySummaryWidget, StatisticsPart.Glucose],
+    ])("%s says so, not that there is no data", async (_name, Widget, part) => {
+      await render(Widget);
+      statistics.resolve(withheld(part));
+
+      await expect.element(page.getByText(REFUSED, { exact: true })).toBeVisible();
+      expect(page.getByText(/No (data|insulin)/).elements()).toHaveLength(0);
+      expect(page.getByRole("status").elements()).toHaveLength(0);
+    });
+
+    it.each([
+      ["Time in range", TirChartWidget, StatisticsPart.Treatments, "in range"],
+      ["Total daily dose", TddWidget, StatisticsPart.Glucose, "40.0"],
+    ])(
+      "%s shows its figures when only another part is left out",
+      async (_n, Widget, part, text) => {
+        await render(Widget);
+        statistics.resolve({ lastDay: { ...stats.lastDay, withheldParts: [part] } });
+
+        await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+        expect(page.getByText(REFUSED).elements()).toHaveLength(0);
+      }
+    );
+  });
+
+  it("Total daily dose does not say there is no data when there are too few readings to calculate it", async () => {
+    await render(TddWidget);
+    statistics.resolve({ lastDay: { hasSufficientData: false, treatmentCount: 0 } });
+
+    await expect.element(page.getByText(/too few glucose readings/)).toBeVisible();
+    expect(page.getByText(/No data/).elements()).toHaveLength(0);
+  });
+
+  it("Time in range shows 0% when there are readings and none is in range", async () => {
+    await render(TirChartWidget);
+    statistics.resolve({
+      lastDay: {
+        entryCount: 288,
+        analytics: {
+          timeInRange: { percentages: { veryLow: 0, low: 0, target: 0, high: 20, veryHigh: 80 } },
+        },
+      },
+    });
+
+    await expect.element(page.getByText("in range", { exact: true })).toBeVisible();
+    expect(page.getByText("No data available").elements()).toHaveLength(0);
   });
 
   it.each([

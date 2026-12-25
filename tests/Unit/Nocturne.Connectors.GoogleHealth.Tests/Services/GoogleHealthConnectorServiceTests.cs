@@ -609,6 +609,67 @@ public class GoogleHealthConnectorServiceTests
         Assert.Null(fixture.LastSavedConfiguration);
     }
 
+    /// <summary>
+    /// A range moves the resume point only when nothing between the point and the range is left unread, and
+    /// never past now. With no point stored, the live sync starts at midnight UTC, so a range that starts
+    /// later leaves the hours before it unread, and one that ends earlier does not pull the live sync back.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-10-01T04:00:00Z", "2026-10-19T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-01T04:00:00Z")]
+    [InlineData("2026-10-01T04:00:00Z", "2026-10-01T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-20T04:00:00Z")]
+    [InlineData("2026-10-01T04:00:00Z", "2026-09-30T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-20T04:00:00Z")]
+    [InlineData("2026-10-01T04:00:00Z", "2026-10-01T04:00:01Z", "2026-10-20T04:00:00Z", "2026-10-01T04:00:00Z")]
+    [InlineData("2026-10-01T04:00:00Z", "2026-09-30T04:00:00Z", "2026-10-31T04:00:00Z", "2026-10-21T04:24:59.999Z")]
+    [InlineData("2026-10-31T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-21T04:00:00Z", "2026-10-21T04:00:00Z")]
+    [InlineData("2026-10-31T04:00:00Z", "2015-07-01T00:00:00Z", "2015-07-02T00:00:00Z", "2026-10-31T04:00:00Z")]
+    [InlineData(null, "2015-07-01T00:00:00Z", "2015-07-02T00:00:00Z", null)]
+    [InlineData(null, "2026-10-21T00:00:00Z", "2026-10-31T04:00:00Z", "2026-10-21T04:24:59.999Z")]
+    [InlineData(null, "2026-10-21T00:00:01Z", "2026-10-21T04:00:00Z", null)]
+    public async Task A_range_moves_the_watermark_only_over_what_was_read(
+        string? stored, string from, string to, string? expected)
+    {
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
+            _ => Json("{\"dataPoints\":[]}"),
+        }, new FakeTimeProvider(Now));
+        if (stored is not null)
+            fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Utc(stored);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = Utc(from), To = Utc(to) }, fixture.Configuration(), CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(
+            expected is null ? (DateTime?)null : Utc(expected),
+            fixture.State.Resume.TryGetValue(GoogleHealthState.LastSyncedTo, out var at) ? at : null);
+    }
+
+    /// <summary>A point past now, as a range that ended in the future stored it, is read as absent and replaced.</summary>
+    [Theory]
+    [InlineData("2026-10-31T04:00:00Z", "2026-10-21T00:00:00Z", "2026-10-21T04:24:59.999Z")]
+    [InlineData("2026-10-21T04:30:30Z", "2026-10-21T00:00:00Z", "2026-10-21T04:24:59.999Z")]
+    [InlineData("2026-10-21T04:27:30Z", "2026-10-21T04:22:00Z", "2026-10-21T04:27:30Z")]
+    public async Task A_live_sync_ignores_a_watermark_that_is_past_now(string stored, string liveFrom, string storedAfter)
+    {
+        var requestedFrom = new List<DateTimeOffset>();
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
+            _ => CaptureRange(request, requestedFrom.Add),
+        }, new FakeTimeProvider(Now));
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Utc(stored);
+
+        var result = await fixture.Service.SyncDataAsync(fixture.Configuration(), CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(Utc(liveFrom), requestedFrom[0].UtcDateTime);
+        Assert.Equal(Utc(storedAfter), fixture.State.Resume[GoogleHealthState.LastSyncedTo]);
+        Assert.Equal(
+            stored != storedAfter,
+            fixture.Log.Entries.Any(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("is in the future")));
+    }
+
     [Fact]
     public async Task Partial_consent_reads_the_granted_types_and_advances_their_progress()
     {
@@ -864,6 +925,39 @@ public class GoogleHealthConnectorServiceTests
         Assert.Equal(refusal, result.Message);
         Assert.Equal([refusal], result.Errors);
         Assert.Equal(1, result.ItemsSynced[SyncDataType.BodyWeight]);
+    }
+
+    /// <summary>
+    /// The connection can break before the first page of the month or after one was written; both are a
+    /// failure of Google's side, not of the import, and the month is tried again in shorter steps.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_connection_lost_in_a_historical_read_names_google_and_shortens_the_window(bool afterAPage)
+    {
+        var requests = 0;
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}""")
+            : ++requests switch
+            {
+                1 => Json("{\"dataPoints\":[]}"),
+                2 when afterAPage => Json(
+                    """{"dataPoints":[{"name":"weight-1","weight":{"sampleTime":{"physicalTime":"2026-10-15T10:00:00Z"},"weightGrams":70000}}],"nextPageToken":"2"}"""),
+                _ => throw new HttpRequestException(HttpRequestError.ConnectionError),
+            }, new FakeTimeProvider(Now));
+        var config = fixture.Configuration();
+        config.HistoryDays = 7;
+
+        var result = await fixture.Service.SyncDataAsync(config, CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthGoogleUnavailable, result.Reason);
+        Assert.Equal("google_unavailable:weight", result.Message);
+        Assert.Equal(4, fixture.State.Vendor[GoogleHealthState.BackfillChunkDays].GetValue<int>());
+        Assert.False(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
+        fixture.Writer.Verify(value => value.AbandonReconciliationAsync(
+            It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -1493,7 +1587,6 @@ public class GoogleHealthConnectorServiceTests
             It.IsAny<CancellationToken>()), Times.Exactly(2));
         fixture.Writer.Verify(value => value.CompleteReconciliationAsync(
             It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
-        Assert.Equal(from.AddDays(1), fixture.State.Resume[GoogleHealthState.LastSyncedTo]);
     }
 
     [Fact]
@@ -1660,6 +1753,254 @@ public class GoogleHealthConnectorServiceTests
         Assert.Equal(hasLowerBound ? new DateTimeOffset(from) : new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero), window.From);
         Assert.Equal(new DateTimeOffset(to), window.To);
         Assert.False(fixture.ImportFromWasConsumed);
+    }
+
+    /// <summary>
+    /// The first month a sync at <see cref="Now"/> imports is the 20 days of October before it. A failure that
+    /// a shorter window can get past halves it; a refusal of the access itself does not.
+    /// </summary>
+    [Theory]
+    [InlineData("rate limit", ConnectorSyncReason.GoogleHealthRateLimited, 10)]
+    [InlineData("timeout", ConnectorSyncReason.GoogleHealthGoogleUnavailable, 10)]
+    [InlineData("storage", ConnectorSyncReason.GoogleHealthInternalSyncNativeWrite, 10)]
+    [InlineData("no permission", ConnectorSyncReason.GoogleHealthPermissionDenied, null)]
+    public async Task A_month_that_failed_is_retried_shorter_when_that_can_help(string failure, ConnectorSyncReason reason, int? days)
+    {
+        var reads = 0;
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token") return MetricsToken();
+            if (++reads == 1 || failure == "storage") return Json("{\"dataPoints\":[]}");
+            return failure switch
+            {
+                "timeout" => throw new TaskCanceledException("timed out", new TimeoutException()),
+                "rate limit" => new HttpResponseMessage(HttpStatusCode.TooManyRequests),
+                _ => new HttpResponseMessage(HttpStatusCode.Forbidden)
+            };
+        }, new FakeTimeProvider(Now));
+        fixture.Writer.Setup(writer => writer.WriteAsync(
+                It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
+                It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
+                It.IsAny<int>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database unavailable"));
+        var config = fixture.Configuration();
+        config.HistoryDays = 60;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, default);
+
+        Assert.Equal((false, (ConnectorSyncReason?)reason), (result.Success, result.Reason));
+        Assert.Equal(days, fixture.State.Vendor.GetValueOrDefault(GoogleHealthState.BackfillChunkDays)?.GetValue<int>());
+        Assert.Equal(Now.UtcDateTime, fixture.State.Resume[GoogleHealthState.LastSyncedTo]);
+        Assert.False(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
+    }
+
+    [Fact]
+    public async Task A_shorter_step_is_kept_to_the_start_of_its_month_and_history_then_goes_by_whole_months_to_the_import_start()
+    {
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? MetricsToken()
+            : Json("{\"dataPoints\":[]}"), new FakeTimeProvider(Now))
+        {
+            StoredConfiguration = """{"importFrom":"2026-08-15T00:00:00Z","historyDays":14}"""
+        };
+        fixture.State.Vendor[GoogleHealthState.BackfillChunkDays] = 12;
+        var history = new List<string>();
+        fixture.Writer.Setup(writer => writer.BeginReconciliationAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(),
+                It.Is<DateTimeOffset>(to => to != Now), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<string> _, DateTimeOffset from, DateTimeOffset to, CancellationToken _) =>
+                history.Add(FormattableString.Invariant($"{from:MM-dd HH:mm} to {to:MM-dd HH:mm}")))
+            .ReturnsAsync(() => Guid.NewGuid());
+        var config = fixture.Configuration();
+        config.ImportFrom = "2026-08-15T00:00:00Z";
+
+        var steps = new List<(bool Shorter, bool ImportFromUsedUp)>();
+        for (var sync = 0; sync < 5; sync++)
+        {
+            Assert.True((await fixture.Service.SyncDataAsync(new SyncRequest(), config, default)).Success);
+            steps.Add((fixture.State.Vendor.ContainsKey(GoogleHealthState.BackfillChunkDays), fixture.ImportFromWasConsumed));
+        }
+
+        Assert.Equal([
+            "10-09 00:00 to 10-21 00:00", "10-01 00:00 to 10-09 00:00",
+            "09-01 00:00 to 10-01 00:00", "08-15 00:00 to 09-01 00:00"], history);
+        Assert.Equal([(true, false), (false, false), (false, false), (false, true), (false, true)], steps);
+        Assert.Equal(1, fixture.ConfigurationSaves);
+        using var saved = JsonDocument.Parse(fixture.StoredConfiguration);
+        Assert.Equal(14, saved.RootElement.GetProperty("historyDays").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("2026-09-01T06:00:00Z", "2026-09-02T12:00:00Z", 2)]
+    [InlineData("2026-09-01T06:00:00Z", "2026-09-04T18:00:00Z", 4)]
+    public async Task A_window_too_large_to_reconcile_is_split_without_a_gap_or_a_point_counted_twice(string start, string end, int points)
+    {
+        var (from, to) = (Utc(start), Utc(end));
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.ActivityScope}";
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}""");
+            var window = FilterWindow(request);
+            var body = request.RequestUri.AbsolutePath.Contains("/weight/")
+                ? """{"weight":{"sampleTime":{"physicalTime":"TIME"},"weightGrams":70000}}"""
+                : """{"steps":{"interval":{"startTime":"TIME","endTime":"2026-09-30T00:00:00Z"},"count":"5"}}""";
+            var each = Enumerable.Range(0, points).Select(day => new DateTimeOffset(from.Date.AddDays(day).AddHours(day == 1 && points == 2 ? 5 : 12), TimeSpan.Zero))
+                .Where(at => window.From <= at && at < window.To).Select(at => body.Replace("TIME", at.ToString("O")));
+            return Json("{\"dataPoints\":[" + string.Join(',', each) + "]}");
+        });
+        fixture.SetSession("refresh", scopes);
+        string? first = null;
+        var split = new List<(DateTimeOffset From, DateTimeOffset To)>();
+        fixture.Writer.Setup(writer => writer.BeginReconciliationAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyCollection<string> types, DateTimeOffset lower, DateTimeOffset upper, CancellationToken _) =>
+            {
+                if (types.Single() == (first ??= types.Single())) return Task.FromResult(Guid.NewGuid());
+                if (upper - lower > TimeSpan.FromDays(1))
+                    throw new GoogleHealthException("history_too_large", stage: "native_reconciliation_stage", dataType: types.Single());
+                split.Add((lower, upper));
+                return Task.FromResult(Guid.NewGuid());
+            });
+        var config = fixture.Configuration();
+        config.SyncSteps = true;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest { From = from, To = to }, config, default);
+
+        Assert.True(result.Success);
+        Assert.Equal((new DateTimeOffset(from), new DateTimeOffset(to)), (split[0].From, split[^1].To));
+        Assert.Equal(split.Skip(1).Select(window => window.From), split.SkipLast(1).Select(window => window.To));
+        Assert.Equal((points, points), (result.ItemsSynced[SyncDataType.BodyWeight], result.ItemsSynced[SyncDataType.Steps]));
+    }
+
+    [Fact]
+    public async Task A_heart_rate_minute_keeps_its_key_when_a_later_read_brings_more_samples_of_it()
+    {
+        var samples = """{"name":"a","heartRate":{"sampleTime":{"physicalTime":"2026-09-01T10:00:05Z","utcOffset":"7200s"},"beatsPerMinute":"60"}},{"name":"c","heartRate":{"sampleTime":{"physicalTime":"2026-09-01T10:01:00Z"},"beatsPerMinute":"80"}}""";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? MetricsToken()
+            : Json("{\"dataPoints\":[" + samples + "]}"));
+        var written = new List<GoogleHealthReading[]>();
+        fixture.Writer.Setup(writer => writer.WriteAsync(
+                It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(),
+                It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
+                It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<GoogleHealthReading> readings, IReadOnlyCollection<Nocturne.Core.Models.SleepSession> _, int _, WriteOrigin _, CancellationToken _) =>
+                written.Add([.. readings]))
+            .Returns(Task.CompletedTask);
+        var staged = CaptureStagedKeys(fixture);
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncHeartRate = true;
+        var request = new SyncRequest { From = Utc("2026-09-01T00:00:00Z"), To = Utc("2026-09-02T00:00:00Z") };
+
+        Assert.True((await fixture.Service.SyncDataAsync(request, config, default)).Success);
+        samples = """{"name":"z","heartRate":{"sampleTime":{"physicalTime":"2026-09-01T10:00:01Z","utcOffset":"7200s"},"beatsPerMinute":"73"}},""" + samples;
+        Assert.True((await fixture.Service.SyncDataAsync(request, config, default)).Success);
+
+        Assert.Equal([60m, 80m], written[0].Select(reading => reading.Value));
+        Assert.Equal([67m, 80m], written[1].Select(reading => reading.Value));
+        Assert.Equal([120, null], written[0].Select(reading => reading.UtcOffsetMinutes));
+        Assert.All(written[1], reading => Assert.Equal("bpm", reading.Unit));
+        var keys = written[0].Select(GoogleHealthClient.Key).ToArray();
+        Assert.Equal(2, keys.Distinct().Count());
+        Assert.Equal(keys, written[1].Select(GoogleHealthClient.Key));
+        Assert.Equal([.. keys, .. keys], staged);
+    }
+
+    [Fact]
+    public async Task Every_meal_Google_still_lists_is_counted_as_present_even_one_that_cannot_be_read()
+    {
+        var scopes = GoogleHealthClient.NutritionScope;
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}""")
+            : Json("{\"dataPoints\":[" + NutritionPoint.Replace("TIME", "2026-09-01T10:00:00Z").Replace("NAME", "a") + "," +
+                NutritionPoint.Replace("TIME", "not a time").Replace("NAME", "b") + "]}"));
+        fixture.SetSession("refresh", scopes);
+        var staged = CaptureStagedKeys(fixture);
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = Utc("2026-09-01T00:00:00Z"), To = Utc("2026-09-02T00:00:00Z") }, config, default);
+
+        Assert.True(result.Success);
+        Assert.Equal((1, 1), (result.ItemsSynced[SyncDataType.Food], result.ItemsUnreadable));
+        Assert.Equal(
+            new[] { "a", "b" }.Select(name => GoogleHealthClient.NutritionKey(
+                new GoogleHealthNutritionLog { OriginalId = "users/me/dataTypes/nutrition-log/dataPoints/" + name })),
+            staged);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_rejected_access_token_is_replaced_once_and_a_second_rejection_ends_the_session(int rejections)
+    {
+        var tokens = 0;
+        var used = new List<string?>();
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access-{{++tokens}}","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""");
+            used.Add(request.Headers.Authorization?.Parameter);
+            return used.Count <= rejections ? new HttpResponseMessage(HttpStatusCode.Unauthorized) : Json("{\"dataPoints\":[]}");
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = Utc("2026-09-01T00:00:00Z"), To = Utc("2026-09-02T00:00:00Z") }, fixture.Configuration(), default);
+
+        Assert.Equal(["access-1", "access-2"], used);
+        Assert.Equal(rejections == 1, result.Success);
+        Assert.Equal(rejections == 1 ? null : ConnectorSyncReason.GoogleHealthReconnectRequired, result.Reason);
+        Assert.Equal(rejections == 1, fixture.Secrets.ContainsKey("refreshToken"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Nothing_is_read_before_the_person_starts_the_import_or_without_access_to_any_chosen_type(bool previewOnly)
+    {
+        var scope = previewOnly ? GoogleHealthClient.MetricsScope : GoogleHealthClient.SleepScope;
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scope}}"}""")
+            : throw new InvalidOperationException($"Unexpected request: {request.RequestUri}"));
+        var config = fixture.Configuration();
+        config.PreviewOnly = previewOnly;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, default);
+
+        Assert.Equal((previewOnly, previewOnly ? null : (ConnectorSyncReason?)ConnectorSyncReason.GoogleHealthPermissionDenied),
+            (result.Success, result.Reason));
+        Assert.Empty(fixture.Writer.Invocations);
+        Assert.Empty(fixture.State.Resume);
+    }
+
+    [Fact]
+    public async Task A_sign_in_that_cannot_reach_Google_is_reported_as_unavailable_and_keeps_the_session()
+    {
+        var fixture = new Fixture(_ => throw new HttpRequestException("unreachable"));
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Configuration(), default);
+
+        Assert.Equal((false, (ConnectorSyncReason?)ConnectorSyncReason.GoogleHealthGoogleUnavailable), (result.Success, result.Reason));
+        Assert.Equal("refresh", fixture.Secrets["refreshToken"]);
+    }
+
+    private static HttpResponseMessage MetricsToken() =>
+        Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""");
+
+    /// <summary>The keys each reconciliation run of the fixture counts as present, in the order they are staged.</summary>
+    private static List<string> CaptureStagedKeys(Fixture fixture)
+    {
+        var staged = new List<string>();
+        fixture.Writer.Setup(writer => writer.StageReconciliationIdsAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, string _, IReadOnlyCollection<string> keys, CancellationToken _) => staged.AddRange(keys))
+            .Returns(Task.CompletedTask);
+        return staged;
     }
 
     private sealed class Fixture

@@ -75,7 +75,7 @@ internal sealed partial class LoopAnalysisService
         var deviceReadUntil = series.DeviceReadEnd.ToUtcDateTime();
         var apsTask = apsSnapshotRepository.GetIobCobPointsAsync(lookbackUtc, deviceReadUntil, ct);
         var pumpTask = pumpSnapshotRepository.GetIobPointsAsync(lookbackUtc, deviceReadUntil, ct);
-        var commonTask = LoadCommonAsync(window, ct);
+        var commonTask = LoadCommonAsync(window, filter, ct);
         await Task.WhenAll(carbTask, apsTask, pumpTask, commonTask);
 
         var carbs = (await carbTask).ToList();

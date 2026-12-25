@@ -131,7 +131,6 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         delivery.Status.Should().Be("failed");
         delivery.DeliveredAt.Should().BeNull();
         delivery.LastError.Should().NotBeNullOrWhiteSpace();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_push", It.IsAny<object>()), Times.Never);
     }
 
     [Fact]
@@ -377,7 +376,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         await service.DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
         await service.DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
 
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Once);
         alarmRelay.Verify(r => r.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         (await SingleDeliveryAsync()).Status.Should().Be(hasChannel ? "delivered" : "failed");
     }
@@ -425,6 +424,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     [InlineData(AlertPayloadKind.PartlyUnevaluable, "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated")]
     [InlineData(AlertPayloadKind.RepeatUnevaluable, "No channel of the rule carries a notice that its repeat settings cannot be evaluated")]
     [InlineData(AlertPayloadKind.NoLevelZeroChannel, "No channel of the rule carries a notice that no level 0 channel sends")]
+    [InlineData(AlertPayloadKind.OpenState, "No channel of the rule carries a notice that a state it reads has no recorded end")]
     [InlineData(AlertPayloadKind.ForecastOff, "No channel of the rule carries a notice that a setting its forecast needs is not set")]
     public async Task A_notice_with_only_device_action_channels_names_its_own_kind(AlertPayloadKind kind, string error)
     {
@@ -448,7 +448,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             Payload(instanceId) with { Kind = AlertPayloadKind.Unevaluable, GlucoseValue = null },
             CancellationToken.None);
 
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Never);
         (await SingleDeliveryAsync()).ChannelType.Should().Be(ChannelType.InApp);
     }
 

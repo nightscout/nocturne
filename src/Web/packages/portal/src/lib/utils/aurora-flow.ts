@@ -1,4 +1,7 @@
-/** Grid size of the flow field. Cells are in normalised container space, so the grid stretches with the hero. */
+/**
+ * Grid size of the flow field. Cells are in normalised container space, so the grid stretches with
+ * the hero.
+ */
 export const FLOW_W = 128;
 export const FLOW_H = 80;
 /** Speed (normalised container widths or heights per second) that maps to the texture's full range. */
@@ -17,12 +20,11 @@ const DIFFUSION = 0.08; // per 1/60 s: share of a cell blended from its four nei
 const N = FLOW_W * FLOW_H;
 
 /**
- * A stirrable fluid the hero aurora floats on. Pointer strokes inject velocity
- * and heat; each frame both are carried along by the velocity field, spread,
- * and decay. The canvas reads `texture` (R,G velocity, B heat) to bend and
- * colour the aurora, and the chip pool reads `velocityAt` to ride the currents.
- * Velocity has no pressure solve: strokes leave momentum that drifts and dies,
- * which is all the effect needs.
+ * A stirrable fluid the hero aurora floats on. Pointer strokes inject velocity and heat; each frame
+ * both are carried along by the velocity field, spread, and decay. The canvas reads `texture` (R,G
+ * velocity, B heat) to bend and colour the aurora, and the chip pool reads `velocityAt` to ride the
+ * currents. Velocity has no pressure solve: strokes leave momentum that drifts and dies, which is
+ * all the effect needs.
  */
 export class FlowField {
   private vx = new Float32Array(N);
@@ -39,9 +41,9 @@ export class FlowField {
   }
 
   /**
-   * A pointer moved `du, dv` (normalised container units) over `dt` seconds to
-   * arrive at `u, v`. The water under it takes on some of that velocity and
-   * heats in proportion to the distance paddled.
+   * A pointer moved `du, dv` (normalised container units) over `dt` seconds to arrive at `u, v`.
+   * The water under it takes on some of that velocity and heats in proportion to the distance
+   * paddled.
    */
   stir(u: number, v: number, du: number, dv: number, dt: number): void {
     if (dt <= 0) return;
@@ -80,7 +82,10 @@ export class FlowField {
     }
   }
 
-  /** Step the simulation up to time `t` (seconds). Safe to call from several loops per frame; only the first advances. */
+  /**
+   * Step the simulation up to time `t` (seconds). Safe to call from several loops per frame; only
+   * the first advances.
+   */
   advance(t: number): void {
     if (this.last < 0) {
       this.last = t;
@@ -97,7 +102,10 @@ export class FlowField {
 
   /** Velocity at a normalised container position, in normalised units per second (DOM axes). */
   velocityAt(u: number, v: number): { vx: number; vy: number } {
-    return { vx: this.sample(this.vx, u * FLOW_W - 0.5, v * FLOW_H - 0.5), vy: this.sample(this.vy, u * FLOW_W - 0.5, v * FLOW_H - 0.5) };
+    return {
+      vx: this.sample(this.vx, u * FLOW_W - 0.5, v * FLOW_H - 0.5),
+      vy: this.sample(this.vy, u * FLOW_W - 0.5, v * FLOW_H - 0.5),
+    };
   }
 
   private sample(field: Float32Array, x: number, y: number): number {

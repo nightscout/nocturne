@@ -229,6 +229,20 @@ public sealed class ProfileActivationResolverTests : IDisposable
         (await resolver.GetPermanentAtAsync(T0 - Hour)).Should().BeNull("no permanent activation has started");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OfTwoActivationsAtOneInstant_TheOneRecordedLastApplies(bool lastIsReadFirst)
+    {
+        var first = Store(0, "Rhys");
+        var last = Store(0, "Default");
+        (first.Id, last.Id) = (Guid.Parse("00000000-0000-7000-8000-000000000001"), Guid.Parse("00000000-0000-7000-8000-000000000002"));
+        if (lastIsReadFirst)
+            _stored.Reverse();
+
+        (await Resolver().GetAtAsync(T0 + Hour))!.Activation.Id.Should().Be(last.Id);
+    }
+
     [Fact]
     public async Task APermanentActivationStartedDuringATemporaryOneWins()
     {
@@ -507,6 +521,39 @@ public sealed class ProfileActivationResolverTests : IDisposable
             .ReturnsAsync([new TherapySettings { ProfileName = "Default", Timestamp = At(Hour), IsDefault = true }]);
 
         (await Resolver().GetAtAsync(T0 + 2 * Hour))!.ProfileName.Should().Be("Rhys");
+    }
+
+    [Fact]
+    public async Task ARecordedSwitchThatDoesNotApply_DoesNotCutWhatThePumpReports()
+    {
+        var reported = Store(Hour, "Rhys", ProfileActivationPhase.Effective, percentage: 150, enteredBy: "openaps://AndroidAPS");
+        Store(3 * Hour, "Rhys", origin: ProfileActivationOrigin.User, dataSource: "manual", enteredBy: null);
+
+        (await Resolver().GetRangeAsync(T0, T0 + 6 * Hour)).Select(s => (s.StartMills - T0, s.EndMills - T0, s.Active.Activation.Id))
+            .Should().Equal((Hour, 6 * Hour, reported.Id));
+    }
+
+    /// <summary>The schedules a segment names are read at its start, which is in the range and not where the switch began.</summary>
+    [Fact]
+    public async Task ASwitchRunningIntoTheRange_ReadsTheSchedulesOfTheRange()
+    {
+        _therapy.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileStoreRow("document", true, "Rhys", At(6 * Hour), false)]);
+        Store(0, "Rhys", percentage: 200, snapshot: new ProfileActivationSnapshot { Basal = [new ScheduleEntry { Time = "00:00", Value = 0.7 }] });
+
+        var segment = (await Resolver().GetRangeAsync(T0 + 8 * Hour, T0 + 10 * Hour)).Should().ContainSingle().Subject;
+
+        (segment.StartMills - T0, segment.EndMills - T0).Should().Be((8 * Hour, 10 * Hour));
+        segment.Active.Source.Should().Be(ProfileScheduleSource.ProfileStore, "the store holds the profile by then");
+    }
+
+    [Fact]
+    public async Task ARecordedSwitchWhoseSnapshotLacksASchedule_ReadsTheStoredProfile()
+    {
+        Store(0, "Rhys", origin: ProfileActivationOrigin.User, dataSource: "manual", enteredBy: null,
+            snapshot: new ProfileActivationSnapshot { Basal = [new ScheduleEntry { Time = "00:00", Value = 0.7 }] });
+
+        (await Resolver().GetAtAsync(T0 + Hour))!.Source.Should().Be(ProfileScheduleSource.ProfileStore);
     }
 
     [Fact]

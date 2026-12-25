@@ -54,15 +54,9 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         if (toMills <= fromMills)
             throw new ArgumentException("toMills must be greater than fromMills", nameof(toMills));
 
-        // When an explicit profile is supplied, no profile-switch logic applies — single segment.
-        if (specProfile is not null)
-        {
-            var snapshot = await GetSnapshotAtAsync(toMills - 1, specProfile, ct);
-            return new TherapyTimeline([new TherapySegment(fromMills, toMills, snapshot)]);
-        }
-
         var segments = new List<TherapySegment>();
-        foreach (var span in await _activeProfileResolver.GetProfileSpansForRangeAsync(fromMills, toMills, ct))
+        foreach (var span in await ActiveSchedule.InForceOverAsync(
+            _activeProfileResolver, fromMills, toMills, specProfile, ct))
         {
             var spanEnd = span.EndMills ?? toMills;
             var cuts = await VersionChangesAsync(
@@ -81,7 +75,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         if (segments.Count == 0)
         {
             // Defensive — GetProfileSpansForRangeAsync covers the whole window.
-            segments.Add(new TherapySegment(fromMills, toMills, await GetSnapshotAtAsync(toMills - 1, ct: ct)));
+            segments.Add(new TherapySegment(fromMills, toMills, await GetSnapshotAtAsync(toMills - 1, specProfile, ct)));
         }
 
         _logger.LogDebug(

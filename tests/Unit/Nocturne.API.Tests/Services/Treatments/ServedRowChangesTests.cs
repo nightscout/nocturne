@@ -1,12 +1,15 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -72,7 +75,7 @@ public sealed class ServedRowChangesTests : IDisposable
 
         _contexts = _db.CreateContext(TenantId).AsFactory();
         var linker = DeduplicationModules.Linker(_contexts);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var hiddenCopies = new HiddenTreatmentCopies();
         var changes = new SubscribersPublisher(hiddenCopies, _published, _lost);
         _boluses = new BolusRepository(_contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
@@ -548,6 +551,70 @@ public sealed class ServedRowChangesTests : IDisposable
         });
 
         await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_delete_does_not_wait_for_one_that_ended_before_it()
+    {
+        await UploadAsync(Dose("Correction Bolus", First));
+        var bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
+        var failing = () => DeleteAsync(typeof(Bolus), bolus, () => throw new KeyNotFoundException());
+        await failing.Should().ThrowAsync<KeyNotFoundException>();
+
+        var next = () => DeleteAsync(typeof(Bolus), bolus, () => _boluses.DeleteAsync(bolus, WriteOrigin.Live));
+
+        await next.Should().CompleteWithinAsync(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>The events go to every client of the tenant, so what the writer may not see is told too.</summary>
+    [Fact]
+    public async Task What_a_history_clamped_writer_changes_is_read_as_no_one()
+    {
+        var old = new Treatment { Id = "t1", EventType = "Correction Bolus" };
+        var asNoOne = new Mock<IV4ToLegacyProjectionService>();
+        asNoOne.Setup(p => p.GetServedAroundAsync(It.IsAny<IReadOnlyCollection<StoredTreatmentRow>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ServedRows([], [], [old]));
+        asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var readers = new List<(bool Clamped, Guid Tenant)>();
+        await using var provider = new ServiceCollection()
+            .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor())
+            .AddScoped(_ => ReadContext())
+            .AddScoped(scope =>
+            {
+                readers.Add((
+                    scope.GetRequiredService<ICategoryReadContext>().IsHistoryClamped,
+                    scope.GetRequiredService<ITenantAccessor>().TenantId));
+                return asNoOne.Object;
+            })
+            .BuildServiceProvider();
+        await using var writer = provider.CreateAsyncScope();
+        writer.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(SettableTenantAccessor.Resolved().Context!);
+        writer.ServiceProvider.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
+        var asWriter = new Mock<IV4ToLegacyProjectionService>(MockBehavior.Strict);
+        var told = new Mock<IDataEventSink<Treatment>>();
+        var changes = new ServedRowChanges(
+            asWriter.Object, told.Object, writer.ServiceProvider, NullLogger<ServedRowChanges>.Instance);
+
+        await changes.AnnounceAsync(
+            () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new StoredTreatmentRow(typeof(Bolus), Guid.NewGuid())]),
+            () => Task.FromResult(true),
+            CancellationToken.None);
+
+        told.Verify(t => t.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Single() == old && old.IsValid == false),
+            It.IsAny<CancellationToken>()), Times.Once);
+        readers.Should().NotBeEmpty().And.OnlyContain(r => !r.Clamped && r.Tenant == SettableTenantAccessor.DefaultTenantId);
+    }
+
+    private static ICategoryReadContext ReadContext()
+    {
+        var clamped = false;
+        var context = new Mock<ICategoryReadContext>();
+        context.Setup(c => c.ClampMemberHistory()).Callback(() => clamped = true);
+        context.SetupGet(c => c.IsHistoryClamped).Returns(() => clamped);
+        return context.Object;
     }
 
     private IEnumerable<RecordTypeChange> LiveChanges() =>

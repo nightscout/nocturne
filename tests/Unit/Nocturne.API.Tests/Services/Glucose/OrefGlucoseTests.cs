@@ -136,7 +136,17 @@ public class OrefGlucoseTests
     [InlineData(-9, 3, 2, 12)]
     [InlineData(-9, -3, 2, 12)]
     [InlineData(-9, -3, -5, -30)]
+    [InlineData(0, 5, 4, 0)]
+    [InlineData(-9, 0, 2, 0)]
     public void TheEventualGlucose_FollowsAChangeTheInsulinDoesNotExplain_AndTheCalmerAverageOfAFall(
         double delta, double shortAverage, double longAverage, double change) =>
         Eventual(150, 0, delta: delta, shortAverage: shortAverage, longAverage: longAverage).Should().Be(150 + change);
+
+    [Fact]
+    public void AReadingOf39_TheLowestASensorGives_IsAMeasurement()
+    {
+        var status = Status([At(0, 55), At(5, 39), At(10, 39), At(15, 39)])!;
+
+        status.Delta.Should().Be(16);
+    }
 }

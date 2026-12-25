@@ -35,9 +35,13 @@ const NAMED_ELEMENT_COLORS = new Map([["muted", MUTED_ELEMENT_COLOR]]);
 
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
-/** Font size an element renders at before the caller's scale. */
+/**
+ * Font size an element renders at before the caller's scale: never under the type's smallest, which
+ * a face saved before the type had that limit can hold.
+ */
 export function elementSize(element: ClockElement): number {
-  return element.size || elementInfo(element.type)?.defaultSize || 20;
+  const info = elementInfo(element.type);
+  return Math.max(element.size || info?.defaultSize || 20, info?.minSize ?? 0);
 }
 
 /** Whether the face is filled with the colour of the status, so that its text sits on that colour. */

@@ -14,7 +14,8 @@ public class NotificationLabelWireFormatTests
         "key_ring_unencrypted_subtitle", "open_connectors",
         "open_alerts", "alert_unevaluable_subtitle", "alert_partly_unevaluable_subtitle",
         "alert_repeat_unevaluable_subtitle", "alert_no_level_zero_channel_subtitle",
-        "alert_held_subtitle", "alert_held_closed_subtitle", "alert_forecast_off_subtitle", "alert_channel_stopped",
+        "alert_held_subtitle", "alert_held_closed_subtitle", "alert_forecast_off_subtitle", "alert_open_exercise_subtitle", "alert_open_exercise_silent_subtitle",
+        "alert_open_pump_connection_subtitle", "alert_open_pump_connection_silent_subtitle", "alert_channel_stopped",
         "alert_channel_stopped_subtitle", "alert_channel_no_recipient", "alert_channel_no_recipient_subtitle",
         "open_platform_settings", "release_installed", "relay_ending", "relay_down", "relay_restored", "relay_discord_not_linked", "team_renamed", "team_staff_joined",
         "team_staff_waiting", "share_link_rotated", "share_link_rotated_subtitle", "share_link_reset",
@@ -23,6 +24,8 @@ public class NotificationLabelWireFormatTests
         "declared_zone_changed_subtitle", "rejected_uploads", "rejected_uploads_subtitle",
         "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "dismiss", "acknowledge",
         "mute_for_me", "accept", "manage_keys", "membership_approved", "membership_denied",
+        "membership_requested", "meal_match_suggested", "meal_match_suggested_subtitle",
+        "alert_resolved_after_subtitle", "edit_alert", "open_team",
     ];
 
     private static readonly string[] FiledTypes =

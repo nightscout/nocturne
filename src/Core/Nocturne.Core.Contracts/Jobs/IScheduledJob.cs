@@ -83,7 +83,7 @@ public enum JobEnrolment
     /// <summary>One row with no tenant, due at once when the scheduler first sees the job.</summary>
     Platform,
 
-    /// <summary>Rows come only from <see cref="IJobLedger.RequestAsync"/> or a migration.</summary>
+    /// <summary>Rows come only from <see cref="IJobLedger.RequestAsync(string, Guid?, CancellationToken)"/> or a migration.</summary>
     OnRequest,
 }
 

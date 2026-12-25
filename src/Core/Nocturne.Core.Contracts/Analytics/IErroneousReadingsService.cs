@@ -8,7 +8,10 @@ namespace Nocturne.Core.Contracts.Analytics;
 /// </summary>
 public interface IErroneousReadingsService
 {
-    /// <param name="categories">What the report is built from; a category left out is not read.</param>
+    /// <summary>
+    /// The report for the window <paramref name="from"/> to <paramref name="to"/>. A category left out of
+    /// <paramref name="categories"/> is not read.
+    /// </summary>
     Task<ErroneousReadingsReport> GetAsync(
         DateTime from, DateTime to, ErroneousReadingsCategories categories, CancellationToken ct = default);
 

@@ -9,6 +9,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -502,6 +503,30 @@ public class SignalRBroadcastServiceTests
     }
 
     [Fact]
+    public async Task BroadcastSyncProgressAsync_ReachesTheSubscribersOfEveryConnector()
+    {
+        var progress = new SyncProgressEvent { ConnectorId = "dexcom", ConnectorName = "Dexcom", Phase = SyncPhase.Syncing, Timestamp = DateTimeOffset.UnixEpoch };
+
+        await _service.BroadcastSyncProgressAsync(progress);
+
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:all"), Times.Once);
+        _mockConfigGroupProxy.Verify(
+            x => x.SendCoreAsync("syncProgress", It.Is<object[]>(args => args[0] == progress), default), Times.Once);
+    }
+
+    /// <summary><see cref="ConfigHub.Subscribe"/> names a connector's group in lower case.</summary>
+    [Fact]
+    public async Task BroadcastConfigChangeAsync_ReachesTheSubscribersOfTheConnectorWhateverItsCase()
+    {
+        await _service.BroadcastConfigChangeAsync(new ConfigurationChangeEvent { ConnectorName = "Dexcom" });
+
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:dexcom"), Times.Once);
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:all"), Times.Once);
+        _mockConfigGroupProxy.Verify(
+            x => x.SendCoreAsync("configChanged", It.IsAny<object[]>(), default), Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task BroadcastTrackerDefinitionUpdateAsync_SendsTheDefinitionIdToTheAuthorizedGroup()
     {
         var definitionId = Guid.NewGuid();
@@ -779,16 +804,16 @@ public class SignalRBroadcastServiceTests
     }
 
     [Theory]
-    [InlineData("alert_resolved")]
-    [InlineData("alert_acknowledged")]
-    [InlineData("alert_dispatch")]
-    [InlineData("alert_snoozed")]
-    [InlineData("alert_test_fire")]
-    public async Task BroadcastAlertEventAsync_KeepsEventsOffHomeAssistantAlertsGroup(string eventName)
+    [InlineData(HubEvent.AlertResolved, "alert_resolved")]
+    [InlineData(HubEvent.AlertAcknowledged, "alert_acknowledged")]
+    [InlineData(HubEvent.AlertDispatch, "alert_dispatch")]
+    [InlineData(HubEvent.AlertSnoozed, "alert_snoozed")]
+    [InlineData(HubEvent.AlertTestFire, "alert_test_fire")]
+    public async Task BroadcastAlertEventAsync_KeepsEventsOffHomeAssistantAlertsGroup(HubEvent hubEvent, string eventName)
     {
         var (service, _, sent) = RecordingService();
 
-        await service.BroadcastAlertEventAsync(eventName, new { });
+        await service.BroadcastAlertEventAsync(hubEvent, new { });
 
         sent.HomeAssistant.Should().BeEmpty();
         sent.Alert.Should().Equal((TenantPrefix + ":alert-subscribers", eventName));
@@ -818,7 +843,7 @@ public class SignalRBroadcastServiceTests
             ActiveExcursionCount = 1,
         };
 
-        await service.BroadcastAlertEventAsync("alert_dispatch", payload);
+        await service.BroadcastAlertEventAsync(HubEvent.AlertDispatch, payload);
         await provider.SendAsync(SettableTenantAccessor.DefaultTenantId, "ha-instance", payload, CancellationToken.None);
 
         sent.HomeAssistant.Should().Equal((TenantPrefix + ":ha:ha-instance", "alert_dispatch"));

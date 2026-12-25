@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models.Analytics;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
 
@@ -85,6 +87,32 @@ public class SensorIntegrityControllerTests
         var result = await _controller.Analyze(Start, Start.AddDays(V4ReadLimits.MaxDateSpanDays));
 
         result.Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task GetTrace_returns_the_readings_of_the_window()
+    {
+        IReadOnlyList<SensorIntegrityReading> trace = [new() { Mills = 1, Mgdl = 100, StartsRun = true }];
+        _service.Setup(s => s.ReadTraceAsync(Start, End, It.IsAny<CancellationToken>())).ReturnsAsync(trace);
+
+        (await _controller.GetTrace(Start, End)).Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(trace);
+    }
+
+    [Fact]
+    public async Task GetTrace_refuses_an_empty_and_an_overlong_window()
+    {
+        foreach (var end in new[] { Start, Start.AddDays(V4ReadLimits.MaxDateSpanDays + 1) })
+            (await _controller.GetTrace(Start, end)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        _service.Verify(s => s.ReadTraceAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>The controller's own gate is reports.read, which gives no glucose reading.</summary>
+    [Fact]
+    public void GetTrace_needs_the_glucose_scope()
+    {
+        typeof(SensorIntegrityController).GetMethod(nameof(SensorIntegrityController.GetTrace))!
+            .GetCustomAttributes(typeof(RequireScopeAttribute), inherit: false).Cast<RequireScopeAttribute>()
+            .Should().ContainSingle().Which.Scopes.Should().Equal(Scope.GlucoseRead);
     }
 
     private static ProblemDetails ProblemOf(ActionResult<SensorIntegrityReport> result)

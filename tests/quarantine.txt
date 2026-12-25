@@ -4,5 +4,3 @@
 # its test pass. See tests/README.md.
 #
 # <FullyQualifiedName (no theory arguments)> | <bug>
-Nocturne.API.Tests.Integration.Parity.V3.TreatmentsParityTests.Search_Filter_EventType_ReturnsSameShape | two identifier-less treatments with the same created_at and eventType are stored apart; Nightscout replaces the first (#1902)
-Nocturne.API.Tests.Integration.Parity.V3.TreatmentsParityTests.Search_Filter_Insulin_ReturnsSameShape | two identifier-less treatments with the same created_at and eventType are stored apart; Nightscout replaces the first (#1902)
