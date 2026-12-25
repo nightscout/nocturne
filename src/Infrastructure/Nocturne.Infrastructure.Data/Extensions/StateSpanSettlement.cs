@@ -262,7 +262,9 @@ internal sealed class StateSpanSettlement(
     /// the row for the settle to end. Any other end is an upload's (<see cref="UploadedEnd"/>). A person's row that
     /// now starts after an end the store gave it opens too when its category is exclusive, whatever its line, and
     /// so does one whose superseder the history clamp hides, since whether that span gave the end cannot be read.
-    /// In any other category it keeps the end, for the edit to be refused.
+    /// In any other category it keeps the end, for the edit to be refused. An upload with no end keeps the stored
+    /// one of a category with a <see cref="StateSpanLongestRun"/>: its sources do not always send the end, so none
+    /// does not say that the span is open, and the stored one can be a person's.
     /// </summary>
     /// <param name="row">The row, mapped, with the end and pointer it had before the write.</param>
     /// <param name="sent">The span it takes.</param>
@@ -275,6 +277,10 @@ internal sealed class StateSpanSettlement(
         StateSpanEntity? storedSuperseder, StateSpanEntity? superseder)
     {
         var supersededEnd = StateSpanSupersessionExtensions.SupersededEnd(row, storedSuperseder);
+        if (by == SpanEndBy.Upload && sent.EndTimestamp is null && row.EndTimestamp >= row.StartTimestamp
+            && EnumNames.TryParseDefined<StateSpanCategory>(row.Category, out var category)
+            && StateSpanLongestRun.Of(category) is not null)
+            return (row.EndTimestamp, row.SupersededById);
         if (by == SpanEndBy.Upload)
             return UploadedEnd(row, sent, supersededEnd, superseder);
 

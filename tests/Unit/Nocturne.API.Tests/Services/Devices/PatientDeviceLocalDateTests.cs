@@ -67,6 +67,15 @@ public class PatientDeviceLocalDateTests
     }
 
     [Fact]
+    public async Task AnOffsetNoPlaceHas_CountsAsNone()
+    {
+        var deviceDates = DeviceDateClockDoubles.Timeline(Adelaide);
+
+        (await StampAsync(deviceDates, FirstHoursOfTheNewDay, utcOffset: 34200)).Should().Be(_incoming.Id);
+        (await StampAsync(deviceDates, FirstHoursOfTheNewDay, utcOffset: 0)).Should().Be(_outgoing.Id);
+    }
+
+    [Fact]
     public async Task ATimelineEntry_PlacesTheDatesItCovers_AndTheProfileZoneTheRest()
     {
         var deviceDates = DeviceDateClockDoubles.Resolver(
@@ -137,9 +146,9 @@ public class PatientDeviceLocalDateTests
             .GetPatientDeviceLinksAsync([_deviceId]))
             .Resolve(_deviceId, new DateTimeOffset(reading).ToUnixTimeMilliseconds());
 
-    private async Task<Guid?> StampAsync(DeviceDateClockResolver deviceDates, DateTime reading)
+    private async Task<Guid?> StampAsync(DeviceDateClockResolver deviceDates, DateTime reading, int? utcOffset = null)
     {
-        var record = new SensorGlucose { Mgdl = 120, Timestamp = reading };
+        var record = new SensorGlucose { Mgdl = 120, Timestamp = reading, UtcOffset = utcOffset };
         await new PatientDeviceStamper(_patientDevices.Object, deviceDates, NullLogger<PatientDeviceStamper>.Instance)
             .StampAsync([record], [DeviceCategory.CGM], batchSource: null);
         return record.PatientDeviceId;
