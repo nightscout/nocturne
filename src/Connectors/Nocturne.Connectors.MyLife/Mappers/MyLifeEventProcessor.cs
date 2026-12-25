@@ -57,6 +57,7 @@ public class MyLifeEventProcessor
 
             if (BolusHandler.IsBolus(ev) && BolusHandler.AmountOf(ev) is null)
                 result.BolusesWithoutAmount++;
+            result.UnreadDualBolusFields.UnionWith(BolusHandler.UnreadDualFields(ev));
 
             foreach (var handler in Handlers)
             {
@@ -87,6 +88,9 @@ public class MyLifeResult
 
     /// <summary>The bolus events whose insulin could not be read, which are not among <see cref="Boluses"/>.</summary>
     public int BolusesWithoutAmount { get; internal set; }
+
+    /// <inheritdoc cref="BolusHandler.UnreadDualFields"/>
+    public SortedSet<string> UnreadDualBolusFields { get; } = new(StringComparer.Ordinal);
 
     public List<CarbIntake> CarbIntakes { get; } = [];
     public List<BGCheck> BGChecks { get; } = [];
