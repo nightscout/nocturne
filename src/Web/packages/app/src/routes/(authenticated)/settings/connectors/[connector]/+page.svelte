@@ -20,6 +20,7 @@
   import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
   import MyFitnessPalMatchingCard from "./MyFitnessPalMatchingCard.svelte";
   import RepullHistoryCard from "./RepullHistoryCard.svelte";
+  import { canRepullHistory, REPULL_HISTORY_ID } from "./repull-history.js";
   import type { AvailableConnector } from "@nocturne/api-client";
 
   const connectorName = $derived(page.params.connector);
@@ -61,6 +62,9 @@
     showDangerZone
     showCapabilities={!isOura}
     primaryAction="save-only"
+    historyCardId={
+      canRepullHistory(page.data.effectivePermissions ?? []) ? REPULL_HISTORY_ID : null
+    }
     showEnvVarHints={page.data.isPlatformAdmin === true}
     onCancel={() => goto(resolve("settings/connectors"))}
   >
