@@ -61,6 +61,9 @@ internal sealed class WebhookFollowUps(
 
     private const int ResolvedLockClass = 0x4E46_5746;
 
+    /// <summary>The sends the latest call started, which only a test waits for.</summary>
+    internal Task Sending { get; private set; } = Task.CompletedTask;
+
     private sealed record Message(AlertRuleChannelSnapshot Channel, AlertPayload Payload);
 
     public Task ResolvedAsync(Guid excursionId) =>
@@ -103,7 +106,7 @@ internal sealed class WebhookFollowUps(
         if (messages.Count == 0)
             await scope.DisposeAsync();
         else
-            _ = SendAsync(scope, messages);
+            Sending = SendAsync(scope, messages);
     }
 
     private async Task<IReadOnlyList<Message>> MessagesAsync(

@@ -75,6 +75,8 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
 
 import ChannelsSection from "./ChannelsSection.svelte";
 import { CHANNEL_META } from "./channelMeta";
+
+const FOLLOW_UPS = "Also send a message when the alert ends or is acknowledged";
 import { defaultPayload, toChannelDef } from "./types";
 
 /** Mirrors the server's UserSupplied destination modes. */
@@ -247,6 +249,22 @@ describe("ChannelsSection", () => {
     expect(add().elements()).toHaveLength(0);
   });
 
+  it("lets a webhook, and only a webhook, get end and acknowledge messages", async () => {
+    const channels = $state<ChannelDef[]>([
+      { _uid: "a", channelType: ChannelType.Webhook, destination: "https://receiver.example.com/a" },
+      { _uid: "b", channelType: ChannelType.ResendEmail, destination: "a@example.test" },
+    ]);
+    await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning, ruleId: "rule-1" });
+
+    const followUps = page.getByRole("switch", { name: FOLLOW_UPS });
+    await expect.element(followUps).not.toBeChecked();
+    expect(followUps.elements()).toHaveLength(1);
+
+    await followUps.click();
+    await expect.element(followUps).toBeChecked();
+    expect(channels.map((c) => c.sendsFollowUps)).toEqual([true, undefined]);
+  });
+
   describe("for a reader who cannot change the rule", () => {
     const stored = (over: Partial<ChannelDef>): ChannelDef => ({
       _uid: "stored",
@@ -282,6 +300,11 @@ describe("ChannelsSection", () => {
         expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
         unmount();
       }
+    });
+
+    it("shows whether a webhook gets end and acknowledge messages", async () => {
+      await show(stored({ channelType: ChannelType.Webhook, sendsFollowUps: true }));
+      await expect.element(page.getByRole("switch", { name: FOLLOW_UPS })).toBeChecked();
     });
 
     describe("who was not sent the destination", () => {

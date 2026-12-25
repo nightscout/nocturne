@@ -701,6 +701,33 @@ describe("applyChannelDestination", () => {
     applyChannelDestination(state.channels[0], "https://elsewhere.example.com/hook");
     expect(buildBody(state).channels[0].secret).toBe("");
   });
+
+  it("turns end and acknowledge messages off once a stored address is edited", () => {
+    const channel = toChannelDef({ ...webhookChannel(), sendsFollowUps: true });
+    applyChannelDestination(channel, channel.destination ?? "");
+    expect(toChannelRequest(channel).sendsFollowUps).toBe(true);
+
+    applyChannelDestination(channel, "https://elsewhere.example.com/hook");
+    expect(toChannelRequest(channel).sendsFollowUps).toBe(false);
+  });
+
+  it("keeps end and acknowledge messages turned on for the address being typed", () => {
+    const channel = webhookChannel({ destination: "", sendsFollowUps: true });
+    applyChannelDestination(channel, "https://receiver.example.com/hook");
+    expect(toChannelRequest(channel).sendsFollowUps).toBe(true);
+  });
+});
+
+describe("toChannelRequest end and acknowledge messages", () => {
+  it("sends them off for a webhook that nobody turned them on for", () => {
+    const request = toChannelRequest({ channelType: ChannelType.Webhook, destination: "https://a" });
+    expect(request.sendsFollowUps).toBe(false);
+  });
+
+  it("says nothing of them for another channel type", () => {
+    const request = toChannelRequest({ channelType: ChannelType.InApp, sendsFollowUps: true });
+    expect(request.sendsFollowUps).toBeUndefined();
+  });
 });
 
 describe("a stored channel", () => {

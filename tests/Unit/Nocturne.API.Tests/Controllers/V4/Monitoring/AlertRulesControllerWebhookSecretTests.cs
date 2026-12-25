@@ -25,7 +25,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
 /// <summary>
 /// Covers the webhook channel's signing secret on <see cref="AlertRulesController"/>: it is stored
 /// as ciphertext, never echoed back, and survives an edit that cannot re-send what it was never
-/// shown.
+/// shown. The channel's follow-up switch is kept the same way.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertRulesControllerWebhookSecretTests
@@ -94,6 +94,58 @@ public class AlertRulesControllerWebhookSecretTests
         Ok(result).Channels.Should().ContainSingle().Which.HasSecret.Should().BeTrue();
         var stored = await db.AlertRuleChannels.AsNoTracking().SingleAsync(CancellationToken.None);
         encryption.Decrypt(stored.Secret!).Should().Be(PlaintextSecret);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task A_new_webhook_sends_follow_ups_only_when_the_save_turns_them_on(bool? sent, bool stored)
+    {
+        var (controller, db, _) = CreateController();
+        var channel = Channel(null);
+        channel.SendsFollowUps = sent;
+
+        var response = Created(await controller.CreateRule(Rule(channel), CancellationToken.None));
+
+        response.Channels.Should().ContainSingle().Which.SendsFollowUps.Should().Be(stored);
+        (await db.AlertRuleChannels.AsNoTracking().SingleAsync()).SendsFollowUps.Should().Be(stored);
+    }
+
+    [Theory]
+    [InlineData(Url, null, true)]
+    [InlineData(Url, false, false)]
+    [InlineData("https://elsewhere.example.com/hook", null, false)]
+    [InlineData("https://elsewhere.example.com/hook", true, true)]
+    public async Task A_save_that_does_not_say_keeps_follow_ups_on_for_the_same_address_only(
+        string address, bool? sent, bool stored)
+    {
+        var (controller, db, _) = CreateController();
+        var on = Channel(null);
+        on.SendsFollowUps = true;
+        var ruleId = Created(await controller.CreateRule(Rule(on), CancellationToken.None)).Id;
+        var next = Channel(null);
+        next.Destination = address;
+        next.SendsFollowUps = sent;
+
+        var result = await controller.UpdateRule(ruleId, Update(next), CancellationToken.None);
+
+        Ok(result).Channels.Should().ContainSingle().Which.SendsFollowUps.Should().Be(stored);
+        (await db.AlertRuleChannels.AsNoTracking().SingleAsync()).SendsFollowUps.Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task Follow_ups_are_ignored_for_another_channel_type()
+    {
+        var (controller, db, _) = CreateController();
+        var channel = new CreateAlertRuleChannelRequest
+        {
+            ChannelType = ChannelType.ResendEmail, Destination = "a@example.test", SendsFollowUps = true,
+        };
+
+        await controller.CreateRule(Rule(channel), CancellationToken.None);
+
+        (await db.AlertRuleChannels.AsNoTracking().SingleAsync()).SendsFollowUps.Should().BeFalse();
     }
 
     [Fact]
