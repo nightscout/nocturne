@@ -1,3 +1,4 @@
+import type { Note } from "@nocturne/api-client";
 import type { Entry, StorageEvent } from "#lib/websocket/types.js";
 import { deepEqual } from "#lib/forms/deep-equal.js";
 import { isRecordDocument } from "#lib/websocket/payloads.js";
@@ -394,6 +395,18 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
         : this.ordered([...added, ...others]);
     });
     return this.rows !== before;
+  }
+}
+
+/**
+ * The notes. A live event goes to every client of the site and does not name who wrote the note, so
+ * an edit keeps the name that a read brought.
+ */
+export class NoteList extends RecordList<Note> {
+  override apply(action: StorageAction, event: Pick<StorageEvent, "doc" | "id">): boolean {
+    const doc = event.doc;
+    const held = isRecordDocument<Note>(doc) && this.rows.find((note) => note.id === doc.id);
+    return super.apply(action, held ? { ...event, doc: { ...doc, author: held.author } } : event);
   }
 }
 

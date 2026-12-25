@@ -65,12 +65,12 @@ public class NoteRepository : SyncUpsertRepositoryBase<Note, NoteEntity>, INoteR
         return await ctx.LookUpPlannedForAsync<IReadOnlyList<ChartNote>>(notes.Count, async token =>
         {
             var groups = await GroupsOfOthersAsync(ctx, [.. notes.Select(n => n.CorrelationId).OfType<Guid>().Distinct()], token);
-            var keys = await KeysOfOthersAsync(ctx, [.. notes.Select(n => n.LegacyId).OfType<string>().Distinct()], token);
+            var keys = await KeysOfOthersAsync(ctx, [.. notes.Select(n => LegacyIdCase.Stored(n.LegacyId)).OfType<string>().Distinct()], token);
             return
             [
                 .. notes.Select(n => new ChartNote(
                     ToDomain(n),
-                    !(n.CorrelationId is { } group && groups.Contains(group)) && !(n.LegacyId is { } key && keys.Contains(key)))),
+                    !(n.CorrelationId is { } group && groups.Contains(group)) && !(LegacyIdCase.Stored(n.LegacyId) is { } key && keys.Contains(key)))),
             ];
         }, ct);
     }
@@ -103,13 +103,12 @@ public class NoteRepository : SyncUpsertRepositoryBase<Note, NoteEntity>, INoteR
         if (keys.Length == 0)
             return [];
 
-        return
-        [
-            .. await ctx.TempBasals.Where(e => e.LegacyId != null && keys.Contains(e.LegacyId)).Select(e => e.LegacyId!)
-                .Union(ctx.StateSpans.Where(e => e.LegacyId != null && keys.Contains(e.LegacyId)).Select(e => e.LegacyId!))
-                .Union(ctx.ProfileActivations.Where(e => e.LegacyId != null && keys.Contains(e.LegacyId)).Select(e => e.LegacyId!))
-                .ToListAsync(ct),
-        ];
+        var ids = LegacyKeyCase.LookupForms<TempBasalEntity>(keys);
+        var found = await ctx.TempBasals.Where(e => e.LegacyId != null && ids.Contains(e.LegacyId)).Select(e => e.LegacyId!)
+            .Union(ctx.StateSpans.Where(e => e.LegacyId != null && ids.Contains(e.LegacyId)).Select(e => e.LegacyId!))
+            .Union(ctx.ProfileActivations.Where(e => e.LegacyId != null && ids.Contains(e.LegacyId)).Select(e => e.LegacyId!))
+            .ToListAsync(ct);
+        return [.. found.Select(id => LegacyIdCase.Stored(id)!)];
     }
 
     /// <inheritdoc />

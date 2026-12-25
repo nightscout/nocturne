@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -118,6 +119,42 @@ public class NoteRepositoryPostgresTests(NoteRepositoryPostgresTests.Database da
 
         (await ChartAsync()).Should().BeEquivalentTo(
             new Dictionary<string, bool> { ["on the temp basal"] = false, ["on the override"] = false, ["on its own"] = true });
+    }
+
+    /// <summary>The state a row is in until the legacy id backfill job reaches it.</summary>
+    [Fact]
+    public async Task A_record_stored_under_an_upper_case_id_is_found()
+    {
+        var id = Guid.NewGuid();
+        await using (var db = Context())
+        {
+            db.TempBasals.Add(new TempBasalEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = _tenant, Timestamp = At, EndTimestamp = At.AddMinutes(30),
+                Rate = 1, Origin = "Manual", LegacyId = id.ToString(),
+            });
+            await db.SaveChangesAsync();
+            await db.TempBasals.ExecuteUpdateAsync(s => s.SetProperty(t => t.LegacyId, id.ToString().ToUpperInvariant()));
+        }
+
+        await NoteAsync("on the temp basal", legacyId: id.ToString());
+
+        (await ChartAsync()).Should().BeEquivalentTo(new Dictionary<string, bool> { ["on the temp basal"] = false });
+    }
+
+    [Fact]
+    public async Task A_note_sent_again_with_another_group_leaves_the_dose_where_it_is()
+    {
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        await AddAsync(new BolusEntity { Insulin = 1, CorrelationId = first });
+        Note Sent(Guid group) => new() { Timestamp = At, Text = "pizza", DataSource = "app", SyncIdentifier = "s", CorrelationId = group };
+        await Repository().CreateAsync(Sent(first), WriteOrigin.Live);
+
+        await Repository().CreateAsync(Sent(second), WriteOrigin.Live);
+
+        await using var db = Context();
+        (await db.Notes.SingleAsync()).CorrelationId.Should().Be(second);
+        (await db.Boluses.SingleAsync()).CorrelationId.Should().Be(first);
     }
 
     [Fact]

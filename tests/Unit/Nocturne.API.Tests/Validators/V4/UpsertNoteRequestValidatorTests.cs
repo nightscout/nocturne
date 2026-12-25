@@ -59,4 +59,15 @@ public class UpsertNoteRequestValidatorTests
         var result = _validator.TestValidate(request);
         result.ShouldHaveValidationErrorFor(x => x.Device);
     }
+
+    [Theory]
+    [InlineData("00000000-0000-0000-0000-000000000000", false)]
+    [InlineData("0198c0de-0000-7000-8000-000000000001", true)]
+    [InlineData(null, true)]
+    public void An_empty_CorrelationId_fails(string? group, bool valid)
+    {
+        var request = ValidRequest();
+        request.CorrelationId = group is null ? null : Guid.Parse(group);
+        _validator.TestValidate(request).IsValid.Should().Be(valid);
+    }
 }

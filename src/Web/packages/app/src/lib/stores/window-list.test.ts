@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiException } from "@nocturne/api-client";
 import type { Entry } from "#lib/websocket/types.js";
-import { GlucoseList, RecordList, newestFirst } from "./window-list.svelte";
+import { GlucoseList, NoteList, RecordList, newestFirst } from "./window-list.svelte";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const MINUTE = 60_000;
@@ -27,6 +27,20 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe("NoteList", () => {
+  it("keeps the writer a read named when a live edit arrives without one", async () => {
+    const note = { id: "n", mills: Date.now(), text: "stressed", author: "Anna" };
+    const list = new NoteList({ name: "notes", cap: 10, read: () => Promise.resolve([note]) });
+    (await list.read())();
+
+    list.apply("update", { doc: { ...note, text: "calm", author: undefined } });
+    expect(list.rows).toMatchObject([{ text: "calm", author: "Anna" }]);
+
+    list.apply("delete", { doc: undefined, id: "n" });
+    expect(list.rows).toEqual([]);
+  });
 });
 
 describe("RecordList", () => {

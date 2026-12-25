@@ -2,7 +2,9 @@
   import { Debounced } from "runed";
   import { search } from "#lib/api/generated/notes.generated.remote.js";
   import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
-  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { EmptyState, NotAvailable, ReadFailed } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
@@ -30,6 +32,9 @@
   const total = $derived(found.current?.pagination?.total ?? 0);
   const hasNewer = $derived(offset > 0);
   const hasOlder = $derived(offset + notes.length < total);
+  const readable = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "treatments.read")
+  );
   const dayHref = $derived(chartTimeHref());
 </script>
 
@@ -61,7 +66,9 @@
     />
   </InputGroup.Root>
 
-  {#if found.error}
+  {#if !readable}
+    <NotAvailable />
+  {:else if found.error}
     <ReadFailed message="Could not load the notes. Reload the page to try again." />
   {:else if !found.current}
     <Skeleton class="h-40 w-full rounded-lg" data-testid="notes-loading" />

@@ -525,7 +525,7 @@
       {:else if activeRecord.kind === "bgCheck"}
         <BGCheckFormFields bind:form={bgCheckForm} />
       {:else if activeRecord.kind === "note"}
-        <NoteFormFields bind:form={noteForm} />
+        <NoteFormFields bind:form={noteForm} author={activeRecord.data.author} />
       {:else if activeRecord.kind === "deviceEvent"}
         {#if activeRecord.data.isInferred}
           <div

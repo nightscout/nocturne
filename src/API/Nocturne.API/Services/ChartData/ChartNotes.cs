@@ -1,4 +1,4 @@
-using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 

@@ -194,6 +194,20 @@ public class V4TreatmentWritesTests
         _updates.Should().ContainSingle().Which.CarriedRows!.Contains(calculation.Id).Should().Be(ofItsDose);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyADoseThatLeavesAGroup_HasTheRestOfItSentAgain(bool dose)
+    {
+        var changes = Collecting();
+        var (id, group) = (Guid.CreateVersion7(), Guid.NewGuid());
+
+        changes.Regrouped(dose ? new Bolus { Id = id, Timestamp = At } : new Note { Id = id, Timestamp = At }, group);
+
+        changes.Written.Should().ContainKey(id);
+        changes.LeftGroups.Keys.Should().HaveCount(dose ? 1 : 0);
+    }
+
     [Fact]
     public async Task AddedCarbs_TakeThePlaceOfTheDocumentOfACalculationThatWasSentApart()
     {

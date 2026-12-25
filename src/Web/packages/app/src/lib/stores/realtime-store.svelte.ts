@@ -6,7 +6,9 @@ import { answerOf } from "./read-answer";
 import { readingKey, type FirstReading } from "./first-reading";
 import {
   GlucoseList,
+  NoteList,
   RecordList,
+  type WindowListOptions,
   entryRecordId,
   newestCapped,
   newestFirst,
@@ -174,20 +176,19 @@ export type ReadList = (typeof READ_LISTS)[number];
 
 /** The lists that keep their own rows, reads and gaps. */
 function createLists() {
-  const care = <T extends { id?: string; mills?: number }>(
+  const careOptions = <T extends { id?: string; mills?: number }>(
     name: string,
     client: () => {
       getAll(from: string, to: string, limit: number): Promise<{ data?: T[]; withheld?: boolean }>;
     }
-  ) =>
-    new RecordList<T>({
-      name,
-      cap: CARE_RECORD_CAP,
-      read: (from, to, limit) =>
-        client()
-          .getAll(from, to, limit)
-          .then((page) => (page.withheld ? "refused" : pageRows(page))),
-    });
+  ): WindowListOptions<T> => ({
+    name,
+    cap: CARE_RECORD_CAP,
+    read: (from, to, limit) =>
+      client()
+        .getAll(from, to, limit)
+        .then((page) => (page.withheld ? "refused" : pageRows(page))),
+  });
   return {
     glucose: new GlucoseList({
       name: "glucose",
@@ -199,11 +200,13 @@ function createLists() {
         read: (from) => loadInitialGlucose(sensorGlucoseClient(), from),
       },
     }),
-    boluses: care<Bolus>("boluses", () => bolusClient()),
-    carbIntakes: care<CarbIntake>("carbIntakes", () => carbIntakeClient()),
-    bgChecks: care<BGCheck>("bgChecks", () => bgCheckClient()),
-    notes: care<Note>("notes", () => noteClient()),
-    deviceEvents: care<DeviceEvent>("deviceEvents", () => deviceEventClient()),
+    boluses: new RecordList(careOptions<Bolus>("boluses", () => bolusClient())),
+    carbIntakes: new RecordList(careOptions<CarbIntake>("carbIntakes", () => carbIntakeClient())),
+    bgChecks: new RecordList(careOptions<BGCheck>("bgChecks", () => bgCheckClient())),
+    notes: new NoteList(careOptions<Note>("notes", () => noteClient())),
+    deviceEvents: new RecordList(
+      careOptions<DeviceEvent>("deviceEvents", () => deviceEventClient())
+    ),
   };
 }
 

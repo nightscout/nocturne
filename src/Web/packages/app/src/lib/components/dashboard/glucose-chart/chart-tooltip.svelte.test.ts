@@ -158,6 +158,33 @@ describe("notes on the chart", () => {
     expect((await tooltipAtMiddle()).textContent).not.toContain("Stressed");
   });
 
+  it.each([-8, 0, 8])(
+    "opens the text %i px from the middle of a mark on a dense chart",
+    async (offset) => {
+      const from = start - 23 * HOUR;
+      const dense = Array.from({ length: 289 }, (_, i) => ({
+        time: from + i * 5 * MINUTE,
+        sgv: 120,
+      }));
+      await draw(
+        { notes: [note], glucoseData: dense },
+        { xDomain: { from: new Date(from), to: range.to } }
+      );
+      await expect.element(marks()).toBeVisible();
+      const box = marks().element().getBoundingClientRect();
+
+      await userEvent.hover(marks(), {
+        position: { x: box.width / 2 + offset, y: box.height / 2 },
+      });
+
+      await vi.waitFor(() => {
+        const text = document.querySelector(".lc-tooltip-root")?.textContent;
+        expect(text).toContain("Stressed");
+        expect(text).toContain("120");
+      });
+    }
+  );
+
   it("opens the text on a mark with no reading near", async () => {
     await draw({ notes: [note], glucoseData: [] });
 

@@ -95,6 +95,15 @@ describe("the notes page", () => {
     await expect.element(page.getByText('No notes contain "salad"')).toBeVisible();
   });
 
+  it("tells a member who may not read treatments so, and not to try again", async () => {
+    server.fails = true;
+    viewer.data.effectivePermissions = ["glucose.read"];
+    await render(NotesPage);
+
+    await expect.element(page.getByRole("searchbox")).toBeVisible();
+    await expect.element(page.getByText("Could not load the notes")).not.toBeInTheDocument();
+  });
+
   it("says that the notes could not be loaded", async () => {
     server.fails = true;
     await render(NotesPage);

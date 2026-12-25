@@ -40,7 +40,8 @@ public class Note : V4RecordBase, ISyncIdentified
 
     /// <summary>
     /// The name of who wrote the note: the member, or for a note from an app the name that the app sent. Filled when a
-    /// note is read, and null when neither is known.
+    /// note is read, and null when neither is known or the reader may not know the member. The answer to a create and a
+    /// live event do not have it.
     /// </summary>
     public string? Author { get; set; }
 }

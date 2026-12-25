@@ -39,9 +39,12 @@ internal static class TreatmentGroups
     /// <summary>Whether <typeparamref name="T"/> is a record that is grouped so.</summary>
     internal static bool Holds<T>() => Tables.ContainsKey(typeof(T));
 
-    /// <summary>The groups the tracked, not yet saved <paramref name="written"/> leave.</summary>
+    /// <summary>
+    /// The groups the tracked, not yet saved <paramref name="written"/> leave. A Note leaves alone: a member can give one
+    /// to a dose, and a note that goes to another dose must not take the first with it.
+    /// </summary>
     internal static List<Move> LeftBy<T>(NocturneDbContext ctx, IEnumerable<T> written) where T : class, IV4TimeSeriesEntity =>
-        !Holds<T>()
+        !Holds<T>() || typeof(T) == typeof(NoteEntity)
             ? []
             :
             [
