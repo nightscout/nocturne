@@ -39,7 +39,8 @@ public readonly record struct IobCobTick(
 /// indices that advance with each tick: only boluses and temp basals within DIA hours of the tick
 /// contribute to IOB, and only carb intakes within <see cref="IIobCobReader.CarbLookbackHours"/> to COB, so the inner-loop work is
 /// O(ticks + active window) rather than O(ticks × treatments). The window is the longest DIA in
-/// play: the timeline's longest over <c>[startTime, endTime]</c> or the DIA of any bolus's or temp basal's own curve
+/// play: the longest of any timeline segment up to <c>endTime</c>, since the carb delay also reads the insulin
+/// activity before the first tick, or the DIA of any bolus's or temp basal's own curve
 /// (<see cref="IobCalculator.CurveDia"/>), which the calculator reads in preference. Where the timeline
 /// has no DIA its part is <see cref="DailyProfileCalculator.ActingMs"/>, for as long as insulin with no curve
 /// leaves a tick unknown (<see cref="IobCalculator"/>). Temp basals and pump suspensions count as delivered
@@ -104,7 +105,6 @@ public static class IobCobSeries
         var sortedTempBasals = StatisticsService.ClipOverlappingTempBasals(tempBasals ?? [], suspensions, Math.Min(endTime, nowMills));
 
         const double actingHours = DailyProfileCalculator.ActingMs / 3_600_000.0;
-        // Also from before the first tick: the carb delay reads the insulin activity then.
         var diaHours = timeline.Segments
             .Where(s => s.StartMills <= endTime)
             .Select(s => s.Snapshot.Dia ?? actingHours)
