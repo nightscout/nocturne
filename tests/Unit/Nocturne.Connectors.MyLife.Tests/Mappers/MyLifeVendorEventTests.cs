@@ -94,6 +94,9 @@ public class MyLifeVendorEventTests
         calculation.BloodGlucoseInput.Should().Be(180);
         calculation.CarbInput.Should().Be(40);
         calculation.InsulinOnBoard.Should().Be(1.5);
+        calculation.InsulinRecommendationForCarbs.Should().Be(4);
+        calculation.InsulinRecommendationForCorrection.Should().BeNull();
+        calculation.InsulinRecommendation.Should().BeNull("mylife names the meal part alone, which is not the whole");
     }
 
     [Fact]

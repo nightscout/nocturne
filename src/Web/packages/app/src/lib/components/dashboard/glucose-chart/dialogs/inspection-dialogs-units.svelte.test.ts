@@ -29,6 +29,7 @@ vi.mock("#lib/api/generated/bolusCalculations.generated.remote.js", () => ({
 import { Direction, MealPeriod } from "#lib/api/index.js";
 import { MissingTherapySetting } from "@nocturne/charts/core";
 import { getAll as getApsSnapshots } from "#lib/api/generated/apsSnapshots.generated.remote.js";
+import { getAll as getBolusCalculations } from "#lib/api/generated/bolusCalculations.generated.remote.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import DeliveryInspectionDialog from "./DeliveryInspectionDialog.svelte";
 import GlucoseInspectionDialog from "./GlucoseInspectionDialog.svelte";
@@ -210,6 +211,60 @@ describe("inspection dialogs in the chart's units", () => {
 
     await expect.element(page.getByRole("dialog").getByText("150 mg/dL")).toBeVisible();
   });
+});
+
+describe("treatment inspection dialog recommendation", () => {
+  const labels = ["Recommended", "Recommended for carbs", "Recommended for correction"];
+
+  it.each([
+    [
+      "the whole alone when it is known",
+      {
+        insulinRecommendation: 3.5,
+        insulinRecommendationForCarbs: 3,
+        insulinRecommendationForCorrection: 0.5,
+      },
+      { Recommended: "3.50 U" },
+    ],
+    [
+      "the carb part under its own name",
+      { insulinRecommendationForCarbs: 4 },
+      { "Recommended for carbs": "4.00 U" },
+    ],
+    [
+      "the correction part under its own name",
+      { insulinRecommendationForCorrection: -0.5 },
+      { "Recommended for correction": "-0.50 U" },
+    ],
+    [
+      "both parts, and no sum of them, when a client gave no whole",
+      { insulinRecommendationForCarbs: 3, insulinRecommendationForCorrection: 0.5 },
+      { "Recommended for carbs": "3.00 U", "Recommended for correction": "0.50 U" },
+    ],
+    ["nothing when nothing is known", { insulinProgrammed: 7 }, {}],
+  ] as [string, object, Record<string, string>][])(
+    "shows %s",
+    async (_name, calculation, shown) => {
+      vi.mocked(getBolusCalculations).mockReturnValueOnce(
+        remoteQuery(() => ({ data: [{ carbInput: 41, ...calculation }] })) as never
+      );
+      await render(TreatmentInspectionDialog, {
+        ...shared,
+        bolusInsulin: 2,
+        hasGlucoseContext: false,
+        hasDeliveryContext: false,
+      });
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("41 g")).toBeVisible();
+      for (const label of labels) {
+        const row = dialog.getByText(label, { exact: true });
+        expect(row.elements()).toHaveLength(label in shown ? 1 : 0);
+        if (label in shown)
+          expect(row.element().nextElementSibling?.textContent?.trim()).toBe(shown[label]);
+      }
+    }
+  );
 });
 
 describe("treatment inspection dialog meal period", () => {
