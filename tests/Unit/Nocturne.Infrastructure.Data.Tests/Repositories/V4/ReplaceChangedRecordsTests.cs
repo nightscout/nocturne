@@ -416,6 +416,34 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         (await ShownAsync()).Should().Equal(4);
     }
 
+    [Theory]
+    [InlineData(Source, 30, false, true)]
+    [InlineData(Source, 35, false, false)]
+    [InlineData(Source, 30, true, false)]
+    [InlineData(DataSources.TidepoolConnector, 30, false, false)]
+    public async Task Carbs_are_removed_when_they_are_as_they_were_read_and_no_person_added_a_food(
+        string source, double readAs, bool withFood, bool removed)
+    {
+        CarbIntake Carbs(string key) =>
+            new() { Timestamp = Noon, Carbs = 30, DataSource = Source, LegacyId = key, SyncIdentifier = key };
+        await _carbs.BulkCreateAsync([Carbs(OldKey), Carbs("glooko_other")], WriteOrigin.Backfill);
+        var read = (await _carbs.GetLiveBySyncIdentifierAsync(Source, [OldKey])).Single();
+        var other = (await _carbs.GetLiveBySyncIdentifierAsync(Source, ["glooko_other"])).Single();
+        _context.TreatmentFoods.Add(new TreatmentFoodEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = Tenant, CarbIntakeId = withFood ? read.Id : other.Id, Portions = 1, Carbs = 5,
+        });
+        await _context.SaveChangesAsync();
+        read.Carbs = readAs;
+
+        (await _carbs.DeleteUnchangedAsync(source, read, WriteOrigin.Backfill)).Should().Be(removed);
+
+        var left = (await _carbs.GetLiveFromSourceAsync(Source, Noon, Noon)).Select(row => row.LegacyId);
+        left.Should().BeEquivalentTo(removed ? ["glooko_other"] : new[] { OldKey, "glooko_other" });
+        await _carbs.BulkCreateAsync([Carbs(OldKey)], WriteOrigin.Backfill);
+        (await _carbs.GetLiveFromSourceAsync(Source, Noon, Noon)).Should().HaveCount(2, "the source can send it again");
+    }
+
     [Fact]
     public async Task A_changed_row_is_read_by_its_new_key()
     {
