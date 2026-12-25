@@ -166,7 +166,7 @@ public class WidgetSummaryServiceIobCobTests
 
     private static IobCobReading Reading(
         IobResult iob, CobResult? cob, bool insulin, bool carbs = false, IReadOnlyList<MissingTherapySetting>? cobMissingSettings = null) =>
-        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
+        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake { Timestamp = DateTime.UtcNow }] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
             CobMissingSettings = cobMissingSettings,

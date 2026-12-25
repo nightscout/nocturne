@@ -194,6 +194,7 @@
                         dosesUnreadable={result.dosesUnreadable}
                         carbsInExchanges={result.carbsInExchanges}
                         unreadableBasalPrograms={result.unreadableBasalPrograms}
+                        unansweredDays={result.unansweredDays}
                         heldByAnotherSource={result.itemsHeldByAnotherSource}
                         historyToCome={result.historyToCome}
                         class="text-xs text-muted-foreground"

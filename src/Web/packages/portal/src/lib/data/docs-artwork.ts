@@ -17,6 +17,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   installation: { artwork: "world-globe", palette: "water" },
   "installation/install-script": { artwork: "spanner", palette: "water" },
   "installation/docker-compose": { artwork: "overlapping-shapes", palette: "dusk" },
+  "installation/podman": { artwork: "overlapping-shapes", palette: "moonlight" },
   "installation/portainer": { artwork: "suitcase", palette: "dusk" },
   "installation/oracle-cloud": { artwork: "chat-bubble", palette: "water" },
   "installation/proxmox": { artwork: "overlapping-shapes", palette: "slate" },

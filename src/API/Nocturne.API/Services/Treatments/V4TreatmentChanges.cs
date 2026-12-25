@@ -52,6 +52,12 @@ internal sealed class V4TreatmentChanges(
     public IReadOnlySet<Guid>? Touched { get; init; }
 
     /// <summary>
+    /// Whether an upload took the <see cref="Deleted"/> rows back, which says nothing of a copy another source sent: a
+    /// dose one still reports stays upstream.
+    /// </summary>
+    public bool AreTakenBack { get; init; }
+
+    /// <summary>
     /// Whether only the rows that upstream holds already are sent: a connector's own change corrects their documents
     /// and gives upstream nothing new.
     /// </summary>
@@ -98,6 +104,19 @@ internal sealed class V4TreatmentChanges(
         foreach (var half in gone)
             meals.Deleted[half.Id] = half;
         return meals.SendApartAsync();
+    }
+
+    /// <summary>
+    /// Sends that an upload took back <paramref name="rows"/>, a bolus and what was deleted with it: the documents
+    /// write-back sent of them go, and carbs that stay get one of their own. As <see cref="SendMealsAsync"/>, it is not
+    /// bounded in time: what the upload sends next may take the place of what goes.
+    /// </summary>
+    public Task SendTakenBackAsync(IReadOnlyCollection<Row> rows)
+    {
+        var takenBack = new V4TreatmentChanges(scopes, tenant, logger) { Touched = new HashSet<Guid>(), AreTakenBack = true };
+        foreach (var row in rows)
+            takenBack.Deleted[row.Id] = row;
+        return takenBack.SendApartAsync();
     }
 
     /// <inheritdoc cref="ITreatmentService.SendChangedByConnectorAsync"/>
