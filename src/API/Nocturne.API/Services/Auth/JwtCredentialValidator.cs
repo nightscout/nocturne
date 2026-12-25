@@ -101,11 +101,11 @@ public sealed class JwtCredentialValidator : IJwtCredentialValidator
             return JwtCredentialResult.Refused(
                 JwtCredentialRejection.Invalid, validation.Error ?? "Invalid token")
                 with
-                {
-                    ExpiredTokenGrantId = validation.ErrorCode == JwtValidationError.Expired
+            {
+                ExpiredTokenGrantId = validation.ErrorCode == JwtValidationError.Expired
                         ? _jwtService.GetGrantOfExpiredToken(token)
                         : null,
-                };
+            };
         }
 
         var claims = validation.Claims;
