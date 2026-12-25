@@ -587,7 +587,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public PlannedIdentity Planned { get; } = planned;
         public bool Applied { get; init; }
 
-        /// <summary>The second record of the treatment (<see cref="PlannedIdentity.StoredTwice"/>), until it is joined.</summary>
+        /// <summary>The second record of the treatment (<see cref="DecomposerBase.PlannedIdentity.StoredTwice"/>), until it is joined.</summary>
         public SecondCopy? StoredTwice { get; set; } = planned.StoredTwice;
     }
 
