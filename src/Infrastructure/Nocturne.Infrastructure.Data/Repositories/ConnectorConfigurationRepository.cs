@@ -119,6 +119,38 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         UpsertAsync(connectorName, Fit(modifiedBy), entity => entity.SecretsJson = secretsJson, ct);
 
     /// <inheritdoc/>
+    public virtual async Task<bool> ReplaceSecretsAsync(
+        string connectorName, string readSecretsJson, string secretsJson, string? modifiedBy, CancellationToken ct)
+    {
+        modifiedBy = Fit(modifiedBy);
+        await using var db = await _contexts.CreateAsync(ct);
+        var name = ConnectorNames.Canonical(connectorName);
+        var now = _time.GetUtcNow();
+        if (db.Database.IsNpgsql())
+        {
+            return await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE connector_configurations
+                SET secrets = {secretsJson}::jsonb,
+                    last_modified = {now},
+                    modified_by = {modifiedBy},
+                    sys_updated_at = {now.UtcDateTime}
+                WHERE tenant_id = {db.TenantId} AND connector_name = {name}
+                    AND secrets = {readSecretsJson}::jsonb
+                """, ct) > 0;
+        }
+
+        var entity = await FindTrackedAsync(db, name, ct);
+        if (entity is null || entity.SecretsJson != readSecretsJson)
+            return false;
+
+        entity.SecretsJson = secretsJson;
+        entity.LastModified = now;
+        entity.ModifiedBy = modifiedBy;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<ConnectorConfigurationRecord> SetActiveAsync(
         string connectorName, bool isActive, string? modifiedBy, CancellationToken ct)
     {

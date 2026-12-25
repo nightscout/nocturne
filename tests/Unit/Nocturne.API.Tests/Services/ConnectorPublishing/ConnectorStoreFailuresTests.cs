@@ -247,8 +247,8 @@ public class ConnectorStoreFailuresTests
         var connector = scope.ServiceProvider.GetRequiredKeyedService<IConnectorConfigurationService>(ConnectorServiceKeys.Configuration);
         var api = scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>();
 
-        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", []);
-        var raw = () => api.SaveRuntimeSecretsAsync("MyFitnessPal", []);
+        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", new Dictionary<string, string>(), []);
+        var raw = () => api.SaveRuntimeSecretsAsync("MyFitnessPal", new Dictionary<string, string>(), []);
 
         (await held.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
         (await raw.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(failure);
@@ -268,7 +268,7 @@ public class ConnectorStoreFailuresTests
         using var scope = provider.CreateScope();
 
         var connector = scope.ServiceProvider.GetRequiredKeyedService<IConnectorConfigurationService>(ConnectorServiceKeys.Configuration);
-        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", []);
+        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", new Dictionary<string, string>(), []);
 
         (await held.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
     }

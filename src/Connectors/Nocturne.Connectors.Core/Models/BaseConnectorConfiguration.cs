@@ -145,6 +145,27 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [JsonIgnore]
     public IReadOnlyList<string> UnreadableAddresses => _unreadableAddresses;
 
+    /// <summary>
+    ///     The stored secrets this run signs in with, by stored key: those the loader read, then those of the
+    ///     run's own last write. A run writes its secrets only while the store still holds these
+    ///     (<see cref="ConnectorSecretExtensions.MergeSecretsAsync"/>). Null when none were read.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string>? StoredSecrets { get; private set; }
+
+    /// <summary>
+    ///     Whether a write of this run found other secrets stored than <see cref="StoredSecrets"/>. What the
+    ///     run signed in with is then no longer the connector's, so nothing of its sign-in may outlive it.
+    /// </summary>
+    [JsonIgnore]
+    public bool StoredSecretsReplaced { get; private set; }
+
+    /// <summary>Takes <paramref name="secrets"/> as the <see cref="StoredSecrets"/>.</summary>
+    public void HoldStoredSecrets(IReadOnlyDictionary<string, string> secrets) =>
+        StoredSecrets = new Dictionary<string, string>(secrets);
+
+    internal void MarkStoredSecretsReplaced() => StoredSecretsReplaced = true;
+
     internal void HoldUnreadableAddresses(IReadOnlyList<string> keys) => _unreadableAddresses = keys;
 
     /// <summary>

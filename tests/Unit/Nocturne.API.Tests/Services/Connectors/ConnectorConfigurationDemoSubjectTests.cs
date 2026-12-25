@@ -152,7 +152,7 @@ public class ConnectorConfigurationDemoSubjectTests : IDisposable
             (nameof(IConnectorConfigurationService.SaveSecretsAsync),
                 async () => await _service.SaveSecretsAsync(ConnectorName, new Dictionary<string, string> { ["T"] = "v" }, modifiedBy: null, saver: null)),
             (nameof(IConnectorConfigurationService.SaveRuntimeSecretsAsync),
-                () => _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string> { ["T"] = "v" })),
+                () => _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string>(), new Dictionary<string, string> { ["T"] = "v" })),
             (nameof(IConnectorConfigurationService.SetActiveAsync),
                 () => _service.SetActiveAsync(ConnectorName, true)),
             (nameof(IConnectorConfigurationService.DeleteConfigurationAsync),

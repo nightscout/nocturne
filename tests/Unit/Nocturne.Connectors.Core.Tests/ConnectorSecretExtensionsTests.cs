@@ -2,89 +2,119 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Extensions;
-using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Connectors.Core.Tests.Services;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests;
 
 /// <summary>
 ///     Saving replaces the whole secrets document, so connectors that rotate a token at
-///     runtime must merge. These cover that the merge keeps what it is not asked to change.
+///     runtime must merge. These cover that the merge keeps what it is not asked to change, and
+///     what someone else stored since the run read its secrets.
 /// </summary>
 public class ConnectorSecretExtensionsTests
 {
-    private static (Mock<IConnectorConfigurationService> Service, Dictionary<string, string> Saved) Storage(
-        Dictionary<string, string> existing)
+    private readonly ConnectorSecretStore _store = new(new()
     {
-        var saved = new Dictionary<string, string>();
-        var service = new Mock<IConnectorConfigurationService>();
+        ["password"] = "user-password",
+        ["refreshToken"] = "old-token",
+    });
 
-        service
-            .Setup(s => s.GetSecretsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existing);
-        service
-            .Setup(s => s.SaveRuntimeSecretsAsync(
-                It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, Dictionary<string, string>, CancellationToken>(
-                (_, secrets, _) =>
-                {
-                    saved.Clear();
-                    foreach (var (k, v) in secrets) saved[k] = v;
-                })
-            .Returns(Task.CompletedTask);
+    private readonly TestConnectorConfig _config = new();
 
-        return (service, saved);
-    }
+    public ConnectorSecretExtensionsTests() => _store.ReadInto(_config);
+
+    private Task<bool> MergeAsync(params (string Key, string? Value)[] updates) =>
+        _store.Service.MergeSecretsAsync(_config, updates.ToDictionary(u => u.Key, u => u.Value), NullLogger.Instance);
 
     [Fact]
     public async Task MergeSecretsAsync_KeepsSecretsItWasNotAskedToChange()
     {
-        var (service, saved) = Storage(new Dictionary<string, string>
+        (await MergeAsync(("refreshToken", "new-token"), ("userId", "123"))).Should().BeTrue();
+
+        _store.Current.Should().BeEquivalentTo(new Dictionary<string, string>
         {
             ["password"] = "user-password",
-            ["refresh_token"] = "old-token",
+            ["refreshToken"] = "new-token",
+            ["userId"] = "123",
         });
-
-        var changed = await service.Object.MergeSecretsAsync(
-            "CareLink", new Dictionary<string, string?> { ["refresh_token"] = "new-token" });
-
-        changed.Should().BeTrue();
-        saved.Should().Contain("refresh_token", "new-token");
-        saved.Should().Contain("password", "user-password");
+        _config.StoredSecretsReplaced.Should().BeFalse();
     }
 
     [Fact]
     public async Task MergeSecretsAsync_RemovesKeysWithAClearedValue()
     {
-        var (service, saved) = Storage(new Dictionary<string, string>
-        {
-            ["password"] = "user-password",
-            ["pageCursor"] = "page-7",
-        });
+        (await MergeAsync(("refreshToken", null))).Should().BeTrue();
 
-        var changed = await service.Object.MergeSecretsAsync(
-            "MyFitnessPal", new Dictionary<string, string?> { ["pageCursor"] = null });
-
-        changed.Should().BeTrue();
-        saved.Should().NotContainKey("pageCursor");
-        saved.Should().Contain("password", "user-password");
+        _store.Current.Should().BeEquivalentTo(new Dictionary<string, string> { ["password"] = "user-password" });
     }
 
     [Fact]
     public async Task MergeSecretsAsync_DoesNotSave_WhenNothingChanged()
     {
-        var (service, _) = Storage(new Dictionary<string, string> { ["refresh_token"] = "same" });
+        (await MergeAsync(("refreshToken", "old-token"), ("absent", null))).Should().BeFalse();
 
-        var changed = await service.Object.MergeSecretsAsync(
-            "CareLink",
-            new Dictionary<string, string?> { ["refresh_token"] = "same", ["absent"] = null });
+        _store.Saved.Should().BeEmpty();
+        _config.StoredSecretsReplaced.Should().BeFalse();
+    }
 
-        changed.Should().BeFalse();
-        service.Verify(
-            s => s.SaveRuntimeSecretsAsync(
-                It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+    [Fact]
+    public async Task MergeSecretsAsync_ASecondWriteOfTheRunStartsFromItsFirst()
+    {
+        (await MergeAsync(("refreshToken", "second"))).Should().BeTrue();
+        (await MergeAsync(("refreshToken", "third"))).Should().BeTrue();
+
+        _store.Current.Should().Contain("refreshToken", "third").And.Contain("password", "user-password");
+    }
+
+    [Theory]
+    [InlineData("new-token")]
+    [InlineData("old-token")]
+    public async Task MergeSecretsAsync_KeepsWhatAPersonSavedSinceTheRunReadItsSecrets(string token)
+    {
+        var saved = new Dictionary<string, string> { ["password"] = "new-password", ["refreshToken"] = "pasted" };
+        _store.Current = saved;
+
+        (await MergeAsync(("refreshToken", token))).Should().BeFalse();
+
+        _store.Current.Should().BeSameAs(saved);
+        _config.StoredSecretsReplaced.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task MergeSecretsAsync_OfTwoRunsTheFirstWriteStays()
+    {
+        var other = _store.ReadInto(new TestConnectorConfig());
+        await MergeAsync(("refreshToken", "first"));
+
+        (await _store.Service.MergeSecretsAsync(
+            other, new Dictionary<string, string?> { ["refreshToken"] = "second" }, NullLogger.Instance)).Should().BeFalse();
+
+        _store.Current.Should().Contain("refreshToken", "first");
+        other.StoredSecretsReplaced.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task MergeSecretsAsync_CreatesNothingForADeletedConnector()
+    {
+        _store.Current = null;
+
+        (await MergeAsync(("refreshToken", "new-token"))).Should().BeFalse();
+
+        _store.Current.Should().BeNull();
+        _config.StoredSecretsReplaced.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task MergeSecretsAsync_SavesNothing_WhenTheRunReadNoSecrets()
+    {
+        (await _store.Service.MergeSecretsAsync(
+            new TestConnectorConfig(), new Dictionary<string, string?> { ["refreshToken"] = "new-token" }, NullLogger.Instance))
+            .Should().BeFalse();
+
+        _store.Saved.Should().BeEmpty();
     }
 
     [Fact]
@@ -92,65 +122,35 @@ public class ConnectorSecretExtensionsTests
     {
         // Decryption substitutes an empty string but keeps the key, so saving would re-encrypt a
         // blank over ciphertext that may only be transiently unreadable.
-        var (service, _) = Storage(new Dictionary<string, string>
-        {
-            ["password"] = string.Empty,
-            ["refresh_token"] = "old-token",
-        });
+        _store.Current!["password"] = string.Empty;
+        _store.ReadInto(_config);
 
-        var changed = await service.Object.MergeSecretsAsync(
-            "CareLink", new Dictionary<string, string?> { ["refresh_token"] = "new-token" });
+        (await MergeAsync(("refreshToken", "new-token"))).Should().BeFalse();
 
-        changed.Should().BeFalse();
-        service.Verify(
-            s => s.SaveRuntimeSecretsAsync(
-                It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
-    public async Task MergeSecretsAsync_AddsNewKeys()
-    {
-        var (service, saved) = Storage(new Dictionary<string, string> { ["password"] = "pw" });
-
-        await service.Object.MergeSecretsAsync(
-            "MyFitnessPal",
-            new Dictionary<string, string?> { ["userId"] = "123", ["syncCursor"] = "cursor" });
-
-        saved.Should().Contain("userId", "123");
-        saved.Should().Contain("syncCursor", "cursor");
-        saved.Should().Contain("password", "pw");
+        _store.Saved.Should().BeEmpty();
     }
 
     [Fact]
     public async Task MergeSecretsAsync_SavesThroughTheRuntimePathOnly()
     {
-        var (service, saved) = Storage(new Dictionary<string, string> { ["password"] = "pw" });
+        await MergeAsync(("refreshToken", "new-token"));
 
-        await service.Object.MergeSecretsAsync(
-            "CareLink", new Dictionary<string, string?> { ["refresh_token"] = "new-token" });
-
-        saved.Should().Contain("refresh_token", "new-token");
-        service.Verify(
+        _store.Mock.Verify(
             s => s.SaveSecretsAsync(
                 It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(),
-                It.IsAny<string>(), It.IsAny<Nocturne.Core.Contracts.Connectors.ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<string>(), It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
+
+    private Task<bool> TryPersistAsync() => _store.Service.TryPersistSecretsAsync(
+        _config, new Dictionary<string, string?> { ["refreshToken"] = "new-token" }, NullLogger.Instance, CancellationToken.None);
 
     [Fact]
     public async Task TryPersistSecretsAsync_SavesTheMergedSecrets()
     {
-        var (service, saved) = Storage(new Dictionary<string, string> { ["password"] = "user-password" });
+        (await TryPersistAsync()).Should().BeTrue();
 
-        var changed = await service.Object.TryPersistSecretsAsync(
-            "Twiist",
-            new Dictionary<string, string?> { ["refreshToken"] = "new-token" },
-            NullLogger.Instance,
-            CancellationToken.None);
-
-        changed.Should().BeTrue();
-        saved.Should().BeEquivalentTo(new Dictionary<string, string>
+        _store.Current.Should().BeEquivalentTo(new Dictionary<string, string>
         {
             ["password"] = "user-password",
             ["refreshToken"] = "new-token",
@@ -160,31 +160,18 @@ public class ConnectorSecretExtensionsTests
     [Fact]
     public async Task TryPersistSecretsAsync_AStoreThatIsDownIsReportedAsNotSavedAndDoesNotThrow()
     {
-        var service = new Mock<IConnectorConfigurationService>();
-        service
-            .Setup(s => s.GetSecretsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ConnectorStoreUnavailableException("down", new IOException()));
+        _store.Down();
 
-        var changed = await service.Object.TryPersistSecretsAsync(
-            "Twiist",
-            new Dictionary<string, string?> { ["refreshToken"] = "new-token" },
-            NullLogger.Instance,
-            CancellationToken.None);
+        (await TryPersistAsync()).Should().BeFalse();
 
-        changed.Should().BeFalse();
+        _config.StoredSecretsReplaced.Should().BeFalse("a store that did not answer proves no change");
     }
 
     [Fact]
     public async Task TryPersistSecretsAsync_ADefectIsNotSwallowed()
     {
-        var service = new Mock<IConnectorConfigurationService>();
-        service
-            .Setup(s => s.GetSecretsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("bug"));
+        _store.OnRuntimeSave = _ => throw new InvalidOperationException("bug");
 
-        var act = () => service.Object.TryPersistSecretsAsync(
-            "Twiist", new Dictionary<string, string?>(), NullLogger.Instance, CancellationToken.None);
-
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        await FluentActions.Awaiting(TryPersistAsync).Should().ThrowAsync<InvalidOperationException>();
     }
 }

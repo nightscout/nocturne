@@ -784,7 +784,7 @@ public class MyFitnessPalConnectorService
             ["userId"] = config.UserId,
         };
 
-        if (await _configService.TryPersistSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
+        if (await _configService.TryPersistSecretsAsync(config, updates, _logger, cancellationToken))
             _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
     }
 

@@ -320,6 +320,34 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     }
 
     [Fact]
+    public async Task ReplacingSecretsWritesOnlyOverTheSecretsThatWereRead()
+    {
+        var a = await SeedTenantAsync();
+        var b = await SeedTenantAsync();
+        await Configurations(b).SaveSecretsAsync("carelink", """{"password":"old"}""", "owner", CancellationToken.None);
+        var read = (await Configurations(a).SaveSecretsAsync("carelink", """{"password":"old"}""", "owner", CancellationToken.None)).SecretsJson;
+
+        (await Configurations(a).ReplaceSecretsAsync(
+            "CareLink", read, """{"refreshToken":"rotated","password":"old"}""", "sync", CancellationToken.None)).Should().BeTrue();
+        var replaced = await Configurations(a).FindAsync("carelink", CancellationToken.None);
+        JsonNode.Parse(replaced!.SecretsJson)!["refreshToken"]!.GetValue<string>().Should().Be("rotated");
+        replaced.ModifiedBy.Should().Be("sync");
+
+        await Configurations(a).SaveSecretsAsync("carelink", """{"password":"new"}""", "owner", CancellationToken.None);
+        (await Configurations(a).ReplaceSecretsAsync(
+            "carelink", replaced.SecretsJson, """{"refreshToken":"late","password":"old"}""", "sync", CancellationToken.None)).Should().BeFalse();
+        var kept = await Configurations(a).FindAsync("carelink", CancellationToken.None);
+        JsonNode.Parse(kept!.SecretsJson)!.ToJsonString().Should().Be("""{"password":"new"}""");
+        kept.ModifiedBy.Should().Be("owner");
+
+        await Configurations(a).DeleteAsync("carelink", CancellationToken.None);
+        (await Configurations(a).ReplaceSecretsAsync("carelink", kept.SecretsJson, "{}", "sync", CancellationToken.None)).Should().BeFalse();
+        (await Configurations(a).FindAsync("carelink", CancellationToken.None)).Should().BeNull();
+        JsonNode.Parse((await Configurations(b).FindAsync("carelink", CancellationToken.None))!.SecretsJson)!.ToJsonString()
+            .Should().Be("""{"password":"old"}""");
+    }
+
+    [Fact]
     public async Task AConfigurationSaveKeepsTheStoredFlagWhateverCaseItIsStoredIn()
     {
         var a = await SeedTenantAsync();

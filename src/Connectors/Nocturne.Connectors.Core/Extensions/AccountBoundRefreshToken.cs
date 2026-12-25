@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.Connectors.Core.Extensions;
@@ -26,34 +26,19 @@ public static class AccountBoundRefreshToken
             : null;
 
     /// <summary>
-    ///     Removes the stored token and its username only while the store still holds
-    ///     <paramref name="refusedToken"/>, so a token saved after the run loaded its configuration
-    ///     is not cleared by a refusal of the older one.
+    ///     Removes the stored token and its username when the run's stored token is still
+    ///     <paramref name="refusedToken"/>, and not one the run has stored since.
     /// </summary>
     /// <returns>True when the stored secrets changed and were saved.</returns>
     public static async Task<bool> ClearIfStoredAsync(
         IConnectorConfigurationService configService,
-        string connectorName,
+        BaseConnectorConfiguration config,
         string tokenKey,
         string refusedToken,
         ILogger logger,
-        CancellationToken ct)
-    {
-        try
-        {
-            var stored = await configService.GetSecretsAsync(connectorName, ct);
-            if (stored.GetValueOrDefault(tokenKey) != refusedToken)
-                return false;
-        }
-        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
-        {
-            logger.LogWarning(ex, "Failed to read {ConnectorName} secrets", connectorName);
-            return false;
-        }
-
-        return await configService.TryPersistSecretsAsync(
-            connectorName, Updates(tokenKey, null, null), logger, ct);
-    }
+        CancellationToken ct) =>
+        config.StoredSecrets?.GetValueOrDefault(tokenKey) == refusedToken
+        && await configService.TryPersistSecretsAsync(config, Updates(tokenKey, null, null), logger, ct);
 
     /// <summary>
     ///     The secrets to merge so the token and its username are written together. A missing token
