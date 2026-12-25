@@ -119,9 +119,20 @@ public sealed class BasalRecords
             scheduleRead: profile is not null);
     }
 
-    /// <summary>Whether a record read shows a pump: a person on none has no basal schedule to miss.</summary>
+    /// <summary>
+    /// Whether a record read shows a pump: a person on none has no basal schedule to miss. <see cref="Suspensions"/>
+    /// can hold those of a longer read (<see cref="Within"/>), so one counts when it changed or ran from
+    /// <see cref="ReadStart"/> to the window's end.
+    /// </summary>
     internal bool HoldsAPumpRecord =>
-        _temps.Count > 0 || _algorithmBoluses.Count > 0 || Suspensions.RecordedChanges.Any();
+        _temps.Count > 0 || _algorithmBoluses.Count > 0 || SuspensionChanges(To.ToMills() + 1).Any()
+        || Suspensions.Until(To.ToMills()).Any(s => s.EndMills > ReadStart(From).ToMills());
+
+    private IEnumerable<long> SuspensionChanges(long beforeMills)
+    {
+        var readStart = ReadStart(From).ToMills();
+        return Suspensions.RecordedChanges.Where(at => at >= readStart && at < beforeMills);
+    }
 
     /// <summary>
     /// When the basal was injections, and when no record tells what it was. The rest of the window is a pump's, which
@@ -140,7 +151,6 @@ public sealed class BasalRecords
     /// </remarks>
     private (IntervalSet OnInjections, IntervalSet Unknown) BasalRoute(IntervalSet window, long untilMills)
     {
-        var readStart = ReadStart(From).ToMills();
         var extendedBoluses = _temps.Where(t => t.ExtendedBolusRate is not null).Select(t => t.StartMills).Where(at => at < untilMills);
         var loop = _temps.Where(t => t.ExtendedBolusRate is null).Select(t => t.StartMills)
             .Concat(_algorithmBoluses.Select(at => at.ToMills()))
@@ -149,7 +159,7 @@ public sealed class BasalRecords
         var beforeLoop = loop.Count == 0 ? IntervalSet.Empty : IntervalSet.Of(From.ToMills(), loop.Min());
         var pump = loop
             .Concat(extendedBoluses)
-            .Concat(Suspensions.RecordedChanges.Where(at => at >= readStart && at < untilMills))
+            .Concat(SuspensionChanges(untilMills))
             .ToList();
         var doses = Doses().Where(at => at < untilMills).ToHashSet();
         if (doses.Count == 0)

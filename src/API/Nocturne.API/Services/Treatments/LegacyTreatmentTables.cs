@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Queries;
@@ -383,14 +384,14 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     public string RecordType { get; } = typeof(TRecord).Name;
 
     /// <summary>
-    /// The rows a legacy client may read: <paramref name="served"/> of the table, else all of it. A table with
-    /// <paramref name="served"/> gives <paramref name="inRange"/>, the repository's window read over the same rows,
+    /// The rows a legacy client may read: <c>served</c> of the table, else all of it. A table with
+    /// <c>served</c> gives <c>inRange</c>, the repository's window read over the same rows,
     /// so a page holds as many rows as it would without the others.
     /// </summary>
     private IQueryable<TEntity> Table(NocturneDbContext context) =>
         served is null ? table(context) : table(context).Where(served);
 
-    /// <summary>The rows a correlation joins to a dose: <paramref name="partOfDose"/> of the table, else all a client may read.</summary>
+    /// <summary>The rows a correlation joins to a dose: <c>partOfDose</c> of the table, else all a client may read.</summary>
     private IQueryable<TEntity> Correlated(NocturneDbContext context) =>
         partOfDose is null ? Table(context) : Table(context).Where(partOfDose);
 
@@ -1535,7 +1536,7 @@ internal static class LegacyTreatmentTables
 
     /// <summary>
     /// The correlation ids of the carb intakes whose delete holds against a re-send
-    /// (<see cref="SoftDeleteDedupExtensions.UserTombstones{TEntity}"/>). A calculation left without its dose is served
+    /// (<see cref="SoftDeleteDedupExtensions.UserTombstones{TEntity}(IQueryable{TEntity})"/>). A calculation left without its dose is served
     /// without the carbs it was given in the same upload, which that delete took away.
     /// </summary>
     internal static IQueryable<Guid?> CorrelationsOfCarbsTakenAway(NocturneDbContext context) =>
@@ -1807,6 +1808,32 @@ internal static class LegacyTreatmentTables
     }
 
     /// <summary>
+    /// The treatments <paramref name="stored"/> holds, each as reads would serve it with no copy beside it, without its
+    /// notes. A Note is one only when its treatment wrote nothing else.
+    /// </summary>
+    internal static List<Treatment> ProjectStored(StoredTreatmentRecords stored)
+    {
+        var treatments = new List<Treatment>();
+        foreach (var written in stored.Records.GroupBy(record => record.LegacyId ?? record.Id.ToString(), StringComparer.Ordinal))
+        {
+            var apart = written.All(record => record is Note);
+            var dosed = written.Any(record => record is Bolus or CarbIntake);
+            treatments.AddRange(Assemble(
+                Fetched(written.Where(record => record is Note ? apart : !(dosed && IsPartOfDose(record)))),
+                CarbFoodIndex.Empty,
+                parts: dosed ? Fetched(written.Where(IsPartOfDose)) : []));
+        }
+
+        foreach (var span in stored.Spans)
+        {
+            var table = StateSpanTables.Single(t => t.Category == span.Category);
+            treatments.Add(table.Project(StateSpanMapper.ToEntity(span), CarbFoodIndex.Empty));
+        }
+
+        return treatments;
+    }
+
+    /// <summary>
     /// The dose of <paramref name="correlated"/> that <paramref name="part"/> is served with, or none: one
     /// uploaded in the same treatment, else the main dose of its correlation, a bolus before a carb intake.
     /// </summary>
@@ -1863,6 +1890,7 @@ internal static class LegacyTreatmentTables
         if (!joined.Extended.TryGetValue(dose.Id, out var extended))
             return;
         ExtendedBolusPart.Restore(treatment, extended);
+        treatment.ExtendedRecordId = extended.Id;
         treatment.JoinsRecords |= dose.LegacyId is null || dose.LegacyId != extended.LegacyId;
         if (!ExtendedBolusPart.IsComboBolus(treatment.EventType))
             treatment.EventType = TreatmentTypes.ComboBolus;
@@ -1885,6 +1913,7 @@ internal static class LegacyTreatmentTables
             treatment.EventType = TreatmentTypes.BolusWizard;
         UploadedBolusCalc.Restore(treatment, calculation.AdditionalProperties);
         ServeCalculation(treatment, calculation);
+        treatment.CalculationRecordId = calculation.Id;
     }
 
     /// <summary>A copy of <paramref name="treatment"/> with no carbs in it.</summary>
@@ -2226,15 +2255,6 @@ internal static class LegacyTreatmentTables
         return treatment;
     }
 
-    /// <summary>
-    /// The correction v1 serves of <paramref name="bc"/>. One written before the correction had a field of its own has it
-    /// as its recommendation when it was uploaded, but Tandem stored the amount the person entered there, and MyLife stores
-    /// the suggested meal bolus: neither is a correction, so theirs is unknown.
-    /// </summary>
-    internal static double? RecommendedCorrection(BolusCalculation bc) =>
-        bc.InsulinRecommendationForCorrection
-        ?? (bc.DataSource is DataSources.TConnectSyncConnector or DataSources.MyLifeConnector ? null : bc.InsulinRecommendation);
-
     internal static Treatment ProjectBolusCalculation(BolusCalculation bc)
     {
         var treatment = new Treatment
@@ -2264,7 +2284,7 @@ internal static class LegacyTreatmentTables
         treatment.BloodGlucoseInput = bc.BloodGlucoseInput;
         treatment.BloodGlucoseInputSource = bc.BloodGlucoseInputSource;
         treatment.InsulinOnBoard = bc.InsulinOnBoard;
-        treatment.InsulinRecommendationForCorrection = RecommendedCorrection(bc);
+        treatment.InsulinRecommendationForCorrection = bc.InsulinRecommendationForCorrection;
         treatment.CR = bc.CarbRatio;
         treatment.CalculationType = bc.CalculationType.HasValue
             ? (Nocturne.Core.Models.CalculationType)(int)bc.CalculationType.Value

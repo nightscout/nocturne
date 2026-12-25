@@ -121,6 +121,7 @@ public class LegacyModulePortGuardTests
         InTest("tests/Unit/Nocturne.API.Tests/TestDoubles/TestLegacyRepositories.cs", "LegacyTreatmentRepositories", "builds the repositories of the treatment tables over loose doubles for the readers, the publisher and the decomposer"),
         InTest("tests/Unit/Nocturne.API.Tests/Services/ConnectorPublishing/RecentTreatmentRepublishTests.cs", "TreatmentDecomposer", CallsStaticMapper),
         InTest("tests/Unit/Nocturne.API.Tests/TestDoubles/DeviceStatusDecomposerDoubles.cs", "DeviceStatusDecomposer", BuildsDecomposer),
+        InTest("tests/Unit/Nocturne.API.Tests/TestDoubles/PumpStatusFold.cs", "DeviceStatusDecomposer", "folds uploads of pump statuses into the spans that the tests of their readers read"),
         InTest("tests/Unit/Nocturne.API.Tests/TestDoubles/EntryDecomposerDoubles.cs", "EntryDecomposer", BuildsDecomposer),
         InTest("tests/Integration/Nocturne.API.Tests/TreatmentWriteBackEditIntegrationTests.cs", "TreatmentService", "builds the service over the Nightscout write-back sink as its event sink"),
         InTest("tests/Integration/Nocturne.API.Tests/WriteBackUpstreamEditIntegrationTests.cs", "TreatmentService", "builds the service over the Nightscout write-back sink as its event sink"),
