@@ -266,7 +266,7 @@ public class OidcProviderRepositoryTests : IDisposable
             ClientId = "renamed",
             DisplayOrder = 7,
             ClientSecretEncrypted = new byte[] { 1, 2, 3 },
-        }, "the sync carries no secret or claim mapping, so the stored ones stay");
+        }, "the sync carries no secret, so the stored one stays");
         kept!.Scopes.Should().Equal("openid");
         (await Providers().GetAsync(stale, CancellationToken.None)).Should().BeEquivalentTo(new { IsEnabled = false });
         (await Providers().GetAsync(stale, CancellationToken.None))!.UpdatedAt.Should().BeAfter(Past);
