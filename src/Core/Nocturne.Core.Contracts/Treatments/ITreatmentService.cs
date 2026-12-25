@@ -56,8 +56,9 @@ public interface ITreatmentService
     /// <summary>
     /// The upload <paramref name="dose"/> is a part of, as a treatment of <paramref name="eventType"/>, or null when it
     /// stored no record of that type. A treatment that holds a dose and is an exercise, an override or a fingerstick
-    /// too is stored as more than one record under one legacy id, and that id reads the dose alone, as a
-    /// <c>Meal Bolus</c>. The answer has the id the create was answered with: that of a state span, else of the dose.
+    /// too is stored as more than one record under one legacy id, and that id reads the dose alone, under the dose's
+    /// own type. The answer has the id the create was answered with, that of its state span or else of the dose; when
+    /// reads show its span with the span or the id of another source, that of the dose. A span's was modified when either last was.
     /// </summary>
     Task<Treatment?> GetUploadBesideDoseAsync(
         Treatment dose, string eventType, CancellationToken cancellationToken = default);

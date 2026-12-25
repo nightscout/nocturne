@@ -3,9 +3,19 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -180,9 +190,92 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
             (await TotalsAsync()).Should().Be((before.Insulin + 0.5, before.Carbs + 10, before.Treatments));
         }
 
-        var put = await SendAsync(HttpMethod.Put, $"treatments/{id}", WithADose(eventType, fields, identified));
-        put.Status.Should().Be(HttpStatusCode.OK, put.Body.ToJsonString());
-        (await TotalsAsync()).Should().Be(before);
+        foreach (var path in identified ? new[] { id, _device[3..27] } : [id])
+        {
+            var put = await SendAsync(HttpMethod.Put, $"treatments/{path}", WithADose(eventType, fields, identified));
+            put.Status.Should().Be(HttpStatusCode.OK, put.Body.ToJsonString());
+            (await TotalsAsync()).Should().Be(before);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, 20)]
+    [InlineData(false, 0)]
+    [InlineData(false, 20)]
+    public async Task A_treatment_with_a_dose_sent_again_leaves_the_span_of_another_source_shown_for_its_own(bool identified, int secondsApart)
+    {
+        const string Target = "Temporary Target";
+        const string Fields = """{"targetTop":120,"targetBottom":100,"units":"mg/dl"}""";
+        await CreateAsync("treatments", WithADose(Target, Fields, identified));
+        var other = new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Category = nameof(StateSpanCategory.TemporaryTarget),
+            State = nameof(TemporaryTargetState.Active),
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(_at).UtcDateTime.AddSeconds(secondsApart),
+            Source = DataSources.DexcomConnector,
+            LegacyId = $"pump-{_device}",
+            MetadataJson = """{"targetTop":110,"targetBottom":110}""",
+        };
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var own = await db.StateSpans.Where(s => s.LegacyId != null).Select(s => s.Id).SingleAsync();
+            db.StateSpans.Add(other);
+            await db.SaveChangesAsync();
+            await db.LinkedRecords.Where(link => link.RecordId == own).ExecuteDeleteAsync();
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, other.Id, own);
+        }
+
+        var changed = WithADose(Target, Fields, identified);
+        changed["insulin"] = 3;
+        var answer = await SendAsync(HttpMethod.Post, "treatments", changed);
+
+        answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+        await using var stored = Fixture.CreateDbContext(Fixture.TenantId);
+        var dose = await stored.Boluses.AsNoTracking().SingleAsync();
+        dose.Insulin.Should().Be(3);
+        answer.Body["identifier"]!.GetValue<string>().Should().Be(MongoObjectId.FromGuid(dose.Id));
+        (await stored.StateSpans.AsNoTracking().SingleAsync(s => s.Id == other.Id)).MetadataJson.Should().Contain("110");
+    }
+
+    [Fact]
+    public async Task A_put_of_a_treatment_whose_dose_was_changed_since_the_client_read_it_is_refused()
+    {
+        await CreateAsync("treatments", WithADose("Exercise", "{}", identified: true));
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.Boluses.ExecuteUpdateAsync(set => set
+                .SetProperty(b => b.Insulin, 3d)
+                .SetProperty(b => b.SysUpdatedAt, DateTime.UtcNow.AddMinutes(10)));
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v3/treatments/{_device[3..27]}")
+        {
+            Content = JsonContent.Create(WithADose("Exercise", "{}", identified: true)),
+        };
+        request.Headers.IfUnmodifiedSince = DateTimeOffset.UtcNow.AddMinutes(5);
+
+        (await AuthenticatedClient.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+
+        (await TotalsAsync()).Insulin.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_treatment_whose_insulin_a_person_deleted_is_accepted_again_without_it()
+    {
+        await CreateAsync("treatments", WithADose("Exercise", "{}", identified: true));
+        using (var scope = Fixture.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(
+                new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false));
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            await scope.ServiceProvider.GetRequiredService<IBolusRepository>()
+                .DeleteAsync(await db.Boluses.Select(b => b.Id).SingleAsync(), WriteOrigin.Live);
+        }
+
+        var answer = await SendAsync(HttpMethod.Post, "treatments", WithADose("Exercise", "{}", identified: true));
+
+        answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+        var (insulin, carbs, _) = await TotalsAsync();
+        (insulin, carbs).Should().Be((0, 30));
     }
 
     [Theory]
@@ -193,6 +286,8 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     {
         var id = await CreateAsync("treatments", WithADose(eventType, "{}", identified: true));
         var document = WithADose(another, "{}", identified: true);
+        (document["insulin"], document["carbs"]) = (3, 40);
+        var before = await TotalsAsync();
 
         foreach (var answer in new[]
                  {
@@ -202,6 +297,7 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         {
             answer.Status.Should().Be(HttpStatusCode.BadRequest);
             answer.Body["message"]!.GetValue<string>().Should().Be("Field eventType cannot be modified by the client");
+            (await TotalsAsync()).Should().Be(before);
         }
     }
 

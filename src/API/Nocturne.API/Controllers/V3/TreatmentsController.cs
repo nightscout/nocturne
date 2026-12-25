@@ -530,7 +530,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     /// <summary><see cref="ITreatmentService.GetUploadBesideDoseAsync"/>, for a stored treatment and an event type sent.</summary>
     private async Task<Treatment?> UploadBesideDoseAsync(Treatment stored, string? eventType, CancellationToken ct) =>
-        eventType is not null && stored.Insulin is > 0 && stored.EventType != eventType
+        eventType is not null && stored.EventType != eventType && (stored.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(stored))
             ? await _treatmentService.GetUploadBesideDoseAsync(stored, eventType, ct)
             : null;
 
@@ -545,7 +545,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         Treatment treatment, IReadOnlyList<Treatment> stored, CancellationToken ct)
     {
         var asServed = treatment.ShallowCopy();
-        foreach (var dose in stored)
+        foreach (var dose in stored.OrderByDescending(t => TreatmentFallbackKey.IsSameUploader(treatment, t)))
         {
             asServed.EventType = dose.EventType;
             if (TreatmentFallbackKey.IsSameV3Document(asServed, dose)

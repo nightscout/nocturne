@@ -99,21 +99,31 @@ internal sealed class LegacyTreatmentStore(
             return null;
 
         if (await _projection.GetProjectedStateSpanTreatmentAsync(legacyId, ct) is { } span && span.EventType == eventType)
+        {
+            // Reads can show another source's span in place of the upload's own, or its own under the other's id, and
+            // neither names this upload.
+            if (span.LegacyId != legacyId || span.Id != span.RecordId?.ToString())
+                return AsUploaded();
+            span.SrvModified = Math.Max(span.SrvModified ?? 0, dose.SrvModified ?? 0);
             return span;
+        }
 
         var key = new LegacyRecordKey.LegacyId(legacyId);
         foreach (var table in TablesBesideDose)
         {
-            if (await table.Records.FindAsync(_repositories, key, ct) is not { } record
-                || table.Project(record, CarbFoodIndex.Empty).EventType != eventType)
-                continue;
+            if (await table.Records.FindAsync(_repositories, key, ct) is { } record
+                && table.Project(record, CarbFoodIndex.Empty).EventType == eventType)
+                return AsUploaded();
+        }
 
+        return null;
+
+        Treatment AsUploaded()
+        {
             var upload = dose.ShallowCopy();
             upload.EventType = eventType;
             return upload;
         }
-
-        return null;
     }
 
     /// <summary>The tables of <see cref="LegacyTreatmentTables.ByServedPrecedence"/> whose record a dose is read in place of.</summary>
