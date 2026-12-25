@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -87,6 +88,38 @@ public class TreatmentPatchKeepsStateIntegrationTests(ApiIntegrationTestFixture 
         after.Should().BeEquivalentTo(before, options => options
             .Excluding(t => t.Notes).Excluding(t => t.SrvModified));
         after.Notes.Should().Be(notes);
+    }
+
+    [Theory]
+    [InlineData(1, null, 1)]
+    [InlineData(45, null, 45)]
+    [InlineData(1, 5, 300)]
+    public async Task AV1PutOfATempBasalShorterThanAMinute_KeepsItsLengthUnlessItEditsTheMinutes(
+        int seconds, int? editedMinutes, int expectedSeconds)
+    {
+        var start = UniqueSlot();
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<ITempBasalRepository>().BulkCreateAsync(
+            [new V4Models.TempBasal
+            {
+                StartTimestamp = start.UtcDateTime,
+                EndTimestamp = start.AddSeconds(seconds).UtcDateTime,
+                Rate = 1.2,
+                Origin = V4Models.TempBasalOrigin.Manual,
+            }],
+            WriteOrigin.Backfill, CancellationToken.None));
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync(
+            $"/api/v1/treatments.json?find[created_at][$gte]={At(start.AddSeconds(-1))}&find[created_at][$lte]={At(start.AddSeconds(1))}"))!
+            .AsArray().Single()!.DeepClone().AsObject();
+        ((long)served["durationInMilliseconds"]!).Should().Be(seconds * 1000);
+        if (editedMinutes is { } minutes)
+            served["duration"] = minutes;
+
+        (await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", served)).IsSuccessStatusCode.Should().BeTrue();
+
+        var stored = await WithTenantScopeAsync(async sp => (await sp.GetRequiredService<ITempBasalRepository>().GetAsync(
+            from: start.AddSeconds(-1).UtcDateTime, to: start.AddSeconds(1).UtcDateTime, device: null, source: null,
+            limit: 10, offset: 0, descending: true, ct: default)).Single());
+        (stored.EndTimestamp - stored.StartTimestamp).Should().Be(TimeSpan.FromSeconds(expectedSeconds));
     }
 
     [Theory]

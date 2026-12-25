@@ -249,7 +249,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
         var orphaned = managedRules.Values.Where(r => !keptRuleIds.Contains(r.Rule.Id)).ToList();
         var deleted = new List<Guid>();
-        var removed = await RemoveOrDisableAsync(rules, orphaned, disabled, deleted, ct);
+        await RemoveOrDisableAsync(rules, orphaned, disabled, deleted, ct);
 
         // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
         if (deleted.Count > 0)
@@ -259,7 +259,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
         _logger.LogInformation(
             "Synced {ThresholdCount} threshold(s) to managed alert rules for tracker definition {DefinitionId} ({Orphaned} removed)",
-            definition.NotificationThresholds.Count, definitionId, removed);
+            definition.NotificationThresholds.Count, definitionId, deleted.Count);
         return disabled;
     }
 
@@ -282,12 +282,12 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
                 var disabled = new List<Guid>();
                 var deleted = new List<Guid>();
-                var removed = await RemoveOrDisableAsync(rules, managed, disabled, deleted, token);
+                await RemoveOrDisableAsync(rules, managed, disabled, deleted, token);
                 // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
                 if (deleted.Count > 0)
                     await _retirement.CloseAsync(deleted, tenantId, token);
                 await _rearm.SaveAndClearAsync(unit, disabled, token);
-                return new RemovedRules(disabled, removed);
+                return new RemovedRules(disabled, deleted.Count);
             },
             ct: ct);
         if (outcome is null)
@@ -311,14 +311,13 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// disabled: the referencing rule visibly stops (disabled-parent semantics, the same
     /// state a user creates by toggling the parent off) instead of dying invisibly, and
     /// the stale condition can no longer fire. Each disabled rule is added to
-    /// <paramref name="disabled"/>; each enabled rule removed is added to
+    /// <paramref name="disabled"/>; each rule removed is added to
     /// <paramref name="deleted"/> so the caller can close its excursion before the save.
     /// </summary>
-    private async Task<int> RemoveOrDisableAsync(
+    private async Task RemoveOrDisableAsync(
         IAlertRuleRepository rules, IReadOnlyList<AlertRuleRecord> managed,
         List<Guid> disabled, List<Guid> deleted, CancellationToken ct)
     {
-        var removed = 0;
         foreach (var rule in managed)
         {
             var ruleId = rule.Rule.Id;
@@ -339,12 +338,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             if (!await rules.DeleteAsync(ruleId, ct))
                 continue;
 
-            if (rule.IsEnabled)
-                deleted.Add(ruleId);
-            removed++;
+            deleted.Add(ruleId);
         }
-
-        return removed;
     }
 
     /// <summary>

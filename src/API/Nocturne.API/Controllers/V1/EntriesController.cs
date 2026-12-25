@@ -552,7 +552,7 @@ public class EntriesController : ControllerBase
             return true;
 
         // Non-sgv types with just a type specified (like calibrations)
-        if (!string.IsNullOrEmpty(entry.Type) && entry.Type != "sgv")
+        if (!string.IsNullOrEmpty(entry.Type) && !string.Equals(entry.Type, "sgv", StringComparison.OrdinalIgnoreCase))
             return true;
 
         return false;
