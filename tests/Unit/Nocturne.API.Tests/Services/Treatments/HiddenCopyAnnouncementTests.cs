@@ -2575,13 +2575,15 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Carbs_a_deleted_meal_had_taken_over_are_a_document_again(bool inOneScope)
+    public async Task Carbs_of_a_meal_taken_back_that_had_taken_them_over_are_a_document_again(bool inOneScope)
     {
         var relayed = await UploadAsync(Dose("Carb Correction", Relay));
         var scope = inOneScope ? Scope() : null;
-        var meal = (await Writer(scope: scope).CreateTreatmentsAsync([Meal(Pump)])).Single().Id!;
+        var meal = Meal(Pump);
+        var key = meal.Id;
+        await Writer(scope: scope).CreateTreatmentsAsync([meal]);
 
-        (await Writer(scope: scope).DeleteTreatmentAsync(meal)).Should().BeTrue();
+        await Writer(scope: scope).CreateTreatmentsAsync([Invalid(Meal(Pump), key)]);
 
         await HoldsWhatReadsServeAsync(relayed);
         HoldsOnce(0, 24);
@@ -2611,11 +2613,12 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(2.35, 24);
     }
 
-    /// <summary>The meal is stored, and its event comes when the carbs were sent again or the meal deleted.</summary>
+    /// <summary>The meal is stored, and its event comes when the carbs were sent again or the meal is gone.</summary>
     [Theory]
-    [InlineData("sent again", 24)]
-    [InlineData("deleted", 24)]
-    public async Task A_late_event_of_the_meal_that_took_carbs_over_leaves_what_reads_serve(string meanwhile, double carbs)
+    [InlineData("sent again", 2.35, 24)]
+    [InlineData("taken back", 0, 24)]
+    [InlineData("deleted", 0, 0)]
+    public async Task A_late_event_of_the_meal_that_took_carbs_over_leaves_what_reads_serve(string meanwhile, double insulin, double carbs)
     {
         var relayed = Dose("Carb Correction", Relay);
         var key = relayed.Id;
@@ -2626,6 +2629,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         {
             if (meanwhile == "deleted")
                 await Service.DeleteTreatmentAsync(mealKey);
+            else if (meanwhile == "taken back")
+                await UploadAsync(Invalid(Meal(Pump), mealKey));
             else
                 await UploadAsync(Detailed(Resent(Dose("Carb Correction", Relay), key)));
         }));
@@ -2633,7 +2638,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await writer.CreateTreatmentsAsync([meal]);
 
         await HoldsWhatReadsServeAsync();
-        HoldsOnce(meanwhile == "deleted" ? 0 : 2.35, carbs);
+        HoldsOnce(insulin, carbs);
     }
 
     /// <summary>The carbs are of another source, 15 minutes after the bolus, and are served in its meal.</summary>
