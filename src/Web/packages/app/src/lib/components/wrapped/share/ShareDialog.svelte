@@ -449,20 +449,20 @@
 {#if variant === "year"}
   {#if hasCard && offerYear}
     <!-- Opaque, so its words hold their contrast on the light end of the sunrise behind it. -->
-    <Button size="touch" variant="secondary" bind:ref={trigger} onclick={start}>
+    <Button variant="secondary" bind:ref={trigger} onclick={start}>
       <Link size={18} aria-hidden="true" />
       Share your whole year
     </Button>
   {/if}
 {:else if hasCard && variant === "pill"}
-  <Button size="touch" bind:ref={trigger} onclick={start}>
+  <Button bind:ref={trigger} onclick={start}>
     <Share2 size={18} aria-hidden="true" />
     Share your card
   </Button>
 {:else if hasCard}
   <Button
     variant="overlay"
-    size="icon-touch"
+    size="icon"
     bind:ref={trigger}
     onclick={start}
     aria-label="Share this slide"

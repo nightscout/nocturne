@@ -26,6 +26,19 @@ public record SensorContext
     public SensorRangeSide? LatestOutsideSensorRange { get; init; }
 
     /// <summary>
+    /// Whether <see cref="LatestValue"/> stands in for LOW. Null without a value, so a replay fact keeps its last state
+    /// as that of the value does.
+    /// </summary>
+    [ReplayFact("latest_glucose_is_below_sensor_range", Scope.GlucoseRead, decimals: 0)]
+    public bool? LatestIsBelowSensorRange => LatestIsPast(SensorRangeSide.Below);
+
+    /// <summary><see cref="LatestIsBelowSensorRange"/> for HIGH.</summary>
+    [ReplayFact("latest_glucose_is_above_sensor_range", Scope.GlucoseRead, decimals: 0)]
+    public bool? LatestIsAboveSensorRange => LatestIsPast(SensorRangeSide.Above);
+
+    private bool? LatestIsPast(SensorRangeSide side) => LatestValue is null ? null : LatestOutsideSensorRange == side;
+
+    /// <summary>
     /// Timestamp of the most recent glucose reading.
     /// </summary>
     public required DateTime? LatestTimestamp { get; init; }
@@ -1042,8 +1055,14 @@ public class AlertTrackerState
 /// <param name="WatchedUntil">The engine's start of the gap, as it last returned it; null before it returned one.</param>
 /// <param name="SnoozedUntil">The excursion's snooze, lapsed or not; null without one.</param>
 /// <param name="SilencedSince">Since when a rule that supersedes its rule has silenced it; null while none does.</param>
+/// <param name="GivenAt">
+/// When the person gave an acknowledgement for everyone that arrived later, or null. Null as well without
+/// <paramref name="WatchedUntil"/>: the engine then measures the gap from the answer, and an earlier instant would
+/// make a gap of the answer's own delay.
+/// </param>
 public sealed record ExcursionAnswer(
-    DateTime At, bool ForEveryone, DateTime? WatchedUntil, DateTime? SnoozedUntil, DateTime? SilencedSince);
+    DateTime At, bool ForEveryone, DateTime? WatchedUntil, DateTime? SnoozedUntil, DateTime? SilencedSince,
+    DateTime? GivenAt = null);
 
 /// <summary>
 /// A composable alert rule with condition tree and hysteresis settings.
