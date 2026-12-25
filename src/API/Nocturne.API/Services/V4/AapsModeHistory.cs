@@ -181,7 +181,7 @@ internal sealed class AapsModeHistory
             if (_next < _stored.Count && _stored[_next].Start <= end)
                 EndAtStored(ended);
             else
-                End(end, ended);
+                End(end, ended, silent: true);
         }
 
         private void EndAtStored(List<StateSpan> ended)
@@ -192,10 +192,16 @@ internal sealed class AapsModeHistory
             _run = null;
         }
 
-        private void End(DateTime end, List<StateSpan> ended)
+        private void End(DateTime end, List<StateSpan> ended, bool silent = false)
         {
             if (end > _run!.Start.Timestamp)
-                ended.Add(SpanOf(_run, end));
+            {
+                var span = SpanOf(_run, end);
+                if (silent && PumpModeLines.IsSuspension(span.State) && category == StateSpanCategory.PumpMode)
+                    span.MarkExpired();
+                ended.Add(span);
+            }
+
             _run = null;
         }
 

@@ -81,6 +81,19 @@ public class AapsModeHistoryTests
         Added(9 * Day, [Status(0, Suspended), .. Enumerable.Range(1, last / (Day / 2)).Select(i => Status(i * Day / 2, Suspended))])
             .Should().Be(expected);
 
+    /// <summary>The readers of delivery end a suspension at a delivery inside it only when it expired.</summary>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(2 * Day, true)]
+    public void OnlyASuspensionThatASilenceEndedIsMarkedAsExpired(int resumes, bool expired)
+    {
+        var history = new AapsModeHistory([], [], DateTime.MaxValue);
+        history.Take(Status(0, Suspended));
+        history.Take(Status(resumes, Closed));
+
+        history.Ended.Should().ContainSingle().Which.EndedByExpiry().Should().Be(expired);
+    }
+
     [Fact]
     public void ASilentStatusEndsASuspensionThatExpired() =>
         Added(9 * Day, Status(0, Suspended), Status(60, null), Status(2 * Day, Closed), Status(2 * Day + 5, Closed))
