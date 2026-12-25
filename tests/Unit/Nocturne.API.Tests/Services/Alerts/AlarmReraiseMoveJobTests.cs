@@ -35,6 +35,9 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
     private const string ThresholdAndRate = """{"schema_version":2,"operator":"and","conditions":[{"type":"threshold","threshold":{"operator":"<","value":70}},{"type":"rate_of_change","rate_of_change":{"operator":"<=","value":-3}}]}""";
     private const string ThresholdUnderSustained = """{"schema_version":2,"minutes":5,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}""";
 
+    private const string BelowOrNoSignal = """{"schema_version":2,"operator":"or","conditions":[{"type":"threshold","threshold":{"operator":"<","value":70}},{"type":"signal_loss","signal_loss":{"timeout_minutes":20}}]}""";
+    private const string BelowOrAbove = """{"schema_version":2,"operator":"or","conditions":[{"type":"threshold","threshold":{"operator":"<","value":70}},{"type":"threshold","threshold":{"operator":">","value":180}}]}""";
+
     private sealed record Seeded(Guid Tenant, AlertRepository Alerts, AlertRuleRepository Rules, SuppliedContextFactory Contexts);
 
     private async Task<Seeded> SeedTenantAsync()
@@ -124,6 +127,21 @@ public sealed class AlarmReraiseMoveJobTests(AlarmReraiseMoveJobTests.Database d
         (await RunAsync(t)).Should().Be(JobOutcome.Done);
 
         (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["Urgent low"] = null });
+    }
+
+    /// <summary>No mute of lows silences the mixed rule, but it is the low the profile repeated.</summary>
+    [Theory]
+    [InlineData(BelowOrNoSignal, 12)]
+    [InlineData(BelowOrAbove, null)]
+    public async Task A_low_profile_moves_into_a_rule_that_alerts_on_a_low_and_no_high(string body, int? expected)
+    {
+        var t = await SeedTenantAsync();
+        await RuleAsync(t, "Mixed", body, AlertRuleSeverity.Warning, AlertConditionType.Composite);
+        await StoreAsync(t, Profile("Low", interval: 12));
+
+        (await RunAsync(t)).Should().Be(JobOutcome.Done);
+
+        (await RenotifiesAsync(t)).Should().Equal(new Dictionary<string, int?> { ["Mixed"] = expected });
     }
 
     [Fact]

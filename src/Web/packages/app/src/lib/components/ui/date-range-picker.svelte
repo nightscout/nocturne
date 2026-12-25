@@ -7,8 +7,8 @@
 
   import { RangeCalendar } from "#lib/components/ui/range-calendar/index.js";
   import { formatLocale, formatMediumDateRange } from "#lib/utils/formatting.js";
+  import { reportTimeZone, reportToday } from "#lib/reports/report-day.js";
   import { exceedsDaySpan, outsideDaySpan } from "#lib/utils/date-range.js";
-  import { reportToday } from "#lib/reports/report-day.js";
   import { getV4ApiLimits } from "#lib/api/generated/metadatas.generated.remote.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
@@ -45,6 +45,8 @@
     },
   });
 
+  const zone = $derived(reportTimeZone());
+
   const limits = getV4ApiLimits();
   const maxDays = $derived(limits.current?.maxDateSpanDays);
 
@@ -77,7 +79,7 @@
   function updateComponentStateFromURL() {
     if (params.days) {
       // Handle days parameter (shorthand for X days ago to today)
-      const endDate = today(getLocalTimeZone());
+      const endDate = today(zone);
       const startDate = endDate.subtract({ days: params.days - 1 });
 
       value = { start: startDate, end: endDate };
@@ -120,7 +122,7 @@
   }
 
   function setDayRange(daysCount: number) {
-    const endDate = today(getLocalTimeZone());
+    const endDate = today(zone);
     const startDate = endDate.subtract({ days: daysCount - 1 });
 
     value = { start: startDate, end: endDate };

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -76,7 +77,7 @@ public class TreatmentLogControllerTests
             .AddSingleton(_notes.Object).AddSingleton(_deviceEvents.Object).AddSingleton(_basalInjections.Object)
             .AddSingleton(_spans.Object)
             .BuildServiceProvider();
-        _controller = new TreatmentLogController(new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System));
+        _controller = new TreatmentLogController(new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System), InsulinDeliveryReaders.Over());
         Grant(Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead);
     }
 
@@ -116,6 +117,18 @@ public class TreatmentLogControllerTests
         stats.TreatmentSummary.Totals.Insulin.Bolus.Should().Be(6);
         stats.TreatmentSummary.Totals.Food.Carbs.Should().Be(65);
         stats.TreatmentSummary.DailyCarbs.Should().BeApproximately(65.0 / 3, 0.01);
+    }
+
+    [Fact]
+    public async Task The_summary_counts_of_a_running_extended_bolus_only_what_it_has_given()
+    {
+        _boluses.Setup(r => r.GetAsync(From, To, null, null, TreatmentLogController.RecordLimit, 0, true,
+                null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new Bolus { Insulin = 6, ImmediateInsulin = 2, BolusType = BolusType.Dual, Duration = 240, Timestamp = DateTime.UtcNow.AddHours(-1) },
+            ]);
+
+        (await Stats(TreatmentLogCategory.Bolus, null)).TreatmentSummary!.Totals.Insulin.Bolus.Should().BeApproximately(3, 0.01);
     }
 
     [Fact]

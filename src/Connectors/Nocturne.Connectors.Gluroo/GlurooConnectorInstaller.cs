@@ -14,5 +14,5 @@ public class GlurooConnectorInstaller()
         config => config.Url)
 {
     protected override void InstallAdditional(IServiceCollection services, GlurooConnectorConfiguration config) =>
-        services.TryAddSingleton<NightscoutLookups>();
+        services.TryAddSingleton<RecordLookups>();
 }

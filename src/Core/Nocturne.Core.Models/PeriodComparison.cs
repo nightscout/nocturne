@@ -53,7 +53,8 @@ public class MetricComparison
 
     /// <summary>
     /// The first period's value at <see cref="ValueDecimals"/>. Null when the period has no data, or
-    /// has none of what the metric measures (no insulin records, no carb entries, no personal range).
+    /// has none of what the metric measures (no insulin records, no carb entries, no personal range), or too little of it
+    /// to calculate the figure.
     /// </summary>
     public double? ValueA { get; set; }
 

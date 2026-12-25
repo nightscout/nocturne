@@ -28,6 +28,14 @@ describe("getActogramData", () => {
     ]);
   });
 
+  it("passes on the days whose steps came as one total", async () => {
+    getActogram.mockResolvedValueOnce({ daysWithUntimedSteps: ["2025-01-10"] });
+
+    expect((await getActogramData({ from: 0, to: 1 })).daysWithUntimedSteps).toEqual([
+      "2025-01-10",
+    ]);
+  });
+
   it("carries null, not undefined, when there are no readings", async () => {
     getActogram.mockResolvedValueOnce({});
 
