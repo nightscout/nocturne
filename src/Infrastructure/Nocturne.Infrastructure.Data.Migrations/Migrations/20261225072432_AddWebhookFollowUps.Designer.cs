@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261225063801_AddWebhookFollowUps")]
+    [Migration("20261225072432_AddWebhookFollowUps")]
     partial class AddWebhookFollowUps
     {
         /// <inheritdoc />
@@ -6010,6 +6010,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("ConfirmedRecordId")
                         .HasColumnType("uuid")
                         .HasColumnName("confirmed_record_id");
+
+                    b.Property<string>("ConfirmedRevision")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("confirmed_revision");
 
                     b.Property<string>("ItemKey")
                         .IsRequired()
