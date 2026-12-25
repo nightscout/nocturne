@@ -56,12 +56,14 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
         await NpgsqlTestCommands.ExecuteAsync(Fixture.MigratorConnectionString, RetireRepeatedTandemProfiles.CleanupSql);
 
         var after = await AnswersAsync();
-        using var scope = new AssertionScope($"seed {seed}, {live} documents before and {await LiveDocumentsAsync()} after");
+        var left = await LiveDocumentsAsync();
+        using var scope = new AssertionScope($"seed {seed}, {live} documents before and {left} after");
+        left.Should().BeLessThan(live, "a history with nothing to remove compares nothing");
         after.Should().Equal(before);
         (await CurrentAsync()).Should().Be(served);
     }
 
-    public static TheoryData<int> Seeds() => [.. Enumerable.Range(1, 24), 36, 223];
+    public static TheoryData<int> Seeds() => [1, .. Enumerable.Range(3, 22), 36, 223];
 
     private static void History(NocturneDbContext db, Random random)
     {

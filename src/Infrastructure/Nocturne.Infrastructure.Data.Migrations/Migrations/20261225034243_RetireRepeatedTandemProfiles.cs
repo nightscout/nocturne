@@ -13,7 +13,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A document goes only when no time reads anything else without it. Its rows in all five tables equal the rows of
+    /// A document goes only when every time reads the same therapy settings without it; what does move is when a
+    /// profile last changed, to the first document of the run. Its rows in all five tables equal the rows of
     /// the document before it, but for their ids, times, <c>start_date</c> and default mark. No other live row of the
     /// five tables lies between the two or at the time of either, since a schedule or a store in force is the newest
     /// one written. A document whose rows hold different times or two default marks counts as such other rows, as do
@@ -29,14 +30,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <para>
     /// Unlike the audited soft delete it leaves <c>sys_updated_at</c>, on the removed rows and on the one that takes the
     /// mark: a client that is up to date holds the same settings under another id, and is not sent years of deletes.
-    /// No purge reaches these tables, so the rows stay until a later release erases those this scope names.
+    /// No scheduled purge reaches these tables, so the rows stay until a later release erases those this scope names.
     /// </para>
     /// <para>
     /// It commits after each tenant, and running it again changes nothing: no repeat is left.
     /// </para>
     /// </remarks>
     [NotOverlapSafe("Soft-deletes existing rows of therapy_settings and the four schedule tables. A build older than the one that publishes a Tandem profile only when it changes stores a repeat on every sync, and this migration does not revisit the rows it writes meanwhile.")]
-    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as a system delete that stays local, the Tandem connector's profile documents that repeat the one before them, and moves the is_default mark to the document kept. A connector publishes its profiles as live writes, so write-back may have sent them as Nightscout profile documents, and upstream keeps those copies. No insulin, carbs, time, duration or rate and no identity column of a live row changes.")]
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as a system delete that stays local, the Tandem connector's profile documents that repeat the one before them, and moves the is_default mark to the document kept. A connector publishes its profiles as live writes, so write-back may have sent them as Nightscout profile documents, and upstream keeps those copies. Only a Nightscout that takes a uuid as a profile's id stored them, and a pull from it can store one again, as a system delete holds no id: it equals the document kept, so nothing reads other settings. No insulin, carbs, time, duration or rate and no identity column of a live row changes.")]
     public partial class RetireRepeatedTandemProfiles : Migration
     {
         internal const string Scope = "tandem_repeated_profile_cleanup";

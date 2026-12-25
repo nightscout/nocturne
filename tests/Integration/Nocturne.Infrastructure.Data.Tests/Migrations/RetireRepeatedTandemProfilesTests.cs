@@ -17,7 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
 {
-    internal const string Previous = "20261224080000_StopMappingDiscrepancyTables";
+    internal const string Previous = "20261224212031_EndOpenUploadedExercises";
     internal const int Many = 2_000;
     private const string Both = "both stores";
 
