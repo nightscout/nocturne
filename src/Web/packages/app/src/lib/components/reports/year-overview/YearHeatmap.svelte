@@ -153,7 +153,7 @@
 </script>
 
 <div
-  class="@container"
+  class="@container break-inside-avoid"
   in:fly={{
     y: 30,
     duration: 500,

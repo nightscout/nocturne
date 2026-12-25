@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Clinical.Statistics;
@@ -17,6 +18,7 @@ using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -24,6 +26,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
@@ -144,6 +147,9 @@ public partial class StatisticsControllerTests
             insulinDelivery,
             new PunchCardReader(
                 _glucoseRepoMock.Object, _carbIntakeRepoMock.Object, insulinDelivery, _stateSpanRepoMock.Object, statistics, clock),
+            new TimeInRangeTrendReader(
+                _glucoseRepoMock.Object, _patientRecordsMock.Object, statistics, tenantClock,
+                new CallerWeekStart(Mock.Of<ISubjectRepository>(), new TestAuditActor()), clock),
             _deviceEventRepoMock.Object,
             tenantClock,
             _glucoseUnitsMock.Object,
@@ -765,6 +771,29 @@ public partial class StatisticsControllerTests
         var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeOfType<ReportAnalysisResult>().Subject;
         payload.HourlyBandThresholds.Should().BeSameAs(BandThresholds);
+    }
+
+    [Theory]
+    [InlineData(TrendPeriod.SixMonths, TrendBucketSize.Day)]
+    [InlineData(TrendPeriod.TwelveMonths, TrendBucketSize.Day)]
+    public async Task GetTimeInRangeTrend_RefusesDailyBucketsOfALongPeriod(TrendPeriod period, TrendBucketSize size)
+    {
+        var result = await CreateController().GetTimeInRangeTrend(period, size);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _glucoseRepoMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetTimeInRangeTrend_GivesTheWeeksOfThreeMonths_WhenAskedForNothingElse()
+    {
+        SetupGlucose([]);
+
+        var result = await CreateController(new StatisticsService(new FakeTimeProvider(DefaultNow))).GetTimeInRangeTrend();
+
+        var trend = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<TimeInRangeTrend>().Subject;
+        trend.Buckets.Should().HaveCount(13);
+        trend.From.Should().Be(new DateOnly(2029, 10, 8));
     }
 
     [Fact]
