@@ -185,7 +185,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
             new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = units, CarbsInput = carbs }
         ]).carbs.Single().LegacyId!;
 
-        Id(null, 45).Should().Be(Id(5, 45)).And.NotBe(Id(5, 40));
+        Id(null, 45).Should().Be(Id(5, 45)).And.NotBe(Id(5, 40)).And.StartWith("glooko_extended_carbs_", "the id names its feed");
     }
 
     [Fact]

@@ -226,6 +226,14 @@ public interface ITreatmentService
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sends <paramref name="changed"/>, stored records a connector changed in place, onto the documents Nightscout holds
+    /// of them, each half of a meal onto its own, and takes <paramref name="deleted"/>, those it deleted, out of theirs.
+    /// A record that was never sent is left alone: Nightscout has no copy of it to correct. A failed send is logged and
+    /// not thrown.
+    /// </summary>
+    Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted);
+
+    /// <summary>
     /// Moves <paramref name="source"/>'s records stored under a treatment's client id
     /// (<see cref="TreatmentClientId"/>) onto the treatment's own id, when nothing is stored under that
     /// id yet. Of treatments sharing a client id, the one at the records' time takes them (the first when
@@ -357,13 +365,11 @@ public interface ITreatmentService
     /// <summary>
     /// Folds the stored events <paramref name="deviceEventIds"/> names, of those
     /// <see cref="GetPumpSuspensionInputsAsync"/> lists, into the <see cref="StateSpanCategory.PumpMode"/>
-    /// suspension spans again as one upload, as their decomposition folded them, and writes what changed.
+    /// suspension spans again as one upload, as their decomposition folded them, and writes what changed in one
+    /// transaction, with what the rows a rebuild replaced held
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>).
     /// </summary>
-    /// <returns>
-    /// The keys of the spans the fold opened, each with when the record that opened it arrived
-    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
-    /// </returns>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken cancellationToken = default);
 

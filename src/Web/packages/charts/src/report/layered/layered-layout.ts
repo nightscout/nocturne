@@ -8,7 +8,7 @@ import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
 import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
-import { loneRunPoints } from "../../view/glucose-runs.js";
+import { dotScale, loneRunPoints } from "../../view/glucose-runs.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
 import {
@@ -605,6 +605,9 @@ function runRows(
   return sortedBy(rows, xName).flatMap((row) => (startsRun(row, field) ? [{}, row] : [row]));
 }
 
+/** The radius, in pixels, of a dot of a run too short for a line. */
+export const LONE_DOT_RADIUS = 2;
+
 /** Where a line of a field draws a dot: the rows of a field whose run is too short for a line. */
 export function loneRunMarks(
   rows: readonly ReportRow[],
@@ -621,7 +624,9 @@ export function loneRunMarks(
       ? []
       : [{ time: new Date(at), value, startsRun: startsRun(row, field) }];
   });
-  return loneRunPoints(points).map(({ time, value }) => ({
+  const [first, last] = [points.at(0)?.time ?? 0, points.at(-1)?.time ?? 0];
+  const dots = dotScale(first, last, x(Number(last)) - x(Number(first)), LONE_DOT_RADIUS);
+  return loneRunPoints(points, (p) => p.value, dots).map(({ time, value }) => ({
     key: time.getTime(),
     cx: x(time.getTime()),
     cy: y(value),

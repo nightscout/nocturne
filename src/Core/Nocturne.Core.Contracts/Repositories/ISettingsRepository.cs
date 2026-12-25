@@ -70,8 +70,8 @@ public interface ISettingsRepository
     );
 
     /// <summary>
-    /// Count the settings <see cref="GetSettingsWithAdvancedFilterAsync"/> pages through for the same
-    /// <paramref name="findQuery"/>.
+    /// Count the settings whose key, notes or value contains <paramref name="findQuery"/>, or all of them
+    /// without one.
     /// </summary>
     Task<long> CountSettingsAsync(
         string? findQuery = null,

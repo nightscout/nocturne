@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
+using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
@@ -43,20 +44,38 @@ public class TwiistGlucoseMapper(ILogger logger)
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <summary>
-    /// Maps decoded glucose blob records to SensorGlucose V4 models.
+    /// How far the time of the trend can be from the time of its reading. The blob holds whole seconds, and two
+    /// readings are a minute apart or more.
+    /// </summary>
+    private static readonly TimeSpan TrendTolerance = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Maps decoded glucose blob records to SensorGlucose V4 models. The trend of <paramref name="summary"/> goes to
+    /// the reading of <see cref="TwiistSummary.LastGlucoseDate"/> or, without that date, to the newest record. When
+    /// that is not a reading, no other gets the trend.
     /// </summary>
     public IEnumerable<SensorGlucose> MapGlucoseRecords(
-        IReadOnlyList<GlucoseRecord> records, string? lastTrend = null)
+        IReadOnlyList<GlucoseRecord> records, TwiistSummary? summary = null)
     {
         if (records.Count == 0) return [];
 
-        return records
+        var readings = records
             .Where(r => r.Mgdl > 0)
             .Select(r => ConvertRecord(r))
             .Where(sg => sg != null)
             .Cast<SensorGlucose>()
             .OrderBy(sg => sg.Mills)
             .ToList();
+
+        if (summary?.LastGlucoseTrend is { } trend)
+        {
+            var trendAt = summary.LastGlucoseDate?.ToUniversalTime() ?? records.Max(r => r.Timestamp);
+            if (readings.MinBy(sg => (sg.Timestamp - trendAt).Duration()) is { } nearest
+                && (nearest.Timestamp - trendAt).Duration() < TrendTolerance)
+                nearest.Direction = ParseTrend(trend);
+        }
+
+        return readings;
     }
 
     private SensorGlucose? ConvertRecord(GlucoseRecord record)
