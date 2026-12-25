@@ -17,7 +17,7 @@ One command in the shell of a Proxmox VE node makes a container for Nocturne and
 installs Nocturne in it. The command asks a few questions and gives a default for
 each. You do not need to know Docker or Linux containers.
 
-The command makes an unprivileged Debian container that can run Docker. Then it
+The command makes an unprivileged Debian 12 container that can run Docker. Then it
 runs the [install script](/docs/installation/install-script) in the container. The
 container is a normal Proxmox container: you can see it, back it up and stop it in
 the Proxmox web interface.
@@ -60,8 +60,9 @@ Enter these settings when the installer shows them:
    memory, the disk and the storage. You can also change the network bridge, the VLAN
    tag and the IP address.
 
-The installer makes the container, starts it, and installs Nocturne in it. This
-takes from 5 to 15 minutes, most of it for downloads.
+The installer makes the container, starts it, and installs Docker in it. The installer
+then starts one very small container (`hello-world`) to make sure that Docker operates,
+and installs Nocturne. This takes from 5 to 15 minutes, most of it for downloads.
 
 The installer ends with your **instance key**. The instance key is the master
 credential for this installation. You use it for administrative API access and to
@@ -145,6 +146,27 @@ journalctl -u nocturne
 cd /opt/nocturne && docker compose logs
 ```
 
+An update or a repair does not change the Debian version of the container.
+
+## Docker does not start in the container
+
+The installer stops when Docker cannot start a container because a permission is
+refused. The usual cause is that the AppArmor rules of the node are too old for the
+Docker version in the container. The message of Docker then contains `permission denied`.
+
+The package `lxc-pve` has the correction. Proxmox VE 9 needs version 6.0.5-2 or newer,
+and Proxmox VE 8 needs version 6.0.0-2 or newer. To see the version on your node, run
+`pveversion -v` in the shell of the node.
+
+1. Update Proxmox VE. In the Proxmox web interface, select your node, then select
+   **Updates**.
+2. Stop the container, then start it again. Proxmox makes the AppArmor rules when a
+   container starts, and a restart from inside the container is not sufficient.
+3. Run the command from Step 1 again. The installer continues in the same container.
+
+The installer does not change the AppArmor rules or other settings of the node.
+[Proxmox bug 7006](https://bugzilla.proxmox.com/show_bug.cgi?id=7006) has the details.
+
 ## Run it without questions
 
 With `NOCTURNE_NO_PROMPT=1`, or without a terminal, the installer asks nothing. It
@@ -165,7 +187,7 @@ replaces a default:
 | `CT_SWAP_MB` | `512` | The swap in MiB. |
 | `CT_DISK_GB` | `20` | The disk in GiB, at least 10. |
 | `CT_STORAGE` | `local-lvm` | The storage for the disk. |
-| `TEMPLATE_STORAGE` | `local` | The storage for the Debian template. |
+| `TEMPLATE_STORAGE` | `local` | The storage for the Debian 12 template. |
 | `CT_BRIDGE` | `vmbr0`, else the first bridge of the node | The network bridge. |
 | `CT_VLAN` | none | The VLAN tag. |
 | `CT_IP` | `dhcp` | `dhcp`, or a static address with its prefix, such as `192.168.1.50/24`. |

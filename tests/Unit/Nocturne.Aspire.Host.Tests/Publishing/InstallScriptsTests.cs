@@ -931,6 +931,230 @@ public class InstallScriptsTests
             .And.BeLessThan(oracle.IndexOf("oracle_install_env | sed", StringComparison.Ordinal));
     }
 
+    /// <summary>Names and order as pveam prints them on Proxmox VE 9, with an older Debian 12 beside the newest.</summary>
+    private const string TemplatesOfProxmox9 =
+        "debian-12-standard_12.12-1_amd64.tar.zst debian-12-standard_12.7-1_amd64.tar.zst " +
+        "debian-13-standard_13.6-1_amd64.tar.zst debian-13-standard_13.6-1_arm64.tar.zst ubuntu-24.04-standard_24.04-2_amd64.tar.zst";
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(TemplatesOfProxmox9, "", true)]
+    [InlineData("", TemplatesOfProxmox9, false)]
+    [InlineData("debian-13-standard_13.6-1_amd64.tar.zst", TemplatesOfProxmox9, false)]
+    [InlineData("debian-12-standard_12.13-1_arm64.tar.zst " + TemplatesOfProxmox9, "", true)]
+    public void ANewProxmoxContainerIsTheNewestDebian12ForAmd64(string online, string stored, bool downloads)
+    {
+        var output = CreateProxmoxContainer(online, stored);
+
+        output.Should().Contain("pct create 105 store:vztmpl/debian-12-standard_12.12-1_amd64.tar.zst ")
+            .And.Contain("created container 105 with Debian 12\n")
+            .And.EndWith("status=0\n");
+        output.Contains("pveam download store debian-12-standard_12.12-1_amd64.tar.zst\n", StringComparison.Ordinal)
+            .Should().Be(downloads);
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void WithoutADebian12TemplateTheProxmoxInstallerNamesDebian12AndStops()
+    {
+        const string others = "debian-12-standard_12.12-1_arm64.tar.zst debian-13-standard_13.6-1_amd64.tar.zst";
+
+        var output = CreateProxmoxContainer(online: others, stored: others);
+
+        output.Should().Contain("found no Debian 12 template for amd64, online or on store")
+            .And.NotContain("pct create")
+            .And.EndWith("status=1\n");
+    }
+
+    private const string RunsHelloWorld = "docker run --rm --pull never --network bridge hello-world\n";
+
+    private const string RefusedByAppArmor =
+        "docker: Error response from daemon: OCI runtime create failed: runc create failed: unable to start container process: " +
+        "open sysctl net.ipv4.ip_unprivileged_port_start file: reopen fd 8: permission denied";
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheProxmoxInstallerChecksDockerBeforeEveryInstall(bool installed)
+    {
+        var output = RunProxmoxInstaller(installed);
+
+        output.Should().Contain("Docker can start containers\n").And.EndWith("status=0\n");
+        output.Should().NotContain("AppArmor").And.NotContain("docker pull");
+        Position(output, "systemctl enable --now docker\n")
+            .Should().BeLessThan(Position(output, RunsHelloWorld));
+        Position(output, RunsHelloWorld)
+            .Should().BeLessThan(Position(output, "installer ran\n"));
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(true, RefusedByAppArmor)]
+    [InlineData(false, RefusedByAppArmor)]
+    [InlineData(true, "docker: Error response from daemon: mount proc: Operation not permitted")]
+    public void ABlockedDockerStopsTheProxmoxInstallerWithTheHelp(bool installed, string message)
+    {
+        var output = RunProxmoxInstaller(installed, $"RUN_STATUS=126 RUN_SAYS='{message}'");
+
+        output.Should().Contain(message)
+            .And.Contain("The AppArmor rules of this node probably block Docker.")
+            .And.Contain(DockerHelp + "\n")
+            .And.Contain("which finds container 105")
+            .And.NotContain("installer ran")
+            .And.EndWith("status=1\n");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("RUN_STATUS=125 RUN_SAYS='Cannot connect to the Docker daemon'", "Cannot connect to the Docker daemon", true)]
+    [InlineData("IMAGE_STATUS=1 PULL_STATUS=1 PULL_SAYS='registry said: permission denied'", "registry said: permission denied", false)]
+    public void ADockerCheckThatFailsForAnotherReasonDoesNotStopTheProxmoxInstaller(string docker, string message, bool runs)
+    {
+        var output = RunProxmoxInstaller(installed: true, docker);
+
+        output.Should().Contain(message)
+            .And.Contain("installer ran\n")
+            .And.NotContain("AppArmor")
+            .And.NotContain("Docker can start containers")
+            .And.EndWith("status=0\n");
+        output.Contains(RunsHelloWorld, StringComparison.Ordinal).Should().Be(runs);
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheDockerCheckPullsItsImageWhenTheContainerLacksIt()
+    {
+        var output = RunProxmoxInstaller(installed: false, "IMAGE_STATUS=1");
+
+        Position(output, "docker pull --quiet hello-world\n").Should().BeLessThan(Position(output, RunsHelloWorld));
+        output.Should().Contain("Docker can start containers\n").And.EndWith("status=0\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ADockerThatCannotBeInstalledStopsTheProxmoxInstaller()
+    {
+        var output = RunProxmoxInstaller(
+            installed: false,
+            stubs: "echo 'ensure_docker() { warn \"giving up on installing Docker.\"; return 1; }' >> \"$WORK/install.sh\"");
+
+        output.Should().Contain("giving up on installing Docker.")
+            .And.Contain("which finds container 105")
+            .And.NotContain("docker run")
+            .And.NotContain("AppArmor")
+            .And.NotContain("installer ran")
+            .And.EndWith("status=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheHelpOfTheDockerCheckIsASectionOfTheProxmoxPage()
+    {
+        var page = File.ReadLines(Path.Combine(
+            RepoTree.Root, "src", "Web", "packages", "portal", "src", "content", "docs", "installation", "proxmox.svx"));
+
+        // As rehype-slug makes the id of a heading of plain words.
+        page.Where(line => line.StartsWith("## ", StringComparison.Ordinal))
+            .Select(line => line[3..].ToLowerInvariant().Replace(' ', '-'))
+            .Should().Contain(DockerHelp.Split('#')[1]);
+    }
+
+    private static readonly string DockerHelp =
+        File.ReadLines(ProxmoxScript).Single(line => line.StartsWith("DOCKER_HELP=", StringComparison.Ordinal))["DOCKER_HELP=".Length..];
+
+    private static int Position(string output, string text)
+    {
+        output.Should().Contain(text);
+        return output.IndexOf(text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The node's choice of a template and the container it makes of it, with the names pveam lists, separated by spaces.</summary>
+    private static string CreateProxmoxContainer(string online, string stored)
+        => ShippedProxmoxInstaller($$"""
+            pveam() {
+              echo "pveam $*" >&2
+              case "$1" in
+                available) for name in {{online}}; do echo "system          $name"; done ;;
+                list) echo 'NAME  SIZE'; for name in {{stored}}; do echo "store:vztmpl/$name  120.29MB"; done ;;
+              esac
+            }
+            pct() { echo "pct $*" >&2; }
+            BASE_DOMAIN=nocturne.example.com CTID=105 TEMPLATE_STORAGE=store CT_STORAGE=disks CT_DISK_GB=20
+            CT_HOSTNAME=nocturne CT_CORES=2 CT_RAM_MB=4096 CT_SWAP_MB=512 CT_BRIDGE=vmbr0 CT_VLAN= CT_IP=dhcp
+            ensure_template
+            create_container
+            """);
+
+    /// <summary>
+    /// A run on a node whose container 105 has Docker, with Nocturne in it or not. A command the
+    /// installer runs in the container runs here, with a docker that logs its arguments and answers as
+    /// the given variables say.
+    /// </summary>
+    private static string RunProxmoxInstaller(bool installed, string docker = "", string stubs = "")
+        => ShippedProxmoxInstaller($$"""
+            mkdir bin
+            cat > bin/docker <<'DOCKER_EOF'
+            #!/usr/bin/env bash
+            echo "docker $*" >> "$CALLS"
+            case "$1" in
+              image) exit "${IMAGE_STATUS:-0}" ;;
+              pull) echo "${PULL_SAYS:-}" >&2; exit "${PULL_STATUS:-0}" ;;
+              run) echo "${RUN_SAYS:-}" >&2; exit "${RUN_STATUS:-0}" ;;
+            esac
+            DOCKER_EOF
+            printf '#!/usr/bin/env bash\necho "systemctl $*" >> "$CALLS"\n' > bin/systemctl
+            chmod +x bin/*
+            export PATH="$PWD/bin:$PATH" CALLS=$PWD/calls {{docker}}
+            INSTALLER_IN_CT=$PWD/in-container.sh
+            pct() {
+              case "$1" in
+                list) printf 'VMID Status Lock Name\n105 running nocturne\n' ;;
+                config) printf 'hostname: nocturne\nnet0: name=eth0,ip=dhcp\ntags: nocturne\n' ;;
+                status) echo 'status: running' ;;
+                push) cp "$3" "$4" ;;
+                exec) shift 3; "$@" ;;
+              esac
+            }
+            require_node() { :; }
+            ensure_network() { :; }
+            ensure_packages() { :; }
+            installed_in() { {{(installed ? "true" : "false")}}; }
+            run_installer() { echo 'installer ran' >> "$CALLS"; }
+            {{stubs}}
+            BASE_DOMAIN=nocturne.example.com EDGE=proxy
+            trap 'cat "$CALLS" 2>/dev/null; clean_up' EXIT
+            main
+            """);
+
+    private static string ProxmoxScript => Path.Combine(RepoTree.Root, "deploy", "proxmox", "proxmox-install.sh");
+
+    /// <summary>
+    /// Runs a script after the functions and settings of the shipped Proxmox installer, unattended and
+    /// stopping at an error as the installer does, and returns its output with its status appended.
+    /// </summary>
+    private static string ShippedProxmoxInstaller(string script)
+    {
+        const string run = "\nmain \"$@\"\n";
+        var installer = File.ReadAllText(ProxmoxScript).ReplaceLineEndings("\n");
+        installer.Should().EndWith(run);
+
+        var directory = Directory.CreateTempSubdirectory("nocturne-proxmox-");
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(directory.FullName, "run.sh"),
+                installer[..^run.Length] + "\n" + script.ReplaceLineEndings("\n") + "\n");
+            return Bash(
+                $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
+                "NOCTURNE_NO_PROMPT=1 bash run.sh < /dev/null 2>&1\necho \"status=$?\"\n");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static readonly string Installer = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
 
     /// <summary>
