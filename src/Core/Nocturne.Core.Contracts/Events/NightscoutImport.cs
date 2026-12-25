@@ -7,7 +7,7 @@ namespace Nocturne.Core.Contracts.Events;
 /// <remarks>
 /// Apart from a pull because an import removes nothing: a pull drops the parts of a record that an upstream
 /// edit left out, and settles whose record a row is. What an import leaves in place is the next pull's to
-/// settle. Ambient for the reason a pull is, and opened by the migration job alone, around each page it stores.
+/// settle. Ambient for the reason a pull is, and opened by the migration job alone, around each part of a page it stores.
 /// </remarks>
 public static class NightscoutImport
 {
