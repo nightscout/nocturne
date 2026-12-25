@@ -88,6 +88,22 @@ public class CurrentBasalReaderRunningTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(45)]
+    public async Task Extended_boluses_after_an_open_temp_basal_whose_longest_run_has_passed_leave_it_unknown(int boluses)
+    {
+        var beside = Enumerable.Range(0, boluses).Select(i =>
+        {
+            var bolus = Temp(200 - i, 199.5 - i, 1.8);
+            (bolus.ExtendedBolusRate, bolus.Origin) = (1, TempBasalOrigin.ExtendedBolus);
+            return bolus;
+        });
+        PumpDeliveryStores.HoldTempBasals(_temps, [Temp(300), .. beside]);
+
+        await NothingRunsAsync(unknown: true);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_cancel_long_after_the_longest_run_leaves_nothing_unknown(bool suspended)
