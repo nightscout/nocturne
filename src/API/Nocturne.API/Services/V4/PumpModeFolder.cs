@@ -571,6 +571,8 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         /// <remarks>
         /// None is named. The suspension a deleted span reported covers the suspended status after it: without it, that
         /// status, folded again, opens a suspension that runs past a stored resume no fold reads again.
+        /// So a status whose span a person deleted can still end the suspension before it. That is accepted: the error is
+        /// mostly towards more insulin on board, the safe direction <see cref="PumpSuspensions.Until"/> names.
         /// </remarks>
         public Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
             IReadOnlyCollection<PumpTransition.Suspend> suspends, CancellationToken ct) =>
