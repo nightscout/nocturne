@@ -59,7 +59,6 @@
   const trend = $derived(trendResource.current);
   const buckets = $derived(trend?.buckets ?? []);
   const withReadings = $derived(buckets.filter((bucket) => bucket.timeInRange));
-  const unfinished = $derived(withReadings.find((bucket) => bucket.isInProgress));
 
   const days = $derived(trend?.from && trend.to ? { from: trend.from, to: trend.to } : null);
   setReportPrintMeta(() => (days ? { period: days } : {}));
@@ -151,18 +150,10 @@
     <Card.Root>
       <Card.Content class="space-y-2 p-4 @md:p-6">
         <TimeInRangeTrendChart {buckets} bucketSize={choice.bucketSize} />
-        <div class="space-y-1 text-center text-xs text-muted-foreground">
-          <p>
-            In range is
-            {bgRange(trend.thresholds?.targetBottom ?? 0, trend.thresholds?.targetTop ?? 0)}.
-          </p>
-          {#if unfinished}
-            <p>
-              The bar with a dashed outline ({bucketName(unfinished, choice.bucketSize)}) is not
-              finished. It shows the figures up to now.
-            </p>
-          {/if}
-        </div>
+        <p class="text-center text-xs text-muted-foreground">
+          In range is
+          {bgRange(trend.thresholds?.targetBottom ?? 0, trend.thresholds?.targetTop ?? 0)}.
+        </p>
       </Card.Content>
     </Card.Root>
 

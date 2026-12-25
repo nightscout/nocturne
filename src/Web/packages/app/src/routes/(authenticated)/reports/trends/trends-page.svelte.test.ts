@@ -127,9 +127,6 @@ describe("Trends report", () => {
       .element(rows.nth(1))
       .toMatchTextContent(/December 2026 \(not finished\).*3.0%.*71.5%.*25.5%.*34.2%.*54.*88%/);
     await expect.element(rows.nth(2)).toMatchTextContent(/November 2026.*–.*–.*–.*–.*–.*0%/);
-    await expect
-      .element(page.getByText(/dashed outline \(December 2026\) is not finished/))
-      .toBeVisible();
   });
 
   it("asks for the excluded time of the days that the figures cover", async () => {

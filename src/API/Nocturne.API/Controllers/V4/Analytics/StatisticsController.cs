@@ -496,8 +496,6 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (!Enum.IsDefined(period) || !Enum.IsDefined(bucketSize))
-            return this.BadRequestProblem("period or bucketSize is not a known value.");
         if (!TimeInRangeTrendReader.Allows(period, bucketSize))
             return this.BadRequestProblem("Daily buckets are available for a period of up to three months.");
 

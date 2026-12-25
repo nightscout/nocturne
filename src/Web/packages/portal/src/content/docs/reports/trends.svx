@@ -49,7 +49,7 @@ in Range** in its menu.
   December.
 - The last bar has a dashed outline because it is not finished. It shows the
   figures up to now, and they can still change.
-- A bar with thin lines over it has readings for less than 70% of its time. The
+- A faded bar has readings for less than 70% of its time. The
   figures of that bar can be less exact.
 - A gap between the bars is a day, week or month without readings.
 - A week starts on the first day of the week in your region.

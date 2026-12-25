@@ -166,7 +166,8 @@ public class TimeInRangeTrendReaderTests
         trend.Buckets[1].IsLowCoverage.Should().BeTrue();
         trend.Buckets[0].Should().BeEquivalentTo(new TimeInRangeTrendBucket
         {
-            FirstDay = Day(2026, 10, 1), LastDay = Day(2026, 10, 31),
+            FirstDay = Day(2026, 10, 1),
+            LastDay = Day(2026, 10, 31),
         });
     }
 

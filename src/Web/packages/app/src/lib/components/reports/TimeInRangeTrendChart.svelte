@@ -1,12 +1,12 @@
 <!--
   Time in each glucose range per day, week or month as a stacked bar, with the coefficient of
-  variation as a line on its own right-hand axis. A bar over a part of its days carries the
-  limited-data texture, and the one that holds today is outlined.
+  variation as a line on its own right-hand axis. A bar with too few readings is faded, and the one
+  that holds today is outlined.
 -->
 <script lang="ts">
   import { Axis, BarChart, Bars, Points, Spline, Tooltip } from "layerchart";
   import { scaleLinear } from "d3-scale";
-  import { CHART_TEXTURES, dashClass, patternClass, type TextureKey } from "@nocturne/charts/core";
+  import { dashClass, patternClass, type TextureKey } from "@nocturne/charts/core";
   import type { TimeInRangeTrendBucket, TrendBucketSize } from "#lib/api/index.js";
   import ChartKey, { type ChartKeyItem } from "#lib/components/charts/print/ChartKey.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
@@ -77,9 +77,6 @@
   const keyItems = $derived<ChartKeyItem[]>([
     ...bands.map(({ label, texture }) => ({ label, texture })),
     { label: "Coefficient of variation (CV)", texture: "variability", shape: "line" },
-    ...(lowCoverage.length > 0
-      ? [{ label: "Readings are missing", texture: "limited-data" as const }]
-      : []),
   ]);
 </script>
 
@@ -102,19 +99,12 @@
         format: (day: string) => bucketAxisLabel(day, bucketSize),
         tickOcclusion: true,
       },
-      yAxis: { format: (value: number) => wholePercent(value), ticks: [0, 25, 50, 75, 100] },
+      yAxis: { format: (value: number) => wholePercent(value), ticks: [0, 20, 40, 60, 80, 100] },
       bars: { strokeWidth: 0 },
     }}
   >
     {#snippet aboveMarks({ context })}
-      <Bars
-        data={lowCoverage}
-        x="day"
-        y={() => [0, 100]}
-        fill="none"
-        strokeWidth={0}
-        class={patternClass("limited-data")}
-      />
+      <Bars data={lowCoverage} x="day" y={() => [0, 100]} strokeWidth={0} class="fill-card/60" />
       <Bars
         data={inProgress}
         x="day"
@@ -152,11 +142,11 @@
           <Tooltip.Header value={bucketName(bucket, bucketSize)} />
           <Tooltip.List>
             {#if bucket.timeInRange}
-              {#each [...bands].reverse() as band (band.key)}
+              {#each series.toReversed() as band (band.key)}
                 <Tooltip.Item
                   label={band.label}
                   value={onePlacePercent(data[band.key])}
-                  color={CHART_TEXTURES[band.texture].color}
+                  color={band.color}
                   valueAlign="right"
                 />
               {/each}
@@ -195,3 +185,14 @@
   </BarChart>
 </div>
 <ChartKey class="mt-2" items={keyItems} />
+<div class="mt-2 space-y-1 text-center text-xs text-muted-foreground">
+  {#if lowCoverage.length > 0}
+    <p>A faded bar has too few readings, so its figures can be less exact.</p>
+  {/if}
+  {#each inProgress as row (row.day)}
+    <p>
+      The bar with a dashed outline ({bucketName(row.bucket, bucketSize)}) is not finished. It shows
+      the figures up to now.
+    </p>
+  {/each}
+</div>

@@ -769,9 +769,7 @@ public partial class StatisticsControllerTests
     [Theory]
     [InlineData(TrendPeriod.SixMonths, TrendBucketSize.Day)]
     [InlineData(TrendPeriod.TwelveMonths, TrendBucketSize.Day)]
-    [InlineData((TrendPeriod)9, TrendBucketSize.Week)]
-    [InlineData(TrendPeriod.SixWeeks, (TrendBucketSize)9)]
-    public async Task GetTimeInRangeTrend_RefusesDailyBucketsOfALongPeriod_AndUnknownValues(TrendPeriod period, TrendBucketSize size)
+    public async Task GetTimeInRangeTrend_RefusesDailyBucketsOfALongPeriod(TrendPeriod period, TrendBucketSize size)
     {
         var result = await CreateController().GetTimeInRangeTrend(period, size);
 

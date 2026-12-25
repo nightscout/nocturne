@@ -85,14 +85,18 @@ describe("TimeInRangeTrendChart", () => {
 
     await expect.element(page.getByTestId("bars").nth(0)).toMatchTextContent("2026-11-01");
     await expect.element(page.getByTestId("bars").nth(1)).toMatchTextContent("2026-12-01");
-    await expect.element(page.getByText("Readings are missing")).toBeVisible();
+    await expect.element(page.getByText(/^A faded bar/)).toBeVisible();
+    await expect
+      .element(page.getByText("dashed outline (December 2026) is not finished"))
+      .toBeVisible();
   });
 
-  it("leaves the mark for missing readings out of the key when no bar has it", async () => {
+  it("explains no mark that no bar has", async () => {
     await show(bucket());
 
     await expect.element(page.getByText("Coefficient of variation (CV)")).toBeVisible();
-    await expect.element(page.getByText("Readings are missing")).not.toBeInTheDocument();
+    await expect.element(page.getByText(/^A faded bar/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/dashed outline/)).not.toBeInTheDocument();
   });
 
   it("says that a bar without readings has none, and gives it no figures", async () => {
