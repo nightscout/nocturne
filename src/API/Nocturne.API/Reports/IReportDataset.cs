@@ -145,9 +145,9 @@ internal sealed record ReportField(
     public string? Texture { get; init; }
 
     /// <summary>
-    /// On a layer result: the highest of the field's values that the axis reaches to, where a higher one would flatten
-    /// the chart (<see cref="ReportDatasetOutput.AxisMaxima"/>); the chart cuts that one at the edge. Null when every
-    /// value sets the axis.
+    /// On a result: the highest of the field's values that a chart's axis reaches to, where a higher one would flatten
+    /// the chart and is cut at the edge (<see cref="ReportDatasetOutput.AxisMaxima"/>). Null when every value sets the
+    /// axis.
     /// </summary>
     public double? AxisMax { get; init; }
 

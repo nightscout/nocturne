@@ -20,8 +20,8 @@ internal static class BasalAxis
         Highest(series.Select(b => (b.Rate, b.IsMomentary)));
 
     /// <summary>
-    /// The highest of <paramref name="rates"/> an axis reaches to when a momentary one is above it, which the chart cuts
-    /// at the edge; null when every rate fits.
+    /// <see cref="HighestDelivered"/> of <paramref name="rates"/> when a momentary one is above it; null when every
+    /// rate fits an axis.
     /// </summary>
     public static double? CutAbove(IEnumerable<(double? Rate, bool IsMomentary)> rates)
     {

@@ -54,10 +54,7 @@ export interface ReportField {
   color?: ChartColor | null;
   /** Drawn on the glucose scale and coloured by the glucose thresholds. */
   glucoseScale?: boolean;
-  /**
-   * The highest value of the field that its axis reaches to; a higher one is cut at the edge. Null
-   * when every value sets the axis.
-   */
+  /** The highest value of the field that its axis reaches to; null when every value sets the axis. */
   axisMax?: number | null;
   /** The dashboard glyph a markers layer draws at each value. */
   marker?: ReportMarkerKind | null;
