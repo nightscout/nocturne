@@ -194,13 +194,10 @@ internal static class GlucoseStreamFlags
         {
             await LockAsync(ctx, token);
 
-            var pool = await VisibleAsync(ctx, await WithBucketsOfShownCopiesAsync(ctx, runs, token), token);
-            IReadOnlyList<PatientDevice> devices = [];
+            var devices = await DevicesAsync(ctx, token);
+            var pool = await VisibleAsync(ctx, await WithBucketsOfShownCopiesAsync(ctx, runs, devices, token), token);
             if (IsContested(pool))
-            {
-                devices = await DevicesAsync(ctx, token);
                 pool = await AttributedAsync(ctx, pool, devices, token);
-            }
 
             var stampNow = stamp || (stampIfRequested && await RequestedWalkPendingAsync(ctx, token));
             return await WriteAsync(ctx, Differing(pool, devices), stampNow, token);
@@ -377,8 +374,12 @@ internal static class GlucoseStreamFlags
     /// (<see cref="AttributedAsync"/>).
     /// </summary>
     private static async Task<IReadOnlyList<(DateTime From, DateTime To)>> WithBucketsOfShownCopiesAsync(
-        NocturneDbContext ctx, IReadOnlyList<(DateTime From, DateTime To)> runs, CancellationToken ct)
+        NocturneDbContext ctx, IReadOnlyList<(DateTime From, DateTime To)> runs, IReadOnlyList<PatientDevice> devices,
+        CancellationToken ct)
     {
+        if (!devices.Any(d => d.DeviceCategory == DeviceCategory.CGM))
+            return runs;
+
         Guid[] hidden = [.. await HiddenAsync(ctx, runs, ct)];
         if (hidden.Length == 0)
             return runs;
