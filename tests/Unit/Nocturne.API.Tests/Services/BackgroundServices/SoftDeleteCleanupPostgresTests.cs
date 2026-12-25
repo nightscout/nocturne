@@ -9,8 +9,10 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.API.Tests.Services.Jobs;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -36,6 +38,8 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
                 context.TenantId = tenant;
                 return context;
             }))
+            .AddSingleton(TimeProvider.System)
+            .AddScoped<IAuditConfigStore, AuditConfigRepository>()
             .BuildServiceProvider();
         var job = new SoftDeleteCleanupJob(new ConfigurationBuilder().Build(), NullLogger<SoftDeleteCleanupJob>.Instance);
 
