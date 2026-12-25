@@ -12,9 +12,9 @@ time?". It draws one bar for each day, week or month, for up to 12 months.
 ### The bars
 
 Each bar is one day, one week or one month. The colors show how much of the
-time your glucose was very low, low, in range, high and very high. The line
-under the chart gives the target range that the report uses. A month here has
-the same figures as the same month in the other reports.
+time your glucose was very low, low, in range, high and very high. The text
+under the chart gives the target range that the report uses. It is the range
+for your target group.
 
 ### The line
 
@@ -51,4 +51,5 @@ in Range** in its menu.
 - A faded bar has readings for less than 70% of its time. The
   figures of that bar can be less exact.
 - A gap between the bars is a day, week or month without readings.
-- A week starts on the first day of the week in your region.
+- A week starts on the first day of the week in your region. On a public share
+  link, a week starts on Monday.

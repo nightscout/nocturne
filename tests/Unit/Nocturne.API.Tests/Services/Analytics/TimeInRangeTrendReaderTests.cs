@@ -104,6 +104,7 @@ public class TimeInRangeTrendReaderTests
 
         var trend = await ReadAsync(TrendPeriod.ThreeMonths, size);
 
+        trend.BucketSize.Should().Be(size);
         trend.Buckets.Should().NotBeEmpty();
         foreach (var bucket in trend.Buckets)
         {
@@ -177,6 +178,18 @@ public class TimeInRangeTrendReaderTests
             FirstDay = Day(2026, 10, 1),
             LastDay = Day(2026, 10, 31),
         });
+    }
+
+    [Theory]
+    [InlineData(20, true)]
+    [InlineData(22, false)]
+    public async Task A_bucket_has_a_low_coverage_below_seventy_percent(int daysOfThirty, bool low)
+    {
+        _readings = Series(Day(2026, 11, 1), Day(2026, 11, daysOfThirty), _ => 120, minutes: 5);
+
+        var trend = await ReadAsync(TrendPeriod.ThreeMonths, TrendBucketSize.Month);
+
+        trend.Buckets[1].IsLowCoverage.Should().Be(low);
     }
 
     [Fact]

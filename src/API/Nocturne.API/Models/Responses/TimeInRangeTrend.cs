@@ -25,6 +25,9 @@ public enum TrendBucketSize
 /// <summary>The time in range, CV and SD of each day, week or month up to today on the patient's calendar.</summary>
 public sealed class TimeInRangeTrend
 {
+    /// <summary>What each of <see cref="Buckets"/> covers.</summary>
+    public TrendBucketSize BucketSize { get; set; }
+
     /// <summary>First day of the first bucket; null without a timezone.</summary>
     public DateOnly? From { get; set; }
 

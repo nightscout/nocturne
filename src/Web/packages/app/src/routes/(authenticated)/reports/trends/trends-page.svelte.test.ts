@@ -8,17 +8,18 @@ import {
   TrendPeriod,
   type TimeInRangeTrend,
 } from "#lib/api/index.js";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { deferredQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const served = vi.hoisted(() => ({
   trend: undefined as unknown,
+  pending: undefined as unknown,
   asked: [] as unknown[],
   excluded: [] as unknown[],
 }));
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getTimeInRangeTrend: (choice: unknown) => {
     served.asked.push(choice);
-    return remoteQuery(() => served.trend);
+    return served.pending ?? remoteQuery(() => served.trend);
   },
   getExcludedTime: (range: unknown) => {
     served.excluded.push(range);
@@ -26,7 +27,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   },
 }));
 vi.mock("#lib/components/reports/TimeInRangeTrendChart.svelte", async () => ({
-  default: (await import("#lib/components/reports/ChartPartStub.test.svelte")).default,
+  default: (await import("#lib/components/reports/TrendChartStub.test.svelte")).default,
 }));
 
 const urlParams = vi.hoisted(() => ({
@@ -36,9 +37,13 @@ const urlParams = vi.hoisted(() => ({
 }));
 vi.mock("runed/kit", () => ({ useSearchParams: () => urlParams }));
 
+import ReportPrintHarness, {
+  printContexts,
+} from "#lib/components/reports/ReportPrintHarness.test.svelte";
 import TrendsPage from "./+page.svelte";
 
 const TREND: TimeInRangeTrend = {
+  bucketSize: TrendBucketSize.Month,
   from: "2026-11-01",
   to: "2026-12-25",
   thresholds: { targetBottom: 70, targetTop: 180 },
@@ -68,6 +73,8 @@ const day = () => page.getByRole("radio", { name: "Day" });
 describe("Trends report", () => {
   beforeEach(() => {
     served.trend = TREND;
+    served.pending = undefined;
+    printContexts.length = 0;
     served.asked = [];
     served.excluded = [];
     urlParams.period = null;
@@ -127,6 +134,32 @@ describe("Trends report", () => {
       .element(rows.nth(1))
       .toMatchTextContent(/December 2026 \(not finished\).*3.0%.*71.5%.*25.5%.*34.2%.*54.*88%/);
     await expect.element(rows.nth(2)).toMatchTextContent(/November 2026.*–.*–.*–.*–.*–.*0%/);
+  });
+
+  it("names the bars by what the answer holds, not by a choice that still loads", async () => {
+    urlParams.by = TrendBucketSize.Week;
+    await render(TrendsPage);
+
+    await expect.element(page.getByRole("radio", { name: "Week", exact: true })).toBeChecked();
+    await expect
+      .element(page.getByTestId("trend-chart"))
+      .toMatchTextContent("Month: 2026-11-01,2026-12-01");
+    await expect.element(page.getByRole("row").nth(2)).toMatchTextContent(/November 2026/);
+  });
+
+  it("holds a printout until the figures are there", async () => {
+    const answer = deferredQuery<unknown>();
+    served.pending = answer.query;
+    await render(ReportPrintHarness, { props: { report: TrendsPage } });
+    let ready = false;
+    const prepared = printContexts[0].prepare().then(() => (ready = true));
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ready).toBe(false);
+
+    answer.settle(TREND);
+    await prepared;
+    await expect.element(page.getByRole("table")).toBeInTheDocument();
   });
 
   it("asks for the excluded time of the days that the figures cover", async () => {

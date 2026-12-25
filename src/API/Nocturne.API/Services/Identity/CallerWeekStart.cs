@@ -5,8 +5,8 @@ using Nocturne.Core.Models.Configuration;
 namespace Nocturne.API.Services.Identity;
 
 /// <summary>
-/// The caller's regional first day of the week (<see cref="FirstDayOfWeek"/>), Monday for a caller with no
-/// preferences, so a report's weeks start where the caller's calendar starts them.
+/// The caller's regional first day of the week (<see cref="FirstDayOfWeek"/>), so a report's weeks start where the
+/// caller's calendar starts them. Monday for a caller who is no subject, such as a share link.
 /// </summary>
 public sealed class CallerWeekStart(ISubjectRepository subjects, IAuditContext caller)
 {

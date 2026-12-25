@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
   import { resolve } from "$app/paths";
@@ -9,7 +10,10 @@
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { reportInstants } from "#lib/reports/report-day.js";
   import { visibleReportCategories } from "#lib/navigation/report-navigation.svelte.js";
-  import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
+  import {
+    setReportPrintMeta,
+    setReportPrintPreparation,
+  } from "#lib/components/reports/print/report-print.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { enumValue } from "#lib/components/ui/enum-value.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -55,13 +59,23 @@
   ]);
 
   const read = documentAnswers().over("getTimeInRangeTrend", getTimeInRangeTrend);
-  const trendResource = contextResource(() => read(choice), { errorTitle: "Error loading trends" });
+  const query = $derived(read(choice));
+  const trendResource = contextResource(() => query, { errorTitle: "Error loading trends" });
   const trend = $derived(trendResource.current);
   const buckets = $derived(trend?.buckets ?? []);
+  // Not the chosen size: the bars of the last choice stay on the page until the next ones arrive.
+  const bucketSize = $derived(trend?.bucketSize ?? TrendBucketSize.Week);
   const withReadings = $derived(buckets.filter((bucket) => bucket.timeInRange));
 
   const days = $derived(trend?.from && trend.to ? { from: trend.from, to: trend.to } : null);
   setReportPrintMeta(() => (days ? { period: days } : {}));
+
+  let excludedTime = $state<ExcludedTimeNotice>();
+  setReportPrintPreparation(async () => {
+    if (!query.current) await query.refresh();
+    await tick();
+    await excludedTime?.settle();
+  });
 
   const canOpenYearOverview = $derived(
     visibleReportCategories({
@@ -72,9 +86,7 @@
 </script>
 
 <div class="@container space-y-6">
-  {#if days}
-    <ExcludedTimeNotice periods={[reportInstants(days)]} />
-  {/if}
+  <ExcludedTimeNotice bind:this={excludedTime} periods={days ? [reportInstants(days)] : []} />
 
   <div class="space-y-2 print:hidden">
     <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -141,15 +153,11 @@
       Days, weeks and months start at midnight in your time zone.
     </NoTimeZone>
   {:else if trend && withReadings.length === 0}
-    <EmptyState
-      art="report-pages"
-      title="No glucose readings in this period"
-      body="Select a longer period."
-    />
+    <EmptyState art="report-pages" title="No glucose readings in this period" />
   {:else if trend}
     <Card.Root>
       <Card.Content class="space-y-2 p-4 @md:p-6">
-        <TimeInRangeTrendChart {buckets} bucketSize={choice.bucketSize} />
+        <TimeInRangeTrendChart {buckets} {bucketSize} />
         <p class="text-center text-xs text-muted-foreground">
           In range is
           {bgRange(trend.thresholds?.targetBottom ?? 0, trend.thresholds?.targetTop ?? 0)}.
@@ -175,7 +183,7 @@
             {@const range = bucket.timeInRange}
             <Table.Row>
               <Table.Cell>
-                {bucketName(bucket, choice.bucketSize)}
+                {bucketName(bucket, bucketSize)}
                 {#if bucket.isInProgress}
                   <span class="text-muted-foreground">(not finished)</span>
                 {/if}

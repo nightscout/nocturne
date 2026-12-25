@@ -1,13 +1,12 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Sleep;
-using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Sleep.Report;
 using Nocturne.Core.Models.V4;
 
@@ -41,11 +40,11 @@ public class SleepReportService : ISleepReportService
         ILogger<SleepReportService> logger)
     {
         _sessions = sessions;
-        _glucose = glucose;
+        _glucose  = glucose;
         _patientRecord = patientRecord;
         _weekStart = weekStart;
         _time = timeProvider;
-        _logger = logger;
+        _logger   = logger;
     }
 
     /// <summary>
@@ -87,16 +86,16 @@ public class SleepReportService : ISleepReportService
         // Kind=Utc so Npgsql accepts the bounds against timestamptz (same normalization
         // GetTrends applies); the ±1–2 day padding absorbs any timezone offset when the
         // session's own timezone shifts its night key.
-        var midnight = DateTime.SpecifyKind(displayDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+        var midnight   = DateTime.SpecifyKind(displayDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
         var sessions = await _sessions.GetSessionsAsync(
-            from: midnight.AddDays(-1),
-            to: midnight.AddDays(2),
-            type: null,
-            source: null,
-            limit: int.MaxValue,
-            offset: 0,
-            descending: false,
-            includeStages: true,
+            from:              midnight.AddDays(-1),
+            to:                midnight.AddDays(2),
+            type:              null,
+            source:            null,
+            limit:             int.MaxValue,
+            offset:            0,
+            descending:        false,
+            includeStages:     true,
             cancellationToken: ct);
 
         var session = SleepReportCalculator.DeduplicateToOnePerNight(sessions)
@@ -111,17 +110,17 @@ public class SleepReportService : ISleepReportService
         DateTime from, DateTime to, CancellationToken ct)
     {
         var raw = await _glucose.GetForAnalyticsAsync(
-            from: from,
-            to: to,
-            device: null,
-            source: null,
-            limit: int.MaxValue,
-            offset: 0,
-            descending: false,
+            from:           from,
+            to:             to,
+            device:         null,
+            source:         null,
+            limit:          int.MaxValue,
+            offset:         0,
+            descending:     false,
             afterTimestamp: null,
-            afterId: null,
-            ct: ct,
-            streams: GlucoseStreams.Canonical);
+            afterId:        null,
+            ct:             ct,
+            streams:        GlucoseStreams.Canonical);
         return raw.ToList();
     }
 
@@ -132,25 +131,25 @@ public class SleepReportService : ISleepReportService
         var glucoseReadings = await ReadCanonicalGlucoseAsync(session.StartTime, session.EndTime, ct);
 
         var thresholds = new GlycemicThresholds();
-        var stages = session.Stages ?? [];
+        var stages    = session.Stages ?? [];
         var breakdown = SleepReportCalculator.ComputeStageBreakdown(session);
         breakdown.ReferenceRanges = await ResolveReferenceRangesAsync(ct);
-        var tir = SleepReportCalculator.ComputeOvernightTir(session, glucoseReadings, thresholds);
-        var hypos = SleepReportCalculator.ComputeHypoEvents(session, glucoseReadings, stages, thresholds);
-        var dawn = SleepReportCalculator.ComputeDawnPhenomenon(session, glucoseReadings);
+        var tir       = SleepReportCalculator.ComputeOvernightTir(session, glucoseReadings, thresholds);
+        var hypos     = SleepReportCalculator.ComputeHypoEvents(session, glucoseReadings, stages, thresholds);
+        var dawn      = SleepReportCalculator.ComputeDawnPhenomenon(session, glucoseReadings);
         var wakeEvents = SleepReportCalculator.ComputeWakeEvents(session, stages, glucoseReadings);
         var (score, scoreSource) = SleepReportCalculator.ResolveScore(session, hypos.Count, breakdown);
 
         return new SleepSingleNightReport
         {
-            Session = session,
-            Score = score,
-            ScoreSource = scoreSource ?? SleepScoreSource.Computed,
+            Session        = session,
+            Score          = score,
+            ScoreSource    = scoreSource ?? SleepScoreSource.Computed,
             StageBreakdown = breakdown,
-            OvernightTir = tir,
-            HypoEvents = hypos,
+            OvernightTir   = tir,
+            HypoEvents     = hypos,
             DawnPhenomenon = dawn,
-            WakeEvents = wakeEvents,
+            WakeEvents     = wakeEvents,
         };
     }
 
@@ -167,13 +166,13 @@ public class SleepReportService : ISleepReportService
             : LocalSlotBinning.UtcDays(from, to);
         var days = localDays.Select(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToList();
         var allSessions = await _sessions.GetSessionsAsync(
-            from: from,
-            to: to,
-            type: null,
-            source: source,
-            limit: int.MaxValue,
-            offset: 0,
-            descending: false,
+            from:              from,
+            to:                to,
+            type:              null,
+            source:            source,
+            limit:             int.MaxValue,
+            offset:            0,
+            descending:        false,
             cancellationToken: ct);
 
         var daysInRange = days.Count;
@@ -191,7 +190,7 @@ public class SleepReportService : ISleepReportService
             : (IReadOnlyList<SleepSession>)allSessions.ToList();
 
         var glucoseFrom = sessions.Min(s => s.StartTime);
-        var glucoseTo = sessions.Max(s => s.EndTime);
+        var glucoseTo   = sessions.Max(s => s.EndTime);
 
         var allGlucose = await ReadCanonicalGlucoseAsync(glucoseFrom, glucoseTo, ct);
 
@@ -208,16 +207,16 @@ public class SleepReportService : ISleepReportService
             })
             .ToList();
         var summary = SleepReportCalculator.ComputeTrendsSummary(nights, daysInRange, referenceRanges);
-        var weeks = localDays.Count == 0
+        var weeks   = localDays.Count == 0
             ? []
             : SleepReportCalculator.ComputeWeekSummaries(
                 nights, localDays[0], localDays[^1], await _weekStart.ResolveAsync(ct));
 
         return new SleepTrendsReport
         {
-            Days = days,
-            Nights = nights,
-            Weeks = weeks,
+            Days    = days,
+            Nights  = nights,
+            Weeks   = weeks,
             Summary = summary,
         };
     }

@@ -28,7 +28,7 @@ public sealed class TimeInRangeTrendReader(
     public async Task<TimeInRangeTrend> ReadAsync(TrendPeriod period, TrendBucketSize size, CancellationToken ct)
     {
         var population = await patientRecords.GetTargetPopulationAsync(ct);
-        var trend = new TimeInRangeTrend { Thresholds = statisticsService.HourlyBandThresholds(population) };
+        var trend = new TimeInRangeTrend { BucketSize = size, Thresholds = statisticsService.HourlyBandThresholds(population) };
 
         var clock = await tenantClock.ResolveAsync(ct);
         if (clock.Zone is not { } zone)
