@@ -1,5 +1,6 @@
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Treatments;
@@ -57,7 +58,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             ? MapStateSpans(pumpModeRaw, StateSpanCategory.PumpMode, span => context.Suspensions.EndOf(span, context.NowMills))
             : [];
         if (context.StateSpans.TryGetValue(StateSpanCategory.LoopSuspension, out var loopSuspensions))
-            pumpModeSpans = [.. pumpModeSpans.Concat(MapLoopSuspensions(loopSuspensions)).OrderByDescending(s => s.StartMills)];
+            pumpModeSpans = [.. pumpModeSpans.Concat(MapLoopSuspensions(loopSuspensions, pumpModeSpans)).OrderByDescending(s => s.StartMills)];
         var profileSpans = MapProfileSegments(context.ProfileSegments);
         var overrideSpans = context.StateSpans.TryGetValue(StateSpanCategory.Override, out var overrideRaw)
             ? MapStateSpans(overrideRaw, StateSpanCategory.Override)
@@ -171,19 +172,36 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
     /// <summary>
     /// The loop suspensions as the pump-mode lane draws them: the loop off. The lane needs a narrower scope than the
-    /// treatments they were uploaded as, so none of a treatment's own fields go with them.
+    /// treatments they were uploaded as, so none of a treatment's own fields go with them. AAPS reports a disconnected or
+    /// suspended pump in its status and as a treatment, so the time <paramref name="pumpModes"/> draw as such is left out.
     /// </summary>
-    private static IEnumerable<ChartStateSpanDto> MapLoopSuspensions(IEnumerable<StateSpan> spans) =>
-        spans.Where(s => s.State != nameof(LoopSuspensionState.Running) && s.EndMills != s.StartMills)
-            .Select(s => new ChartStateSpanDto
+    private static IEnumerable<ChartStateSpanDto> MapLoopSuspensions(
+        IEnumerable<StateSpan> spans, IEnumerable<ChartStateSpanDto> pumpModes)
+    {
+        var drawn = IntervalSet.Of(pumpModes
+            .Where(s => PumpModeLines.ModeOf(s.State) is PumpModeState.Off or PumpModeState.Suspended)
+            .Select(s => new MillsInterval(s.StartMills, s.EndMills ?? long.MaxValue)));
+        var pieces = new List<ChartStateSpanDto>();
+        foreach (var span in spans.Where(s => s.State != nameof(LoopSuspensionState.Running) && s.EndMills != s.StartMills))
+        {
+            var first = true;
+            drawn.ForEachGap(span.StartMills, span.EndMills ?? long.MaxValue, (start, end) =>
             {
-                Id = s.Id ?? "",
-                Category = StateSpanCategory.LoopSuspension,
-                State = nameof(PumpModeState.Off),
-                StartMills = s.StartMills,
-                EndMills = s.EndMills,
-                Color = ChartColor.PumpModeOff,
+                pieces.Add(new ChartStateSpanDto
+                {
+                    Id = first ? span.Id ?? "" : $"{span.Id}@{start}",
+                    Category = StateSpanCategory.LoopSuspension,
+                    State = nameof(PumpModeState.Off),
+                    StartMills = start,
+                    EndMills = end == long.MaxValue ? null : end,
+                    Color = ChartColor.PumpModeOff,
+                });
+                first = false;
             });
+        }
+
+        return pieces;
+    }
 
     /// <summary>
     /// Gives each span without an id, as a share is served them, a key the chart can merge two loads by. It is made of

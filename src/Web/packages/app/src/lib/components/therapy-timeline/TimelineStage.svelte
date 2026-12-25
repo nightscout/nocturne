@@ -5,7 +5,6 @@
    * run through every lane.
    */
   import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
-  import { scaleTime } from "d3-scale";
   import {
     ProfileAttribute,
     type StateSpanCategory,
@@ -38,6 +37,7 @@
     type GlucoseThresholds,
     type RunPoint,
   } from "@nocturne/charts/core";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
   import GapNote from "./GapNote.svelte";
@@ -50,6 +50,7 @@
     fractionOf,
     isSwitch,
   } from "./timeline-format.js";
+  import { zonedTicks, type AxisTick } from "./zoned-ticks.js";
 
   interface StageSpan {
     id: string;
@@ -215,18 +216,11 @@
     changes.filter((c) => (c.mills ?? 0) > from && (c.mills ?? 0) < to)
   );
 
-  const ticks = $derived(
-    scaleTime()
-      .domain([new Date(from), new Date(to)])
-      .ticks(7)
-  );
+  const zone = $derived(reportTimeZone());
+  const ticks = $derived(zonedTicks([from, to], zone, 7));
 
-  function isMidnight(tick: Date): boolean {
-    return tick.getHours() === 0 && tick.getMinutes() === 0;
-  }
-
-  function tickLabel(tick: Date): string {
-    return isMidnight(tick) ? formatShortDate(tick) : hourLabel(tick);
+  function tickLabel(tick: AxisTick): string {
+    return tick.midnight ? formatShortDate(tick.mills, false, zone) : hourLabel(tick.mills, zone);
   }
 
   const worded = (spans: StageSpan[], label: (span: StageSpan) => string) =>
@@ -433,7 +427,7 @@
           {#if readout}Time{/if}
         </dt>
         <dd class="h-4 truncate leading-4 font-medium">
-          {readingAt === null ? "" : formatMediumDateTime(new Date(readingAt))}
+          {readingAt === null ? "" : formatMediumDateTime(readingAt, zone)}
         </dd>
       </div>
       {#each readoutKeys as key, i (key)}
@@ -661,7 +655,7 @@
             class="pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2"
             aria-label="{isSwitch(change)
               ? 'Profile switch'
-              : 'Profile edit'}, {formatDateTimeCompact(new Date(change.mills ?? 0))}"
+              : 'Profile edit'}, {formatDateTimeCompact(change.mills ?? 0, zone)}"
             aria-pressed={selected}
             onclick={() => onSelectChange?.(change.mills ?? 0)}
           >
@@ -687,14 +681,13 @@
   <div class="grid grid-cols-[var(--tl-label)_minmax(0,1fr)_var(--tl-axis)] border-t border-border">
     <div></div>
     <div class="relative h-5 text-2xs text-muted-foreground tabular-nums" aria-hidden="true">
-      {#each ticks as tick (tick.getTime())}
+      {#each ticks as tick (tick.mills)}
         <span
-          class="absolute top-1 left-(--tick-left) -translate-x-1/2 whitespace-nowrap {isMidnight(
-            tick
-          ) || to - from <= DAY_MS
+          class="absolute top-1 left-(--tick-left) -translate-x-1/2 whitespace-nowrap {tick.midnight ||
+          to - from <= DAY_MS
             ? ''
             : 'max-sm:hidden'}"
-          style:--tick-left="{fractionOf(tick.getTime(), from, to) * 100}%"
+          style:--tick-left="{fractionOf(tick.mills, from, to) * 100}%"
         >
           {tickLabel(tick)}
         </span>

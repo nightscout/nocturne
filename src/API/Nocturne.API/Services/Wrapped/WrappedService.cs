@@ -68,7 +68,7 @@ public sealed class WrappedService(
         if (zone is null)
             return Result(WrappedUnavailableReason.NoTimeZone);
 
-        var key = string.Join(':', WrappedLimits.CacheFamily, "data", ZoneIdOf(zone), PeriodKey(opening), DateKey(calendar.Today(zone)));
+        var key = string.Join(':', TenantCacheFamily.Wrapped, "data", ZoneIdOf(zone), PeriodKey(opening), DateKey(calendar.Today(zone)));
         var check = await cache.GetOrSetAsync(
             key,
             async () =>
@@ -90,7 +90,7 @@ public sealed class WrappedService(
         WrappedOpening opening, WrappedUnit unit, bool? hour12, string zoneId, DateOnly today, Guid subject, WrappedAccess access,
         string? region) =>
         string.Join(':',
-            WrappedLimits.CacheFamily, "story", opening.Year.ToString(CultureInfo.InvariantCulture), PeriodKey(opening), unit,
+            TenantCacheFamily.Wrapped, "story", opening.Year.ToString(CultureInfo.InvariantCulture), PeriodKey(opening), unit,
             hour12 is { } twelve ? (twelve ? "12" : "24") : "-", zoneId, DateKey(today), subject.ToString("N"), access.Key,
             region ?? "-");
 

@@ -1,4 +1,4 @@
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { ownMessage } from "#lib/utils/own-message.js";
 
 const reasonMessages: Record<ConnectorSyncReason, string> = {
@@ -85,6 +85,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
   [ConnectorSyncReason.MyLifePatientUnknown]:
     "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want.",
+  [ConnectorSyncReason.RemoteDeletesHeld]:
+    "More than 100 of your entries are not on the other Nocturne now. Nocturne did not delete them here. Make sure that the address in the connector settings is correct.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",
@@ -147,12 +149,22 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
+const sourceEndMessages: Record<ConnectorSourceEnd, string> = {
+  [ConnectorSourceEnd.MyLifeCloud]:
+    "mylife Cloud ends, so mylife syncs can fail permanently. The data that is already in Nocturne stays. To get new data from CamAPS FX, use the Glooko connector. That data arrives about 2 hours late, so alerts on it are late too. The page of the mylife connector tells you more.",
+};
+
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
- * one.
+ * one. A `sourceEnd` that the server serves beside the reason adds its own sentences.
  */
-export function syncReasonText(reason: ConnectorSyncReason | string | null | undefined): string {
-  return knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
+export function syncReasonText(
+  reason: ConnectorSyncReason | string | null | undefined,
+  sourceEnd?: ConnectorSourceEnd | null
+): string {
+  const text = knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
+  const end = ownMessage(sourceEndMessages, sourceEnd);
+  return end ? `${text} ${end}` : text;
 }
 
 export function knownSyncReasonText(
