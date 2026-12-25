@@ -84,6 +84,17 @@ internal sealed class PumpSuspensionFold
     /// <summary>How long a suspension holds with no status that confirms it: as long as an open one is read.</summary>
     public static readonly TimeSpan Expiry = TempBasal.MaxDuration;
 
+    /// <summary>
+    /// How old the last status that said suspended may be for one that says delivering to tell when the pump resumed.
+    /// </summary>
+    /// <remarks>
+    /// A loop sends a pump status every five minutes, so one can be lost and the next can come late. A longer limit would
+    /// withhold more basal that nobody knows was not delivered, up to its length. With an app that sends less often, readers
+    /// end a suspension at the first delivery in it, which can be hours too early: the direction
+    /// <see cref="PumpSuspensions.Until"/> calls the safe one.
+    /// </remarks>
+    public static readonly TimeSpan Confirmed = TimeSpan.FromMinutes(15);
+
     private static readonly string Suspended = PumpModeState.Suspended.ToString();
     private static readonly IReadOnlySet<PumpTransition.Suspend> NoSuspends = new HashSet<PumpTransition.Suspend>();
 

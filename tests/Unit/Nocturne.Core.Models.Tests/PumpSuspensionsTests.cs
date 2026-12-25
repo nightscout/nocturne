@@ -267,6 +267,17 @@ public class PumpSuspensionsTests
             .Should().Equal((1, 3));
     }
 
+    /// <summary>AAPS sends no flag, only the text of its running mode.</summary>
+    [Fact]
+    public void ADeliveryBetweenStatusesWhoseTextSaysSuspended_EndsNoSuspension()
+    {
+        PumpSnapshot Texted(double atHours, string text) => new() { Timestamp = Start.AddHours(atHours), PumpStatus = text };
+        var (suspended, delivering) = (PumpSnapshotSuspension.SuspendedTexts[0], PumpSnapshotSuspension.DeliveringTexts[0]);
+
+        Resumed(Span(1, null), [], [BolusAt(3)], statuses: [Texted(2.95, suspended), Texted(3.05, suspended)]).Should().Equal((1, 25));
+        Resumed(Span(1, null), [], [BolusAt(3)], statuses: [Texted(2.95, suspended), Texted(3.05, delivering)]).Should().Equal((1, 3));
+    }
+
     [Fact]
     public void ASuspensionWithOnlyDeliveriesTheStatusesContradict_RunsToItsCapOrItsEnd()
     {

@@ -782,6 +782,24 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     }
 
     /// <summary>
+    /// AAPS says suspended by the text of its running mode. Its late status at 20 joins the one at 25 to the run from 0, as one
+    /// with the flag does.
+    /// </summary>
+    [Fact]
+    public async Task ALateStatusWhoseTextSaysSuspended_JoinsTheRun()
+    {
+        static DeviceStatus Texted(int hour) => Sent(hour * Hour, "openaps://aaps",
+            new PumpStatus { Status = new PumpStatusDetails { Status = Nocturne.Core.Models.V4.PumpSnapshotSuspension.SuspendedTexts[0] } });
+        await UploadAsync(0, Texted(0));
+        await FoldAsync("40 D40");
+        await UploadAsync(41 * Hour, Texted(25));
+
+        await UploadAsync(42 * Hour, Texted(20));
+
+        Text(await SuspensionsAsync()).Should().Be("0-24 25-25.25");
+    }
+
+    /// <summary>
     /// The suspension at 9:55 was stored open, though the status at 10 that says when the pump resumed is stored. The next
     /// one that repeats it ends the suspension there, not at its own time.
     /// </summary>

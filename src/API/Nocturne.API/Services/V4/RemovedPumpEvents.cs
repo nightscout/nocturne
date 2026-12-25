@@ -283,7 +283,7 @@ internal sealed class RemovedPumpEvents(
                 : null;
         var next = await FirstDeliveringAfterAsync(opener?.SentAt ?? open.StartTimestamp, ct);
         if (next is not null
-            && !(await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct)).Any(p => p.Suspended == true))
+            && !(await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct)).Any(p => p.SaysSuspended() == true))
             next = await snapshots.GetFirstSuspendedAsync(next.Timestamp, before: null, ct) is { } suspended
                 ? await FirstDeliveringAfterAsync(suspended.Timestamp, ct)
                 : null;
@@ -297,7 +297,7 @@ internal sealed class RemovedPumpEvents(
             return null;
 
         var last = (await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct))
-            .Where(p => p.Suspended == true && p.Timestamp < next.Timestamp).MaxBy(p => p.Timestamp);
+            .Where(p => p.SaysSuspended() == true && p.Timestamp < next.Timestamp).MaxBy(p => p.Timestamp);
         var resume = PumpModeFolder.ResumeOf(next, last);
         if (resume.SuspendedAt is not null)
             resume = resume with { SuspendedSince = await SuspendedRun.SinceAsync(snapshots, last!.Timestamp, storedBy: null, ct) };

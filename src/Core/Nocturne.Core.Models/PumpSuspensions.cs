@@ -105,7 +105,7 @@ public sealed class PumpSuspensions
     {
         Reading[] readings =
         [
-            .. statuses.Select(s => new Reading(s.Mills, RecordTime.ParseUploaded(s.Clock)?.ToMills(), s.Suspended, s.Device))
+            .. statuses.Select(s => new Reading(s.Mills, RecordTime.ParseUploaded(s.Clock)?.ToMills(), s.SaysSuspended(), s.Device))
                 .OrderBy(r => r.Sent),
         ];
         long[] deliveries = [.. DeliveriesIn(tempBasals, boluses).Where(at => !SuspendedAround(readings, at))];
