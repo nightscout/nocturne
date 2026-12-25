@@ -5,6 +5,8 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
   type Connection,
 } from "@nocturne/api-client";
 import ConnectionRow from "./ConnectionRow.svelte";
@@ -52,5 +54,22 @@ describe("ConnectionRow", () => {
       .element(page.getByText(/The token has no right to read sleep sessions/))
       .toBeVisible();
     await expect.element(page.getByText("Active", { exact: true })).toBeVisible();
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await render(ConnectionRow, {
+      connection: {
+        ...connection,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+      windowDays: 30,
+      onclick: () => {},
+    });
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
   });
 });

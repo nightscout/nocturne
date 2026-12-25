@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Net;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,8 @@ public class NocturneRemoteBackgroundSyncAuthTests
             new ConnectorServerResolver<NocturneRemoteConnectorConfiguration>(null, null, null),
             Mock.Of<ILogger<NocturneRemoteConnectorService>>(),
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             publisher: null, timeProvider: TimeProvider.System);
     }
 

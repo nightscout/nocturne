@@ -10,6 +10,7 @@
   import {
     reportCategories,
     reportPagePath,
+    reportViewer,
     visibleReportCategories,
   } from "#lib/navigation/report-navigation.svelte.js";
   import { cn } from "#lib/utils/index.js";
@@ -26,10 +27,7 @@
   );
   const reachable = $derived(
     family
-      ? (visibleReportCategories({
-          grantedScopes: page.data.effectivePermissions ?? [],
-          anonymous: !page.data.user,
-        })
+      ? (visibleReportCategories(reportViewer(page.data))
           .find((c) => c.id === family.id)
           ?.reports.filter((r) => r.status === "available") ?? [])
       : []
