@@ -31,8 +31,8 @@ const lines = (angle: number, gap: number): Texture => ({ kind: "lines", angle, 
 const solid: Texture = { kind: "solid" };
 
 /**
- * Lightest to heaviest, for scales whose steps are ordered by severity (GRI zones, eHbA1c zones,
- * detection confidence): heavier ink means worse.
+ * Lightest to heaviest, for scales whose steps are ordered by severity (GRI zones, detection
+ * confidence): heavier ink means worse.
  */
 const ORDINAL: readonly Texture[] = [
   solid,
@@ -132,11 +132,6 @@ export const CHART_TEXTURES = {
   "gri-zone-c": { color: "var(--gri-zone-c)", texture: ORDINAL[2] },
   "gri-zone-d": { color: "var(--gri-zone-d)", texture: ORDINAL[3] },
   "gri-zone-e": { color: "var(--gri-zone-e)", texture: ORDINAL[4] },
-
-  "ehba1c-zone-healthy": { color: "var(--ehba1c-zone-healthy)", texture: ORDINAL[0] },
-  "ehba1c-zone-target": { color: "var(--ehba1c-zone-target)", texture: ORDINAL[1] },
-  "ehba1c-zone-high": { color: "var(--ehba1c-zone-high)", texture: ORDINAL[3] },
-  "ehba1c-zone-very-high": { color: "var(--ehba1c-zone-very-high)", texture: ORDINAL[4] },
 
   "cluster-low": { color: "var(--cluster-low)", texture: ORDINAL[1] },
   "cluster-medium": { color: "var(--cluster-medium)", texture: ORDINAL[2] },
