@@ -908,6 +908,7 @@ in §3 plus:
   selected reading can therefore move back in time, to a reading the primary sent before the other CGM's.
   Nothing is written at the instant the primary falls silent, so the sweep evaluates the reading the
   selection falls back to, as a reading with no recorded evaluation (§5.2).
+  The forecast Nocturne computes itself is not the primary's: it starts from the newest reading of any CGM.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
