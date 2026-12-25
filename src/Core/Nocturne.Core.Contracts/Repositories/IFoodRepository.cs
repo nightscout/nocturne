@@ -24,22 +24,17 @@ public interface IFoodRepository
     /// </summary>
     Task<IReadOnlyDictionary<Guid, Food>> GetFoodsByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
 
-    /// <param name="type">The food type to filter by</param>
-    /// <returns>Collection of food entries of the specified type</returns>
+    /// <summary>The foods of <paramref name="type"/>, ordered by name.</summary>
     Task<IEnumerable<Food>> GetFoodByTypeAsync(
         string type,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>
-    /// Get food entries with advanced filtering options including type filter
+    /// A page of the foods <paramref name="findQuery"/>, a legacy find read through
+    /// <see cref="Nocturne.Core.Models.Queries.FindQuery"/>, selects, of <paramref name="type"/> only when it is
+    /// given, ordered by name, descending when <paramref name="reverseResults"/> is <c>true</c>.
     /// </summary>
-    /// <param name="count">Maximum number of food entries to return</param>
-    /// <param name="skip">Number of food entries to skip</param>
-    /// <param name="findQuery">Optional legacy find, read through <see cref="Nocturne.Core.Models.Queries.FindQuery"/>.</param>
-    /// <param name="type">Optional food type filter</param>
-    /// <param name="reverseResults">Whether to reverse the order of results</param>
-    /// <returns>Collection of food entries matching the filter</returns>
     Task<IEnumerable<Food>> GetFoodWithAdvancedFilterAsync(
         int count = 10,
         int skip = 0,
@@ -54,8 +49,6 @@ public interface IFoodRepository
     /// the v3 <c>history/{lastModified}</c> endpoint. The page ends on a millisecond boundary, so it
     /// may exceed <paramref name="limit"/>.
     /// </summary>
-    /// <param name="cursorMills">The client's cursor, in Unix milliseconds.</param>
-    /// <param name="limit">The page size.</param>
     Task<ModifiedSincePage<Food>> GetFoodModifiedSinceAsync(
         long cursorMills,
         int limit,
@@ -64,11 +57,8 @@ public interface IFoodRepository
 
     /// <summary>
     /// Create multiple food entries. Foods of one batch that share an id are one food, the last posted;
-    /// each is answered as that food.
+    /// each is answered as that food. An import (<see cref="WriteOrigin.Backfill"/>) is not announced to clients.
     /// </summary>
-    /// <param name="foods">The food entries to create</param>
-    /// <param name="origin">Whether clients are told of the write: an import is not announced.</param>
-    /// <returns>Collection of created food entries</returns>
     Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
         WriteOrigin origin,
@@ -94,7 +84,6 @@ public interface IFoodRepository
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="food">The updated food data</param>
     /// <returns>The updated food entry, or null if not found</returns>
     Task<Food?> UpdateFoodAsync(
         string id,
@@ -102,17 +91,17 @@ public interface IFoodRepository
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="origin">Whether clients are told of the delete: an import is not announced.</param>
+    /// <summary>
+    /// Deletes the food <paramref name="id"/> names. An import (<see cref="WriteOrigin.Backfill"/>) is not
+    /// announced to clients.
+    /// </summary>
     /// <returns>True if deleted, false if not found</returns>
     Task<bool> DeleteFoodAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>The deleted foods <paramref name="id"/> names, under any key a read by id resolves.</summary>
     Task<IReadOnlyList<StoredTombstone>> GetFoodTombstonesAsync(string id, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Deletes the food entries a legacy <c>find</c> selects.
-    /// </summary>
-    /// <param name="find">The find, in either wire form. It must carry a condition.</param>
+    /// <summary>Deletes the food entries a legacy <c>find</c>, in either wire form, selects.</summary>
     /// <exception cref="ArgumentException">
     /// The find has no condition, or names a field or operator the food collection cannot filter on.
     /// </exception>
@@ -120,11 +109,9 @@ public interface IFoodRepository
     Task<long> BulkDeleteFoodAsync(string? find, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Count food entries with optional filtering including type filter
+    /// Count the foods <see cref="GetFoodWithAdvancedFilterAsync"/> pages through for the same
+    /// <paramref name="findQuery"/> and <paramref name="type"/>.
     /// </summary>
-    /// <param name="findQuery">Optional legacy find, read through <see cref="Nocturne.Core.Models.Queries.FindQuery"/>.</param>
-    /// <param name="type">Optional food type filter</param>
-    /// <returns>Number of food entries matching the filter</returns>
     Task<long> CountFoodAsync(
         string? findQuery = null,
         string? type = null,
@@ -132,10 +119,10 @@ public interface IFoodRepository
     );
 
     /// <summary>
-    /// Foods whose name, category or subcategory contains <paramref name="text"/>, ignoring case, ordered by name.
-    /// This is the V4 free-text search, distinct from the legacy <c>find</c> syntax.
+    /// Foods whose name, category or subcategory contains <paramref name="text"/>, ignoring case, or every food
+    /// when it is null or empty, ordered by name. This is the V4 free-text search, distinct from the legacy
+    /// <c>find</c> syntax.
     /// </summary>
-    /// <param name="text">The text to look for; null or empty matches every food.</param>
     Task<IEnumerable<Food>> SearchFoodAsync(
         string? text,
         int count = 10,

@@ -14,7 +14,7 @@ namespace Nocturne.API.Services.V4;
 /// such record is folded again in the uploads the server stored them in
 /// (<see cref="IDeviceStatusService.ReplayPumpModesAsync"/>, <see cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>).
 /// The spans then are what the folds make of the records, with what no fold makes carried over from the
-/// rows they replace (<see cref="IStateSpanRepository.CarryPumpModeSpansAsync"/>,
+/// rows they replace (<see cref="IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>,
 /// <see cref="IStateSpanRepository.KeepPumpModeSpanEndsAsync"/>). A rebuilt span is a new row, with a new id.
 /// </summary>
 /// <remarks>
@@ -24,13 +24,14 @@ namespace Nocturne.API.Services.V4;
 /// (<see cref="IStateSpanRepository.GetPumpModeWindowStartAsync"/>) and no span in it was opened by a
 /// record dated before it (<see cref="IDeviceStatusService.PumpSuspensionWindowStartAsync"/>).</para>
 /// <para>One run resets the window, each run after folds the next uploads holding a page of records, and
-/// the last keeps the ends of the rows replaced. The cursor holds the window's start in whole minutes since
+/// the last carries what an upload that arrived meanwhile left uncarried
+/// (<see cref="IStateSpanRepository.CarryPumpModeSpansFromAsync"/>) and keeps the ends of the rows replaced. The cursor holds the window's start in whole minutes since
 /// the Unix epoch (<see cref="JobCursor.Page"/>) and when the server stored the last upload folded
 /// (<see cref="JobCursor.At"/>): unset until the reset, and <see cref="ResetDone"/> after it. A run that
 /// throws, is cancelled or loses its lease is run again from the same cursor, so the uploads it folded are
-/// folded again, which writes nothing new. The reset is a run of its own so that a fold that fails is never
-/// followed by a second reset: that would delete the rows the failed fold wrote, and the user's edits are
-/// carried from the latest rows deleted.</para>
+/// folded again, which writes nothing new: what a fold ends, opens and carries is one transaction. The reset
+/// is a run of its own so that a fold that fails is never followed by a second reset: that would delete the
+/// rows the failed fold wrote, with what a person changed on them.</para>
 /// <para>An upload of pump snapshots none of the folds can open or end a span for
 /// (<see cref="IDeviceStatusService.GetPumpModeTransitionsAsync"/>) is not folded again: most snapshots
 /// repeat the state of the one before, and until the last fold the window has no current pump mode. One that holds
@@ -123,10 +124,10 @@ internal static class PumpModeSpanRefold
     /// One run of the rebuild of the window starting at <paramref name="startMinute"/>: the reset when
     /// <paramref name="at"/> is unset, else the fold of the uploads stored after it.
     /// </summary>
-    /// <param name="moveEndsWithStarts">
-    /// What <see cref="IStateSpanRepository.KeepPumpModeSpanEndsAsync"/> is given: true for a rebuild after the
-    /// clocks the spans start at were corrected.
-    /// </param>
+    /// <remarks>
+    /// <paramref name="moveEndsWithStarts"/> is what <see cref="IStateSpanRepository.KeepPumpModeSpanEndsAsync"/> is given:
+    /// true for a rebuild after the clocks the spans start at were corrected.
+    /// </remarks>
     public static async Task<JobOutcome> RunAsync(
         JobRun run, int startMinute, DateTimeOffset? at, PumpFoldSpans spans, bool moveEndsWithStarts, int inputsPerRun,
         ILogger logger, CancellationToken ct)
@@ -181,10 +182,11 @@ internal static class PumpModeSpanRefold
             suspended = null;
 
             List<Guid> ids = [.. upload.Select(i => i.Record.Id)];
-            var opened = upload[0].Status
-                ? await statuses.ReplayPumpModesAsync(ids, WriteOrigin.Backfill, moveEndsWithStarts, ct)
-                : await treatments.ReplayPumpSuspensionsAsync(ids, WriteOrigin.Backfill, ct);
-            await store.CarryPumpModeSpansAsync(Carried(upload, opened, spans), WriteOrigin.Backfill, spans, ct);
+            if (upload[0].Status)
+                await statuses.ReplayPumpModesAsync(ids, WriteOrigin.Backfill, moveEndsWithStarts, spans, ct);
+            else
+                await treatments.ReplayPumpSuspensionsAsync(ids, WriteOrigin.Backfill, ct);
+            await store.CarryPumpModeSpansAsync(OwnKeys(upload, spans), WriteOrigin.Backfill, spans, ct);
             folded += upload.Count;
         }
 
@@ -194,6 +196,7 @@ internal static class PumpModeSpanRefold
         if (more)
             return JobOutcome.Resume(new JobCursor(At: new DateTimeOffset(StoredAt(inputs[^1])), Page: startMinute), run.StartedAt);
 
+        await store.CarryPumpModeSpansFromAsync(from, WriteOrigin.Backfill, spans, ct);
         await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Backfill, spans, moveEndsWithStarts, ct);
         return JobOutcome.Done;
     }
@@ -230,25 +233,15 @@ internal static class PumpModeSpanRefold
     }
 
     /// <summary>
-    /// The keys of the spans the fold of <paramref name="upload"/> opened, and of every span its own records can
-    /// open, with its arrival. A run stopped part-way, by a failure, a cancellation or a lost lease, may have folded
-    /// the upload and not carried it, and folding it again opens nothing; carrying a span again writes nothing.
+    /// The keys of every span the records of <paramref name="upload"/> can open, with its arrival. The fold carries the
+    /// spans it opens itself. One an upload that arrived since the reset opened is stored when the rebuild comes to
+    /// its record, which then opens nothing, and its replaced row is still to be carried, before the uploads after it
+    /// are folded against its arrival.
     /// </summary>
-    /// <remarks>
-    /// A fold can also open the span of a record stored before the upload: a suspend inside what a late resume cut, or
-    /// the status after a late one. A run stopped before it carried that span leaves it uncarried, since only
-    /// <paramref name="opened"/> names it.
-    /// </remarks>
-    private static Dictionary<string, DateTime> Carried(
-        List<Input> upload, IReadOnlyDictionary<string, DateTime> opened, PumpFoldSpans spans)
-    {
-        var carried = upload.SelectMany(i => KeysOf(i, spans).Select(key => (Key: key, i.Record.ArrivedAt)))
+    private static Dictionary<string, DateTime> OwnKeys(List<Input> upload, PumpFoldSpans spans) =>
+        upload.SelectMany(i => KeysOf(i, spans).Select(key => (Key: key, i.Record.ArrivedAt)))
             .DistinctBy(k => k.Key)
             .ToDictionary(k => k.Key, k => k.ArrivedAt, StringComparer.Ordinal);
-        foreach (var (key, arrived) in opened)
-            carried[key] = arrived;
-        return carried;
-    }
 
     private static IEnumerable<string> KeysOf(Input input, PumpFoldSpans spans)
     {

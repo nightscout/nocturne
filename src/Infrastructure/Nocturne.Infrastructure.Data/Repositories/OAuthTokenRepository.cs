@@ -322,9 +322,10 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     /// Runs only over a unit of work, where the owner has staged the grants' revocation on the same
     /// context: the two save together, so no token is revoked under a grant that stays live, and the
     /// grants' <c>RevokedAt</c>, unsaved at this point, cannot be in the predicate. The token's own
-    /// <c>RevokedAt</c> is, so a rotation that won meanwhile keeps its stamp. Tracked rows rather
-    /// than a bulk update: the callers' tests run on the EF InMemory provider, which has no
-    /// <c>ExecuteUpdate</c>.
+    /// <c>RevokedAt</c> is, so a rotation that won meanwhile keeps its stamp. An expired token is left
+    /// out, since <see cref="DeleteExpiredRefreshTokensAsync"/> may delete it before the save, which
+    /// would fail the revocation of the grant. Tracked rows rather than a bulk update: the callers'
+    /// tests run on the EF InMemory provider, which has no <c>ExecuteUpdate</c>.
     /// </remarks>
     public virtual async Task<int> RevokeRefreshTokensOfGrantsAsync(
         IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct)
@@ -336,7 +337,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
 
         var ids = grantIds.ToList();
         var tokens = await db.OAuthRefreshTokens
-            .Where(t => ids.Contains(t.GrantId) && t.RevokedAt == null)
+            .Where(t => ids.Contains(t.GrantId) && t.RevokedAt == null && t.ExpiresAt > now)
             .ToListAsync(ct);
         foreach (var token in tokens)
         {
@@ -476,6 +477,44 @@ public class OAuthTokenRepository : IOAuthTokenRepository
             .Where(c => c.ExpiresAt < cutoff)
             .ExecuteDeleteAsync(ct);
         return new ExpiredCodeDeletion(deviceCodes, authorizationCodes);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Pinned as <see cref="DeleteExpiredCodesAsync"/> is. It waits for no other transaction: a token that one
+    /// holds is skipped, and so is its successor, whose delete would clear <c>replaced_by_id</c> of the held row.
+    /// A later token of the chain may still go, which unlinks the expired one before it.
+    /// </remarks>
+    public virtual async Task<int> DeleteExpiredRefreshTokensAsync(
+        Guid tenantId, DateTime cutoff, int batchSize, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+        await using var db = await OpenForTenantAsync(tenantId, ct);
+        if (!db.Database.IsNpgsql())
+        {
+            return await db.OAuthRefreshTokens
+                .Where(t => t.ExpiresAt < cutoff)
+                .OrderBy(t => t.ExpiresAt).ThenBy(t => t.Id)
+                .Take(batchSize)
+                .ExecuteDeleteAsync(ct);
+        }
+
+        return await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT id FROM oauth_refresh_tokens
+                WHERE tenant_id = {tenantId} AND expires_at < {cutoff}
+                ORDER BY expires_at, id
+                LIMIT {batchSize}
+                FOR UPDATE SKIP LOCKED)
+            DELETE FROM oauth_refresh_tokens t USING unheld u
+            WHERE t.id = u.id
+              AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens replaced
+                              WHERE replaced.replaced_by_id = t.id
+                                AND replaced.id NOT IN (SELECT id FROM unheld))
+            """,
+            ct);
     }
 
     private static IQueryable<OAuthRefreshTokenEntity> TokensWithGrant(NocturneDbContext db) =>

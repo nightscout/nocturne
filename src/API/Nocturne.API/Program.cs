@@ -143,7 +143,6 @@ else
     builder.Services.AddDataServices();
 }
 
-builder.Services.AddDiscrepancyAnalysisRepository();
 builder.Services.AddAlertRepositories();
 builder.Services.AddV4Repositories();
 builder.Services.AddHealthRepositories();
@@ -158,9 +157,6 @@ builder.Services.AddDataProtection()
     // changed container WORKDIR would do the same.
     .SetApplicationName("Nocturne")
     .PersistKeysToNocturneDb();
-
-// Add compatibility proxy services
-builder.Services.AddCompatibilityProxyServices(builder.Configuration);
 
 // In-process, so entries are lost on restart.
 builder.Services.AddNocturneMemoryCache();
@@ -519,8 +515,6 @@ app.UseMiddleware<AuditContextMiddleware>();
 // rather than 500. No policy names an authentication scheme, so PolicyEvaluator reads context.User
 // directly.
 app.UseAuthorization();
-
-app.UseMiddleware<CompatibilityProxyMiddleware>();
 
 // Map native API controllers
 app.MapControllers();

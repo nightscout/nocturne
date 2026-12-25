@@ -196,11 +196,11 @@ public class MembershipRequestServiceTests : IDisposable
         _notificationService.Verify(n => n.CreateNotificationUnlessActiveAsync(
             _adminSubjectId.ToString(),
             InAppNotificationType.MembershipRequested,
-            It.Is<string>(s => s.Contains("Requester User")),
+            "membership_requested",
             request.Id.ToString(),
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(),
             "Hello",
-            It.IsAny<Dictionary<string, object>?>(),
+            It.Is<Dictionary<string, object>?>(m => m!["requesterName"].Equals("Requester User")),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -336,7 +336,10 @@ public class MembershipRequestServiceTests : IDisposable
         var endedId = Guid.CreateVersion7();
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = endedId, TenantId = _tenantId, SubjectId = _subjectId, AccessEndsAt = _time.GetUtcNow().UtcDateTime.AddSeconds(-1),
+            Id = endedId,
+            TenantId = _tenantId,
+            SubjectId = _subjectId,
+            AccessEndsAt = _time.GetUtcNow().UtcDateTime.AddSeconds(-1),
         });
         await _dbContext.SaveChangesAsync();
         (await _service.CreateRequestAsync(_tenantId, _subjectId, null)).Outcome
@@ -358,7 +361,12 @@ public class MembershipRequestServiceTests : IDisposable
         var ownerRole = Guid.CreateVersion7();
         _dbContext.TenantRoles.Add(new TenantRoleEntity
         {
-            Id = ownerRole, TenantId = _tenantId, Name = "Owner", Slug = RoleSeeds.Owner, Permissions = [Scope.FullAccess], IsSystem = true,
+            Id = ownerRole,
+            TenantId = _tenantId,
+            Name = "Owner",
+            Slug = RoleSeeds.Owner,
+            Permissions = [Scope.FullAccess],
+            IsSystem = true,
         });
         await _dbContext.SaveChangesAsync();
         await _service.CreateRequestAsync(_tenantId, _subjectId, null);
@@ -424,7 +432,9 @@ public class MembershipRequestServiceTests : IDisposable
         var request = await _dbContext.MembershipRequests.FirstAsync();
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = _subjectId,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantId,
+            SubjectId = _subjectId,
         });
         await _dbContext.SaveChangesAsync();
 
@@ -765,12 +775,18 @@ public class MembershipRequestServiceTests : IDisposable
         var requester = Guid.CreateVersion7();
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = requester, Name = "Sam Smith", IsActive = isActive, ApprovalStatus = approvalStatus,
+            Id = requester,
+            Name = "Sam Smith",
+            IsActive = isActive,
+            ApprovalStatus = approvalStatus,
         });
         _dbContext.PasskeyCredentials.Add(new PasskeyCredentialEntity
         {
-            Id = Guid.CreateVersion7(), SubjectId = requester, CredentialId = Guid.CreateVersion7().ToByteArray(),
-            PublicKey = [1, 2, 3], CreatedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            SubjectId = requester,
+            CredentialId = Guid.CreateVersion7().ToByteArray(),
+            PublicKey = [1, 2, 3],
+            CreatedAt = DateTime.UtcNow,
         });
         _dbContext.MembershipRequests.Add(new MembershipRequestEntity
         {

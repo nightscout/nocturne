@@ -1519,7 +1519,7 @@ public class ExtendedGlucoseAnalytics : GlucoseAnalytics
     /// <summary>Glucose Management Indicator (modern replacement for eA1c)</summary>
     public GlucoseManagementIndicator GMI { get; set; } = new();
 
-    /// <summary>Glycemic Risk Index (composite risk score)</summary>
+    /// <summary>Glycemia Risk Index (composite risk score)</summary>
     public GlycemicRiskIndex GRI { get; set; } = new();
 
     public new ClinicalTargetAssessment ClinicalAssessment { get; set; } = new();
@@ -2014,6 +2014,9 @@ public class DailyBasalBolusRatioResponse
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="DailyBasalBolusRatioData.Basal"/>.</summary>
     public bool IsBasalEstimated { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <summary>Why <see cref="DailyData"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
 }
@@ -2288,6 +2291,9 @@ public class HourlyInsulinDeliveryResponse
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for the basal of every hour.</summary>
     public bool IsBasalEstimated { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
 
     /// <summary>Why <see cref="Hours"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }

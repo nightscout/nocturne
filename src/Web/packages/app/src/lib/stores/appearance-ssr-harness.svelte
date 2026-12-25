@@ -4,9 +4,9 @@
   import { setPreferencesContext, type RequestPreferences } from "./appearance-store.svelte";
   import Reader from "./appearance-ssr-reader.svelte";
 
-  let { layers, language }: RequestPreferences = $props();
+  let { layers, language, regionEnergyUnits }: RequestPreferences = $props();
 
-  setPreferencesContext(() => ({ layers, language }));
+  setPreferencesContext(() => ({ layers, language, regionEnergyUnits }));
 </script>
 
 <Reader />

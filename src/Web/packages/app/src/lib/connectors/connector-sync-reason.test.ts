@@ -37,6 +37,16 @@ describe("connector sync reasons", () => {
     }
   );
 
+  it.each([
+    [ConnectorSyncReason.SignInCredentialsRefused, "waits for you"],
+    [ConnectorSyncReason.SignInSecretRefused, "will not connect again until you act"],
+    [ConnectorSyncReason.SignInWrongServer, "will not sign in again until you act"],
+    [ConnectorSyncReason.SignInAccountLocked, "then waits for you"],
+  ])("says that Nocturne waits for the person after %s", (reason, words) => {
+    expect(syncReasonText(reason)).toContain(words);
+    expect(syncReasonText(reason)).not.toMatch(/will try again|next sync/i);
+  });
+
   it("names both settings that select a server", () => {
     expect(syncReasonText(ConnectorSyncReason.SignInWrongServer)).toContain("Server or Region");
   });
@@ -50,12 +60,16 @@ describe("connector sync reasons", () => {
   it.each([
     [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
     [ConnectorSyncReason.EversenseFollowsSeveral, "set Patient username"],
+    [ConnectorSyncReason.EversensePersonNotFollowed, "change Patient username"],
+    [ConnectorSyncReason.LibreLinkUpFollowsSeveral, "set Patient ID"],
+    [ConnectorSyncReason.LibreLinkUpPersonNotFollowed, "change Patient ID"],
     [
       ConnectorSyncReason.GlookoOtherPatient,
       "Use the Glooko account of the person whose data you want",
     ],
     [ConnectorSyncReason.TwiistFollowsNobody, "Nobody shares Twiist data"],
     [ConnectorSyncReason.TwiistFollowsSeveral, "from more than one person"],
+    [ConnectorSyncReason.MyLifePatientUnknown, "set Patient ID"],
   ])("names the follow problem for %s", (reason, words) => {
     expect(syncReasonText(reason)).toContain(words);
   });

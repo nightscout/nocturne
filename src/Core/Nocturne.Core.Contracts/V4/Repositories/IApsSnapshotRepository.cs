@@ -15,35 +15,24 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IV4Repository{T}"/>
 public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
 {
-    /// <summary>
-    /// Retrieve a page of <see cref="ApsSnapshot"/> records filtered by time range, device, and source.
-    /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
-    /// <returns>Matching <see cref="ApsSnapshot"/> records.</returns>
+    /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<ApsSnapshot>> GetAsync(DateTime? from, DateTime? to, string? device, string? source, int limit = 100, int offset = 0, bool descending = true, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve <see cref="ApsIobCobPoint"/> projections within a time window, ordered oldest-first.
+    /// Retrieve <see cref="ApsIobCobPoint"/> projections in [<paramref name="from"/>, <paramref name="to"/>],
+    /// ordered oldest-first.
     /// </summary>
     /// <remarks>
     /// Unlimited within the window and projected server-side: the chart pipeline needs every
     /// snapshot's IOB/COB (uploaders post every 1-5 minutes, so any per-hour limit heuristic
     /// eventually truncates the newest rows) but none of the JSON blob columns.
     /// </remarks>
-    /// <param name="from">Inclusive start of the time window.</param>
-    /// <param name="to">Inclusive end of the time window.</param>
     Task<IReadOnlyList<ApsIobCobPoint>> GetIobCobPointsAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
-    /// The prediction curves of the snapshots whose <see cref="ApsSnapshot.PredictedStartTimestamp"/>
-    /// is within a time window, thinned to at most one per device per five minutes of it, ordered by
-    /// it.
+    /// The prediction curves of the snapshots whose <see cref="ApsSnapshot.PredictedStartTimestamp"/> is in
+    /// [<paramref name="from"/>, <paramref name="to"/>), thinned to at most one per device per five minutes of it,
+    /// ordered by it.
     /// </summary>
     /// <remarks>
     /// Within a five-minute bucket an enacted snapshot wins over one that was not, then the newest:
@@ -52,8 +41,6 @@ public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
     /// Snapshots with no curve are left out, and so is the default curve of one that carries oref's
     /// curves, which is a copy of its IOB curve.
     /// </remarks>
-    /// <param name="from">Inclusive start of the window, on the prediction start.</param>
-    /// <param name="to">Exclusive end of the window.</param>
     Task<IReadOnlyList<ApsPredictionPoint>> GetPredictionsAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
@@ -63,6 +50,7 @@ public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
     /// </summary>
     /// <param name="from">Inclusive start of the time window.</param>
     /// <param name="to">Inclusive end of the time window.</param>
+    /// <param name="ct">Stops the read.</param>
     Task<IReadOnlyList<ApsLoopCycle>> GetLoopCyclesAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
@@ -82,11 +70,11 @@ public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
     /// Inclusive end of the window; null runs to the next Loop settings version after
     /// <paramref name="from"/>, or to the newest Loop snapshot when there is none.
     /// </param>
+    /// <param name="ct">Stops the write.</param>
     /// <returns>The number of snapshots changed.</returns>
     Task<int> StampLoopClosedLoopAsync(DateTime from, DateTime? to, CancellationToken ct = default);
 
     /// <summary>Retrieve <see cref="ApsSnapshot"/> records matching any of the given correlation IDs.</summary>
-    /// <param name="correlationIds">Correlation IDs to match.</param>
     Task<IEnumerable<ApsSnapshot>> GetByCorrelationIdsAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default);
 
     /// <summary>
@@ -98,14 +86,13 @@ public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
     /// Distinct from <see cref="GetLatestTimestampAsync"/>, which scopes by connector data source
     /// for resume-watermark calculation rather than by an as-of upper bound.
     /// </remarks>
-    /// <param name="asOf">Optional inclusive upper bound on Timestamp.</param>
     Task<DateTime?> GetLatestTimestampAsOfAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="ApsSnapshot"/> for the current tenant,
     /// optionally scoped to a single connector data source, or <c>null</c> if none is at or before
     /// <paramref name="notAfter"/>. When <paramref name="source"/> is non-null, only snapshots with a matching
-    /// <see cref="ApsSnapshot.DataSource"/> are considered.
+    /// <c>DataSource</c> are considered.
     /// </summary>
     /// <remarks>
     /// Source-scoping is the resume watermark used by the connector device-status publisher: a
@@ -120,15 +107,15 @@ public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="ApsSnapshot"/> with <c>Enacted = true</c>
     /// for the current tenant, or <c>null</c> if none exist.
+    /// When <paramref name="asOf"/> is given, only snapshots with <c>Timestamp &lt;= asOf</c> count.
     /// </summary>
-    /// <param name="asOf">When non-null, restricts to snapshots with <c>Timestamp &lt;= asOf</c>.</param>
     Task<DateTime?> GetLatestEnactedTimestampAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the most recent non-null <see cref="ApsSnapshot.SensitivityRatio"/> for the current
-    /// tenant, or <c>null</c> if no snapshot has recorded one.
+    /// tenant, or <c>null</c> if no snapshot has recorded one. When <paramref name="asOf"/> is given, only snapshots with
+    /// <c>Timestamp &lt;= asOf</c> count.
     /// </summary>
-    /// <param name="asOf">When non-null, restricts to snapshots with <c>Timestamp &lt;= asOf</c>.</param>
     Task<decimal?> GetLatestSensitivityRatioAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>

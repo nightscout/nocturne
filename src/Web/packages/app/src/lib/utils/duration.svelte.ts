@@ -60,17 +60,3 @@ export function formatElapsedDuration(
   }
   return formatMinutesDuration(minutes);
 }
-
-/**
- * Sub-second-precision elapsed time: "820ms" / "1.20s". For latencies, where the interesting
- * differences are smaller than the minute the other two round to.
- */
-export function formatElapsedMs(ms: number | undefined | null, absent = "N/A"): string {
-  if (ms == null) return absent;
-  if (ms < 1000) {
-    // @wc-include
-    return `${ms}ms`;
-  }
-  // @wc-include
-  return `${(ms / 1000).toFixed(2)}s`;
-}

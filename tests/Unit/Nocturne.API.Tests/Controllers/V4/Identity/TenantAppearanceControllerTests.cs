@@ -135,7 +135,7 @@ public sealed class TenantAppearanceControllerTests
         var disclosed = everythingSet.ToPresentationOnly();
 
         SetPropertyNames(disclosed).Should().BeEquivalentTo(
-            "GlucoseUnits", "A1cName", "A1cUnits", "CarbRatioFormat", "TimeFormat", "RegionFormat", "EnergyUnit", "EffectiveEnergyUnit",
+            "GlucoseUnits", "A1cName", "A1cUnits", "CarbRatioFormat", "TimeFormat", "RegionFormat", "EnergyUnit",
             "ColorTheme", "GlucoseRangePalette", "CalendarShowTirPercent", "Prediction", "Chart", "YearOverviewColors");
 
         // Both are carried whole rather than field by field, so the projection cannot withhold a

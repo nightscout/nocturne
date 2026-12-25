@@ -306,7 +306,9 @@ public class EntriesController : BaseV3Controller<Entry>
             createdEntries.Count()
         );
 
-        return StatusCode(201, createdEntries.ToV3Responses());
+        return createdEntries.Rejected.Count == 0
+            ? StatusCode(201, createdEntries.ToV3Responses())
+            : StatusCode(201, UploadEcho.InSubmittedOrder(createdEntries, entry => entry.ToV3Response()));
     }
 
     /// <summary>

@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -147,7 +149,7 @@ public class ServiceDefaultsLoggingTests
                 return false;
             }
 
-            redacted = Prefix + "[redacted]";
+            redacted = Prefix + "{redacted}";
             return true;
         }
 
@@ -202,7 +204,7 @@ public class ServiceDefaultsLoggingTests
         );
 
         output.Should().NotContain("hunter2");
-        output.Should().Contain("/secret/[redacted]").And.Contain("/api/v4/entries");
+        output.Should().Contain("/secret/{redacted}").And.Contain("/api/v4/entries");
         if (formatter == "json")
         {
             var records = output
@@ -210,7 +212,7 @@ public class ServiceDefaultsLoggingTests
                 .Select(line => JsonDocument.Parse(line).RootElement)
                 .ToList();
             records.Should().HaveCount(2);
-            records[0].GetProperty("State").GetProperty("Path").GetString().Should().Be("/secret/[redacted]");
+            records[0].GetProperty("State").GetProperty("Path").GetString().Should().Be("/secret/{redacted}");
             records[1].GetProperty("State").GetProperty("Path").GetString().Should().Be("/api/v4/entries");
             output.Should().NotContain("System.Collections");
             records[0].GetProperty("State").TryGetProperty("Message", out _).Should().BeFalse("the state text is the message");
@@ -236,14 +238,251 @@ public class ServiceDefaultsLoggingTests
             redactSecrets: true
         );
 
-        output.Should().NotContain("hunter2").And.Contain("/secret/[redacted]");
+        output.Should().NotContain("hunter2").And.Contain("/secret/{redacted}");
     }
 
     private sealed class AttributeCapture : BaseProcessor<LogRecord>
     {
         public List<IReadOnlyList<KeyValuePair<string, object?>>?> Seen { get; } = [];
 
-        public override void OnEnd(LogRecord data) => Seen.Add(data.Attributes?.ToList());
+        public List<string?> Bodies { get; } = [];
+
+        public List<(string? Message, Exception? Exception)> Records { get; } = [];
+
+        public override void OnEnd(LogRecord data)
+        {
+            Seen.Add(data.Attributes?.ToList());
+            Bodies.Add(data.Body);
+            Records.Add((data.FormattedMessage, data.Exception));
+        }
+    }
+
+    private static Exception Thrown(string message, string innerMessage)
+    {
+        try
+        {
+            try
+            {
+                throw new ArgumentException(innerMessage);
+            }
+            catch (ArgumentException inner)
+            {
+                throw new InvalidOperationException(message, inner);
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            return exception;
+        }
+    }
+
+    /// <summary>Where the credential stands: in the exception's own message or in its inner one's.</summary>
+    public static TheoryData<string, string> ExceptionMessages => new()
+    {
+        { "Invalid request target: '/secret/hunter2'.", "plain" },
+        { "plain", "GET https://api.example/secret/hunter2 failed" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ExceptionMessages))]
+    public void Production_WithoutOtlp_RedactsAnExceptionOfARecordWithNoCredential(string message, string innerMessage)
+    {
+        foreach (var formatter in new[] { "simple", "json" })
+        {
+            var output = CaptureConsole(
+                Environments.Production,
+                logger => logger.LogError(Thrown(message, innerMessage), "Failed {Attempt}", 3),
+                settings: new() { ["Logging:Console:FormatterName"] = formatter },
+                redactSecrets: true
+            );
+
+            output.Should().NotContain("hunter2");
+            output.Should().Contain("Failed 3")
+                .And.Contain("/secret/{redacted}")
+                .And.Contain("System.InvalidOperationException")
+                .And.Contain("System.ArgumentException")
+                .And.Contain($"{nameof(ServiceDefaultsLoggingTests)}.{nameof(Thrown)}");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ExceptionMessages))]
+    public void LogProcessor_RedactsAnExceptionOfARecordWithNoCredential(string message, string innerMessage)
+    {
+        foreach (var (environment, otlpEndpoint) in new[] { ("Production", OtlpEndpoint), ("Development", "") })
+        {
+            var capture = new AttributeCapture();
+
+            var output = CaptureConsole(
+                environment,
+                logger => logger.LogError(Thrown(message, innerMessage), "Failed {Attempt}", 3),
+                otlpEndpoint: otlpEndpoint,
+                redactSecrets: true,
+                configure: b => b.Logging.AddOpenTelemetry(o => o.AddProcessor(capture))
+            );
+
+            capture.Records.Should().ContainSingle().Which.Should().Be(("Failed 3", (Exception?)null));
+            var attributes = capture.Seen.Single()!.ToDictionary(a => a.Key, a => a.Value?.ToString());
+            attributes["Attempt"].Should().Be("3");
+            attributes["exception.message"].Should().Be(message.Replace("hunter2", "{redacted}"));
+            attributes["exception.stacktrace"].Should()
+                .Contain("/secret/{redacted}")
+                .And.Contain("System.InvalidOperationException")
+                .And.Contain("System.ArgumentException")
+                .And.Contain($"{nameof(ServiceDefaultsLoggingTests)}.{nameof(Thrown)}");
+            attributes.Values.Should().NotContain(value => value!.Contains("hunter2"));
+            output.Should().NotContain("hunter2");
+        }
+    }
+
+    [Fact]
+    public void LogProcessor_KeepsAnExceptionThatQuotesNoCredential()
+    {
+        var capture = new AttributeCapture();
+        var exception = Thrown("GET /api/v4/entries?count=1 failed", "plain");
+
+        CaptureConsole(
+            Environments.Production,
+            logger => logger.LogError(exception, "Failed"),
+            otlpEndpoint: OtlpEndpoint,
+            redactSecrets: true,
+            configure: b => b.Logging.AddOpenTelemetry(o => o.AddProcessor(capture))
+        );
+
+        capture.Records.Should().ContainSingle().Which.Exception.Should().BeSameAs(exception);
+    }
+
+    /// <summary>
+    /// A redacted exception reaches the collector under the attributes the exporter writes for any
+    /// other exception, read from the request the real exporter sends.
+    /// </summary>
+    [Theory]
+    [InlineData("/api/v4/entries")]
+    [InlineData("/secret/hunter2")]
+    public async Task Otlp_SendsTheTypeMessageAndStackOfAnException(string path)
+    {
+        using var listener = new HttpListener();
+        var port = FreePort();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        var received = ReceiveLogsAsync(listener);
+
+        CaptureConsole(
+            Environments.Production,
+            logger => logger.LogError(Thrown($"GET {path} failed", "plain"), "Failed"),
+            otlpEndpoint: $"http://127.0.0.1:{port}",
+            settings: new() { ["OTEL_EXPORTER_OTLP_PROTOCOL"] = "http/protobuf" },
+            redactSecrets: true
+        );
+
+        var body = await received.WaitAsync(TimeSpan.FromSeconds(30));
+        var shown = path.Replace("hunter2", "{redacted}");
+        body.Should().NotContain("hunter2");
+        body.Should().MatchRegex(@"(?s)exception\.type.{1,6}InvalidOperationException");
+        body.Should().MatchRegex(@"(?s)exception\.message.{1,6}GET " + System.Text.RegularExpressions.Regex.Escape(shown));
+        body.Should().MatchRegex(@"(?s)exception\.stacktrace.{1,8}System\.InvalidOperationException: GET ");
+        System.Text.RegularExpressions.Regex.Count(body, "exception\\.type").Should().Be(1);
+    }
+
+    private static int FreePort()
+    {
+        using var socket = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        socket.Start();
+        return ((IPEndPoint)socket.LocalEndpoint).Port;
+    }
+
+    private static async Task<string> ReceiveLogsAsync(HttpListener listener)
+    {
+        while (true)
+        {
+            var context = await listener.GetContextAsync();
+            using var body = new MemoryStream();
+            await context.Request.InputStream.CopyToAsync(body);
+            context.Response.Close();
+            if (context.Request.Url!.AbsolutePath == "/v1/logs")
+            {
+                return Encoding.Latin1.GetString(body.ToArray());
+            }
+        }
+    }
+
+    private static void LogExceptionTextOutsideTheException(ILogger logger)
+    {
+        var exception = Thrown("GET /secret/hunter2 failed", "plain");
+        logger.LogError("First: {Error}", exception.Message);
+        logger.LogError("Second: {Error}", exception);
+        logger.Log(LogLevel.Error, 0, "third", exception, (state, e) => $"{state}: {e!.Message}");
+        logger.Log(LogLevel.Error, 0, "fourth /secret/hunter2", null, (state, _) => state);
+        logger.LogError("Fifth: {Paths}", (object)new[] { "/plain", "/secret/hunter2" });
+    }
+
+    [Fact]
+    public void Production_WithoutOtlp_AcceptsAFormatterThatReturnsNull()
+    {
+        var output = CaptureConsole(
+            Environments.Production,
+            logger =>
+            {
+                logger.Log(LogLevel.Error, 0, "state", null, (_, _) => null!);
+                logger.Log(LogLevel.Error, 0, "state", Thrown("GET /secret/hunter2 failed", "plain"), (_, _) => null!);
+            },
+            redactSecrets: true
+        );
+
+        output.Should().Contain("GET /secret/{redacted} failed").And.NotContain("hunter2");
+    }
+
+    [Fact]
+    public void Production_WithoutOtlp_KeepsNoRawTextInTheStateTheJsonFormatterWrites()
+    {
+        var output = CaptureConsole(
+            Environments.Production,
+            logger =>
+            {
+                LogExceptionTextOutsideTheException(logger);
+                logger.Log(LogLevel.Error, 0, "sixth /secret/hunter2", Thrown("GET /secret/hunter2", "plain"), (state, _) => state);
+            },
+            settings: new() { ["Logging:Console:FormatterName"] = "json" },
+            redactSecrets: true
+        );
+
+        output.Should().NotContain("hunter2").And.Contain("sixth /secret/{redacted}");
+    }
+
+    [Fact]
+    public void Production_WithoutOtlp_RedactsExceptionTextInTheMessageOrAnAttribute()
+    {
+        var output = CaptureConsole(Environments.Production, LogExceptionTextOutsideTheException, redactSecrets: true);
+
+        output.Should().NotContain("hunter2");
+        output.Should().Contain("First: GET /secret/{redacted} failed")
+            .And.Contain("Second: System.InvalidOperationException: GET /secret/{redacted} failed")
+            .And.Contain("third: GET /secret/{redacted} failed")
+            .And.Contain("fourth /secret/{redacted}")
+            .And.Contain("Fifth: /plain, /secret/{redacted}");
+    }
+
+    [Fact]
+    public void LogProcessor_RedactsExceptionTextInTheMessageOrAnAttribute()
+    {
+        var capture = new AttributeCapture();
+
+        CaptureConsole(
+            Environments.Production,
+            LogExceptionTextOutsideTheException,
+            otlpEndpoint: OtlpEndpoint,
+            redactSecrets: true,
+            configure: b => b.Logging.AddOpenTelemetry(o => o.AddProcessor(capture))
+        );
+
+        capture.Records.Select(r => r.Message).Should().SatisfyRespectively(
+            first => first.Should().Be("First: GET /secret/{redacted} failed"),
+            second => second.Should().StartWith("Second: System.InvalidOperationException: GET /secret/{redacted} failed"),
+            third => third.Should().Be("third: GET /secret/{redacted} failed"),
+            fourth => fourth.Should().Be("fourth /secret/{redacted}"),
+            fifth => fifth.Should().Be("Fifth: /plain, /secret/{redacted}"));
+        capture.Bodies.Should().HaveCount(5).And.NotContain(body => body!.Contains("hunter2"));
+        capture.Seen.SelectMany(a => a ?? []).Should().NotContain(a => JsonSerializer.Serialize(a.Value).Contains("hunter2"));
     }
 
     private sealed class RecordShapeCapture : BaseProcessor<LogRecord>
@@ -306,7 +545,7 @@ public class ServiceDefaultsLoggingTests
         capture.Seen.Should().HaveCount(2);
         capture.Seen[0].Should().NotBeNull();
         capture.Seen[0]!.Should().Contain(new KeyValuePair<string, object?>("Path", "/api/v4/entries"));
-        capture.Seen[1]!.Should().Contain(new KeyValuePair<string, object?>("Path", "/secret/[redacted]"));
+        capture.Seen[1]!.Should().Contain(new KeyValuePair<string, object?>("Path", "/secret/{redacted}"));
     }
 
     [Fact]
@@ -329,7 +568,7 @@ public class ServiceDefaultsLoggingTests
 
         output.Should().NotContain("hunter2");
         var scopes = JsonDocument.Parse(output.Trim()).RootElement.GetProperty("Scopes");
-        scopes[0].GetProperty("Message").GetString().Should().Be("Scope /secret/[redacted]");
+        scopes[0].GetProperty("Message").GetString().Should().Be("Scope /secret/{redacted}");
     }
 
     [Fact]
@@ -350,7 +589,7 @@ public class ServiceDefaultsLoggingTests
             redactSecrets: true
         );
 
-        output.Should().NotContain("hunter2").And.Contain("/secret/[redacted]");
+        output.Should().NotContain("hunter2").And.Contain("/secret/{redacted}");
     }
 
     [Fact]

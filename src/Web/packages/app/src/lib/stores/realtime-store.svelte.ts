@@ -769,6 +769,7 @@ export class RealtimeStore {
           this.performBackfillIfNeeded(true, hiddenMs > RealtimeStore.DATA_STALE_MS);
           void this.refreshTrackers();
           void this.rereadFailedNotifications();
+          this.rereadMissingActions();
         } else {
           this.hiddenSince ??= Date.now();
           this.loseFeed();
@@ -860,6 +861,7 @@ export class RealtimeStore {
   /** Setup WebSocket event handlers */
   private setupEventHandlers(): void {
     this.websocketClient.on("connect", () => {
+      this.rereadMissingActions();
       this.clearDisconnectNotice();
       // Connecting on page load is expected and needs no announcement; only
       // report a recovery from a loss the user was actually told about.
@@ -1300,13 +1302,22 @@ export class RealtimeStore {
     this.mergeServedActions()
   );
 
+  /** Whether a pushed notification may lack its actions, because the read that serves them failed. */
+  private actionsMissing = false;
+
+  private rereadMissingActions(): void {
+    if (this.actionsMissing) void this.refreshNotificationActions();
+  }
+
   private async mergeServedActions(): Promise<void> {
     let served: InAppNotificationDto[];
     try {
       served = await notificationsClient().getNotifications();
     } catch {
+      this.actionsMissing = true;
       return;
     }
+    this.actionsMissing = false;
     if (this.failed.notifications) {
       this.answerNotifications(served);
       return;

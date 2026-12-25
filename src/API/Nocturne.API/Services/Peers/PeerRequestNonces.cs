@@ -23,9 +23,8 @@ public class PeerRequestNonces(INocturneDbContextFactory contexts, TimeProvider 
     /// <summary>
     /// Records the request and returns true, or returns false when the peer already used that id.
     /// Call it last, for a request whose signature has passed: an unverified id would let anyone
-    /// fill the table or burn a peer's ids.
+    /// fill the table or burn a peer's ids. <paramref name="expiresAt"/> is when the request stops being accepted.
     /// </summary>
-    /// <param name="expiresAt">When the request stops being accepted.</param>
     public async Task<bool> TryConsumeAsync(Guid peerId, string requestId, DateTime expiresAt, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);

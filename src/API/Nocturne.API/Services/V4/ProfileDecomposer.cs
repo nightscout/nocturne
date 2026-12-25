@@ -454,8 +454,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         return (echoes, ids.Where(stored.ContainsKey).ToHashSet(StringComparer.Ordinal));
     }
 
-    /// <summary>The stores of <paramref name="profiles"/>, leaving out profile-switch snapshots.</summary>
-    /// <param name="firstMinted">The correlation id minted for the first profile with a store.</param>
+    /// <summary>
+    /// The stores of <paramref name="profiles"/>, leaving out profile-switch snapshots. <paramref name="firstMinted"/> is the
+    /// correlation id minted for the first profile with a store.
+    /// </summary>
     private List<StoreEntry> StoreEntries(IReadOnlyList<Profile> profiles, Guid firstMinted)
     {
         var entries = new List<StoreEntry>();
@@ -681,7 +683,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             DocumentDefaultProfile = profile.DefaultProfile,
             EnteredBy = profile.EnteredBy,
             IsExternallyManaged = profile.IsExternallyManaged,
-            StartDate = profile.StartDate,
+            StartDate = RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate),
         });
     }
 
@@ -823,9 +825,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     /// <summary>
-    /// Merges separate low- and high-target <see cref="TimeValue"/> lists into a single list of
-    /// <see cref="V4Models.TargetRangeEntry"/> records. When a matching high entry is not found for a
-    /// given time slot, the low value is used as the high value as a safe fallback.
+    /// Merges the separate low- and high-target <see cref="TimeValue"/> lists into one list of
+    /// <see cref="V4Models.TargetRangeEntry"/> records, with an entry at each time of day either list starts a
+    /// block at. Each holds the low and the high in force then, each list read on its own as Nightscout reads it.
+    /// Without a high list the low is the high too; without a low list there is no target.
     /// </summary>
     /// <remarks>
     /// Nightscout profile target ranges are stored in the profile's display units, but the V4
@@ -862,19 +865,34 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var toMgdl = V4Models.GlucoseUnits.Parse(units) == V4Models.GlucoseUnit.Mmol
             ? (Func<double, double>)(value => Math.Round(value * GlucoseConstants.MgdlPerMmol))
             : value => value;
-        var highLookup = highs.ToDictionary(h => h.Time, h => h.Value);
+        if (lows.Count == 0)
+            return [];
+        if (highs.Count == 0)
+            highs = lows;
 
-        return lows.Select(low =>
-        {
-            low.EnsureTimeAsSeconds();
-            return new V4Models.TargetRangeEntry
+        return [.. lows.Concat(highs)
+            .Select(tv =>
             {
-                Time = low.Time,
-                Low = toMgdl(low.Value),
-                High = toMgdl(highLookup.TryGetValue(low.Time, out var high) ? high : low.Value),
-                TimeAsSeconds = low.TimeAsSeconds,
-            };
-        }).ToList();
+                tv.EnsureTimeAsSeconds();
+                return tv;
+            })
+            .DistinctBy(SecondsOf)
+            .OrderBy(SecondsOf)
+            .Select(start => new V4Models.TargetRangeEntry
+            {
+                Time = start.Time,
+                Low = toMgdl(ValueAt(lows, SecondsOf(start))),
+                High = toMgdl(ValueAt(highs, SecondsOf(start))),
+                TimeAsSeconds = start.TimeAsSeconds,
+            })];
+
+        static int SecondsOf(TimeValue tv) => V4Models.ScheduleEntryTime.SecondsOf(tv.TimeAsSeconds, tv.Time);
+
+        static double ValueAt(List<TimeValue> list, int seconds)
+        {
+            V4Models.ScheduleEntryTime.TryEntryAt(list, seconds, SecondsOf, out var inForce);
+            return inForce.Value;
+        }
     }
 
     /// <summary>

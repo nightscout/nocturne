@@ -32,7 +32,10 @@ public sealed record CredentialRoute(string?[] Segments, string?[] CredentialNam
             all.Select(route => route.Pattern.PathSegments.Select(Literal).ToArray()).ToList());
     }
 
-    /// <param name="siblings">The segments of every route served beside them, null for one that is no literal.</param>
+    /// <summary>
+    /// <paramref name="routes"/> with their <see cref="Except"/>. <paramref name="siblings"/> holds the segments of every
+    /// route served beside them, null for one that is no literal.
+    /// </summary>
     public static IReadOnlyList<CredentialRoute> WithExcepts(
         IEnumerable<CredentialRoute> routes,
         IReadOnlyCollection<string?[]> siblings) =>
@@ -58,11 +61,6 @@ public sealed record CredentialRoute(string?[] Segments, string?[] CredentialNam
         segments.Length >= PrefixLength
         && StartsWith(segments, PrefixLength)
         && !Except.Contains(segments[LastCredential], StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Whether the path is this route's, in every segment.</summary>
-    /// <param name="segments"><inheritdoc cref="HoldsCredential" path="/param[@name='segments']"/></param>
-    public bool Matches(string[] segments) =>
-        segments.Length == Segments.Length && StartsWith(segments, segments.Length);
 
     private bool StartsWith(string[] segments, int count)
     {

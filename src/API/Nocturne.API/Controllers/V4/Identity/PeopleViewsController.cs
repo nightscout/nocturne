@@ -33,6 +33,7 @@ public sealed record PeopleViewRequest(
 public sealed record PeopleViewOrderRequest([property: Required] IReadOnlyList<Guid> ViewIds);
 
 /// <summary>A view, and whether a filter of it names what the caller no longer has.</summary>
+/// <param name="View">The view as the caller saved it, with any filter that now keeps no one.</param>
 /// <param name="GroupGone">An in-group filter of the view names a group the caller is no longer staff of; it keeps no one.</param>
 /// <param name="TeamGone">
 /// A source filter of the view names a team the caller follows no one through: no membership of theirs holds a reason in

@@ -85,10 +85,11 @@ public interface IShareLinkService : ITenantAppearanceReader
     /// live but shares nothing. Any role grant on the Public subject is dropped so these scopes are
     /// authoritative.
     /// </summary>
-    /// <param name="allows">
-    /// Whether the caller may change the link as read under the locks; null when nothing about the link bounds the caller.
-    /// </param>
-    /// <param name="caller">The member who makes the change; null for a caller held to no membership.</param>
+    /// <remarks>
+    /// <paramref name="allows"/> says whether the caller may change the link as read under the locks; it is null when
+    /// nothing about the link bounds the caller. <paramref name="caller"/> is the member who makes the change; null for a
+    /// caller held to no membership.
+    /// </remarks>
     /// <returns>The link as written; null, with nothing written, when <paramref name="allows"/> refuses it.</returns>
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the change was judged on.</exception>
     Task<ShareLinkDto?> SetScopesAsync(
@@ -247,10 +248,10 @@ public sealed class ShareLinkService : IShareLinkService
     /// with the link as written; null, with nothing written, when <paramref name="allows"/> refuses. The caches are
     /// cleared however the commit ends, since one that landed can still be refused on its second run, or be cancelled.
     /// </summary>
-    /// <param name="change">
-    /// Stages the change and returns the token it minted, or null when it minted none. It runs again when the
-    /// transaction is retried.
-    /// </param>
+    /// <remarks>
+    /// <paramref name="change"/> stages the change and returns the token it minted, or null when it minted none. It runs
+    /// again when the transaction is retried.
+    /// </remarks>
     private async Task<ShareLinkDto?> ChangeAsync(
         Guid tenantId,
         Func<ShareLinkDto, bool>? allows,

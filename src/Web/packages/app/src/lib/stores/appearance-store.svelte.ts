@@ -43,6 +43,7 @@ import {
   TimeFormatPreference,
   WidgetId,
   type DashboardRailPreference,
+  type RegionEnergyUnit,
   type UserDisplayPreferences,
 } from "@nocturne/api-client";
 import {
@@ -128,11 +129,12 @@ const PREFERENCES_CONTEXT_KEY = "nocturne:app:display-preferences";
 /**
  * One request's preference sources: the display-preference payloads, highest precedence first and
  * each contributing only the fields it defines, plus the display language, which is stored apart
- * from the blob and so gets its own slot.
+ * from the blob and so gets its own slot, and the served energy unit of every region format.
  */
 export interface RequestPreferences {
   layers: UserDisplayPreferences[];
   language?: SupportedLocale;
+  regionEnergyUnits: readonly RegionEnergyUnit[] | null;
 }
 
 /**
@@ -195,14 +197,9 @@ export function registerPreferenceCookieDomain(baseDomain: string | null | undef
  */
 function writeThroughReporting(prefs: UserDisplayPreferences): void {
   try {
-    void Promise.resolve(writeThrough?.(prefs))
-      .then((saved) => {
-        if (isRecord(saved) && isRecord(saved.preferences))
-          hydrateResolvedEnergyUnit(saved.preferences);
-      })
-      .catch((error: unknown) => {
-        console.error("Failed to save display preferences:", error);
-      });
+    void Promise.resolve(writeThrough?.(prefs)).catch((error: unknown) => {
+      console.error("Failed to save display preferences:", error);
+    });
   } catch (error) {
     console.error("Failed to save display preferences:", error);
   }
@@ -433,8 +430,8 @@ export const glucoseUnits = new SyncedPref<GlucoseUnits>(
 );
 
 /**
- * The food energy unit the user chose. Empty (the default) follows the backend's resolution from
- * their region format (see {@link getEnergyUnit}).
+ * The food energy unit the user chose. Empty (the default) follows their region format (see
+ * {@link getEnergyUnit}).
  */
 export const energyUnit = new SyncedPref<`${EnergyUnitPreference}`>(
   "nocturne-energy-unit",
@@ -656,29 +653,25 @@ export function setGlucoseUnits(units: GlucoseUnits): void {
 
 const energyUnitPref = oneOfPref<EnergyUnit>(ENERGY_UNITS);
 
-/**
- * The backend's `effectiveEnergyUnit`. It is an answer rather than a preference, so it is never
- * written back, and it is refreshed from each save so a region change takes effect.
- */
-let resolvedEnergyUnit = $state<EnergyUnit>("kcal");
+let regionEnergyUnits = $state.raw<readonly RegionEnergyUnit[]>([]);
 
-function hydrateResolvedEnergyUnit(prefs: { effectiveEnergyUnit?: unknown }): void {
-  if (!browser) return;
-  const unit = energyUnitPref(prefs.effectiveEnergyUnit);
-  if (unit) resolvedEnergyUnit = unit;
+/**
+ * Keep the energy unit the backend serves for every region format. A layout load that could not
+ * read the list passes none, which leaves the one held.
+ */
+export function registerRegionEnergyUnits(
+  units: readonly RegionEnergyUnit[] | null | undefined
+): void {
+  if (browser && units) regionEnergyUnits = units;
 }
 
-/** The unit food energy is shown and entered in. */
+/** The unit food energy is shown and entered in: the chosen one, else the region format's. */
 export function getEnergyUnit(): EnergyUnit {
   const chosen = energyUnit.current;
   if (chosen) return chosen;
-  if (!browser) {
-    for (const prefs of requestPreferences()?.layers ?? []) {
-      const unit = energyUnitPref(prefs.effectiveEnergyUnit);
-      if (unit) return unit;
-    }
-  }
-  return resolvedEnergyUnit;
+  const served = browser ? regionEnergyUnits : (requestPreferences()?.regionEnergyUnits ?? []);
+  const region = regionFormat.current;
+  return energyUnitPref(served.find((unit) => unit.regionFormat === region)?.energyUnit) ?? "kcal";
 }
 
 // ==========================================
@@ -877,7 +870,6 @@ export function collectPreferences(): UserDisplayPreferences {
 
 function hydratePreferences(prefs: UserDisplayPreferences): void {
   for (const pref of syncedRegistry.values()) pref.hydrateFrom(prefs);
-  hydrateResolvedEnergyUnit(prefs);
 }
 
 /**
@@ -907,20 +899,14 @@ export function applyTenantPresentation(prefs: UserDisplayPreferences | null | u
 
   // An empty presentation clears the fallbacks, so a guest who signs in on this tab stops seeing
   // the tenant's values.
-  if (prefs) hydrateResolvedEnergyUnit(prefs);
   for (const pref of syncedRegistry.values()) pref.fallBackTo(prefs ?? {});
   applyRootClasses();
 }
 
-/**
- * True when a server preference payload carries at least one saved value. `effectiveEnergyUnit` is
- * resolved on every response, saved or not.
- */
+/** True when a server preference payload carries at least one saved value. */
 export function hasStoredPreferences(prefs: UserDisplayPreferences | null | undefined): boolean {
   if (!prefs) return false;
-  return Object.entries(prefs).some(
-    ([key, v]) => key !== "effectiveEnergyUnit" && v !== undefined && v !== null
-  );
+  return Object.values(prefs).some((value) => value !== undefined && value !== null);
 }
 
 /** Ensures reconciliation happens once per document load, not on every client navigation. */
@@ -941,7 +927,6 @@ let preferencesReconciled = false;
 export function reconcilePreferences(serverPrefs: UserDisplayPreferences | null | undefined): void {
   if (!browser || preferencesReconciled) return;
   preferencesReconciled = true;
-  if (serverPrefs) hydrateResolvedEnergyUnit(serverPrefs);
 
   if (hasStoredPreferences(serverPrefs)) {
     applyPreferences(serverPrefs, { refreshCookie: true });
@@ -977,7 +962,6 @@ export function presentOwnerPreferences(prefs: UserDisplayPreferences | null | u
   if (!browser || preferencesReconciled) return;
   preferencesReconciled = true;
 
-  if (prefs) hydrateResolvedEnergyUnit(prefs);
   for (const pref of syncedRegistry.values()) pref.presentFrom(prefs ?? {});
   applyRootClasses();
 }

@@ -158,9 +158,15 @@ public abstract class DecomposerBase
     }
 
     /// <summary>One table a legacy record decomposes into, for <see cref="PointAtStoredRecordsAsync"/>.</summary>
+    /// <param name="Held">The ids among those given that the table holds as legacy ids
+    /// (<see cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync"/>).</param>
+    /// <param name="Resolvers">The lookups of the <see cref="WireForms"/> the table's records go upstream under.</param>
+    /// <param name="FindOwnIds"><see cref="ILegacyKeyedRepository{TRecord}.FindUnkeyedOwnIdsAsync"/>.</param>
     /// <param name="AdoptOwnIds">
     /// <see cref="ILegacyKeyedRepository{TRecord}.AdoptOwnIdsAsync"/>, as the ids taken and the group of each.
     /// </param>
+    /// <param name="AdoptByCorrelation"><see cref="ILegacyKeyedRepository{TRecord}.AdoptLegacyIdsByCorrelationAsync"/>.</param>
+    /// <param name="WriteBackMaySend"><see cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync"/>.</param>
     /// <param name="PulledOnly">
     /// Whether only the documents read from Nightscout are looked up in the table: those of
     /// a table whose records no other uploader names but by their legacy id, which the upserts match unaided.
@@ -411,6 +417,9 @@ public abstract class DecomposerBase
     /// under the legacy id an uploader gave the record, which is that uploader's own.
     /// </para>
     /// </remarks>
+    /// <param name="documents">The documents to look up, all read from Nightscout or none.</param>
+    /// <param name="tables">The tables the documents decompose into. The first that resolves an id decides it.</param>
+    /// <param name="ct">Stops the lookups.</param>
     /// <param name="uploadedNameCanNameRecord">
     /// Which ids of a document another uploader sent may name a stored record; by default its own
     /// uuid or that uuid's prefix (<see cref="MongoObjectId.TryGetOwnIdRange"/>).

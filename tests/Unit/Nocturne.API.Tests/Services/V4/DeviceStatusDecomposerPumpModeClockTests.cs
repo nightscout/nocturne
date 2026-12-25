@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
@@ -16,6 +18,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -40,7 +43,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(T.AddDays(-1)));
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
-    private readonly IAuditContext _audit = new SystemAuditContext();
+    private readonly IAuditContext _audit = new AuditContext { IsSystem = true };
     private readonly StateSpanRepository _spans;
     private readonly PumpSnapshotRepository _pumps;
     private readonly DeviceStatusDecomposer _decomposer;
@@ -730,8 +733,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
     /// <summary>
     /// An import, in order, of statuses a year old, arriving after twelve later suspensions were stored. The
-    /// imported suspensions open at their own times, the last ends at the first later status, which says the
-    /// pump was delivering, and no later suspension moves. The fold reads the first ten spans after the import,
+    /// imported suspensions open at their own times, the last expires a day after it starts, since the first later
+    /// status comes months after it, and no later suspension moves. The fold reads the first ten spans after the import,
     /// not all twelve. Decomposed again, nothing is written.
     /// </summary>
     [Fact]
@@ -758,10 +761,11 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
         await FoldAsync(T, import);
         List<(DateTime, DateTime?)> expected =
-            [(year.AddMinutes(10), year.AddMinutes(40)), (year.AddMinutes(55), live.AddMinutes(-30)), .. later];
+            [(year.AddMinutes(10), year.AddMinutes(40)), (year.AddMinutes(55), year.AddMinutes(55) + PumpSuspensionFold.Expiry), .. later];
 
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
-        var read = _pumpModeReads.Should().ContainSingle().Subject;
+        _pumpModeReads.Should().HaveCount(2, "the second looks for the suspension that expired");
+        var read = _pumpModeReads[0];
         read.Following.Should().Be(PumpModeSpanClock.FollowingRead);
         read.Read.Select(s => s.StartTimestamp).Should().BeEquivalentTo(later.Take(10).Select(s => s.Start));
 
@@ -2824,15 +2828,23 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     /// 30, sooner than the 70 the delivering statuses give. Not moved, it is later than theirs.
     /// </summary>
     [Theory]
-    [InlineData(true, 30)]
-    [InlineData(false, 70)]
-    public async Task ADeliveringStatusFoldedAgain_KeepsTheSoonerEndOfTheReplacedRow_MovedAsItsStartMoved(bool moved, int end)
+    [InlineData(true, 30, false)]
+    [InlineData(true, 30, true)]
+    [InlineData(false, 70, false)]
+    [InlineData(false, 70, true)]
+    public async Task ADeliveringStatusFoldedAgain_KeepsTheSoonerEndOfTheReplacedRow_MovedAsItsStartMoved(
+        bool moved, int end, bool expired)
     {
+        var replaced = new StateSpan { EndTimestamp = T.AddMinutes(90) };
+        if (expired)
+            replaced.MarkExpired();
+        var metadata = replaced.Metadata is null ? null : JsonSerializer.Serialize(replaced.Metadata);
         await LeaveALateSuspendOpenAsync();
         await FoldAsync(T.AddMinutes(70), Sent("one", 70, suspended: false));
         await _context.StateSpans.ExecuteUpdateAsync(u => u
             .SetProperty(s => s.StartTimestamp, T.AddMinutes(60))
             .SetProperty(s => s.EndTimestamp, T.AddMinutes(90))
+            .SetProperty(s => s.MetadataJson, metadata)
             .SetProperty(s => s.DeletedAt, T.AddMinutes(100)));
         _context.ChangeTracker.Clear();
         _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(101)));
@@ -2846,6 +2858,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         await _decomposer.ReplayPumpModesAsync(delivering, WriteOrigin.Live, moved);
 
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
+        var row = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.State == nameof(PumpModeState.Suspended));
+        StateSpanMapper.ToDomainModel(row).EndedByExpiry().Should().Be(expired && moved, "only the end kept from the row expired");
     }
 
     public enum NotDeliveringTwice

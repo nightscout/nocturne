@@ -66,7 +66,7 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
         therapy.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _storeIndex);
         therapy.Setup(r => r.GetActiveAtAsync(Profile, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(_settings);
         therapy.Setup(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        therapy.Setup(r => r.GetByProfileNameAsync(Profile, It.IsAny<CancellationToken>())).ReturnsAsync([_settings]);
+        therapy.Setup(r => r.GetByProfileNameAsync(Profile, It.IsAny<CancellationToken>())).ReturnsAsync(() => _storeIndex.Count == 0 ? [] : [_settings]);
         therapy.Setup(r => r.GetByProfileNameAsync("Other", It.IsAny<CancellationToken>())).ReturnsAsync(() => _other is null ? [] : [_other]);
         var basal = new Mock<IBasalScheduleRepository>();
         basal.Setup(r => r.GetActiveAtAsync(Profile, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -138,6 +138,17 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
 
         await ExpectAsync(
             primary ? InsulinActionTimeSource.PrimaryInsulin : InsulinActionTimeSource.Profile, primary ? PrimaryDia : ProfileDia);
+    }
+
+    [Fact]
+    public async Task ASwitchWithNoProfileLeftInTheStoreKeepsTheActionTimeItCopied()
+    {
+        PrimaryInsulin(null);
+        await SwitchAsync();
+
+        _storeIndex = [];
+
+        await ExpectAsync(InsulinActionTimeSource.Profile, ProfileDia);
     }
 
     [Theory]

@@ -66,22 +66,6 @@ public partial class CredentialPathRedactionTests
     }
 
     [Theory]
-    [InlineData("/api/v1/entries.json", "/api/v1/entries.json")]
-    [InlineData("/api/v1/entries.json?count=1", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?count=1&token=caller", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?token=caller&count=1", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?count=1&secret=caller", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?access_token=caller&count=1&find%5Btype%5D=sgv", "/api/v1/entries.json?count=1&find%5Btype%5D=sgv")]
-    [InlineData("/api/v1/entries.json?TOKEN=caller&to%6Ben=caller2&count=1", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?token=caller", "/api/v1/entries.json")]
-    [InlineData("/api/v1/entries.json?token&secret=", "/api/v1/entries.json")]
-    [InlineData("/api/v1/entries.json?tokens=kept&mytoken=kept", "/api/v1/entries.json?tokens=kept&mytoken=kept")]
-    public void Only_the_callers_credential_parameters_are_dropped(string path, string expected)
-    {
-        CredentialPathRedactor.WithoutCredentialQuery(path).Should().Be(expected);
-    }
-
-    [Theory]
     [InlineData("GET", "/api/v2/authorization/request/{0}", "/api/v2/authorization/request/{accessToken}")]
     [InlineData("GET", "/api/v4/member-invites/{0}/info", "/api/v4/member-invites/{token}/info")]
     [InlineData("POST", "/api/v4/member-invites/{0}/accept", "/api/v4/member-invites/{token}/accept")]
@@ -117,6 +101,9 @@ public partial class CredentialPathRedactionTests
     [InlineData("secret", "?count=1&secret={0}", "?count=1&secret={secret}")]
     [InlineData("TOKEN", "?TOKEN={0}", "?TOKEN={token}")]
     [InlineData("access_token", "?access_token={0}", "?access_token={access_token}")]
+    [InlineData("code", "?code={0}&count=1", "?code={code}&count=1")]
+    [InlineData("state", "?count=1&state={0}", "?count=1&state={state}")]
+    [InlineData("user_code", "?user_code={0}", "?user_code={user_code}")]
     public async Task QueryCredential_LeavesNoValueInLogsScopesOrSpans(string name, string queryFormat, string redactedQuery)
     {
         foreach (var (sink, factory) in Sinks)
@@ -158,6 +145,92 @@ public partial class CredentialPathRedactionTests
     }
 
     [Fact]
+    public void ExceptionLoggedAsAnAttribute_KeepsItsReasonInnerExceptionAndFrames()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.ExceptionAttribute");
+            Exception thrown;
+            try
+            {
+                throw new InvalidOperationException(
+                    $"GET https://h.example/api?token=noc_{guid} failed: No such host", new IOException("inner reason"));
+            }
+            catch (InvalidOperationException exception)
+            {
+                thrown = exception;
+            }
+
+            logger.LogError("Attribute probe {Error}", thrown);
+            logger.LogError("Message probe {Error}", thrown.Message);
+
+            var whole = factory.Logs.Single(l => l.Message.StartsWith("Attribute probe"));
+            whole.Message.Should().Contain("GET https://h.example/api?token={token} failed: No such host", "the {0} sink stays readable", sink)
+                .And.Contain("System.IO.IOException: inner reason")
+                .And.Contain(nameof(ExceptionLoggedAsAnAttribute_KeepsItsReasonInnerExceptionAndFrames));
+            whole.AllText.Should().NotContain(text => text.Contains(guid), "the {0} sink is redacted", sink);
+            factory.Logs.Single(l => l.Message.StartsWith("Message probe")).Message
+                .Should().Be("Message probe GET https://h.example/api?token={token} failed: No such host");
+        }
+    }
+
+    [Fact]
+    public void QueryStringLogAttribute_HasItsCredentialRedacted()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.QueryStringAttribute");
+
+            logger.LogWarning("Refused query {Query}", new Microsoft.AspNetCore.Http.QueryString($"?count=1&token=noc_{guid}"));
+
+            var log = factory.Logs.Single(l => l.Message.StartsWith("Refused query"));
+            log.Message.Should().Be("Refused query ?count=1&token={token}", "the {0} sink is redacted", sink);
+            log.AllText.Should().NotContain(text => text.Contains(guid), "the {0} sink is redacted", sink);
+        }
+    }
+
+    /// <summary>The credential is only in the exception, or only in its inner exception.</summary>
+    [Theory]
+    [InlineData("GET /api/v4/alert-invites/{0} failed", "GET /api/v4/alert-invites/{token} failed")]
+    [InlineData("Invalid request target: '/api/v4/member-invites/{0}/info'.", "Invalid request target: '/api/v4/member-invites/{token}/info'.")]
+    [InlineData("Bad target (/api/v1/entries?count=1&token={0}).", "Bad target (/api/v1/entries?count=1&token={token}).")]
+    [InlineData("/plain then /api/v1/entries?find='x'&token={0}", "/plain then /api/v1/entries?find='x'&token={token}")]
+    [InlineData("{\"path\":\"/a\",\"next\":\"/api/v4/alert-invites/{0}\"}", "{\"path\":\"/a\",\"next\":\"/api/v4/alert-invites/{token}\"}")]
+    [InlineData("No answer from https://nightscout.example:8080/api/v4/alert-invites/{0}: timeout", "No answer from https://nightscout.example:8080/api/v4/alert-invites/{token}: timeout")]
+    [InlineData("No answer from https://nightscout.example?secret={0}", "No answer from https://nightscout.example?secret={secret}")]
+    [InlineData("[GET /api/v4/member-invites/{0}/info]", "[GET /api/v4/member-invites/{token}/info]")]
+    [InlineData("{path=/api/v4/member-invites/{0}/info}", "{path=/api/v4/member-invites/{token}/info}")]
+    [InlineData("No /api/v4/member-invites/{0}/info!", "No /api/v4/member-invites/{token}/info!")]
+    [InlineData("At https://h.example/api/v4/member-invites/{0}/info#top failed", "At https://h.example/api/v4/member-invites/{token}/info#top failed")]
+    [InlineData("{\\\"/api/v4/member-invites/{0}/info\\\"}", "{\\\"/api/v4/member-invites/{token}/info\\\"}")]
+    [InlineData("Tried /a,/api/v4/alert-invites/{0}, gave up", "Tried /a,/api/v4/alert-invites/{token}, gave up")]
+    [InlineData("Bad ?secret=pass'!{0} sent", "Bad ?secret={secret} sent")]
+    [InlineData("Bad ?find=''&secret=a\"-{0}' sent", "Bad ?find=''&secret={secret}' sent")]
+    [InlineData("No answer from https://{0}.share.example.com/api/v1/status: timeout", "No answer from https://{token}.share.example.com/api/v1/status: timeout")]
+    [InlineData("Refused '/auth/login?returnUrl=%2Fguest%2F{0}'.", "Refused '/auth/login?returnUrl=%2Fguest%2F%7Bcode%7D'.")]
+    [InlineData("Unknown query ?access_token={0}\nsecond line", "Unknown query ?access_token={access_token}\nsecond line")]
+    public void ExceptionText_HasItsCredentialsRedacted(string format, string expected)
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            foreach (var inner in new[] { false, true })
+            {
+                var guid = Guid.NewGuid().ToString("N");
+                var quoting = new InvalidOperationException(format.Replace("{0}", $"noc_{guid}"));
+                var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.ExceptionText");
+
+                logger.LogError(inner ? new IOException("outer", quoting) : quoting, "Probe {Id}", guid[..8]);
+
+                var log = factory.Logs.Single(l => l.Message == $"Probe {guid[..8]}");
+                log.AllText.Should().Contain(text => text.Contains($"System.InvalidOperationException: {expected}"), "the {0} sink stays readable", sink);
+                log.AllText.Should().NotContain(text => text.Contains(guid), "the {0} sink is redacted", sink);
+            }
+        }
+    }
+
+    [Fact]
     public void RecordMixingARedactedValueAndAnUntouchedUri_LogsWithoutThrowing()
     {
         foreach (var (sink, factory) in Sinks)
@@ -182,6 +255,8 @@ public partial class CredentialPathRedactionTests
     [Theory]
     [InlineData("/api/v1/entries?count=1&find[type]=sgv", null)]
     [InlineData("/api/v1/entries?tokens=abc&mytoken=abc", null)]
+    [InlineData("/api/v1/entries?codes=abc&statement=abc", null)]
+    [InlineData("/api/auth/oidc/callback?code=abc&State=def", "/api/auth/oidc/callback?code={code}&State={state}")]
     [InlineData("/api/v1/entries", null)]
     [InlineData("?token=", null)]
     [InlineData("/api/v1/entries?a=1&token=abc&b=2#top", "/api/v1/entries?a=1&token={token}&b=2#top")]
@@ -289,8 +364,7 @@ public partial class CredentialPathRedactionTests
     }
 
     /// <summary>
-    /// An outbound span, such as the compatibility proxy forwarding the token exchange upstream,
-    /// records the absolute URL rather than a path.
+    /// An outbound span records the absolute URL rather than a path.
     /// </summary>
     [Fact]
     public void ClientSpan_AbsoluteUrl_HasItsCredentialPathRedacted()
@@ -333,7 +407,6 @@ public partial class CredentialPathRedactionTests
 
         redactor.TryRedact(input, out var redacted).Should().BeTrue();
         redacted.Should().Be(expected);
-        redactor.CarriesCredentialRoute(input).Should().BeTrue();
     }
 
     [Theory]
@@ -363,16 +436,6 @@ public partial class CredentialPathRedactionTests
     public void A_path_below_a_credential_is_redacted_where_no_route_answers_it(string input, string expected)
     {
         _factory.Services.GetRequiredService<CredentialPathRedactor>().Redact(input).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("/api/v4/clockfaces/sample", true)]
-    [InlineData("/api/v4/clockfaces/sample/no/route", false)]
-    [InlineData("/clock/bgclock", false)]
-    [InlineData("/guest/sample", false)]
-    public void Only_an_api_credential_route_keeps_a_request_from_another_host(string path, bool carries)
-    {
-        _factory.Services.GetRequiredService<CredentialPathRedactor>().CarriesCredentialRoute(path).Should().Be(carries);
     }
 
     [Theory]
@@ -592,9 +655,9 @@ public partial class CredentialPathRedactionTests
             .Where(e => e.Action is not null)
             .Select(e => (e.Endpoint, e.Action!));
 
-    public sealed record CapturedLog(string Message, List<string> AttributeValues, List<string> ScopeValues)
+    public sealed record CapturedLog(string Message, List<string> AttributeValues, List<string> ScopeValues, string? ExceptionText)
     {
-        public IEnumerable<string> AllText => [Message, .. AttributeValues, .. ScopeValues];
+        public IEnumerable<string> AllText => [Message, .. AttributeValues, .. ScopeValues, ExceptionText ?? ""];
     }
 
     public sealed record CapturedSpan(string DisplayName, string? UrlPath, List<string> Tags)
@@ -690,7 +753,8 @@ public partial class CredentialPathRedactionTests
                 logEntry.State is IEnumerable<KeyValuePair<string, object?>> state
                     ? state.Select(a => a.Value?.ToString() ?? "").ToList()
                     : [],
-                scopes
+                scopes,
+                logEntry.Exception?.ToString()
             ));
         }
     }
@@ -715,7 +779,8 @@ public partial class CredentialPathRedactionTests
             logs.Enqueue(new CapturedLog(
                 data.FormattedMessage ?? "",
                 data.Attributes?.Select(a => a.Value?.ToString() ?? "").ToList() ?? [],
-                scopes
+                scopes,
+                data.Exception?.ToString()
             ));
         }
     }

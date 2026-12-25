@@ -19,7 +19,7 @@
 
   let { language, component: View, viewProps, read }: Props = $props();
 
-  setPreferencesContext(() => ({ layers: [], language }));
+  setPreferencesContext(() => ({ layers: [], language, regionEnergyUnits: null }));
 </script>
 
 {#if read}{read()}{:else if View && viewProps}<View {...viewProps} />{/if}

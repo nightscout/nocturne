@@ -21,9 +21,9 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -68,7 +68,7 @@ public class TreatmentPublisherTests
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
-        _publisher = CreatePublisher(new TestAuditActor());
+        _publisher = CreatePublisher(new AuditContext());
     }
 
     private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
@@ -525,6 +525,26 @@ public class TreatmentPublisherTests
         result.Should().BeTrue();
         records[0].Origin.Should().Be(TempBasalOrigin.Scheduled);
         records[0].ScheduledRate.Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task PublishTempBasalsAsync_ComparesEachRecordWithTheRateProgrammedAtItsOwnStart()
+    {
+        var step = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
+        _mockBasalRateResolver
+            .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Func<long, double?>)(mills => mills < step.ToMills() ? 1.0 : 0.6));
+        TempBasal At(double hours, double rate) => new()
+        {
+            Id = Guid.NewGuid(), StartTimestamp = step.AddHours(hours), Rate = rate, ScheduledRate = rate,
+            Origin = TempBasalOrigin.Scheduled, DataSource = "glooko-connector",
+        };
+        var records = new List<TempBasal> { At(-1, 1.0), At(0, 0.6), At(1, 1.0) };
+
+        await _publisher.PublishTempBasalsAsync(records, "glooko-connector", WriteOrigin.Live);
+
+        records.Select(r => (r.Origin, r.ScheduledRate)).Should().Equal(
+            (TempBasalOrigin.Scheduled, 1.0), (TempBasalOrigin.Scheduled, 0.6), (TempBasalOrigin.Algorithm, 0.6));
     }
 
     [Fact]

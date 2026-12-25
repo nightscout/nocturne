@@ -60,6 +60,22 @@ public class LibreLinkUpSignInFailureTests
     }
 
     [Fact]
+    public async Task Sync_WhenLibreLinkUpLockedTheAccount_SaysSoAfterOneSignIn()
+    {
+        var signIns = 0;
+
+        var result = await SyncAgainst(_ =>
+        {
+            signIns++;
+            return Answer(HttpStatusCode.OK, """{"status":429,"data":{"code":60,"message":"locked"}}""");
+        });
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
+        signIns.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Sync_WhenTheAccountIsInAnotherRegion_SaysSoAfterOneSignIn()
     {
         var signIns = 0;

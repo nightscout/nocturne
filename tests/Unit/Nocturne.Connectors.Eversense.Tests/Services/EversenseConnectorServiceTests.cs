@@ -96,6 +96,22 @@ public class EversenseConnectorServiceTests
         result.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("gone@example.com", false)]
+    [InlineData(" Only@Example.com ", true)]
+    [InlineData("  ", true)]
+    public void SelectPatient_OnePatient_IsTakenOnlyWhenNoOtherIsConfigured(string patientUsername, bool taken)
+    {
+        var patients = new List<EversensePatientDatum>
+        {
+            new() { UserName = "only@example.com", CurrentGlucose = 100, IsTransmitterConnected = true }
+        };
+
+        var result = EversenseConnectorService.SelectPatient(patients, patientUsername);
+
+        (result is not null).Should().Be(taken);
+    }
+
     [Fact]
     public void SelectPatient_EmptyList_ReturnsNull()
     {
@@ -304,10 +320,38 @@ public class EversenseConnectorServiceTests
         result.Reason.Should().Be(expected);
     }
 
+    /// <summary>The configured person stopped sharing, and one other person is still followed.</summary>
+    [Fact]
+    public async Task SyncDataAsync_TheConfiguredPersonIsGone_StoresNothingOfTheOneLeft()
+    {
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(new List<EversensePatientDatum>
+                {
+                    CreateFollowedPatient(userId: 42, glucose: 125, cgTime: DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O")),
+                }),
+            },
+            publisher: store,
+            patientUsername: "gone@example.com");
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.EversensePersonNotFollowed);
+        store.Stored.Should().BeEmpty();
+        fixture.RequestedUris.Should().NotContain(
+            uri => uri.AbsolutePath.Contains(EversenseConstants.Endpoints.GetFollowingUserSensorGlucose, StringComparison.OrdinalIgnoreCase));
+    }
+
     [Theory]
-    [InlineData(null)]
-    [InlineData("someone-else@example.com")]
-    public async Task SyncDataAsync_MultiplePatientsWithNoneNamed_ReportsUnhealthyWithNames(string? patientUsername)
+    [InlineData(null, ConnectorSyncReason.EversenseFollowsSeveral)]
+    [InlineData("  ", ConnectorSyncReason.EversenseFollowsSeveral)]
+    [InlineData("someone-else@example.com", ConnectorSyncReason.EversensePersonNotFollowed)]
+    public async Task SyncDataAsync_MultiplePatientsWithNoneNamed_ReportsUnhealthyWithNames(
+        string? patientUsername, ConnectorSyncReason expected)
     {
         // Arrange
         var patients = new List<EversensePatientDatum>
@@ -352,7 +396,7 @@ public class EversenseConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().Contain("alice@example.com").And.Contain("bob@example.com");
-        result.Reason.Should().Be(ConnectorSyncReason.EversenseFollowsSeveral);
+        result.Reason.Should().Be(expected);
 
         publisherMock.Verify(p => p.Glucose.PublishSensorGlucoseAsync(
             It.IsAny<IEnumerable<SensorGlucose>>(),
@@ -406,9 +450,10 @@ public class EversenseConnectorServiceTests
             u.Query.Contains("endDate="));
     }
 
-    /// <summary>A 404 ends the request at once, a 503 only after every attempt.</summary>
+    /// <summary>A 404 ends the request at once, a 401 after one new sign-in, a 503 only after every attempt.</summary>
     [Theory]
     [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.AccessRefused)]
     [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
     public async Task SyncDataAsync_HistoryUnavailable_PublishesTheLatestReadingAndFails(
         HttpStatusCode status, ConnectorSyncReason expected)
