@@ -2,7 +2,7 @@ name: Helm chart lint
 
 on:
   push:
-    branches: [main, master, sweep/install-docs-kubernetes]
+    branches: [main, master]
     paths:
       - "deploy/helm/**"
       - "scripts/test-helm-bootstrap-password-handling.sh"
