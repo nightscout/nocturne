@@ -80,6 +80,7 @@ public class ConnectorFailureReasonTests
         ConnectorFaults.StatusOf(new SourceRefusedAccessException("no access", refused)).Should().Be(status);
         ConnectorFaults.StatusOf(new SourceFetchException("failed", FetchFailure.Of(refused))).Should().Be(status);
         ConnectorFaults.StatusOf(new InvalidOperationException("transient", new StoreException(refused))).Should().BeNull();
+        ConnectorFaults.StatusOf(new TimeoutException("no answer", refused)).Should().BeNull("the cause is the timeout");
     }
 
     [Fact]
