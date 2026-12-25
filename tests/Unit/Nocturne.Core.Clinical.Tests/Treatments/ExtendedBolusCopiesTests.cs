@@ -286,6 +286,28 @@ public class ExtendedBolusCopiesTests
             .ExtendedBolusStarts.Should().BeEmpty();
     }
 
+    /// <summary>The bolus covers the first two of four hours. No source recorded a start where it ends.</summary>
+    [Theory]
+    [InlineData("openaps://AndroidAPS", "pump")]
+    [InlineData("pump", "openaps://AndroidAPS")]
+    public void TheRestEndsNoOpenTempBasalOfASourceThatRanksBelowOrAbove(string device, string other)
+    {
+        var extended = Temp(6, minutes: 240);
+        extended.Device = device;
+        var open = new TempBasal
+        {
+            Id = Guid.NewGuid(), StartTimestamp = Start.AddHours(1), Rate = 0.5, Origin = TempBasalOrigin.Algorithm, Device = other,
+        };
+
+        double After(IEnumerable<TempBasal> temps) => StatisticsService
+            .ClipOverlappingTempBasals(temps, PumpSuspensions.None, StartMills + 6 * 3_600_000)
+            .Where(t => t.Id == open.Id && t.StartTimestamp >= Start.AddHours(4))
+            .Sum(t => StatisticsService.GetTempBasalInsulin(t)!.Value);
+
+        After([extended, open]).Should().BeApproximately(1, 1e-9);
+        After(CountOnce([extended, open], Square(3))).Should().BeApproximately(1, 1e-9);
+    }
+
     [Fact]
     public void WhenMoreThanOneFitsAllStay()
     {

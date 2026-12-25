@@ -2626,10 +2626,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .OrderByDescending(s => s.Temps.Any(IsLoopTemp))
             .ThenByDescending(s => s.Temps.Any(IsAidUploaderTemp))
             .ThenBy(s => s.Temps.Any(tb => tb.OriginEvidence == TempBasalOriginEvidence.OtherDevice))
-            .ThenByDescending(s => s.Temps.Count)
+            .ThenByDescending(s => s.Temps.Count(tb => !tb.ContinuesABolus))
             .ThenBy(s => s.Temps[0].StartMills)
             .ThenBy(s => s.Key, StringComparer.Ordinal)
             .ToList();
+        var reported = streams.Select(s => AsReported(s.Temps)).ToList();
         var result = new List<TempBasal>();
         var covered = IntervalSet.Empty;
         var endedUnknown = new List<List<(TempBasal Temp, long End)>>();
@@ -2644,7 +2645,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var tb = sorted[i];
                 var last = i == sorted.Count - 1;
                 var bound = tb.EndMills is null
-                    ? Math.Min(untilMills, OpenEndBound(streams, rank, i))
+                    ? Math.Min(untilMills, OpenEndBound(
+                        reported, rank, ReferenceEquals(reported[rank], sorted) ? i : reported[rank].IndexOf(tb)))
                     : untilMills;
                 var isUnknown = tb.DeliveredRate() is null;
                 if (isUnknown && tb.EndMills is null)
@@ -2760,16 +2762,25 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return stretches;
     }
 
-    private static long OpenEndBound(List<(string Key, List<TempBasal> Temps)> rankedStreams, int rank, int index)
+    /// <summary>
+    /// <paramref name="temps"/> without the starts no source recorded (<see cref="TempBasal.ContinuesABolus"/>), which end
+    /// no temp of another stream. The list itself when it has none, or nothing else.
+    /// </summary>
+    private static List<TempBasal> AsReported(List<TempBasal> temps) =>
+        temps.Exists(tb => tb.ContinuesABolus) && temps.Exists(tb => !tb.ContinuesABolus)
+            ? temps.FindAll(tb => !tb.ContinuesABolus)
+            : temps;
+
+    private static long OpenEndBound(List<List<TempBasal>> rankedStreams, int rank, int index)
     {
-        var own = rankedStreams[rank].Temps;
+        var own = rankedStreams[rank];
         var startMills = own[index].StartMills;
         var bound = startMills + (long)TempBasal.MaxDuration.TotalMilliseconds;
         for (var r = 0; r < rankedStreams.Count; r++)
         {
             if (r == rank)
                 continue;
-            var temps = rankedStreams[r].Temps;
+            var temps = rankedStreams[r];
             if (r < rank || temps[0].StartMills > startMills)
             {
                 bound = Math.Min(bound, EndGivenBy(temps, own, index));
