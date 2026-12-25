@@ -7,8 +7,9 @@ namespace Nocturne.Core.Models;
 /// <remarks>
 /// <para>
 /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 (<c>lib/authorization/index.js</c>) signs a request in with one in its body,
-/// and removes them only from the first document of a list and only when the request has no other credential. Its v3
-/// and its socket never look for them. Nocturne removes them always and signs nothing in with them.
+/// and removes it only where it reads it: from the first document of a list, and a secret only when neither the header
+/// nor the query has one. Its v3 and its socket never look for them. Nocturne removes them always and signs nothing in
+/// with them.
 /// </para>
 /// <para>
 /// The names match exactly, and only at the top level. A v3 settings document keeps them, as in Nightscout.

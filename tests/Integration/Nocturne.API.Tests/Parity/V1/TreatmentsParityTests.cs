@@ -29,7 +29,7 @@ public class TreatmentsParityTests : ParityTestBase
     public Task PostTreatment_SecretOnlyInBody_IsRefused() =>
         AssertParityAsync(
             HttpMethod.Post, "/api/v1/treatments",
-            JsonContent.Create(new { eventType = "Note", created_at = TestTimeProvider.GetTestTime().ToString("o"), secret = NightscoutContainer.ApiSecretHash }),
+            JsonContent.Create(new { eventType = "Note", created_at = TestTimeProvider.GetTestTime().ToString("o"), secret = NocturneClient.DefaultRequestHeaders.GetValues("api-secret").Single() }),
             new() { ["api-secret"] = "" });
 
     [Fact]
@@ -37,8 +37,8 @@ public class TreatmentsParityTests : ParityTestBase
     {
         var treatment = new
         {
-            eventType = "Note",
-            notes = "synthetic",
+            eventType = "Correction Bolus",
+            insulin = 1.0,
             created_at = IsoTimestamp.Format(TestTimeProvider.GetTestTime().UtcDateTime),
             secret = "example-secret",
             token = "script-0123456789abcdef",

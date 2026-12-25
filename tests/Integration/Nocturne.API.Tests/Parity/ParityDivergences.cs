@@ -81,8 +81,8 @@ public static class ParityDivergences
     private const string SecretInBody =
         "(E) NIGHTSCOUT-COMPAT departure: Nightscout 15.0.9 signs a request in with a secret or token of its body (lib/authorization/index.js); Nocturne reads no credential from a body, so it answers 401 and stores nothing (UploadedCredentials).";
 
-    private const string CredentialsStored =
-        "(E) NIGHTSCOUT-COMPAT departure: Nightscout 15.0.9 removes secret and token from a body only when the request has no other credential, so with the header it stores and serves both; Nocturne always removes them (UploadedCredentials).";
+    private const string SecretStored =
+        "(E) NIGHTSCOUT-COMPAT departure: Nightscout 15.0.9 removes the secret of a body only when neither the header nor the query has one, so with the header it stores and serves it; Nocturne always removes it (UploadedCredentials).";
 
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
@@ -151,7 +151,7 @@ public static class ParityDivergences
         new("V1.TimeQueryParityTests.GetSlice_TreatmentsCreatedAt_ReturnsSameShape", "GET /api/v1/slice/treatments/created_at", 200, JsonValueKind.Array, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSlice_WithCount_ReturnsSameShape", "GET /api/v1/slice/entries/date", 200, JsonValueKind.Array, SliceMongoError),
         new("V1.TreatmentsParityTests.PostTreatment_SecretOnlyInBody_IsRefused", "POST /api/v1/treatments", 401, JsonValueKind.Object, SecretInBody),
-        new("V1.TreatmentsParityTests.GetTreatments_UploadedWithCredentials_ReturnsSameShape", "GET /api/v1/treatments", 200, JsonValueKind.Array, CredentialsStored, ["Body[0].secret", "Body[0].token"]),
+        new("V1.TreatmentsParityTests.GetTreatments_UploadedWithCredentials_ReturnsSameShape", "GET /api/v1/treatments", 200, JsonValueKind.Array, SecretStored, ["Body[0].secret"]),
         new("V2.AuthorizationParityTests.RequestToken_Unknown_IsRefused", "GET /api/v2/authorization/request/*", 401, JsonValueKind.Object, V2ErrorFormat),
         new("V2.DDataParityTests.GetDDataAt_FutureTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 400, JsonValueKind.Object, InternalServerError),
         new("V2.DDataParityTests.GetDDataAt_InvalidTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/invalid", 400, JsonValueKind.Object, InternalServerError),

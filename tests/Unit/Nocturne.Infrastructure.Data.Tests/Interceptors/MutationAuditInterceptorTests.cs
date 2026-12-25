@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -205,25 +206,21 @@ public class MutationAuditInterceptorTests : IDisposable
     [InlineData("""{"secret":"hidden-1","token":"hidden-2","pump":{"token":"nested"},"other":"kept"}""")]
     public async Task TheUploadedFieldsOfARecord_AreAuditedWithoutItsCredentials(string stored)
     {
-        await using (var seed = CreateContext())
-        {
-            seed.Notes.Add(new NoteEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, Text = "n", AdditionalPropertiesJson = stored });
-            seed.TempBasals.Add(new TempBasalEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, AdditionalPropertiesJson = stored });
-            seed.StateSpans.Add(new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, MetadataJson = stored });
-            seed.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, ExtrasJson = stored });
-            await seed.SaveChangesAsync();
-        }
-
         await using var context = CreateContext();
-        (await context.Notes.SingleAsync()).AdditionalPropertiesJson = null;
-        (await context.TempBasals.SingleAsync()).AdditionalPropertiesJson = null;
-        (await context.StateSpans.SingleAsync()).MetadataJson = null;
-        context.DeviceStatusExtras.Remove(await context.DeviceStatusExtras.SingleAsync());
+        var note = new NoteEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, AdditionalPropertiesJson = stored };
+        var tempBasal = new TempBasalEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, AdditionalPropertiesJson = stored };
+        var span = new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, MetadataJson = stored };
+        var extras = new DeviceStatusExtrasEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, ExtrasJson = stored };
+        var rejected = new RejectedUploadEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, Payload = stored };
+        context.AttachRange(note, tempBasal, span, extras, rejected);
+        note.AdditionalPropertiesJson = tempBasal.AdditionalPropertiesJson = span.MetadataJson = null;
+        context.RemoveRange(extras, rejected);
+        context.ChangeTracker.DetectChanges();
 
         await InvokeSavingChanges(context);
 
         var audited = context.ChangeTracker.Entries<MutationAuditLogEntity>().Select(e => e.Entity.ChangesJson).ToList();
-        audited.Should().HaveCount(4).And.OnlyContain(changes =>
+        audited.Should().HaveCount(5).And.OnlyContain(changes =>
             !changes!.Contains("hidden") && changes.Contains("nested") && changes.Contains("kept"));
     }
 
