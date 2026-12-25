@@ -74,6 +74,10 @@ internal sealed class DistinctTempBasals
         TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred => Kind.Schedule,
         TempBasalOrigin.ExtendedBolus => Kind.ExtendedBolus,
         TempBasalOrigin.Suspended => Kind.NoDelivery,
-        _ => record.DeliveredRate() == 0 ? Kind.NoDelivery : Kind.Temp,
+        _ => GaveNothing(record) ? Kind.NoDelivery : Kind.Temp,
     };
+
+    /// <summary>Of any schedule, -100 percent is nothing, so it says so where no rate is known.</summary>
+    private static bool GaveNothing(TempBasal record) =>
+        (record.DeliveredRate() ?? (record.Percent <= -100 || record.ReportedPercent <= -100 ? 0 : null)) == 0;
 }
