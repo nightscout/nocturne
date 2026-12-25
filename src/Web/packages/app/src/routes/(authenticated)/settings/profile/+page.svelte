@@ -164,8 +164,8 @@
     return (data?.origins ?? []).find((origin) => origin.profileName === profileName);
   }
 
-  function shownName(data: Summary, profileName: string): string {
-    return getOrigin(data, profileName)?.displayName ?? profileName;
+  function shownName(data: Summary | undefined, profileName: string): string {
+    return (data && getOrigin(data, profileName)?.displayName) ?? profileName;
   }
 </script>
 

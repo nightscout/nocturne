@@ -21,7 +21,9 @@ import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 import { words } from "#lib/test-utils/words.js";
 
 async function open_dialog() {
-  await renderDialog(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys@@@@@1700000000000", displayName: "Rhys" } });
+  await renderDialog(ProfileSwitchDialog, {
+    props: { open: true, profileName: "Rhys@@@@@1700000000000", displayName: "Rhys" },
+  });
 }
 
 const percentageRule = CreateProfileActivationRequestSchema.shape.percentage.unwrap();

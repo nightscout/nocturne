@@ -311,16 +311,21 @@ public class TherapySetupServiceTests : IDisposable
     [Fact]
     public async Task DuringAProfileSwitch_TheDefaultIsReviewed_AndTheProfileInUseIsNamed()
     {
-        await Decomposer().DecomposeBatchAsync([TwoStores("5f0000000000000000000001", "Default")], WriteOrigin.Live);
+        const string saved = "Alpha@@@@@1700000000000 (90%)";
+        const string byDefault = "Night@@@@@1700000000000 (80%)";
+        var profile = UploadedProfile("5f0000000000000000000001");
+        profile.Store = new Dictionary<string, ProfileData> { [saved] = profile.Store["Default"], [byDefault] = profile.Store["Default"] };
+        profile.DefaultProfile = byDefault;
+        await Decomposer().DecomposeBatchAsync([profile], WriteOrigin.Live);
         await ProfileActivationTestDeps.Repository(_factory).CreateAsync(
-            new ProfileActivation { BaseProfileName = "Alpha@@@@@1700000000000", StartTimestamp = DateTime.UtcNow.AddHours(-1) },
+            new ProfileActivation { BaseProfileName = saved, StartTimestamp = DateTime.UtcNow.AddHours(-1) },
             WriteOrigin.Live);
 
         var review = await Service().GetReviewAsync(CancellationToken.None);
 
-        review.Settings!.ProfileName.Should().Be("Default");
-        review.DisplayName.Should().Be("Default");
-        review.ProfileInUse.Should().Be("Alpha", "the name AAPS gave the switch is not shown");
+        review.Settings!.ProfileName.Should().Be(byDefault);
+        review.DisplayName.Should().Be("Night");
+        review.ProfileInUse.Should().Be("Alpha");
     }
 
     [Fact]

@@ -27,7 +27,14 @@
     oncopied: (name: string) => void | Promise<void>;
   }
 
-  let { open = $bindable(false), profileName, displayName, profileNames, blockedBy, oncopied }: Props = $props();
+  let {
+    open = $bindable(false),
+    profileName,
+    displayName,
+    profileNames,
+    blockedBy,
+    oncopied,
+  }: Props = $props();
 
   const taken = $derived(new Set(profileNames.map((name) => name.toLowerCase())));
 

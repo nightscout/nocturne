@@ -29,7 +29,9 @@ describe("CopyProfileDialog", () => {
   it("asks whether the copy becomes the default, with yes preselected", async () => {
     await render(CopyProfileDialog, props);
 
-    await expect.element(page.getByRole("dialog")).toMatchTextContent(/Copy Loop to your own profile/);
+    await expect
+      .element(page.getByRole("dialog"))
+      .toMatchTextContent(/Copy Loop to your own profile/);
     await expect.element(page.getByRole("dialog")).not.toMatchTextContent(/@@@@@/);
     await expect.element(page.getByRole("radio", { name: /^Yes/ })).toBeChecked();
     await expect.element(page.getByText(/can dose\s+with these values/)).toBeVisible();
