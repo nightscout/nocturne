@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import { emulateTouch } from "#lib/test-stubs/touch-device.js";
 import {
   CompletionReason,
   TrackerCategory,
@@ -192,11 +193,13 @@ describe("trackers on a phone", () => {
       "Insulin Change",
     ];
     await page.viewport(PHONE, 780);
+    await emulateTouch(true);
     await render(WithTooltipProvider, { props: { component: TrackersPage } });
     await expect.element(page.getByRole("tab", { name: /Definitions/ })).toBeVisible();
   });
 
   afterEach(async () => {
+    await emulateTouch(false);
     await page.viewport(original[0], original[1]);
   });
 

@@ -198,7 +198,7 @@
         </p>
       </div>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <Button variant="outline" href={resolve("alerts/sounds")}>
         <Volume2 class="h-4 w-4 mr-2" /> Sounds
       </Button>

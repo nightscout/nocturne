@@ -393,8 +393,8 @@
   {:else}
     <div class="space-y-3">
       {#each insulinList.items as insulin (insulin.id)}
-        <div class="flex items-center justify-between rounded-lg border p-3">
-          <div class="space-y-1 min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border p-3">
+          <div class="min-w-0 grow basis-48 space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-medium text-sm">
                 {insulin.name ?? "Unnamed"}
@@ -427,7 +427,7 @@
               {/if}
             </div>
           </div>
-          <div class="flex items-center gap-1 ml-2">
+          <div class="ml-auto flex items-center gap-1">
             <Button
               variant="ghost"
               size="icon"

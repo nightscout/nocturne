@@ -182,13 +182,13 @@
               onCancel={() => (editing = null)}
             />
           {:else}
-            <div class="flex items-start gap-3">
+            <div class="flex flex-wrap items-start gap-x-3 gap-y-1">
               <LevelIcon
                 class="mt-0.5 size-4 shrink-0 {SEVERITY_STYLES[alertLevel(rule.level ?? null)]
                   .text}"
                 aria-hidden="true"
               />
-              <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="min-w-0 grow basis-48 space-y-0.5">
                 <p class="text-sm font-medium" data-testid="flag-rule-sentence">
                   {sentenceOf(summary)}
                 </p>
@@ -208,7 +208,7 @@
                 {/if}
               </div>
               {#if canEdit}
-                <div class="flex shrink-0 gap-1">
+                <div class="ml-auto flex shrink-0 gap-1">
                   <Button
                     variant="ghost"
                     size="icon"

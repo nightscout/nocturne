@@ -157,14 +157,14 @@
       {:else}
         <div class="space-y-2">
           {#each breakdown.foods as entry (entry.id)}
-            <div class="flex items-start justify-between rounded-md border p-3">
-              <div class="space-y-1">
+            <div class="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-md border p-3">
+              <div class="min-w-0 grow basis-40 space-y-1">
                 <div class="font-medium">
                   {entry.foodName ?? "Other"}
                 </div>
                 <FoodEntryDetails food={entry} class="text-xs text-muted-foreground" />
               </div>
-              <div class="flex items-center gap-1">
+              <div class="ml-auto flex items-center gap-1">
                 <Button type="button" variant="ghost" size="icon" onclick={() => openEdit(entry)}>
                   <Pencil class="h-4 w-4" />
                 </Button>

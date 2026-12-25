@@ -172,8 +172,8 @@
                 </div>
               </div>
             {:else}
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <div class="flex min-w-0 grow basis-48 items-center gap-2">
                   <div class="size-8 shrink-0 overflow-hidden rounded-md bg-muted">
                     <AppLogo icon={link.platform} />
                   </div>
@@ -215,7 +215,7 @@
                   </div>
                 </div>
                 {#if link.isOwnedByCaller}
-                  <div class="flex gap-1 shrink-0">
+                  <div class="ml-auto flex shrink-0 gap-1">
                     {#if !link.isDefault}
                       <Button
                         size="icon"

@@ -264,9 +264,9 @@
   aria-describedby={describedBy}
 >
   <Card.Header>
-    <div class="flex items-start justify-between gap-4">
+    <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
       <UserAvatar name={member.name} size="md" />
-      <div class="space-y-1 flex-1 min-w-0">
+      <div class="min-w-0 grow basis-48 space-y-1">
         <Card.Title class="flex items-center gap-2 flex-wrap">
           <span class="truncate">
             {member.name ?? "Unknown"}
@@ -367,7 +367,7 @@
           </p>
         {/if}
       </div>
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="ml-auto flex shrink-0 items-center gap-2">
         {#if canViewHistory && member.subjectId}
           <Button
             variant="outline"

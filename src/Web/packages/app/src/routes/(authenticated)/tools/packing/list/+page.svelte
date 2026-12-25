@@ -253,7 +253,7 @@
               <!-- Add item form (inline) -->
               {#if addingToCategory === category}
                 <Separator class="my-0" />
-                <div class="flex items-center gap-2 py-2.5">
+                <div class="flex flex-wrap items-center justify-end gap-2 py-2.5">
                   <Input
                     type="number"
                     bind:value={newQty}
@@ -266,7 +266,7 @@
                     bind:value={newLabel}
                     placeholder="Item name..."
                     size="sm"
-                    class="flex-1"
+                    class="grow basis-32"
                     onkeydown={(e: KeyboardEvent) => e.key === Key.Enter && addItem()}
                   />
                   <Button size="sm" onclick={addItem} disabled={!newLabel.trim()}>Add</Button>
@@ -288,13 +288,13 @@
               </CardTitle>
             </CardHeader>
             <CardContent class="pt-0 pb-2">
-              <div class="flex items-center gap-2 py-2.5">
+              <div class="flex flex-wrap items-center justify-end gap-2 py-2.5">
                 <Input type="number" bind:value={newQty} min={1} step={1} size="sm" class="w-16" />
                 <Input
                   bind:value={newLabel}
                   placeholder="Item name..."
                   size="sm"
-                  class="flex-1"
+                  class="grow basis-32"
                   onkeydown={(e: KeyboardEvent) => e.key === Key.Enter && addItem()}
                 />
                 <Button size="sm" onclick={addItem} disabled={!newLabel.trim()}>Add</Button>
