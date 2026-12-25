@@ -1567,6 +1567,19 @@ public class ActivityServiceTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task UpdateActivityAsync_SleepUnderTheIdOfADeletedNight_IsRefusedAndNotStored()
+    {
+        var activity = new Activity { Id = "60a1b2c3d4e5f67890123456", Type = "sleep", Duration = 480, Mills = 1234567890000 };
+        _mockActivityDecomposer.Setup(d => d.IsSleepDeletedByUserAsync(activity.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var update = () => _activityService.UpdateActivityAsync(activity.Id!, activity, WriteOrigin.Live, CancellationToken.None);
+
+        await update.Should().ThrowAsync<RecreationBlockedException>();
+        _mockSleepService.Verify(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task CreateActivitiesAsync_SleepSessionTheUserDeleted_IsNotReturnedOrBroadcast()
     {
         var activity = new Activity { Id = "60a1b2c3d4e5f67890123456", Type = "sleep", Duration = 480, Mills = 1234567890000 };
