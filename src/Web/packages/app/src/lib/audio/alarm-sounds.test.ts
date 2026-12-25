@@ -465,6 +465,8 @@ describe("a sound that plays until it is stopped", () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       const { p, state, playback } = await customEndless(answer);
       then(state.fail);
+      await p.flush();
+      expect(p.vibrate.mock.calls.filter(([pattern]) => Array.isArray(pattern))).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(5_000);
       const { oscillators } = FakeAudioContext;
       await vi.advanceTimersByTimeAsync(5_000);
