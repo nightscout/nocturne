@@ -867,7 +867,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// fallback delivery not handed to its channel after <see cref="UnsentFallbackAfter"/>. The timer and the
     /// failure report of the process that sent it have usually done both already.
     /// </summary>
-    private static async Task FallBackFromSilentRelaySendsAsync(Sweep sweep, CancellationToken ct)
+    private async Task FallBackFromSilentRelaySendsAsync(Sweep sweep, CancellationToken ct)
     {
         var since = sweep.Now - RelayBackstopWindow;
         var owing = await sweep.Repository.GetRelaySendsOwingFallbackAsync(
@@ -880,21 +880,36 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         var reportBound = sweep.Now - ChatBotProvider.ReportBound;
         foreach (var send in owing)
         {
-            if (!send.Pending)
-                await deliveries.FallBackAsync(
-                    send.DeliveryId,
-                    send.FallbackReason ?? RelayFallbackReasons.Wire(RelayFallbackReason.NoReport),
-                    onlyWhilePending: false,
-                    ct);
-            else if (send.CreatedAt <= reportBound)
-                await RelayDeliveryWatch.FallBackFromSilentAsync(
-                    sweep.Services, send.DeliveryId, RelayFallbackReasons.Wire(RelayFallbackReason.NoReport), ct);
-            else if (RelayDeliveryWatch.IsWatched(send.Severity, send.ScopeClass))
-                await RelayDeliveryWatch.FallBackFromSilentAsync(sweep.Services, send.DeliveryId, RelayDeliveryWatch.NoStatus, ct);
+            await IsolatedAsync(send.DeliveryId, async () =>
+            {
+                if (!send.Pending)
+                    await deliveries.FallBackAsync(
+                        send.DeliveryId,
+                        send.FallbackReason ?? RelayFallbackReasons.Wire(RelayFallbackReason.NoReport),
+                        onlyWhilePending: false,
+                        ct);
+                else if (send.CreatedAt <= reportBound)
+                    await RelayDeliveryWatch.FallBackFromSilentAsync(
+                        sweep.Services, send.DeliveryId, RelayFallbackReasons.Wire(RelayFallbackReason.NoReport), ct);
+                else if (RelayDeliveryWatch.IsWatched(send.Severity, send.ScopeClass))
+                    await RelayDeliveryWatch.FallBackFromSilentAsync(sweep.Services, send.DeliveryId, RelayDeliveryWatch.NoStatus, ct);
+            });
         }
 
         foreach (var fallback in unsent)
-            await deliveries.DispatchFallbackAsync(fallback, ct);
+            await IsolatedAsync(fallback, () => deliveries.DispatchFallbackAsync(fallback, ct));
+
+        async Task IsolatedAsync(Guid deliveryId, Func<Task> fallBack)
+        {
+            try
+            {
+                await fallBack();
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                logger.LogError(ex, "The fallback of delivery {DeliveryId} failed; the next sweep tries it again", deliveryId);
+            }
+        }
     }
 
     private async Task FailUnreportedChatDeliveriesAsync(Sweep sweep, CancellationToken ct)

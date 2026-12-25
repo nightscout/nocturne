@@ -37,6 +37,20 @@ describe("parseChatAlertDispatch", () => {
     expect(parsed?.payload.alertType).toBeUndefined();
   });
 
+  it.each([null, undefined, "54"])(
+    "reads a glucose value of %j as unknown, never as a number",
+    (glucoseValue) => {
+      expect(parse({ glucoseValue })?.payload.glucoseValue).toBeUndefined();
+    }
+  );
+
+  it("reads the trend and its rate", () => {
+    expect(parse({ trend: "SingleDown", trendRate: -2.4 })?.payload).toMatchObject({
+      trend: "SingleDown",
+      trendRate: -2.4,
+    });
+  });
+
   it("reads what the recipient may change, and who manages the profile", () => {
     const recipient = {
       canSetTherapy: true,
@@ -48,6 +62,23 @@ describe("parseChatAlertDispatch", () => {
 
     expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual(recipient);
   });
+
+  it("reads the units and time zone of the recipient", () => {
+    const display = { glucoseUnits: "Mmol", timeZone: "America/New_York" };
+
+    expect(parseChatAlertDispatch({ ...event, recipient: { display } })?.recipient.display).toEqual(
+      { unit: "mmol/L", timeZone: "America/New_York" }
+    );
+  });
+
+  it.each([undefined, null, "mmol"])(
+    "reads a display of %j as one that was not sent",
+    (display) => {
+      expect(
+        parseChatAlertDispatch({ ...event, recipient: { display } })?.recipient.display
+      ).toBeUndefined();
+    }
+  );
 
   it("reads a fact an older API does not send as one the recipient lacks", () => {
     const recipient = { canSetTherapy: true, hasFullAccess: true };

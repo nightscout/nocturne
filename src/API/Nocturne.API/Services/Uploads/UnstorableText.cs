@@ -128,6 +128,9 @@ internal static class UnstorableText
     public static RefusedUpload Of(BulkWriteRejection<Entry> refused) =>
         new("entry", refused.Reason, refused.Record.DataSource, refused.Record.App, refused.Record.Device);
 
+    public static RefusedUpload Of(BulkWriteRejection<SensorGlucose> refused, string source) =>
+        new("entry", refused.Reason, source, refused.Record.App, refused.Record.Device);
+
     public static RefusedUpload Of(BulkWriteRejection<DeviceStatus> refused, string? source) =>
         new("device status", refused.Reason, source, null, refused.Record.Device);
 

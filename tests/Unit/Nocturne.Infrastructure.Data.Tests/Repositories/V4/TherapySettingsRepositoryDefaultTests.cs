@@ -57,7 +57,7 @@ public class TherapySettingsRepositoryDefaultTests : IDisposable
         await SeedAsync("new:default", isDefault: true);
         var target = await SeedAsync("new:Weekend", isDefault: false);
 
-        await _repository.SetDefaultAsync(target);
+        (await _repository.SetDefaultAsync(target)).Should().BeTrue();
 
         var defaults = await _repository.GetDefaultsAsync();
         defaults.Select(d => d.Id).Should().Equal([target]);
@@ -69,9 +69,21 @@ public class TherapySettingsRepositoryDefaultTests : IDisposable
         await SeedAsync("old:Default", isDefault: true);
         await SeedAsync("new:default", isDefault: true);
 
-        await _repository.SetDefaultAsync(null);
+        (await _repository.SetDefaultAsync(null)).Should().BeTrue();
 
         (await _repository.GetDefaultsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SetDefault_OfADeletedRow_LeavesTheDefaultAsItIs()
+    {
+        var current = await SeedAsync("doc:Default", isDefault: true);
+        var deleted = await SeedAsync("doc:Night", isDefault: false);
+        await _repository.DeleteAsync(deleted, WriteOrigin.Live);
+
+        (await _repository.SetDefaultAsync(deleted)).Should().BeFalse();
+
+        (await _repository.GetDefaultsAsync()).Select(d => d.Id).Should().Equal([current]);
     }
 
     [Theory]
