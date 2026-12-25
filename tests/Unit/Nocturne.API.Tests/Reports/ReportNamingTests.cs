@@ -5,6 +5,7 @@ using Nocturne.API.Reports;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Xunit;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -14,13 +15,6 @@ namespace Nocturne.API.Tests.Reports;
 /// </summary>
 public class ReportNamingTests
 {
-    private static ReportSpec Spec(string json)
-    {
-        var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse(json).RootElement);
-        validation.Errors.Should().BeEmpty();
-        return validation.Spec!;
-    }
-
     [Theory]
     [InlineData("""{ "name": "daily_profile", "days": { "kind": "low" } }""", "Days with a low")]
     [InlineData("""{ "name": "daily_profile", "days": { "kind": "low", "others": true } }""", "All other days")]

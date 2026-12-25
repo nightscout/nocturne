@@ -8,6 +8,8 @@ const remote = vi.hoisted(() => ({
   foodEntry: undefined as ConnectorFoodEntry | undefined,
   getSuggestions: Symbol("getSuggestions"),
   getMeals: Symbol("getMeals"),
+  getFoodsWithoutCarbs: Symbol("getFoodsWithoutCarbs"),
+  accepted: undefined as unknown,
 }));
 
 vi.mock("#lib/api/generated/mealMatchings.generated.remote.js", async () => {
@@ -15,7 +17,10 @@ vi.mock("#lib/api/generated/mealMatchings.generated.remote.js", async () => {
   return {
     getFoodEntry: () => remoteQuery(() => remote.foodEntry),
     getSuggestions: remote.getSuggestions,
-    acceptMatch: remoteCommand(() => undefined),
+    getFoodsWithoutCarbs: remote.getFoodsWithoutCarbs,
+    acceptMatch: remoteCommand((request) => {
+      remote.accepted = request;
+    }),
     dismissMatch: remoteCommand(() => undefined),
   };
 });
@@ -39,12 +44,12 @@ const match: SuggestedMealMatch = {
   consumedAt: new Date(1_700_000_000_000).toISOString(),
 };
 
-async function open() {
+async function open(overrides: Partial<Record<keyof SuggestedMealMatch, unknown>> = {}) {
   const onComplete = vi.fn();
   await render(MealMatchReviewDialog, {
     open: true,
     onOpenChange: vi.fn(),
-    match,
+    match: { ...match, ...overrides } as SuggestedMealMatch,
     onComplete,
   });
   return { onComplete };
@@ -68,7 +73,9 @@ describe("MealMatchReviewDialog", () => {
     await page.getByRole("button", { name: "Accept" }).click();
 
     await vi.waitFor(() => expect(onComplete).toHaveBeenCalled());
-    expect(updatedBy(acceptMatch)).toEqual([[remote.getSuggestions, remote.getMeals]]);
+    expect(updatedBy(acceptMatch)).toEqual([
+      [remote.getSuggestions, remote.getFoodsWithoutCarbs, remote.getMeals],
+    ]);
   });
 
   it("has the server refresh the suggestions when a match is dismissed", async () => {
@@ -78,5 +85,36 @@ describe("MealMatchReviewDialog", () => {
 
     await vi.waitFor(() => expect(onComplete).toHaveBeenCalled());
     expect(updatedBy(dismissMatch)).toEqual([[remote.getSuggestions]]);
+  });
+
+  describe("with carbs the source did not send", () => {
+    const carbs = () => page.getByLabelText("Carbs (g)");
+
+    it("starts empty and accepts no amount", async () => {
+      remote.foodEntry = { foodName: "Soup", carbs: null } as unknown as ConnectorFoodEntry;
+      try {
+        const { onComplete } = await open({ carbs: null, carbIntakeCarbs: 48 });
+
+        await expect.element(carbs()).toHaveValue(null);
+        await expect.element(page.getByText("Carbs unknown")).toBeVisible();
+        await expect.element(page.getByText(/keep them unknown/)).toBeVisible();
+        await page.getByRole("button", { name: "Accept" }).click();
+
+        await vi.waitFor(() => expect(onComplete).toHaveBeenCalled());
+        expect(remote.accepted).toMatchObject({ carbs: null });
+      } finally {
+        remote.foodEntry = undefined;
+      }
+    });
+
+    it("sends the amount a person gives, also 0", async () => {
+      const { onComplete } = await open({ carbs: null, carbIntakeCarbs: 48 });
+
+      await carbs().fill("0");
+      await page.getByRole("button", { name: "Accept" }).click();
+
+      await vi.waitFor(() => expect(onComplete).toHaveBeenCalled());
+      expect(remote.accepted).toMatchObject({ carbs: 0 });
+    });
   });
 });

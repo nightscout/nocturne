@@ -100,7 +100,7 @@ class SignalRClient {
       logger.info("SignalR DataHub connection established");
 
       await this.authenticateWithDataHub();
-      this.messageHandler.handleRelayState(await this.subscribeToStorageCollections());
+      const relayed = await this.subscribeToStorageCollections();
 
       if (this.alarmHubUrl) {
         this.alarmConnection = this.buildConnection(this.alarmHubUrl);
@@ -130,6 +130,9 @@ class SignalRClient {
         await this.subscribeToConfigHub();
       }
 
+      // Last, since a hub that fails takes the data hub down with it: each retry would otherwise
+      // report a relay that comes and goes, and have every client read again.
+      if (this.dataConnection?.state === "Connected") this.messageHandler.handleRelayState(relayed);
       this.reconnectAttempts = 0;
     } catch (error) {
       logger.error("Failed to connect to SignalR hub:", error);
