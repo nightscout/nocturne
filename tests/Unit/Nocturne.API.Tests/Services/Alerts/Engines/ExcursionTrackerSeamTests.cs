@@ -402,6 +402,13 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         return Task.CompletedTask;
     }
 
+    public Task RecordHoldBacksAsync(
+        Guid alertRuleId, IReadOnlyCollection<Guid> heldBackBy, DateTime at, CancellationToken ct = default)
+    {
+        Write("record_hold_backs");
+        return Task.CompletedTask;
+    }
+
     public Task SetHysteresisStartedAsync(Guid excursionId, DateTime hysteresisStartedAt, CancellationToken ct = default)
     {
         Write("set_hysteresis");

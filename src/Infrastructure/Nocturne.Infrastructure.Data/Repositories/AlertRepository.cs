@@ -1297,6 +1297,40 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<ILookup<Guid, AlertHoldBack>> GetHoldBacksAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        var open = await context.AlertHoldBacks
+            .AsNoTracking()
+            .Where(h => h.EndedAt == null)
+            .OrderBy(h => h.StartedAt)
+            .ThenBy(h => h.Id)
+            .Select(h => new
+            {
+                h.AlertRuleId,
+                HoldBack = new AlertHoldBack(
+                    h.HeldBackById,
+                    context.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                        ?? h.HeldBackByName,
+                    h.StartedAt),
+            })
+            .ToListAsync(ct);
+        return open.ToLookup(h => h.AlertRuleId, h => h.HoldBack);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task EndAbandonedHoldBacksAsync(DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        await context.AlertHoldBacks
+            .Where(h => h.EndedAt == null
+                        && (!h.AlertRule!.IsEnabled || !context.AlertRules.Any(r => r.Id == h.HeldBackById)))
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.EndedAt, at), ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<bool> HadExcursionOpenAtAsync(Guid ruleId, DateTime at, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);

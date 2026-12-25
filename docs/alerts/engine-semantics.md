@@ -2553,6 +2553,25 @@ drops `alert_state` chains whose parents are disabled/deleted — host-side):
 6. `next_change_at` (§5.3) is read from the trees, the context, and the timers and
    tracker as steps 2 to 5 left them.
 
+### 7.1 Held back by another alert
+
+A rule can wait on another alert: "below 70, unless Low is `delivered`". While that alert holds, the body is
+false, as it is while the glucose is fine. So that a host can tell the two apart, an evaluation whose root is
+false names the alerts the rule waits for (`held_back_by`, their ids in order):
+
+- a candidate is the alert of an `alert_state` leaf that is true under an odd number of `not`s, in the body
+  only. A leaf over an alert that could not be read is unknown, and holds nothing back;
+- the body is evaluated once more, at the same instant and with the timers this evaluation left, with every such leaf
+  over a candidate read as false. Where the root is then not true, nothing is reported: the rule waits for
+  more than an alert. That covers a `sustained` around the leaf, whose run has not started;
+- of several candidates, those are named without which the root stays not true. Where any one of them would do
+  ("not A, or not B"), all are.
+
+It changes nothing: no timer, no transition and no `next_change_at`. The backend records each period in which
+one alert holds a rule back (`alert_hold_backs`), from the evaluation that first names it to the first that does
+not. It ends the period in the alert sweep when the rule is turned off or the other rule is deleted, since
+no evaluation of the rule follows.
+
 Evaluation errors in one rule are caught and logged; remaining rules still evaluate. A
 rule whose tree cannot be evaluated (§1.4) is skipped before step 2, so it writes no
 timers and reports no next change.

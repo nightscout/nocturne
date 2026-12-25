@@ -147,6 +147,10 @@ internal static class ExcursionTransitionWriter
     /// again, so it is written.
     /// </para>
     /// <para>
+    /// <paramref name="heldBackBy"/> are the rules whose alerts the evaluation found to hold this one back
+    /// (docs/alerts/engine-semantics.md §7.1). Null, from a write that is no evaluation, keeps what is recorded.
+    /// </para>
+    /// <para>
     /// <paramref name="answer"/> is what the evaluation decided about the acknowledgement of the
     /// excursion <paramref name="prior"/> holds, written with the decision only while that excursion
     /// stays open and still holds the answer <paramref name="prior"/> read. The transition carries the
@@ -168,10 +172,12 @@ internal static class ExcursionTransitionWriter
         bool heldTooLong = false,
         AnswerDecision? answer = null,
         ConditionTimers? timers = null,
+        IReadOnlyCollection<Guid>? heldBackBy = null,
         Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile = null)
     {
         if (!Changes(prior, decision, autoResolved || heldTooLong)
             && !AnswerChanges(prior, answer)
+            && !HoldBacksMoved(prior, heldBackBy)
             && timerOps is not { Count: > 0 }
             && !(nextChange is not null && NextChangeMoved(prior, nextChange)))
             return new ExcursionWrite(Unwritten(prior, decision), null);
@@ -179,7 +185,7 @@ internal static class ExcursionTransitionWriter
         var written = await repository.ExecuteInTransactionJudgedByCommitAsync(
             (tx, token) => WriteAsync(
                 tx, logger, ruleId, prior, decision, decidedAgainst, now, autoResolved, timerOps, nextChange,
-                heldTooLong, answer, timers, onlyWhile, token),
+                heldTooLong, answer, timers, heldBackBy, onlyWhile, token),
             standsWithoutCheck: attempt => attempt.Stale,
             ct);
         return written.Write;
@@ -196,6 +202,12 @@ internal static class ExcursionTransitionWriter
         decision.Type is not (ExcursionTransitionType.None or ExcursionTransitionType.ExcursionContinues)
         || forced
         || StateChanged(prior, decision.Post);
+
+    private static bool HoldBacksMoved(AlertTrackerState? prior, IReadOnlyCollection<Guid>? heldBackBy) =>
+        heldBackBy is not null && !SameRules(prior?.HeldBackBy ?? [], heldBackBy);
+
+    private static bool SameRules(IReadOnlyCollection<Guid> stored, IReadOnlyCollection<Guid> read) =>
+        stored.Count == read.Count && stored.All(read.Contains);
 
     private static bool AnswerChanges(AlertTrackerState? prior, AnswerDecision? answer) =>
         prior?.Answer is { } read && answer is not null
@@ -265,7 +277,8 @@ internal static class ExcursionTransitionWriter
               && SameInstant(stored.NextChangeAt, prior.NextChangeAt)
               && stored.NextChangeGlucose == prior.NextChangeGlucose
               && SameInstant(stored.HeldSince, prior.HeldSince)
-              && stored.HeldFacts == prior.HeldFacts;
+              && stored.HeldFacts == prior.HeldFacts
+              && SameRules(stored.HeldBackBy, prior.HeldBackBy);
 
     /// <summary>
     /// Whether what is <paramref name="stored"/> is a transition away from <paramref name="prior"/>. A
@@ -297,6 +310,7 @@ internal static class ExcursionTransitionWriter
         bool heldTooLong,
         AnswerDecision? answer,
         ConditionTimers? timers,
+        IReadOnlyCollection<Guid>? heldBackBy,
         Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile,
         CancellationToken ct)
     {
@@ -449,6 +463,8 @@ internal static class ExcursionTransitionWriter
         }
         if (state is not null)
             await repository.UpsertTrackerStateAsync(state, ct);
+        if (HoldBacksMoved(prior, heldBackBy))
+            await repository.RecordHoldBacksAsync(ruleId, heldBackBy!, now, ct);
 
         return new Written(new ExcursionWrite(transition, autoResolve));
     }

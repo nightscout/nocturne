@@ -431,6 +431,15 @@ public interface IAlertRepository
     /// <summary>The tenant's rules whose stored tracker state records a hold.</summary>
     Task<IReadOnlyList<HeldRuleState>> GetHeldRuleStatesAsync(CancellationToken ct);
 
+    /// <summary>The alerts that hold back each of the tenant's rules now, the longest first.</summary>
+    Task<ILookup<Guid, AlertHoldBack>> GetHoldBacksAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Ends the open hold-backs that no evaluation will end: those of a rule that is off, and those by a
+    /// rule that is deleted, which keeps the rule that names it from being evaluated.
+    /// </summary>
+    Task EndAbandonedHoldBacksAsync(DateTime at, CancellationToken ct);
+
     /// <summary>Whether an excursion of the rule's condition was open at <paramref name="at"/>.</summary>
     Task<bool> HadExcursionOpenAtAsync(Guid ruleId, DateTime at, CancellationToken ct);
 

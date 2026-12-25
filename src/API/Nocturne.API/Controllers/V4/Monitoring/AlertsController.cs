@@ -296,6 +296,59 @@ public class AlertsController : ControllerBase
     }
 
     /// <summary>
+    /// The periods in which another alert held a rule back (docs/alerts/engine-semantics.md §7.1), the newest
+    /// first, with those that still last. Paged as <see cref="GetAlertHistory"/> is.
+    /// </summary>
+    [HttpGet("hold-backs")]
+    [DenyNoAccountViewer]
+    [RequireScope(Scope.AlertsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(AlertHoldBackHistoryResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AlertHoldBackHistoryResponse>> GetHoldBacks(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] Guid? alertRuleId = null,
+        CancellationToken ct = default)
+    {
+        pageSize = V4ReadLimits.ClampPageSize(pageSize);
+        page = V4ReadLimits.ClampPageNumber(page, pageSize);
+
+        await using var db = await _contextFactory.CreateAsync(ct);
+
+        var periods = db.AlertHoldBacks.AsNoTracking();
+        if (alertRuleId is { } rule)
+            periods = periods.Where(h => h.AlertRuleId == rule);
+
+        var totalCount = await periods.CountAsync(ct);
+        var items = await periods
+            .OrderByDescending(h => h.StartedAt)
+            .ThenByDescending(h => h.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(h => new AlertHoldBackResponse
+            {
+                Id = h.Id,
+                AlertRuleId = h.AlertRuleId,
+                RuleName = h.AlertRule!.Name,
+                HeldBackById = h.HeldBackById,
+                HeldBackByName = db.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                    ?? h.HeldBackByName,
+                StartedAt = h.StartedAt,
+                EndedAt = h.EndedAt,
+            })
+            .ToListAsync(ct);
+
+        return Ok(new AlertHoldBackHistoryResponse
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount,
+            TotalPages = (int)Math.Ceiling((double)totalCount / pageSize),
+            Items = items,
+        });
+    }
+
+    /// <summary>
     /// The sends of each excursion that went to a fallback channel because a channel on Nocturne
     /// Relay did not deliver, oldest first. Channel types only: a destination is not read here.
     /// </summary>
@@ -779,6 +832,31 @@ public class HistoryExcursionResponse
 
     /// <summary>The sends that went to a fallback channel because a channel on Nocturne Relay did not deliver.</summary>
     public List<AlertFallbackResponse> Fallbacks { get; set; } = [];
+}
+
+public class AlertHoldBackHistoryResponse
+{
+    public int Page { get; set; }
+    public int PageSize { get; set; }
+    public int TotalCount { get; set; }
+    public int TotalPages { get; set; }
+    public List<AlertHoldBackResponse> Items { get; set; } = [];
+}
+
+/// <summary>A period in which one alert held a rule back.</summary>
+public class AlertHoldBackResponse
+{
+    public Guid Id { get; set; }
+    public Guid AlertRuleId { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+
+    /// <summary>The rule whose alert held it back, which can be deleted since.</summary>
+    public Guid HeldBackById { get; set; }
+    public string HeldBackByName { get; set; } = string.Empty;
+    public DateTime StartedAt { get; set; }
+
+    /// <summary>Null while it lasts.</summary>
+    public DateTime? EndedAt { get; set; }
 }
 
 /// <summary>A send to a fallback channel, for an alert a channel on Nocturne Relay did not deliver.</summary>

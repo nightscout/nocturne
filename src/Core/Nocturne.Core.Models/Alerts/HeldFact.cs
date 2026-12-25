@@ -18,6 +18,12 @@ public sealed record AlertHold(DateTime Since, IReadOnlyList<HeldFact> Facts)
     public static AlertHold Of(HeldRuleState state) => new(state.HeldSince, HeldFacts.Parse(state.HeldFacts));
 }
 
+/// <summary>
+/// An alert that holds a rule back (docs/alerts/engine-semantics.md §7.1): the rule's condition would
+/// be true if it did not wait for this alert. <paramref name="Name"/> is the name of the alert's rule.
+/// </summary>
+public sealed record AlertHoldBack(Guid AlertRuleId, string Name, DateTime Since);
+
 /// <summary>The stored form of a hold's facts, <c>fact:reason</c> pairs joined by commas.</summary>
 public static class HeldFacts
 {

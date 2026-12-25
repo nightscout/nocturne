@@ -1021,6 +1021,12 @@ public class AlertTrackerState
     public string? HeldFacts { get; set; }
 
     /// <summary>
+    /// The rules whose alerts held this one back at its last evaluation
+    /// (docs/alerts/engine-semantics.md §7.1), read from its open hold-backs.
+    /// </summary>
+    public IReadOnlyList<Guid> HeldBackBy { get; set; } = [];
+
+    /// <summary>
     /// The active excursion's repeat clock (docs/alerts/engine-semantics.md §6.5.7), read from the
     /// excursion so the engine can move it on a resume from hysteresis; null without one.
     /// </summary>
