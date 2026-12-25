@@ -45,6 +45,27 @@ describe("AlertMetBy", () => {
     ]);
   });
 
+  it("says now for a forecast point of the current minute", async () => {
+    const point = {
+      kind: AlertConditionType.Predicted,
+      curve: ForecastCurve.Iob,
+      offsetMinutes: 0,
+    };
+    await render(AlertMetBy, {
+      points: [
+        { ...point, value: 66 },
+        { ...point, value: 390, outsideSensorRange: SensorRangeSide.Above },
+        { ...point, value: 66, limit: 70, limitFact: AlertLimitFact.TargetLow },
+      ],
+    });
+
+    expect(lines()).toEqual([
+      "IOB forecast: 66 mg/dL now",
+      "IOB forecast (estimate): 390 mg/dL now",
+      "IOB forecast: 66 mg/dL now, limit 70 mg/dL (target low)",
+    ]);
+  });
+
   it("says HIGH for a reading that was past the sensor's range", async () => {
     const point = { kind: AlertConditionType.Threshold, value: 401, limit: 180 };
     await render(AlertMetBy, {

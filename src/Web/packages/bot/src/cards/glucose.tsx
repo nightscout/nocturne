@@ -1,9 +1,10 @@
 import { Card, Fields, Field } from "chat";
 import { Direction, type V4GlucoseReading } from "@nocturne/api-client";
 import { readingText, timeAgo } from "../lib/format.js";
+import type { GlucoseUnitLabel } from "../lib/reader-display.js";
 
-export function GlucoseCard(props: { reading: V4GlucoseReading; unit?: "mg/dL" | "mmol/L" }) {
-  const { reading, unit = "mg/dL" } = props;
+export function GlucoseCard(props: { reading: V4GlucoseReading; unit: GlucoseUnitLabel }) {
+  const { reading, unit } = props;
   // The summary sends NONE also for a reading that came without a trend, which is not an unknown one.
   const direction = reading.direction === Direction.NONE ? undefined : reading.direction;
   const value =

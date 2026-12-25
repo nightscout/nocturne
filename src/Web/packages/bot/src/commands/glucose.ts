@@ -3,6 +3,7 @@ import { GlucoseCard } from "../cards/glucose.js";
 import { createLogger } from "../lib/logger.js";
 import { settled } from "../lib/settled.js";
 import { getApi } from "../lib/request-context.js";
+import { linkDisplay } from "../lib/link-display.js";
 import { requireLink } from "../lib/require-link.js";
 
 const logger = createLogger();
@@ -19,7 +20,8 @@ export function registerGlucoseCommands(bot: Chat) {
           return;
         }
 
-        const card = GlucoseCard({ reading: current });
+        const { unit } = await linkDisplay(link, event);
+        const card = GlucoseCard({ reading: current, unit });
         await event.channel.post(card);
       } catch (err) {
         logger.error("Error handling /bg command:", err);

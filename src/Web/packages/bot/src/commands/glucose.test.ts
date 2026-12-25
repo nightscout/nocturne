@@ -20,7 +20,11 @@ const HOME = {
 };
 
 /** What `command` posts for a linked member whose site answers the summary with `getSummary`. */
-async function posted(command: string, getSummary: () => Promise<unknown>) {
+async function posted(
+  command: string,
+  getSummary: () => Promise<unknown>,
+  getLinkDisplay: () => Promise<unknown> = async () => ({})
+) {
   const handlers = new Map<string, (event: SlashCommandEvent) => Promise<void>>();
   registerGlucoseCommands({
     onSlashCommand: (name: string, handler: (event: SlashCommandEvent) => Promise<void>) =>
@@ -30,7 +34,7 @@ async function posted(command: string, getSummary: () => Promise<unknown>) {
   const post = vi.fn();
   const context = {
     unscopedApi: { directory: { resolve: vi.fn().mockResolvedValue([HOME]) } },
-    scopedApiFactory: () => ({ summary: { getSummary } }),
+    scopedApiFactory: () => ({ summary: { getSummary }, directory: { getLinkDisplay } }),
     resolvedTenantSlug: null,
     resolvedLink: null,
   } as unknown as BotRequestContext;
@@ -65,6 +69,30 @@ describe.each(["/bg", "/glucose"])("%s", (command) => {
     const current: V4GlucoseReading = { sgv: 112, mills: Date.now(), direction };
 
     expect(cardFields(await posted(command, async () => ({ current })))).toContain(text);
+  });
+
+  describe("units", () => {
+    const current: V4GlucoseReading = {
+      sgv: 54,
+      mills: Date.now(),
+      direction: Direction.SingleDown,
+    };
+    const getSummary = async () => ({ current });
+
+    it("answers in the units of the member who asks", async () => {
+      const getLinkDisplay = vi.fn().mockResolvedValue({ glucoseUnits: "Mmol" });
+
+      expect(cardFields(await posted(command, getSummary, getLinkDisplay))).toContain(
+        "BG: 3.0 mmol/L v"
+      );
+      expect(getLinkDisplay).toHaveBeenCalledExactlyOnceWith("link-1", "discord", "chat-user-1");
+    });
+
+    it("answers in mg/dL when their units cannot be read", async () => {
+      const failing = () => Promise.reject(new Error("API restarting"));
+
+      expect(cardFields(await posted(command, getSummary, failing))).toContain("BG: 54 mg/dL v");
+    });
   });
 
   it("says HIGH for a current reading past the sensor's range", async () => {

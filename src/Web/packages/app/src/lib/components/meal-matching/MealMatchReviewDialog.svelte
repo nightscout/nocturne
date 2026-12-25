@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { fromAbsolute } from "@internationalized/date";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import { timeOnDay } from "#lib/utils/date-range.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { formatShortDate } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -12,6 +16,7 @@
     getSuggestions,
     acceptMatch,
     dismissMatch,
+    getFoodsWithoutCarbs,
   } from "#lib/api/generated/mealMatchings.generated.remote.js";
   import { getMeals } from "#lib/api/generated/nutritions.generated.remote.js";
   import type {
@@ -44,7 +49,8 @@
   }: Props = $props();
 
   // Form state
-  let carbs = $state<number>(0);
+  /** Null while the carbs of the food are unknown and none are typed. */
+  let carbs = $state<number | null>(null);
   let selectedTime = $state<string>(""); // HH:mm format for time input
   const accept = useToastSubmission("Failed to accept meal match");
   const dismiss = useToastSubmission("Failed to dismiss meal match");
@@ -59,8 +65,10 @@
   const carbIntakeMills = $derived(
     match?.carbIntakeMills ?? (Number(notification?.metadata?.["carbIntakeMills"]) || 0)
   );
+  const notifiedCarbs = $derived(notification?.metadata?.["foodEntryCarbs"]);
+  /** Null when the source did not send the carbs. */
   const foodEntryCarbs = $derived(
-    match?.carbs ?? (Number(notification?.metadata?.["foodEntryCarbs"]) || 0)
+    match ? (match.carbs ?? null) : notifiedCarbs == null ? null : Number(notifiedCarbs) || 0
   );
   const consumedAtMills = $derived(
     match?.consumedAt
@@ -75,33 +83,23 @@
 
   // Get food name from match (immediately) or foodEntry (after load)
   const foodName = $derived(
-    foodEntry?.food?.name ?? foodEntry?.mealName ?? match?.foodName ?? match?.mealName ?? "Food"
+    foodEntry?.foodName ?? foodEntry?.mealName ?? match?.foodName ?? match?.mealName ?? "Food"
   );
 
-  // Format time as HH:mm for time input
+  const zone = $derived(reportTimeZone());
+
+  /** The `HH:mm` a time input takes. */
   function formatTimeInput(mills: number): string {
-    if (!mills) return "";
-    const date = new Date(mills);
-    const hours = date.getHours().toString().padStart(2, "0");
-    const minutes = date.getMinutes().toString().padStart(2, "0");
-    return `${hours}:${minutes}`;
+    return mills ? fromAbsolute(mills, zone).toString().slice(11, 16) : "";
   }
 
-  // Format date as YYYY-MM-DD for date input
+  /** The `YYYY-MM-DD` a date input takes. */
   function formatDateInput(mills: number): string {
-    if (!mills) return "";
-    const date = new Date(mills);
-    const year = date.getFullYear();
-    const month = (date.getMonth() + 1).toString().padStart(2, "0");
-    const day = date.getDate().toString().padStart(2, "0");
-    return `${year}-${month}-${day}`;
+    return mills ? fromAbsolute(mills, zone).toString().slice(0, 10) : "";
   }
 
-  // Format date for display (e.g., "Jan 23")
   function formatDateDisplay(mills: number): string {
-    if (!mills) return "";
-    const date = new Date(mills);
-    return formatShortDate(date);
+    return mills ? formatShortDate(mills, false, zone) : "";
   }
 
   // Track selected date separately
@@ -110,22 +108,29 @@
   // Derived times for comparison
   const bolusTimeInput = $derived(formatTimeInput(carbIntakeMills));
   const loggedTimeInput = $derived(formatTimeInput(consumedAtMills));
+  const loggedDateInput = $derived(formatDateInput(consumedAtMills));
   const bolusDateInput = $derived(formatDateInput(carbIntakeMills));
   const bolusDateDisplay = $derived(formatDateDisplay(carbIntakeMills));
 
   // Check which preset is selected (if any)
-  const isBolusTime = $derived(selectedTime === bolusTimeInput);
+  const isBolusTime = $derived(selectedTime === bolusTimeInput && selectedDate === bolusDateInput);
+  const offersLoggedTime = $derived(
+    loggedTimeInput !== "" &&
+      (loggedTimeInput !== bolusTimeInput || loggedDateInput !== bolusDateInput)
+  );
   const isLoggedTime = $derived(
-    selectedTime === loggedTimeInput && loggedTimeInput !== bolusTimeInput
+    offersLoggedTime && selectedTime === loggedTimeInput && selectedDate === loggedDateInput
   );
 
   // Calculate offset minutes from selected date and time
   const timeOffsetMinutes = $derived.by(() => {
-    if (!carbIntakeMills || !selectedTime || !selectedDate) return 0;
-    const [hours, minutes] = selectedTime.split(":").map(Number);
-    const [year, month, day] = selectedDate.split("-").map(Number);
-    const customDate = new Date(year, month - 1, day, hours, minutes, 0, 0);
-    return Math.round((customDate.getTime() - carbIntakeMills) / 60000);
+    // The inputs hold no seconds, and not which of the two hours a clock change repeats.
+    if (isBolusTime) return 0;
+    const selected = isLoggedTime
+      ? consumedAtMills
+      : timeOnDay(selectedDate, selectedTime, zone)?.getTime();
+    if (!carbIntakeMills || !selected) return 0;
+    return Math.round((selected - carbIntakeMills) / 60000);
   });
 
   // Initialize form when dialog opens
@@ -138,7 +143,7 @@
   });
 
   function resetAndClose() {
-    carbs = 0;
+    carbs = null;
     selectedTime = "";
     selectedDate = "";
     open = false;
@@ -157,7 +162,7 @@
         carbIntakeId,
         carbs,
         timeOffsetMinutes,
-      }).updates(getSuggestions, getMeals);
+      }).updates(getSuggestions, getFoodsWithoutCarbs, getMeals);
       if (onAccepted) onAccepted(carbIntakeId);
       else toast.success("Meal match accepted");
       onComplete?.();
@@ -180,11 +185,8 @@
   }
 
   // Calculate scale factor based on carbs adjustment
-  const scaleFactor = $derived.by(() => {
-    const originalCarbs = foodEntry?.carbs ?? foodEntryCarbs;
-    if (!originalCarbs || originalCarbs === 0) return 1;
-    return carbs / originalCarbs;
-  });
+  const originalCarbs = $derived(foodEntry ? (foodEntry.carbs ?? null) : foodEntryCarbs);
+  const scaleFactor = $derived(originalCarbs && carbs != null ? carbs / originalCarbs : 1);
 
   // Scaled values for display
   const scaledServings = $derived(Math.round((foodEntry?.servings ?? 1) * scaleFactor * 100) / 100);
@@ -194,7 +196,7 @@
   const scaledFat = $derived(Math.round((foodEntry?.fat ?? 0) * scaleFactor));
 
   // Check if values have been scaled
-  const isScaled = $derived(carbs !== (foodEntry?.carbs ?? foodEntryCarbs));
+  const isScaled = $derived(originalCarbs != null && carbs != null && carbs !== originalCarbs);
 </script>
 
 <Dialog.Root bind:open onOpenChange={(value) => !value && resetAndClose()}>
@@ -208,7 +210,7 @@
       {#if foodEntry}
         <div class="rounded-lg border p-3">
           <div class="font-medium">
-            {foodEntry.food?.name ?? foodEntry.mealName ?? "Food entry"}
+            {foodEntry.foodName ?? foodEntry.mealName ?? "Food entry"}
           </div>
           {#if foodEntry.servingDescription}
             <div class="text-sm text-muted-foreground">
@@ -225,7 +227,9 @@
             </div>
           {/if}
           <div class="mt-1 text-sm text-muted-foreground">
-            {#if isScaled}
+            {#if originalCarbs == null}
+              Carbs unknown
+            {:else if isScaled}
               <span class="line-through opacity-50">{foodEntry.carbs}g</span>
               <span class="font-medium text-foreground">{carbs}g</span> carbs
             {:else}
@@ -273,13 +277,19 @@
               size="sm"
               onclick={() => (carbs = carbIntakeCarbs)}
             >
-              Scale to {carbIntakeCarbs}g
+              {originalCarbs == null ? "Use" : "Scale to"}
+              {carbIntakeCarbs}g
             </Button>
           {/if}
         </div>
         <p class="text-xs text-muted-foreground">
           The logged carb entry has {carbIntakeCarbs}g total carbs
         </p>
+        {#if originalCarbs == null}
+          <p class="text-xs text-muted-foreground">
+            The carbs of this food are unknown. Leave the field empty to keep them unknown.
+          </p>
+        {/if}
       </div>
 
       <div class="space-y-2">
@@ -293,10 +303,11 @@
             </span>
           {/if}
         </div>
+        <TimeZoneLine />
         <div class="flex items-center gap-2 mt-2">
           <Button
             type="button"
-            variant={isBolusTime && selectedDate === bolusDateInput ? "default" : "outline"}
+            variant={isBolusTime ? "default" : "outline"}
             size="sm"
             onclick={() => {
               selectedTime = bolusTimeInput;
@@ -305,12 +316,15 @@
           >
             Bolus time ({bolusDateDisplay})
           </Button>
-          {#if loggedTimeInput && loggedTimeInput !== bolusTimeInput}
+          {#if offersLoggedTime}
             <Button
               type="button"
               variant={isLoggedTime ? "default" : "outline"}
               size="sm"
-              onclick={() => (selectedTime = loggedTimeInput)}
+              onclick={() => {
+                selectedTime = loggedTimeInput;
+                selectedDate = loggedDateInput;
+              }}
             >
               Logged time
             </Button>

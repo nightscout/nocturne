@@ -58,7 +58,7 @@ public class DeviceStatusPredictionService : IPredictionService
         var anchor = asOf ?? _time.GetUtcNow();
         var snapshots = await _apsSnapshots.GetAsync(
             from: anchor.UtcDateTime.AddMilliseconds(-DeviceReportedValues.RecencyThresholdMs),
-            to: asOf?.UtcDateTime,
+            to: asOf?.UtcDateTime ?? DeviceClockSkew.LatestCredible(anchor.UtcDateTime),
             device: null,
             source: null,
             limit: 1,
