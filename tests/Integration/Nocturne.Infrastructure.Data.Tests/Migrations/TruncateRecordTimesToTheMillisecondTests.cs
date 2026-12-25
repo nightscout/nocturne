@@ -104,6 +104,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("carb_intakes", "edited_fields", "text"),
         ("bg_checks", "edited_fields", "text"),
         ("device_events", "edited_fields", "text"),
+        ("notes", "created_by_subject_id", "uuid"),
         ("uploader_snapshots", "has_uploader_block", "boolean NOT NULL DEFAULT true"),
         ("device_events", "is_inferred", "boolean NOT NULL DEFAULT false"),
         ("device_events", "latest_possible_mills", "bigint"),
@@ -113,7 +114,6 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
         ("temp_basals", "reported_percent", "double precision"),
         ("bolus_calculations", "insulin_recommendation_for_correction", "double precision"),
-        ("notes", "created_by_subject_id", "uuid"),
     ];
 
     /// <summary>
