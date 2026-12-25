@@ -96,6 +96,43 @@ describe("RuleBuilderLeafEditor time since last fluid", () => {
   });
 });
 
+describe("RuleBuilderLeafEditor insulin and carbs with no records", () => {
+  it("says a rule on insulin waits, and where to change that", async () => {
+    await render(RuleBuilderLeafEditor, { props: { node: defaultPayload("iob") } });
+
+    const note = page.getByTestId("iob-no-data");
+    await expect.element(note).toMatchTextContent(/8 hours.*the rule waits/);
+    await expect.element(note).toMatchTextContent(/Advanced.*When data is missing/);
+    await expect.element(page.getByTestId("cob-no-data")).not.toBeInTheDocument();
+  });
+
+  it.each(["resolve", "snooze"] as const)(
+    "says only that the insulin condition is not true in %s conditions, which that setting does not change",
+    async (purpose) => {
+      await render(RuleBuilderLeafEditor, { props: { node: defaultPayload("iob"), purpose } });
+
+      const note = page.getByTestId("iob-no-data");
+      await expect.element(note).toMatchTextContent(/this condition is not true/);
+      await expect.element(note).not.toMatchTextContent(/Advanced/);
+    }
+  );
+
+  it("says a condition on carbs counts 0 g", async () => {
+    await render(RuleBuilderLeafEditor, { props: { node: defaultPayload("cob") } });
+
+    await expect.element(page.getByTestId("cob-no-data")).toMatchTextContent(/counts 0 g/);
+    await expect.element(page.getByTestId("iob-no-data")).not.toBeInTheDocument();
+  });
+
+  it("says nothing under a condition that shares their inputs", async () => {
+    await render(RuleBuilderLeafEditor, { props: { node: defaultPayload("reservoir") } });
+
+    await expect.element(page.getByRole("spinbutton", { name: "Value" })).toBeVisible();
+    await expect.element(page.getByTestId("iob-no-data")).not.toBeInTheDocument();
+    await expect.element(page.getByTestId("cob-no-data")).not.toBeInTheDocument();
+  });
+});
+
 describe("saving is_active", () => {
   it("saves false for a stored leaf missing it", () => {
     const state = parseRule({
