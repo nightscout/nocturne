@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Connectors.GoogleHealth.Models;
@@ -39,6 +40,7 @@ public sealed class GoogleHealthSessionStore(
     // Read back as GoogleHealthConnectorConfiguration.SessionClientId.
     private const string SessionClientIdKey = "clientId";
     private const string LegacyClientSecretKey = "clientSecret";
+    private static readonly string[] SessionKeys = [RefreshTokenKey, GrantedScopesKey, SessionClientIdKey, LegacyClientSecretKey];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>
@@ -91,13 +93,19 @@ public sealed class GoogleHealthSessionStore(
         var scopes = string.Join(' ', session.Scopes.Distinct(StringComparer.Ordinal));
         if (session.RefreshToken != configuration.RefreshToken || scopes != configuration.GrantedScopes)
         {
-            var secrets = await configurations.GetSecretsAsync(GoogleHealthConnectorService.ConnectorName, ct);
-            secrets[RefreshTokenKey] = session.RefreshToken;
-            secrets[GrantedScopesKey] = scopes;
-            await configurations.SaveRuntimeSecretsAsync(GoogleHealthConnectorService.ConnectorName, secrets, ct);
-            configuration.RefreshToken = session.RefreshToken;
-            configuration.GrantedScopes = scopes;
+            var updates = new Dictionary<string, string?>
+            {
+                [RefreshTokenKey] = session.RefreshToken,
+                [GrantedScopesKey] = scopes,
+            };
+            if (await configurations.MergeSecretsAsync(configuration, updates, logger, ct))
+            {
+                configuration.RefreshToken = session.RefreshToken;
+                configuration.GrantedScopes = scopes;
+            }
         }
+        if (configuration.StoredSecretsReplaced)
+            oauth.InvalidateToken();
         return session;
     }
 
@@ -170,22 +178,42 @@ public sealed class GoogleHealthSessionStore(
     /// <param name="subject">The member who asked, recorded as the saver of the cleared secrets.</param>
     /// <param name="revoke">Also revoke the stored refresh token (<see cref="RevokeAsync"/>).</param>
     /// <param name="ct">Cancels the clear.</param>
-    public async Task ClearAsync(bool removeAccount, Guid? subject, bool revoke, CancellationToken ct)
+    public async Task ClearAsync(bool removeAccount, Guid subject, bool revoke, CancellationToken ct)
     {
         oauth.InvalidateToken();
         var secrets = await configurations.GetSecretsAsync(GoogleHealthConnectorService.ConnectorName, ct);
         var refreshToken = secrets.GetValueOrDefault(RefreshTokenKey);
         var account = secrets.GetValueOrDefault(AccountKey);
-        secrets.Remove(RefreshTokenKey);
-        secrets.Remove(GrantedScopesKey);
-        secrets.Remove(SessionClientIdKey);
-        secrets.Remove(LegacyClientSecretKey);
+        foreach (var key in SessionKeys) secrets.Remove(key);
         if (removeAccount) secrets.Remove(AccountKey);
-        await configurations.SaveSecretsAsync(GoogleHealthConnectorService.ConnectorName, secrets, subject?.ToString(), saver: null, ct);
-        // Released before the revocation asks who else holds the account, so two tenants clearing
-        // at once cannot each see the other and both keep the grant.
+        await configurations.SaveSecretsAsync(GoogleHealthConnectorService.ConnectorName, secrets, subject.ToString(), saver: null, ct);
+        await ReleaseAndRevokeAsync(revoke ? refreshToken : null, account, ct);
+    }
+
+    /// <summary>
+    /// Clears the session a sync read with <paramref name="configuration"/> once Google refused it. A
+    /// session stored since, or a connector deleted since, is left as it is.
+    /// </summary>
+    /// <param name="configuration">The configuration the sync read.</param>
+    /// <param name="revoke">Also revoke the refresh token (<see cref="RevokeAsync"/>).</param>
+    /// <param name="ct">Cancels the clear.</param>
+    public async Task ClearRefusedAsync(GoogleHealthConnectorConfiguration configuration, bool revoke, CancellationToken ct)
+    {
+        oauth.InvalidateToken();
+        var refreshToken = configuration.StoredSecrets?.GetValueOrDefault(RefreshTokenKey);
+        var account = configuration.StoredSecrets?.GetValueOrDefault(AccountKey);
+        var updates = SessionKeys.ToDictionary(key => key, _ => (string?)null);
+        if (!await configurations.MergeSecretsAsync(configuration, updates, logger, ct))
+            return;
+        await ReleaseAndRevokeAsync(revoke ? refreshToken : null, account, ct);
+    }
+
+    // Released before the revocation asks who else holds the account, so two tenants clearing
+    // at once cannot each see the other and both keep the grant.
+    private async Task ReleaseAndRevokeAsync(string? refreshToken, string? account, CancellationToken ct)
+    {
         await holders.ReleaseAsync(TenantId, ct);
-        if (revoke && !string.IsNullOrEmpty(refreshToken))
+        if (!string.IsNullOrEmpty(refreshToken))
             await RevokeAsync(refreshToken, account, ct);
     }
 

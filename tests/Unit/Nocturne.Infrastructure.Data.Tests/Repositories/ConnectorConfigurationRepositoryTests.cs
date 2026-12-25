@@ -138,6 +138,29 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplacingSecretsWritesOnlyOverTheSecretsThatWereRead()
+    {
+        Seed("nightscout");
+        var stored = Row("nightscout");
+
+        (await Configurations().ReplaceSecretsAsync(
+            "nightscout", """{"password":"other"}""", """{"password":"p"}""", "sync", CancellationToken.None)).Should().BeFalse();
+        (await Configurations().ReplaceSecretsAsync(
+            "glooko", "{}", """{"password":"p"}""", "sync", CancellationToken.None)).Should().BeFalse();
+        Row("nightscout").SecretsJson.Should().Be(stored.SecretsJson);
+
+        _time.Advance(TimeSpan.FromHours(1));
+        (await Configurations().ReplaceSecretsAsync(
+            "Nightscout", stored.SecretsJson, """{"password":"p"}""", "sync", CancellationToken.None)).Should().BeTrue();
+
+        var replaced = Row("nightscout");
+        replaced.SecretsJson.Should().Be("""{"password":"p"}""");
+        replaced.ConfigurationJson.Should().Be(stored.ConfigurationJson);
+        replaced.ModifiedBy.Should().Be("sync");
+        replaced.LastModified.Should().Be(Now.AddHours(1));
+    }
+
+    [Fact]
     public async Task SavingSecretsCreatesTheRowWithAnEmptyConfigurationAndLaterKeepsTheConfiguration()
     {
         var created = await Configurations().SaveSecretsAsync("glooko", """{"password":"p"}""", null, CancellationToken.None);

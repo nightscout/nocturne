@@ -29,6 +29,9 @@ public class GoogleHealthSessionStoreTests : IDisposable
         ["accountKey"] = "account"
     };
 
+    /// <summary>Whether the connector has a configuration.</summary>
+    private bool stored = true;
+
     [Theory]
     [InlineData("tenant.apps.googleusercontent.com")]
     [InlineData(null)]
@@ -113,9 +116,13 @@ public class GoogleHealthSessionStoreTests : IDisposable
             .Callback<string, Dictionary<string, string>, string?, Nocturne.Core.Contracts.Connectors.ConnectorSecretSaver?, CancellationToken>((_, values, _, _, _) => secrets = values)
             .ReturnsAsync(new Nocturne.Core.Contracts.Connectors.ConnectorSecretsSaveResult());
         configurations.Setup(service => service.SaveRuntimeSecretsAsync(
-                "GoogleHealth", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, Dictionary<string, string>, CancellationToken>((_, values, _) => secrets = values)
-            .Returns(Task.CompletedTask);
+                "GoogleHealth", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyDictionary<string, string> read, Dictionary<string, string> values, CancellationToken _) =>
+            {
+                if (!stored || !secrets.OrderBy(s => s.Key).SequenceEqual(read.OrderBy(s => s.Key))) return false;
+                secrets = values;
+                return true;
+            });
         configurations.Setup(service => service.GetConfigurationAsync("GoogleHealth", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse
             {
@@ -333,6 +340,70 @@ public class GoogleHealthSessionStoreTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => store.RevokeAsync("refresh", "account", cancellation.Token).WaitAsync(Eventually.DefaultPatience));
+    }
+
+    /// <summary>The configuration a run read the stored secrets into.</summary>
+    private GoogleHealthConnectorConfiguration Read()
+    {
+        var configuration = new GoogleHealthConnectorConfiguration
+        {
+            RefreshToken = secrets["refreshToken"],
+            GrantedScopes = secrets["grantedScopes"],
+            SessionClientId = TestPlatform.ClientId,
+        };
+        configuration.HoldStoredSecrets(secrets);
+        return configuration;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_disconnect_during_a_token_refresh_does_not_bring_the_token_back(bool deleted)
+    {
+        var store = Store(out _, new RecordingHandler((_, _) =>
+        {
+            // The person's disconnect, or their delete of the connector, lands while Google answers.
+            stored = !deleted;
+            secrets = new() { ["accountKey"] = "account" };
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"access_token":"access","refresh_token":"rotated","expires_in":3600,"token_type":"Bearer","scope":"scope-a"}""")
+            });
+        }));
+        var configuration = Read();
+
+        var session = await store.RefreshAsync(configuration, force: false, default);
+
+        session.AccessToken.Should().Be("access", "the run goes on with the token it holds");
+        secrets.Should().BeEquivalentTo(new Dictionary<string, string> { ["accountKey"] = "account" });
+        configuration.RefreshToken.Should().Be("refresh");
+        (await store.CurrentAsync(new GoogleHealthConnectorConfiguration { RefreshToken = "rotated", GrantedScopes = "scope-a" }))!
+            .AccessToken.Should().BeNull("the session is dropped from the cache");
+    }
+
+    [Fact]
+    public async Task Clearing_a_refused_session_keeps_one_stored_since_and_its_hold()
+    {
+        var store = Store(out _);
+        var configuration = Read();
+        secrets = new(secrets) { ["refreshToken"] = "new-sign-in" };
+
+        await store.ClearRefusedAsync(configuration, revoke: true, default);
+
+        secrets.Should().Contain("refreshToken", "new-sign-in");
+        holders.Verify(value => value.ReleaseAsync(tenantId, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Clearing_a_refused_session_drops_it_and_its_hold_and_keeps_the_account()
+    {
+        var store = Store(out _);
+
+        await store.ClearRefusedAsync(Read(), revoke: false, default);
+
+        secrets.Keys.Should().BeEquivalentTo("accountKey");
+        holders.Verify(value => value.ReleaseAsync(tenantId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private sealed class RecordingHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)

@@ -230,9 +230,25 @@ public interface IConnectorConfigurationService
     /// no cache, nudges no poller, broadcasts no change and adopts no legacy grant: the writer already
     /// holds the values. An emptied token cache would make the next sync refresh again, and a nudge
     /// would run that sync a minute later.
+    /// <para>
+    /// A run writes only over the secrets it read. When the stored ones have changed since, someone saved
+    /// or deleted them while the run was going, or another run was first, and that write stays.
+    /// </para>
     /// </summary>
+    /// <param name="connectorName">The connector name</param>
+    /// <param name="readSecrets">The secrets the run read, or those of its own last write</param>
+    /// <param name="secrets">The whole secrets document to store</param>
+    /// <param name="ct">Cancels the operation</param>
+    /// <returns>
+    /// Whether the connector now holds <paramref name="secrets"/>; false when it holds others, or no longer
+    /// has a configuration, and nothing was written.
+    /// </returns>
     /// <exception cref="SecretEncryptionNotConfiguredException">Thrown when secret encryption is not configured.</exception>
-    Task SaveRuntimeSecretsAsync(string connectorName, Dictionary<string, string> secrets, CancellationToken ct = default);
+    Task<bool> SaveRuntimeSecretsAsync(
+        string connectorName,
+        IReadOnlyDictionary<string, string> readSecrets,
+        Dictionary<string, string> secrets,
+        CancellationToken ct = default);
 
     /// <summary>The <c>modifiedBy</c> of a write a connector makes during its own run.</summary>
     const string RuntimeModifiedBy = "connector-runtime";

@@ -920,8 +920,7 @@ public class MyFitnessPalConnectorService
     private static readonly string DeviceId = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// Writes back the values MyFitnessPal rotates or derives. Secrets are stored as a single
-    /// document, so the existing entries are read first and merged rather than replaced.
+    /// Writes back the values MyFitnessPal rotates or derives.
     /// </summary>
     private async Task PersistSecretsIfChangedAsync(
         MyFitnessPalConnectorConfiguration config,
@@ -936,7 +935,7 @@ public class MyFitnessPalConnectorService
             ["userId"] = config.UserId,
         };
 
-        if (await _configService.TryPersistSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
+        if (await _configService.TryPersistSecretsAsync(config, updates, _logger, cancellationToken))
             _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
     }
 

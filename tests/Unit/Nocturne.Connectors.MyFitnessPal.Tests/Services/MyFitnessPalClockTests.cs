@@ -126,7 +126,7 @@ public class MyFitnessPalClockTests
 
         internal ListLogger<MyFitnessPalConnectorService> Logger { get; } = new();
 
-        internal Mock<IConnectorConfigurationService> ConfigService { get; } = new();
+        internal ConnectorSecretStore Secrets { get; }
 
         /// <param name="publisher">
         ///     The publisher the service writes to; when null, one that records the imports in
@@ -154,10 +154,8 @@ public class MyFitnessPalClockTests
                 Mock.Of<IRetryDelayStrategy>(),
                 clock);
 
-            var configService = ConfigService;
-            configService
-                .Setup(s => s.GetSecretsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Dictionary<string, string>());
+            Secrets = new ConnectorSecretStore([]);
+            Secrets.ReadInto(Config);
 
             var metadata = new Mock<IMetadataPublisher>();
             metadata.Setup(p => p.GetFoodEntriesByIdAsync(
@@ -193,7 +191,7 @@ public class MyFitnessPalClockTests
                 Logger,
                 Mock.Of<IRetryDelayStrategy>(),
                 TokenProvider,
-                configService.Object,
+                Secrets.Service,
                 clock,
                 publisher ?? recording.Object,
                 therapySettings,

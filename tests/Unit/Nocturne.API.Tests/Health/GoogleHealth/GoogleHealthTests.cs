@@ -2482,10 +2482,10 @@ public class GoogleHealthTests : IDisposable
                     (_, values, _, _, ct) => RecordSecrets(values, ct, invalidatesCaches: true))
                 .ReturnsAsync(new ConnectorSecretsSaveResult());
             configurations.Setup(value => value.SaveRuntimeSecretsAsync(
-                    "GoogleHealth", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-                .Callback<string, Dictionary<string, string>, CancellationToken>(
-                    (_, values, ct) => RecordSecrets(values, ct, invalidatesCaches: false))
-                .Returns(Task.CompletedTask);
+                    "GoogleHealth", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+                .Callback<string, IReadOnlyDictionary<string, string>, Dictionary<string, string>, CancellationToken>(
+                    (_, _, values, ct) => RecordSecrets(values, ct, invalidatesCaches: false))
+                .ReturnsAsync(true);
             configurations.Setup(value => value.UpdateHealthStateAsync(
                     "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                     It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),

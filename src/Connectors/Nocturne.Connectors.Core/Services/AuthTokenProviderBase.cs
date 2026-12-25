@@ -115,8 +115,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         var tenantId = _tenantAccessor.TenantId;
 
         // Fast path: check cache
-        var cached = await _tokenCache.GetAsync(ConnectorName, tenantId);
-        if (cached != null)
+        if (await CachedForAsync(config, tenantId) is { } cached)
             return cached.Token;
 
         // Acquire per-tenant lock
@@ -125,21 +124,24 @@ public abstract class AuthTokenProviderBase<TConfig>(
         try
         {
             // Double-check after lock
-            cached = await _tokenCache.GetAsync(ConnectorName, tenantId);
-            if (cached != null)
-                return cached.Token;
+            if (await CachedForAsync(config, tenantId) is { } renewed)
+                return renewed.Token;
+
+            // Left in the cache, a session of other settings would outlive a sign-in that now fails.
+            _tokenCache.Invalidate(ConnectorName, tenantId);
 
             _logger.LogDebug("Token expired or missing, acquiring new token for {ProviderName}", GetType().Name);
 
             _signInFailure = null;
             _tokenCache.SetSignInFailure(ConnectorName, tenantId, null);
+            var signIn = new ConnectorSignIn(config);
             var result = await AcquireTokenAsync(config, cancellationToken);
 
             if (result.Token != null)
             {
                 var expiresAt = result.ExpiresAt.AddMinutes(-TokenLifetimeBufferMinutes);
                 await _tokenCache.SetAsync(ConnectorName, tenantId,
-                    new ConnectorSession(result.Token, expiresAt, result.Metadata));
+                    new ConnectorSession(result.Token, expiresAt, result.Metadata, signIn));
 
                 _logger.LogInformation(
                     "Successfully acquired token for {ProviderName}, expires at {ExpiresAt}",
@@ -173,6 +175,22 @@ public abstract class AuthTokenProviderBase<TConfig>(
         {
             tenantLock.Release();
         }
+    }
+
+    /// <summary>
+    ///     The cached session when it is one of <paramref name="config"/>, which it then belongs to: a token
+    ///     this run stores moves on the secrets of this run, not those of the run that signed in.
+    /// </summary>
+    private async Task<ConnectorSession?> CachedForAsync(TConfig config, Guid tenantId)
+    {
+        var cached = await _tokenCache.GetAsync(ConnectorName, tenantId);
+        if (cached?.SignedInWith is null)
+            return cached;
+        if (!cached.SignedInWith.IsOf(config))
+            return null;
+
+        await _tokenCache.SetAsync(ConnectorName, tenantId, cached with { SignedInWith = new ConnectorSignIn(config) });
+        return cached;
     }
 
     /// <summary>

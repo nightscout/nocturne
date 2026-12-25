@@ -61,6 +61,13 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
         TConfig config, TokenSession session, CancellationToken cancellationToken) =>
         Task.FromResult(true);
 
+    /// <summary>
+    ///     Stores what the source rotated or gave in the sign-in just done, read off the provider's cached
+    ///     session. Runs after every sign-in of the run, a repeated one too, and before
+    ///     <see cref="CompleteSignInAsync"/>, so that a spent refresh token never stays the stored one.
+    /// </summary>
+    protected virtual Task StoreSignInAsync(TConfig config, CancellationToken cancellationToken) => Task.CompletedTask;
+
     /// <summary>The sign-in is <see cref="PerformSyncInternalAsync"/>'s, so the run has signed in only once it says so.</summary>
     protected sealed override bool SignsInBeforeSync => false;
 
@@ -115,7 +122,20 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
                     return null;
                 }
 
+                // The next run signs in with what is stored now.
+                if (config.StoredSecretsReplaced)
+                {
+                    TrackFailedAuthentication(ConnectorSyncReason.SignInUnavailable);
+                    return null;
+                }
+
                 var renewed = await SignInAgainAsync(config, cancellationToken);
+                if (!string.IsNullOrEmpty(renewed))
+                {
+                    await StoreSignInAsync(config, cancellationToken);
+                    DropReplacedSession(config);
+                }
+
                 if (string.IsNullOrEmpty(renewed) && ConnectorSignInHold.Refuses(TokenProvider.SignInFailureReason))
                     refusal = TokenProvider.SignInFailureReason;
                 return renewed;
@@ -125,11 +145,24 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
                 renewing.Release();
             }
         });
-        if (!await CompleteSignInAsync(config, session, cancellationToken))
+        await StoreSignInAsync(config, cancellationToken);
+        var completed = await CompleteSignInAsync(config, session, cancellationToken);
+        DropReplacedSession(config);
+        if (!completed)
             return null;
 
         await SignedInAsync(config, cancellationToken);
         return session;
+    }
+
+    /// <summary>
+    ///     Keeps a session of replaced secrets (<see cref="BaseConnectorConfiguration.StoredSecretsReplaced"/>)
+    ///     from the next run. This run goes on with the token it holds.
+    /// </summary>
+    private void DropReplacedSession(TConfig config)
+    {
+        if (config.StoredSecretsReplaced)
+            TokenProvider.InvalidateToken();
     }
 
     /// <summary>

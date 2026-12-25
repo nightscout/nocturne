@@ -105,10 +105,7 @@ public class MyFitnessPalConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeTrue();
-        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
-            "MyFitnessPal",
-            It.Is<Dictionary<string, string>>(saved => saved.ContainsKey("refreshToken") && saved.ContainsKey("userId")),
-            It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Secrets.Saved.Should().ContainSingle().Which.Should().ContainKeys("refreshToken", "userId");
         result.ItemsSynced.Should().Equal(new Dictionary<SyncDataType, int>
         {
             [SyncDataType.Food] = 0,
@@ -144,6 +141,22 @@ public class MyFitnessPalConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeTrue("state that could not be saved is retried next run and costs no data");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenAPasswordIsSavedDuringTheSignIn_KeepsItAndStillReadsTheDiary()
+    {
+        var saved = new Dictionary<string, string> { ["password"] = "new-password" };
+        var fixture = new ServiceFixture(new MyFitnessPalFakeHandler(), publishSucceeds: true);
+        fixture.Secrets.Current = saved;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        fixture.Published.Should().ContainSingle();
+        fixture.Secrets.Current.Should().BeSameAs(saved);
+        fixture.TokenProvider.IsTokenExpired.Should().BeTrue("the next run signs in with what is stored");
     }
 
     [Fact]
@@ -200,7 +213,8 @@ public class MyFitnessPalConnectorServiceTests
         internal MyFitnessPalConnectorService Service { get; }
         internal MyFitnessPalConnectorConfiguration Config { get; }
         internal List<List<ConnectorFoodEntryImport>> Published { get; }
-        internal Mock<IConnectorConfigurationService> ConfigService { get; }
+        internal ConnectorSecretStore Secrets { get; }
+        internal MyFitnessPalAuthTokenProvider TokenProvider { get; }
 
         internal ServiceFixture(
             MyFitnessPalFakeHandler handler,
@@ -220,7 +234,7 @@ public class MyFitnessPalConnectorServiceTests
             var serverResolver = new ConnectorServerResolver<MyFitnessPalConnectorConfiguration>(
                 null, null, null);
 
-            var tokenProvider = new MyFitnessPalAuthTokenProvider(
+            TokenProvider = new MyFitnessPalAuthTokenProvider(
                 new HttpClient(handler),
                 new ConnectorTokenCache(TimeProvider.System),
                 serverResolver,
@@ -228,18 +242,8 @@ public class MyFitnessPalConnectorServiceTests
                 NullLogger<MyFitnessPalAuthTokenProvider>.Instance,
                 Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
 
-            var configService = ConfigService = new Mock<IConnectorConfigurationService>();
-            configService
-                .Setup(s => s.GetSecretsAsync("MyFitnessPal", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Dictionary<string, string>());
-            configService
-                .Setup(s => s.SaveRuntimeSecretsAsync(
-                    "MyFitnessPal", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-                .Returns<string, Dictionary<string, string>, CancellationToken>((_, _, token) =>
-                {
-                    onSaveSecrets?.Invoke(token);
-                    return Task.CompletedTask;
-                });
+            Secrets = new ConnectorSecretStore([]) { OnRuntimeSave = onSaveSecrets };
+            Secrets.ReadInto(Config);
 
             var metadata = new Mock<IMetadataPublisher>();
             metadata.Setup(p => p.GetFoodEntriesByIdAsync(
@@ -264,8 +268,8 @@ public class MyFitnessPalConnectorServiceTests
                 serverResolver,
                 logger ?? NullLogger<MyFitnessPalConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                tokenProvider,
-                configService.Object,
+                TokenProvider,
+                Secrets.Service,
                 TimeProvider.System,
                 publisher.Object);
         }

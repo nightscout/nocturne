@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
@@ -111,6 +112,101 @@ public class TokenConnectorServiceTests
     }
 
     [Fact]
+    public async Task ARepeatedSignInIsStoredToo()
+    {
+        var secrets = new ConnectorSecretStore(new());
+        var service = new ProbeService(new ScriptedTokenProvider(refuse: false, tokens: ["first", "second"]), secrets: secrets);
+        await service.RunAsync();
+
+        await service.Session!.ReauthenticateAsync();
+
+        secrets.Current.Should().Contain("refreshToken", "refresh-of-second");
+    }
+
+    [Fact]
+    public async Task SecretsSavedDuringTheSignIn_KeepTheirPlace_AndTheNextRunSignsInWithThem()
+    {
+        var secrets = new ConnectorSecretStore(new() { ["password"] = "old" });
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["old-account", "never-asked-for"]);
+        var service = new ProbeService(provider, secrets: secrets);
+        secrets.OnRuntimeSave = _ => secrets.Current = new() { ["password"] = "new" };
+
+        var result = await service.RunAsync();
+
+        result.Success.Should().BeTrue();
+        service.TokenSeen.Should().Be("old-account", "the run goes on with the token it holds");
+        secrets.Current.Should().BeEquivalentTo(new Dictionary<string, string> { ["password"] = "new" });
+        (await provider.GetCachedSessionAsync()).Should().BeNull();
+        (await service.Session!.ReauthenticateAsync()).Should().BeFalse();
+        provider.Acquired.Should().Be(1, "this run's credentials are no longer the stored ones");
+        service.Failed().Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    /// <summary>
+    /// The sign-in cached its session after a save, and the run ended before it could compare what is stored.
+    /// </summary>
+    [Fact]
+    public async Task ASessionOfSecretsReplacedUnseen_IsNotUsedNorStoredByTheNextRun()
+    {
+        var secrets = new ConnectorSecretStore(new() { ["password"] = "old" });
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["old-account", "new-account"]);
+        secrets.Down();
+        await new ProbeService(provider, secrets: secrets).RunAsync();
+        secrets.OnRuntimeSave = null;
+        secrets.Current = new() { ["password"] = "new", ["refreshToken"] = "pasted" };
+
+        var next = new ProbeService(provider, secrets: secrets);
+        await next.RunAsync();
+
+        next.TokenSeen.Should().Be("new-account");
+        secrets.Current.Should().Contain("refreshToken", "refresh-of-new-account");
+    }
+
+    [Fact]
+    public async Task ATokenThatCouldNotBeStored_IsStoredByTheNextRunWithoutASecondSignIn()
+    {
+        var secrets = new ConnectorSecretStore(new() { ["password"] = "same" });
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["first"]);
+        secrets.Down();
+        await new ProbeService(provider, secrets: secrets).RunAsync();
+        secrets.OnRuntimeSave = null;
+
+        await new ProbeService(provider, secrets: secrets).RunAsync();
+        await new ProbeService(provider, secrets: secrets).RunAsync();
+
+        secrets.Current.Should().Contain("refreshToken", "refresh-of-first");
+        provider.Acquired.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("before@example.com", 1)]
+    [InlineData("after@example.com", 2)]
+    public async Task ASessionOfAnotherUsername_IsNotUsed(string username, int signIns)
+    {
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["first", "second"]);
+        await provider.GetValidTokenAsync(new TestConnectorConfig { Username = "before@example.com" });
+
+        await provider.GetValidTokenAsync(new TestConnectorConfig { Username = username });
+
+        provider.Acquired.Should().Be(signIns);
+    }
+
+    [Fact]
+    public async Task SecretsSavedBeforeARepeatedSignIn_LeaveNoSessionOfTheOldOnes()
+    {
+        var secrets = new ConnectorSecretStore(new() { ["password"] = "old" });
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["first", "second"]);
+        var service = new ProbeService(provider, secrets: secrets);
+        await service.RunAsync();
+        secrets.Current = new() { ["password"] = "new" };
+
+        (await service.Session!.ReauthenticateAsync()).Should().BeTrue();
+
+        secrets.Current.Should().BeEquivalentTo(new Dictionary<string, string> { ["password"] = "new" });
+        (await provider.GetCachedSessionAsync()).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Reauthenticate_SignInFails_KeepsTheOldTokenAndRecordsTheReason()
     {
         var provider = new ScriptedTokenProvider(refuse: true, tokens: ["old-token", null]);
@@ -214,7 +310,8 @@ public class TokenConnectorServiceTests
     }
 
     /// <summary>Runs the base's gate over a sync that records what it was handed.</summary>
-    private sealed class ProbeService(ScriptedTokenProvider provider, IConnectorPublisher? publisher = null)
+    private sealed class ProbeService(
+        ScriptedTokenProvider provider, IConnectorPublisher? publisher = null, ConnectorSecretStore? secrets = null)
         : TokenConnectorService<TestConnectorConfig, ScriptedTokenProvider>(
             new HttpClient(),
             new ConnectorServerResolver<TestConnectorConfig>(null, null, null),
@@ -224,7 +321,7 @@ public class TokenConnectorServiceTests
             TimeProvider.System,
             publisher)
     {
-        private readonly TestConnectorConfig _config = new();
+        private readonly TestConnectorConfig _config = secrets?.ReadInto(new TestConnectorConfig()) ?? new();
 
         public bool SignIn { get; init; } = true;
         public bool ResumesFromGlucose { get; init; }
@@ -251,6 +348,17 @@ public class TokenConnectorServiceTests
         {
             AcquiredWhenPrepared = provider.Acquired;
             return Task.CompletedTask;
+        }
+
+        protected override async Task StoreSignInAsync(TestConnectorConfig config, CancellationToken cancellationToken)
+        {
+            if (secrets is null)
+                return;
+
+            var token = (await TokenProvider.GetCachedSessionAsync())!.Token;
+            await secrets.Service.TryPersistSecretsAsync(
+                config, new Dictionary<string, string?> { ["refreshToken"] = $"refresh-of-{token}" },
+                NullLogger.Instance, cancellationToken);
         }
 
         protected override Task<SyncResult> SyncWithTokenAsync(

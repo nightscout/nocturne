@@ -151,8 +151,8 @@ public sealed class ConnectorSignInHold(
     private static string NameOf(BaseConnectorConfiguration config) =>
         ConnectorRegistrationAttribute.DeclaredOn(config.GetType()).ConnectorName;
 
-    /// <summary>Stored encrypted only: a bare hash of a password can be guessed.</summary>
-    private static string Fingerprint(BaseConnectorConfiguration config)
+    /// <summary>The values of the <see cref="SignInKeys"/>. Stored encrypted only: a bare hash of a password can be guessed.</summary>
+    internal static string Fingerprint(BaseConnectorConfiguration config)
     {
         var values = new SortedDictionary<string, string?>(StringComparer.Ordinal);
         foreach (var property in config.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))

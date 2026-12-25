@@ -57,6 +57,13 @@ public interface IConnectorConfigurationRepository
         string connectorName, string secretsJson, string? modifiedBy, CancellationToken ct);
 
     /// <summary>
+    /// Replaces the connector's encrypted secrets while they are still <paramref name="readSecretsJson"/>;
+    /// false when the row is gone or its secrets have changed since they were read.
+    /// </summary>
+    Task<bool> ReplaceSecretsAsync(
+        string connectorName, string readSecretsJson, string secretsJson, string? modifiedBy, CancellationToken ct);
+
+    /// <summary>
     /// Sets the <c>enabled</c> key of the connector's configuration, keeping its other keys, and
     /// creating its row when there is none.
     /// </summary>

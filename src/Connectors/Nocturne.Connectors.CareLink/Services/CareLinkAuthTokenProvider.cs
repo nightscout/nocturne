@@ -33,7 +33,6 @@ public class CareLinkAuthTokenProvider(
 
     /// <summary>
     ///     Per-tenant state seeded by <see cref="InitializeFromSecrets"/>.
-    ///     Only used as a fallback when the token cache has no prior session for this tenant.
     ///     Keyed by tenant ID so concurrent tenant syncs cannot stomp each other.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, TenantSecrets> _tenantSecrets = new();
@@ -64,14 +63,11 @@ public class CareLinkAuthTokenProvider(
     protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
         CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        // Read from previously cached session metadata first, fall back to seeded secrets
-        var cached = await _tokenCache.GetAsync(ConnectorName, _tenantAccessor.TenantId);
         var seeded = GetTenantSecrets();
-        var refreshToken = cached?.Metadata?.GetValueOrDefault("RefreshToken") ?? seeded?.RefreshToken ?? config.RefreshToken;
-        var clientId = cached?.Metadata?.GetValueOrDefault("ClientId") ?? seeded?.ClientId;
-        var tokenUrl = cached?.Metadata?.GetValueOrDefault("TokenUrl") ?? seeded?.TokenUrl;
-
-        var audience = cached?.Metadata?.GetValueOrDefault("Audience") ?? seeded?.Audience;
+        var refreshToken = seeded?.RefreshToken ?? config.RefreshToken;
+        var clientId = seeded?.ClientId;
+        var tokenUrl = seeded?.TokenUrl;
+        var audience = seeded?.Audience;
 
         // A refresh token obtained outside the connect flow — pasted into the connector settings after
         // being minted by an external tool — arrives on its own. The client id and token endpoint it

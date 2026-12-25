@@ -134,7 +134,7 @@ public class TwiistRefreshTokenTests
     [Fact]
     public async Task ARefusedTokenIsClearedFromTheStoreEvenWhenThePasswordLoginThenFails()
     {
-        var store = new TwiistSecretStore(new()
+        var store = new ConnectorSecretStore(new()
         {
             ["password"] = "hunter2",
             [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "refused-refresh",
@@ -145,7 +145,7 @@ public class TwiistRefreshTokenTests
             login: () => FakeHttpHandler.Status(HttpStatusCode.InternalServerError));
         var (provider, _) = ProviderFor(handler, store);
 
-        var token = await provider.GetValidTokenAsync(ConfigWith("refused-refresh"), CancellationToken.None);
+        var token = await provider.GetValidTokenAsync(store.ReadInto(ConfigWith("refused-refresh")), CancellationToken.None);
 
         token.Should().BeNull();
         store.Saved.Should().ContainSingle().Which.Should().BeEquivalentTo(
@@ -155,7 +155,7 @@ public class TwiistRefreshTokenTests
     [Fact]
     public async Task ARefreshThatFailsWithAServerErrorKeepsTheStoredToken()
     {
-        var store = new TwiistSecretStore(new()
+        var store = new ConnectorSecretStore(new()
         {
             [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "stored-refresh",
             [AccountBoundRefreshToken.UsernameKey] = "someone@example.com",
@@ -165,7 +165,7 @@ public class TwiistRefreshTokenTests
             login: Ok("login-access", "login-refresh"));
         var (provider, _) = ProviderFor(handler, store);
 
-        await provider.GetValidTokenAsync(ConfigWith("stored-refresh"), CancellationToken.None);
+        await provider.GetValidTokenAsync(store.ReadInto(ConfigWith("stored-refresh")), CancellationToken.None);
 
         store.Saved.Should().BeEmpty();
     }
@@ -187,23 +187,30 @@ public class TwiistRefreshTokenTests
     [Fact]
     public async Task ARefusalDoesNotClearATokenSavedAfterTheRunLoadedItsConfiguration()
     {
-        var store = new TwiistSecretStore(new()
+        var store = new ConnectorSecretStore(new()
+        {
+            [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "refused-refresh",
+            [AccountBoundRefreshToken.UsernameKey] = "someone@example.com",
+        });
+        var config = store.ReadInto(ConfigWith("refused-refresh"));
+        store.Current = new()
         {
             [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "newer-refresh",
             [AccountBoundRefreshToken.UsernameKey] = "someone@example.com",
-        });
+        };
         var handler = Cognito(refresh: Refused(), login: Ok("login-access", "login-refresh"));
         var (provider, _) = ProviderFor(handler, store);
 
-        await provider.GetValidTokenAsync(ConfigWith("refused-refresh"), CancellationToken.None);
+        await provider.GetValidTokenAsync(config, CancellationToken.None);
 
         store.Saved.Should().BeEmpty();
+        config.StoredSecretsReplaced.Should().BeTrue();
     }
 
     [Fact]
     public async Task ARefreshAnsweredWithNoTokensFallsBackToThePasswordAndKeepsTheStoredToken()
     {
-        var store = new TwiistSecretStore(new()
+        var store = new ConnectorSecretStore(new()
         {
             [TwiistConnectorConfiguration.RefreshTokenSecretKey] = "stored-refresh",
             [AccountBoundRefreshToken.UsernameKey] = "someone@example.com",
@@ -213,7 +220,7 @@ public class TwiistRefreshTokenTests
             login: Ok("login-access", "login-refresh"));
         var (provider, _) = ProviderFor(handler, store);
 
-        var token = await provider.GetValidTokenAsync(ConfigWith("stored-refresh"), CancellationToken.None);
+        var token = await provider.GetValidTokenAsync(store.ReadInto(ConfigWith("stored-refresh")), CancellationToken.None);
 
         token.Should().Be("login-access");
         store.Saved.Should().BeEmpty();
@@ -243,7 +250,7 @@ public class TwiistRefreshTokenTests
                 : (login ?? throw new InvalidOperationException("No login was expected"))());
 
     private static (TwiistAuthTokenProvider Provider, FakeTimeProvider Clock) ProviderFor(
-        FakeHttpHandler handler, TwiistSecretStore? store = null)
+        FakeHttpHandler handler, ConnectorSecretStore? store = null)
     {
         var clock = new FakeTimeProvider(Start);
         var provider = new TwiistAuthTokenProvider(
@@ -253,7 +260,7 @@ public class TwiistRefreshTokenTests
             ResolvedTenant.Accessor(),
             NullLogger<TwiistAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            (store ?? new TwiistSecretStore(new())).Service,
+            (store ?? new ConnectorSecretStore(new())).Service,
             clock);
         return (provider, clock);
     }

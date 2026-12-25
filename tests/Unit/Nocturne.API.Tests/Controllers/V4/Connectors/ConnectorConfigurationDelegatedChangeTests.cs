@@ -551,7 +551,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
     private async Task SeedAsync(string connector, string configuration, Dictionary<string, string> secrets)
     {
         await _service.SaveConfigurationAsync(connector, JsonDocument.Parse(configuration));
-        await _service.SaveRuntimeSecretsAsync(connector, secrets);
+        await _service.SaveRuntimeSecretsAsync(connector, readSecrets: new Dictionary<string, string>(), secrets);
         _invalidator.Invocations.Clear();
     }
 
