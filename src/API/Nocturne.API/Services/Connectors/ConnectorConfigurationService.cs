@@ -275,10 +275,10 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         // Compared as values, since each encryption of one value gives another ciphertext.
         var stored = SecretsOf(entity);
-        if (SameSecrets(stored, secrets))
+        if (ConnectorSecretExtensions.SameSecrets(stored, secrets))
             return true;
 
-        if (!SameSecrets(stored, readSecrets)
+        if (!ConnectorSecretExtensions.SameSecrets(stored, readSecrets)
             || !await _configurations.ReplaceSecretsAsync(
                 canonicalName, entity.SecretsJson, Seal(secrets), IConnectorConfigurationService.RuntimeModifiedBy, ct))
             return false;
@@ -286,9 +286,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         _logger.LogInformation("Saved secrets for connector {ConnectorName}", connectorName);
         return true;
     }
-
-    private static bool SameSecrets(IReadOnlyDictionary<string, string> one, IReadOnlyDictionary<string, string> other) =>
-        one.Count == other.Count && one.All(s => other.TryGetValue(s.Key, out var value) && value == s.Value);
 
     private async Task<ConnectorConfigurationRecord> StoreSecretsAsync(
         string connectorName,

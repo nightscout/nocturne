@@ -9,6 +9,7 @@ using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -37,6 +38,21 @@ public class RuntimeSecretsPostgresTests(RuntimeSecretsPostgresTests.Database da
         var service = await SeedAsync(new() { ["password"] = "old" });
         var run = await ReadAsync(service);
         await service.SaveSecretsAsync(Connector, new() { ["password"] = "new" }, modifiedBy: "owner", saver: null);
+
+        (await RotateAsync(service, run, "rotated")).Should().BeFalse();
+
+        (await service.GetSecretsAsync(Connector)).Should().BeEquivalentTo(new Dictionary<string, string> { ["password"] = "new" });
+        run.StoredSecretsReplaced.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task APasswordSavedBetweenTheCompareAndTheWriteStays()
+    {
+        SavingAfterARead? configurations = null;
+        var service = await SeedAsync(new() { ["password"] = "old" }, contexts => configurations = new(contexts));
+        var run = await ReadAsync(service);
+        configurations!.AfterNextRead = () =>
+            service.SaveSecretsAsync(Connector, new() { ["password"] = "new" }, modifiedBy: "owner", saver: null);
 
         (await RotateAsync(service, run, "rotated")).Should().BeFalse();
 
@@ -82,7 +98,26 @@ public class RuntimeSecretsPostgresTests(RuntimeSecretsPostgresTests.Database da
                 TimeProvider.System)
             .LoadForTenantAsync(CancellationToken.None);
 
-    private async Task<ConnectorConfigurationService> SeedAsync(Dictionary<string, string> secrets)
+    private sealed class SavingAfterARead(INocturneDbContextFactory contexts)
+        : ConnectorConfigurationRepository(contexts, TimeProvider.System)
+    {
+        public Func<Task>? AfterNextRead { get; set; }
+
+        public override async Task<ConnectorConfigurationRecord?> FindAsync(string connectorName, CancellationToken ct)
+        {
+            var read = await base.FindAsync(connectorName, ct);
+            if (AfterNextRead is { } save)
+            {
+                AfterNextRead = null;
+                await save();
+            }
+
+            return read;
+        }
+    }
+
+    private async Task<ConnectorConfigurationService> SeedAsync(
+        Dictionary<string, string> secrets, Func<INocturneDbContextFactory, ConnectorConfigurationRepository>? repository = null)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -93,7 +128,7 @@ public class RuntimeSecretsPostgresTests(RuntimeSecretsPostgresTests.Database da
 
         var contexts = new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, tenant));
         var service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(contexts, TimeProvider.System),
+            repository?.Invoke(contexts) ?? new ConnectorConfigurationRepository(contexts, TimeProvider.System),
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(contexts),
             new SecretEncryptionService(

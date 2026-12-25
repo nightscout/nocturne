@@ -768,8 +768,7 @@ public class MyFitnessPalConnectorService
     private static readonly string DeviceId = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// Writes back the values MyFitnessPal rotates or derives. Secrets are stored as a single
-    /// document, so the existing entries are read first and merged rather than replaced.
+    /// Writes back the values MyFitnessPal rotates or derives.
     /// </summary>
     private async Task PersistSecretsIfChangedAsync(
         MyFitnessPalConnectorConfiguration config,

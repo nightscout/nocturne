@@ -1,4 +1,5 @@
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
@@ -57,16 +58,13 @@ public sealed class ConnectorSecretStore
     {
         if (Current is null)
             return false;
-        if (Same(Current, secrets))
+        if (ConnectorSecretExtensions.SameSecrets(Current, secrets))
             return true;
-        if (!Same(Current, read))
+        if (!ConnectorSecretExtensions.SameSecrets(Current, read))
             return false;
 
         Current = new Dictionary<string, string>(secrets);
         Saved.Add(new Dictionary<string, string>(secrets));
         return true;
     }
-
-    private static bool Same(IReadOnlyDictionary<string, string> one, IReadOnlyDictionary<string, string> other) =>
-        one.Count == other.Count && one.All(s => other.GetValueOrDefault(s.Key) == s.Value);
 }
