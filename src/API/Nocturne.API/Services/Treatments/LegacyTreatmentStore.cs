@@ -401,10 +401,21 @@ internal sealed class LegacyTreatmentStore(
             .Where(t => t.Id is not null)
             .DistinctBy(t => t.Id)
             .ToDictionary(t => t.Id!, StringComparer.Ordinal);
+        var meals = await MealsOfTwoTimesAsync(named, ct);
 
         var served = new List<Treatment?>(stored.Count);
+        var withoutCarbsApart = new Dictionary<int, Treatment>();
         foreach (var treatment in stored)
         {
+            if (treatment.NamedBy is { } row && meals.TryGetValue(row.Id, out var meal))
+            {
+                if (meal.JoinsRecords && treatment is StoredTreatment.Named { ServedId: { } bolusId }
+                    && projected.TryGetValue(bolusId, out var bolus))
+                    withoutCarbsApart[served.Count] = bolus;
+                served.Add(meal);
+                continue;
+            }
+
             served.Add(treatment switch
             {
                 StoredTreatment.Served s => tempBasals.TryGetValue(s.RecordId, out var tempBasal) ? Served(tempBasal.Record, notes) : null,
@@ -414,8 +425,44 @@ internal sealed class LegacyTreatmentStore(
             });
         }
 
-        return new TreatmentReadBack(served, tempBasals.Values.Where(t => t.BesideCopy).Select(t => t.Record.Id).ToHashSet());
+        return new TreatmentReadBack(served, tempBasals.Values.Where(t => t.BesideCopy).Select(t => t.Record.Id).ToHashSet())
+        {
+            WithoutCarbsApart = withoutCarbsApart,
+        };
     }
+
+    /// <summary>
+    /// The meals of <paramref name="named"/> whose carbs have another time than their bolus, by the row that names the
+    /// treatment: a read of one instant lacks the carbs of such a meal.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, Treatment>> MealsOfTwoTimesAsync(
+        IReadOnlyList<StoredTreatment.Named> named, CancellationToken ct)
+    {
+        var records = named
+            .Where(n => n.NamedBy is { } row && (n.ServedId is null || row.Model == typeof(Bolus)))
+            .Select(n => n.Records.FirstOrDefault(record => record.Id == n.NamedBy!.Value.Id))
+            .OfType<IV4Record>()
+            .DistinctBy(record => record.Id)
+            .ToList();
+        var correlated = await CorrelatedAsync(records.Select(record => record.CorrelationId), ct);
+        var meals = records
+            .Select(record => (Row: record.Id, Parts: PartsOf(record, correlated)))
+            .Where(meal => IsOfTwoTimes(meal.Parts))
+            .ToList();
+        if (meals.Count == 0)
+            return new Dictionary<Guid, Treatment>();
+
+        var projected = (await _projection.GetProjectedTogetherAsync(
+                [.. meals.SelectMany(meal => meal.Parts).DistinctBy(part => part.Id)], ct))
+            .Where(t => t.RecordId is not null)
+            .ToDictionary(t => t.RecordId!.Value);
+        return meals
+            .Where(meal => projected.ContainsKey(meal.Parts[0].Id))
+            .ToDictionary(meal => meal.Row, meal => projected[meal.Parts[0].Id]);
+    }
+
+    private static bool IsOfTwoTimes(IReadOnlyList<IV4Record> parts) =>
+        parts is [Bolus bolus, CarbIntake carbs, ..] && bolus.Mills != carbs.Mills;
 
     private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> ServingTables =
         [.. LegacyTreatmentTables.ByServedPrecedence.Where(table => table.Model != typeof(Note))];
@@ -880,7 +927,7 @@ internal sealed class LegacyTreatmentStore(
             return Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
 
         var parts = PartsOf(record, await CorrelatedAsync([record is Bolus ? record.CorrelationId : PartKey(record)], ct));
-        if (parts is [Bolus bolus, CarbIntake carbs, ..] && bolus.Mills != carbs.Mills)
+        if (IsOfTwoTimes(parts))
             return (await _projection.GetProjectedTogetherAsync(parts, ct)).FirstOrDefault();
 
         var served = parts[0];

@@ -517,7 +517,64 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .Union(groups.Where(g => carbsLeftOut.Contains(g.Shown.Id)).SelectMany(g => g.Members.Select(m => m.Id)))
             .Where(id => write.Inserted.Contains(id) && !joined.Contains(id)));
         var untold = joined.Where(id => !records.Contains(id) && (db.HistoryClamped || grouped.Contains(id))).ToHashSet();
-        return new ServedCopies(records, [.. byTold[true]], untold) { Groups = RowsOf(groups) };
+        return new ServedCopies(records, [.. byTold[true]], untold)
+        {
+            Groups = RowsOf(groups),
+            Removed = await CarbsTakenIntoMealsAsync(db, write, groups, [.. byTold[true].Select(c => c.Served)], ct),
+        };
+    }
+
+    /// <summary>
+    /// The carbs <paramref name="write"/> made part of one of <paramref name="served"/> that were a treatment of their own
+    /// before, marked deleted, as history lists them (<see cref="TombstonesOfMealCarbs"/>). Clients hold them under the id
+    /// their duplicate group is served by, whichever copy was shown.
+    /// </summary>
+    private static async Task<IReadOnlyList<Treatment>> CarbsTakenIntoMealsAsync(
+        NocturneDbContext db, CopyWrite write, IReadOnlyList<ShownCopies> groups, IReadOnlyList<Treatment> served, CancellationToken ct)
+    {
+        var hidden = write.Linked.Hidden.SelectMany(ids => ids).ToHashSet();
+        var shownBefore = new Dictionary<Guid, FetchedRecord?>();
+        foreach (var group in groups.Where(g => g.Shown.Record is Bolus or CarbIntake))
+        {
+            // The write names a copy it wrote over as hidden too, so one it only replaced tells first what was shown.
+            var replaced = group.Members
+                .Where(m => m.Id != group.Shown.Id && hidden.Contains(m.Id) && !write.Inserted.Contains(m.Id))
+                .OrderBy(m => write.Updated.Contains(m.Id))
+                .Select(m => (FetchedRecord?)m)
+                .FirstOrDefault();
+            if (write.Inserted.Contains(group.Shown.Id) || (replaced is { } was && !write.Updated.Contains(was.Id)))
+                shownBefore[group.Shown.Id] = replaced;
+        }
+
+        var meals = served
+            .Where(t => t is { RecordId: { } bolus, CarbsRecordId: { } carbs } && (shownBefore.ContainsKey(bolus) || shownBefore.ContainsKey(carbs)))
+            .DistinctBy(t => t.CarbsRecordId)
+            .ToList();
+        if (meals.Count == 0)
+            return [];
+
+        var carbsTable = LegacyTreatmentTables.KeyedTableOf<CarbIntake>();
+        var shown = await ServeAsync(db, await carbsTable.LiveByIdAsync(db, [.. meals.Select(t => t.CarbsRecordId!.Value)], ct), ct);
+        List<(FetchedRecord Now, FetchedRecord Before)> taken =
+        [
+            .. shown.Select(row => (Now: row, Before: shownBefore.TryGetValue(row.Id, out var was) ? was : row))
+                .Where(row => row.Before is { } before && !write.Inserted.Contains(before.Id))
+                .Select(row => (row.Now, row.Before!.Value)),
+        ];
+        var beside = (await PartnersAsync(db, taken.Select(row => row.Before), ct))
+            .Where(row => !write.Inserted.Contains(row.Id) && !shownBefore.ContainsKey(row.Id))
+            .Concat(shownBefore.Values.OfType<FetchedRecord>())
+            .Select(row => row.Record).OfType<IV4Record>()
+            .Where(record => record.CorrelationId is not null)
+            .DistinctBy(record => record.Id)
+            .ToLookup(record => record.CorrelationId!.Value);
+
+        return [.. taken.Where(row => !WasInAMeal(row.Before)).Select(row => ApartTombstone(row.Now))];
+
+        bool WasInAMeal(FetchedRecord carbs) =>
+            ((CarbIntake)carbs.Record).CorrelationId is { } group
+            && beside[group].Any(record => record is Bolus)
+            && LegacyTreatmentTables.MealHalf(beside[group].OfType<CarbIntake>())?.Id == carbs.Id;
     }
 
     private static IReadOnlyList<IReadOnlyList<Guid>> RowsOf(IEnumerable<ShownCopies> groups) =>
@@ -1342,14 +1399,22 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var tombstones = new List<Treatment>();
         foreach (var row in rows.Where(r => carbs.Contains(r.Id)))
         {
-            var tombstone = BareTombstone(
-                LegacyTreatmentTables.Assemble([row with { Deleted = true }], CarbFoodIndex.Empty)[0], TreatmentTypes.CarbCorrection);
-            tombstone.Id = row.ServedAs ?? tombstone.Id;
+            var tombstone = ApartTombstone(row);
             if (!ids.Contains(tombstone.Id))
                 tombstones.Add(tombstone);
         }
 
         return tombstones;
+    }
+
+    /// <summary>A tombstone of <paramref name="carbs"/> as the Carb Correction they were while they were served apart.</summary>
+    private static Treatment ApartTombstone(FetchedRecord carbs)
+    {
+        var tombstone = BareTombstone(
+            LegacyTreatmentTables.Assemble([carbs with { Deleted = true }], CarbFoodIndex.Empty)[0], TreatmentTypes.CarbCorrection);
+        tombstone.Id = carbs.ServedAs ?? tombstone.Id;
+        tombstone.RecordId = carbs.Id;
+        return tombstone;
     }
 
     /// <summary>

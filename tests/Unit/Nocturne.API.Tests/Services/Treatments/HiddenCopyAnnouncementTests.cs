@@ -42,6 +42,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     private const string OtherPump = DataSources.AndroidAps;
     private const string ThirdPump = DataSources.Trio;
     private const string Relay = DataSources.TidepoolConnector;
+    private const string OtherRelay = DataSources.GlookoConnector;
 
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly List<(string Action, string Id)> _sent = [];
@@ -2436,16 +2437,237 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
 
-    /// <summary>A storage delete makes AAPS invalidate the dose it uploaded itself.</summary>
+    /// <summary>
+    /// A storage delete makes AAPS invalidate the dose it uploaded itself, so one is right only for carbs that no read
+    /// serves on their own any more: here those the relay sent, which are in the meal of the pump since.
+    /// </summary>
     [Fact]
     public async Task No_write_that_hides_a_copy_sends_a_delete()
     {
-        await UploadAsync(Dose("Carb Correction", Relay));
+        var relayed = await UploadAsync(Dose("Carb Correction", Relay));
         await UploadAsync(Dose("Correction Bolus", Relay));
         await UploadAsync(Meal(Pump));
         await UploadAsync(Meal(OtherPump));
 
+        _sent.Where(s => s.Action == "delete").Should().Equal(("delete", relayed));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <param name="relays">How many copies of the carbs relays stored; clients hold them under the id of the first.</param>
+    /// <param name="inABatch">Whether the meal is sent together with treatments it has nothing to do with.</param>
+    /// <param name="bolusToo">Whether the relay stored the bolus too, whose document the meal is then served in.</param>
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(1, false, true)]
+    [InlineData(2, false, false)]
+    [InlineData(2, true, true)]
+    public async Task Carbs_that_a_better_source_reports_in_a_meal_leave_their_own_document(int relays, bool inABatch, bool bolusToo)
+    {
+        var relayed = await UploadAsync(Dose("Carb Correction", Relay));
+        if (relays == 2)
+            await UploadAsync(Dose("Carb Correction", OtherRelay));
+        if (bolusToo)
+            await UploadAsync(Dose("Correction Bolus", Relay));
+        var before = await ServedAsync();
+        var since = Now();
+        Forget();
+        var meal = Meal(Pump);
+        var key = meal.Id;
+
+        Treatment[] sent = inABatch
+            ? [Dose("Carb Correction", Pump, At - 3_600_000), meal, Dose("Correction Bolus", Pump, At + 3_600_000)]
+            : [meal];
+        await Service.CreateTreatmentsAsync(sent);
+
+        _sent.Where(s => s.Action == "delete").Should().Equal(("delete", relayed));
+        _writeBack.Should().NotContain(w => w.Action == "delete").And.HaveCount(sent.Length);
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(inABatch ? 4.7 : 2.35, inABatch ? 48 : 24);
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+        Forget();
+
+        await UploadAsync(Detailed(Resent(Meal(Pump), key)));
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("update");
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The copy that names the group is only written over, so the write replaces nothing that was shown.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_sent_again_after_a_meal_took_them_over_send_no_second_delete(bool changed)
+    {
+        var relayed = Dose("Carb Correction", Relay);
+        var key = relayed.Id;
+        await UploadAsync(relayed);
+        await UploadAsync(Meal(Pump));
+        Forget();
+
+        var again = Resent(Dose("Carb Correction", Relay), key);
+        await UploadAsync(changed ? Detailed(again) : again);
+
         _sent.Should().NotContain(s => s.Action == "delete");
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Fact]
+    public async Task Carbs_and_the_meal_that_takes_them_over_in_one_batch_leave_one_document()
+    {
+        var relayed = Dose("Carb Correction", Relay);
+        var key = relayed.Id;
+        var held = await UploadAsync(relayed);
+        Forget();
+
+        await Service.CreateTreatmentsAsync([Detailed(Resent(Dose("Carb Correction", Relay), key)), Meal(Pump)]);
+
+        _sent.Where(s => s.Action == "delete").Should().Equal(("delete", held));
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
+    [Theory]
+    [InlineData(Pump, OtherPump)]
+    [InlineData(OtherPump, Pump)]
+    public async Task Carbs_that_stay_a_treatment_of_their_own_are_not_deleted(string first, string second)
+    {
+        await UploadAsync(Dose("Carb Correction", first));
+        Forget();
+
+        await UploadAsync(Meal(second));
+
+        _sent.Should().NotContain(s => s.Action == "delete");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
+    /// <summary>Clients hold the carbs of the relay in the document of its meal, and never held one of the carbs alone.</summary>
+    [Fact]
+    public async Task Carbs_of_a_meal_that_a_better_source_takes_over_are_not_deleted()
+    {
+        await UploadAsync(Meal(Relay));
+        Forget();
+
+        await UploadAsync(Meal(Pump));
+
+        _sent.Should().NotContain(s => s.Action == "delete");
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The smaller carbs beside the meal of the relay were a treatment of their own, though they share its correlation.</summary>
+    [Fact]
+    public async Task Carbs_beside_a_meal_that_a_better_source_takes_into_its_own_leave_their_document()
+    {
+        await UploadAsync(Meal(Relay));
+        await AddCarbsAsync(12, Relay);
+        await ReloadAsync();
+        var apart = (await ServedAsync()).Single(t => t.Insulin is null).Id!;
+        var meal = Dose("Meal Bolus", Pump);
+        (meal.Insulin, meal.Carbs) = (9, 12);
+
+        await UploadAsync(meal);
+
+        _sent.Where(s => s.Action == "delete").Should().Equal(("delete", apart));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_a_deleted_meal_had_taken_over_are_a_document_again(bool inOneScope)
+    {
+        var relayed = await UploadAsync(Dose("Carb Correction", Relay));
+        var scope = inOneScope ? Scope() : null;
+        var meal = (await Writer(scope: scope).CreateTreatmentsAsync([Meal(Pump)])).Single().Id!;
+
+        (await Writer(scope: scope).DeleteTreatmentAsync(meal)).Should().BeTrue();
+
+        await HoldsWhatReadsServeAsync(relayed);
+        HoldsOnce(0, 24);
+    }
+
+    /// <summary>The event of the carbs comes when the meal, and the delete of their document, were sent.</summary>
+    [Theory]
+    [InlineData(nameof(WriteStep.AfterTheReadBack), false)]
+    [InlineData(nameof(WriteStep.BeforeTheSend), false)]
+    [InlineData(nameof(WriteStep.AfterTheReadBack), true)]
+    [InlineData(nameof(WriteStep.BeforeTheSend), true)]
+    public async Task A_late_event_of_carbs_a_meal_took_over_does_not_bring_them_back(string step, bool resent)
+    {
+        var carbs = Dose("Carb Correction", Relay);
+        var key = carbs.Id;
+        if (resent)
+        {
+            await UploadAsync(carbs);
+            carbs = Detailed(Resent(Dose("Carb Correction", Relay), key));
+        }
+
+        var writer = Writer(new Between(Enum.Parse<WriteStep>(step), () => UploadAsync(Meal(Pump))));
+
+        await writer.CreateTreatmentsAsync([carbs]);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
+    /// <summary>The meal is stored, and its event comes when the carbs were sent again or the meal deleted.</summary>
+    [Theory]
+    [InlineData("sent again", 24)]
+    [InlineData("deleted", 24)]
+    public async Task A_late_event_of_the_meal_that_took_carbs_over_leaves_what_reads_serve(string meanwhile, double carbs)
+    {
+        var relayed = Dose("Carb Correction", Relay);
+        var key = relayed.Id;
+        await UploadAsync(relayed);
+        var meal = Meal(Pump);
+        var mealKey = meal.Id!;
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            if (meanwhile == "deleted")
+                await Service.DeleteTreatmentAsync(mealKey);
+            else
+                await UploadAsync(Detailed(Resent(Dose("Carb Correction", Relay), key)));
+        }));
+
+        await writer.CreateTreatmentsAsync([meal]);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(meanwhile == "deleted" ? 0 : 2.35, carbs);
+    }
+
+    /// <summary>The carbs are of another source, 15 minutes after the bolus, and are served in its meal.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_bolus_sent_again_keeps_carbs_of_another_time(bool inABatch)
+    {
+        var bolus = Dose("Correction Bolus", Pump);
+        var key = bolus.Id;
+        var id = await UploadAsync(bolus);
+        var carbs = await AddCarbsAsync(24, OtherPump);
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.Timestamp, DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime.AddMinutes(15)));
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        var before = await ServedAsync();
+        var since = Now();
+        var again = Detailed(Resent(Dose("Correction Bolus", Pump), key));
+
+        await Service.CreateTreatmentsAsync(inABatch
+            ? [Dose("Correction Bolus", Pump, At - 3_600_000), again, Dose("Carb Correction", Pump, At + 3_600_000)]
+            : [again]);
+
+        _sent.Should().Contain(("update", id)).And.HaveCount(inABatch ? 3 : 1);
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(inABatch ? 4.7 : 2.35, inABatch ? 48 : 24);
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+        _documents.Should().ContainSingle("upstream holds the carbs in a document of their own")
+            .Which.Should().Match<Treatment>(t => t.Id == id && t.Insulin == 2.35 && t.Carbs == null && t.InsulinType == "Novorapid");
+        (await ServedAsync()).Should().ContainSingle(t => t.CarbsRecordId == carbs);
     }
 
     private static Treatment Invalid(Treatment treatment, string? id)

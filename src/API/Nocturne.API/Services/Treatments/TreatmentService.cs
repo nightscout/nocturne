@@ -449,6 +449,7 @@ internal class TreatmentService : ITreatmentService
 
         var readBack = await ReadBackAsync(stored);
         var served = new List<Treatment>(stored.Count);
+        var upstream = new List<Treatment>(stored.Count);
         var updated = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < stored.Count; i++)
         {
@@ -461,8 +462,11 @@ internal class TreatmentService : ITreatmentService
             // A state span reads back with no data source, and a treatment not read back has the upload's.
             announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
+            var sent = readBack?.WithoutCarbsApart.GetValueOrDefault(i) ?? announced;
+            sent.DataSource ??= announced.DataSource;
+            upstream.Add(sent);
             if (stored[i].Updated)
-                updated.Add(announced);
+                updated.Add(sent);
         }
 
         var unshown = linked is null
@@ -473,10 +477,10 @@ internal class TreatmentService : ITreatmentService
         var besideStored = stored
             .Where(s => s.InsertedRows.Count > 0 && s.Records.Any(record => !s.InsertedRows.Contains(record.Id)))
             .SelectMany(s => s.InsertedRows).ToHashSet();
-        var distinct = served.DistinctBy(t => t.Id).ToList();
+        var distinct = upstream.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
         List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
-        IReadOnlyList<ServedChange> written = [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))];
+        IReadOnlyList<ServedChange> written = [.. served.Select((t, i) => new ServedChange(t, !stored[i].Updated))];
         var told = linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0)
             ? new ToldChanges([.. written.DistinctBy(change => change.Served.Id)])
             : await ServedChangesAsync(stored, written, linked, unshown);
@@ -583,7 +587,7 @@ internal class TreatmentService : ITreatmentService
         ];
         var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
         List<Treatment> removed =
-            [.. deleted.Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
+            [.. deleted.Concat(written.Removed).Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
         await _told.TellAsync(
             written with { Changes = changes, Removed = removed },
             [
@@ -652,6 +656,7 @@ internal class TreatmentService : ITreatmentService
         {
             Groups = copies.Groups,
             Untold = copies.Untold,
+            Removed = copies.Removed,
         };
 
         IEnumerable<ServedChange> Told(StoredTreatment treatment, ServedChange change)
