@@ -18,15 +18,16 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private async Task SyncProfilesAsync(
         SyncResult result, HashSet<SyncDataType> activeTypes, bool openEnded, TConfig config, CancellationToken cancellationToken)
     {
-        var wholeHistory = !openEnded || await ReadStateBestEffortAsync(
-            "read when the profile history was last read", (DateTime?)null,
-            () => ResumeStampAsync(ProfileHistoryStamp, cancellationToken), cancellationToken) is null;
         var readAt = Clock.GetUtcNow().UtcDateTime;
+        var wholeHistory = !openEnded || (!LookedUpRecently(ProfileHistoryCut, readAt) && await ReadStateBestEffortAsync(
+            "read when the profile history was last read", (DateTime?)null,
+            () => ResumeStampAsync(ProfileHistoryStamp, cancellationToken), cancellationToken) is null);
 
         IReadOnlyList<Profile>? profiles;
+        bool cut;
         try
         {
-            profiles = await FetchProfilesAsync(wholeHistory, cancellationToken);
+            (profiles, cut) = await FetchProfilesAsync(wholeHistory, cancellationToken);
         }
         catch (Exception ex) when (MayServeNoProfiles
                                    && RefusedResult() is null
@@ -43,6 +44,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             return;
         }
 
+        if (cut)
+            _lookups.Remember(LookupSource, ProfileHistoryCut, readAt + LookUpAgainAfter);
+
         // A document that names no store holds no basal rates, and nothing of it is stored.
         if (MayServeNoProfiles)
             await RememberProfileCameAsync(profiles?.Any(profile => profile.Store is { Count: > 0 }) == true, cancellationToken);
@@ -50,7 +54,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         var published = await PublishRecordTypeAsync(result, activeTypes,
             profiles?.ToList() ?? [], config, cancellationToken);
 
-        if (wholeHistory && profiles is not null && (published || profiles.Count == 0))
+        if (wholeHistory && !cut && profiles is not null && (published || profiles.Count == 0))
             await WriteStateBestEffortAsync(
                 "record that the profile history was read",
                 () => SetResumeStampAsync(ProfileHistoryStamp, readAt, cancellationToken),

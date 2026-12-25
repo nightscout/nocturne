@@ -348,8 +348,8 @@ public class NightscoutBackfillReconcileTests
         await harness.SyncAsync(SyncDataType.Glucose);
 
         harness.Lookups.Should().Equal(
-            stored.Where(s => s.Key != NewId).OrderBy(s => s.Value).Take(10).Select(s => s.Key),
-            "a list found none, so the oldest are searched for alone");
+            stored.Where(s => s.Key != NewId).OrderBy(s => s.Value).Select(s => s.Key),
+            "a list found none, so each is searched for alone, the oldest first");
         harness.Deleted.Should().BeEmpty();
     }
 
