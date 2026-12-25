@@ -23,6 +23,7 @@ public class MovedPumpEventsTests
     private readonly Mock<IDeviceEventRepository> _events = new();
     private readonly Mock<IPumpSnapshotRepository> _snapshots = new();
     private readonly List<(DateTime Start, DateTime? End)> _written = [];
+    private readonly List<bool> _expired = [];
 
     public MovedPumpEventsTests()
     {
@@ -32,7 +33,11 @@ public class MovedPumpEventsTests
             .ReturnsAsync([]);
         _spans.Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<StateSpan>, WriteOrigin, CancellationToken>(
-                (spans, _, _) => _written.AddRange(spans.Select(s => (s.StartTimestamp, s.EndTimestamp))))
+                (spans, _, _) =>
+                {
+                    _written.AddRange(spans.Select(s => (s.StartTimestamp, s.EndTimestamp)));
+                    _expired.AddRange(spans.Select(s => s.EndedByExpiry()));
+                })
             .ReturnsAsync([]);
         _events.Setup(e => e.GetFirstKeyedAfterAsync(
                 It.IsAny<DeviceEventType>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
@@ -40,6 +45,8 @@ public class MovedPumpEventsTests
             .ReturnsAsync([]);
         _snapshots.Setup(s => s.GetFirstDeliveringAfterAsync(
                 It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _snapshots.Setup(s => s.GetSuspendedRunAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
     }
 
@@ -70,6 +77,49 @@ public class MovedPumpEventsTests
         await MoveAsync(Event("e", DeviceEventType.PumpSuspend, 0), 40);
 
         _written.Should().Equal((T0.AddMinutes(40), (DateTime?)T0.AddMinutes(50)));
+    }
+
+    /// <summary>A status said suspended a day before the next, so the moved suspension expires a day after its new start.</summary>
+    [Fact]
+    public async Task A_suspension_moved_past_its_end_expires_when_no_status_confirms_it()
+    {
+        Stored(Suspension(0, 30));
+        SilenceAfterAStatusAt(45);
+
+        await MoveAsync(Event("e", DeviceEventType.PumpSuspend, 0), 40);
+
+        _written.Should().Equal((T0.AddMinutes(40), (DateTime?)T0.AddMinutes(40).AddDays(1)));
+        _expired.Should().Equal(true);
+    }
+
+    /// <summary>The end after the old start stays, and with it whether the suspension expired there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspension_moved_back_keeps_whether_it_expired_at_the_end_it_keeps(bool expired)
+    {
+        var span = Suspension(0, 30);
+        if (expired)
+            span.MarkExpired();
+        Stored(span);
+        SilenceAfterAStatusAt(5);
+
+        await MoveAsync(Event("e", DeviceEventType.PumpSuspend, 0), -20);
+
+        _written.Should().Equal((T0.AddMinutes(-20), (DateTime?)T0.AddMinutes(30)));
+        _expired.Should().Equal(expired);
+    }
+
+    private void SilenceAfterAStatusAt(int minute)
+    {
+        var status = new PumpSnapshot { Id = Guid.NewGuid(), Timestamp = T0.AddMinutes(minute), CreatedAt = T0.AddMinutes(minute), Suspended = true };
+        var next = T0.AddDays(3);
+        _snapshots.Setup(s => s.GetSuspendedRunAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(status.Timestamp, status.Id)]);
+        _snapshots.Setup(s => s.GetByIdsPastClampAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([status]);
+        _snapshots.Setup(s => s.GetFirstOfSilenceAsync(status.Timestamp, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Id = Guid.NewGuid(), Timestamp = next, CreatedAt = next });
     }
 
     [Fact]
