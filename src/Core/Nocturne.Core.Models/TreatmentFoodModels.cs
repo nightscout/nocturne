@@ -29,6 +29,13 @@ public class TreatmentFood
     [JsonPropertyName("carbs")]
     public decimal Carbs { get; set; }
 
+    /// <summary>
+    /// Whether the carbs of the food are not known. <see cref="Carbs"/> is then 0, so the food takes no part of
+    /// the carb intake it is linked to.
+    /// </summary>
+    [JsonPropertyName("carbsUnknown")]
+    public bool CarbsUnknown { get; set; }
+
     /// <summary>Time offset in minutes from the carb intake timestamp (for staggered eating).</summary>
     [JsonPropertyName("timeOffsetMinutes")]
     public int TimeOffsetMinutes { get; set; }

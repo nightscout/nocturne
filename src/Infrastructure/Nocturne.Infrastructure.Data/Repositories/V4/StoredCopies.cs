@@ -381,11 +381,11 @@ public static class StoredCopies
         where T : class
     {
         var type = MutationAuditInterceptor.EntityName(typeof(T));
-        var logged = await db.MutationAuditLog.AsNoTracking()
+        return await db.MutationAuditLog.AsNoTracking()
             .Where(a => a.EntityType == type && (a.Action == "update" || a.Action == "create")
-                && a.EntityId != null && rows.Contains(a.EntityId.Value) && a.ActorSubjectId != null)
+                && a.EntityId != null && rows.Contains(a.EntityId.Value)
+                && a.ActorSubjectId != null && PersonEdits.PersonAuthTypes.Contains(a.AuthType!))
             .ToListAsync(ct);
-        return [.. logged.Where(a => AuditContextExtensions.IsPerson(a.ActorSubjectId, a.AuthType))];
     }
 
     /// <summary>

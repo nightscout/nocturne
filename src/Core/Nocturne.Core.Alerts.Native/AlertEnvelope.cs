@@ -649,6 +649,10 @@ public sealed record RustClassifyResponse : IRustResponseEnvelope
     /// </summary>
     [JsonPropertyName("scope_class")]
     public string? ScopeClass { get; init; }
+
+    /// <summary>What the rule has conditions on, whatever its scope class: <c>low | high | fall | rise</c>.</summary>
+    [JsonPropertyName("alerts_on")]
+    public IReadOnlyList<string>? AlertsOn { get; init; }
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_replay</c>.</summary>
