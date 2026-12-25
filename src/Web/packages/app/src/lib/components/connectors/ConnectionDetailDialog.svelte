@@ -340,7 +340,7 @@
             {#if connection.status === ConnectionStatus.Error}
               <p class="flex items-start gap-2 text-sm text-destructive">
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                {syncReasonText(connection.errorReason)}
+                {syncReasonText(connection.errorReason, connection.sourceEnd)}
               </p>
             {/if}
             {#if connection.clientUri}

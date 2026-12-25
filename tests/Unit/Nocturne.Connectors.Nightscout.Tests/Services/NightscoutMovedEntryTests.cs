@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -659,7 +660,7 @@ public class NightscoutMovedEntryTests
     private sealed class Harness
     {
         private readonly string _kind;
-        private readonly NightscoutLookups _lookups = new();
+        private readonly RecordLookups _lookups = new();
         private readonly NightscoutConnectorConfiguration _config = new()
         {
             Url = $"https://{Guid.NewGuid():N}.ns.example",

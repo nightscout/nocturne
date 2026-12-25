@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Net;
 using System.Text;
 using FluentAssertions;
@@ -447,6 +449,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 """));
         var store = new StoringConnectorPublisher();
         var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.Copied).Returns(new NothingCopied());
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(store.Glucose);
         publisher.Setup(p => p.Treatments).Returns(store.Treatments);
@@ -458,6 +461,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             TimeProvider.System,
             publisher.Object);
         var config = NewConfig();
@@ -563,6 +568,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         var glucose = new Mock<IGlucosePublisher>(MockBehavior.Strict);
         var store = new StoringConnectorPublisher();
         var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.Copied).Returns(new NothingCopied());
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(glucose.Object);
         publisher.Setup(p => p.Treatments).Returns(treatments.Object);
@@ -574,6 +580,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             TimeProvider.System,
             publisher.Object);
 
@@ -624,6 +632,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
         Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
         NullLogger<NocturneRemoteConnectorService>.Instance,
         Mock.Of<IRetryDelayStrategy>(),
+        new RecordLookups(),
+        Mock.Of<ITenantAccessor>(),
         TimeProvider.System,
         new StoringConnectorPublisher())
     {
@@ -2255,6 +2265,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 .ReturnsAsync(true);
 
             var publisher = new Mock<IConnectorPublisher>();
+
+            publisher.Setup(p => p.Copied).Returns(new NothingCopied());
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
@@ -2267,6 +2279,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
+                new RecordLookups(),
+                Mock.Of<ITenantAccessor>(),
                 time ?? TimeProvider.System,
                 publisher.Object);
         }

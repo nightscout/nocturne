@@ -1,9 +1,12 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Helpers;
 
 /// <summary>
 /// Pages a source, in the order its read asks for, through a find's in-memory conditions, for the
 /// reads whose limit cannot be pushed past a filter only the projected document can answer. Both
-/// modes start at four times the records needed, at least 100, and grow fourfold up to the budget.
+/// modes that return matches start at four times the records needed, at least 100, and grow fourfold up to the
+/// budget; a count (<see cref="CountAsync"/>) reads its source to the end.
 /// </summary>
 public static class FindFilteredFetch
 {
@@ -81,6 +84,79 @@ public static class FindFilteredFetch
             window = Grow(window, budget);
         }
     }
+
+    /// <summary>The records one page of a count holds in memory.</summary>
+    public const int CountPageSize = 5_000;
+
+    /// <summary>
+    /// How many records of a source match, read to its end however many it holds, one page in memory at a time.
+    /// Each page starts where the one before ended rather than at an offset, so a late page costs no more than the
+    /// first and a record written meanwhile moves no other onto a second page.
+    /// </summary>
+    /// <remarks>
+    /// A source may leave out rows after its limit applied, so a page short of the limit is not the end: only an
+    /// empty one is. The oldest millisecond of a page may go on past it, so it is read again with the next.
+    /// </remarks>
+    /// <param name="fetchNewest">Reads the newest <c>limit</c> records at or before <c>to</c>, all of them when it is null.</param>
+    /// <param name="mills">The time the source bounds and orders a record by.</param>
+    /// <param name="matches">The find's test of one record.</param>
+    /// <param name="to">The upper end of the range, or null for none.</param>
+    /// <param name="pageSize">The records a page holds, exceeded only by those of one millisecond.</param>
+    /// <exception cref="InvalidOperationException">The source returned a record from after the bound it was given.</exception>
+    public static async Task<long> CountAsync<T>(
+        Func<DateTime?, int, Task<IReadOnlyList<T>>> fetchNewest,
+        Func<T, long> mills,
+        Func<T, bool> matches,
+        DateTime? to,
+        int pageSize = CountPageSize)
+    {
+        var count = 0L;
+        var bound = to;
+        var limit = pageSize;
+
+        while (true)
+        {
+            var page = await fetchNewest(bound, limit);
+            if (page.Count == 0)
+                return count;
+
+            var oldest = page.Min(mills);
+            var newest = page.Max(mills);
+            if (newest > bound?.ToMills())
+                throw new InvalidOperationException("A page of a count holds a record from after its bound.");
+
+            if (newest > oldest)
+            {
+                count += page.LongCount(record => mills(record) > oldest && matches(record));
+                bound = LastInstantOf(oldest);
+                limit = pageSize;
+            }
+            else if (page.Count < limit)
+            {
+                count += page.LongCount(matches);
+                if (oldest <= EarliestMills)
+                    return count;
+                bound = LastInstantOf(oldest - 1);
+                limit = pageSize;
+            }
+            else
+            {
+                limit *= 2;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The last instant of a millisecond at the store's precision, a microsecond: a stored time can carry more than
+    /// the whole millisecond it is served as.
+    /// </summary>
+    public static DateTime LastInstantOf(long mills) => mills.ToUtcDateTime() + MillisecondRest;
+
+    private static readonly long EarliestMills = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
+
+    /// <summary>From a whole millisecond to its last microsecond.</summary>
+    public static readonly TimeSpan MillisecondRest =
+        TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
 
     private static int FirstPage(long needed, int budget) => (int)Math.Min(Math.Max(needed * 4, 100), budget);
 

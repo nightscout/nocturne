@@ -56,7 +56,6 @@ public class FoodController : BaseV3Controller<Food>
     [NightscoutEndpoint("/api/v3/food")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.FoodRead)]
     [ErrorEnvelope]
@@ -88,14 +87,6 @@ public class FoodController : BaseV3Controller<Food>
         // Apply pagination
         foodList = foodList.Skip(parameters.Offset).Take(parameters.Limit).ToList();
 
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(foodList.Cast<object>());
-
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-        {
-            return this.NotModified();
-        }
-
         _logger.LogDebug(
             "Successfully returned {Count} food records with V3 format",
             foodList.Count
@@ -105,7 +96,7 @@ public class FoodController : BaseV3Controller<Food>
         return (ActionResult)CreateV3CollectionResponse(
             foodList.Select(f => ToV3Document(f, f.Id)).ToList(),
             parameters,
-            lastModified
+            GetLastModified(foodList)
         );
     }
 

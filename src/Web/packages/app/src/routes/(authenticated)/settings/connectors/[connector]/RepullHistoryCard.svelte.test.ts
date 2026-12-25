@@ -3,7 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { page } from "$app/state";
-import { ConnectorSyncReason, type SyncResult } from "@nocturne/api-client";
+import { ConnectorSourceEnd, ConnectorSyncReason, type SyncResult } from "@nocturne/api-client";
 
 let sentPayload: unknown;
 let resetImpl: () => Promise<SyncResult>;
@@ -110,6 +110,23 @@ describe("RepullHistoryCard", () => {
     await browser.getByRole("button", { name: "Download history" }).last().click();
 
     await expect.element(browser.getByText("412 items synced")).toBeVisible();
+  });
+
+  it("says that the source ended beside why the download failed", async () => {
+    resetImpl = async () => ({
+      success: false,
+      reason: ConnectorSyncReason.SourceUnreachable,
+      sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+    });
+    await renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect
+      .element(browser.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
   });
 
   it("shows what was saved when the save of another kind of data failed", async () => {
