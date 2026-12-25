@@ -155,6 +155,7 @@ public class MyLifeConnectorService(
                 overallSince,
                 until,
                 cancellationToken);
+            var unreadDualFields = new SortedSet<string>(StringComparer.Ordinal);
             await foreach (var (batch, earlier, later, laterFailed) in WithNeighboursAsync(months, cancellationToken))
             {
                 // SensorGlucose — filter by glucose since, publish inline (needs stamping)
@@ -192,6 +193,7 @@ public class MyLifeConnectorService(
                     if (needRecords)
                     {
                         var records = eventProcessor.MapRecords(treatmentEvents, treatmentContext);
+                        unreadDualFields.UnionWith(records.UnreadDualBolusFields);
 
                         if (records.BolusesWithoutAmount > 0 && activeTypes.Contains(SyncDataType.Boluses))
                         {
@@ -261,6 +263,11 @@ public class MyLifeConnectorService(
                     }
                 }
             }
+
+            if (unreadDualFields.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
+                _logger.LogInformation(
+                    "[{ConnectorSource}] Fields of dual boluses that are not read: {Fields}",
+                    ConnectorSource, string.Join(", ", unreadDualFields));
 
             // Publish Profile records and profile activations from pump settings
             // (one SOAP call, two derived data shapes).
