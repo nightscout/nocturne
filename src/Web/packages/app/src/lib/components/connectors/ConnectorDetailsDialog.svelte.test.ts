@@ -1,4 +1,4 @@
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -117,6 +117,26 @@ describe("ConnectorDetailsDialog", () => {
     expect(page.getByRole("button", { name: "Sync a date range" }).elements()).toHaveLength(
       offersSync ? 1 : 0
     );
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await renderIn({
+      props: {
+        open: true,
+        selectedConnector: {
+          id: "mylife",
+          name: "MyLife",
+          status: ConnectionStatus.Error,
+          stateReason: ConnectorSyncReason.SourceUnreachable,
+          sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+        },
+        selectedConnectorCapabilities: { supportsManualSync: true, supportsHistoricalSync: true },
+      },
+    });
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
   });
 
   it("says a stalled connector brings no new readings, and still offers a sync", async () => {

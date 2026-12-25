@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -284,7 +285,7 @@ public class NightscoutProfileHistoryTests
         var site = new LegacyNightscoutProfiles([.. history.Select(d => (d.Id, history[0].StartDate))]);
         var publisher = new StoringConnectorPublisher();
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
-        var lookups = new NightscoutLookups();
+        var lookups = new RecordLookups();
         var fails = true;
         async Task<int> OfferedAsync()
         {
@@ -315,7 +316,7 @@ public class NightscoutProfileHistoryTests
             .SyncDataAsync(request, Config, CancellationToken.None);
 
     private static NightscoutConnectorService NewService(
-        HttpMessageHandler handler, IConnectorPublisher publisher, NightscoutLookups? lookups = null, TimeProvider? clock = null)
+        HttpMessageHandler handler, IConnectorPublisher publisher, RecordLookups? lookups = null, TimeProvider? clock = null)
     {
         var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
         registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -326,7 +327,7 @@ public class NightscoutProfileHistoryTests
             NullLogger<NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
-            lookups ?? new NightscoutLookups(),
+            lookups ?? new RecordLookups(),
             SettableTenantAccessor.Resolved(),
             clock ?? TimeProvider.System,
             publisher);
