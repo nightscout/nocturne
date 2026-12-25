@@ -116,6 +116,8 @@ export interface NavViewer {
   canReadTeams?: boolean;
   /** The viewer's granted scopes, as `page.data.effectivePermissions` carries them. */
   grantedScopes: readonly string[];
+  /** Whether the viewer may read only the last 24 hours. */
+  limitTo24Hours?: boolean;
   /** How many tenants the viewer can switch between. */
   tenantCount: number;
   /** Whether this host serves the cross-tenant dashboard rather than one tenant. */
@@ -127,8 +129,30 @@ export interface NavViewer {
 /** Entries a guest link session keeps. */
 const GUEST_NAV: readonly NavItemId[] = ["dashboard", "calendar", "time-spans", "reports"];
 
+interface ShareNavEntry {
+  id: NavItemId;
+  /** Every scope the share must hold, on top of the entry's own `scope`. */
+  scopes?: readonly string[];
+  /** Left out of a share limited to the last 24 hours. */
+  fullHistory?: boolean;
+}
+
 /** Entries the public share view keeps, before each is held to its own scope. */
-const PUBLIC_SHARE_NAV: readonly NavItemId[] = ["dashboard", "reports"];
+const PUBLIC_SHARE_NAV: readonly ShareNavEntry[] = [
+  { id: "dashboard" },
+  // The last 24 hours would leave all but two days of the month empty.
+  { id: "calendar", scopes: ["glucose.read", "reports.read"], fullHistory: true },
+  { id: "reports" },
+];
+
+function keptOnShare(item: NavItem, viewer: NavViewer): boolean {
+  const entry = PUBLIC_SHARE_NAV.find(({ id }) => id === item.id);
+  return (
+    entry !== undefined &&
+    !(entry.fullHistory && viewer.limitTo24Hours) &&
+    satisfiesAllScopes(viewer.grantedScopes, entry.scopes ?? [])
+  );
+}
 
 /** The entries whose scope, if any, the viewer holds. */
 function withinScope(items: NavItem[], viewer: NavViewer): NavItem[] {
@@ -154,7 +178,7 @@ export function readOnlyNav(items: NavItem[], viewer: NavViewer): NavItem[] | nu
   if (viewer.user) return null;
 
   return withinScope(
-    items.filter((item) => PUBLIC_SHARE_NAV.includes(item.id)),
+    items.filter((item) => keptOnShare(item, viewer)),
     viewer
   );
 }

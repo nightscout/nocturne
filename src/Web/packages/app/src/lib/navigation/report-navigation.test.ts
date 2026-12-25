@@ -93,6 +93,18 @@ describe("visibleReportCategories", () => {
     expect(hrefs({ grantedScopes: shareScopes, anonymous: true })).not.toContain("/reports/idp");
   });
 
+  it("withholds Day in review from a viewer who may not read devices", () => {
+    const scopes = ["glucose.read", "treatments.read", "reports.read"];
+    const viewers = [{ anonymous: false }, { anonymous: true, share: true }];
+
+    for (const viewer of viewers) {
+      expect(hrefs({ ...viewer, grantedScopes: scopes })).not.toContain("/reports/day-in-review");
+      expect(hrefs({ ...viewer, grantedScopes: [...scopes, "devices.read"] })).toContain(
+        "/reports/day-in-review"
+      );
+    }
+  });
+
   it("counts a readwrite grant as its read counterpart", () => {
     const visible = hrefs({
       grantedScopes: ["glucose.readwrite"],
@@ -333,6 +345,7 @@ describe("withheldFromShare", () => {
     ["comparison", ["glucose.read"], ["treatments.read"]],
     ["year-overview", ["glucose.read"], ["treatments.read"]],
     ["year-overview", ["treatments.read"], ["glucose.read"]],
+    ["day-in-review", ["glucose.read", "treatments.read"], ["devices.read"]],
   ])("names the part of %s that a share of %j does not hold", (report, shared, scopes) => {
     expect(of(report, ...shared)).toEqual({ scopes, whole: false });
   });

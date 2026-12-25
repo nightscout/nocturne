@@ -71,7 +71,7 @@ describe("DayGlucoseProfile", () => {
 describe("DayGlucoseProfile summary", () => {
   it("names what the trace opens, and counts its readings", async () => {
     const { container } = await render(DayGlucoseProfile, {
-      props: { entries: readings, day: longDay, date: "Tuesday, Jun 10" },
+      props: { entries: readings, day: longDay, date: "Tuesday, Jun 10", onclick: () => {} },
     });
 
     await expect

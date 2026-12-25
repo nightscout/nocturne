@@ -131,6 +131,7 @@
       isPlatformAdmin,
       canReadTeams: demoSubjectAccess(page.data).canReadTeams,
       grantedScopes: page.data.effectivePermissions ?? [],
+      limitTo24Hours: page.data.limitTo24Hours,
       tenantCount: tenantTargets.length,
       tenantless,
       wrappedAvailable: wrapped.year !== null,

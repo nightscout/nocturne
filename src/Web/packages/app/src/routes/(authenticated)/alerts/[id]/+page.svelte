@@ -2,7 +2,7 @@
   import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { formatDayTime } from "#lib/utils/formatting.js";
   import { toDayString } from "#lib/utils/date-range.js";
-  import { dayInReviewHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
+  import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { page } from "$app/state";
   import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import { goto } from "$app/navigation";
@@ -98,6 +98,7 @@
 
   // ---- Page state ------------------------------------------------------
   let ruleId = $derived(page.params.id ?? "");
+  const reviewHref = $derived(chartTimeHref());
   const canChange = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   let saving = $state(false);
@@ -802,12 +803,12 @@
                         <span class="sr-only">Acknowledged</span>
                       {/if}
                     </Button>
-                    {#if h.startedAt}
+                    {#if h.startedAt && reviewHref}
                       <Button
                         variant="ghost-muted"
                         size="icon-xs"
                         class="shrink-0"
-                        href={dayInReviewHref(new Date(h.startedAt))}
+                        href={reviewHref(new Date(h.startedAt))}
                         title="Open day in review"
                         aria-label="Open day in review"
                       >

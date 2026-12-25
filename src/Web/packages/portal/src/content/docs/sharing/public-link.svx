@@ -108,6 +108,11 @@ chose:
 
 <Screenshot id="share-anonymous-view" />
 
+If **Blood glucose** and **Reports** are both on, and the link shows _All history_,
+the menu also has the **Calendar**. Select a day there to open its **Day in review**.
+Day in review also needs **Treatments** and **Device status**. If one of them is off,
+the day opens its glucose readings.
+
 Nocturne does not use the readings from some periods in statistics. You marked these
 periods as not accurate, or Nocturne set them aside for you, such as a sensor error.
 If **Blood glucose** is on, the link shows when each of these periods was and what

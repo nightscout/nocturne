@@ -62,7 +62,7 @@
   {yearData}
   {transformYearData}
   {getCellFill}
-  navigateToDayInReview={onNavigate}
+  openDay={onNavigate}
   glucoseColorScale={() => "var(--fixture-glucose)"}
   glucoseBands={[54, 70, 180, 250]}
   units="mg/dl"

@@ -62,8 +62,25 @@ describe("buildAppNavigation", () => {
     expect(titles(GLUCOSE_ONLY_SHARE)).toEqual(["Dashboard"]);
   });
 
-  it("adds reports to a public share that grants them", () => {
-    expect(titles(REPORTING_SHARE)).toEqual(["Dashboard", "Reports"]);
+  it("adds the calendar and reports to a public share of glucose and reports", () => {
+    expect(titles(REPORTING_SHARE)).toEqual(["Dashboard", "Calendar", "Reports"]);
+    expect(buildAppNavigation(REPORTING_SHARE)[1]!.href).toBe("/calendar");
+  });
+
+  it("offers a public share no calendar without glucose", () => {
+    const share = { ...REPORTING_SHARE, grantedScopes: ["treatments.read", "reports.read"] };
+
+    expect(titles(share)).toEqual(["Dashboard", "Reports"]);
+  });
+
+  it("offers a public share of the last 24 hours no calendar, and a member or guest theirs", () => {
+    expect(titles({ ...REPORTING_SHARE, limitTo24Hours: true })).toEqual(["Dashboard", "Reports"]);
+    expect(titles({ ...MEMBER, limitTo24Hours: true })).toContain("Calendar");
+    expect(titles({ ...GUEST, limitTo24Hours: true })).toContain("Calendar");
+  });
+
+  it("offers a member the calendar whatever they may read", () => {
+    expect(titles({ ...MEMBER, grantedScopes: ["alerts.read"] })).toContain("Calendar");
   });
 
   it("withholds every owner surface from a public share", () => {
@@ -253,6 +270,10 @@ describe("readOnlyNav", () => {
 
   it.each(RETITLINGS)("keeps a public share's entries under %s", (_, title) => {
     expect(ids(readOnlyNav(retitled(title), GLUCOSE_ONLY_SHARE))).toEqual(["dashboard"]);
-    expect(ids(readOnlyNav(retitled(title), REPORTING_SHARE))).toEqual(["dashboard", "reports"]);
+    expect(ids(readOnlyNav(retitled(title), REPORTING_SHARE))).toEqual([
+      "dashboard",
+      "calendar",
+      "reports",
+    ]);
   });
 });

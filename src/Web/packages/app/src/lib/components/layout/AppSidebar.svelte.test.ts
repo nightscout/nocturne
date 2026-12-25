@@ -98,7 +98,20 @@ describe("AppSidebar", () => {
     await render(Harness, {});
 
     await expect.element(group("Reports")).toBeVisible();
+    await expect.element(link("Calendar")).toBeVisible();
     await expect.element(group("My settings")).not.toBeInTheDocument();
+  });
+
+  it("offers a public share of the last 24 hours no calendar", async () => {
+    pageState.data = {
+      effectivePermissions: ["glucose.read", "reports.read"],
+      limitTo24Hours: true,
+    };
+
+    await render(Harness, {});
+
+    await expect.element(group("Reports")).toBeVisible();
+    await expect.element(link("Calendar")).not.toBeInTheDocument();
   });
 
   it("renders the active page's selection edge with the menu, and none with illustrations off", async () => {

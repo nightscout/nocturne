@@ -732,3 +732,22 @@ describe("alert rule editor", () => {
     });
   });
 });
+
+describe("the past alerts of a rule", () => {
+  afterEach(() => {
+    Object.assign(history, { items: [] });
+  });
+
+  it.each([
+    { scopes: ["*"], links: 1 },
+    { scopes: ["alerts.read", "glucose.read", "devices.read", "reports.read"], links: 0 },
+  ])("link to Day in review for $scopes: $links", async ({ scopes, links }) => {
+    const items = [{ id: "h1", severity: "warning", startedAt: "2026-02-03T12:00:00Z" }];
+    Object.assign(history, { items });
+    openRule(RULE_ID, scopes);
+    await render(RuleEditorPage);
+
+    await expect.element(page.getByTitle("Replay this day")).toBeVisible();
+    expect(page.getByRole("link", { name: "Open day in review" }).elements()).toHaveLength(links);
+  });
+});
