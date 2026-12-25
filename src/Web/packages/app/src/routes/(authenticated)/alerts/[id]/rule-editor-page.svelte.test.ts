@@ -38,7 +38,7 @@ const lastCover = {
 const stored = new SvelteMap<string, AlertRuleResponse>();
 let rules = [rule];
 let settingOptions = ALERT_SETTING_OPTIONS;
-const history = { items: [] as object[], totalCount: 0 };
+const history = { items: [], totalCount: 0 };
 
 const refusal = vi.hoisted(() => ({
   error: new Error("network down") as unknown,
@@ -128,20 +128,7 @@ describe("alert rule editor", () => {
     otherRule = originalOther;
     rules = [original];
     stored.clear();
-    history.items = [];
     settingOptions = ALERT_SETTING_OPTIONS;
-  });
-
-  it.each([
-    { scopes: ["*"], links: 1 },
-    { scopes: ["alerts.read", "glucose.read", "devices.read", "reports.read"], links: 0 },
-  ])("links a past alert to Day in review for $scopes: $links", async ({ scopes, links }) => {
-    history.items = [{ id: "h1", severity: "warning", startedAt: "2026-02-03T12:00:00Z" }];
-    openRule(RULE_ID, scopes);
-    await render(RuleEditorPage);
-
-    await expect.element(page.getByTitle("Replay this day")).toBeVisible();
-    expect(page.getByRole("link", { name: "Open day in review" }).elements()).toHaveLength(links);
   });
 
   afterEach(() => {
@@ -743,5 +730,24 @@ describe("alert rule editor", () => {
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
       await expect.element(warning()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("the past alerts of a rule", () => {
+  afterEach(() => {
+    Object.assign(history, { items: [] });
+  });
+
+  it.each([
+    { scopes: ["*"], links: 1 },
+    { scopes: ["alerts.read", "glucose.read", "devices.read", "reports.read"], links: 0 },
+  ])("link to Day in review for $scopes: $links", async ({ scopes, links }) => {
+    const items = [{ id: "h1", severity: "warning", startedAt: "2026-02-03T12:00:00Z" }];
+    Object.assign(history, { items });
+    openRule(RULE_ID, scopes);
+    await render(RuleEditorPage);
+
+    await expect.element(page.getByTitle("Replay this day")).toBeVisible();
+    expect(page.getByRole("link", { name: "Open day in review" }).elements()).toHaveLength(links);
   });
 });
