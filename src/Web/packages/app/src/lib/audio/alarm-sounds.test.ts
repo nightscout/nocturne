@@ -382,7 +382,13 @@ describe("a sound that plays until it is stopped", () => {
   /** Plays the custom sound as one of 2 s, each play answered by `answer`. */
   async function customEndless(answer: (play: number) => Promise<void>, options: object = {}) {
     const p = await loadPlayer();
-    const state = { plays: 0, done: false, error: undefined as unknown, pause: () => {}, fail: () => {} };
+    const state = {
+      plays: 0,
+      done: false,
+      error: undefined as unknown,
+      pause: () => {},
+      fail: () => {},
+    };
     vi.stubGlobal(
       "Audio",
       class extends FakeAudio {

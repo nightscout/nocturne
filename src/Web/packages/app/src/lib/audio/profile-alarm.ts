@@ -52,10 +52,7 @@ function play(
 }
 
 /** Plays the urgency's default sound, for an alarm whose profile could not be read. */
-export function playUnreadAlarm(
-  alarm: TrackedAlarm,
-  urgency: AlarmUrgency
-): AlarmPlayback | null {
+export function playUnreadAlarm(alarm: TrackedAlarm, urgency: AlarmUrgency): AlarmPlayback | null {
   return play(alarm, null, { urgency, volume: FAILED_READ_VOLUME });
 }
 

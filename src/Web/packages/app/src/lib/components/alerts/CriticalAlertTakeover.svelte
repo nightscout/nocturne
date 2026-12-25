@@ -111,17 +111,15 @@
     let shown = true;
     const hasAccount = untrack(() => actions.hasAccount);
     alarm.renew(AlarmUrgency.Urgent);
-    void readRuleAlertSound(AlarmUrgency.Urgent, hasAccount).then(
-      (play) => {
-        if (!shown) return;
-        const playback = play(alarm);
-        // The alert this one replaced may still sound.
-        if (!playback) alarm.stopUpTo(AlarmUrgency.Urgent);
-        playback?.done.catch((err: unknown) => {
-          console.warn("Critical alert sound did not play", err);
-        });
-      }
-    );
+    void readRuleAlertSound(AlarmUrgency.Urgent, hasAccount).then((play) => {
+      if (!shown) return;
+      const playback = play(alarm);
+      // The alert this one replaced may still sound.
+      if (!playback) alarm.stopUpTo(AlarmUrgency.Urgent);
+      playback?.done.catch((err: unknown) => {
+        console.warn("Critical alert sound did not play", err);
+      });
+    });
     return () => {
       shown = false;
     };

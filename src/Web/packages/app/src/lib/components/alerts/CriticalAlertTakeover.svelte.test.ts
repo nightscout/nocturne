@@ -448,7 +448,7 @@ describe("CriticalAlertTakeover", () => {
         await expect.element(page.getByRole("alertdialog")).toBeVisible();
         activeAlerts = [excursion("a")];
         flushSync();
-        expect(calls.sounds).toEqual(["siren"]);
+        expect(calls.sounds).toEqual([hasAccount ? "siren" : null]);
         expect(takeoverAlarm().up).toBe(true);
       }
     );
@@ -525,9 +525,9 @@ describe("CriticalAlertTakeover", () => {
 
     it("sounds again 5 minutes after an answer that was not recorded", async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const quiet = vi.spyOn(globalThis, "setTimeout");
       try {
         activeAlerts = [excursion("a")];
-        const quiet = vi.spyOn(globalThis, "setTimeout");
         const { reject } = await press("Snooze for 15 minutes");
         reject(new Error("offline"));
         await expect.element(page.getByRole("alert")).toBeVisible();
@@ -540,6 +540,8 @@ describe("CriticalAlertTakeover", () => {
         await expect.poll(() => calls.sounds).toEqual(["siren", "siren"]);
         await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
       } finally {
+        // Restored later, the spy would put the fake timer back.
+        quiet.mockRestore();
         vi.useRealTimers();
       }
     });
