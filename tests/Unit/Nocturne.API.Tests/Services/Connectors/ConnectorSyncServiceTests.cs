@@ -50,9 +50,14 @@ public class ConnectorSyncServiceTests
         new SettableTenantAccessor(context);
 
     private static IServiceProvider BuildProvider(
-        params IConnectorSyncExecutor[] executors)
+        params IConnectorSyncExecutor[] executors) =>
+        BuildProvider(new RecordingSignInNotices(), executors);
+
+    private static IServiceProvider BuildProvider(
+        IConnectorSignInNotices notices, params IConnectorSyncExecutor[] executors)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(notices);
 
         // Register a scoped ITenantAccessor so the service can resolve it in the child scope
         services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
@@ -119,6 +124,19 @@ public class ConnectorSyncServiceTests
                 CancellationToken.None,
                 It.IsAny<ISyncProgressReporter?>()),
             Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyAManualSyncThatWorked_EndsTheSignInNotice(bool success)
+    {
+        var notices = new RecordingSignInNotices();
+        var executor = CreateMockExecutor("glooko", new SyncResult { Success = success });
+
+        await CreateService(BuildProvider(notices, executor)).TriggerSyncAsync("glooko", new SyncRequest(), CancellationToken.None);
+
+        notices.Calls.Should().Equal(success ? [("Glooko", false)] : []);
     }
 
     [Fact]

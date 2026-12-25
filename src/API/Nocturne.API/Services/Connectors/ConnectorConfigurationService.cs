@@ -489,13 +489,15 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <summary>
-    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers. A connector's own write
+    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers, and marks the notice about it as
+    /// answered (<see cref="ConnectorSignInNotices"/>). A connector's own write
     /// during a run (<see cref="SaveRuntimeSecretsAsync"/>) does not come here.
     /// </summary>
     private async Task EndSignInHoldAsync(ConnectorConfigurationRecord written, CancellationToken ct)
     {
         if (written.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInHold, StringComparison.Ordinal) == true)
             await _configurations.RemoveVendorStateAsync(written.ConnectorName, ConnectorVendorStateKeys.SignInHold, ct);
+        await ConnectorSignInNotices.AnsweredAsync(_configurations, written, ct);
     }
 
     /// <summary>

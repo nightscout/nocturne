@@ -28,7 +28,8 @@ public sealed record OwnerNotice(
 
     /// <summary>
     /// Whether an active notice of the same <c>Source</c> is replaced by this one. Without it, a notice
-    /// of this <c>Type</c> with another <c>SourceId</c> is.
+    /// of this <c>Type</c> with another <c>SourceId</c> is. It also names the notices that a clear archives,
+    /// which without it are all of this <c>Type</c>.
     /// </summary>
     public Func<InAppNotification, bool>? Supersedes { get; init; }
 
@@ -55,7 +56,7 @@ public class OwnerNotices(
     /// <summary>
     /// Sends <paramref name="notice"/> to the person <paramref name="ownerId"/> of
     /// <paramref name="tenantId"/>, or, when <paramref name="clear"/>, archives their active notices
-    /// of its type. <paramref name="services"/> is a scope of <paramref name="tenantId"/>.
+    /// of its type (<see cref="OwnerNotice.Supersedes"/>). <paramref name="services"/> is a scope of <paramref name="tenantId"/>.
     /// </summary>
     public async Task ReconcileAsync(
         IServiceProvider services, Guid tenantId, string ownerId, OwnerNotice notice, bool clear,
@@ -68,7 +69,7 @@ public class OwnerNotices(
         if (clear)
         {
             var standingNotices = await repository.GetActiveBySourceAsync(ownerId, notice.Source, cancellationToken);
-            foreach (var standing in standingNotices.Where(n => n.Type == type))
+            foreach (var standing in standingNotices.Where(notice.Supersedes ?? (n => n.Type == type)))
                 await notifications.ArchiveNotificationAsync(
                     standing.Id, NotificationArchiveReason.Completed, ownerId, cancellationToken);
             return;

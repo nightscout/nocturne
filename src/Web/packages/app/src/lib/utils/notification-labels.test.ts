@@ -145,6 +145,15 @@ describe("resolveNotificationLabel", () => {
       );
     });
 
+    it("names the connector that needs a person to sign in", () => {
+      expect(
+        text(NotificationLabel.ConnectorSignInNeeded, { connectorName: "MiniMed CareLink" })
+      ).toBe("MiniMed CareLink needs your action to sign in");
+      expect(text(NotificationLabel.ConnectorSignInNeeded, {})).toBe(
+        "A connector needs your action to sign in"
+      );
+    });
+
     it("words the label without a value that is missing or not of its kind", () => {
       expect(text(NotificationLabel.MembershipRequested, {})).toBe("You have a membership request");
       expect(

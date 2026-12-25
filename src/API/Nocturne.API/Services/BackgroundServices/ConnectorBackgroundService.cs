@@ -59,6 +59,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     private static readonly ConnectorRegistrationAttribute Registration =
         ConnectorRegistrationAttribute.DeclaredOn(typeof(TConfig));
 
+    private static readonly ConnectorNoticeName NoticeName = new(Registration.ConnectorName, Registration.DisplayName);
+
     /// <summary>
     /// The sensor cadence the connector declares (see
     /// <see cref="ConnectorRegistrationAttribute.SensorReadingIntervalSeconds"/>), or <c>null</c> when
@@ -636,8 +638,10 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         var config = await run.Services.GetRequiredService<IConnectorConfigurationLoader<TConfig>>()
             .LoadForTenantAsync(stoppingToken);
 
+        var signInNotices = run.Services.GetRequiredService<IConnectorSignInNotices>();
         if (!config.Enabled || config.SyncIntervalMinutes <= 0)
         {
+            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken);
             var stored = await run.Services.GetRequiredService<IConnectorConfigurationService>()
                 .GetConfigurationAsync(ConnectorName, stoppingToken);
             return stored is null
@@ -666,6 +670,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 "{ConnectorName} sync for tenant {TenantSlug} skipped: the source refused the sign-in ({Reason})",
                 ConnectorName, tenantSlug, hold.Reason);
             await ShowHoldAsync(run.Services, hold.Reason, stoppingToken);
+            if (hold.AwaitsPerson)
+                await signInNotices.SendAsync(run.Services, NoticeName, stoppingToken);
             return JobOutcome.Resume(null, intervalDue);
         }
 
@@ -729,6 +735,11 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             await holds.StartIfRefusedAsync(config, signInFailure ?? result.Reason, hold);
         else if (hold is not null)
             await holds.EndAsync(config, stoppingToken);
+
+        if (result.Success && signInFailure == null)
+            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken);
+        else if (ConnectorSignInNotices.NeedsPerson(signInFailure ?? result.Reason))
+            await signInNotices.SendAsync(run.Services, NoticeName, stoppingToken);
 
         _metrics?.RecordSyncDuration(
             ConnectorName,

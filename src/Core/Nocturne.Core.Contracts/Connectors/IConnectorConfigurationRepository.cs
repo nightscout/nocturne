@@ -100,8 +100,8 @@ public interface IConnectorConfigurationRepository
         string connectorName, IReadOnlyDictionary<string, DateTime?> changes, CancellationToken ct);
 
     /// <summary>
-    /// Empties the named slots, except a list of <see cref="ConnectorVendorStateKeys.ProfileZones"/> that reads
-    /// (<see cref="ConnectorProfileZone.TryReadList"/>); false when the connector has no configuration.
+    /// Empties the named slots, except <see cref="ConnectorVendorStateKeys.SignInNotice"/> and a list of
+    /// <see cref="ConnectorVendorStateKeys.ProfileZones"/> that reads (<see cref="ConnectorProfileZone.TryReadList"/>); false when the connector has no configuration.
     /// </summary>
     Task<bool> ClearStateAsync(string connectorName, ConnectorStateSlots slots, CancellationToken ct);
 }

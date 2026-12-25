@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Connectors;
+using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Audit;
@@ -162,9 +164,11 @@ public class ConnectorBackgroundServiceTests
         IConnectorTokenCache? tokenCache = null,
         Exception? configLoadFailure = null,
         StoredSignInHolds? holds = null,
-        IGlucosePublisher? glucose = null)
+        IGlucosePublisher? glucose = null,
+        IConnectorSignInNotices? notices = null)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(notices ?? new RecordingSignInNotices());
         if (glucose is not null)
             services.AddSingleton(glucose);
 
@@ -844,6 +848,8 @@ public class ConnectorBackgroundServiceTests
 
         public int SignIns { get; private set; }
 
+        public RecordingSignInNotices Notices { get; } = new();
+
         public StoredSignInHolds Holds => _holds ??= new StoredSignInHolds(Clock);
         private StoredSignInHolds? _holds;
 
@@ -864,7 +870,7 @@ public class ConnectorBackgroundServiceTests
                         if (Throws is { } thrown)
                             throw thrown;
                     });
-                var root = BuildServiceProvider(_db, Health, Config, tokenCache: cache, holds: Holds);
+                var root = BuildServiceProvider(_db, Health, Config, tokenCache: cache, holds: Holds, notices: Notices);
                 outcome = await ConnectorBackgroundServiceTests.RunAsync(poller, root, _tenant, Clock.GetUtcNow());
                 Clock.Advance(TimeSpan.FromMinutes(5));
             }
@@ -967,6 +973,70 @@ public class ConnectorBackgroundServiceTests
         runs.Health.Verify(h => h.UpdateHealthStateAsync(
             "TestConnector", null, null, "HttpRequestException: later request failed",
             ConnectorSyncReason.SignInCredentialsRefused, It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ARefusedPassword_TellsTheOwnersFromTheRunThatIsHeld_UntilASignInWorks()
+    {
+        using var runs = new HeldRuns { Answer = ConnectorSyncReason.SignInCredentialsRefused };
+        await runs.RunAsync();
+        runs.Notices.Calls.Should().BeEmpty();
+
+        await runs.RunAsync();
+        runs.Notices.Calls.Should().Equal(("TestConnector", true));
+
+        runs.Holds.Rows.Clear();
+        runs.Answer = null;
+        await runs.RunAsync();
+        runs.Notices.Calls.Should().Equal(("TestConnector", true), ("TestConnector", false));
+    }
+
+    [Fact]
+    public async Task ALockThatNocturneAsksOnceMore_TellsNobodyBeforeTheSecondLock()
+    {
+        using var runs = new HeldRuns { Answer = ConnectorSyncReason.SignInAccountLocked };
+
+        await runs.RunAsync(times: 7);
+        runs.Notices.Calls.Should().BeEmpty();
+
+        await runs.RunAsync(times: 2);
+        runs.Notices.Calls.Should().Equal(("TestConnector", true));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASignInOnlyThePersonCanRenew_TellsTheOwnersAtOnce(bool withoutTokenProvider)
+    {
+        using var runs = new HeldRuns
+        {
+            Answer = ConnectorSyncReason.SignInReconnectRequired, WithoutTokenProvider = withoutTokenProvider,
+        };
+
+        await runs.RunAsync();
+
+        runs.Notices.Calls.Should().Equal(("TestConnector", true));
+    }
+
+    /// <summary>An outage says nothing about the sign-in, so a standing notice stays and none is sent.</summary>
+    [Fact]
+    public async Task AnOutage_NeitherSendsNorEndsTheNotice()
+    {
+        using var runs = new HeldRuns { Answer = ConnectorSyncReason.SourceUnreachable };
+
+        await runs.RunAsync(times: 3);
+
+        runs.Notices.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AConnectorThatIsTurnedOff_EndsTheNotice()
+    {
+        using var runs = new HeldRuns { Config = new TestConnectorConfig { Enabled = false } };
+
+        await runs.RunAsync();
+
+        runs.Notices.Calls.Should().Equal(("TestConnector", false));
     }
 
     /// <summary>A manual sync records no health, so without this the connector would read as healthy and never sync.</summary>

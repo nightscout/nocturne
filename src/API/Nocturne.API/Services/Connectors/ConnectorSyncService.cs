@@ -167,6 +167,11 @@ public class ConnectorSyncService : IConnectorSyncService
                 var result = await executor.ExecuteSyncAsync(scope.ServiceProvider, request, run?.Token ?? ct, _progressReporter);
                 result.DurationMs = ElapsedMs(started);
 
+                if (result.Success
+                    && ConnectorMetadataService.GetRegistrationByConnectorId(connectorId) is { } registration)
+                    await scope.ServiceProvider.GetRequiredService<IConnectorSignInNotices>().EndAsync(
+                        scope.ServiceProvider, new ConnectorNoticeName(registration.ConnectorName, registration.DisplayName), ct);
+
                 _logger.LogInformation(
                     "Manual sync for {ConnectorId} completed: Success={Success}, Message={Message}",
                     loggedConnectorId,

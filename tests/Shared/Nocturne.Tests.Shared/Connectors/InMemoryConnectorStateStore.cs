@@ -85,8 +85,8 @@ public sealed class InMemoryConnectorStateStore : IConnectorStateStore
                 Resume.Clear();
             if (slots.HasFlag(ConnectorStateSlots.Vendor))
             {
-                foreach (var key in Vendor.Keys.Where(key => key != ConnectorVendorStateKeys.ProfileZones
-                             || !ConnectorProfileZone.TryReadList(Vendor[key], out _)).ToList())
+                foreach (var key in Vendor.Keys.Where(key => key != ConnectorVendorStateKeys.SignInNotice && (key != ConnectorVendorStateKeys.ProfileZones
+                             || !ConnectorProfileZone.TryReadList(Vendor[key], out _))).ToList())
                     Vendor.Remove(key);
             }
         }
