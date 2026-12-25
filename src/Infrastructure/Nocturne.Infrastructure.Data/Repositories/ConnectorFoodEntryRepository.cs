@@ -64,6 +64,31 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ConnectorFoodEntry>> GetUnlinkedWithoutCarbsAsync(
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var entities = await db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Include(e => e.Food)
+            .Where(e => e.Carbs == null || e.Carbs == 0)
+            .Where(e => e.Status == ConnectorFoodEntryStatus.Pending
+                        || e.Status == ConnectorFoodEntryStatus.Standalone
+                        || (e.Status == ConnectorFoodEntryStatus.Matched
+                            && e.Carbs == null
+                            && !db.TreatmentFoods.Any(line => line.Id == e.Id
+                                && db.CarbIntakes.Any(c => c.Id == line.CarbIntakeId && c.Carbs > 0))))
+            .Where(e => e.ConsumedAt >= from && e.ConsumedAt <= to)
+            .OrderBy(e => e.ConsumedAt)
+            .ThenBy(e => e.Id)
+            .ToListAsync(ct);
+
+        return entities.Select(MapToDomain).ToList();
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorFoodEntry>> GetByIdsAsync(
         IEnumerable<Guid> ids,
         CancellationToken ct = default)
@@ -143,6 +168,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
                 if (claimed == 1)
                 {
+                    // The line keeps the id of the entry, so one left from an earlier match must go first.
+                    await db.TreatmentFoods.PurgeAsync(line => line.Id == treatmentFood.Id, token);
                     await breakdowns.CreateAsync(treatmentFood, token);
                     return AcceptMatchOutcome.Linked;
                 }
@@ -179,11 +206,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         var results = new List<(ConnectorFoodEntryEntity Entry, FoodEntity? Food)>(imports.Count);
 
         // Matching sees an entry only when there is something new to match on: created, restored
-        // from a withdrawal, or its consumed time moved. Connectors re-read their whole lookback
+        // from a withdrawal, its consumed time moved, or its carbs became known or unknown. Connectors re-read their whole lookback
         // window every cycle, so handing over every still-pending row re-matches and re-notifies
         // all of them every cycle.
         var idsForMatching = new HashSet<Guid>();
         var recorrected = new HashSet<Guid>();
+
+        var measured = new Dictionary<Guid, ConnectorFoodEntryEntity>();
 
         var batchFoodCache = new Dictionary<string, FoodEntity>(StringComparer.OrdinalIgnoreCase);
         var batchEntryKeys = new HashSet<(string ConnectorSource, string ExternalEntryId)>();
@@ -217,8 +246,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 continue;
             }
 
+            if (string.IsNullOrWhiteSpace(externalFoodId))
+            {
+                externalFoodId = import.Food?.ExternalId?.Trim() ?? string.Empty;
+            }
+
             FoodEntity? foodEntity = null;
-            if (import.Food != null && !string.IsNullOrWhiteSpace(import.Food.ExternalId))
+            if (import.Food is { Carbs: not null } && !string.IsNullOrWhiteSpace(import.Food.ExternalId))
             {
                 var foodExternalId = import.Food.ExternalId.Trim();
                 var foodCacheKey = $"{connectorSource}:{foodExternalId}";
@@ -254,11 +288,6 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                         batchFoodCache[foodCacheKey] = foodEntity;
                     }
                 }
-
-                if (string.IsNullOrWhiteSpace(externalFoodId))
-                {
-                    externalFoodId = foodExternalId;
-                }
             }
             else if (!string.IsNullOrWhiteSpace(externalFoodId))
             {
@@ -285,6 +314,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     ExternalEntryId = externalEntryId,
                     ExternalFoodId = externalFoodId,
                     FoodId = foodEntity?.Id,
+                    FoodName = SentFoodName(import),
                     ConsumedAt = import.ConsumedAt,
                     LoggedAt = import.LoggedAt,
                     MealName = import.MealName ?? string.Empty,
@@ -307,6 +337,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             {
                 entryEntity.ExternalFoodId = externalFoodId;
                 entryEntity.FoodId = foodEntity?.Id ?? entryEntity.FoodId;
+                entryEntity.FoodName = SentFoodName(import) ?? entryEntity.FoodName;
 
                 // The connector reporting the entry is evidence it exists. Nothing else returns a
                 // record to Pending, so a withdrawal that proves wrong is otherwise permanent.
@@ -350,6 +381,18 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     entryEntity.MealName = import.MealName ?? entryEntity.MealName;
                 }
 
+                if (entryEntity.Carbs.HasValue != import.Carbs.HasValue
+                    && entryEntity.Status == ConnectorFoodEntryStatus.Pending)
+                {
+                    (import.IsRecorrection ? recorrected : idsForMatching).Add(entryEntity.Id);
+                }
+
+                if (entryEntity.Carbs is null && import.Carbs is not null
+                    && entryEntity.Status == ConnectorFoodEntryStatus.Matched)
+                {
+                    measured[entryEntity.Id] = entryEntity;
+                }
+
                 entryEntity.Carbs = import.Carbs;
                 entryEntity.Protein = import.Protein;
                 entryEntity.Fat = import.Fat;
@@ -373,13 +416,39 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             db.CutToStored(food);
         var foodsChanged = foods.Any(e => e.State == EntityState.Modified);
 
+        var linesChanged = await GiveLinesTheirCarbsAsync(db, measured, ct);
+
         await db.SaveChangesAsync(ct);
 
         if (foodsChanged)
             await _changes.PublishWrittenAsync([typeof(Food)]);
+        if (linesChanged)
+            await _changes.PublishWrittenAsync([typeof(TreatmentFood)]);
 
         return new ConnectorFoodEntryUpsert(
             [.. results.Select(r => MapToDomain(r.Entry, r.Food))], idsForMatching, recorrected);
+    }
+
+    /// <summary>Sets on the food line of each entry the carbs its source now reports; whether there was any line.</summary>
+    private static async Task<bool> GiveLinesTheirCarbsAsync(
+        NocturneDbContext db, IReadOnlyDictionary<Guid, ConnectorFoodEntryEntity> measured, CancellationToken ct)
+    {
+        if (measured.Count == 0)
+            return false;
+
+        var ids = measured.Keys.ToList();
+        var lines = await db.ReadPlannedForAsync(ids.Count, token => db.TreatmentFoods
+            .Where(line => ids.Contains(line.Id) && line.CarbsUnknown)
+            .ToListAsync(token), ct);
+        foreach (var line in lines)
+        {
+            var entry = measured[line.Id];
+            line.Carbs = entry.Carbs ?? 0;
+            line.CarbsUnknown = false;
+            line.FoodId ??= entry.FoodId;
+        }
+
+        return lines.Count > 0;
     }
 
     /// <summary>How many imports of one source <see cref="ReadStoredAsync"/> looks up with one set of queries.</summary>
@@ -563,6 +632,9 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             ct: ct);
     }
 
+    private static string? SentFoodName(ConnectorFoodEntryImport import) =>
+        string.IsNullOrWhiteSpace(import.Food?.Name) ? null : import.Food.Name.Trim();
+
     private static FoodEntity BuildFoodEntity(ConnectorFoodImport food, string connectorSource)
     {
         return new FoodEntity
@@ -574,10 +646,10 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             Subcategory = string.Empty,
             Portion = (double)food.Portion,
             Unit = string.IsNullOrWhiteSpace(food.Unit) ? "g" : food.Unit,
-            Carbs = (double)food.Carbs,
-            Protein = (double)food.Protein,
-            Fat = (double)food.Fat,
-            Energy = (double)food.Energy,
+            Carbs = (double)(food.Carbs ?? 0),
+            Protein = (double)(food.Protein ?? 0),
+            Fat = (double)(food.Fat ?? 0),
+            Energy = (double)(food.Energy ?? 0),
             ExternalSource = connectorSource,
             ExternalId = food.ExternalId,
             Gi = GlycemicIndex.Medium,
@@ -590,10 +662,10 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         entity.Category = food.BrandName ?? string.Empty;
         entity.Portion = (double)food.Portion;
         entity.Unit = string.IsNullOrWhiteSpace(food.Unit) ? entity.Unit : food.Unit;
-        entity.Carbs = (double)food.Carbs;
-        entity.Protein = (double)food.Protein;
-        entity.Fat = (double)food.Fat;
-        entity.Energy = (double)food.Energy;
+        entity.Carbs = (double?)food.Carbs ?? entity.Carbs;
+        entity.Protein = (double?)food.Protein ?? entity.Protein;
+        entity.Fat = (double?)food.Fat ?? entity.Fat;
+        entity.Energy = (double?)food.Energy ?? entity.Energy;
     }
 
     private static ConnectorFoodEntry MapToDomain(ConnectorFoodEntryEntity entity) =>
@@ -609,6 +681,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             ExternalFoodId = entity.ExternalFoodId,
             FoodId = entity.FoodId,
             Food = food != null ? FoodMapper.ToDomainModel(food) : null,
+            FoodName = string.IsNullOrWhiteSpace(food?.Name) ? entity.FoodName : food.Name,
             ConsumedAt = entity.ConsumedAt,
             LoggedAt = entity.LoggedAt,
             MealName = entity.MealName,

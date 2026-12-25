@@ -211,7 +211,7 @@ public class GlookoConnectorServiceFoodAttributionTests
         public void AcceptMatchReports(AcceptMatchOutcome outcome) =>
             Linker
                 .Setup(m => m.LinkAsync(
-                    It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(outcome);
 
         public IConnectorPublisher Publisher { get; }
