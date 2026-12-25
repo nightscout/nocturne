@@ -497,17 +497,19 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <summary>
-    /// The carbs of <paramref name="named"/>, a meal, that hold the legacy id of a bolus other than the meal's, with that
-    /// bolus, or none. A delete by that id would take a dose the meal was not served with.
+    /// The records of <paramref name="named"/>, served as one treatment, that hold the legacy id of a bolus not among
+    /// them, by row id, with that bolus. A delete by that id would take a dose the treatment was not served with.
     /// </summary>
-    private async Task<(CarbIntake Carbs, Guid Bolus)?> CarbsOfAnotherBolusAsync(IReadOnlyList<StoredRecord> named, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<Guid, Guid>> OfOtherBolusesAsync(IReadOnlyList<StoredRecord> named, CancellationToken ct)
     {
-        if (named is not [{ Record: Bolus bolus }, { Record: CarbIntake { LegacyId: { Length: > 0 } key, CorrelationId: { } group } carbs }, ..]
-            || key == bolus.LegacyId)
-            return null;
-        return (await _repositories.Boluses.GetGroupBolusesAsync([group], ct)).FirstOrDefault(b => b.LegacyId == key) is { } holder
-            ? (carbs, holder.Id)
-            : null;
+        if (named is not [{ Record: Bolus { CorrelationId: { } group } bolus }, _, ..]
+            || named.All(r => string.IsNullOrEmpty(r.Record.LegacyId) || r.Record.LegacyId == bolus.LegacyId))
+            return new Dictionary<Guid, Guid>();
+
+        var others = (await _repositories.Boluses.GetGroupBolusesAsync([group], ct))
+            .Where(b => b.LegacyId is { Length: > 0 } && b.LegacyId != bolus.LegacyId)
+            .ToLookup(b => b.LegacyId, b => b.Id);
+        return named.Where(r => others.Contains(r.Record.LegacyId)).ToDictionary(r => r.Record.Id, r => others[r.Record.LegacyId].First());
     }
 
     /// <summary>The key a write by the id of <paramref name="stored"/> is made under, with the records it reaches.</summary>
@@ -1106,8 +1108,8 @@ internal sealed class LegacyTreatmentStore(
                 return new TreatmentDeletion(served) { LeftId = bolus.ToString(), LeftHidden = await Store.ProjectHiddenAsync(bolus, ct) };
             }
 
-            var ofAnother = await Store.CarbsOfAnotherBolusAsync(named, ct);
-            var leftId = ofAnother is var (_, holder) ? holder.ToString()
+            var ofOthers = await Store.OfOtherBolusesAsync(named, ct);
+            var leftId = ofOthers.Count > 0 ? ofOthers.Values.First().ToString()
                 : named.Count < together.Count ? together[0].Record.Id.ToString() : await Store.MealOfItsCarbsAsync(named, ct);
             var upstream = findUpstreamCopies
                 ? await Store.UpstreamCopiesMayBeDeletedAsync(named, ct)
@@ -1121,7 +1123,7 @@ internal sealed class LegacyTreatmentStore(
             var upstreamLegacyIds = new List<string>();
             foreach (var record in named)
             {
-                if (ofAnother is var (apartCarbs, _) && record.Record.LegacyId == apartCarbs.LegacyId)
+                if (ofOthers.ContainsKey(record.Record.Id))
                 {
                     await record.Table.Records.DeleteAsync(Store._repositories, record.Record, ct);
                     deletion ??= new TreatmentDeletion(served);
@@ -1140,7 +1142,7 @@ internal sealed class LegacyTreatmentStore(
                 {
                     UpstreamLegacyIds = upstreamLegacyIds,
                     LeftId = leftId,
-                    LeftHidden = ofAnother is var (_, left) ? await Store.ProjectHiddenAsync(left, ct) : null,
+                    LeftHidden = ofOthers.Count > 0 ? await Store.ProjectHiddenAsync(ofOthers.Values.First(), ct) : null,
                 };
         }
 

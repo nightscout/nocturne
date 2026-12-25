@@ -1133,7 +1133,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             else
                 await UploadAsync(sent);
 
-            await ReloadAsync();
+            // The event of a meal with no ids of its own brings the carbs a second time.
+            if (write == "send again" && carbsKey is null)
+                await ReloadAsync();
+            await HoldsWhatReadsServeAsync();
             HoldsOnce(3, 24);
         }
     }
@@ -1226,6 +1229,69 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(insulin, carbs);
         if (write == "delete")
             _documents.Should().ContainSingle(d => d.LegacyId == key).Which.Carbs.Should().BeNull("upstream holds the hidden meal as one document");
+    }
+
+    /// <summary>The calculation of the hidden bolus is served with the one beside it, and has the legacy id of the hidden one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_delete_of_a_bolus_beside_a_hidden_wizard_leaves_the_dose_of_the_wizard(bool withCarbs)
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var wizard = Dose("Bolus Wizard", OtherPump);
+        wizard.Carbs = null;
+        wizard.BloodGlucoseInput = 180;
+        await UploadAsync(wizard);
+        var beside = Guid.CreateVersion7();
+        await using (var db = await _contexts.CreateAsync())
+        {
+            var hidden = await db.Boluses.AsNoTracking().SingleAsync(b => b.IsDuplicate);
+            db.Boluses.Add(new BolusEntity
+            {
+                Id = beside, TenantId = TenantId, CorrelationId = hidden.CorrelationId, Insulin = 1, Timestamp = hidden.Timestamp,
+                LegacyId = "bolus-beside",
+            });
+            if (withCarbs)
+                db.CarbIntakes.Add(new CarbIntakeEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = hidden.CorrelationId, Carbs = 10,
+                    Timestamp = hidden.Timestamp, LegacyId = "carbs-beside",
+                });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        HoldsOnce(3.35, withCarbs ? 10 : 0);
+
+        await Service.DeleteTreatmentAsync(MongoObjectId.FromGuid(beside));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 0);
+    }
+
+    /// <summary>A food log that is held is served to no client, so a write of the meal is not meant for it.</summary>
+    [Fact]
+    public async Task A_meal_sent_whole_with_its_hidden_carbs_leaves_a_held_food_log()
+    {
+        await UploadAsync(Dose("Carb Correction", Pump));
+        await UploadAsync(Meal(OtherPump));
+        var log = await AddCarbsAsync(10, OtherPump);
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.CarbIntakes.Where(c => c.Id == log).ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.LegacyId, (string?)null).SetProperty(c => c.SyncIdentifier, FoodLogCarbs.Held(log)));
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        var id = MongoObjectId.FromGuid(Guid.Parse((await ServedAsync()).Single(t => t.Insulin is not null).Id!));
+
+        await Service.UpdateTreatmentAsync(id, Resent(Meal(OtherPump), id));
+
+        await using var after = await _contexts.CreateAsync();
+        (await after.CarbIntakes.AsNoTracking().SingleAsync(c => c.Id == log)).Carbs.Should().Be(10);
+        (await ServedAsync()).Sum(t => t.Carbs ?? 0).Should().Be(24);
     }
 
     /// <summary>Other carbs are served with the bolus whose own are hidden, and a write of it reaches only those.</summary>

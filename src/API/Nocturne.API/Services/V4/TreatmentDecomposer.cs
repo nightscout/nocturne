@@ -3585,7 +3585,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var otherBoluses = boluses.Where(b => b.CorrelationId == correlationId && b.LegacyId != id).Select(b => b.LegacyId).ToHashSet();
             var hidden = HiddenMealCarbsScope.Of(id).Select(c => c.Id).ToHashSet();
             // Carbs sent with a bolus that is served none are its hidden ones: stored beside those, they would count twice.
-            var ofGroup = carbs.Where(c => c.Record.CorrelationId == correlationId).ToLookup(c => hidden.Contains(c.Record.Id));
+            var ofGroup = carbs.Where(c => c.Record.CorrelationId == correlationId)
+                .Where(c => hidden.Count == 0 || FoodLogCarbs.ServedToLoops(c.Record.SyncIdentifier))
+                .ToLookup(c => hidden.Contains(c.Record.Id));
             var group = (ofGroup[false].Any() || sentWithoutCarbs.Contains(id) ? ofGroup[false] : ofGroup[true])
                 .Where(c => among is null || c.Record.LegacyId == id
                     || (!(c.Record.LegacyId is { Length: > 0 } other && otherBoluses.Contains(other)) && among(c, c.AreOfTheWriterOf(bolus))))
