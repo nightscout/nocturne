@@ -49,7 +49,7 @@ public partial class FinalRefusalCatchRuleTests
             "the try holds only finds sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutConnectorService.HeldRecords.cs", 2,
             "each try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
-        new("NightscoutConnectorService.OpenSpans.cs", 2,
+        new("NightscoutConnectorService.OpenSpans.cs", 3,
             "each try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutConnectorService.ClosedSpans.cs", 1,
             "the try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),

@@ -6005,6 +6005,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("confirmed_record_id");
 
+                    b.Property<string>("ConfirmedRevision")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("confirmed_revision");
+
                     b.Property<string>("ItemKey")
                         .IsRequired()
                         .HasMaxLength(32)

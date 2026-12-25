@@ -165,6 +165,18 @@ public class SignalREntryEventSinkTests
     }
 
     [Fact]
+    public async Task OnBulkDeletedAsync_CacheFailure_StillTellsClients()
+    {
+        _cache.Setup(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("cache down"));
+
+        await _sut.OnBulkDeletedAsync(5);
+
+        _broadcast.Verify(b => b.BroadcastStorageDeleteAsync(
+            "entries", It.Is<StorageBulkDeleteEvent>(e => e.DeletedCount == 5)), Times.Once);
+    }
+
+    [Fact]
     public async Task OnBulkDeletedAsync_ClearsEveryEHbA1cYear()
     {
         await _sut.OnBulkDeletedAsync(5);

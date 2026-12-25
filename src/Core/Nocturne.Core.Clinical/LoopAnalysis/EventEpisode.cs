@@ -118,6 +118,13 @@ public sealed class EventSeries
 
     public double? IobAt(long mills) => TickAt(mills)?.Iob;
 
+    /// <summary>
+    /// The IOB just before <paramref name="mills"/>. A calculated tick counts a bolus given at its own instant, so an
+    /// event on a tick reads the tick before, and a bolus given at the event counts at neither place. One given before
+    /// the event, such as a meal's pre-bolus, is on board from the next tick.
+    /// </summary>
+    public double? IobBefore(long mills) => IobAt(mills - 1);
+
     public double? CobAt(long mills) => TickAt(mills)?.Cob;
 
     /// <summary>The standing tick whose values hold at <paramref name="mills"/>.</summary>
@@ -330,7 +337,7 @@ public sealed class EventEpisode
             GlucoseAt4Hours = GlucoseAfter(4),
             TotalInsulin = series.TotalInsulin(a - window.BeforeMs, end, coverage),
             NetInsulin = net,
-            IobAtAnchor = series.IobAt(a),
+            IobAtAnchor = series.IobBefore(a),
             IobAtEnd = series.IobAt(end),
             GramsPerUnit = isolated && anchor.Grams is { } grams && net is > 0 ? grams / net : null,
             NetInsulinFirst30 = First(30),

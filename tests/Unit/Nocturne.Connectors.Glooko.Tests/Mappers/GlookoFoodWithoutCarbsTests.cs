@@ -154,4 +154,19 @@ public class GlookoFoodWithoutCarbsTests
 
         foods[0].UnmeasuredEntryIds.Should().ContainSingle().Which.Should().NotBe(foods[1].ExternalEntryId);
     }
+
+    [Fact]
+    public void Only_a_deleted_v2_food_names_a_stored_carb_intake_to_take_away()
+    {
+        GlookoFood Food(string guid, double? carbs, bool deleted = false) =>
+            new() { Guid = guid, Timestamp = "2026-06-20T12:00:00.000Z", Carbs = carbs, SoftDeleted = deleted };
+
+        var (_, carbs) = _mapper.LeftOutRows(new GlookoBatchData
+        {
+            Foods = [Food("unknown", null), Food("zero", 0), Food("gone", null, deleted: true)],
+        });
+
+        carbs.Should().ContainSingle().Which.LegacyId
+            .Should().Be(GlookoV4TreatmentMapper.FoodCarbIntakeLegacyId("gone", default, 0));
+    }
 }
