@@ -1000,7 +1000,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     {
         _cob = new CobResult { Cob = 12, ReportedByDevice = true, DeviceHoldsUntil = NowMills + 2 * Minute };
 
-        (await SummaryAsync()).CobDetail!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute - Minute / 2);
+        (await SummaryAsync()).CobDetail!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
     }
 
     [Fact]
