@@ -305,10 +305,6 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             && UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true) is { } refused)
             return refused;
 
-        // A read adds uploaderBattery to every status, so a client that edits uploader.battery sends the old one beside it.
-        if (stored is not null && deviceStatus.Uploader?.Battery is { } battery)
-            deviceStatus.UploaderBattery = battery;
-
         if (deviceStatus.Id is { } sentId && !IsServedAs(sentId, id) && !IsServedAs(sentId, stored?.Id))
         {
             return CreateV3ErrorResponse(400, "ID mismatch");

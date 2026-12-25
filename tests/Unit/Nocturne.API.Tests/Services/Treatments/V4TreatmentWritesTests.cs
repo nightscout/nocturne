@@ -78,6 +78,7 @@ public class V4TreatmentWritesTests
                 await _answer(sent);
                 _updates.Add(sent);
                 _absorbed.Add(absorbed);
+                return true;
             });
 
         await new V4TreatmentWrites(
@@ -377,6 +378,33 @@ public class V4TreatmentWritesTests
             Times.Exactly(anothers is null ? 0 : 1));
         _upstream.Verify(
             u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>A second upload can bring the dose back before the send of its take-back reads what is stored.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABolusTakenBack_LosesItsDocument_UnlessItWasSentAgain(bool sentAgain)
+    {
+        var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "app-1" };
+        var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, LegacyId = "app-1" };
+        _unsent.Add(again.Id);
+        _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        {
+            Touched = new HashSet<Guid>(),
+            AreTakenBack = true,
+        };
+        changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;
+
+        IV4Record[] stored = sentAgain ? [_bolus, Carbs("phone"), again] : [_bolus, Carbs("phone")];
+        await SendAsync(changes, stored);
+
+        _upstream.Verify(
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Single() == "app-1"), It.IsAny<CancellationToken>()),
+            Times.Exactly(sentAgain ? 0 : 1));
     }
 
     private static void Wrote(V4TreatmentChanges changes, params IV4Record[] records)

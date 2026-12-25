@@ -77,10 +77,10 @@ public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     }
 
     /// <summary>
-    /// The upload sent again, which v3 stores over the first, keeps the answer. A change is of the key it names.
+    /// The upload sent again, which v3 stores over the first, keeps the answer, and so does a change of the other key.
     /// </summary>
     [Fact]
-    public async Task OfBothBatteries_TheFlattenedOneIsServed_AfterAResendToo_UntilAChangeOfTheOther()
+    public async Task OfBothBatteries_TheFlattenedOneIsServed_AfterAResendAndAChangeOfTheOtherToo()
     {
         await PostReadingAsync(1, "Flat");
         var upload = new
@@ -105,18 +105,10 @@ public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         }
 
         await PatchAsync(new { uploader = new { battery = 55 } });
-        (await BatteryAsync()).Should().Be("55");
+        (await BatteryAsync()).Should().Be("40");
         await PatchAsync(new { uploaderBattery = 30 });
         (await BatteryAsync()).Should().Be("30");
         await PatchAsync(new { uploader = new { battery = 70 }, uploaderBattery = 20 });
         (await BatteryAsync()).Should().Be("20");
-
-        var read = (await GetAsync($"/api/v3/devicestatus/{id}"))["result"]!.AsObject();
-        read["uploaderBattery"]!.GetValue<int>().Should().Be(20);
-        read["app"] = "integration";
-        read["uploader"]!["battery"] = 45;
-        var put = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", read);
-        put.IsSuccessStatusCode.Should().BeTrue(await put.Content.ReadAsStringAsync());
-        (await BatteryAsync()).Should().Be("45");
     }
 }

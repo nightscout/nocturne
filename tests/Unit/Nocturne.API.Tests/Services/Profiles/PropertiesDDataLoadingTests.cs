@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
@@ -258,14 +259,14 @@ public class PropertiesDDataLoadingTests
     [InlineData("flat", "Flat")]
     [InlineData("NotComputable", "NOT COMPUTABLE")]
     [InlineData("sideways", "sideways")]
-    [InlineData(null, "NONE")]
-    public async Task Direction_IsNormalizedWhenKnownAndAsUploadedOtherwise(string? uploaded, string expected)
+    [InlineData(null, null)]
+    public async Task Direction_IsNormalizedWhenKnownAndAsUploadedOtherwise(string? uploaded, string? expected)
     {
         StoreSgvs((120, uploaded!, Now.ToUnixTimeMilliseconds()));
 
         var properties = await Properties(DDataService()).GetPropertiesAsync(["direction"]);
 
-        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be(expected);
+        ((Dictionary<string, object?>)properties["direction"]).GetValueOrDefault("value").Should().Be(expected);
     }
 
     [Theory]
@@ -346,6 +347,7 @@ public class PropertiesDDataLoadingTests
             ScheduledBasal(),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            Mock.Of<IDeviceStatusExtrasRepository>(), Mock.Of<ITenantGlucoseUnits>(),
             _time,
             Options.Create(new DbSizeOptions()));
 

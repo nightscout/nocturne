@@ -4,7 +4,7 @@ import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
 import { serverTime } from "./server-clock.svelte";
-import { readingKey, type FirstReading } from "./first-reading";
+import { readingKey, type FirstReading, type HeldReading } from "./first-reading";
 import {
   GlucoseList,
   RecordList,
@@ -658,12 +658,36 @@ export class RealtimeStore {
   /** A derived of its own, so a change of an older entry gives {@link currentEntry} no new object. */
   private newestReading = $derived(this.sensorReadingsNewestFirst.at(0));
 
+  /** The newest readings as one key, which changes when one arrives among them. */
+  readonly newestReadings = $derived(
+    this.sensorReadingsNewestFirst.slice(0, RECENT_READINGS).map(readingKey).join()
+  );
+
   /**
-   * The newest reading. The store's copy of the document's reading keeps what the server said of
-   * it, since the summary can already describe a later reading the store does not hold yet.
+   * The primary CGM's reading while the server holds it as the current one, although another CGM
+   * can have a newer one. `keepSummaryFresh` writes it.
+   */
+  heldReading = $state.raw<HeldReading | null>(null);
+
+  /**
+   * {@link heldReading} as the store has it, until its time is over. The store can lack it: the
+   * CGM's newest reading can be a copy that deduplication hides.
+   */
+  private heldEntry = $derived.by((): Entry | FirstReading | undefined => {
+    const { heldReading, newestReading } = this;
+    if (!heldReading || !newestReading || serverTime(this.now) > heldReading.heldUntil)
+      return undefined;
+    const key = readingKey(heldReading);
+    return this.sensorReadingsNewestFirst.find((e) => readingKey(e) === key) ?? heldReading;
+  });
+
+  /**
+   * The newest reading, or the primary CGM's while the server holds it. The store's copy of the
+   * document's reading keeps what the server said of it, since the summary can already describe a
+   * later reading the store does not hold yet.
    */
   currentEntry = $derived.by((): (Entry & Partial<Pick<FirstReading, "served">>) | null => {
-    const newest = this.newestReading;
+    const newest = this.heldEntry ?? this.newestReading;
     if (!newest) return this.currentReadingLoaded ? null : this.firstReading;
     const { firstReading } = this;
     return firstReading && readingKey(newest) === readingKey(firstReading)
