@@ -159,6 +159,9 @@ public class StateSpanRepository : IStateSpanRepository
         ]);
     }
 
+    internal static RecordsChanged ChangeOfDeleted(IReadOnlyList<StateSpan> deleted) =>
+        ChangeOf(WriteOrigin.Live, deleted: deleted);
+
     /// <summary>The change that announces <paramref name="reopened"/>, live spans as stored, for a delete that names no record.</summary>
     internal static RecordsChanged ChangeOfReopened(IReadOnlyList<StateSpanEntity> reopened) =>
         ChangeOf(WriteOrigin.Live, neighbours: reopened);

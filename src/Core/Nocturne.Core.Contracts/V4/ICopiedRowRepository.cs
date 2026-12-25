@@ -23,8 +23,8 @@ public enum CopiedRowKind
 public sealed record CopiedRow(
     Guid Id, string Key, DateTime At, bool EditedByPerson, string? SyncIdentifier = null, StateSpanCategory? Category = null);
 
-/// <summary>Reads what a connector copied of each kind but device statuses, which are stored in parts.</summary>
-public interface ICopiedRowReader
+/// <summary>What a connector copied of each kind but device statuses, which are stored in parts.</summary>
+public interface ICopiedRowRepository
 {
     /// <summary>
     /// The live rows of <paramref name="source"/> timed from <paramref name="from"/> to <paramref name="to"/>, both
@@ -42,5 +42,14 @@ public interface ICopiedRowReader
     /// <summary>The live rows of <paramref name="source"/> stored under one of <paramref name="keys"/>.</summary>
     /// <inheritdoc cref="GetAsync" path="/param"/>
     Task<IReadOnlyList<CopiedRow>> GetByKeysAsync(
+        CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// Soft-deletes the live rows of <paramref name="source"/> under <paramref name="keys"/> that no person edited, as the
+    /// caller's audit actor. Another source's copy of one stays and stands for it, and nothing is deleted upstream.
+    /// </summary>
+    /// <inheritdoc cref="GetAsync" path="/param"/>
+    /// <returns>The rows it deleted.</returns>
+    Task<IReadOnlyList<CopiedRow>> DeleteUneditedAsync(
         CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, DateTime? auditedSince, CancellationToken ct = default);
 }

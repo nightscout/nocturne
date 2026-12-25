@@ -32,15 +32,20 @@ public sealed class HealthSourceOrder(string? chosen) : IComparer<string?>
         return byRank != 0 ? byRank : string.CompareOrdinal(x, y);
     }
 
-    /// <summary>A copy with no known origin can be of several sources, so any named source comes before it.</summary>
-    private static int CopyRank(HealthSourceName source) => !source.IsCopied ? 0 : source.Origin is not null ? 1 : 2;
+    /// <summary>
+    /// How many instances a record was copied through. A copy with no known origin can be of several sources, so any named
+    /// one comes before it.
+    /// </summary>
+    private static int CopyRank(HealthSourceName source) => !source.IsCopied ? 0 : source.Origin is null ? 100 : 1 + CopyRank(HealthSourceName.Parse(source.Origin));
 
     private int Rank(string? name, HealthSourceName parts)
     {
         if (IsChosen(name))
             return -1;
 
-        var source = parts.Origin ?? parts.DataSource;
+        while (parts.Origin is not null)
+            parts = HealthSourceName.Parse(parts.Origin);
+        var source = parts.DataSource;
         if (string.IsNullOrEmpty(source))
             return First.Length + 2;
         if (DataSources.IsEphemeral(source))

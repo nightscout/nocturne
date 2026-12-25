@@ -27,10 +27,10 @@ public interface ICopiedRecords
         where T : class, IV4Record;
 
     /// <summary>
-    ///     The legacy ids of the records of <paramref name="source"/>, stored from <paramref name="storedSince"/> on, whose
-    ///     time a person can have changed. A table that marks no edited fields gives each one a person edited.
+    ///     The records of <paramref name="source"/>, stored from <paramref name="storedSince"/> on, whose time a person
+    ///     changed, by legacy id, each with the time it was copied with.
     /// </summary>
-    Task<IReadOnlyCollection<string>> GetMovedByPersonAsync<T>(
+    Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync<T>(
         string source, DateTime storedSince, CancellationToken cancellationToken = default)
         where T : class, IV4Record;
 

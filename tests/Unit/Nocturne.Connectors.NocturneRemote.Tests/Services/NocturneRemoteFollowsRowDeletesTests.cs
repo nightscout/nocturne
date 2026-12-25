@@ -163,10 +163,64 @@ public class NocturneRemoteFollowsRowDeletesTests
     {
         var mirror = new Mirror(CopiedRowKind.HeartRate);
         mirror.Both(Now.AddDays(-2));
-        mirror.OnlyHere(Now.AddHours(-5), syncIdentifier: "watch:1");
-        mirror.Remote.Sync[mirror.OnlyThere(Now.AddHours(-5))] = "watch:1";
+        mirror.OnlyHere(Now.AddHours(-5), syncIdentifier: "watch:1@xdrip");
+        mirror.Remote.Sync[mirror.OnlyThere(Now.AddHours(-5), source: "xdrip")] = "watch:1";
 
         await mirror.SyncAsync(SyncDataType.HeartRate);
+
+        mirror.Deleted.Should().BeEmpty();
+        mirror.Rows.Should().Be(2);
+    }
+
+    /// <summary>All copies are stored under one data source, so two sources with one identifier need one each.</summary>
+    [Fact]
+    public async Task TwoSourcesWithOneSyncIdentifier_KeepOneEach()
+    {
+        var mirror = new Mirror(CopiedRowKind.StepCount);
+        mirror.Remote.Sync[mirror.OnlyThere(Now.AddHours(-3), source: "oura-connector")] = "steps-total:1";
+        var copy = mirror.OnlyThere(Now.AddHours(-3), source: "nocturne-remote-connector");
+        (mirror.Remote.Sync[copy], mirror.Remote.Origins[copy]) = ("steps-total:1", "oura-connector");
+
+        await mirror.SyncAsync(SyncDataType.Activity);
+
+        mirror.Published.OfType<StepCount>().Select(r => r.SyncIdentifier).Should().BeEquivalentTo(
+            ["steps-total:1@oura-connector", "steps-total:1@nocturne-remote-connector/oura-connector"]);
+    }
+
+    /// <summary>One source sends all the time and moves the point where the crawl resumes. Another sends its morning at noon.</summary>
+    [Fact]
+    public async Task ASourceThatSendsLate_IsCopiedByTheComparison_Once()
+    {
+        var mirror = new Mirror(CopiedRowKind.HeartRate);
+        mirror.Both(Now.AddHours(-9));
+        mirror.Both(Now.AddMinutes(-1));
+        var late = mirror.OnlyThere(Now.AddHours(-5), source: "google-health-connector");
+
+        await mirror.SyncAsync(SyncDataType.HeartRate);
+        mirror.Published.OfType<HeartRate>().Where(r => r.Id == late).Should().ContainSingle()
+            .Which.OriginSource.Should().Be("google-health-connector");
+
+        mirror.Published.Clear();
+        mirror.Time.Advance(TimeSpan.FromHours(1));
+        await mirror.SyncAsync(SyncDataType.HeartRate);
+        mirror.Published.OfType<HeartRate>().Should().NotContain(r => r.Id == late);
+    }
+
+    /// <summary>
+    /// A token limited to 24 hours sees a span while its end is in them, and an open one always. So an open span, or one
+    /// that ended late, does not show that a span which started after it is deleted.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(80)]
+    public async Task ASpanThatWasNotOverYet_DoesNotProveTheDeleteOfAnotherOne(int? hours)
+    {
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Remote.Lasting[mirror.Both(Now.AddHours(-90))] = hours;
+        mirror.Remote.Hidden.Add(mirror.Both(Now.AddHours(-60)));
+        mirror.Remote.HiddenAreNotFound = true;
+
+        await mirror.SyncAsync(SyncDataType.StateSpans);
 
         mirror.Deleted.Should().BeEmpty();
     }
@@ -288,7 +342,7 @@ public class NocturneRemoteFollowsRowDeletesTests
         [
             ("nocturne-remote-connector", "google-health-connector"),
             ("nocturne-remote-connector", "glooko-connector"),
-            ("nocturne-remote-connector", "oura-connector"),
+            ("nocturne-remote-connector", "nocturne-remote-connector/oura-connector"),
         ]);
 
         var steps = new Mirror(CopiedRowKind.StepCount);
@@ -349,6 +403,8 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         public List<object> Published { get; } = [];
 
+        public int Rows => _stored.Count;
+
         public int PublishedFoods { get; private set; }
 
         public string Both(DateTime at, StateSpanCategory category = StateSpanCategory.Exercise)
@@ -383,7 +439,19 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         private Task<bool> StoreAsync<T>(IEnumerable<T> records) where T : class
         {
-            Published.AddRange(records);
+            foreach (var record in records)
+            {
+                Published.Add(record);
+                var (kind, id, at, sync) = record switch
+                {
+                    HeartRate h => (CopiedRowKind.HeartRate, h.Id!, h.Timestamp, h.SyncIdentifier),
+                    StepCount c => (CopiedRowKind.StepCount, c.Id!, c.Timestamp, c.SyncIdentifier),
+                    _ => throw new NotSupportedException(),
+                };
+                if (!_stored.Exists(row => row.Row.Key == id || (sync is not null && row.Row.SyncIdentifier == sync)))
+                    _stored.Add((kind, Row(kind, id, at, default) with { SyncIdentifier = sync }));
+            }
+
             return Task.FromResult(true);
         }
 
@@ -423,7 +491,7 @@ public class NocturneRemoteFollowsRowDeletesTests
             device.Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(newest);
 
             // What the runs before this one have copied of the types that resume from their own crawl state.
-            if (_stored.Count > 0)
+            if (_stored.Count > 0 && _state.Resume.Count == 0)
                 foreach (var collection in new[] { "Sleep", Remote.ListsEverySource ? "HeartRateOfEverySource" : "HeartRate", "StepsOfEverySource" })
                     _state.Resume.TryAdd($"{collection}.Through", newest);
 
@@ -469,6 +537,12 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         /// <summary>Rows found by id and not listed.</summary>
         public HashSet<string> Hidden { get; } = [];
+
+        /// <summary>Whether a hidden row is not found by id either, as with a token limited to 24 hours.</summary>
+        public bool HiddenAreNotFound { get; set; }
+
+        /// <summary>How many hours a span lasts, or null for an open one. The others last half an hour.</summary>
+        public Dictionary<string, int?> Lasting { get; } = [];
 
         public HashSet<string> Failing { get; } = [];
 
@@ -541,7 +615,7 @@ public class NocturneRemoteFollowsRowDeletesTests
         private Row? Find(string id)
         {
             Lookups.Add(id);
-            return FindsNothing ? null : _rows.Find(row => row.Id == id);
+            return FindsNothing || (HiddenAreNotFound && Hidden.Contains(id)) ? null : _rows.Find(row => row.Id == id);
         }
 
         private IEnumerable<Row> Listed(CopiedRowKind kind) =>
@@ -559,7 +633,7 @@ public class NocturneRemoteFollowsRowDeletesTests
             CopiedRowKind.StateSpan => new
             {
                 id = row.Id, category = row.Category.ToString(), state = "Active", startTimestamp = row.At,
-                endTimestamp = OpenSpans ? (DateTime?)null : row.At.AddMinutes(30),
+                endTimestamp = OpenSpans ? null : Lasting.TryGetValue(row.Id, out var hours) ? (hours is { } h ? row.At.AddHours(h) : null) : (DateTime?)row.At.AddMinutes(30),
             },
             CopiedRowKind.SleepSession => new { id = row.Id, startTime = row.At, endTime = row.At.AddHours(8) },
             CopiedRowKind.Food => new { _id = row.Id, name = "Rice" },

@@ -17,9 +17,9 @@ public sealed class NothingCopied : ICopiedRecords
         where T : class, IV4Record =>
         Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
 
-    public Task<IReadOnlyCollection<string>> GetMovedByPersonAsync<T>(
+    public Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync<T>(
         string source, DateTime storedSince, CancellationToken cancellationToken = default)
-        where T : class, IV4Record => Task.FromResult<IReadOnlyCollection<string>>([]);
+        where T : class, IV4Record => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
 
     public Task<HeldLegacyIds> GetHeldAsync<T>(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)

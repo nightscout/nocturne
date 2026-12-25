@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Interceptors;
 using System.Linq.Expressions;
 using System.Runtime.ExceptionServices;
 using Microsoft.EntityFrameworkCore;
@@ -1615,17 +1616,33 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetMovedByPersonAsync" />
-    public async Task<IReadOnlyCollection<string>> GetMovedByPersonAsync(
+    public async Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync(
         string source, DateTime storedSince, DateTime? auditedSince, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var rows = ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.DataSource == source && e.LegacyId != null && e.SysCreatedAt >= storedSince)
             .Where(e => e.DeletedAt == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty));
-        var moved = IsPersonEdited
-            ? rows.Where(PersonEdits.IsMoved<TEntity>(true))
-            : rows.WhereEdited(ctx, edited: true, auditedSince);
-        return await moved.Select(e => e.LegacyId!).Distinct().ToListAsync(ct);
+        var edited = await (IsPersonEdited
+                ? rows.Where(PersonEdits.IsMoved<TEntity>(true))
+                : rows.WhereEdited(ctx, edited: true, auditedSince))
+            .Select(e => new { e.Id, e.LegacyId })
+            .ToDictionaryAsync(e => e.Id, e => e.LegacyId!, ct);
+        if (edited.Count == 0)
+            return new Dictionary<string, DateTime>();
+
+        Guid[] ids = [.. edited.Keys];
+        var type = MutationAuditInterceptor.EntityName(typeof(TEntity));
+        var edits = await ctx.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityType == type && a.Action == "update" && a.EntityId != null && ids.Contains(a.EntityId.Value)
+                && a.ChangesJson != null)
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { Id = a.EntityId!.Value, a.ChangesJson })
+            .ToListAsync(ct);
+        return edits.Select(a => (a.Id, At: PersonEdits.TimeReplacedBy(a.ChangesJson!)))
+            .Where(a => a.At is not null)
+            .DistinctBy(a => a.Id)
+            .ToDictionary(a => edited[a.Id], a => a.At!.Value, StringComparer.Ordinal);
     }
 
     /// <summary>

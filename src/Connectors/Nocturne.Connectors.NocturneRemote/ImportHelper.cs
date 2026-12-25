@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -195,6 +196,32 @@ public static class ImportHelper
         var key = LegacyIds.Of(stored);
         return key.Length <= ColumnLengths.StateSpan.LegacyId ? key : stored;
     }
+
+    /// <summary>
+    ///     Gives a copied heart rate or step count the name its source has there (<see cref="HealthSourceName"/>), which for
+    ///     a copy of a copy names each instance on the way, and a sync identifier of its own per source: all copies are
+    ///     stored under one data source, where two sources that use the same identifier would share a row.
+    /// </summary>
+    public static HeartRate PrepareSeriesForImport(HeartRate remote)
+    {
+        remote.OriginSource = new HealthSourceName(remote.DataSource, remote.OriginSource).ToString();
+        remote.SyncIdentifier = OfSource(remote.SyncIdentifier, remote.OriginSource);
+        return remote;
+    }
+
+    /// <inheritdoc cref="PrepareSeriesForImport(HeartRate)"/>
+    public static StepCount PrepareSeriesForImport(StepCount remote)
+    {
+        remote.OriginSource = new HealthSourceName(remote.DataSource, remote.OriginSource).ToString();
+        remote.SyncIdentifier = OfSource(remote.SyncIdentifier, remote.OriginSource);
+        return remote;
+    }
+
+    /// <remarks>The source comes last, since the start of an identifier says that a step count can be a running total.</remarks>
+    private static string? OfSource(string? identifier, string? source) =>
+        string.IsNullOrEmpty(identifier) ? null
+        : $"{identifier}@{source}" is { Length: <= RecordColumnLengths.SyncIdentifier } own ? own
+        : null;
 
     /// <summary>The key <see cref="PrepareStateSpansForImport"/> stores <paramref name="remote"/> under.</summary>
     public static string? KeyOf(StateSpan remote) =>

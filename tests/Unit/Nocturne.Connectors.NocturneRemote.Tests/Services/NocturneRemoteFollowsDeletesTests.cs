@@ -380,7 +380,7 @@ public class NocturneRemoteFollowsDeletesTests
 
     /// <summary>
     /// The remote shows another source's copy at the time a dose had before a person moved it here by hours, and both would
-    /// count. A dose the mirror does hold there, or of a time from before the moved one was copied, asks for nothing.
+    /// count. A new dose at the time it was moved to is another one.
     /// </summary>
     [Fact]
     public async Task TheCopyShownOfADoseAPersonMovedFarHere_IsNotStored()
@@ -388,7 +388,7 @@ public class NocturneRemoteFollowsDeletesTests
         var mirror = new Mirror(Boluses);
         mirror.Both(Now.AddHours(-20));
         var moved = mirror.Hidden(Now.AddHours(-8));
-        mirror.MovedHere(moved, Now.AddHours(-3), storedAt: Now.AddHours(-8));
+        mirror.MovedHere(moved, from: Now.AddHours(-8), to: Now.AddHours(-3));
         mirror.Both(Now.AddMinutes(-3));
 
         await mirror.SyncAsync(SyncDataType.Boluses);
@@ -401,6 +401,21 @@ public class NocturneRemoteFollowsDeletesTests
 
         mirror.Log.Should().Contain($"publish {other}").And.NotContain($"publish {copy}");
         mirror.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>An edit there can store a new record at the old time, which a person's move here must not bring back.</summary>
+    [Fact]
+    public async Task TheReplacementOfADoseAPersonMovedFarHere_IsNotStored()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        mirror.MovedHere(Guid.CreateVersion7().ToString(), from: Now.AddHours(-8), to: Now.AddHours(-3));
+        var replacement = mirror.OnlyThere(Now.AddHours(-8));
+        mirror.Both(Now.AddMinutes(-3));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Log.Should().NotContain($"publish {replacement}");
     }
 
     /// <summary>A small dose can be nearer to a changed one than the copy the remote shows of it.</summary>
@@ -990,17 +1005,17 @@ public class NocturneRemoteFollowsDeletesTests
 
         private readonly Dictionary<string, DateTime> _moved = [];
 
-        /// <summary>A person gives the stored record the time <paramref name="to"/>.</summary>
-        public void MovedHere(string id, DateTime to, DateTime storedAt)
+        /// <summary>A person gives the record copied at <paramref name="from"/> the time <paramref name="to"/>.</summary>
+        public void MovedHere(string id, DateTime from, DateTime to)
         {
             OnlyHere(to, edited: true, id: id);
-            _moved[id] = storedAt;
+            _moved[id] = from;
         }
 
-        public Task<IReadOnlyCollection<string>> GetMovedByPersonAsync<T>(
+        public Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync<T>(
             string source, DateTime storedSince, CancellationToken cancellationToken = default)
             where T : class, IV4Record =>
-            Task.FromResult<IReadOnlyCollection<string>>([.. _moved.Where(row => row.Value >= storedSince).Select(row => row.Key)]);
+            Task.FromResult<IReadOnlyDictionary<string, DateTime>>(_moved);
 
         public Task<IReadOnlyList<CopiedRow>> GetRowsAsync(
             CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>

@@ -99,6 +99,7 @@ public class StepCountEntity
     /// <inheritdoc />
     [Column("origin_source")]
     [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
     public string? OriginSource { get; set; }
 
     /// <inheritdoc />

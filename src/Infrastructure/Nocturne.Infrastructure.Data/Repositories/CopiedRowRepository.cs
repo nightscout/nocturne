@@ -1,15 +1,20 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
 
-/// <inheritdoc cref="ICopiedRowReader"/>
-public sealed class CopiedRowReader(INocturneDbContextFactory contexts) : ICopiedRowReader
+/// <inheritdoc cref="ICopiedRowRepository"/>
+public sealed class CopiedRowRepository(
+    INocturneDbContextFactory contexts, IRecordChangePublisher? changes = null, ILogger<CopiedRowRepository>? logger = null)
+    : ICopiedRowRepository
 {
     public async Task<IReadOnlyList<CopiedRow>> GetAsync(
         CopiedRowKind kind, string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default)
@@ -36,8 +41,15 @@ public sealed class CopiedRowReader(INocturneDbContextFactory contexts) : ICopie
         if (keys.Count == 0)
             return [];
 
-        string[] names = [.. keys.Distinct(StringComparer.Ordinal)];
         await using var db = await contexts.CreateAsync(ct);
+        return await ByKeysAsync(db, kind, source, keys, auditedSince, ct);
+    }
+
+    private static async Task<List<CopiedRow>> ByKeysAsync(
+        NocturneDbContext db, CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, DateTime? auditedSince,
+        CancellationToken ct)
+    {
+        string[] names = [.. keys.Distinct(StringComparer.Ordinal)];
         return kind switch
         {
             CopiedRowKind.StateSpan => await SpansAsync(
@@ -49,6 +61,76 @@ public sealed class CopiedRowReader(INocturneDbContextFactory contexts) : ICopie
             CopiedRowKind.Food => await FoodsAsync(db, Foods(db, source).Where(Named<FoodEntity>(names)), auditedSince, ct),
             _ => throw NotRead(kind),
         };
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The rows are locked before the edited ones are left out: an edit that committed first is then seen, and one that did
+    /// not waits and finds the row deleted. The groups of the spans come first, the order a delete and an edit take them in.
+    /// </remarks>
+    public async Task<IReadOnlyList<CopiedRow>> DeleteUneditedAsync(
+        CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        if (keys.Count == 0)
+            return [];
+
+        await using var db = await contexts.CreateAsync(ct);
+        var reopened = new HashSet<Guid>();
+        List<StateSpan> spans = [];
+        var deleted = await db.ExecuteInTransactionAsync(async token =>
+        {
+            Guid[] found = [.. (await ByKeysAsync(db, kind, source, keys, auditedSince, token)).Select(row => row.Id)];
+            if (kind == CopiedRowKind.StateSpan)
+                await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, found, token);
+            await (kind switch
+            {
+                CopiedRowKind.StateSpan => LockAsync<StateSpanEntity>(),
+                CopiedRowKind.SleepSession => LockAsync<SleepSessionEntity>(),
+                CopiedRowKind.HeartRate => LockAsync<HeartRateEntity>(),
+                CopiedRowKind.StepCount => LockAsync<StepCountEntity>(),
+                CopiedRowKind.Food => LockAsync<FoodEntity>(),
+                _ => throw NotRead(kind),
+            });
+
+            var rows = (await ByKeysAsync(db, kind, source, keys, auditedSince, token)).Where(row => !row.EditedByPerson).ToList();
+            Guid[] ids = [.. rows.Select(row => row.Id)];
+            if (kind == CopiedRowKind.StateSpan)
+                spans = [.. (await db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token)).Select(StateSpanMapper.ToDomainModel)];
+            reopened.Clear();
+            await (kind switch
+            {
+                CopiedRowKind.StateSpan => DeleteAsync<StateSpanEntity>(),
+                CopiedRowKind.SleepSession => DeleteAsync<SleepSessionEntity>(),
+                CopiedRowKind.HeartRate => DeleteAsync<HeartRateEntity>(),
+                CopiedRowKind.StepCount => DeleteAsync<StepCountEntity>(),
+                _ => FoodRepository.SoftDeleteAsync(db, await db.Foods.Where(f => ids.Contains(f.Id)).ToListAsync(token), token),
+            });
+            return rows;
+
+            Task LockAsync<T>() where T : class, IIdentified, ISoftDeletable =>
+                db.Set<T>().Where(e => found.Contains(e.Id)).ExecuteUpdateAsync(s => s.SetProperty(e => e.DeletedAt, e => e.DeletedAt), token);
+
+            Task DeleteAsync<T>() where T : class, IIdentified, ISoftDeletable =>
+                db.AuditedSoftDeleteAsync(
+                    db.Set<T>().Where(e => ids.Contains(e.Id)), db.AuditContext,
+                    $"data_source={source};legacy_id={string.Join(",", rows.Select(row => row.Key))}", reopened: reopened, ct: token);
+        }, ct: ct);
+
+        if (deleted.Count == 0)
+            return deleted;
+
+        if (kind == CopiedRowKind.StateSpan && changes is not null)
+            await changes.PublishAsync(StateSpanRepository.ChangeOfDeleted(spans), CancellationToken.None);
+        else if (kind != CopiedRowKind.StateSpan)
+            await changes.PublishWrittenAsync([kind switch
+            {
+                CopiedRowKind.SleepSession => typeof(SleepSession),
+                CopiedRowKind.HeartRate => typeof(HeartRate),
+                CopiedRowKind.StepCount => typeof(StepCount),
+                _ => typeof(Food),
+            }]);
+        await ReopenedSpans.AnnounceAsync(db, reopened, changes, logger);
+        return deleted;
     }
 
     private static NotSupportedException NotRead(CopiedRowKind kind) => new($"{kind} has no table of its own.");

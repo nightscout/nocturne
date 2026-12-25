@@ -235,6 +235,31 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             ids.Where(id => id != ids[2] || !deletedStaysDeleted), "what the connector deleted can come back");
     }
 
+    /// <summary>
+    /// The mirror also has its own record of an override it copied. The copy goes when the remote deletes it, and the
+    /// mirror's own record stays and stands for the override.
+    /// </summary>
+    [Fact]
+    public async Task Another_sources_record_of_a_deleted_span_stays()
+    {
+        var tenant = await NewTenantAsync();
+        await InScopeAsync(tenant, async services =>
+        {
+            var publisher = services.GetRequiredService<IConnectorPublisher>();
+            foreach (var (id, source) in new[] { ("copy", Source), ("own", "aaps") })
+                (await publisher.Metadata.PublishStateSpansAsync(
+                    [new StateSpan { OriginalId = id, Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = _t0, EndTimestamp = _t0.AddMinutes(30) }],
+                    source, WriteOrigin.Live)).Should().BeTrue();
+        });
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.DeleteRowsAsync(CopiedRowKind.StateSpan, Source, ["copy"])).Should().Be(1));
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IStateSpanService>().GetStateSpansKeyedAsync(["copy", "own"]))
+                .Select(span => span.OriginalId).Should().Equal("own"));
+    }
+
     /// <summary>A time a person changed is given with the time the record was stored, and another edit is not.</summary>
     [Fact]
     public async Task A_moved_dose_is_told_from_one_whose_amount_changed()
@@ -257,7 +282,8 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         await InScopeAsync(tenant, async services =>
         {
             var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
-            (await copied.GetMovedByPersonAsync<Bolus>(Source, DateTime.UtcNow.AddHours(-1))).Should().Equal(ids[0]);
+            (await copied.GetMovedByPersonAsync<Bolus>(Source, DateTime.UtcNow.AddHours(-1))).Should().Equal(
+                new Dictionary<string, DateTime> { [ids[0]] = _t0 });
             (await copied.GetMovedByPersonAsync<Bolus>(Source, DateTime.UtcNow.AddHours(1))).Should().BeEmpty();
             (await copied.GetMovedByPersonAsync<Bolus>("another-source", DateTime.UtcNow.AddHours(-1))).Should().BeEmpty();
         });

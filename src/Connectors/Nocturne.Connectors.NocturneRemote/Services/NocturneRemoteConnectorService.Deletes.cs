@@ -440,15 +440,14 @@ public partial class NocturneRemoteConnectorService
                 SyncDataType.DeviceEvents => Of<DeviceEvent>(type, NocturneRemoteConstants.DeviceEvents),
                 _ => throw new NotSupportedException($"{ServiceName} does not compare {type}."),
             }),
-            .. RowSources(group, chosen, config).Select(rows => new RowComparison(this, rows, publisher.Copied, now)),
+            .. RowSources(group, chosen, config, now).Select(rows => new RowComparison(this, rows, publisher.Copied, now)),
         ];
     }
 
     /// <summary>
     ///     The records of <paramref name="served"/> but those that stand on the remote for one a person edited or deleted
     ///     here, which stays as they left it: the copy of it the remote shows now, or the record it was replaced by, which
-    ///     has the same time. A person can have moved it here by any time, so for one that moved the remote's own record
-    ///     says where its replacement is.
+    ///     has the same time. One that a person moved here is looked for at the time it was copied with.
     /// </summary>
     /// <remarks>
     ///     A new record a person enters at the very time of one deleted on both sides cannot be told from a replacement.
@@ -469,23 +468,27 @@ public partial class NocturneRemoteConnectorService
 
         var changed = await publisher.Copied.GetChangedByPersonAsync<T>(
             ConnectorSource, records.Min(record => record.Timestamp) - CopyWindow, records.Max(record => record.Timestamp) + CopyWindow, ct);
-        var moved = (await MovedSinceAsync(publisher.Copied, records, ct)).ToHashSet(StringComparer.Ordinal);
-        foreach (var id in changed.Keys.Union(moved).Where(id => !listed.Contains(id)))
+        var copiedAt = typeof(T) == typeof(SensorGlucose)
+            ? new Dictionary<string, DateTime>()
+            : await publisher.Copied.GetMovedByPersonAsync<T>(
+                ConnectorSource, records.Min(record => record.Timestamp) - MonthWindow, ct);
+        var candidates = changed.Where(row => !copiedAt.ContainsKey(row.Key)).Concat(copiedAt);
+        foreach (var (id, at) in candidates.Where(row => !listed.Contains(row.Key)))
         {
-            DateTime? at = changed.TryGetValue(id, out var changedAt) ? changedAt : null;
             var near = records
-                .Where(record => !changed.ContainsKey(record.Id.ToString()) && (record.Timestamp - at)?.Duration() <= CopyWindow)
+                .Where(record => !changed.ContainsKey(record.Id.ToString()) && !copiedAt.ContainsKey(record.Id.ToString())
+                    && (record.Timestamp - at).Duration() <= CopyWindow)
                 .ToList();
-            if (near.Count == 0 && !moved.Contains(id))
+            if (near.Count == 0)
                 continue;
 
-            var standsFor = near.Find(record => RecordTime.AtMillisecond(record.Timestamp) == RecordTime.AtMillisecond(at!.Value));
+            var standsFor = near.Find(record => RecordTime.AtMillisecond(record.Timestamp) == RecordTime.AtMillisecond(at));
             try
             {
                 if (await FindOnRemoteAsync<T>(endpoint, id, ct) is { } found)
                 {
                     var shown = Shown(found, await ListedAroundAsync(endpoint, found, config, ct));
-                    standsFor = shown.Id == found.Id ? null : records.Find(record => record.Id == shown.Id);
+                    standsFor = shown.Id == found.Id ? null : near.Find(record => record.Id == shown.Id);
                 }
             }
             catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
@@ -509,25 +512,6 @@ public partial class NocturneRemoteConnectorService
     }
 
     /// <summary>
-    ///     The ids of the records a person can have moved here that one of <paramref name="records"/> can stand for: the
-    ///     mirror stored them after the time of the oldest record it does not hold.
-    /// </summary>
-    private async Task<IReadOnlyCollection<string>> MovedSinceAsync<T>(
-        ICopiedRecords copied, IReadOnlyCollection<T> records, CancellationToken ct) where T : class, IV4Record
-    {
-        // A reading of the glucose stream a remote shows is never taken for another.
-        if (typeof(T) == typeof(SensorGlucose))
-            return [];
-
-        var held = await copied.GetHeldAsync<T>([.. records.Select(record => record.Id.ToString())], ct);
-        var unheld = records.Where(record => !held.Held.Contains(record.Id.ToString())).ToList();
-        return unheld.Count == 0
-            ? []
-            : await copied.GetMovedByPersonAsync<T>(
-                ConnectorSource, unheld.Min(record => record.Timestamp) - CopyWindow, ct);
-    }
-
-    /// <summary>
     ///     The record of <paramref name="around"/> the remote shows for <paramref name="found"/>: itself, or the nearest
     ///     of the same amount, which another source sent of the same event. Itself too when there is none: the
     ///     deduplication of the remote joins no records whose amounts differ, so a near one is another dose.
@@ -541,12 +525,14 @@ public partial class NocturneRemoteConnectorService
     {
         if ((one, other) is (DeviceEvent event1, DeviceEvent event2))
             return event1.EventType == event2.EventType;
+        if ((one, other) is (Note note1, Note note2))
+            return note1.Text == note2.Text;
 
         var (first, tolerance) = AmountOf(one);
         return first is null || AmountOf(other).Amount is not { } second || Math.Abs(first.Value - second) <= tolerance;
     }
 
-    /// <summary>What two sources' records of one event agree on, and how closely (<see cref="MatchCriteria"/>).</summary>
+    /// <summary>What two sources' records of one event agree on, and how closely as the deduplication of an instance takes it.</summary>
     private static (double? Amount, double Tolerance) AmountOf(IV4Record record) => record switch
     {
         Bolus bolus => (bolus.Insulin, Matching.InsulinTolerance),
@@ -554,7 +540,7 @@ public partial class NocturneRemoteConnectorService
         CarbIntake carbs => (carbs.Carbs, Matching.CarbsTolerance),
         TempBasal basal => (basal.Rate, Matching.RateTolerance),
         BolusCalculation calculation => (calculation.CarbInput, Matching.CarbsTolerance),
-        BGCheck check => (check.Mgdl, Matching.GlucoseTolerance),
+        BGCheck check => (check.Mgdl, 1),
         _ => (null, 0),
     };
 

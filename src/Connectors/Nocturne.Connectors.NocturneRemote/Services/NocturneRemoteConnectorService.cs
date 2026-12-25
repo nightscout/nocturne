@@ -336,7 +336,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             if (stepsHaveAnEndpoint && crawled.Success)
                 crawled = await SyncEverySourceAsync<StepCount>(
                     SyncDataType.Activity, NocturneRemoteConstants.StepsOfEverySource, EveryStepCollection, step => step.Timestamp,
-                    step => step.OriginSource ??= step.DataSource,
+                    ImportHelper.PrepareSeriesForImport,
                     await CrawlStateBoundAsync(EveryStepCollection), request.To, config, result, cancellationToken);
             Crawled(SyncDataType.Activity, from, crawled);
         }
@@ -356,7 +356,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             Crawled(SyncDataType.HeartRate, from, ofEverySource
                 ? await SyncEverySourceAsync<HeartRate>(
                     SyncDataType.HeartRate, NocturneRemoteConstants.HeartRateOfEverySource, EveryHeartRateCollection,
-                    heartRate => heartRate.Timestamp, heartRate => heartRate.OriginSource ??= heartRate.DataSource,
+                    heartRate => heartRate.Timestamp, ImportHelper.PrepareSeriesForImport,
                     from, request.To, config, result, cancellationToken)
                 : await SyncHeartRateAsync(from, request.To, config, result, cancellationToken));
         }
@@ -732,18 +732,14 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     endpoint reads the whole history and gives the records already stored their origin.
     /// </remarks>
     private Task<PagedCrawlOutcome> SyncEverySourceAsync<T>(
-        SyncDataType type, string endpoint, string collection, Func<T, DateTime> timeOf, Action<T> nameOrigin,
+        SyncDataType type, string endpoint, string collection, Func<T, DateTime> timeOf, Func<T, T> prepare,
         DateTime? from, DateTime? to,
         NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
         where T : ProcessableDocumentBase =>
         CrawlAsync(type, from, to,
             (pageFrom, pageTo) => FetchSeriesPagesAsync(endpoint, timeOf, pageFrom, pageTo, config, ct),
             record => timeOf(record),
-            page =>
-            {
-                page.ForEach(nameOrigin);
-                return PublishByRouteAsync(page, config, ct);
-            },
+            page => PublishByRouteAsync(page.Select(prepare).ToList(), config, ct),
             config, result, ct, collection: collection);
 
     /// <remarks>

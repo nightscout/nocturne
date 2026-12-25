@@ -33,11 +33,13 @@ public class HealthSourceOrderTests
         string?[] sources =
         [
             DataSources.NocturneRemoteConnector, Copied(DataSources.DemoService), Copied(DataSources.GlookoConnector), "watch",
+            Copied(Copied(DataSources.GoogleHealthConnector)),
             Copied("watch"), DataSources.OuraConnector, Copied(DataSources.GoogleHealthConnector), DataSources.GoogleHealthConnector,
         ];
 
         sources.Order(new HealthSourceOrder(null)).Should().Equal(
-            DataSources.GoogleHealthConnector, Copied(DataSources.GoogleHealthConnector), DataSources.OuraConnector, "watch", Copied("watch"),
+            DataSources.GoogleHealthConnector, Copied(DataSources.GoogleHealthConnector),
+            Copied(Copied(DataSources.GoogleHealthConnector)), DataSources.OuraConnector, "watch", Copied("watch"),
             Copied(DataSources.GlookoConnector), DataSources.NocturneRemoteConnector, Copied(DataSources.DemoService));
         sources.Order(new HealthSourceOrder(Copied(DataSources.GlookoConnector))).First().Should().Be(Copied(DataSources.GlookoConnector));
         sources.Order(new HealthSourceOrder(DataSources.GoogleHealthConnector)).Take(2)
