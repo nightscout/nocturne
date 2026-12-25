@@ -245,9 +245,13 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     /// <param name="recentRefused">Whether the store refuses the recent publish.</param>
     /// <param name="succeeds">Whether the sync is expected to succeed.</param>
     /// <param name="recentOneAtATime">Whether the store refuses a recent publish of more than one record.</param>
+    /// <param name="scheduled">
+    /// Whether the sync is a scheduled one, which alone reads owed history. The store then says that its newest treatment is
+    /// where <paramref name="from"/> is the resume point.
+    /// </param>
     private async Task<Raised> SyncAsync(
         HttpMessageHandler upstream, int maxCount = 1000, DateTime? from = null, bool recentRefused = false, bool succeeds = true,
-        bool recentOneAtATime = false)
+        bool recentOneAtATime = false, bool scheduled = false)
     {
         await using var scope = OpenTenantScope();
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
@@ -255,6 +259,8 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var treatments = ConnectorStoreFailures<ITreatmentPublisher>.Over(ActivatorUtilities.CreateInstance<TreatmentPublisher>(
             scope.ServiceProvider,
             (ITreatmentService)ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)raised)));
+        if (scheduled)
+            treatments = NewestAt.Over(treatments, from!.Value.AddMinutes(5));
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(store.Glucose);
@@ -277,11 +283,31 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             TimeProvider.System,
             publisher.Object);
         var result = await connector.SyncDataAsync(
-            new SyncRequest { From = from, DataTypes = [SyncDataType.Boluses] },
+            new SyncRequest { From = scheduled ? null : from, DataTypes = [SyncDataType.Boluses] },
             new NightscoutConnectorConfiguration { Url = _connectorUrl, ApiSecret = "integration-secret-0001", MaxCount = maxCount },
             CancellationToken.None);
         result.Success.Should().Be(succeeds);
         return raised;
+    }
+
+    /// <summary>A treatments store that names a given time as that of its newest treatment.</summary>
+    public class NewestAt : DispatchProxy
+    {
+        private ITreatmentPublisher _store = null!;
+        private DateTime _newest;
+
+        public static ITreatmentPublisher Over(ITreatmentPublisher store, DateTime newest)
+        {
+            var proxy = Create<ITreatmentPublisher, NewestAt>();
+            ((NewestAt)(object)proxy)._store = store;
+            ((NewestAt)(object)proxy)._newest = newest;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod!.Name == nameof(ITreatmentPublisher.GetLatestTreatmentTimestampAsync)
+                ? Task.FromResult<DateTime?>(_newest)
+                : targetMethod.Invoke(_store, args);
     }
 
     /// <summary>
@@ -1283,7 +1309,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         (await StoredCarbsIdsAsync(carbsId)).Should().Equal(before);
 
         upstream.FailsWithBadGateway = null;
-        await SyncAsync(upstream, from: slot.UtcDateTime.AddDays(1));
+        await SyncAsync(upstream, from: slot.UtcDateTime.AddDays(1), scheduled: true);
 
         (await BolusesAsync(mealId)).Should().ContainSingle().Which.Amount.Should().Be(3.5);
         (await StoredCarbsIdsAsync(carbsId)).Should().ContainSingle().And.Equal(before);
@@ -1683,7 +1709,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
                 Regex.Match(query, @"find\[created_at\]\[\$lte\]=([^&]+)") is { Success: true } lte
                 && DateTimeOffset.Parse(lte.Groups[1].Value, CultureInfo.InvariantCulture) < first.AddDays(-1);
         }
-        await SyncAsync(upstream, from: resumeFrom, recentRefused: !lowWaterFails, succeeds: false);
+        await SyncAsync(upstream, from: resumeFrom, recentRefused: !lowWaterFails, succeeds: false, scheduled: lowWaterFails);
 
         (await BolusesAsync(uploads[0])).Should().ContainSingle("the next window does not reach it, so the crawl stores it");
         if (lowWaterFails)
@@ -1696,7 +1722,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             upstream.FailsWithBadGateway = null;
         if (afterAnOutage)
             _connectorState.Resume["TreatmentsFullReconcile"] = DateTime.UtcNow.AddHours(-2);
-        await SyncAsync(upstream, from: first.UtcDateTime.AddHours(16).AddMinutes(-5), succeeds: !failsEverySync);
+        await SyncAsync(upstream, from: first.UtcDateTime.AddHours(16).AddMinutes(-5), succeeds: !failsEverySync, scheduled: lowWaterFails);
 
         foreach (var (upload, insulin) in uploads.Select((u, i) => (u, i + 1.0)))
             (await BolusesAsync(upload)).Should().ContainSingle().Which.Amount.Should().Be(insulin);

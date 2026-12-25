@@ -67,18 +67,27 @@ public class MyLifeConnectorService(
     }
 
     /// <summary>
-    ///     The run starts at the earlier of the glucose and treatment points. A range reads them too
+    ///     The run starts at the earlier of the points of the families it reads, a range too
     ///     (<see cref="BaseConnectorService{TConfig}.GaplessWindowStart"/>).
     /// </summary>
-    protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, MyLifeConnectorConfiguration config) =>
-        [ResumeFamily.Glucose, ResumeFamily.Treatments];
+    protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, MyLifeConnectorConfiguration config)
+    {
+        var activeTypes = ResolveActiveTypes(request, config);
+        if (activeTypes.Contains(SyncDataType.Glucose))
+            yield return ResumeFamily.Glucose;
+        if (activeTypes.Overlaps(TreatmentTypes))
+            yield return ResumeFamily.Treatments;
+    }
 
-    /// <summary>The types whose records move the treatment point, or are read from the same months as those.</summary>
+    /// <summary>The treatment types stored as records of their own; the temp basals come under state spans.</summary>
     private static readonly SyncDataType[] RecordTypes =
     [
         SyncDataType.ManualBG, SyncDataType.Boluses, SyncDataType.CarbIntake,
         SyncDataType.BolusCalculations, SyncDataType.Notes, SyncDataType.DeviceEvents,
     ];
+
+    /// <summary>The types that share the treatment point.</summary>
+    private static readonly SyncDataType[] TreatmentTypes = [.. RecordTypes, SyncDataType.StateSpans];
 
     /// <summary>
     ///     Which treatment types the run stores, and from when. The types share one resume point, so a run
@@ -88,12 +97,11 @@ public class MyLifeConnectorService(
     private List<(HashSet<SyncDataType> Types, DateTime Since)> TreatmentReads(
         SyncRequest request, HashSet<SyncDataType> asked, MyLifeConnectorConfiguration config)
     {
-        SyncDataType[] shared = [.. RecordTypes, SyncDataType.StateSpans];
-        HashSet<SyncDataType> own = [.. asked.Intersect(shared)];
+        HashSet<SyncDataType> own = [.. asked.Intersect(TreatmentTypes)];
         if (own.Count == 0)
             return [];
 
-        HashSet<SyncDataType> enabled = [.. EnabledTypes(config).Intersect(shared)];
+        HashSet<SyncDataType> enabled = [.. EnabledTypes(config).Intersect(TreatmentTypes)];
         var since = ConcreteGaplessWindowStart(request, ResumeFamily.Treatments);
         var point = request.Resume.Point(ResumeFamily.Treatments) ?? since;
         if (since >= point || own.SetEquals(enabled))
