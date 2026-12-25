@@ -3584,7 +3584,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var bolus = boluses.Where(b => b.CorrelationId == correlationId && b.LegacyId == id).ToList();
             var otherBoluses = boluses.Where(b => b.CorrelationId == correlationId && b.LegacyId != id).Select(b => b.LegacyId).ToHashSet();
             var hidden = HiddenMealCarbsScope.Of(id).Select(c => c.Id).ToHashSet();
-            var group = carbs.Where(c => c.Record.CorrelationId == correlationId && !hidden.Contains(c.Record.Id))
+            // Carbs sent with a bolus that is served none are its hidden ones: stored beside those, they would count twice.
+            var ofGroup = carbs.Where(c => c.Record.CorrelationId == correlationId).ToLookup(c => hidden.Contains(c.Record.Id));
+            var group = (ofGroup[false].Any() || sentWithoutCarbs.Contains(id) ? ofGroup[false] : ofGroup[true])
                 .Where(c => among is null || c.Record.LegacyId == id
                     || (!(c.Record.LegacyId is { Length: > 0 } other && otherBoluses.Contains(other)) && among(c, c.AreOfTheWriterOf(bolus))))
                 .ToList();
@@ -4649,7 +4651,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     if (string.IsNullOrEmpty(meal.LegacyId))
                         unkeyedMeal = meal;
                     carbs.LegacyId = string.IsNullOrEmpty(meal.LegacyId) ? id : meal.LegacyId;
-                    if (!string.IsNullOrEmpty(meal.SyncIdentifier))
+                    if (besideHidden || !string.IsNullOrEmpty(meal.SyncIdentifier))
                         carbs.SyncIdentifier = meal.SyncIdentifier;
                     if (edit)
                         SetKey(carbs, (meal.DataSource, meal.SyncIdentifier));

@@ -1121,7 +1121,7 @@ internal sealed class LegacyTreatmentStore(
             var upstreamLegacyIds = new List<string>();
             foreach (var record in named)
             {
-                if (ofAnother?.Carbs.Id == record.Record.Id)
+                if (ofAnother is var (apartCarbs, _) && record.Record.LegacyId == apartCarbs.LegacyId)
                 {
                     await record.Table.Records.DeleteAsync(Store._repositories, record.Record, ct);
                     deletion ??= new TreatmentDeletion(served);
