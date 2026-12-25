@@ -20,9 +20,10 @@
     CompletionReason,
     type SiteRequest,
   } from "#lib/api/index.js";
-  import { createSitePlacement } from "#lib/api/generated/siteRotations.generated.remote.js";
+  import { createSitePlacement } from "#lib/api/generated/sitePlacements.generated.remote.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { EnabledSiteKinds } from "#lib/components/sites/enabled-kinds.svelte.js";
+  import { refreshSiteQueries } from "#lib/components/sites/refresh-site-queries.js";
   import SitePicker from "#lib/components/sites/SitePicker.svelte";
   import { page } from "$app/state";
   import { toast } from "svelte-sonner";
@@ -206,6 +207,7 @@
       if (siteKind && !isEventMode && site?.zone && started?.id) {
         try {
           await createSitePlacement({ ...site, kind: siteKind, trackerInstanceId: started.id });
+          await refreshSiteQueries(siteKind);
         } catch {
           // The tracker runs, so a second try of the whole form would start another one.
           toast.error("The tracker started, but the place was not saved. Add it on Body sites.");

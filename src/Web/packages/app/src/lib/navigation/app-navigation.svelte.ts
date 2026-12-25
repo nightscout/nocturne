@@ -25,7 +25,7 @@ import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import Import from "@lucide/svelte/icons/import";
 import Inbox from "@lucide/svelte/icons/inbox";
 import Timer from "@lucide/svelte/icons/timer";
-import PersonStanding from "@lucide/svelte/icons/person-standing";
+import MapPin from "@lucide/svelte/icons/map-pin";
 import ChartGantt from "@lucide/svelte/icons/chart-gantt";
 import HeartPulse from "@lucide/svelte/icons/heart-pulse";
 import Syringe from "@lucide/svelte/icons/syringe";
@@ -306,7 +306,7 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
       id: "body-sites",
       title: "Body sites",
       href: "/sites",
-      icon: PersonStanding,
+      icon: MapPin,
       scope: "devices.read",
     },
     {

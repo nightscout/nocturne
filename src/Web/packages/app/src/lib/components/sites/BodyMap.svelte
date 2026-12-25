@@ -80,7 +80,6 @@
             {#if zone}
               {@const transform = shape.mirrored ? MIRROR : undefined}
               {@const empty = !zone.state || zone.state === SiteZoneState.NotUsed}
-              <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
               <g
                 role={onSelect ? "button" : "img"}
                 aria-label={describe(zone)}

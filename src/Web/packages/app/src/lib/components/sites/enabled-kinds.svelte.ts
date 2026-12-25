@@ -8,8 +8,8 @@ import { getSiteRotationSettings } from "#lib/api/generated/siteRotations.genera
 
 /**
  * The kinds of site that the forms of this tenant ask for, each with the device events and trackers
- * it comes with. Empty while they load, and for a viewer who cannot read devices: a form without the
- * picker still saves.
+ * it comes with. Empty while they load, and for a viewer who cannot read devices: a form without
+ * the picker still saves.
  */
 export class EnabledSiteKinds {
   readonly #settings = getSiteRotationSettings();

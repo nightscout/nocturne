@@ -25,6 +25,7 @@ namespace Nocturne.API.Controllers.V4.Devices;
 [Route("api/v4/site-rotation")]
 [RequireScope(Scope.DevicesRead)]
 [DenyNoAccountViewer]
+[ErrorEnvelope]
 [Produces("application/json")]
 [ClientPropertyName("siteRotation")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

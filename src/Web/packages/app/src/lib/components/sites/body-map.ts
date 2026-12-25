@@ -5,8 +5,8 @@ import { BodySite } from "#lib/api/index.js";
  * one flat shape for each zone. It is a chart and no portrait, so it has no sex, age or face.
  *
  * Every shape is drawn for the half on the left of the picture and mirrored for the other half. On
- * the front that half is the right side of the body, as when you look at somebody. On the back it is
- * the left side.
+ * the front that half is the right side of the body, as when you look at somebody. On the back it
+ * is the left side.
  */
 export const BODY_VIEWS = ["front", "back"] as const;
 export type BodyView = (typeof BODY_VIEWS)[number];
@@ -129,7 +129,10 @@ export const ZONE_SHAPES: readonly ZoneShape[] = SHAPES.flatMap(([view, left, ri
 
 /** The middle of the box around a shape, in the picture. Every shape is given in absolute points. */
 export function centerOf({ d, mirrored }: Pick<ZoneShape, "d" | "mirrored">): [number, number] {
-  const numbers = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+  const numbers = d
+    .split(/[^\d.]+/)
+    .filter(Boolean)
+    .map(Number);
   const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
   const x = middle(numbers.filter((_, i) => i % 2 === 0));
   const y = middle(numbers.filter((_, i) => i % 2 === 1));

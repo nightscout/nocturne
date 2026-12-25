@@ -8,7 +8,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// write may reach. A new caller is added here deliberately or not at all.
 /// </summary>
 /// <remarks>
-/// The <c>NocturneDbContext.SaveChangesAsync</c> entry is not one write but all of them: every save
+/// The <c>NocturneDbContext.SaveStampedAsync</c> entry is not one write but all of them: every save
 /// by a clamped reader that only inserts runs lifted, wherever it is made. That is safe while an
 /// insert can return nothing but the row it wrote, which <see cref="HistoryClampLiftPremiseTests"/>
 /// holds: no <c>ON CONFLICT</c> (which would update and return an existing row), no trigger, and no
@@ -22,7 +22,11 @@ public class HistoryClampLiftAllowlistTests
 
     private static readonly string[] Allowed =
     [
-        "src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs: NocturneDbContext.SaveChangesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs: NocturneDbContext.SaveStampedAsync",
+        // The end of a site worn for days depends on events and sites the clamp hides, and an event that a clamped
+        // writer adds ends it. They decide what is written to site_placements and are never answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SitePlacementSettlement.cs: SitePlacementSettlement.AnyAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SitePlacementSettlement.cs: SitePlacementSettlement.SettleAsync",
         // A user's delete reaches every copy of the record's duplicate group, hidden copies included, by statement.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/AuditedBulkDeleteExtensions.cs: AuditedBulkDeleteExtensions.SoftDeleteRowsAsync",
         // Sets each row's duplicate flag from its links, which reach rows the clamp hides, and returns only a count.

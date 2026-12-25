@@ -11,8 +11,9 @@
   import {
     deleteSitePlacement,
     getSitePlacements,
-    getSiteZones,
-  } from "#lib/api/generated/siteRotations.generated.remote.js";
+  } from "#lib/api/generated/sitePlacements.generated.remote.js";
+  import { getSiteZones } from "#lib/api/generated/siteRotations.generated.remote.js";
+  import { refreshSiteQueries } from "#lib/components/sites/refresh-site-queries.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
@@ -83,6 +84,7 @@
     await deletion.run(async () => {
       await deleteSitePlacement(id);
       deleting = undefined;
+      await refreshSiteQueries(view.kind);
     });
   }
 </script>
@@ -123,7 +125,8 @@
           {#if map.current?.historyLimited}
             You can see only the last 24 hours, so the map shows only the places that are in use.
           {:else if map.current?.suggestedZone && map.current.suggestedIsResting}
-            Every place that you use still rests. {zoneLabel(map.current.suggestedZone)} has rested longest.
+            Every place that you use still rests. {zoneLabel(map.current.suggestedZone)} has rested
+            longest.
           {:else if map.current?.suggestedZone}
             Suggested next place: {zoneLabel(map.current.suggestedZone)}.
           {:else}
@@ -204,9 +207,8 @@
                     {#if view.kind === SitePlacementKind.Injection || !placement.removedAt}
                       {formatMediumDateTime(placement.timestamp)}
                     {:else}
-                      {formatMediumDateTime(placement.timestamp)} to {formatMediumDateTime(
-                        placement.removedAt
-                      )}
+                      {formatMediumDateTime(placement.timestamp)} to
+                      {formatMediumDateTime(placement.removedAt)}
                     {/if}
                   </p>
                   {#if placement.orientation}

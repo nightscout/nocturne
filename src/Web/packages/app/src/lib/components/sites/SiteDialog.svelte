@@ -5,7 +5,7 @@
   import {
     createSitePlacement,
     updateSitePlacement,
-  } from "#lib/api/generated/siteRotations.generated.remote.js";
+  } from "#lib/api/generated/sitePlacements.generated.remote.js";
   import { getDevices } from "#lib/api/generated/patientRecords.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -15,6 +15,7 @@
   import { TextareaAutosize } from "#lib/components/ui/textarea/index.js";
   import { useToastSubmission } from "#lib/forms/index.js";
   import SitePicker from "./SitePicker.svelte";
+  import { refreshSiteQueries } from "./refresh-site-queries";
   import { siteKindLabel } from "./site-labels.svelte";
   import { deviceCategoryOf } from "./site-devices";
   import { fromLocalInput, toLocalInput } from "./local-input";
@@ -26,10 +27,9 @@
     /** The running tracker the new site belongs to, which gives its time and device. */
     trackerInstanceId?: string;
     onClose: () => void;
-    onSaved?: () => void;
   }
 
-  let { kind, placement, trackerInstanceId, onClose, onSaved }: Props = $props();
+  let { kind, placement, trackerInstanceId, onClose }: Props = $props();
 
   const id = $props.id();
   const NO_DEVICE = "none";
@@ -85,10 +85,15 @@
           },
         });
       } else {
-        await createSitePlacement({ ...shared, kind, trackerInstanceId, patientDeviceId: deviceId });
+        await createSitePlacement({
+          ...shared,
+          kind,
+          trackerInstanceId,
+          patientDeviceId: deviceId,
+        });
       }
-      onSaved?.();
       onClose();
+      await refreshSiteQueries(kind);
     });
   }
 </script>

@@ -28,8 +28,7 @@
   const isDirty = $derived(Object.keys(changed).length > 0);
   const isValid = $derived(
     kinds.every(
-      ({ restDays }) =>
-        Number.isInteger(restDays) && restDays! >= 0 && restDays! <= MAX_REST_DAYS
+      ({ restDays }) => Number.isInteger(restDays) && restDays! >= 0 && restDays! <= MAX_REST_DAYS
     )
   );
 
@@ -43,7 +42,7 @@
         kinds: kinds.map(({ kind, enabled, restDays }) => ({ kind, enabled, restDays })),
       });
       changed = {};
-      toastSaved();
+      toastSaved("Settings saved");
     });
   }
 </script>
@@ -73,7 +72,7 @@
           <Label for="{id}-{kind.kind}">{siteKindLabel(kind.kind!)}</Label>
         </div>
         <div class="flex items-center gap-2">
-          <Label for="{id}-{kind.kind}-rest" class="text-muted-foreground">Rest in days</Label>
+          <Label for="{id}-{kind.kind}-rest" variant="muted">Rest in days</Label>
           <Input
             id="{id}-{kind.kind}-rest"
             type="number"
@@ -83,7 +82,8 @@
             class="w-24"
             value={kind.restDays}
             oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
-              change(kind, { restDays: event.currentTarget.valueAsNumber })}
+              change(kind, { restDays: event.currentTarget.valueAsNumber })
+            }
           />
         </div>
       </div>

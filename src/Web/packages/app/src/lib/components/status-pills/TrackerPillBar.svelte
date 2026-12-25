@@ -53,10 +53,7 @@
 
   const visibleInstances = $derived(visibleTrackerInstances(instances, definitions, now));
 
-  const runsWithoutSite = satisfiesScope(
-    page.data?.effectivePermissions ?? [],
-    "devices.readwrite"
-  )
+  const runsWithoutSite = satisfiesScope(page.data?.effectivePermissions ?? [], "devices.readwrite")
     ? getRunsWithoutSite()
     : undefined;
   if (runsWithoutSite) refreshOnTrackerChange("active", runsWithoutSite);

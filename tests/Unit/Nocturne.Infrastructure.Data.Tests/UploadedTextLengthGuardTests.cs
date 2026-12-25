@@ -92,6 +92,7 @@ public class UploadedTextLengthGuardTests
         ["temp_basals.pump_record_id"] = "a number",
         ["basal_injections.notes"] = "written by a V4 body or a connector's own text, not by a legacy upload",
         ["site_placements.kind"] = ParsedValue,
+        ["site_placements.notes"] = "written by a V4 body alone",
         ["site_placements.body_site"] = ParsedValue,
         ["site_placements.orientation"] = ParsedValue,
         ["profile_activations.phase"] = ParsedValue,

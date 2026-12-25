@@ -44,7 +44,7 @@ import Stethoscope from "@lucide/svelte/icons/stethoscope";
 import Sun from "@lucide/svelte/icons/sun";
 import Target from "@lucide/svelte/icons/target";
 import Timer from "@lucide/svelte/icons/timer";
-import PersonStanding from "@lucide/svelte/icons/person-standing";
+import MapPin from "@lucide/svelte/icons/map-pin";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 import User from "@lucide/svelte/icons/user";
 import UserPlus from "@lucide/svelte/icons/user-plus";
@@ -474,7 +474,7 @@ export function paletteItems(
       label: "Body sites",
       group: "pages",
       keywords: paletteKeywords("pageBodySites", words),
-      icon: PersonStanding,
+      icon: MapPin,
       href: "/sites",
       scope: "devices.read",
     },

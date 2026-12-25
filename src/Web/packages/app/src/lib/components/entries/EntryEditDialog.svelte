@@ -19,7 +19,7 @@
     SitePlacementKind,
     type SiteRequest,
   } from "#lib/api/index.js";
-  import { getSitePlacements } from "#lib/api/generated/siteRotations.generated.remote.js";
+  import { getSitePlacements } from "#lib/api/generated/sitePlacements.generated.remote.js";
   import SitePicker from "#lib/components/sites/SitePicker.svelte";
   import { EnabledSiteKinds } from "#lib/components/sites/enabled-kinds.svelte.js";
   import type { EntryRecord, EntryCategoryId } from "#lib/constants/entry-categories.js";
@@ -680,7 +680,8 @@
   /** What each section held when all of it was saved, so that a second save skips it. */
   let savedAs: Partial<Record<EntryCategoryId, string>> = {};
 
-  const contentOf = (key: EntryCategoryId) => JSON.stringify([timestampOf(key), sections[key], siteOf(key)]);
+  const contentOf = (key: EntryCategoryId) =>
+    JSON.stringify([timestampOf(key), sections[key], siteOf(key)]);
 
   /** Whether a section is stored as it is shown, in the group of the other sections. */
   function isStored(key: EntryCategoryId): boolean {
@@ -1142,7 +1143,9 @@
       {#if site?.zone}
         <input {...createDeviceEventForm.fields.site.zone.as("hidden", site.zone)} />
         {#if site.orientation}
-          <input {...createDeviceEventForm.fields.site.orientation.as("hidden", site.orientation)} />
+          <input
+            {...createDeviceEventForm.fields.site.orientation.as("hidden", site.orientation)}
+          />
         {/if}
       {/if}
       <input {...createDeviceEventForm.fields.recordId.as("hidden", newRecordIds.deviceEvent)} />
@@ -1345,7 +1348,9 @@
               {#if asksInjectionSite && !existingBasalInjection?.id}
                 <SitePicker
                   kind={SitePlacementKind.Injection}
-                  bind:value={() => sites.basalInjection ?? null, (site) => (sites.basalInjection = site)}
+                  bind:value={
+                    () => sites.basalInjection ?? null, (site) => (sites.basalInjection = site)
+                  }
                 />
               {/if}
             {/if}

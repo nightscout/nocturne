@@ -35,7 +35,14 @@
     onAddSite?: () => void;
   }
 
-  let { instance, definition, now, class: className, onComplete, onAddSite }: TrackerPillProps = $props();
+  let {
+    instance,
+    definition,
+    now,
+    class: className,
+    onComplete,
+    onAddSite,
+  }: TrackerPillProps = $props();
 
   let popoverOpen = $state(false);
 

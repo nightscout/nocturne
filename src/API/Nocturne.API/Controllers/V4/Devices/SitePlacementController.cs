@@ -29,6 +29,7 @@ namespace Nocturne.API.Controllers.V4.Devices;
 [Route("api/v4/observations/site-placements")]
 [RequireScope(Scope.DevicesRead)]
 [DenyNoAccountViewer]
+[ErrorEnvelope]
 [Produces("application/json")]
 [ClientPropertyName("sitePlacements")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -98,7 +99,7 @@ public class SitePlacementController(
     /// Without a record, the next change of the same device within 48 hours takes the site over.
     /// </remarks>
     [HttpPost]
-    [RemoteCommand(Invalidates = ["GetSitePlacements", "GetSiteZones", "GetRunsWithoutSite"])]
+    [RemoteCommand(Invalidates = ["GetSitePlacements"])]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(typeof(SitePlacement), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -160,7 +161,7 @@ public class SitePlacementController(
     /// whatever later device events say. Send no `removedAt` to let the device events say when the site ended.
     /// </summary>
     [HttpPut("{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetSitePlacements", "GetSiteZones", "GetRunsWithoutSite"])]
+    [RemoteCommand(Invalidates = ["GetSitePlacements"])]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(typeof(SitePlacement), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -184,7 +185,7 @@ public class SitePlacementController(
 
     /// <summary>Deletes a site. The device event, bolus or injection it belongs to stays.</summary>
     [HttpDelete("{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetSitePlacements", "GetSiteZones", "GetRunsWithoutSite"])]
+    [RemoteCommand(Invalidates = ["GetSitePlacements"])]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -204,8 +205,6 @@ public class SitePlacementController(
             return this.BadRequestProblem("zone is required.");
         if (request.Orientation is { } orientation && (placement.Kind == SitePlacementKind.Injection || !Enum.IsDefined(orientation)))
             return this.BadRequestProblem("orientation is not valid here.");
-        if (request.Notes?.Length > ColumnLengths.SitePlacement.Notes)
-            return this.BadRequestProblem($"notes can have at most {ColumnLengths.SitePlacement.Notes} characters.");
 
         var latest = time.GetUtcNow().UtcDateTime + FutureTolerance;
         if (placement.PlacedAtSetByUser && placement.Timestamp > latest)
