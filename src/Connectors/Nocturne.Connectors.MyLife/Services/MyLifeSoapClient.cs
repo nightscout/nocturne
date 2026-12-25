@@ -161,6 +161,15 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         string body,
         CancellationToken cancellationToken)
     {
+        var response = await SendSoapAsync(url, action, body, cancellationToken);
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        ThrowIfFailed(response, action);
+        return content;
+    }
+
+    private async Task<HttpResponseMessage> SendSoapAsync(
+        string url, string action, string body, CancellationToken cancellationToken)
+    {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
             logger.LogError("SOAP request rejected: URL must use HTTPS. Got scheme {Scheme}", Uri.TryCreate(url, UriKind.Absolute, out var rejected) ? rejected.Scheme : "invalid");
@@ -172,10 +181,12 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         request.Headers.Add("SOAPAction", action);
         request.Content = new StringContent(body, Encoding.UTF8, "text/xml");
 
-        var response = await httpClient.SendAsync(request, cancellationToken);
-        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        return await httpClient.SendAsync(request, cancellationToken);
+    }
 
-        if (response.IsSuccessStatusCode) return content;
+    private void ThrowIfFailed(HttpResponseMessage response, string action)
+    {
+        if (response.IsSuccessStatusCode) return;
 
         logger.LogWarning("MyLife SOAP request failed {StatusCode}", response.StatusCode);
 
@@ -208,19 +219,22 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
     private async Task<string?> PostSyncAsync(
         string serviceUrl, string action, string body, string resultElement, CancellationToken cancellationToken)
     {
-        string response;
+        var response = await SendSoapAsync(
+            CombineUrl(serviceUrl, MyLifeConstants.ServicePaths.SyncService), action, body, cancellationToken);
+        ThrowIfFailed(response, action);
+
+        string content;
         try
         {
-            response = await PostSoapAsync(
-                CombineUrl(serviceUrl, MyLifeConstants.ServicePaths.SyncService), action, body, cancellationToken);
+            content = await response.Content.ReadAsStringAsync(cancellationToken);
         }
-        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
+        catch (InvalidOperationException ex)
         {
             // How HttpContent refuses to read text in a charset .NET does not know.
             throw new InvalidDataException("its charset is not known", ex);
         }
 
-        return string.IsNullOrWhiteSpace(response) ? null : ReadSoapResult(response, resultElement);
+        return string.IsNullOrWhiteSpace(content) ? null : ReadSoapResult(content, resultElement);
     }
 
     private static string? ReadSoapResult(string xml, string elementName)

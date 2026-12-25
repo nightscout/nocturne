@@ -1,8 +1,11 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Services;
@@ -91,6 +94,31 @@ public class MyLifeUnreadableAnswerTests
         (await ScheduledAsync()).Success.Should().BeTrue();
         _mylife.Asked.Should().Equal(September, October, November);
         StoredBoluses().Should().Equal(InSeptember, InOctober, InNovember);
+    }
+
+    [Fact]
+    public async Task A_refused_request_keeps_its_own_reason_whatever_the_charset_of_its_page()
+    {
+        var mylife = new SoapStubHandler(loginSucceeds: true, HttpStatusCode.ServiceUnavailable);
+        mylife.Charsets[September] = "windows-1252";
+        var (service, _, _) = MyLifeSyncHarness.BuildService(
+            new HttpClient(mylife), Guid.NewGuid(), publisher: _store,
+            clock: new FakeTimeProvider(new DateTimeOffset(Utc(11, 3, 9))));
+
+        var result = await service.SyncDataAsync(Config(), CancellationToken.None);
+
+        mylife.Asked.Should().Equal(September);
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+    }
+
+    [Fact]
+    public async Task An_address_that_cannot_be_used_is_not_an_unreadable_answer()
+    {
+        var soap = new MyLifeSoapClient(new HttpClient(_mylife), NullLogger<MyLifeSoapClient>.Instance);
+
+        var sync = () => soap.SyncEventsAsync("http://svc.example", "patient-1", "token", October, CancellationToken.None);
+
+        await sync.Should().ThrowAsync<UnusableConnectorAddressException>();
     }
 
     [Theory]
