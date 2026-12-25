@@ -70,7 +70,7 @@ public static class NotificationDestinations
             (InAppNotificationType.GlucoseCompressionLowReview, NotificationActionId.Review) => NotificationDestination.CompressionLows,
             (InAppNotificationType.DataRejectedUploads, NotificationActionId.Review) => NotificationDestination.RejectedUploads,
             (InAppNotificationType.ProfileRawMmolValues, NotificationActionId.Review) => NotificationDestination.TherapyProfile,
-            (InAppNotificationType.ApiKeyRotation, NotificationActionId.ManageKeys) => NotificationDestination.ApiKeys,
+            (InAppNotificationType.ApiKeyRotation or InAppNotificationType.ApiKeyStoredInRecords, NotificationActionId.ManageKeys) => NotificationDestination.ApiKeys,
             (InAppNotificationType.AlertChannelNotSending, NotificationActionId.OpenRule) => NotificationDestination.AlertRule,
             (InAppNotificationType.TeamStaffWaiting or InAppNotificationType.TeamStaffJoined, NotificationActionId.OpenTeam)
                 => NotificationDestination.Team,

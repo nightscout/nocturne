@@ -145,6 +145,18 @@ describe("resolveNotificationLabel", () => {
       );
     });
 
+    it("words a key found in old records for the person who can replace it", () => {
+      const subtitle = NotificationLabel.ApiKeyInRecordsSubtitle;
+      const member = NotificationLabel.ApiKeyInRecordsMemberSubtitle;
+      expect(text(subtitle, { keyName: "xDrip" })).toContain("The API key xDrip was in");
+      expect(text(subtitle, {})).toContain("An API key was in");
+      expect(text(member, { keyName: "xDrip", memberName: "Ada" })).toMatch(
+        /^The API key xDrip of Ada was in .* Tell Ada to make a new key/
+      );
+      expect(text(member, { memberName: "Ada" })).toContain("An API key of Ada was in");
+      expect(text(member, { keyName: "xDrip" })).toContain("The API key of a member was in");
+    });
+
     it("words the label without a value that is missing or not of its kind", () => {
       expect(text(NotificationLabel.MembershipRequested, {})).toBe("You have a membership request");
       expect(

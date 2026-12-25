@@ -198,15 +198,15 @@ public class DirectGrantTokenHandler : IAuthHandler
         var queryToken = context.Request.GetQueryToken();
         if (!string.IsNullOrEmpty(queryToken))
         {
-            return (
-                queryToken.StartsWith(TokenPrefix, StringComparison.Ordinal)
-                    ? queryToken
-                    : TokenPrefix + queryToken,
-                queryToken);
+            return (WithPrefix(queryToken), queryToken);
         }
 
         return (null, null);
     }
+
+    /// <summary>A token as <c>?token=</c> gives it, with <see cref="TokenPrefix"/> added when it is missing.</summary>
+    internal static string WithPrefix(string token) =>
+        token.StartsWith(TokenPrefix, StringComparison.Ordinal) ? token : TokenPrefix + token;
 
     /// <summary>
     /// Stamps when, from where and by what a grant was last presented.

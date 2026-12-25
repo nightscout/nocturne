@@ -242,6 +242,16 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
+            Type = InAppNotificationType.ApiKeyStoredInRecords,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "key",
+            Source = RemoveStoredCredentialsJob.NoticeSource
+        });
+
+        registry.Register(new NotificationTemplate
+        {
             Type = InAppNotificationType.AlertChannelNotSending,
             Category = NotificationCategory.Alert,
             NamesSubject = true,

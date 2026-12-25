@@ -22,8 +22,17 @@ public sealed class HoldsUploadedFieldsAttribute : Attribute
     /// <summary><paramref name="json"/>, a value of the column, without the credentials.</summary>
     internal static string? WithoutCredentials(string? json)
     {
-        if (json is null || !UploadedCredentials.Names.Any(name => json.Contains($"\"{name}\"", StringComparison.Ordinal)))
-            return json;
+        return json is null ? null : Take(json, Paths, found: null) ?? json;
+    }
+
+    /// <summary>
+    /// <paramref name="json"/> without the credentials of the objects at <paramref name="paths"/>, or null when it holds
+    /// none. Those that are texts are added to <paramref name="found"/>.
+    /// </summary>
+    internal static string? Take(string json, IReadOnlyList<IReadOnlyList<string>> paths, ISet<string>? found)
+    {
+        if (!UploadedCredentials.Names.Any(name => json.Contains($"\"{name}\"", StringComparison.Ordinal)))
+            return null;
 
         JsonNode? document;
         try
@@ -32,17 +41,21 @@ public sealed class HoldsUploadedFieldsAttribute : Attribute
         }
         catch (JsonException)
         {
-            return json;
+            return null;
         }
 
         var removed = false;
-        foreach (var path in Paths)
+        foreach (var path in paths)
         {
             var fields = path.Aggregate(document, (node, key) => (node as JsonObject)?[key]) as JsonObject;
-            foreach (var name in UploadedCredentials.Names)
-                removed |= fields?.Remove(name) == true;
+            foreach (var name in UploadedCredentials.Names.Where(name => fields?.ContainsKey(name) == true))
+            {
+                if (fields![name] is JsonValue value && value.TryGetValue<string>(out var text))
+                    found?.Add(text);
+                removed |= fields.Remove(name);
+            }
         }
 
-        return removed ? document!.ToJsonString() : json;
+        return removed ? document!.ToJsonString() : null;
     }
 }

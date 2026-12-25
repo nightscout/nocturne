@@ -1,0 +1,369 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.Jobs;
+using Nocturne.API.Services.Notifications;
+using Nocturne.API.Services.Uploads;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// The <c>remove-stored-credentials</c> job takes the <c>secret</c> and <c>token</c> out of the records that were stored
+/// with them and tells the owners of each key that still opens the site. The records are stored through the write paths,
+/// then given both fields in SQL, as they were stored before uploads lost them.
+/// </summary>
+[Collection(ApiIntegrationShards.Five)]
+[Trait("Category", "Integration")]
+public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string OfTreatment = "{uploadedRest,fields}";
+
+    /// <summary>Each column that kept them, with the object they were in.</summary>
+    private static readonly (string Table, string Column, string Path)[] Places =
+    [
+        ("boluses", "additional_properties", OfTreatment),
+        ("carb_intakes", "additional_properties", OfTreatment),
+        ("bg_checks", "additional_properties", OfTreatment),
+        ("notes", "additional_properties", OfTreatment),
+        ("device_events", "additional_properties", OfTreatment),
+        ("bolus_calculations", "additional_properties", OfTreatment),
+        ("temp_basals", "additional_properties", OfTreatment),
+        ("profile_activations", "additional_properties", OfTreatment),
+        ("state_spans", "metadata", OfTreatment),
+        ("state_spans", "metadata", "{additionalProperties}"),
+        ("device_status_extras", "extras", "{}"),
+        ("therapy_settings", "additional_properties", "{extensionData}"),
+        ("rejected_uploads", "payload", "{}"),
+    ];
+
+    private static readonly string[] Tables = [.. Places.Select(place => place.Table).Distinct()];
+
+    private readonly DateTimeOffset _at = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddHours(-6).ToUnixTimeSeconds());
+    private readonly RecordingLogger _log = new();
+
+    private TenantContext Tenant => new(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false);
+
+    private async Task<NpgsqlConnection> OpenPinnedAsync()
+    {
+        var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        return conn;
+    }
+
+    private async Task ExecuteAsync(string sql, params (string, object?)[] parameters)
+    {
+        await using var conn = await OpenPinnedAsync();
+        await conn.ExecuteAsync(sql, parameters);
+    }
+
+    private async Task PostAsync(string path, object body)
+    {
+        using var response = await AuthenticatedClient.PostAsJsonAsync(path, body);
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>Stores a record in each table, one of them deleted.</summary>
+    private async Task StoreRecordsAsync()
+    {
+        JsonObject Uploaded(int minutes, string fields)
+        {
+            var document = JsonNode.Parse(fields)!.AsObject();
+            document["created_at"] = IsoTimestamp.Format(_at.AddMinutes(minutes).UtcDateTime);
+            document["otherField"] = "kept";
+            document["nested"] = new JsonObject { ["token"] = "nested" };
+            return document;
+        }
+
+        const string store = """{"Default":{"dia":5,"timezone":"UTC","units":"mg/dl","basal":[{"time":"00:00","value":0.9}],"carbratio":[{"time":"00:00","value":8}],"sens":[{"time":"00:00","value":35}],"target_low":[{"time":"00:00","value":100}],"target_high":[{"time":"00:00","value":100}]}}""";
+        var profile = Uploaded(0, $$"""{"defaultProfile":"Default","units":"mg/dl","store":{{store}}}""");
+        profile["startDate"] = profile["created_at"]!.DeepClone();
+        await PostAsync("/api/v1/profile", profile);
+        await PostAsync("/api/v1/treatments", new JsonArray(
+            Uploaded(0, """{"eventType":"Meal Bolus","insulin":1,"carbs":10}"""),
+            Uploaded(5, """{"eventType":"BG Check","glucose":100,"glucoseType":"Finger","units":"mg/dl"}"""),
+            Uploaded(10, """{"eventType":"Note","notes":"synthetic"}"""),
+            Uploaded(12, """{"eventType":"Note","notes":"deleted"}"""),
+            Uploaded(15, """{"eventType":"Site Change"}"""),
+            Uploaded(20, """{"eventType":"Bolus Wizard","insulin":1,"carbs":5,"boluscalc":{"bg":120,"carbs":5,"insulin":1}}"""),
+            Uploaded(25, """{"eventType":"Temp Basal","absolute":0.5,"duration":30}"""),
+            Uploaded(60, """{"eventType":"Profile Switch","profile":"Default"}"""),
+            Uploaded(70, """{"eventType":"Temporary Override","reason":"synthetic","duration":30,"enteredBy":"Loop"}""")));
+        await PostAsync("/api/v1/activity", Uploaded(80, """{"type":"exercise","duration":30}"""));
+        await PostAsync("/api/v1/devicestatus", Uploaded(90, """{"device":"synthetic","uploader":{"battery":80}}"""));
+        await ExecuteAsync(
+            """
+            INSERT INTO rejected_uploads (id, tenant_id, record_type, identity, payload, payload_bytes, reason, occurrences, first_seen_at, last_seen_at)
+            VALUES (gen_random_uuid(), @tenant, 'treatment', 'synthetic', '{"eventType":"Note","otherField":"kept"}', 40, 'synthetic', 1, now(), now())
+            """, ("tenant", Fixture.TenantId));
+        await ExecuteAsync("UPDATE notes SET deleted_at = now() WHERE text = 'deleted'");
+        await SettleHistoryAsync();
+    }
+
+    /// <summary>Adds both fields to every row, as uploads left them there.</summary>
+    private async Task AddCredentialsAsync(string secret = "synthetic-secret", string token = "synthetic-token")
+    {
+        await using var conn = await OpenPinnedAsync();
+        var both = new JsonObject { ["secret"] = secret, ["token"] = token }.ToJsonString();
+        foreach (var (table, column, path) in Places)
+        {
+            var value = path == "{}" ? $"{column} || @both::jsonb" : $"jsonb_set({column}, '{path}', ({column} #> '{path}') || @both::jsonb)";
+            (await conn.ExecuteAsync($"UPDATE {table} SET {column} = {value} WHERE {column} #> '{path}' ? 'otherField'", ("both", both)))
+                .Should().BePositive($"{table} holds a record with {path}");
+        }
+    }
+
+    /// <summary>Every row of the tables, whole.</summary>
+    private async Task<List<string>> RowsAsync(params string[] tables)
+    {
+        await using var conn = await OpenPinnedAsync();
+        var rows = new List<string>();
+        foreach (var table in tables)
+        {
+            await using var read = new NpgsqlCommand($"SELECT to_jsonb(t)::text FROM {table} t ORDER BY id", conn);
+            await using var reader = await read.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+                rows.Add($"{table} {reader.GetString(0)}");
+        }
+
+        return rows;
+    }
+
+    private async Task<int> RunAsync(int pagesPerRun = RemoveStoredCredentialsJob.PagesPerRun)
+    {
+        JobCursor? cursor = null;
+        for (var runs = 1; runs < 100; runs++)
+        {
+            await using var scope = TenantJobScope.Open(Fixture.Services, Tenant, JobScheduler.AuditEndpointOf(RemoveStoredCredentialsJob.JobName));
+            var job = new RemoveStoredCredentialsJob(scope.ServiceProvider.GetRequiredService<OwnerNotices>(), _log, pagesPerRun);
+            var outcome = await job.RunAsync(new JobRun(Tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
+            if (outcome == JobOutcome.Done)
+                return runs;
+            cursor = ((JobOutcome.Resumed)outcome).Cursor;
+        }
+
+        throw new InvalidOperationException("The job did not finish.");
+    }
+
+    [Theory]
+    [InlineData(RemoveStoredCredentialsJob.PagesPerRun)]
+    [InlineData(1)]
+    public async Task Both_fields_go_from_every_table_and_every_row_is_else_as_it_was(int pagesPerRun)
+    {
+        await StoreRecordsAsync();
+        var before = await RowsAsync(Tables);
+        var audited = await RowsAsync("mutation_audit_log");
+        await AddCredentialsAsync();
+        (await RowsAsync(Tables)).Should().NotEqual(before);
+
+        (await RunAsync(pagesPerRun)).Should().BeGreaterThan(pagesPerRun == 1 ? Tables.Length : 0);
+
+        (await RowsAsync(Tables)).Should().Equal(before);
+        (await RowsAsync("mutation_audit_log")).Should().Equal(audited, "the job is no person's edit");
+        _log.Text.Should().Contain("Removed an API secret or token").And.NotContain("synthetic-secret").And.NotContain("synthetic-token");
+        (await NoticesAsync()).Should().BeEmpty("neither value opens the site");
+    }
+
+    [Fact]
+    public async Task A_removed_field_is_served_no_more_from_a_cached_read()
+    {
+        await StoreRecordsAsync();
+        await AddCredentialsAsync();
+        var client = AuthenticatedClient;
+        (await client.GetStringAsync("/api/v1/treatments.json?count=50")).Should().Contain("synthetic-secret");
+
+        await RunAsync();
+
+        foreach (var path in (string[])["treatments", "devicestatus", "profiles", "activity"])
+            (await client.GetStringAsync($"/api/v1/{path}.json?count=50")).Should().NotContain("synthetic-secret").And.Contain("otherField");
+    }
+
+    [Fact]
+    public async Task An_audit_row_that_copied_a_record_loses_them_and_keeps_the_rest()
+    {
+        const string held = """{"uploadedRest":{"fields":{"secret":"synthetic-secret","token":{"a":1},"otherField":"kept"}}}""";
+        const string clean = """{"uploadedRest":{"fields":{"otherField":"kept"}}}""";
+        JsonObject Changes(string document) => new()
+        {
+            ["Text"] = "the \"secret\" of a note",
+            ["AdditionalPropertiesJson"] = new JsonObject { ["old"] = document, ["new"] = null },
+            ["ExtrasJson"] = document.Replace("uploadedRest", "other"),
+        };
+        await ExecuteAsync(
+            "INSERT INTO mutation_audit_log (id, tenant_id, entity_type, action, changes, created_at) VALUES (gen_random_uuid(), @tenant, 'Note', 'update', @changes::jsonb, now())",
+            ("tenant", Fixture.TenantId), ("changes", Changes(held).ToJsonString()));
+
+        await RunAsync();
+
+        var row = JsonNode.Parse((await RowsAsync("mutation_audit_log")).Single(r => r.Contains("of a note"))["mutation_audit_log ".Length..])!;
+        var changes = row["changes"]!.AsObject();
+        JsonNode.DeepEquals(JsonNode.Parse(changes["AdditionalPropertiesJson"]!["old"]!.GetValue<string>()), JsonNode.Parse(clean)).Should().BeTrue();
+        changes["Text"]!.GetValue<string>().Should().Be("the \"secret\" of a note");
+        changes["ExtrasJson"]!.GetValue<string>().Should().Be(held.Replace("uploadedRest", "other"), "the fields of a nested object are not the document's");
+    }
+
+    [Fact]
+    public async Task Another_tenants_records_and_the_settings_keep_theirs()
+    {
+        var other = await AuthTestHelpers.SeedTenantAsync(Fixture, $"creds-{Guid.NewGuid():N}"[..20], "Other");
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(other);
+            await conn.ExecuteAsync(
+                """
+                INSERT INTO rejected_uploads (id, tenant_id, record_type, identity, payload, payload_bytes, reason, occurrences, first_seen_at, last_seen_at)
+                VALUES (gen_random_uuid(), @tenant, 'treatment', 'other', '{"secret":"others"}', 20, 'synthetic', 1, now(), now())
+                """, ("tenant", other));
+        }
+
+        await PostAsync("/api/v3/settings", new { identifier = "kept", date = _at.ToUnixTimeMilliseconds(), app = "AAPS", secret = "of-settings", token = "of-settings" });
+        var settings = await RowsAsync("settings");
+
+        await RunAsync();
+
+        (await RowsAsync("settings")).Should().Equal(settings).And.ContainSingle(row => row.Contains("of-settings"));
+        await using var check = await OpenPostgresAsync();
+        await check.PinTenantAsync(other);
+        await using var read = new NpgsqlCommand("SELECT payload ->> 'secret' FROM rejected_uploads WHERE tenant_id = @tenant", check);
+        read.Parameters.AddWithValue("tenant", other);
+        (await read.ExecuteScalarAsync()).Should().Be("others");
+    }
+
+    #region Notices
+
+    private sealed record Notice(string Owner, string SourceId, string Subtitle, string Metadata, string Actions, string Urgency);
+
+    private async Task<List<Notice>> NoticesAsync()
+    {
+        await using var conn = await OpenPinnedAsync();
+        await using var read = new NpgsqlCommand(
+            "SELECT user_id, source_id, subtitle, metadata_json::text, actions_json::text, urgency::text, title FROM in_app_notifications WHERE type = 'api-key-stored-in-records' AND NOT is_archived", conn);
+        await using var reader = await read.ExecuteReaderAsync();
+        var notices = new List<Notice>();
+        while (await reader.ReadAsync())
+        {
+            reader.GetString(6).Should().Be("api_key_in_records");
+            notices.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? "" : reader.GetString(3), reader.GetString(4), reader.GetString(5)));
+        }
+
+        return notices;
+    }
+
+    private async Task<Guid> KeyAsync(string column, string stored, string? label = "Synthetic key", string state = "", Guid? subject = null)
+    {
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(
+            $"INSERT INTO oauth_grants (id, tenant_id, subject_id, grant_type, scopes, label, {column}, created_at, expires_at, revoked_at) " +
+            $"VALUES (@id, @tenant, @subject, 'direct', ARRAY['*'], @label, @stored, now(), {(state == "expired" ? "now() - interval '1 day'" : "NULL")}, {(state == "revoked" ? "now()" : "NULL")})",
+            ("id", id), ("tenant", Fixture.TenantId), ("subject", subject ?? Fixture.OwnerSubjectId), ("label", label), ("stored", stored));
+        return id;
+    }
+
+    private async Task HoldAsync(params string[] values)
+    {
+        foreach (var value in values)
+            await ExecuteAsync(
+                """
+                INSERT INTO rejected_uploads (id, tenant_id, record_type, identity, payload, payload_bytes, reason, occurrences, first_seen_at, last_seen_at)
+                VALUES (gen_random_uuid(), @tenant, 'treatment', gen_random_uuid()::text, jsonb_build_object('token', @value::text), 20, 'synthetic', 1, now(), now())
+                """, ("tenant", Fixture.TenantId), ("value", value));
+    }
+
+    /// <summary>A token sent with and without its prefix, an imported Nightscout token, a hashed secret and a plain one.</summary>
+    [Fact]
+    public async Task Each_key_that_still_opens_the_site_is_told_to_each_owner_once()
+    {
+        const string digest = "0123456789abcdef0123456789abcdef01234567";
+        Guid[] keys =
+        [
+            await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_synthetic-one")),
+            await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_synthetic-two")),
+            await KeyAsync("legacy_token_digest", digest),
+            await KeyAsync("legacy_secret_hash", HashUtils.Sha1Hex("hashed-secret")),
+            await KeyAsync("legacy_secret_hash", HashUtils.Sha1Hex("plain secret of a site")),
+        ];
+        await using (var conn = await OpenPostgresAsync())
+            await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Second Owner");
+        var owners = await OwnersAsync();
+        owners.Should().HaveCountGreaterThan(1);
+        string[] values =
+            ["noc_synthetic-one", "synthetic-two", "script-0123456789abcdef", HashUtils.Sha1Hex("hashed-secret").ToUpperInvariant(), "plain secret of a site"];
+
+        await HoldAsync(values);
+        await RunAsync();
+        await HoldAsync(values);
+        await RunAsync();
+
+        var notices = await NoticesAsync();
+        notices.Select(n => (n.Owner, n.SourceId)).Should().BeEquivalentTo(
+            owners.SelectMany(owner => keys.Select(key => (owner, key.ToString()))));
+        notices.Should().OnlyContain(n => n.Actions.Contains("manage-keys") && n.Metadata.Contains("Synthetic key"));
+        notices.Should().OnlyContain(n => values.All(value => !(n.Metadata + n.Subtitle).Contains(value)));
+        values.Should().OnlyContain(value => !_log.Text.Contains(value));
+        (await RowsAsync("oauth_grants")).Where(row => keys.Any(key => row.Contains(key.ToString())))
+            .Should().OnlyContain(row => JsonNode.Parse(row["oauth_grants ".Length..])!["last_used_at"] == null, "a lookup is no use of the key");
+    }
+
+    [Fact]
+    public async Task A_key_that_opens_nothing_is_not_told()
+    {
+        await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_revoked"), state: "revoked");
+        await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_expired"), state: "expired");
+        await KeyAsync("token_hash", HashUtils.Sha256Hex("eyJhbGciOiJIUzI1NiJ9.e30.c2ln"));
+        await HoldAsync("noc_revoked", "noc_expired", "unknown", "", "eyJhbGciOiJIUzI1NiJ9.e30.c2ln");
+
+        await RunAsync();
+
+        (await NoticesAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_key_of_another_member_is_told_with_their_name()
+    {
+        Guid member;
+        await using (var conn = await OpenPostgresAsync())
+            (member, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Synthetic Member", ["glucose.read"]);
+        await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_of-member"), label: null, subject: member);
+        await HoldAsync("noc_of-member");
+
+        await RunAsync();
+
+        (await NoticesAsync()).Should().NotBeEmpty().And.OnlyContain(n =>
+            n.Subtitle == "api_key_in_records_member_subtitle" && n.Metadata.Contains("Synthetic Member") && !n.Metadata.Contains("keyName"));
+    }
+
+    private async Task<IReadOnlyList<string>> OwnersAsync()
+    {
+        using var scope = Fixture.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Identity.ITenantOwnerResolver>().GetOwnerSubjectIdsAsync(Fixture.TenantId);
+    }
+
+    #endregion
+
+    private sealed class RecordingLogger : ILogger<RemoveStoredCredentialsJob>
+    {
+        private readonly List<string> _lines = [];
+
+        public string Text => string.Join('\n', _lines);
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            _lines.Add(formatter(state, exception) + exception);
+    }
+}

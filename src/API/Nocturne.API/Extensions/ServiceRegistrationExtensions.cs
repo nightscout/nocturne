@@ -1166,6 +1166,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
+        services.AddScheduledJob<Nocturne.API.Services.Uploads.RemoveStoredCredentialsJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
         services.AddScoped<IRawMmolProfileDetector, RawMmolProfileDetector>();
