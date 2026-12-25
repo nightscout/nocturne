@@ -271,7 +271,7 @@ internal sealed class AlertDeliveryService(
         await db.SaveChangesAsync(ct);
 
         var watched = deliveries.Any(d => IsChat(d.Row.ChannelType))
-            && RelayDeliveryWatch.IsWatched(payload.Severity, await rules.GetScopeClassOfInstanceAsync(alertInstanceId, ct));
+            && relayWatch.IsWatched(payload.Severity, await rules.GetScopeOfInstanceAsync(alertInstanceId, ct));
         foreach (var (delivery, channel) in deliveries)
         {
             await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);

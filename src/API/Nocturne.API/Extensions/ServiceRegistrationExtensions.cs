@@ -551,6 +551,7 @@ public static class ServiceRegistrationExtensions
         services.AddTransient<UndecryptableSecretScanner>();
         services.AddHostedService<InstanceKeyChangeService>();
         services.AddScheduledJob<KeyRingNoticeJob>();
+        services.AddScheduledJob<MyLifeEndingNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 
@@ -1167,6 +1168,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
+        services.AddScheduledJob<BackfillAapsPumpModesJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
@@ -1450,6 +1452,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();
         services.AddScoped<IMetadataPublisher, MetadataPublisher>();
+        services.AddScoped<ICopiedRecords, CopiedRecords>();
         services.AddScoped<IConnectorPublisher, InProcessConnectorPublisher>();
         services.AddConnectors(
             configuration,

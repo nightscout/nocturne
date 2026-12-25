@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -1632,10 +1633,10 @@ public class NightscoutOpenSpanRecheckTests
         public FakeNightscoutTreatments Upstream { get; } = new(version) { Now = Now };
         public FakeTimeProvider Clock { get; } = new(Now);
 
-        private NightscoutLookups _lookups = new();
+        private RecordLookups _lookups = new();
 
         /// <summary>Forgets what is held in memory alone.</summary>
-        public void Restart() => _lookups = new NightscoutLookups();
+        public void Restart() => _lookups = new RecordLookups();
 
         public InMemoryConnectorStateStore State { get; } = NewState();
 

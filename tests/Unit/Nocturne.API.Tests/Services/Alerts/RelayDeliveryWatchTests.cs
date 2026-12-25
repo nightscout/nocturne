@@ -40,18 +40,39 @@ public class RelayDeliveryWatchTests
             .AddScoped(_ => _deliveries.Object)
             .BuildServiceProvider();
         return new RelayDeliveryWatch(
-            services.GetRequiredService<IServiceScopeFactory>(), _time, NullLogger<RelayDeliveryWatch>.Instance);
+            services.GetRequiredService<IServiceScopeFactory>(), _time, new RuleScopeClassifier(NullLogger<RuleScopeClassifier>.Instance), NullLogger<RelayDeliveryWatch>.Instance);
     }
 
     [Theory]
     [InlineData(AlertRuleSeverity.Critical, RuleScopeClass.High, true)]
     [InlineData(AlertRuleSeverity.Warning, RuleScopeClass.Low, true)]
-    [InlineData(AlertRuleSeverity.Info, RuleScopeClass.Composite, true)]
     [InlineData(AlertRuleSeverity.Warning, RuleScopeClass.High, false)]
     [InlineData(AlertRuleSeverity.Info, RuleScopeClass.Undirected, false)]
     public void Urgent_and_low_alerts_are_watched(AlertRuleSeverity severity, RuleScopeClass scope, bool watched)
     {
-        RelayDeliveryWatch.IsWatched(severity, scope).Should().Be(watched);
+        Watch().IsWatched(severity, new RuleScope(scope, AlertConditionType.Threshold, "{}")).Should().Be(watched);
+    }
+
+    /// <summary>A low or a fall counts whatever the class, which only decides what a mute silences.</summary>
+    [Theory]
+    [InlineData(RuleScopeClass.Undirected, """{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData(RuleScopeClass.Composite, """{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData((RuleScopeClass)(-1), """{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData(RuleScopeClass.Undirected, """{"type":"rate_of_change","rate_of_change":{"operator":"<=","value":-3}}""", true)]
+    [InlineData(RuleScopeClass.Undirected, """{"type":"glucose_change","glucose_change":{"operator":"<=","value":-30,"window_minutes":15}}""", true)]
+    [InlineData(RuleScopeClass.Undirected, """{"type":"glucose_change","glucose_change":{"operator":">=","value":30,"window_minutes":15}}""", false)]
+    public void An_alert_on_a_low_or_a_fall_is_watched(RuleScopeClass scope, string condition, bool watched)
+    {
+        var body = $$$"""{"schema_version":2,"operator":"or","conditions":[{{{condition}}}]}""";
+
+        Watch().IsWatched(AlertRuleSeverity.Warning, new RuleScope(scope, AlertConditionType.Composite, body)).Should().Be(watched);
+    }
+
+    [Fact]
+    public void An_alert_whose_rule_is_gone_is_watched_only_when_urgent()
+    {
+        Watch().IsWatched(AlertRuleSeverity.Critical, null).Should().BeTrue();
+        Watch().IsWatched(AlertRuleSeverity.Warning, null).Should().BeFalse();
     }
 
     [Fact]

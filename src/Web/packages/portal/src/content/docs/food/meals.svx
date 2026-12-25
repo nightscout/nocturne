@@ -34,7 +34,9 @@ is attributed to specific foods, and how much is not.
 Meals are grouped by day, newest first, with per-day carb totals. Each row shows
 the time, a label, the carbs and the insulin. The label is the food's name when
 one food is attributed, a summary when several are, and otherwise the meal name
-for that time of day: Breakfast, Lunch, Snack, Dinner, Late Night.
+for that time of day: Breakfast, Lunch, Snack, Dinner, Late Night. Days and times
+follow the time zone in the profile settings, and the page names that zone when
+your own clock is different. If no time zone is set, they are in UTC.
 
 <Screenshot id="meals-list" />
 
