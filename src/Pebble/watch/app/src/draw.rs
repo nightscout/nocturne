@@ -539,6 +539,7 @@ fn draw_footer(canvas: &Canvas, fonts: &Fonts, metrics: &Metrics, row: Rect, foo
             let date = date_text();
             let (left_text, left_color) = match left {
                 FooterLeft::NoPhone => (c"No phone", Color::White),
+                FooterLeft::ClockBehind => (c"Watch clock is behind", Color::White),
                 FooterLeft::Notice(notice) => (notice.as_c_str(), Color::White),
                 FooterLeft::Date => (date.as_c_str(), secondary()),
             };

@@ -99,7 +99,7 @@ sides check the numbers.
 | 10000 | JsReady   | phone > watch | PebbleKit JS has started |
 | 10001 | Refresh   | watch > phone | Send the current data now. The watch sends it on start, when the phone link comes back, and on `JsReady` |
 | 10002 | Source    | phone > watch | `0` none, `1` Nocturne (PebbleKit JS), `2` Prelude |
-| 10003 | ReadingTime | phone > watch | Unix seconds of the reading. A message without it carries no reading. An older reading than the one held is ignored, and one more than 5 minutes ahead of the watch clock is refused |
+| 10003 | ReadingTime | phone > watch | Unix seconds of the reading. A message without it carries no reading. An older reading than the one held is ignored, and one more than 5 minutes ahead of the watch clock is refused: the footer then says "Watch clock is behind" until a reading is accepted |
 | 10004 | ValueText | phone > watch | cstring, the value in the reader's units ("6.4", "117") |
 | 10005 | DeltaText | phone > watch | cstring, signed change ("+0.2", "-4"), or empty |
 | 10006 | Trend     | phone > watch | `0` none, `1` TripleUp, `2` DoubleUp, `3` SingleUp, `4` FortyFiveUp, `5` Flat, `6` FortyFiveDown, `7` SingleDown, `8` DoubleDown, `9` TripleDown |

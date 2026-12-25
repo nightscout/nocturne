@@ -343,6 +343,8 @@ pub struct GlucoseState {
     pub auth_code: Text<16>,
     pub auth_url: Text<96>,
     pub notice: Text<64>,
+    /// The last reading was refused as dated ahead, so the watch clock is probably behind.
+    pub clock_behind: bool,
 }
 
 impl Default for GlucoseState {
@@ -365,6 +367,7 @@ impl GlucoseState {
             auth_code: Text::new(),
             auth_url: Text::new(),
             notice: Text::new(),
+            clock_behind: false,
         }
     }
 
@@ -415,10 +418,15 @@ impl GlucoseState {
             applied.persist = true;
         }
 
+        let clock_was_behind = self.clock_behind;
+        if forgotten.is_some() {
+            self.clock_behind = false;
+        }
         if self.apply_reading(message, now) {
             applied.redraw = true;
             applied.persist = true;
         }
+        applied.redraw |= self.clock_behind != clock_was_behind;
 
         if let Some(level) = message.uint(Key::AlertLevel) {
             let level = AlertLevel::from_wire(level);
@@ -449,18 +457,20 @@ impl GlucoseState {
     }
 
     /// True when the reading or graph changed. A reading dated in the future is refused, and one
-    /// held from the future gives way to any reading.
+    /// held from the future gives way to any reading. Sets [`Self::clock_behind`] by it.
     fn apply_reading(&mut self, message: &impl Message, now: i64) -> bool {
         let Some(time) = message.uint(Key::ReadingTime).filter(|&t| t != 0) else {
             return false;
         };
         let horizon = now.saturating_add(FUTURE_TOLERANCE_SECONDS);
         if i64::from(time) > horizon {
+            self.clock_behind = true;
             return false;
         }
         if time < self.reading.time && i64::from(self.reading.time) <= horizon {
             return false;
         }
+        self.clock_behind = false;
 
         let before = (self.reading, self.graph);
         self.reading = Reading {
@@ -606,6 +616,42 @@ mod tests {
 
         assert!(!applied.persist);
         assert_eq!(state.reading.time, 1_000);
+    }
+
+    #[test]
+    fn a_refused_reading_marks_the_clock_until_one_is_accepted() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&reading_message(1_000)), 1_000);
+        assert!(!state.clock_behind);
+
+        let refused = state.apply(&Fake(&reading_message(2_000)), 1_000);
+        assert!(state.clock_behind && refused.redraw && !refused.persist);
+        assert!(!state.apply(&Fake(&reading_message(2_000)), 1_000).redraw);
+
+        state.apply(&Fake(&reading_message(900)), 1_000);
+        assert!(
+            state.clock_behind,
+            "an older reading that is ignored says nothing about the clock"
+        );
+        state.apply(&Fake(&[(Key::Notice, Value::Text(b""))]), 1_000);
+        assert!(state.clock_behind);
+
+        let accepted = state.apply(&Fake(&reading_message(1_000)), 1_000);
+        assert!(!state.clock_behind);
+        assert!(
+            accepted.redraw && !accepted.persist,
+            "the reading held already is accepted, and only the notice changes"
+        );
+    }
+
+    #[test]
+    fn forget_clears_the_clock_mark() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&reading_message(2_000)), 1_000);
+        assert!(state.clock_behind);
+
+        let applied = state.apply(&Fake(&[(Key::Forget, Value::Int(1))]), 1_000);
+        assert!(!state.clock_behind && applied.redraw && !applied.persist);
     }
 
     #[test]
