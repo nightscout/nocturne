@@ -61,10 +61,10 @@
 
   // Display bounds come from the same backend conversion as the plotted values.
   const A1C_ZONES: { key: string; label: string; swatch: string }[] = [
-    { key: "healthy", label: "Non-diabetic range", swatch: "var(--gri-zone-a)" },
-    { key: "target", label: "Type 1 diabetes target", swatch: "var(--gri-zone-b)" },
-    { key: "high", label: "Elevated", swatch: "var(--gri-zone-d)" },
-    { key: "veryHigh", label: "Very high", swatch: "var(--gri-zone-e)" },
+    { key: "healthy", label: "Non-diabetic range", swatch: "var(--ehba1c-zone-healthy)" },
+    { key: "target", label: "Type 1 diabetes target", swatch: "var(--ehba1c-zone-target)" },
+    { key: "high", label: "Elevated", swatch: "var(--ehba1c-zone-high)" },
+    { key: "veryHigh", label: "Very high", swatch: "var(--ehba1c-zone-very-high)" },
   ];
 
   const ZOOM_PRESETS: { key: string; label: string; months: number | null }[] = [
@@ -160,11 +160,17 @@
   });
   const latest = $derived(chartData.length > 0 ? chartData[chartData.length - 1] : undefined);
 
+  function isShown(date: Date): boolean {
+    return !zoom || (date >= zoom[0] && date <= zoom[1]);
+  }
+
+  /** Of the period the chart shows. */
   const extremes = $derived.by(() => {
-    if (chartData.length === 0) return undefined;
-    let highest = chartData[0];
-    let lowest = chartData[0];
-    for (const p of chartData) {
+    const shown = chartData.filter((point) => isShown(point.date));
+    if (shown.length === 0) return undefined;
+    let highest = shown[0];
+    let lowest = shown[0];
+    for (const p of shown) {
       if (p.estimatedA1cPercent > highest.estimatedA1cPercent) highest = p;
       if (p.estimatedA1cPercent < lowest.estimatedA1cPercent) lowest = p;
     }
@@ -339,7 +345,7 @@
     let nearest: Date | null = null;
     let nearestDistance = reach;
     for (const labPoint of labChartPoints) {
-      if (zoom && (labPoint.date < zoom[0] || labPoint.date > zoom[1])) continue;
+      if (!isShown(labPoint.date)) continue;
       if (Math.abs(yScale(labPoint.displayValue) - pointerY) > reach) continue;
       const distance = Math.abs(xScale(labPoint.date) - pointerX);
       if (distance <= nearestDistance) {
@@ -351,10 +357,7 @@
     const key = dateKey(nearest);
     return {
       date: nearest,
-      labs: labChartPoints.filter(
-        (point) =>
-          dateKey(point.date) === key && (!zoom || (point.date >= zoom[0] && point.date <= zoom[1]))
-      ),
+      labs: labChartPoints.filter((point) => dateKey(point.date) === key && isShown(point.date)),
     };
   }
 
@@ -493,7 +496,7 @@
           />
         </div>
       {:else}
-        {#if latest && extremes}
+        {#if latest}
           <div class="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-1">
             <div>
               <span class="text-3xl font-semibold tabular-nums">
@@ -507,6 +510,7 @@
               Weighted mean glucose: {bgText(latest.weightedAverageGlucoseMgdl)}
               {bgLabel()}
             </div>
+            {#if extremes}
             <div class="text-sm text-muted-foreground">
               Highest:
               <span class="font-medium text-foreground">
@@ -521,6 +525,7 @@
               </span>
               ({formatLongDate(extremes.lowest.date)})
             </div>
+            {/if}
           </div>
         {/if}
 

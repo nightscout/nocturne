@@ -618,6 +618,102 @@ describe("timeline periods and zones", () => {
     }
   });
 
+  const figures = () =>
+    ["Highest:", "Lowest:"].map((name) =>
+      page.getByText(name).element().textContent?.replace(/\s+/g, " ").trim()
+    );
+  const estimate = (date: string, percent: number) => ({
+    ...timelinePoints[0],
+    date,
+    estimatedA1cPercent: percent,
+    a1cDisplay: { percent, mmolMol: percent * 7 },
+  });
+  const figure = (name: string, percent: string, date: Date) =>
+    `${name}: ${percent}% (${formatLongDate(date)})`;
+
+  it("takes Highest and Lowest from the period shown, on screen and on paper", async () => {
+    const sparseLength = timelinePoints.length;
+    timelinePoints.push(
+      estimate("2024-11-01", 7.9),
+      estimate("2025-05-19", 7.5),
+      estimate("2025-05-20", 6.8),
+      estimate("2025-08-20", 6.6)
+    );
+    try {
+      applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+      await render(EHbA1cPage, {});
+      await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+      const all = [
+        figure("Highest", "7.90", new Date(2024, 10, 1)),
+        figure("Lowest", "5.90", new Date(2025, 0, 1)),
+      ];
+      const threeMonths = [
+        figure("Highest", "6.80", new Date(2025, 4, 20)),
+        figure("Lowest", "6.60", new Date(2025, 7, 20)),
+      ];
+      expect(figures()).toEqual(all);
+
+      await page.getByRole("button", { name: "3 months", exact: true }).click();
+      await expect.poll(figures).toEqual(threeMonths);
+      await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+      expect(figures()).toEqual(threeMonths);
+      await expect.element(page.getByText("Highest:")).toBeVisible();
+      await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+
+      await page.getByRole("button", { name: "All", exact: true }).click();
+      await expect.poll(figures).toEqual(all);
+    } finally {
+      await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+      timelinePoints.length = sparseLength;
+    }
+  });
+
+  it("shows no Highest or Lowest for a period without an estimate", async () => {
+    labResults.push({ ...labResults[0], id: "late-lab", measuredAt: "2025-08-31" });
+    try {
+      applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+      await render(EHbA1cPage, {});
+      await expect.element(page.getByText("Highest:")).toBeVisible();
+      await page.getByRole("button", { name: "3 months", exact: true }).click();
+      await expect.element(page.getByText("Highest:")).not.toBeInTheDocument();
+      await expect.element(page.getByText("Lowest:")).not.toBeInTheDocument();
+      await expect.element(page.getByText("latest estimate")).toBeVisible();
+    } finally {
+      labResults.pop();
+    }
+  });
+
+  it("prints the zone names beside the limits and in the key", async () => {
+    try {
+      applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+      await render(EHbA1cPage, {});
+      await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+      await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+      const printed = (testId: string) =>
+        page
+          .getByTestId(testId)
+          .elements()
+          .filter((element) => element.checkVisibility({ visibilityProperty: true }))
+          .map((element) => element.textContent?.replace(/ \(?[\d.].*$/, "").trim());
+      expect(printed("ehba1c-boundary-below")).toEqual([
+        "Non-diabetic range",
+        "Type 1 diabetes target",
+      ]);
+      expect(printed("ehba1c-boundary-above")).toEqual(["Type 1 diabetes target", "Elevated"]);
+      expect(printed("ehba1c-zone-key")).toEqual([
+        "Non-diabetic range",
+        "Type 1 diabetes target",
+        "Elevated",
+        "Very high",
+      ]);
+      for (const rule of page.getByTestId("ehba1c-boundary").elements()) {
+        expect(getComputedStyle(rule).strokeDasharray).not.toBe("none");
+      }
+    } finally {
+      await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+    }
+  });
+
   it.each(["percent", "mmol/mol"] as const)(
     "renders in-domain zone rules and hard gradient transitions in %s",
     async (units) => {
@@ -643,6 +739,12 @@ describe("timeline periods and zones", () => {
         );
       });
       expect(transitions).toHaveLength(2);
+      expect([...new Set(stops.map((stop) => stop.getAttribute("stop-color")))]).toEqual([
+        "var(--ehba1c-zone-very-high)",
+        "var(--ehba1c-zone-high)",
+        "var(--ehba1c-zone-target)",
+        "var(--ehba1c-zone-healthy)",
+      ]);
     }
   );
 });

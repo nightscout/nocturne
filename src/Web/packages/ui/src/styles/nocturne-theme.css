@@ -68,6 +68,13 @@
   --gri-zone-d: oklch(0.7 0.17 55); /* Orange */
   --gri-zone-e: oklch(0.6 0.2 25); /* Red - worst glycemia */
 
+  /* HbA1c zones, low to high: the colour of a thin line where it is in the zone, held at 3:1 or
+     better on the page and a card. Apart from the GRI zones, which colour areas. */
+  --ehba1c-zone-healthy: oklch(0.5 0.115 158);
+  --ehba1c-zone-target: oklch(0.625 0.15 125);
+  --ehba1c-zone-high: oklch(0.57 0.155 45);
+  --ehba1c-zone-very-high: oklch(0.45 0.18 25);
+
   /* Data Exclusion - semi-transparent overlays for excluded data regions */
   --data-exclusion-compression-low: rgba(255, 165, 0, 0.15); /* Orange tint for compression lows */
   --data-exclusion-sensor-error: rgba(255, 0, 0, 0.1); /* Red tint for sensor errors */
@@ -128,6 +135,10 @@
     --severity-info: oklch(0.707 0.165 254.624);
     --severity-info-foreground: oklch(0.21 0.034 264.665);
     --glucose-heatmap-outside: oklch(0.53 0.06 300);
+    --ehba1c-zone-healthy: oklch(0.72 0.15 158);
+    --ehba1c-zone-target: oklch(0.87 0.18 120);
+    --ehba1c-zone-high: oklch(0.75 0.16 55);
+    --ehba1c-zone-very-high: oklch(0.63 0.22 25);
     /* Data Exclusion - Dark Mode - slightly higher opacity for visibility on dark backgrounds */
     --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
     --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);

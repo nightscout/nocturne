@@ -31,8 +31,8 @@ const lines = (angle: number, gap: number): Texture => ({ kind: "lines", angle, 
 const solid: Texture = { kind: "solid" };
 
 /**
- * Lightest to heaviest, for scales whose steps are ordered by severity (GRI zones, eHbA1c zones,
- * detection confidence): heavier ink means worse.
+ * Lightest to heaviest, for scales whose steps are ordered by severity (GRI zones, detection
+ * confidence): heavier ink means worse.
  */
 const ORDINAL: readonly Texture[] = [
   solid,

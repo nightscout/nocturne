@@ -33,12 +33,13 @@ Above the chart, the report shows:
 
 - Your **latest estimate**, with its date.
 - The **Weighted mean glucose** that the latest estimate uses.
-- The **Highest** and **Lowest** estimates, with their dates.
+- The **Highest** and **Lowest** estimates in the period that the chart shows,
+  with their dates.
 
 ### The chart
 
-The line is your eHbA1c over time. The shaded zones behind the line show these
-ranges:
+The line is your eHbA1c over time. The color of the line shows the zone that
+each value is in. The zones are:
 
 | Zone | HbA1c |
 |------|-------|
@@ -47,11 +48,27 @@ ranges:
 | Elevated | 7.0-9.0% |
 | Very high | Above 9.0% |
 
+A dashed line marks the limit between two zones. The name and the range of each
+zone are above and below the dashed line, at the right of the chart.
+
 Each lab result shows as a triangle. Move the pointer over the chart to see the
 eHbA1c on that day, and any lab result from the same day.
 
 The report shows HbA1c in percent by default. If you chose mmol/mol in your
 settings, the report shows mmol/mol, and the zones change to match.
+
+### The period
+
+The chart opens on all your years. To see a shorter period, select **3 months**,
+**6 months** or **1 year** above the chart. Each of these periods ends on the
+most recent day on the chart. You can also drag across the strip below the chart
+to select any period.
+
+The dates of the period show below the chart. **Highest** and **Lowest** change
+to match the period. The latest estimate does not change. To see all your years
+again, select **All** or **Reset zoom**.
+
+If you print the report, the printed chart shows the same period.
 
 ## How to use it
 
@@ -76,6 +93,6 @@ then confirm.
 - **Lab results do not change the estimate.** The estimate uses only your
   glucose readings. Lab results show on the chart for comparison only.
 - **All years at once.** This report does not use the date range. It shows
-  every year that has data.
+  every year that has data, until you select a shorter period on the chart.
 - **The name and the unit.** You can choose the name (for example, HbA1c or
   A1c) and the unit in your settings. The report uses your choice.
