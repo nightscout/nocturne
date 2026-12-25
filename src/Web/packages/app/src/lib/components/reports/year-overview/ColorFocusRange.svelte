@@ -293,7 +293,7 @@
     index === 0 ? `${metricLabel} focus minimum` : `${metricLabel} focus maximum`;
 </script>
 
-<svelte:window onclick={endPress} />
+<svelte:window onclick={endPress} onpointercancel={endPress} />
 
 {#snippet addButton()}
   <Button
@@ -501,6 +501,8 @@
       <div
         class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 tabular-nums"
         bind:this={row}
+        role="group"
+        aria-label={`${metricLabel} color controls`}
         onpointerdown={() => (pressed = true)}
         onfocusin={() => (heldItems ??= sortedItems)}
         onfocusout={releaseRow}
