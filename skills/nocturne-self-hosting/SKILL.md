@@ -157,7 +157,7 @@ The proxy must send three headers. Without them sign-in loads but returns 403:
 | `X-Forwarded-Host` | The original request host |
 
 The certificate must cover the base domain, `*.<base domain>` and, for share links,
-`*.share.<base domain>`. Configurations for nginx, Traefik and Caddy are at
+`*.share.<base domain>`. Configurations for nginx, Traefik, Caddy and Cosmos Cloud are at
 <https://getnocturne.dev/docs/installation/reverse-proxy>.
 
 For problems after the install, use the `nocturne-troubleshooting` skill.

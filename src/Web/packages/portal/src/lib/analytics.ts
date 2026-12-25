@@ -78,6 +78,7 @@ export const INSTALL_STEP_IDS = [
   "nginx",
   "traefik",
   "caddy",
+  "cosmos",
   "next-steps",
 ] as const;
 

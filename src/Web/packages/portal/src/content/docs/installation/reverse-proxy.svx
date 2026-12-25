@@ -7,6 +7,7 @@ installSteps:
   nginx: nginx
   traefik: traefik
   caddy: caddy
+  cosmos-cloud: cosmos
   next-steps: next-steps
 ---
 
@@ -298,6 +299,51 @@ issuance for arbitrary names.
   <code>reverse_proxy</code> as the wildcard block above.
 
 </Callout>
+
+## Cosmos Cloud
+
+[Cosmos](https://cosmos-cloud.io) can serve Nocturne, with one limit: each URL in Cosmos
+answers one hostname. A pattern such as `*.nocturne.example.com` does not work, because
+Cosmos then sends the pattern to Nocturne in `X-Forwarded-Host`. Thus you add one URL for
+the base domain and one URL for each site.
+
+1. On the server that runs Cosmos, install Nocturne without its own proxy:
+
+   ```bash
+   curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/install.sh -o install.sh
+   sudo EDGE=proxy BASE_DOMAIN=nocturne.example.com bash install.sh
+   ```
+
+   Do not import the Nocturne compose file into Cosmos. That file starts Caddy, which needs
+   the same ports as Cosmos.
+
+2. In Cosmos, add a new URL with these settings:
+
+   | Setting | Value |
+   |---------|-------|
+   | Mode | Proxy |
+   | Target URL | `http://127.0.0.1:8080` |
+   | Use Host | On, with the host `nocturne.example.com` |
+   | Authentication Required | Off. Nocturne has its own sign-in, and phone apps cannot use the sign-in of Cosmos. |
+   | Disable Header Hardening | On. If it is off, Cosmos replaces headers of Nocturne, and other websites cannot show your share links or your clock. |
+
+3. Add a second URL with the same settings and the host of your first site, for example
+   `anna.nocturne.example.com`. The first part is the slug that you enter when you create
+   the site. Do this for each site that you create later.
+
+The target address is correct for Cosmos with host networking, which its installation
+command uses. A Cosmos container on a different network cannot connect to `127.0.0.1` of
+the server.
+
+Each certificate has one hostname, so you do not need wildcard certificates or access to
+your DNS provider. In DNS, a wildcard record still covers all of the sites.
+
+A public share link has a hostname of its own, `{token}.share.nocturne.example.com`. It needs
+its own URL in Cosmos, or it does not open. If you make many share links, use a different
+proxy.
+
+Nocturne includes Watchtower, which updates its containers. Do not let Cosmos update the
+same containers.
 
 ## Client addresses and the exposed port
 

@@ -63,7 +63,7 @@ sudo curl -fL "https://github.com/docker/compose/releases/latest/download/docker
 sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 ```
 
-Turn on the Podman socket. The Compose tool and the automatic updates use it.
+Start the Podman socket. The Compose tool and the automatic updates use it.
 
 **With root:**
 
@@ -155,8 +155,8 @@ correct.
 
 ## Step 5: Start Nocturne with the server
 
-Podman does not start these containers after a restart of the server, unless you tell it
-to. Podman has a service for this, but most versions of it skip the restart policy that
+By default, Podman does not start these containers after a restart of the server.
+Podman has a service for this, but most versions of it skip the restart policy that
 Nocturne uses. Add that policy.
 
 **With root:**
