@@ -124,6 +124,7 @@ public class SitePlacementRepository(
         await using var ctx = await contextFactory.CreateAsync(ct);
         var row = SitePlacementMapper.ToEntity(placement);
         ctx.SitePlacements.Add(row);
+        var stored = SitePlacementMapper.ToDomainModel(row);
         try
         {
             await SaveAsync(ctx, row.DeviceEventId, ct);
@@ -133,8 +134,9 @@ public class SitePlacementRepository(
             return null;
         }
 
-        // A history-clamped writer can store a site it may not read, so what it stored answers it.
-        return await ReadAsync(ctx, row.Id, ct) ?? SitePlacementMapper.ToDomainModel(row);
+        // A history-clamped writer can store a site it may not read. What it wrote answers it, and not the row, which
+        // now holds the end and the source that events hidden from it gave.
+        return await ReadAsync(ctx, row.Id, ct) ?? stored;
     }
 
     /// <inheritdoc />
@@ -145,8 +147,9 @@ public class SitePlacementRepository(
             return null;
 
         row.EditKeepingSyncKey(() => SitePlacementMapper.UpdateEntity(row, placement));
+        var stored = SitePlacementMapper.ToDomainModel(row);
         await SaveAsync(ctx, row.DeviceEventId, ct);
-        return await ReadAsync(ctx, row.Id, ct) ?? SitePlacementMapper.ToDomainModel(row);
+        return await ReadAsync(ctx, row.Id, ct) ?? stored;
     }
 
     /// <inheritdoc />
@@ -198,6 +201,21 @@ public class SitePlacementRepository(
             ? new(SitePlacementKind.Injection,
                 injection.Timestamp, injection.PatientDeviceId, injection.DataSource, injection.CorrelationId, injection.UtcOffset)
             : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyCollection<Guid>> GetEventsServingAsync(SitePlacement placement, CancellationToken ct = default)
+    {
+        if (placement.Kind == SitePlacementKind.Injection)
+            return [];
+
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        string[] types = [.. SiteEvents.About(placement.Kind).Select(t => t.ToString())];
+        var (since, until) = (placement.Timestamp - SiteWear.SameChange, placement.Timestamp + SiteWear.TakenOverWithin);
+        return await ctx.DeviceEvents.AsNoTracking()
+            .Where(e => e.Id == placement.DeviceEventId
+                || types.Contains(e.EventType) && e.Timestamp >= since && e.Timestamp <= until)
+            .Select(e => e.Id).ToListAsync(ct);
     }
 
     /// <inheritdoc />

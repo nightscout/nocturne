@@ -67,8 +67,11 @@ public sealed class WornSite
 
     public Guid? PatientDeviceId { get; init; }
 
-    /// <summary>The event that placed it. Settling sets it on a placement a change took over.</summary>
+    /// <summary>The event that placed it, or the change that took it over.</summary>
     public Guid? DeviceEventId { get; set; }
+
+    /// <summary>Whether <see cref="DeviceEventId"/> is a change that took it over, which is worked out anew.</summary>
+    public bool TakenOver { get; set; }
 
     /// <summary>The end, kept as it is when <see cref="EndSetByUser"/>, and else worked out anew.</summary>
     public DateTime? RemovedAt { get; set; }
@@ -77,7 +80,10 @@ public sealed class WornSite
 
     public Guid? ClosedByDeviceEventId { get; set; }
 
-    /// <summary>Whether it belongs to a tracker run, so it was worn from the start of that run and was not put in for a later change.</summary>
+    /// <summary>
+    /// Whether it was recorded for a tracker run, so it was worn from the start of that run and was not put in for a
+    /// later change.
+    /// </summary>
     public bool HasRun { get; init; }
 
     /// <summary>When a person ended the tracker run the placement belongs to, which takes the site out too.</summary>
@@ -99,7 +105,7 @@ public static class SiteWear
 {
     /// <summary>
     /// How long after a change another type of change is a second record of it, as when AAPS sends a site change
-    /// and the pump's connector a cannula change.
+    /// and the pump's connector a cannula change, and a site recorded with no event is the one that change put in.
     /// </summary>
     public static readonly TimeSpan SameChange = TimeSpan.FromHours(2);
 
@@ -117,7 +123,10 @@ public static class SiteWear
     /// </summary>
     /// <param name="worn">The placements of one kind that were worn at <paramref name="from"/> or put in later.</param>
     /// <param name="events">The events about that kind from <see cref="LeadIn"/> before <paramref name="from"/> on.</param>
-    /// <param name="from">Nothing before this changes: a placement that came out earlier is not in <paramref name="worn"/>.</param>
+    /// <param name="from">
+    /// Nothing before this changes: a placement that came out earlier is not in <paramref name="worn"/>. It is
+    /// <see cref="SameChange"/> before what was written, since a site can be recorded that long after its change.
+    /// </param>
     /// <param name="placing">The events that have a live placement, one that came out before <paramref name="from"/> too.</param>
     /// <param name="lifeOf">The rated life of a sensor of a device with its grace period, or null when it is not known.</param>
     public static void Settle(
@@ -127,14 +136,27 @@ public static class SiteWear
         foreach (var site in worn.Where(s => !s.EndSetByUser))
             (site.RemovedAt, site.ClosedByDeviceEventId) = (null, null);
 
-        var changes = new List<Change>();
         var types = new Dictionary<Guid, (DeviceEventType Type, DateTime At)>();
         var timeline = events.Select(e => (e.At, Event: (SiteWearEvent?)e, Ended: (WornSite?)null))
             .Concat(worn.Where(s => s.RunEndedAt >= from).Select(s => (At: s.RunEndedAt!.Value, Event: (SiteWearEvent?)null, Ended: (WornSite?)s)))
             .OrderBy(t => t.At).ThenBy(t => t.Event is null).ThenBy(t => t.Event?.Id ?? t.Ended!.Id)
             .ToList();
+        var known = new List<Change>();
+        var changes = new List<SiteWearEvent>();
         foreach (var e in timeline.Select(t => t.Event).OfType<SiteWearEvent>())
+        {
             types[e.Id] = (e.Type, e.At);
+            if (SiteEvents.Of(e.Type)?.Role is SiteEventRole.Change && !IsRepeat(known, e))
+                changes.Add(e);
+        }
+
+        var isNew = changes.Select(c => c.Id).ToHashSet();
+        var given = placing.ToHashSet();
+        foreach (var site in worn.Where(s => s.TakenOver && s.DeviceEventId is { } id && types.TryGetValue(id, out var taker) && taker.At >= from))
+        {
+            given.Remove(site.DeviceEventId!.Value);
+            (site.DeviceEventId, site.TakenOver) = (null, false);
+        }
 
         foreach (var (at, deviceEvent, ended) in timeline)
         {
@@ -146,15 +168,15 @@ public static class SiteWear
             }
 
             var role = SiteEvents.Of(deviceEvent!.Type)?.Role;
-            var isRepeat = role is SiteEventRole.Change && IsRepeat(changes, deviceEvent);
-            if (at < from || isRepeat || role is null)
+            if (at < from || role is null || role is SiteEventRole.Change && !isNew.Contains(deviceEvent.Id))
                 continue;
 
-            if (role is SiteEventRole.Change && !placing.Contains(deviceEvent.Id))
-                TakeOver(worn, deviceEvent);
+            if (role is SiteEventRole.Change && !given.Contains(deviceEvent.Id))
+                TakeOver(worn, deviceEvent, changes);
 
             var others = worn.Where(s => s.DeviceEventId != deviceEvent.Id && s.PlacedAt < at && s.IsWornAt(at)
-                && !(role is SiteEventRole.Change && IsOfSameChange(s, deviceEvent, types))).ToList();
+                && !(role is SiteEventRole.Change && IsOfSameChange(s, deviceEvent, types))
+                && !(role is SiteEventRole.End && IsForNextChange(s, at, worn))).ToList();
             foreach (var site in others.Where(s => IsAbout(deviceEvent, s, others.Count)).ToList())
             {
                 if (site.EndSetByUser)
@@ -172,16 +194,33 @@ public static class SiteWear
         deviceEvent.PatientDeviceId is { } device && site.PatientDeviceId is { } worn ? device == worn : wornCount == 1;
 
     /// <summary>
-    /// Gives the change the newest placement that no event placed. One that belongs to a tracker run is only taken by
-    /// a record of the change that the run started with.
+    /// Gives the change the placement no event placed that is nearest to it: one put in before it, or one recorded
+    /// just after it and before the next change. One that was recorded for a tracker run is only taken by a record of
+    /// the change that the run started with.
     /// </summary>
-    private static void TakeOver(IReadOnlyList<WornSite> worn, SiteWearEvent change)
+    private static void TakeOver(IReadOnlyList<WornSite> worn, SiteWearEvent change, IReadOnlyList<SiteWearEvent> changes)
     {
-        var candidates = worn.Where(s => s.DeviceEventId is null && s.PlacedAt >= change.At - (s.HasRun ? SameChange : TakenOverWithin) && s.IsWornAt(change.At)).ToList();
-        var taken = candidates.Where(s => IsAbout(change, s, candidates.Count)).MaxBy(s => s.PlacedAt);
+        var free = worn.Where(s => s.DeviceEventId is null).ToList();
+        var before = free.Where(s => s.PlacedAt >= change.At - (s.HasRun ? SameChange : TakenOverWithin) && s.IsWornAt(change.At)).ToList();
+        var after = free.Where(s => s.PlacedAt > change.At && s.PlacedAt <= change.At + SameChange
+            && !changes.Any(c => c.At > change.At && c.At <= s.PlacedAt && MayBeOfOneDevice(c.PatientDeviceId, s.PatientDeviceId))).ToList();
+        var taken = before.Where(s => IsAbout(change, s, before.Count))
+            .Concat(after.Where(s => IsAbout(change, s, after.Count)))
+            .MinBy(s => (s.PlacedAt - change.At).Duration());
         if (taken is not null)
-            taken.DeviceEventId = change.Id;
+            (taken.DeviceEventId, taken.TakenOver) = (change.Id, true);
     }
+
+    /// <summary>
+    /// Whether <paramref name="site"/> was put in for the change that is still to come, and the end at
+    /// <paramref name="at"/> is that of the one worn before it: a sensor is stopped just before the soaked one starts.
+    /// </summary>
+    private static bool IsForNextChange(WornSite site, DateTime at, IReadOnlyList<WornSite> worn) =>
+        site is { DeviceEventId: null, HasRun: false } && site.PlacedAt >= at - TakenOverWithin
+        && worn.Any(s => s.PlacedAt < site.PlacedAt && MayBeOfOneDevice(s.PatientDeviceId, site.PatientDeviceId)
+            && (s.RemovedAt is not { } removed || removed >= at - SameChange));
+
+    private static bool MayBeOfOneDevice(Guid? one, Guid? other) => one is null || other is null || one == other;
 
     /// <summary>
     /// Whether another type of record of the change that put <paramref name="site"/> in is <paramref name="change"/>:
@@ -198,7 +237,7 @@ public static class SiteWear
     /// </summary>
     private static bool IsRepeat(List<Change> changes, SiteWearEvent change)
     {
-        var latest = changes.FindLast(c => c.PatientDeviceId is null || change.PatientDeviceId is null || c.PatientDeviceId == change.PatientDeviceId);
+        var latest = changes.FindLast(c => MayBeOfOneDevice(c.PatientDeviceId, change.PatientDeviceId));
         if (latest is not null && change.At - latest.At <= SameChange && latest.Types.Add(change.Type))
             return true;
 

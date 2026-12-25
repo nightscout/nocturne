@@ -34,7 +34,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </para>
 /// <para>
 /// It runs with the history clamp lifted (<see cref="HistoryClampLiftExtensions"/>): a sensor worn for days was placed
-/// before a clamped writer's window, and the event they add still ends it. Nothing it reads is answered.
+/// before a clamped writer's window, and the event they add still ends it. Nothing it reads or works out is answered
+    /// to them: a repository answers from a read of its own.
 /// </para>
 /// </remarks>
 internal static class SitePlacementSettlement
@@ -50,7 +51,8 @@ internal static class SitePlacementSettlement
         /// <summary>When each source that the save restores was deleted.</summary>
         public Dictionary<Guid, DateTime> Restored { get; } = [];
 
-        public List<ISiteSource> Given { get; } = [];
+        /// <summary>The site each write gave its record, held here since the row loses it once it is stored.</summary>
+        public List<(V4TimeSeriesEntityBase Row, InlineSite Site)> Given { get; } = [];
 
         public HashSet<Guid> Runs { get; } = [];
 
@@ -124,8 +126,8 @@ internal static class SitePlacementSettlement
     private static void ReadSource<T>(EntityEntry entry, T row, Changes changes, params ReadOnlySpan<string> also)
         where T : V4TimeSeriesEntityBase, ISiteSource
     {
-        if (entry.State is not EntityState.Deleted and not EntityState.Detached && row.InlineSite is not null)
-            changes.Given.Add(row);
+        if (entry.State is not EntityState.Deleted and not EntityState.Detached && row.InlineSite is { } site)
+            changes.Given.Add((row, site));
         if (entry.State is not EntityState.Modified)
             return;
 
@@ -251,9 +253,8 @@ internal static class SitePlacementSettlement
     private static async Task<int> GiveAsync(NocturneDbContext db, Changes changes, CancellationToken ct)
     {
         List<Guid> touched = [];
-        foreach (var given in changes.Given.Cast<V4TimeSeriesEntityBase>().DistinctBy(s => s.Id))
+        foreach (var (given, site) in changes.Given.DistinctBy(g => g.Row.Id))
         {
-            var site = ((ISiteSource)given).InlineSite!;
             ((ISiteSource)given).InlineSite = null;
             var kind = KindPlacedBy(given);
             if (kind is null || given.DeletedAt is not null)
@@ -337,6 +338,13 @@ internal static class SitePlacementSettlement
                 }
 
                 var entry = db.Entry(placement);
+                if (placement is { TakenOver: true, DeletedAt: null } && (source.DeletedAt is not null || source.Kind is null))
+                {
+                    await GiveUpAsync(db, entry, placement, ct);
+                    changes.SettleFrom(Enum.Parse<SitePlacementKind>(placement.Kind), placement.Timestamp);
+                    continue;
+                }
+
                 Follow(db, entry, placement, source, changes);
                 if (source.DeletedAt is null && placement.DeletedAt is not null
                     && !await PlacedBy(db.SitePlacements, type, [source.Id]).AnyAsync(ct))
@@ -349,6 +357,18 @@ internal static class SitePlacementSettlement
         }
 
         return written;
+    }
+
+    /// <summary>
+    /// Takes from <paramref name="placement"/> the change that took it over and is gone. A person recorded it before
+    /// that change was known, so it stays.
+    /// </summary>
+    private static async Task GiveUpAsync(NocturneDbContext db, EntityEntry entry, SitePlacementEntity placement, CancellationToken ct)
+    {
+        if ((await RunsStartedByAsync(db, [placement], ct)).ContainsValue(placement.TrackerInstanceId ?? Guid.Empty))
+            Set(entry, nameof(SitePlacementEntity.TrackerInstanceId), null);
+        Set(entry, nameof(SitePlacementEntity.DeviceEventId), null);
+        Set(entry, nameof(SitePlacementEntity.TakenOver), false);
     }
 
     /// <summary>Gives a placement the deletion, kind, device and, unless a person set it, the time of its source.</summary>
@@ -506,6 +526,7 @@ internal static class SitePlacementSettlement
     private static async Task<int> SettleEndsAsync(
         NocturneDbContext db, SitePlacementKind kind, DateTime from, CancellationToken ct)
     {
+        from -= SiteWear.SameChange;
         var name = kind.ToString();
         var rows = await db.SitePlacements
             .Where(p => p.Kind == name && (p.RemovedAt == null || p.RemovedAt >= from || p.Timestamp >= from))
@@ -516,7 +537,7 @@ internal static class SitePlacementSettlement
         string[] types = [.. SiteEvents.About(kind).Select(t => t.ToString())];
         var since = from - SiteWear.LeadIn;
         var events = await db.DeviceEvents.AsNoTracking()
-            .Where(e => types.Contains(e.EventType) && e.Timestamp >= since)
+            .Where(e => types.Contains(e.EventType) && e.Timestamp >= since && !e.IsDuplicate)
             .Select(e => new { e.Id, e.Timestamp, e.EventType, e.PatientDeviceId })
             .ToListAsync(ct);
         Guid[] eventIds = [.. events.Select(e => e.Id)];
@@ -525,6 +546,9 @@ internal static class SitePlacementSettlement
             .Select(p => p.DeviceEventId!.Value).ToListAsync(ct)).ToHashSet();
         var lives = await SensorLivesAsync(db, kind, [.. rows.Select(r => r.PatientDeviceId), .. events.Select(e => e.PatientDeviceId)], ct);
         await LinkRunsAsync(db, rows, ct);
+        var runOfTaker = await RunsStartedByAsync(db, [.. rows.Where(r => r.TakenOver)], ct);
+        bool HasRunOfTaker(SitePlacementEntity row) =>
+            row.TrackerInstanceId is { } run && runOfTaker.TryGetValue(row.Id, out var started) && run == started;
         var endedRuns = await RunsEndedByHandAsync(db, rows, ct);
 
         var worn = rows.Select(r => new WornSite
@@ -533,27 +557,47 @@ internal static class SitePlacementSettlement
             PlacedAt = r.Timestamp,
             PatientDeviceId = r.PatientDeviceId,
             DeviceEventId = r.DeviceEventId,
+            TakenOver = r.TakenOver,
             RemovedAt = r.RemovedAt,
             EndSetByUser = r.RemovedAtSetByUser,
             ClosedByDeviceEventId = r.ClosedByDeviceEventId,
-            HasRun = r.TrackerInstanceId is not null,
+            HasRun = r.TrackerInstanceId is not null && !HasRunOfTaker(r),
             RunEndedAt = r.TrackerInstanceId is { } run && endedRuns.TryGetValue(run, out var endedAt) ? endedAt : null,
         }).ToList();
         SiteWear.Settle(
             worn, events.Select(e => new SiteWearEvent(e.Id, e.Timestamp, DeviceEventMapper.EventTypeOf(e.EventType), e.PatientDeviceId)),
             from, placing, device => device is { } id && lives.TryGetValue(id, out var life) ? life : null);
 
+        var written = 0;
+        List<Guid> touched = [];
+        var moved = rows.Zip(worn).Where(p => p.First.DeviceEventId != p.Second.DeviceEventId).ToList();
+        foreach (var (row, site) in moved)
+        {
+            touched.AddRange(new[] { row.DeviceEventId, site.DeviceEventId }.OfType<Guid>());
+            var entry = db.Entry(row);
+            if (HasRunOfTaker(row))
+                Set(entry, nameof(SitePlacementEntity.TrackerInstanceId), null);
+            Set(entry, nameof(SitePlacementEntity.DeviceEventId), null);
+        }
+
+        // An event has one live placement at a time, so each is given up before another takes it.
+        if (moved.Count > 0)
+            written += await db.SaveChangesAsync(ct);
+
         foreach (var (row, site) in rows.Zip(worn))
         {
             var entry = db.Entry(row);
             Set(entry, nameof(SitePlacementEntity.DeviceEventId), site.DeviceEventId);
+            Set(entry, nameof(SitePlacementEntity.TakenOver), site.TakenOver);
             Set(entry, nameof(SitePlacementEntity.RemovedAt), site.RemovedAt);
             Set(entry, nameof(SitePlacementEntity.ClosedByDeviceEventId), site.ClosedByDeviceEventId);
         }
 
         // A change that took a placement over may have started a run, which the placement belongs to from now on.
         await LinkRunsAsync(db, rows, ct);
-        return await db.SaveChangesAsync(ct);
+        written += await db.SaveChangesAsync(ct);
+        await TouchAsync(db, touched, ct);
+        return written;
     }
 
     /// <summary>The rated life of the sensors of each device with its grace period, where the catalog gives one.</summary>
@@ -575,16 +619,32 @@ internal static class SitePlacementSettlement
             .ToDictionary(d => d.Id, d => TimeSpan.FromDays(d.Cgm!.SensorDurationDays) + TimeSpan.FromHours(d.Cgm.GraceHours ?? 0));
     }
 
-    /// <summary>Gives each placement with no run the run of its kind that its event started, or that its event records the start of.</summary>
+    /// <summary>Gives each placement with no run the one <see cref="RunsStartedByAsync"/> names.</summary>
     private static async Task LinkRunsAsync(NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, CancellationToken ct)
     {
-        var unlinked = rows.Where(r => r is { TrackerInstanceId: null, DeviceEventId: not null }).ToList();
-        if (unlinked.Count == 0)
-            return;
+        var unlinked = rows.Where(r => r.TrackerInstanceId is null).ToList();
+        var runs = await RunsStartedByAsync(db, unlinked, ct);
+        foreach (var row in unlinked)
+        {
+            if (runs.TryGetValue(row.Id, out var run))
+                Set(db.Entry(row), nameof(SitePlacementEntity.TrackerInstanceId), run);
+        }
+    }
 
-        Guid[] events = [.. unlinked.Select(r => r.DeviceEventId!.Value)];
+    /// <summary>
+    /// For each of <paramref name="rows"/>, by its id, the run of its kind that its event started, or that its event
+    /// records the start of.
+    /// </summary>
+    private static async Task<Dictionary<Guid, Guid>> RunsStartedByAsync(
+        NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, CancellationToken ct)
+    {
+        Guid[] events = [.. rows.Select(r => r.DeviceEventId).OfType<Guid>()];
+        if (events.Length == 0)
+            return [];
+
         string[] started = [.. events.Select(id => id.ToString())];
         var recorded = (await db.DeviceEvents.AsNoTracking()
+                .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])
                 .Where(e => events.Contains(e.Id) && e.DataSource == DataSources.Tracker)
                 .Select(e => new { e.Id, e.DataSource, e.SyncIdentifier }).ToListAsync(ct))
             .Select(e => (e.Id, Run: TrackerStartEvent.RunStartedBy(e.DataSource, e.SyncIdentifier)))
@@ -594,7 +654,8 @@ internal static class SitePlacementSettlement
             .Where(r => byHand.Contains(r.Id) || r.StartTreatmentId != null && started.Contains(r.StartTreatmentId))
             .Select(r => new { r.Id, r.StartTreatmentId, r.Definition.Category })
             .ToListAsync(ct);
-        foreach (var row in unlinked)
+        var result = new Dictionary<Guid, Guid>();
+        foreach (var row in rows.Where(r => r.DeviceEventId is not null))
         {
             var id = row.DeviceEventId!.Value;
             var run = runs
@@ -602,8 +663,25 @@ internal static class SitePlacementSettlement
                 .Where(r => SiteEvents.KindFollowedBy(r.Category)?.ToString() == row.Kind)
                 .OrderBy(r => r.Id).FirstOrDefault();
             if (run is not null)
-                Set(db.Entry(row), nameof(SitePlacementEntity.TrackerInstanceId), run.Id);
+                result[row.Id] = run.Id;
         }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Keeps the ends that <paramref name="runs"/>, about to be deleted, gave their placements: a person said then that
+    /// it came out, and no event says it again. The caller saves.
+    /// </summary>
+    public static async Task KeepEndsOfRunsAsync(
+        NocturneDbContext db, IQueryable<TrackerInstanceEntity> runs, CancellationToken ct)
+    {
+        var ended = await db.SitePlacements
+            .Where(p => p.ClosedByDeviceEventId == null && !p.RemovedAtSetByUser
+                && runs.Any(r => r.Id == p.TrackerInstanceId && r.CompletedAt == p.RemovedAt))
+            .ToListAsync(ct);
+        foreach (var placement in ended)
+            placement.RemovedAtSetByUser = true;
     }
 
     /// <summary>

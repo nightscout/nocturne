@@ -1,5 +1,7 @@
+using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -277,6 +279,123 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
     }
 
     [Fact]
+    public async Task An_earlier_change_imported_late_takes_the_site_from_the_later_one()
+    {
+        await StartAsync();
+        var site = await SiteAsync(Day0);
+        var later = await EventAsync(Day0.AddHours(40));
+        var laterRun = await RunAsync(TrackerCategory.Cannula, Day0.AddHours(40), later);
+        (await OfAsync(later)).TrackerInstanceId.Should().Be(laterRun);
+
+        var before = await UpdatedAsync(later);
+        var first = await EventAsync(Day0.AddHours(5));
+
+        (await StoredAsync()).Should().ContainSingle().Which.Should().Match<SitePlacementEntity>(p =>
+            p.Id == site && p.DeviceEventId == first && p.RemovedAt == Day0.AddHours(40) && p.ClosedByDeviceEventId == later && p.TrackerInstanceId == null);
+        (await UpdatedAsync(later)).Should().BeAfter(before, "it no longer serves the site");
+    }
+
+    [Theory]
+    [InlineData(-3)]
+    [InlineData(1)]
+    public async Task A_change_that_took_a_site_over_and_is_deleted_gives_it_back(double siteHours)
+    {
+        await StartAsync();
+        var change = await EventAsync(Day0);
+        var before = await UpdatedAsync(change);
+        var site = await SiteAsync(Day0.AddHours(siteHours));
+        (await OfAsync(change)).Id.Should().Be(site);
+        (await UpdatedAsync(change)).Should().BeAfter(before, "it serves the site from now on");
+
+        await EditAsync<DeviceEventEntity>(change, e => e.DeletedAt = DateTime.UtcNow);
+        (await StoredAsync()).Should().ContainSingle().Which.Should().Match<SitePlacementEntity>(p =>
+            p.DeviceEventId == null && !p.TakenOver && p.DeletedAt == null && p.RemovedAt == null);
+
+        await EditAsync<DeviceEventEntity>(change, e => e.DeletedAt = null);
+        (await OfAsync(change)).Id.Should().Be(site);
+    }
+
+    [Fact]
+    public async Task Two_sites_go_to_two_changes_when_a_change_between_them_comes_late()
+    {
+        await StartAsync();
+        var pump = await DeviceAsync("dexcom-g7");
+        var one = await SiteAsync(Day0, device: pump);
+        var two = await SiteAsync(Day0.AddHours(30), device: pump);
+        var last = await EventAsync(Day0.AddHours(40), device: pump);
+        (await OfAsync(last)).Id.Should().Be(two);
+        var first = await EventAsync(Day0.AddHours(10), device: pump);
+
+        (await OfAsync(first)).Should().Match<SitePlacementEntity>(p => p.Id == one && p.RemovedAt == Day0.AddHours(40));
+        (await OfAsync(last)).Should().Match<SitePlacementEntity>(p => p.Id == two && p.RemovedAt == null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_settlement_that_deadlocks_runs_again_and_stores_the_site(bool outerTransaction)
+    {
+        await StartAsync();
+        var deadlock = new DeadlockOnce();
+        await using var db = TestContexts.Context(database.AppConnectionString, _tenant, [deadlock], o => o.EnableRetryOnFailure());
+        var row = new DeviceEventEntity
+        {
+            Id = Guid.CreateVersion7(), EventType = nameof(DeviceEventType.SiteChange), Timestamp = Day0, InlineSite = Belly,
+        };
+        db.DeviceEvents.Add(row);
+
+        if (outerTransaction)
+            await db.ExecuteInTransactionAsync(token => db.SaveChangesAsync(token));
+        else
+            await db.SaveChangesAsync();
+
+        deadlock.Threw.Should().BeTrue();
+        (await OfAsync(row.Id)).BodySite.Should().Be(nameof(BodySite.FrontLeftLowerAbdomen));
+    }
+
+    /// <summary>Fails the first insert of a placement as PostgreSQL ends one of two transactions that wait for each other.</summary>
+    private sealed class DeadlockOnce : DbCommandInterceptor
+    {
+        public bool Threw { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Threw || !command.CommandText.Contains("INSERT INTO site_placements", StringComparison.Ordinal))
+                return ValueTask.FromResult(result);
+
+            Threw = true;
+            throw new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_that_is_deleted_leaves_the_end_a_person_gave_its_site(bool withDefinition)
+    {
+        await StartAsync();
+        var id = await EventAsync(Day0, site: Belly);
+        var run = await RunAsync(TrackerCategory.Cannula, Day0, id);
+        var repository = new Nocturne.Infrastructure.Data.Repositories.TrackerRepository(new SuppliedContextFactory(() => Context()), TimeProvider.System);
+        await repository.CompleteInstanceAsync(run, CompletionReason.Completed, completedAt: Day0.AddDays(2));
+        Guid definition;
+        await using (var db = Context())
+            definition = (await db.TrackerInstances.SingleAsync(r => r.Id == run)).DefinitionId;
+
+        (withDefinition ? await repository.DeleteDefinitionAsync(definition) : await repository.DeleteInstanceAsync(run)).Should().BeTrue();
+        await EditAsync<SitePlacementEntity>((await OfAsync(id)).Id, p => p.Notes = "sore");
+
+        (await OfAsync(id)).Should().Match<SitePlacementEntity>(p => p.TrackerInstanceId == null && p.RemovedAt == Day0.AddDays(2));
+    }
+
+    private async Task<DateTime> UpdatedAsync(Guid deviceEvent)
+    {
+        await using var db = Context();
+        return (await db.DeviceEvents.AsNoTracking().SingleAsync(e => e.Id == deviceEvent)).SysUpdatedAt;
+    }
+
+    [Fact]
     public async Task A_start_past_the_life_in_the_catalog_closes_the_sensor()
     {
         await StartAsync();
@@ -317,10 +436,11 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
 
         await PrimaryAsync(primary, copy);
         (await StoredAsync()).Should().ContainSingle().Which.Should().Match<SitePlacementEntity>(p =>
-            p.DeviceEventId == primary && p.DeletedAt == null && p.Timestamp == Day0.AddMinutes(1));
+            p.DeviceEventId == primary && p.DeletedAt == null && p.Timestamp == Day0.AddMinutes(1) && p.RemovedAt == null);
 
         await PrimaryAsync(copy, primary);
-        (await StoredAsync()).Should().ContainSingle().Which.DeviceEventId.Should().Be(copy);
+        (await StoredAsync()).Should().ContainSingle().Which.Should().Match<SitePlacementEntity>(p =>
+            p.DeviceEventId == copy && p.RemovedAt == null);
     }
 
     [Theory]
@@ -426,6 +546,21 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
             .Should().Equal(Day0.AddDays(2.5), Day0.AddDays(5), null);
         stored.Single(p => p.DeviceEventId == deleted).DeletedAt.Should().NotBeNull();
         (await repository.SettleAllAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_running_sensor_needs_a_site_until_one_of_its_own_device_is_worn()
+    {
+        await StartAsync();
+        var (cgm, other) = (await DeviceAsync("dexcom-g7"), await DeviceAsync("dexcom-g7"));
+        var change = await EventAsync(Day0, DeviceEventType.SensorChange, device: cgm);
+        var run = await RunAsync(TrackerCategory.Sensor, Day0, change);
+        await SiteAsync(Day0.AddDays(-5), SitePlacementKind.Sensor, other);
+        var repository = new SitePlacementRepository(new SuppliedContextFactory(() => Context()));
+        (await repository.GetRunsWithoutSiteAsync()).Should().Equal(new RunWithoutSite(run, SitePlacementKind.Sensor));
+
+        await SiteAsync(Day0.AddDays(1), SitePlacementKind.Sensor, cgm);
+        (await repository.GetRunsWithoutSiteAsync()).Should().BeEmpty();
     }
 
     private async Task<Guid> RunAsync(TrackerCategory category, DateTime at, Guid startedBy)

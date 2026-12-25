@@ -48,6 +48,12 @@ public interface ISitePlacementRepository
     /// </summary>
     Task<SiteRun?> GetRunAsync(Guid trackerInstanceId, CancellationToken ct = default);
 
+    /// <summary>
+    /// The device events whose served <c>location</c> a write of <paramref name="placement"/> can change: its own, and
+    /// each change that can take it over (<see cref="SiteWear"/>).
+    /// </summary>
+    Task<IReadOnlyCollection<Guid>> GetEventsServingAsync(SitePlacement placement, CancellationToken ct = default);
+
     /// <summary>What each zone was used for up to <paramref name="now"/>, one for each zone and kind.</summary>
     Task<IReadOnlyList<SiteZoneUse>> GetZoneUsesAsync(DateTime now, CancellationToken ct = default);
 

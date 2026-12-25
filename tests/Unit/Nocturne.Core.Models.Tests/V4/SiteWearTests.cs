@@ -140,6 +140,92 @@ public class SiteWearTests
     }
 
     [Fact]
+    public void A_stop_just_before_the_change_ends_the_old_sensor_and_leaves_the_soaked_one()
+    {
+        var old = Site(At(0), Cgm, Event(DeviceEventType.SensorChange, At(0), Cgm));
+        var soaked = Site(At(9, 12), Cgm);
+        var stop = Event(DeviceEventType.SensorStop, At(10), Cgm);
+        var again = Event(DeviceEventType.SensorStop, At(10, 0.05), Cgm);
+        var change = Event(DeviceEventType.SensorChange, At(10, 0.1), Cgm);
+
+        Settle([old, soaked], stop, again, change);
+
+        (old.RemovedAt, old.ClosedByDeviceEventId).Should().Be((At(10), stop.Id));
+        (soaked.DeviceEventId, soaked.RemovedAt).Should().Be((change.Id, (DateTime?)null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_stop_ends_a_sensor_with_no_event_when_no_older_one_of_its_device_is_worn(bool otherDevice)
+    {
+        var site = Site(At(1), Cgm);
+        var other = Site(At(0), OtherCgm);
+
+        Settle(otherDevice ? [other, site] : [site], Event(DeviceEventType.SensorStop, At(2), Cgm));
+
+        site.RemovedAt.Should().Be(At(2));
+        other.RemovedAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(2.01, false)]
+    public void A_site_recorded_just_after_its_change_belongs_to_it_and_the_next_change_ends_it(double hours, bool taken)
+    {
+        var change = Event(DeviceEventType.SiteChange, At(0), Pump);
+        var site = Site(At(0, hours), Pump);
+        var next = Event(DeviceEventType.SiteChange, At(1, 12), Pump);
+
+        Settle([site], change, next);
+
+        (site.DeviceEventId, site.RemovedAt).Should().Be(taken ? (change.Id, next.At) : (next.Id, (DateTime?)null));
+    }
+
+    [Fact]
+    public void A_site_recorded_after_a_second_change_belongs_to_that_one()
+    {
+        var failed = Event(DeviceEventType.SiteChange, At(0), Pump);
+        var copy = Event(DeviceEventType.CannulaChange, At(0, 0.6), Pump);
+        var second = Event(DeviceEventType.SiteChange, At(0, 0.5), Pump);
+        var site = Site(At(0, 0.7), Pump);
+
+        Settle([site], failed, second, copy);
+
+        site.DeviceEventId.Should().Be(second.Id);
+    }
+
+    [Fact]
+    public void Events_that_arrive_in_any_order_give_the_same_sites()
+    {
+        SiteWearEvent[] events =
+        [
+            Event(DeviceEventType.SiteChange, At(0, 1), Pump), Event(DeviceEventType.CannulaChange, At(0, 1.5), Pump),
+            Event(DeviceEventType.SiteChange, At(1, 16), Pump), Event(DeviceEventType.PodDeactivated, At(3), Pump),
+            Event(DeviceEventType.SiteChange, At(3, 0.2), Pump),
+        ];
+        DateTime[] placedAt = [At(0), At(0, 1.7), At(1, 17), At(2, 12)];
+        var random = new Random(5);
+        var answers = Enumerable.Range(0, 200).Select(_ =>
+        {
+            var sites = placedAt.Select((at, i) => new WornSite { Id = new Guid(i + 1, 0, 0, new byte[8]), PlacedAt = at, PatientDeviceId = Pump }).ToList();
+            var known = new List<SiteWearEvent>();
+            foreach (var e in events.OrderBy(_ => random.Next()))
+            {
+                known.Add(e);
+                var from = e.At - SiteWear.SameChange;
+                SiteWear.Settle(
+                    [.. sites.Where(s => s.RemovedAt is null || s.RemovedAt >= from || s.PlacedAt >= from)],
+                    known.Where(k => k.At >= from - SiteWear.LeadIn), from, sites.Select(s => s.DeviceEventId).OfType<Guid>().ToHashSet(), _ => null);
+            }
+
+            return string.Join(";", sites.Select(s => $"{s.DeviceEventId} {s.RemovedAt:O} {s.ClosedByDeviceEventId}"));
+        }).Distinct().ToList();
+
+        answers.Should().ContainSingle();
+    }
+
+    [Fact]
     public void A_change_with_a_site_of_its_own_takes_none_over()
     {
         var change = Event(DeviceEventType.SensorChange, At(1), Cgm);

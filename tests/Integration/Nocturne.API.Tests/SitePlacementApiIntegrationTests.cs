@@ -3,8 +3,11 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -204,6 +207,77 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         stored.Select(p => (string?)p!["bodySite"]).Should().Equal("Back Left Buttock", "Front Left Lower Abdomen");
         ((DateTimeOffset)stored[0]!["removedAt"]!).Should().Be(Now.AddHours(-1));
         stored[0]!["deviceEventId"].Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("{\"location\":\"<none>\"}")]
+    [InlineData("{\"arrow\":\"Up\"}")]
+    [InlineData("{\"location\":\"<none>\",\"arrow\":\"<none>\"}")]
+    public async Task An_upload_that_names_no_zone_leaves_the_site_its_event_took_over(string sent)
+    {
+        var site = await ReadAsync(
+            await PostAsync(new { kind = "InfusionSite", zone = "Back Left Buttock", orientation = "Left", placedAt = Now.AddHours(-2), notes = "sore" }), HttpStatusCode.Created);
+        var upload = JsonNode.Parse(sent)!.AsObject();
+        upload["eventType"] = "Site Change";
+        upload["created_at"] = Now.AddHours(-1).ToString("O");
+        await ReadAsync(await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(upload)));
+
+        var stored = (await ListAsync()).Should().ContainSingle().Subject!;
+        ((string?)stored["id"], (string?)stored["bodySite"], (string?)stored["orientation"], (string?)stored["notes"])
+            .Should().Be(((string?)site["id"], "Back Left Buttock", "Left", "sore"));
+        stored["deviceEventId"].Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task The_same_change_from_a_second_source_does_not_end_its_site()
+    {
+        async Task<string> FromAsync(string source, DateTimeOffset at, object? site) => (string)(await ReadAsync(
+            await AuthenticatedClient.PostAsJsonAsync(Events, new { timestamp = at, eventType = "SiteChange", dataSource = source, site }), HttpStatusCode.Created))["id"]!;
+        await FromAsync("one", Now.AddHours(-5), new { zone = "Back Left Buttock" });
+        var copy = await FromAsync("two", Now.AddHours(-5).AddMinutes(1), null);
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.DeviceEvents.CountAsync(e => e.IsDuplicate)).Should().Be(1, copy);
+        (await ListAsync()).Should().ContainSingle().Which!["removedAt"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_site_recorded_after_its_change_is_told_as_that_treatment()
+    {
+        var change = await EventAsync(Now.AddMinutes(-30));
+        await ReadAsync(await PostAsync(new { kind = "InfusionSite", zone = "Back Left Buttock", placedAt = Now.AddMinutes(-20) }), HttpStatusCode.Created);
+
+        (await ListAsync($"?deviceEventId={change}")).Should().ContainSingle();
+        var served = (await ReadAsync(await AuthenticatedClient.GetAsync("/api/v1/treatments?count=10"))).AsArray();
+        served.Should().ContainSingle().Which!["location"]!.GetValue<string>().Should().Be("Back Left Buttock");
+    }
+
+    [Fact]
+    public async Task A_writer_of_recent_history_is_not_told_of_changes_before_it()
+    {
+        await EventAsync(Now.AddDays(-20));
+        var clamped = await CreateHistoryClampedClientAsync();
+        var created = await ReadAsync(
+            await clamped.PostAsJsonAsync(Placements, new { kind = "InfusionSite", zone = "Back Left Buttock", placedAt = Now.AddDays(-25) }), HttpStatusCode.Created);
+
+        (created["removedAt"], created["closedByDeviceEventId"], created["deviceEventId"]).Should().Be((null, null, null));
+        ((DateTimeOffset)(await ListAsync()).Should().ContainSingle().Subject!["removedAt"]!).Should().Be(Now.AddDays(-20));
+    }
+
+    [Fact]
+    public async Task A_share_that_may_read_all_it_can_be_given_is_refused_the_sites()
+    {
+        await EventAsync(Now.AddHours(-1), site: new { zone = "Back Left Buttock" });
+        using var owner = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        var link = await ReadAsync(await owner.PostAsync("/api/v4/share/rotate", null));
+        (await owner.PutAsJsonAsync("/api/v4/share/scopes", new { scopes = Scope.PublicShareScopes })).EnsureSuccessStatusCode();
+        ((MemoryCache)Fixture.Services.GetRequiredService<IMemoryCache>()).Clear();
+        using var share = Fixture.CreateApexClient();
+        share.DefaultRequestHeaders.Host = new Uri((string)link["url"]!).Authority;
+        (await share.GetAsync("/api/v4/glucose/sensor")).StatusCode.Should().Be(HttpStatusCode.OK, "the share itself works");
+
+        foreach (var path in new[] { Placements, $"{Rotation}/zones?kind=Sensor", $"{Rotation}/runs-without-site", $"{Rotation}/settings" })
+            (await share.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
     }
 
     [Fact]

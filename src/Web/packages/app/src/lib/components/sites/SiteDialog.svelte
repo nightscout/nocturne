@@ -102,7 +102,7 @@
 <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
   <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-lg" data-testid="site-dialog">
     <Dialog.Header>
-      <Dialog.Title>{placement ? "Edit site" : "Add site"}</Dialog.Title>
+      <Dialog.Title>{placement ? "Edit body site" : "Add body site"}</Dialog.Title>
       <Dialog.Description>{siteKindLabel(kind)}</Dialog.Description>
     </Dialog.Header>
 

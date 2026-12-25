@@ -38,6 +38,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 maxLength: 1000,
                 nullable: true);
 
+            migrationBuilder.AddColumn<bool>(
+                name: "taken_over",
+                table: "site_placements",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
             migrationBuilder.CreateTable(
                 name: "site_rotation_settings",
                 columns: table => new
@@ -129,6 +136,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
             migrationBuilder.DropColumn(
                 name: "notes",
+                table: "site_placements");
+
+            migrationBuilder.DropColumn(
+                name: "taken_over",
                 table: "site_placements");
 
             migrationBuilder.AddForeignKey(

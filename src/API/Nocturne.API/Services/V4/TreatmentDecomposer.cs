@@ -2700,9 +2700,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// and writes the result. Returns the ids of the events whose placement it wrote.
     /// </summary>
     /// <remarks>
-    /// An event this batch <paramref name="created"/> can have taken over a site a person recorded shortly before
-    /// (<see cref="V4Models.SiteWear"/>). When the upload names another zone, that site was the one before it: it is
-    /// given up again, with the zone the person set, and the event gets one of its own.
+    /// An event this batch <paramref name="created"/> can have taken over a site a person recorded
+    /// (<see cref="V4Models.SiteWear"/>). The upload was made without knowing of that site, so naming no zone leaves it
+    /// as it is. An upload that names another zone than a site put in before the event means that the site was the one
+    /// before it: it is given up again, with the zone the person set, and the event gets one of its own. A site
+    /// recorded after the event is the person's word on the same change, and stays.
     /// </remarks>
     private async Task<IReadOnlySet<Guid>> EditSitePlacementsAsync(
         IReadOnlyList<(V4Models.DeviceEvent Event, V4Models.SitePlacementKind Kind, Treatment Treatment)> sent,
@@ -2715,20 +2717,30 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         foreach (var (deviceEvent, kind, treatment) in sent)
         {
             var current = stored.GetValueOrDefault(deviceEvent.Id);
+            if (current is { PlacedAtSetByUser: true } && created.Contains(deviceEvent.Id))
+            {
+                if (current.Timestamp > deviceEvent.Timestamp
+                    || V4Models.SiteWire.Edit(null, treatment.Location, treatment.Arrow) is not V4Models.SiteEdit.Place { Site: var named })
+                    continue;
+
+                if ((named.BodySite, named.RawBodySite) != (current.BodySite, current.RawBodySite))
+                {
+                    current.DeviceEventId = null;
+                    placed.Add(current);
+                    current = null;
+                }
+                else if ((current.Orientation, current.RawOrientation) != (null, null))
+                {
+                    continue;
+                }
+            }
+
             var edit = V4Models.SiteWire.Edit(
                 current is null ? null : V4Models.SiteState.Of(current), treatment.Location, treatment.Arrow);
             if (edit is V4Models.SiteEdit.Remove)
             {
                 removed.Add(current!);
                 continue;
-            }
-
-            if (current is { PlacedAtSetByUser: true } && created.Contains(deviceEvent.Id)
-                && edit is V4Models.SiteEdit.Place { Site.BodySite: var zone } && zone != current.BodySite)
-            {
-                current.DeviceEventId = null;
-                placed.Add(current);
-                current = null;
             }
 
             if (edit is V4Models.SiteEdit.Place { Site: var site } && Placed(deviceEvent, kind, site, current) is { } placement)

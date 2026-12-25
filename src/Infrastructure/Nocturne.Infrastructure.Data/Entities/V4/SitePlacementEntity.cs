@@ -40,6 +40,13 @@ public class SitePlacementEntity : V4TimeSeriesEntityBase
     [Column("device_event_id")]
     public Guid? DeviceEventId { get; set; }
 
+    /// <summary>
+    /// Whether <see cref="DeviceEventId"/> is a change that took over a placement recorded with no event. A person's
+    /// own record then outlives that change, and an earlier one that is imported later takes it instead.
+    /// </summary>
+    [Column("taken_over")]
+    public bool TakenOver { get; set; }
+
     [Column("bolus_id")]
     public Guid? BolusId { get; set; }
 

@@ -239,13 +239,11 @@ public class SitePlacementController(
     }
 
     /// <summary>
-    /// Runs <paramref name="write"/> so that v1 and v3 clients, and a followed Nightscout, are told of the treatment
+    /// Runs <paramref name="write"/> so that v1 and v3 clients, and a followed Nightscout, are told of the treatments
     /// whose <c>location</c> and <c>arrow</c> it changes.
     /// </summary>
     private Task<T> AnnouncingAsync<T>(SitePlacement placement, Func<Task<T>> write, CancellationToken ct) =>
-        placement.DeviceEventId is { } deviceEvent
-            ? this.AnnouncingRowsAsync(typeof(DeviceEvent), [deviceEvent], write, ct)
-            : write();
+        this.AnnouncingRowsAsync(typeof(DeviceEvent), () => placements.GetEventsServingAsync(placement, ct), write, ct);
 
     /// <summary>
     /// <paramref name="placement"/> as this caller may see it. A site takes its source from its event, which for a

@@ -41,6 +41,7 @@ public static class SitePlacementMapper
         entity.RawBodySite = model.RawBodySite;
         entity.Orientation = model.Orientation?.ToString();
         entity.RawOrientation = model.RawOrientation;
+        entity.TakenOver = entity.TakenOver && entity.DeviceEventId == model.DeviceEventId;
         entity.DeviceEventId = model.DeviceEventId;
         entity.BolusId = model.BolusId;
         entity.BasalInjectionId = model.BasalInjectionId;
