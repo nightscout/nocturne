@@ -1373,7 +1373,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var replacement = extrasList.SingleOrDefault()
                     ?? new V4Models.DeviceStatusExtras
                     {
-                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
+                        CorrelationId = alone.CorrelationId,
+                        Timestamp = alone.Timestamp,
+                        Device = alone.Device,
+                        UtcOffset = alone.UtcOffset,
                     };
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)
