@@ -21,8 +21,6 @@
 
 <ChartClipPath>
   {#each notes as note, i (markerKey(note.id, note.time, i))}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <g
       transform="translate({chartCtx.xScale(note.time)}, {y})"
       data-testid="note-marker"

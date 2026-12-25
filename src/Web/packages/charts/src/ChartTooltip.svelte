@@ -347,7 +347,10 @@
           label={note.label}
           value={note.value}
           color={note.color}
-          classes={{ value: "max-w-56 whitespace-normal wrap-anywhere line-clamp-6" }}
+          classes={{
+            label: "max-w-32 whitespace-normal wrap-anywhere",
+            value: "max-w-56 whitespace-normal wrap-anywhere line-clamp-6",
+          }}
         />
       {/each}
       {@render tooltipExtras?.({ time: data.time })}

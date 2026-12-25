@@ -9,6 +9,7 @@ import {
   bgCheckTooltipRow,
   glucoseTooltipRow,
   invalidReadingTooltipRow,
+  noteTooltipRows,
   readingValue,
 } from "./tooltip-rows.js";
 import { createStaticChartView } from "./view/chart-data-view.svelte.js";
@@ -38,6 +39,39 @@ function chartWithCheck(glucoseUnits: GlucoseUnits, mgdl = 126, locale = "en-US"
     labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels,
   };
 }
+
+describe("noteTooltipRows", () => {
+  const note = (id: string, minutes: number, author?: string) => ({
+    id,
+    time: at(minutes).getTime(),
+    text: `text ${id}`,
+    author,
+    standsAlone: false,
+  });
+  const chart = {
+    view: createStaticChartView({
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        notes: [note("late", 32), note("early", 28, "Anna"), note("far", 35)],
+      }),
+      range: { from: at(0), to: at(60) },
+    }),
+    labels: {
+      note: "Note",
+      noteFrom: (author: string) => `Note from ${author}`,
+    } as ChartLabels,
+  };
+
+  it("lists every note near the time, oldest first, with its writer", () => {
+    expect(noteTooltipRows(chart, at(30))).toMatchObject([
+      { id: "early", label: "Note from Anna", value: "text early" },
+      { id: "late", label: "Note", value: "text late" },
+    ]);
+  });
+});
 
 describe("bgCheckTooltipRow", () => {
   it("writes the reading in the person's unit, as the glucose row does", () => {
