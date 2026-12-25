@@ -376,4 +376,12 @@ describe.each(["inline", "dialog"] as const)("a list that is not read, %s", (var
     await expect.element(page.getByText(/Could not load the devices/)).toBeVisible();
     expect(page.getByText(/devices added yet/).elements()).toHaveLength(0);
   });
+
+  it("keeps the list when only a later read failed", async () => {
+    unread = remoteQuery(() => [makeDevice("d1")], { error: () => new Error("no answer") });
+    await render(PatientDeviceManager, { variant });
+
+    await expect.element(page.getByText(/G7/).first()).toBeVisible();
+    expect(page.getByText(/Could not load/).elements()).toHaveLength(0);
+  });
 });

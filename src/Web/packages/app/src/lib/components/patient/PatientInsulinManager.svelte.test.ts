@@ -699,4 +699,14 @@ describe.each(["inline", "dialog"] as const)("a list that is not read, %s", (var
     await expect.element(page.getByText(/Could not load the insulins/)).toBeVisible();
     expect(page.getByText(/insulins added yet/).elements()).toHaveLength(0);
   });
+
+  it("keeps the list when only a later read failed", async () => {
+    unread = remoteQuery(() => [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }], {
+      error: () => new Error("no answer"),
+    });
+    await render(PatientInsulinManager, { variant });
+
+    await expect.element(page.getByText(/Fiasp/).first()).toBeVisible();
+    expect(page.getByText(/Could not load/).elements()).toHaveLength(0);
+  });
 });

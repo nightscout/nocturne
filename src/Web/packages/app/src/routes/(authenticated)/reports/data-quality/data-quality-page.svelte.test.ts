@@ -74,7 +74,9 @@ describe("data quality page", () => {
       await render(DataQualityPage, {});
       await page.getByLabelText("Start date").fill("2026-03-01");
       await run().click();
-      await expect.element(page.getByRole("alert")).toBeVisible();
+      await expect
+        .element(page.getByRole("alert"))
+        .toMatchTextContent("To run detection, you must have the glucose.readwrite permission.");
 
       detect = () => ({ totalSuggestionsCreated: 2, nightsProcessed: 1 });
       await run().click();

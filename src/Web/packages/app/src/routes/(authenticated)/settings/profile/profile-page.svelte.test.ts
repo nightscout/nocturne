@@ -204,11 +204,11 @@ describe("settings/profile editing", () => {
   });
 
   it.each([
-    ["Synced", "Loop", /Only Loop can change these settings\./],
-    ["Synced", undefined, /Only the app that sent this profile can change these settings\./],
-    ["Imported", undefined, /only the app can change them\./],
+    ["Synced", "Loop", /Loop manages these settings\./],
+    ["Synced", undefined, /The app that sent it manages these settings\./],
+    ["Imported", undefined, /An app possibly manages these\s+settings\./],
   ] as const)(
-    "tells a reader of a %s profile from %s who changes it, not to copy it",
+    "tells a reader of a %s profile from %s who manages it, not to copy it",
     async (source, enteredBy, text) => {
       permissions(["therapy.read"]);
       therapySettings = [therapy({ profileName: "Default", isDefault: true, source, enteredBy })];
