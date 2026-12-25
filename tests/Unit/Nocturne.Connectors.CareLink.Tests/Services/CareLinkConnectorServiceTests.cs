@@ -1098,7 +1098,8 @@ public partial class CareLinkConnectorServiceTests
 
         fixture.Secrets.Saved.Should().ContainSingle().Which.Should().BeEquivalentTo(new Dictionary<string, string>
         {
-            ["refresh_token"] = "rotated-refresh-token",
+            ["refreshToken"] = "rotated-refresh-token",
+            ["refreshTokenUsername"] = "user@example.com",
             ["client_id"] = CareLinkFakeHandler.ClientId,
             ["token_url"] = CareLinkFakeHandler.TokenUrl,
             ["audience"] = CareLinkFakeHandler.Audience,
@@ -1126,7 +1127,7 @@ public partial class CareLinkConnectorServiceTests
         fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
             "CareLink",
             It.IsAny<IReadOnlyDictionary<string, string>>(),
-            It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"),
+            It.Is<Dictionary<string, string>>(secrets => secrets["refreshToken"] == "rotated-refresh-token"),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -1142,6 +1143,50 @@ public partial class CareLinkConnectorServiceTests
 
         fixture.Secrets.Current.Should().BeSameAs(saved);
         fixture.TokenProvider.IsTokenExpired.Should().BeTrue("the next run signs in with what is stored");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("rotated-refresh-token")]
+    public async Task SyncDataAsync_StoresTheUsernameBesideATokenStoredWithoutOne(string? returned)
+    {
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler
+            {
+                MonitorDataJson = MonitorDataWithNoReading,
+                TokenResponseJson = returned is null
+                    ? """{"access_token":"new-access-token"}"""
+                    : $$"""{"access_token":"new-access-token","refresh_token":"{{returned}}"}""",
+            },
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", RefreshToken = "pasted" });
+        fixture.Secrets.Current = new() { ["refreshToken"] = "pasted" };
+        fixture.Secrets.ReadInto(fixture.Config);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        fixture.Secrets.Current.Should().Contain("refreshToken", returned ?? "pasted")
+            .And.Contain("refreshTokenUsername", "user@example.com");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_DoesNotUseASessionOfTheUsernameTheSettingsNamedBefore()
+    {
+        var handler = new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoReading };
+        var fixture = new ServiceFixture(handler);
+        var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+        var renamed = fixture.Secrets.ReadInto(new CareLinkConnectorConfiguration
+        {
+            Username = "other@example.com", Server = "EU",
+            RefreshToken = "rotated-refresh-token", RefreshTokenUsername = "user@example.com",
+        });
+
+        var result = await fixture.Service.SyncDataAsync(request, renamed, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
+        handler.Requests.Count(r => r.Url == CareLinkFakeHandler.TokenUrl).Should().Be(1);
+        fixture.Secrets.Current.Should().Contain("refreshTokenUsername", "user@example.com");
     }
 
     private const string MonitorDataWithNoReading = """{"currentServerTime":1767261600000,"lastSG":{}}""";
@@ -1162,7 +1207,7 @@ public partial class CareLinkConnectorServiceTests
         fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
             "CareLink",
             It.IsAny<IReadOnlyDictionary<string, string>>(),
-            It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"),
+            It.Is<Dictionary<string, string>>(secrets => secrets["refreshToken"] == "rotated-refresh-token"),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

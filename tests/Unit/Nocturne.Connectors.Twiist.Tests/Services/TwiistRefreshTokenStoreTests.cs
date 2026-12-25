@@ -115,6 +115,21 @@ public class TwiistRefreshTokenStoreTests
     }
 
     [Fact]
+    public async Task ASessionOfTheUsernameTheSettingsNamedBeforeIsNotUsed()
+    {
+        var requests = new List<string>();
+        var cache = new ConnectorTokenCache(TimeProvider.System);
+        var store = new ConnectorSecretStore(new() { ["password"] = "hunter2" });
+        await SignIn(store, storedToken: null, storedFor: null, Cognito(loginRefresh: "first"), requests, cache);
+
+        await SignIn(store, storedToken: "first", storedFor: "someone@example.com",
+            Cognito(loginRefresh: "second"), requests, cache, username: "other@example.com");
+
+        requests.Should().HaveCount(2).And.NotContain(b => b.Contains("REFRESH_TOKEN_AUTH"));
+        store.Current.Should().Contain(Token, "second").And.Contain(TokenUser, "other@example.com");
+    }
+
+    [Fact]
     public async Task AStoreThatIsDownDoesNotFailTheSignIn()
     {
         var store = new ConnectorSecretStore(new());
@@ -159,7 +174,9 @@ public class TwiistRefreshTokenStoreTests
         string? storedToken,
         string? storedFor,
         Func<HttpRequestMessage, HttpResponseMessage> answer,
-        List<string>? cognitoBodies = null)
+        List<string>? cognitoBodies = null,
+        ConnectorTokenCache? cache = null,
+        string username = "someone@example.com")
     {
         using var authClient = new HttpClient(new FakeHttpHandler(request =>
         {
@@ -170,7 +187,7 @@ public class TwiistRefreshTokenStoreTests
         var resolver = new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null);
         using var provider = new TwiistAuthTokenProvider(
             authClient,
-            new ConnectorTokenCache(TimeProvider.System),
+            cache ?? new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<TwiistAuthTokenProvider>.Instance,
@@ -188,7 +205,7 @@ public class TwiistRefreshTokenStoreTests
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },
             store.ReadInto(new TwiistConnectorConfiguration
             {
-                Username = "someone@example.com",
+                Username = username,
                 Password = "hunter2",
                 RefreshToken = storedToken,
                 RefreshTokenUsername = storedFor,

@@ -55,6 +55,9 @@ public partial class CareLinkConnectController : ControllerBase
 
     private static readonly TimeSpan FlowTtl = TimeSpan.FromMinutes(10);
 
+    /// <summary>How long the exchanged token waits for the profile before it is stored without a username.</summary>
+    private static readonly TimeSpan ProfileTimeout = TimeSpan.FromSeconds(15);
+
     /// <summary>
     /// Scope carried by a desktop link token. Deliberately outside the OAuth scope vocabulary:
     /// MemberScopeMiddleware intersects member permissions with token scopes, so the resulting
@@ -92,6 +95,10 @@ public partial class CareLinkConnectController : ControllerBase
     private sealed record FlowState(
         string CodeVerifier, string ClientId, string TokenUrl, string RedirectUri, string? Audience, string Server);
 
+    /// <summary>Overridden in tests to supply a fake HTTP handler.</summary>
+    protected virtual CareLinkAuthFlowService CreateAuthFlow() =>
+        new(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
+
     private string CacheKey(string state) => $"carelink-oauth:{_tenantAccessor.Context?.TenantId}:{state}";
 
     /// <summary>
@@ -114,7 +121,7 @@ public partial class CareLinkConnectController : ControllerBase
         if (server != "EU" && server != "US")
             return this.BadRequestProblem("Server must be 'EU' or 'US'.");
 
-        using var flow = new CareLinkAuthFlowService(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
+        using var flow = CreateAuthFlow();
         var authorize = await flow.BuildAuthorizeUrlAsync(server, ct);
         if (authorize == null)
             return this.BadRequestProblem("Could not start CareLink sign-in. Please try again.");
@@ -133,7 +140,8 @@ public partial class CareLinkConnectController : ControllerBase
 
     /// <summary>
     /// Completes the connect flow: exchanges the pasted code for a refresh token and stores it as the
-    /// connector secret. Returns the discovered username/country for auto-filling the config form.
+    /// connector secret, beside the username that CareLink reports, which also becomes the username in the
+    /// settings. Returns the username and country for the config form.
     /// </summary>
     [HttpPost("complete")]
     [ScopeDecidedBy(typeof(CareLinkConnectController), nameof(CanConfigureConnectors))]
@@ -156,7 +164,10 @@ public partial class CareLinkConnectController : ControllerBase
         if (!_cache.TryGetValue(CacheKey(request.State), out FlowState? flowState) || flowState == null)
             return this.BadRequestProblem("Sign-in session expired or not found. Start the connect flow again.");
 
-        using var flow = new CareLinkAuthFlowService(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
+        // CareLink takes the code once, so a client that goes away now must not lose the token it gives.
+        ct = CancellationToken.None;
+
+        using var flow = CreateAuthFlow();
         var result = await flow.ExchangeCodeAsync(
             code, flowState.CodeVerifier, flowState.ClientId, flowState.TokenUrl, flowState.RedirectUri, flowState.Audience, ct);
         if (result == null)
@@ -164,33 +175,24 @@ public partial class CareLinkConnectController : ControllerBase
 
         _cache.Remove(CacheKey(request.State));
 
-        // Persist the four secrets the refresh-token path needs (mirrors what carelink-bridge's
-        // logindata.json carries). Username/server/country stay on the (non-secret) connector config.
-        var secrets = new Dictionary<string, string>
-        {
-            ["refresh_token"] = result.RefreshToken,
-            ["client_id"] = result.ClientId,
-            ["token_url"] = result.TokenUrl,
-        };
-        if (!string.IsNullOrEmpty(result.Audience))
-            secrets["audience"] = result.Audience;
-
-        await _configService.SaveSecretsAsync(ConnectorName, secrets, User.Identity?.Name ?? "carelink-connect", saver: null, ct);
-
-        // Best-effort: auto-fill username/country from the profile so setup is one click.
         string? username = null, country = null;
         try
         {
-            var me = await flow.FetchUserInfoAsync(result.AccessToken, flowState.Server, ct);
-            username = me?.Username;
+            using var profileTimeout = new CancellationTokenSource(ProfileTimeout);
+            var me = await flow.FetchUserInfoAsync(result.AccessToken, flowState.Server, profileTimeout.Token);
+            username = string.IsNullOrWhiteSpace(me?.Username) ? null : me.Username.Trim();
             country = me?.Country;
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "CareLink connect: profile auto-fill fetch failed (non-fatal)");
+            _logger.LogDebug(ex, "CareLink connect: profile fetch failed (non-fatal)");
         }
 
-        await PersistSignedInAccountAsync(flowState.Server, username, country, ct);
+        // The secrets first: when they cannot be stored, the settings still name the account whose token stays.
+        await StoreSignInAsync(username);
+        // A token of a name the settings do not hold is never used; one with no name is used for whatever they hold.
+        if (!await PersistSignedInAccountAsync(flowState.Server, username, country, ct) && username is not null)
+            await StoreSignInAsync(null);
 
         _logger.LogInformation("CareLink connect completed for tenant {Tenant}", _tenantAccessor.Context?.TenantId);
 
@@ -200,6 +202,14 @@ public partial class CareLinkConnectController : ControllerBase
             Username = username,
             Country = country,
         });
+
+        Task StoreSignInAsync(string? belongsTo) => _configService.SaveSecretsAsync(
+            ConnectorName,
+            CareLinkSignInSecrets
+                .Updates(result.RefreshToken, belongsTo, result.ClientId, result.TokenUrl, result.Audience)
+                .Where(s => !string.IsNullOrEmpty(s.Value))
+                .ToDictionary(s => s.Key, s => s.Value!),
+            User.Identity?.Name ?? "carelink-connect", saver: null, ct);
     }
 
     /// <summary>
@@ -268,14 +278,15 @@ public partial class CareLinkConnectController : ControllerBase
         || HttpContext.GetAuthContext()?.Scopes.Contains(DesktopTokenScope) == true;
 
     /// <summary>
-    /// Writes what the sign-in established into the connector configuration: the region whose tokens
-    /// were just stored, and the account that authenticated. Without this the connector has
+    /// Writes what the sign-in established into the connector configuration: the region its tokens
+    /// belong to, and the account that authenticated. Without this the connector has
     /// credentials but no username, which is a required setting — so it never syncs — and its region
     /// can point at the other CareLink cloud, sending every data request to a host that rejects the
     /// token. The desktop companion has no settings form at all, so only the server can do this.
-    /// Never fails the connect: the credentials are already stored and the user can fill the form in.
+    /// Never fails the connect: the credentials are stored all the same and the user can fill the form in.
     /// </summary>
-    private async Task PersistSignedInAccountAsync(
+    /// <returns>Whether the configuration was written.</returns>
+    private async Task<bool> PersistSignedInAccountAsync(
         string server, string? username, string? country, CancellationToken ct)
     {
         try
@@ -284,15 +295,13 @@ public partial class CareLinkConnectController : ControllerBase
             using var merged = MergeSignedInAccount(existing?.Configuration, server, username, country);
             await _configService.SaveConfigurationAsync(
                 ConnectorName, merged, User.Identity?.Name ?? "carelink-connect", ct: ct);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
                 "CareLink connect: could not persist the signed-in account to the configuration");
+            return false;
         }
     }
 

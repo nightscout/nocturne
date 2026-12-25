@@ -34,6 +34,10 @@ public class ConnectorSignInHoldTests
 
         [ConnectorProperty(ConnectorPropertyKey.RefreshToken, Secret = true)]
         public string? RefreshToken { get; set; } = "rotated-by-the-connector";
+
+        public bool Renamed { get; init; }
+
+        public override bool HoldsTokenOfAnotherUsername => Renamed;
     }
 
     [Theory]
@@ -49,6 +53,20 @@ public class ConnectorSignInHoldTests
 
         (await stored.Open().FindAsync(new HeldConfiguration(), default))
             .Should().Be(new SignInHold(reason, InForce: true));
+    }
+
+    /// <summary>A CAPTCHA answers the old password under a new username, which must not go out on each scheduled run.</summary>
+    [Fact]
+    public async Task ASignInThatOnlyANewOneHelps_HoldsAfterAChangeOfTheUsername_UntilItIsSignedInAgain()
+    {
+        var stored = new StoredSignInHolds(_clock);
+
+        (await stored.Open().StartIfRefusedAsync(
+            new HeldConfiguration { Renamed = true }, ConnectorSyncReason.SignInReconnectRequired, earlier: null)).Should().BeTrue();
+
+        (await stored.Open().FindAsync(new HeldConfiguration { Renamed = true }, default))
+            .Should().Be(new SignInHold(ConnectorSyncReason.SignInReconnectRequired, InForce: true));
+        (await stored.Open().FindAsync(new HeldConfiguration(), default)).Should().BeNull();
     }
 
     /// <summary>Written out member by member, so a new reason is judged here before it holds anything.</summary>

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -31,43 +30,14 @@ public class CareLinkAuthTokenProvider(
     private readonly TimeProvider _timeProvider =
         timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
 
-    /// <summary>
-    ///     Per-tenant state seeded by <see cref="InitializeFromSecrets"/>.
-    ///     Keyed by tenant ID so concurrent tenant syncs cannot stomp each other.
-    /// </summary>
-    private readonly ConcurrentDictionary<Guid, TenantSecrets> _tenantSecrets = new();
-
-    public string? CurrentRefreshToken => GetTenantSecrets()?.RefreshToken;
-    public string? CurrentClientId => GetTenantSecrets()?.ClientId;
-    public string? CurrentTokenUrl => GetTenantSecrets()?.TokenUrl;
-    public string? CurrentAudience => GetTenantSecrets()?.Audience;
-
-    /// <summary>
-    /// Seeds persisted token state (refresh token, client ID, token URL, audience) into the provider.
-    /// Called by the connector service per-tenant before GetValidTokenAsync.
-    /// Keyed by tenant ID so concurrent tenant syncs cannot stomp each other.
-    /// </summary>
-    public void InitializeFromSecrets(string? refreshToken, string? clientId, string? tokenUrl, string? audience)
-    {
-        var tenantId = _tenantAccessor.TenantId;
-        _tenantSecrets[tenantId] = new TenantSecrets(refreshToken, clientId, tokenUrl, audience);
-    }
-
-    private TenantSecrets? GetTenantSecrets()
-    {
-        return _tenantSecrets.TryGetValue(_tenantAccessor.TenantId, out var secrets) ? secrets : null;
-    }
-
-    private sealed record TenantSecrets(string? RefreshToken, string? ClientId, string? TokenUrl, string? Audience);
-
     protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
         CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        var seeded = GetTenantSecrets();
-        var refreshToken = seeded?.RefreshToken ?? config.RefreshToken;
-        var clientId = seeded?.ClientId;
-        var tokenUrl = seeded?.TokenUrl;
-        var audience = seeded?.Audience;
+        var secrets = config.StoredSecrets;
+        var refreshToken = CareLinkSignInSecrets.RefreshTokenFor(config);
+        var clientId = secrets?.GetValueOrDefault(CareLinkSignInSecrets.ClientId);
+        var tokenUrl = secrets?.GetValueOrDefault(CareLinkSignInSecrets.TokenUrl);
+        var audience = secrets?.GetValueOrDefault(CareLinkSignInSecrets.Audience);
 
         // A refresh token obtained outside the connect flow — pasted into the connector settings after
         // being minted by an external tool — arrives on its own. The client id and token endpoint it
@@ -85,7 +55,11 @@ public class CareLinkAuthTokenProvider(
             }
         }
 
-        var refreshTokenRefused = false;
+        // A token of another username is as good as refused: only a new sign-in gets this one a token.
+        var refreshTokenRefused = config.HoldsTokenOfAnotherUsername;
+        if (refreshTokenRefused)
+            _logger.LogInformation("The stored CareLink refresh token belongs to another username and was not used");
+
         if (!string.IsNullOrEmpty(refreshToken) && !string.IsNullOrEmpty(clientId) && !string.IsNullOrEmpty(tokenUrl))
         {
             var refresh = await TryRefreshTokenAsync(
@@ -115,7 +89,7 @@ public class CareLinkAuthTokenProvider(
         if (string.IsNullOrEmpty(config.Password))
         {
             _logger.LogError(
-                "Cannot authenticate: refresh token is invalid/expired and no password is configured. " +
+                "Cannot authenticate: refresh token is missing, expired or of another username and no password is configured. " +
                 "Please provide a valid password or a new refresh token.");
             if (refreshTokenRefused)
                 RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
