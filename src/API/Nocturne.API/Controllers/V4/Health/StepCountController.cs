@@ -102,6 +102,7 @@ public class StepCountController(IStepCountService stepCountService)
     [RemoteQuery]
     [ProducesResponseType(typeof(HealthSourceList), 200)]
     [ProducesResponseType(500)]
+    [ErrorEnvelope]
     public async Task<ActionResult<HealthSourceList>> GetStepCountSources(
         [FromServices] IHealthSourceRule sources, CancellationToken cancellationToken = default) =>
         Ok(await sources.ListAsync(HealthMetric.Steps, cancellationToken));

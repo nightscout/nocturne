@@ -6,7 +6,6 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -17,7 +16,7 @@ namespace Nocturne.API.Services.Health;
 /// The owner of a day depends on the whole day, on the tenant's zone and on the choice in its settings. A share can read
 /// neither the zone nor the settings, and a reader limited to recent history sees only a part of the day, so the caller's
 /// own scope could name another owner than the tenant sees. Each read runs in a scope that reads as no one, and gives back
-/// when a source is hidden or the names of the sources, never a record.
+/// when a source is hidden, or the name and the newest time of each source, never a record.
 /// </remarks>
 public interface IHealthSourceRule
 {
@@ -28,15 +27,14 @@ public interface IHealthSourceRule
     Task<HiddenSourceSpans> HiddenAsync(HealthMetric metric, DateTime? from, DateTime? to, CancellationToken ct = default);
 
     /// <summary>
-    /// The sources of <paramref name="metric"/> in the order a day prefers them. A reader limited to recent history gets
-    /// those with a record in reach.
+    /// The sources of <paramref name="metric"/> in the order a day prefers them. The caller gets those
+    /// whose newest record they see.
     /// </summary>
     Task<HealthSourceList> ListAsync(HealthMetric metric, CancellationToken ct = default);
 }
 
 /// <inheritdoc cref="IHealthSourceRule"/>
-internal sealed class HealthSourceRule(
-    IServiceProvider services, ITenantAccessor tenants, ICategoryReadContext reader, TimeProvider time) : IHealthSourceRule
+internal sealed class HealthSourceRule(IServiceProvider services, ITenantAccessor tenants) : IHealthSourceRule
 {
     private const string Actor = "health:sources";
 
@@ -65,23 +63,33 @@ internal sealed class HealthSourceRule(
         var repository = scope.ServiceProvider.GetRequiredService<IHealthSourceRepository>();
         var order = new HealthSourceOrder(await ReadChoiceAsync(scope.ServiceProvider, metric, ct));
 
-        var items = new List<HealthSourceItem>();
-        foreach (var extent in (await repository.GetExtentsAsync(metric, ct)).OrderBy(e => e.DataSource, order))
+        var extents = (await repository.GetExtentsAsync(metric, ct)).OrderBy(e => e.DataSource, order).ToList();
+        var asCaller = services.GetRequiredService<IHealthSourceRepository>();
+
+        var shown = new List<HealthSourceItem>();
+        var preferredFound = false;
+        foreach (var extent in extents)
         {
-            var sent = await repository.GetDaysAsync(metric, [extent.DataSource], [extent.Oldest, extent.Newest.AddMilliseconds(1)], ct);
-            var counts = sent.Any(day => day.CanOwn);
-            items.Add(new HealthSourceItem
+            var counts = (await repository.GetDaysAsync(metric, [extent.DataSource], [extent.Oldest, After(extent.Newest)], ct))
+                .Any(day => day.CanOwn);
+            var preferred = counts && !preferredFound;
+            preferredFound |= counts;
+            if ((await asCaller.GetDaysAsync(metric, [extent.DataSource], [extent.Newest, After(extent.Newest)], ct)).Count == 0)
+                continue;
+
+            shown.Add(new HealthSourceItem
             {
                 DataSource = extent.DataSource,
                 Newest = extent.Newest,
                 Counts = counts,
-                IsPreferred = counts && !items.Any(item => item.IsPreferred),
+                IsPreferred = preferred,
                 IsChosen = order.IsChosen(extent.DataSource),
             });
         }
 
-        var oldestShown = reader.IsHistoryClamped ? time.GetUtcNow().UtcDateTime - HistoryClamp.Window : DateTime.MinValue;
-        return new HealthSourceList { Chosen = order.Chosen, Sources = [.. items.Where(item => item.Newest >= oldestShown)] };
+        return new HealthSourceList { Chosen = order.Chosen, Sources = shown };
+
+        static DateTime After(DateTime time) => time.AddMilliseconds(1);
     }
 
     private static async Task<string?> ReadChoiceAsync(IServiceProvider scope, HealthMetric metric, CancellationToken ct)

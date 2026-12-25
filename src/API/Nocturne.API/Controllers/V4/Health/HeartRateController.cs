@@ -102,6 +102,7 @@ public class HeartRateController(IHeartRateService heartRateService)
     [RemoteQuery]
     [ProducesResponseType(typeof(HealthSourceList), 200)]
     [ProducesResponseType(500)]
+    [ErrorEnvelope]
     public async Task<ActionResult<HealthSourceList>> GetHeartRateSources(
         [FromServices] IHealthSourceRule sources, CancellationToken cancellationToken = default) =>
         Ok(await sources.ListAsync(HealthMetric.HeartRate, cancellationToken));

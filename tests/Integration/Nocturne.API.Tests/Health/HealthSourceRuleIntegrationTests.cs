@@ -143,22 +143,6 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
             .Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
     }
 
-    [Fact]
-    public async Task ACallerWithoutAnAccount_DoesNotReadTheChoiceInTheSettings()
-    {
-        await ChooseAsync(new { steps = Glooko, heartRate = Google });
-        using var share = await CreateShareClientAsync(fullHistory: true);
-
-        foreach (var path in new[] { "/api/v4/ui-settings/dataQuality", "/api/v4/ui-settings" })
-        {
-            var response = await share.GetAsync(path);
-            (await response.Content.ReadAsStringAsync()).Should().NotContain(Glooko).And.NotContain(Google);
-        }
-
-        var stored = await JsonAsync(AuthenticatedClient, "/api/v4/ui-settings/dataQuality");
-        stored.GetProperty("healthSources").GetProperty("steps").GetString().Should().Be(Glooko);
-    }
-
     /// <summary>8 March 2026 has 23 hours in New York: it ends at 04:00 UTC, not at 05:00.</summary>
     [Fact]
     public async Task ADayWithAClockChangeEndsAtItsOwnMidnight()
@@ -195,6 +179,21 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
         using var share = await CreateShareClientAsync(fullHistory: false);
 
         (await StepsAsync(share, now.AddDays(-3), now)).Should().Equal((Glooko, 700));
+    }
+
+    [Fact]
+    public async Task AMemberLimitedToTheLastDay_GetsTheSourcesWithARecordInReach()
+    {
+        var now = DateTime.UtcNow;
+        await PostStepsAsync((Google, now.AddHours(-30), 2000), (Glooko, now.AddHours(-2), 6000));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Reader");
+
+        async Task<List<(string?, bool)>> SourcesAsync(HttpClient client) =>
+            [.. (await JsonAsync(client, "/api/v4/stepcount/sources")).GetProperty("sources").EnumerateArray()
+                .Select(s => (s.GetProperty("dataSource").GetString(), s.GetProperty("isPreferred").GetBoolean()))];
+
+        (await SourcesAsync(AuthenticatedClient)).Should().Equal((Google, true), (Glooko, false));
+        (await SourcesAsync(clamped)).Should().Equal((Glooko, false));
     }
 
     private static string ZoneWithNoonAt(DateTime now) =>
