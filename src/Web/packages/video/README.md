@@ -23,9 +23,9 @@ logo animation lives in `src/logo/` and is shared by the `logo` composition and 
 
 ```bash
 pnpm --filter @nocturne/video run render            # every composition, to renders/<name>.mp4
-pnpm --filter @nocturne/video run render -- idp     # just one
+pnpm --filter @nocturne/video run render idp        # just one
 pnpm --filter @nocturne/video run check             # lint, layout, motion and contrast
-pnpm --filter @nocturne/video run preview -- compositions/idp   # HyperFrames Studio, after a build
+pnpm --filter @nocturne/video run preview compositions/idp   # HyperFrames Studio, after a build
 ```
 
 `scripts/build.js`, `scripts/preview.js` and `scripts/beats.js` take `--features` to work on the feature films
@@ -44,8 +44,8 @@ either by hand: to change a published film, render it again.
 
 - The `Render films` workflow (`.github/workflows/film-render.yml`) renders the films that you name and
   opens a pull request with them. Look at each film from start to end before you merge it.
-- On this machine, `pnpm run render -- <name>` and then `pnpm run publish <name>` do the same, with ffmpeg on
-  the PATH.
+- On your machine, with ffmpeg on the PATH: `pnpm run build <name>` (`pnpm run build:features bots` for
+  `feature-bots`), `node scripts/hyperframes.js render <name>`, then `pnpm run publish <name>`.
 - `pnpm run old-notes` names the published films whose script has other words now. A pull request shows the
   same list as a notice, which does not block the merge.
 
@@ -142,7 +142,7 @@ parallel workers, so every frame must follow from its time alone:
    capture scrolls the page to the bottom, so cards that load on sight are recorded too. Report
    pages read raw glucose entries only to count them, so each entry keeps just its time and value.
 
-3. Build it (`pnpm run build -- <report>`) and run `node scripts/preview.js <report> <out.png>`: it
+3. Build it (`pnpm run build <report>`) and run `node scripts/preview.js <report> <out.png>`: it
    mounts the page with no film, lists each card's title and chart count, names any remote function
    the fixture lacks, and saves a full-page screenshot.
 4. Write `src/films/<report>.js`. Build (which writes `compositions/<report>/`), and snapshot the moment each beat is on screen:

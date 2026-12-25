@@ -36,7 +36,9 @@ function ffmpeg(args) {
 for (const name of names) {
   const render = fileURLToPath(new URL(`../renders/${name}.mp4`, import.meta.url));
   if (!existsSync(render))
-    throw new Error(`No render of ${name}: run \`pnpm run render -- ${name}\` first.`);
+    throw new Error(
+      `No render of ${name}: build it, then run \`node scripts/hyperframes.js render ${name}\`.`
+    );
   const film = await films[name]();
 
   // Report UI is mostly still between moves, so a high CRF stays sharp at a fraction of the size.

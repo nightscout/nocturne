@@ -29,13 +29,13 @@ this skill decides everything specific to these films.
    Where the page lets you do something (add, edit, choose, change the range, step through days),
    film it being done with `do` beats, start to finish, ending on the result. Ask of every film:
    would someone who watched it know how to use this? See the README's Interactions section.
-3. **Every beat lands.** `pnpm run build -- <report>`, then `pnpm run beats <report>` and snapshot its
+3. **Every beat lands.** `pnpm run build <report>`, then `pnpm run beats <report>` and snapshot its
    `--at` list (`pnpm exec hyperframes snapshot compositions/<report> --at …`). Done when every frame
    shows the cursor on the thing its note names, the tooltip (if the chart has one) agrees with the
    note's figure, and no tooltip covers the card's own text. Adjust points and repeat until all beats
    pass; a single miss means another loop.
 4. **Check passes.** `pnpm run play <report>` (seconds; CI runs it), then `pnpm run check` (or `node scripts/hyperframes.js check <report>`).
-5. **Render verified.** `pnpm run render -- <report>`, then pull frames from the MP4 at the beat times
+5. **Render verified.** `pnpm run render <report>`, then pull frames from the MP4 at the beat times
    with ffmpeg and look. Snapshots run one page in order; renders run parallel workers, and only the
    MP4 proves the film is deterministic.
 6. **Published.** The docs show the old film until it is rendered again: README's Publishing section.

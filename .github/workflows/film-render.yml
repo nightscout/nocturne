@@ -75,6 +75,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       max-parallel: 5
       matrix:
         film: ${{ fromJSON(needs.choose.outputs.films) }}
@@ -137,6 +138,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Publish the films
+        id: publish
         working-directory: src/Web/packages/video
         env:
           FILMS: ${{ needs.choose.outputs.films }}
@@ -144,6 +146,9 @@ jobs:
           set -euo pipefail
           mapfile -t films < <(jq -r '.[]' <<< "$FILMS")
           node scripts/publish.js "${films[@]}"
+          names="${films[*]}"
+          if [ "${#films[@]}" -gt 3 ]; then names="${#films[@]} films"; fi
+          echo "names=$names" >> "$GITHUB_OUTPUT"
           {
             echo "Rendered from ${GITHUB_SHA}. Look at each film from start to end before the merge:"
             echo "a note must be true of what the cursor is on."
@@ -165,7 +170,7 @@ jobs:
         with:
           branch: docs/films-${{ github.run_id }}
           add-paths: src/Web/packages/video/published
-          commit-message: "docs(video): render films again"
-          title: "docs(video): render films again"
+          commit-message: "docs(video): render ${{ steps.publish.outputs.names }}"
+          title: "docs(video): render ${{ steps.publish.outputs.names }}"
           body-path: ${{ runner.temp }}/pr-body.md
           delete-branch: true

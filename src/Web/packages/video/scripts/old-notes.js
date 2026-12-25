@@ -6,12 +6,18 @@
  */
 import { readManifest, withOldNotes } from "./published.js";
 
-const old = await withOldNotes(readManifest());
-if (!old.length) {
-  console.log("Every published film has the notes of its script.");
-} else {
-  const text = `The notes of ${old.length} published film(s) changed after the render: ${old.join(" ")}. This does not block the merge. To render them again, start the "Render films" workflow with these names.`;
-  console.log(
-    process.env.GITHUB_ACTIONS ? `::warning title=Published films with old notes::${text}` : text
+const { old, gone } = await withOldNotes(readManifest());
+const lines = [];
+if (old.length)
+  lines.push(
+    `The notes of ${old.length} published film(s) changed after the render: ${old.join(" ")}. This does not block the merge. To render them again, start the "Render films" workflow with these names.`
   );
+if (gone.length)
+  lines.push(`Published film(s) with no script: ${gone.join(" ")}. Remove them from published/.`);
+if (!lines.length) {
+  console.log("Every published film has the notes of its script.");
 }
+for (const line of lines)
+  console.log(
+    process.env.GITHUB_ACTIONS ? `::notice title=Published films with old notes::${line}` : line
+  );

@@ -42,12 +42,17 @@ export const wordsOf = (film) => ({
   })),
 });
 
-/** The published films whose script is gone or has other words now. */
+/** The published films whose script has other words now (`old`), and those with no script (`gone`). */
 export async function withOldNotes(manifest, scripts = films) {
   const old = [];
+  const gone = [];
   for (const [id, { title, summary, transcript }] of Object.entries(manifest)) {
-    const now = Object.hasOwn(scripts, id) ? wordsOf(await scripts[id]()) : null;
-    if (JSON.stringify(now) !== JSON.stringify({ title, summary, transcript })) old.push(id);
+    if (!Object.hasOwn(scripts, id)) gone.push(id);
+    else if (
+      JSON.stringify(wordsOf(await scripts[id]())) !==
+      JSON.stringify({ title, summary, transcript })
+    )
+      old.push(id);
   }
-  return old;
+  return { old, gone };
 }

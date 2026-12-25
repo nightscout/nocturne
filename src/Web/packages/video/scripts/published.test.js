@@ -16,7 +16,7 @@ const film = (change = {}) => ({
   ...change,
 });
 const entry = { ...wordsOf(film()), duration: 40, video: "a.mp4" };
-const old = (now) => withOldNotes({ a: entry }, now ? { a: async () => now } : {});
+const old = async (now) => (await withOldNotes({ a: entry }, { a: async () => now })).old;
 
 test("a film whose script has the published words is not old", async () => {
   assert.deepEqual(await old(film()), []);
@@ -45,8 +45,8 @@ test("a changed note, heading, title or line makes a film old", async () => {
     assert.deepEqual(await old(now), ["a"]);
 });
 
-test("a published film whose script is gone is old", async () => {
-  assert.deepEqual(await old(null), ["a"]);
+test("a published film whose script is gone is not one to render", async () => {
+  assert.deepEqual(await withOldNotes({ a: entry }, {}), { old: [], gone: ["a"] });
 });
 
 test("films are chosen by composition name, once each, and a wrong name is refused", () => {
@@ -55,7 +55,10 @@ test("films are chosen by composition name, once each, and a wrong name is refus
   assert.throws(() => chosen(["toString"]), /Not a film: toString\./);
 });
 
-test("every film of both kinds can be published", () => {
-  assert.ok(Object.hasOwn(films, "agp"));
-  assert.ok(Object.hasOwn(films, "feature-trackers"));
+test("every film of both kinds loads with the words the manifest keeps", async () => {
+  assert.ok(Object.hasOwn(films, "agp") && Object.hasOwn(films, "feature-trackers"));
+  for (const [id, load] of Object.entries(films)) {
+    const { title, summary, transcript } = wordsOf(await load());
+    assert.ok(title && summary && transcript.length, id);
+  }
 });
