@@ -88,6 +88,7 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", async () => {
             ? { configuration: stored.configuration, lockedKeys: stored.lockedKeys }
             : undefined,
         {
+          refresh: () => {},
           loading: () => loads.configuration === "loading",
           error: () =>
             typeof loads.configuration === "number"
@@ -156,7 +157,9 @@ vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", async () => {
     confirm: remoteCommand(() =>
       Promise.resolve({ connected: true, username: "new-account", country: "US" })
     ),
-    desktopToken: remoteCommand(() => Promise.resolve({})),
+    desktopToken: remoteCommand(() =>
+      Promise.resolve({ linkCode: "nocturne-connect://link", expiresInSeconds: 600 })
+    ),
   };
 });
 
@@ -556,6 +559,29 @@ describe("ConnectorSetup", () => {
 
       await expect.element(page.getByTestId("connector-read-only")).toBeVisible();
       expect(page.getByRole("button", { name: "Connect CareLink" }).elements()).toHaveLength(0);
+    });
+
+    it("takes the account the desktop app signed in, and keeps an edit of another field", async () => {
+      grant.scopes = CARETAKER;
+      stored.configuration = { url: "https://a.example", server: "EU", username: "old-account" };
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+      await page.getByRole("button", { name: "Generate link code" }).click();
+      await expect.element(page.getByText("nocturne-connect://link")).toBeVisible();
+      await page.getByRole("textbox").first().fill("https://b.example");
+
+      stored.configuration = { url: "https://a.example", server: "US", username: "new-account" };
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => calls.saved).toBe(1);
+
+      expect(calls.request).toMatchObject({
+        url: "https://b.example",
+        server: "US",
+        username: "new-account",
+      });
     });
 
     it("saves the confirmed CareLink account over the one the form held", async ({

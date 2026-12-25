@@ -28,9 +28,9 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 /// The user opens the returned authorize URL, signs in and solves the CAPTCHA in their own browser,
 /// then pastes the resulting code back. The server exchanges it (PKCE) for a refresh token, and stores
 /// it as the connector secret once the person confirms the account it belongs to: someone who sets up
-/// the sites of several people can be signed in to the wrong one. This is the only viable interactive flow: headless login is
-/// CAPTCHA-blocked, and Medtronic's Auth0 client only allows the <c>com.medtronic.carepartner:/sso</c>
-/// custom-scheme redirect, so no web callback can receive the code.
+/// the sites of several people can be signed in to the wrong one. This is the only viable interactive
+/// flow: headless login is CAPTCHA-blocked, and Medtronic's Auth0 client only allows the
+/// <c>com.medtronic.carepartner:/sso</c> custom-scheme redirect, so no web callback can receive the code.
 /// </remarks>
 [ApiController]
 [System.ComponentModel.DisplayName("CareLink Connect")]
@@ -99,15 +99,14 @@ public partial class CareLinkConnectController : ControllerBase
     private sealed record SignedInAccount(
         CareLinkAuthFlowService.AuthResult Tokens, string Server, string? Username, string? Country)
     {
-        private int _taken;
+        /// <summary>Lets one request at a time answer, so the account is stored once.</summary>
+        public SemaphoreSlim Gate { get; } = new(1, 1);
 
         /// <summary>
-        /// Whether this caller is the first to answer. The cache cannot tell two requests that read the
-        /// entry together apart.
+        /// What the first answer led to. A person whose response was lost asks again and must read what
+        /// happened, not that the sign-in expired.
         /// </summary>
-        public bool TryTake() => Interlocked.Exchange(ref _taken, 1) == 0;
-
-        public void Release() => Volatile.Write(ref _taken, 0);
+        public CareLinkConnectConfirmResponse? Outcome { get; set; }
     }
 
     private const string ExpiredDetail = "Sign-in session expired or not found. Start the connect flow again.";
@@ -233,47 +232,42 @@ public partial class CareLinkConnectController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.State))
             return this.BadRequestProblem("The state is required.");
 
-        var key = ConfirmationKey(request.State);
-        var signedIn = _cache.Get<SignedInAccount>(key);
-
-        if (!request.UseAccount)
+        if (!_cache.TryGetValue(ConfirmationKey(request.State), out SignedInAccount? signedIn) || signedIn is null)
         {
-            if (signedIn?.TryTake() == true)
-                _cache.Remove(key);
-            return Ok(new CareLinkConnectConfirmResponse { Connected = false });
+            return request.UseAccount
+                ? this.BadRequestProblem(ExpiredDetail)
+                : Ok(new CareLinkConnectConfirmResponse { Connected = false });
         }
 
-        if (signedIn is null)
-            return this.BadRequestProblem(ExpiredDetail);
-
-        var username = signedIn.Username ?? request.Username?.Trim();
-        if (string.IsNullOrEmpty(username))
-            return this.BadRequestProblem("CareLink did not give the account name. Enter it.");
-        if (username.Length > MaxUsernameLength)
-            return this.BadRequestProblem($"The account name can have at most {MaxUsernameLength} characters.");
-
-        if (!signedIn.TryTake())
-            return this.BadRequestProblem(ExpiredDetail);
-
+        await signedIn.Gate.WaitAsync(ct);
         try
         {
+            if (signedIn.Outcome is { } outcome)
+                return outcome.Connected || !request.UseAccount ? Ok(outcome) : this.BadRequestProblem(ExpiredDetail);
+
+            if (!request.UseAccount)
+                return Ok(signedIn.Outcome = new CareLinkConnectConfirmResponse { Connected = false });
+
+            var username = signedIn.Username ?? request.Username?.Trim();
+            if (string.IsNullOrEmpty(username))
+                return this.BadRequestProblem("CareLink did not give the account name. Enter it.");
+            if (username.Length > MaxUsernameLength)
+                return this.BadRequestProblem($"The account name can have at most {MaxUsernameLength} characters.");
+
             await StoreAccountAsync(signedIn, username);
-        }
-        catch
-        {
-            signedIn.Release();
-            throw;
-        }
+            _logger.LogInformation("CareLink connect completed for tenant {Tenant}", _tenantAccessor.Context?.TenantId);
 
-        _cache.Remove(key);
-        _logger.LogInformation("CareLink connect completed for tenant {Tenant}", _tenantAccessor.Context?.TenantId);
-
-        return Ok(new CareLinkConnectConfirmResponse
+            return Ok(signedIn.Outcome = new CareLinkConnectConfirmResponse
+            {
+                Connected = true,
+                Username = username,
+                Country = signedIn.Country,
+            });
+        }
+        finally
         {
-            Connected = true,
-            Username = username,
-            Country = signedIn.Country,
-        });
+            signedIn.Gate.Release();
+        }
     }
 
     /// <summary>
@@ -366,15 +360,14 @@ public partial class CareLinkConnectController : ControllerBase
         new(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
 
     /// <summary>
-    /// Stores the confirmed account: the tokens as the connector secrets, then the region they belong to
-    /// and the account's name and country in the configuration. The connector needs all of it: without the
-    /// name it never syncs, and with another account's region or name CareLink refuses its data requests.
-    /// The desktop companion has no settings form, so only the server can write them. A closed tab does not stop it
-    /// halfway, and a failure reaches the person, who can answer again.
+    /// Stores the confirmed account in one write: the tokens as the connector secrets, and the region they
+    /// belong to with the account's name and country in the configuration. Without the name the connector
+    /// never syncs, and with another account's region or name CareLink refuses its data requests, so no
+    /// failure can leave one half. The desktop companion has no settings form, so only the server can write
+    /// them. A closed tab does not cancel the write.
     /// </summary>
     private async Task StoreAccountAsync(SignedInAccount account, string username)
     {
-        var modifiedBy = User.Identity?.Name ?? "carelink-connect";
         var tokens = account.Tokens;
         var secrets = new Dictionary<string, string>
         {
@@ -385,11 +378,10 @@ public partial class CareLinkConnectController : ControllerBase
         if (!string.IsNullOrEmpty(tokens.Audience))
             secrets["audience"] = tokens.Audience;
 
-        await _configService.SaveSecretsAsync(ConnectorName, secrets, modifiedBy, saver: null, CancellationToken.None);
-
         var existing = await _configService.GetConfigurationAsync(ConnectorName, CancellationToken.None);
         using var merged = MergeSignedInAccount(existing?.Configuration, account.Server, username, account.Country);
-        await _configService.SaveConfigurationAsync(ConnectorName, merged, modifiedBy, ct: CancellationToken.None);
+        await _configService.SaveConfigurationWithSecretsAsync(
+            ConnectorName, merged, secrets, User.Identity?.Name ?? "carelink-connect", CancellationToken.None);
     }
 
     /// <summary>

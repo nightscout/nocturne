@@ -154,15 +154,21 @@ public sealed partial class CareLinkConnectControllerTests
         }
     }
 
-    [Fact]
-    public async Task A_second_confirmation_stores_nothing()
+    /// <summary>The first response can be lost, so asking again says what happened and stores nothing.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_second_answer_after_Yes_reports_the_account_and_stores_nothing(bool useAccount)
     {
         var (state, _) = await SignedInAsync();
         Value(await SignIn().Confirm(Yes(state), default));
         _stored.Holds(OldConfiguration, "old-token");
 
-        (await SignIn().Confirm(Yes(state), default)).Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        var second = Value(await SignIn().Confirm(
+            new CareLinkConnectConfirmRequest { State = state, UseAccount = useAccount }, default));
 
+        second.Connected.Should().BeTrue();
+        second.Username.Should().Be("new-account");
         _stored.ShouldHold(OldConfiguration, "old-token");
     }
 
@@ -171,14 +177,14 @@ public sealed partial class CareLinkConnectControllerTests
     {
         var (state, _) = await SignedInAsync();
         var saving = new TaskCompletionSource();
-        _stored.BeforeSecrets = () => saving.Task;
+        _stored.BeforeSave = () => saving.Task;
 
-        var first = SignIn().Confirm(Yes(state), default);
-        var second = await SignIn().Confirm(Yes(state), default);
+        var both = new[] { SignIn().Confirm(Yes(state), default), SignIn().Confirm(Yes(state), default) };
         saving.SetResult();
 
-        second.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
-        Value(await first).Connected.Should().BeTrue();
+        foreach (var result in await Task.WhenAll(both).WaitAsync(TimeSpan.FromSeconds(30)))
+            Value(result).Connected.Should().BeTrue();
+        _stored.Saves.Should().Be(1);
     }
 
     [Fact]
@@ -234,12 +240,12 @@ public sealed partial class CareLinkConnectControllerTests
     public async Task A_save_that_failed_can_be_confirmed_again()
     {
         var (state, _) = await SignedInAsync();
-        _stored.BeforeSecrets = () => throw new InvalidOperationException("database");
+        _stored.BeforeSave = () => throw new InvalidOperationException("database");
 
         var failing = async () => await SignIn().Confirm(Yes(state), default);
         await failing.Should().ThrowAsync<InvalidOperationException>("the person must not read that it is connected");
 
-        _stored.BeforeSecrets = null;
+        _stored.BeforeSave = null;
         Value(await SignIn().Confirm(Yes(state), default)).Connected.Should().BeTrue();
     }
 
@@ -248,7 +254,7 @@ public sealed partial class CareLinkConnectControllerTests
     {
         var (state, _) = await SignedInAsync();
         using var tab = new CancellationTokenSource();
-        _stored.BeforeSecrets = tab.CancelAsync;
+        _stored.BeforeSave = tab.CancelAsync;
 
         await SignIn().Confirm(Yes(state), tab.Token);
 
@@ -310,29 +316,21 @@ public sealed partial class CareLinkConnectControllerTests
         public StoredConnector()
         {
             Service
-                .Setup(s => s.SaveSecretsAsync("carelink", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
-                    It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
-                .Returns(async (string _, Dictionary<string, string> secrets, string? _, ConnectorSecretSaver? _, CancellationToken ct) =>
-                {
-                    if (BeforeSecrets is { } before)
-                        await before();
-                    ct.ThrowIfCancellationRequested();
-                    Secrets = secrets;
-                    return new ConnectorSecretsSaveResult();
-                });
-            Service
                 .Setup(s => s.GetConfigurationAsync("carelink", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => _configuration is null
                     ? null
                     : new ConnectorConfigurationResponse { Configuration = JsonDocument.Parse(_configuration) });
             Service
-                .Setup(s => s.SaveConfigurationAsync("carelink", It.IsAny<JsonDocument>(), It.IsAny<string?>(),
-                    It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
-                .Returns((string _, JsonDocument saved, string? _, IReadOnlyCollection<UnreadableAddress>? _, CancellationToken ct) =>
+                .Setup(s => s.SaveConfigurationWithSecretsAsync("carelink", It.IsAny<JsonDocument>(),
+                    It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Returns(async (string _, JsonDocument saved, Dictionary<string, string> secrets, string? _, CancellationToken ct) =>
                 {
+                    Saves++;
+                    if (BeforeSave is { } before)
+                        await before();
                     ct.ThrowIfCancellationRequested();
                     _configuration = saved.RootElement.GetRawText();
-                    return Task.FromResult<StoredConnectorConfiguration>(null!);
+                    Secrets = secrets;
                 });
         }
 
@@ -340,8 +338,10 @@ public sealed partial class CareLinkConnectControllerTests
 
         public Dictionary<string, string> Secrets { get; private set; } = [];
 
-        /// <summary>Runs as the save of the secrets begins.</summary>
-        public Func<Task>? BeforeSecrets { get; set; }
+        public int Saves { get; private set; }
+
+        /// <summary>Runs as the save begins.</summary>
+        public Func<Task>? BeforeSave { get; set; }
 
         public string? StoredUsername =>
             _configuration is null ? null : JsonDocument.Parse(_configuration).RootElement.GetProperty("username").GetString();

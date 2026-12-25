@@ -54,6 +54,7 @@
 
   let {
     onConnected,
+    onReturn,
   }: {
     // Called after the confirmed account is stored, with what the server stored for it.
     onConnected?: (info: {
@@ -61,6 +62,9 @@
       username?: string | null;
       country?: string | null;
     }) => void;
+    // Called when the person comes back to this page after they made a desktop link code. The app
+    // stores the account without this page.
+    onReturn?: () => void;
   } = $props();
 
   type Phase = "idle" | "awaiting-code" | "confirming" | "done";
@@ -129,19 +133,24 @@
     }
   }
 
+  function finish(res: { username?: string | null; country?: string | null }) {
+    connectedUsername = res.username ?? null;
+    phase = "done";
+    onConnected?.({ server: region, username: res.username, country: res.country });
+  }
+
   async function acceptAccount() {
     if (!flowState || !username) return;
     busy = true;
     error = null;
     try {
-      const res = await confirmCareLinkConnect({
-        state: flowState,
-        useAccount: true,
-        username: signedInUsername ? undefined : username,
-      });
-      connectedUsername = res.username ?? null;
-      phase = "done";
-      onConnected?.({ server: region, username: res.username, country: res.country });
+      finish(
+        await confirmCareLinkConnect({
+          state: flowState,
+          useAccount: true,
+          username: signedInUsername ? undefined : username,
+        })
+      );
     } catch (e) {
       if (errorStatus(e) === 400) {
         reset();
@@ -158,11 +167,14 @@
     if (!flowState) return;
     busy = true;
     try {
-      await confirmCareLinkConnect({ state: flowState, useAccount: false });
+      const res = await confirmCareLinkConnect({ state: flowState, useAccount: false });
+      // An earlier Yes whose answer was lost has already stored the account.
+      if (res.connected) finish(res);
+      else reset();
     } catch {
-      // Nothing is stored without a Yes, and the server drops an unanswered sign-in by itself.
-    } finally {
+      // The server drops an unanswered sign-in by itself.
       reset();
+    } finally {
       busy = false;
     }
   }
@@ -202,6 +214,8 @@
   }
 </script>
 
+<svelte:window onfocus={() => desktopLinkCode && onReturn?.()} />
+
 <Card>
   <CardHeader>
     <CardTitle class="flex items-center gap-2">
@@ -215,7 +229,7 @@
   </CardHeader>
   <CardContent class="space-y-4">
     {#if error}
-      <p class="text-sm text-destructive">{error}</p>
+      <p class="text-sm text-destructive" role="alert">{error}</p>
     {/if}
 
     {#if phase === "idle"}
@@ -360,7 +374,12 @@
           acceptAccount();
         }}
       >
-        <div class="space-y-1 text-sm">
+        <!-- The button that held the focus is gone, so the question takes it and is read out. -->
+        <div
+          class="space-y-1 text-sm outline-none"
+          tabindex="-1"
+          {@attach (node: HTMLElement) => node.focus()}
+        >
           {#if signedInUsername}
             <p class="font-medium wrap-anywhere">You signed in as {signedInUsername}. Use it?</p>
           {:else}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createMessageState } from "#lib/hooks/message-state.svelte.js";
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import type { AvailableConnector } from "@nocturne/api-client";
   import {
     getAllConnectorStatus,
@@ -210,6 +210,21 @@
       ...(info.country ? { countryCode: info.country.toLowerCase() } : {}),
     };
   }
+
+  /** The stored CareLink account the form last took. */
+  let takenAccount: string | undefined;
+
+  // The desktop app stores the account it signed in without this page, so a refreshed configuration
+  // can name another account than the form does.
+  $effect(() => {
+    if (!isCareLink || seededConnectorId !== activeId) return;
+    const { server, username, countryCode } = storedConfiguration;
+    const account = JSON.stringify([server, username, countryCode]);
+    if (takenAccount !== undefined && takenAccount !== account && username) {
+      configuration = { ...untrack(() => configuration), server, username, countryCode };
+    }
+    takenAccount = account;
+  });
 
   // --- UI state ---
   let isSaving = $state(false);
@@ -461,7 +476,10 @@
 
       <!-- CareLink browser-based sign-in -->
       {#if isCareLink && canSetUp}
-        <CareLinkConnectPanel onConnected={onCareLinkConnected} />
+        <CareLinkConnectPanel
+          onConnected={onCareLinkConnected}
+          onReturn={() => configQuery?.refresh()}
+        />
       {/if}
 
       <!-- Configuration Form -->

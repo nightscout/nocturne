@@ -195,6 +195,20 @@ public interface IConnectorConfigurationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Saves a configuration and the secrets that belong to it in one write, for a sign-in whose tokens
+    /// work only with the account and region the configuration names. Each is stored as
+    /// <see cref="SaveConfigurationAsync"/> and <see cref="SaveSecretsAsync"/> store it, but no secret is
+    /// adopted as a credential.
+    /// </summary>
+    /// <exception cref="SecretEncryptionNotConfiguredException">Thrown when secret encryption is not configured.</exception>
+    Task SaveConfigurationWithSecretsAsync(
+        string connectorName,
+        JsonDocument configuration,
+        Dictionary<string, string> secrets,
+        string? modifiedBy,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// The top-level keys a connector's configuration type binds, secrets and sync toggles
     /// included, each with its property type, or null when the connector or its type is unknown.
     /// The enabled flag is in the map only as <c>enabled</c>; <see cref="ConnectorEnabledKey"/>

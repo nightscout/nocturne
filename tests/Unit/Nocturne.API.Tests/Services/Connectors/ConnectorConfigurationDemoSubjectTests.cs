@@ -149,6 +149,9 @@ public class ConnectorConfigurationDemoSubjectTests : IDisposable
         {
             (nameof(IConnectorConfigurationService.SaveConfigurationAsync),
                 () => _service.SaveConfigurationAsync(ConnectorName, CareLinkAccount("a@b.c", "AU"))),
+            (nameof(IConnectorConfigurationService.SaveConfigurationWithSecretsAsync),
+                () => _service.SaveConfigurationWithSecretsAsync(ConnectorName, CareLinkAccount("a@b.c", "AU"),
+                    new Dictionary<string, string> { ["T"] = "v" }, modifiedBy: null)),
             (nameof(IConnectorConfigurationService.SaveSecretsAsync),
                 async () => await _service.SaveSecretsAsync(ConnectorName, new Dictionary<string, string> { ["T"] = "v" }, modifiedBy: null, saver: null)),
             (nameof(IConnectorConfigurationService.SaveRuntimeSecretsAsync),

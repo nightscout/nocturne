@@ -69,19 +69,32 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     }
 
     /// <inheritdoc/>
-    public virtual async Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
-        string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct)
+    public virtual Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct) =>
+        StoreConfigurationAsync(connectorName, configurationJson, encryptedAddressesJson, secretsJson: null, modifiedBy, ct);
+
+    /// <inheritdoc/>
+    public virtual Task<ConnectorConfigurationRecord> SaveConfigurationWithSecretsAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string secretsJson, string? modifiedBy,
+        CancellationToken ct) =>
+        StoreConfigurationAsync(connectorName, configurationJson, encryptedAddressesJson, secretsJson, modifiedBy, ct);
+
+    /// <summary>Stores the configuration, and the secrets unless <paramref name="secretsJson"/> is null, which keeps them.</summary>
+    private async Task<ConnectorConfigurationRecord> StoreConfigurationAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string? secretsJson, string? modifiedBy,
+        CancellationToken ct)
     {
         modifiedBy = Fit(modifiedBy);
         await using var db = await _contexts.CreateAsync(ct);
         if (db.Database.IsNpgsql()
-            && await SaveConfigurationInPlaceAsync(db, connectorName, configurationJson, encryptedAddressesJson, modifiedBy, ct) is { } record)
+            && await SaveConfigurationInPlaceAsync(db, connectorName, configurationJson, encryptedAddressesJson, secretsJson, modifiedBy, ct) is { } record)
             return record;
 
         return await UpsertAsync(db, connectorName, modifiedBy, entity =>
         {
             entity.ConfigurationJson = ConnectorEnabledKey.CarryOver(configurationJson, entity.ConfigurationJson);
             entity.EncryptedAddressesJson = encryptedAddressesJson;
+            entity.SecretsJson = secretsJson ?? entity.SecretsJson;
         }, ct);
     }
 
@@ -347,8 +360,8 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     /// after the update matched it throws, as in <see cref="SetEnabledInPlaceAsync"/>.
     /// </summary>
     private async Task<ConnectorConfigurationRecord?> SaveConfigurationInPlaceAsync(
-        NocturneDbContext db, string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy,
-        CancellationToken ct)
+        NocturneDbContext db, string connectorName, string configurationJson, string? encryptedAddressesJson, string? secretsJson,
+        string? modifiedBy, CancellationToken ct)
     {
         var name = ConnectorNames.Canonical(connectorName);
         var now = _time.GetUtcNow();
@@ -368,6 +381,7 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
                               LIMIT 1),
                              jsonb_build_object()),
                 encrypted_addresses = {encryptedAddressesJson}::jsonb,
+                secrets = coalesce({secretsJson}::jsonb, secrets),
                 last_modified = {now},
                 modified_by = {modifiedBy},
                 sys_updated_at = {now.UtcDateTime}

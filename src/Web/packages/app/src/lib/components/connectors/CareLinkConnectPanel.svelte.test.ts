@@ -89,6 +89,23 @@ describe("CareLinkConnectPanel", () => {
       .toBeVisible();
   });
 
+  it("reports the return from the desktop app only after a link code", async () => {
+    mocks.desktopToken.mockResolvedValue({
+      linkCode: "nocturne-connect://link",
+      expiresInSeconds: 600,
+    });
+    const onReturn = vi.fn();
+    await render(CareLinkConnectPanel, { props: { onReturn } });
+
+    window.dispatchEvent(new Event("focus"));
+    expect(onReturn).not.toHaveBeenCalled();
+
+    await page.getByRole("button", { name: "Generate link code" }).click();
+    await expect.element(page.getByText("nocturne-connect://link")).toBeVisible();
+    window.dispatchEvent(new Event("focus"));
+    expect(onReturn).toHaveBeenCalled();
+  });
+
   describe("the confirmation", () => {
     const yes = () => page.getByRole("button", { name: "Yes, use this account" });
     const no = () => page.getByRole("button", { name: "No", exact: true });
@@ -110,6 +127,7 @@ describe("CareLinkConnectPanel", () => {
       const onConnected = await signIn("sam");
 
       await expect.element(page.getByText("You signed in as sam. Use it?")).toBeVisible();
+      expect(document.activeElement?.textContent).toContain("You signed in as sam. Use it?");
       expect(page.getByText("CareLink connected.").elements()).toHaveLength(0);
       expect(onConnected).not.toHaveBeenCalled();
 
@@ -133,6 +151,19 @@ describe("CareLinkConnectPanel", () => {
       await expect.element(regionStep()).toBeVisible();
       expect(mocks.confirm).toHaveBeenCalledWith({ state: "flow-state", useAccount: false });
       expect(onConnected).not.toHaveBeenCalled();
+    });
+
+    it("says that the account is in use when No follows a Yes whose answer was lost", async () => {
+      mocks.confirm.mockRejectedValueOnce({ status: 500, body: { message: "Internal Error" } });
+      mocks.confirm.mockResolvedValueOnce({ connected: true, username: "sam", country: "US" });
+      const onConnected = await signIn("sam");
+
+      await yes().click();
+      await expect.element(page.getByText("Could not store the CareLink account.")).toBeVisible();
+      await no().click();
+
+      await expect.element(page.getByText("CareLink connected.")).toBeVisible();
+      expect(onConnected).toHaveBeenCalledWith({ server: "US", username: "sam", country: "US" });
     });
 
     it("needs the name typed when CareLink did not give it", async () => {

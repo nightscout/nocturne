@@ -108,6 +108,8 @@
 
   async function completeConnect(code: string) {
     phase = "completing";
+    // A link opened now would replace the site this sign-in belongs to.
+    busy = true;
     error = null;
     try {
       const res = await invoke<CompleteResponse>("complete_connect", { code });
@@ -129,6 +131,8 @@
       const expired = commandErrorStatus(e) === 401;
       handleApiError(e);
       if (!expired) phase = "ready";
+    } finally {
+      busy = false;
     }
   }
 
@@ -160,11 +164,17 @@
     busy = true;
     error = null;
     try {
-      await invoke("confirm_connect", { useAccount: false, username: null });
+      const res = await invoke<ConfirmResponse>("confirm_connect", {
+        useAccount: false,
+        username: null,
+      });
+      // An earlier Yes whose answer was lost has already stored the account.
+      connectedUsername = res.username ?? null;
+      phase = res.connected ? "done" : "ready";
     } catch {
-      // Nothing is stored without a Yes, and the server drops an unanswered sign-in by itself.
-    } finally {
+      // The server drops an unanswered sign-in by itself.
       phase = "ready";
+    } finally {
       busy = false;
     }
   }
@@ -361,11 +371,19 @@
         }}
       >
         {#if signedInUsername}
-          <p class="text-sm font-medium wrap-anywhere">
+          <p
+            class="text-sm font-medium wrap-anywhere outline-none"
+            tabindex="-1"
+            {@attach (node: HTMLElement) => node.focus()}
+          >
             You signed in as {signedInUsername}. Use it?
           </p>
         {:else}
-          <p class="text-sm">
+          <p
+            class="text-sm outline-none"
+            tabindex="-1"
+            {@attach (node: HTMLElement) => node.focus()}
+          >
             Nocturne could not read the account name. Enter the name that you signed in with.
           </p>
           <div class="space-y-2">

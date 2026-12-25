@@ -56,6 +56,26 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     }
 
     [Fact]
+    public async Task AConfigurationSavedWithItsSecretsReplacesBothAndKeepsTheEnabledFlag()
+    {
+        var configurations = Configurations(await SeedTenantAsync());
+        var created = await configurations.SaveConfigurationWithSecretsAsync(
+            "carelink", """{"username":"a"}""", null, """{"token":"a"}""", "first", CancellationToken.None);
+        await configurations.SetActiveAsync("carelink", true, "first", CancellationToken.None);
+
+        var replaced = await configurations.SaveConfigurationWithSecretsAsync(
+            "carelink", """{"username":"b"}""", null, """{"token":"b"}""", "second", CancellationToken.None);
+        var configurationOnly = await configurations.SaveConfigurationAsync(
+            "carelink", """{"username":"c"}""", null, "third", CancellationToken.None);
+
+        JsonNode.Parse(created.SecretsJson)!["token"]!.GetValue<string>().Should().Be("a");
+        JsonNode.DeepEquals(JsonNode.Parse(replaced.ConfigurationJson), JsonNode.Parse("""{"username":"b","enabled":true}"""))
+            .Should().BeTrue();
+        JsonNode.Parse(replaced.SecretsJson)!["token"]!.GetValue<string>().Should().Be("b");
+        JsonNode.Parse(configurationOnly.SecretsJson)!["token"]!.GetValue<string>().Should().Be("b");
+    }
+
+    [Fact]
     public async Task AnAccountNameLongerThanItsColumnIsCutInEveryWriteOfTheRow()
     {
         var tenant = await SeedTenantAsync();
