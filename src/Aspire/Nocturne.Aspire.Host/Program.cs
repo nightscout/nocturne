@@ -1044,6 +1044,9 @@ class Program
                 .WithEnvironment("WATCHTOWER_POLL_INTERVAL", watchtowerPollInterval)
                 .WithEnvironment("WATCHTOWER_INCLUDE_STOPPED", "false")
                 .WithEnvironment("WATCHTOWER_REVIVE_STOPPED", "false")
+                // Podman reports a swappiness of 0 that nobody set, and then refuses to start the new
+                // container with it. Docker reports none.
+                .WithEnvironment("WATCHTOWER_DISABLE_MEMORY_SWAPPINESS", "true")
                 .WithEnvironment("WATCHTOWER_HTTP_API_ENDPOINTS", "history,config")
                 .WithEnvironment("WATCHTOWER_HTTP_API_TOKEN", watchtowerApiToken)
                 .PublishAsDockerComposeService((resource, service) =>

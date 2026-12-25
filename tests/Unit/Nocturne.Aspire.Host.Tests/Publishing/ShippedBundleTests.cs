@@ -82,6 +82,7 @@ public class ShippedBundleTests
         Text(mount["source"]).Should().Be("${DOCKER_SOCKET_PATH:-/var/run/docker.sock}");
         Text(mount["target"]).Should().Be("/var/run/docker.sock");
         ((YamlSequenceNode)watchtower["security_opt"]).Select(Text).Should().Equal("label=disable");
+        Text(((YamlMappingNode)watchtower["environment"])["WATCHTOWER_DISABLE_MEMORY_SWAPPINESS"]).Should().Be("true");
     }
 
     /// <summary>The reason is on <c>GatewayHost</c> in <c>src/Gateway</c>.</summary>
