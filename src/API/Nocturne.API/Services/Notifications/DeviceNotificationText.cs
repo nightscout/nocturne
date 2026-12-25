@@ -75,6 +75,7 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.ShareLinkRotated => "Your sharing link was replaced",
                     NotificationLabel.RawMmolProfileValues => "Some profile values look like mmol/L",
                     NotificationLabel.CompressionLowDetected => "Compression low detected",
+                    NotificationLabel.MyLifeCloudEnding => "mylife Cloud ends",
                     NotificationLabel.RotateApiKey => "Rotate your API key",
                     _ => null,
                 };
@@ -150,6 +151,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "Some target or ISF values look like mmol/L values stored as mg/dL.",
             NotificationLabel.CompressionLowDetectedSubtitle =>
                 "Possible overnight compression lows are ready to review.",
+            NotificationLabel.MyLifeCloudEndingSubtitle =>
+                "mylife Cloud ends on December 31, 2026 in Australia and Canada, and soon in other countries.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
             _ => null,

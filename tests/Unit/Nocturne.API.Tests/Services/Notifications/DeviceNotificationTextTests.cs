@@ -157,6 +157,7 @@ public class DeviceNotificationTextTests
             [NotificationLabel.Review] = Action,
             [NotificationLabel.ReleaseNotes] = Action,
             [NotificationLabel.OpenConnectors] = Action,
+            [NotificationLabel.OpenConnector] = Action,
             [NotificationLabel.OpenAlerts] = Action,
             [NotificationLabel.OpenPlatformSettings] = Action,
             [NotificationLabel.Dismiss] = Action,
