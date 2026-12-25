@@ -2413,7 +2413,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// read starts is among them. Each one still open or expired is <see cref="PumpSuspensions.ResumedBy"/> the
     /// deliveries in its <see cref="PumpSuspensions.ResumeWindows"/> window, read over that window
     /// whatever window the caller asked for. A suspension whose window ends at or before the temp basal
-    /// read start stays at its cap or end, which is before anything the caller reads, and reads no deliveries.
+    /// read start stays at its cap or end, which is before anything the caller reads, and reads no deliveries. The pump
+    /// statuses are read only around the deliveries found.
     /// </summary>
     /// <remarks>
     /// The temp basal read takes the whole window: the repository cannot filter by rate, and any number
@@ -2425,6 +2426,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IStateSpanRepository stateSpans,
         ITempBasalRepository tempBasals,
         IBolusRepository boluses,
+        IPumpSnapshotRepository pumpSnapshots,
         DateTime windowStart,
         DateTime to,
         CancellationToken ct)
@@ -2438,11 +2440,21 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             var (from, until) = ((w.After + 1).ToUtcDateTime(), w.Before.ToUtcDateTime());
             var temps = tempBasals.GetAsync(
                 from: from, to: until, device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct: ct);
-            var first = boluses.GetAsync(
-                from: from, to: until, device: null, source: null, limit: 1, offset: 0, descending: false, ct: ct);
-            return (Temps: await temps, Boluses: await first);
+            var given = boluses.GetAsync(
+                from: from, to: until, device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct: ct);
+            var (read, bolused) = ((await temps).ToList(), (await given).ToList());
+            var deliveries = PumpSuspensions.DeliveriesIn(read, bolused).ToList();
+            var statuses = deliveries.Count == 0
+                ? []
+                : await pumpSnapshots.GetAsync(
+                    from: deliveries[0].ToUtcDateTime() - PumpSuspensions.Confirmed,
+                    to: deliveries[^1].ToUtcDateTime() + PumpSuspensions.Confirmed,
+                    device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct: ct);
+            return (Temps: read, Boluses: bolused, Statuses: statuses);
         }));
-        return suspensions.ResumedBy(reads.SelectMany(r => r.Temps), reads.SelectMany(r => r.Boluses));
+        return suspensions.ResumedBy(
+            reads.SelectMany(r => r.Temps), reads.SelectMany(r => r.Boluses),
+            reads.SelectMany(r => r.Statuses).DistinctBy(s => s.Id));
     }
 
     /// <summary>

@@ -251,6 +251,31 @@ public class PumpSuspensionFoldSequenceTests
         Text(await pump.SuspensionsAsync()).Should().Be(expected);
     }
 
+    /// <summary>
+    /// A person deletes the span of a suspend, which is then sent again with a time inside a span that was moved past the
+    /// deleted one. It ends nothing. When its span is not deleted, or another suspend comes with it, the moved one gives its
+    /// time up.
+    /// </summary>
+    [Theory]
+    [InlineData("S0", 60, null, "50-80")]
+    [InlineData("S0", 60, "S70", "50-50 70-80")]
+    [InlineData(null, 60, null, "0-50 50-80")]
+    public async Task ASuspendWhoseSpanWasDeleted_MovedIntoAMovedSpan_LeavesItsTime(
+        string? deleted, int movedTo, string? beside, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+        await pump.ArriveAsync(150, "S0 R50");
+        await pump.ArriveAsync(160, "S40 R80");
+        if (deleted is not null)
+            await pump.DeleteAsync(deleted);
+
+        await pump.EditAsync(170, "S0", movedTo);
+        if (beside is not null)
+            await pump.ArriveAsync(180, beside);
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
     /// <summary>A moved span a person ended keeps its time, whichever record contradicts it.</summary>
     [Theory]
     [InlineData(75, "R40", "0-40 60-75")]

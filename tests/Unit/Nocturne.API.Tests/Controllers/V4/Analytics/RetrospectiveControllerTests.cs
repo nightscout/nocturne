@@ -87,6 +87,7 @@ public partial class RetrospectiveControllerTests
             _entryServiceMock.Object,
             _tempBasalRepoMock.Object,
             _bolusRepoMock.Object,
+            Mock.Of<IPumpSnapshotRepository>(),
             _basalSegments.Object,
             _stateSpans.Object,
             pointReader ?? new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,

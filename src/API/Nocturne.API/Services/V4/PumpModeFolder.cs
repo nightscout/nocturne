@@ -739,11 +739,11 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
 
     /// <summary>
     /// The transition of <paramref name="delivering"/>, which says that the pump delivers after
-    /// <paramref name="suspended"/> said suspended. More than <see cref="PumpSuspensionFold.Confirmed"/> later it does not
+    /// <paramref name="suspended"/> said suspended. More than <see cref="PumpSuspensions.Confirmed"/> later it does not
     /// say when the pump resumed, so it ends the suspension no later than an expiry would.
     /// </summary>
     internal static PumpModeSpanClock.Transition ResumeOf(PumpSnapshot delivering, PumpSnapshot? suspended) =>
-        suspended is not null && delivering.Timestamp - suspended.Timestamp > PumpSuspensionFold.Confirmed
+        suspended is not null && delivering.Timestamp - suspended.Timestamp > PumpSuspensions.Confirmed
             ? TransitionOf(delivering) with { SuspendedAt = SuspendedAt(TransitionOf(suspended)) }
             : TransitionOf(delivering);
 

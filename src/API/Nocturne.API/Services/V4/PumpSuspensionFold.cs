@@ -57,7 +57,7 @@ namespace Nocturne.API.Services.V4;
 /// opened since. A suspension that statuses confirmed with no such gap keeps its length. A status with no pump part is not
 /// stored and does not count.</para>
 /// <para>A status that says delivering ends the suspension at its own time when the last that said suspended is no older
-/// than <see cref="Confirmed"/>. After a longer gap nobody knows when the pump resumed either, so it ends the suspension no
+/// than <see cref="PumpSuspensions.Confirmed"/>. After a longer gap nobody knows when the pump resumed either, so it ends the suspension no
 /// later than an expiry would, the end counts as one, and readers end it at a delivery in it: the status withholds
 /// no basal that counted before it arrived, but for the time up to the last status that said suspended. Suspended at 0
 /// and 20 and delivering at 44 hours gives 0 to 24. Past the end of a suspension that ended already it opens
@@ -78,17 +78,6 @@ internal sealed class PumpSuspensionFold
 {
     /// <summary>How long a suspension holds with no status that confirms it: as long as an open one is read.</summary>
     public static readonly TimeSpan Expiry = TempBasal.MaxDuration;
-
-    /// <summary>
-    /// How old the last status that said suspended may be for one that says delivering to tell when the pump resumed.
-    /// </summary>
-    /// <remarks>
-    /// A loop sends a pump status every five minutes, so one can be lost and the next can come late. A longer limit would
-    /// withhold more basal that nobody knows was not delivered, up to its length. With an app that sends less often, readers
-    /// end a suspension at the first delivery in it, which can be hours too early: the direction
-    /// <see cref="PumpSuspensions.Until"/> calls the safe one.
-    /// </remarks>
-    public static readonly TimeSpan Confirmed = TimeSpan.FromMinutes(15);
 
     private static readonly string Suspended = PumpModeState.Suspended.ToString();
     private static readonly IReadOnlySet<PumpTransition.Suspend> NoSuspends = new HashSet<PumpTransition.Suspend>();
@@ -150,8 +139,8 @@ internal sealed class PumpSuspensionFold
     /// <summary>
     /// The fold of <paramref name="transitions"/> over <paramref name="spans"/>. It reads the stored records late
     /// transitions need (<see cref="IPumpTransitionRecords"/>) when one is dated inside an ended suspension, and which
-    /// suspends have a deleted span when one could end another suspension (<see cref="MayEndAnother"/>) or cover a
-    /// stored suspend inside a cut. It asks which spans were moved past the suspension that covered their suspend when a
+    /// suspends have a deleted span when one could end another suspension (<see cref="MayEndAnother"/>), is dated in a
+    /// moved one (<see cref="Vacate"/>), or could cover a stored suspend inside a cut. It asks which spans were moved past the suspension that covered their suspend when a
     /// suspend with no span is dated inside an ended suspension, or a cut one ended where another starts, and only of
     /// spans that start at a resume.
     /// </summary>
@@ -215,11 +204,14 @@ internal sealed class PumpSuspensionFold
                 cuts, [.. startingAtAnEnd.Where(s => StartsAtAResume(s) && cuts.Any(c => c.Until == s.StartTimestamp))],
                 spanDeleted is null ? unheld : [], ct);
         var mayBeMoved = around.Where(StartsAtAResume).ToList();
-        IReadOnlyCollection<StateSpan> moved = mayBeMoved.Count == 0 ? [] : await records.MovedAsync(mayBeMoved, ct);
+        List<StateSpan> moved = [.. inCuts.Moved, .. mayBeMoved.Count == 0 ? [] : await records.MovedAsync(mayBeMoved, ct)];
+        // A moved span gives its time up to a suspend dated in it, unless that one's own span was deleted (Vacate).
+        if (spanDeleted is null && unheld.Any(t => moved.Any(s => IsInside(t, s))))
+            spanDeleted = await records.WithDeletedSpanAsync(unheld, ct);
         return new(
             spans, ends, openerOf,
             inCuts.Reopened.Count == 0 ? transitions : [.. transitions.Concat(inCuts.Reopened).OrderBy(t => t.At)],
-            spanDeleted ?? inCuts.SpanDeleted, priorCorrected, records.StoredResumeOf, inCuts.Moved.Concat(moved));
+            spanDeleted ?? inCuts.SpanDeleted, priorCorrected, records.StoredResumeOf, moved);
     }
 
     public static bool IsInside(PumpTransition transition, StateSpan span) =>

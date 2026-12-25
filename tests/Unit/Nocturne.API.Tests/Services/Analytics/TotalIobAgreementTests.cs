@@ -821,7 +821,7 @@ public class TotalIobAgreementTests
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = Reader(ReadingMills);
         var controller = new RetrospectiveController(
-            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), _segments, MockStateSpans.Empty().Object, reader, reader,
+            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), Mock.Of<IPumpSnapshotRepository>(), _segments, MockStateSpans.Empty().Object, reader, reader,
             TimeProvider.System, NullLogger<RetrospectiveController>.Instance);
         var http = new DefaultHttpContext();
         http.Items["GrantedScopes"] = new HashSet<string> { Scope.GlucoseRead, Scope.TreatmentsRead };

@@ -47,6 +47,7 @@ public class RetrospectiveController : ControllerBase
     private readonly IEntryService _entryService;
     private readonly ITempBasalRepository _tempBasalRepository;
     private readonly IBolusRepository _bolusRepository;
+    private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
     private readonly IBasalSegmentService _basalSegments;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly IIobCobReader _iobCobReader;
@@ -57,6 +58,7 @@ public class RetrospectiveController : ControllerBase
         IEntryService entryService,
         ITempBasalRepository tempBasalRepository,
         IBolusRepository bolusRepository,
+        IPumpSnapshotRepository pumpSnapshotRepository,
         IBasalSegmentService basalSegments,
         IStateSpanRepository stateSpanRepository,
         IIobCobReader iobCobReader,
@@ -68,6 +70,7 @@ public class RetrospectiveController : ControllerBase
         _entryService = entryService;
         _tempBasalRepository = tempBasalRepository;
         _bolusRepository = bolusRepository;
+        _pumpSnapshotRepository = pumpSnapshotRepository;
         _basalSegments = basalSegments;
         _stateSpanRepository = stateSpanRepository;
         _iobCobReader = iobCobReader;
@@ -296,7 +299,7 @@ public class RetrospectiveController : ControllerBase
         var tempBasals = (await InsulinDeliveryReader.ReadTempBasalsAsync(
             _tempBasalRepository, dayStart.UtcDateTime, fetchTo, cancellationToken)).ToList();
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
-            _stateSpanRepository, _tempBasalRepository, _bolusRepository, dayStart.UtcDateTime, fetchTo, cancellationToken);
+            _stateSpanRepository, _tempBasalRepository, _bolusRepository, _pumpSnapshotRepository, dayStart.UtcDateTime, fetchTo, cancellationToken);
         var delivered = StatisticsService.ClipOverlappingTempBasals(
             tempBasals, suspensions, Math.Min(endMills, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds()));
         // Generate basal timeline

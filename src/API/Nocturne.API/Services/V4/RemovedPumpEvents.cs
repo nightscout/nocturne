@@ -273,7 +273,7 @@ internal sealed class RemovedPumpEvents(
     /// delivers after one that says suspended. One that repeats that it delivers is no resume. When a suspended one
     /// expired before it, or with none after it (<see cref="ReportedSuspensions"/>), it is the end that gives, and the span
     /// expired there. So did one that the status ends without saying when the pump resumed
-    /// (<see cref="PumpSuspensionFold.Confirmed"/>).
+    /// (<see cref="PumpSuspensions.Confirmed"/>).
     /// </summary>
     private async Task<(DateTime End, bool Expired)?> EndOfNextStatusAsync(StateSpan open, CancellationToken ct)
     {

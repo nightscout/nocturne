@@ -52,7 +52,7 @@ public sealed class IobCobReader(
         var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, TreatmentLimit, descending: false, ct);
         var tempBasals = await ReadTempBasalsAsync(insulinFrom, to, ct);
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
-            stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
+            stateSpanRepository, tempBasalRepository, bolusRepository, pumpSnapshotRepository, insulinFrom, to, ct);
         var carbIntakes = await carbIntakeRepository.GetAsync(
             from: to.AddHours(-IIobCobReader.CarbLookbackHours), to: to, device: null, source: null,
             limit: TreatmentLimit, offset: 0, descending: false, ct: ct);
@@ -158,7 +158,7 @@ public sealed class IobCobReader(
             device: null, source: null,
             limit: ChartDataService.TempBasalQueryLimit, offset: 0, descending: false, ct: ct)];
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
-            stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
+            stateSpanRepository, tempBasalRepository, bolusRepository, pumpSnapshotRepository, insulinFrom, to, ct);
         List<CarbIntake> carbIntakes = readCarbs
             ? [.. await carbIntakeRepository.GetAsync(
                 from: window.CarbReadStart.ToUtcDateTime(), to: to, device: null, source: null,

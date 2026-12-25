@@ -723,6 +723,18 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
             && Equals(c.Args![0], StateSpanCategory.PumpMode)).Should().Be(8, "one for each upload");
     }
 
+    [Theory]
+    [InlineData("0 D0 | 42:25 D42:10@42:25 | 43 S24:10", "24.17-42.17")]
+    [InlineData("0 D0 | 42:25 U42:10@42:25 | 60 D60 | 61 S24:10", "24.17-42.17")]
+    [InlineData("0 S0 | 20 S20 | 50 D50 | 51 S25", "0-25")]
+    [InlineData("0 S0 | 10 D10@9:50 | 10:05 S9:55 | 11 D3", "0-3 9.92-10")]
+    [InlineData("0 S0 | 10 D10@9:50 | 10:05 S9:55 | 11 D3 | 20 D20", "0-3 9.92-10")]
+    [InlineData("0 S0 | 72 D72 | 73 S20 | 74 S40 | 75 S60", "0-24 40-72")]
+    [InlineData("30:10 S30:10@29:10 | 60 U60@59 | 60:05 D60:05@59:05 | 61 U54@53", "29.17-53")]
+    [InlineData("3 S3 | 18 S18 | 21 U21@7:44 | 51:10 S51:10 | 74 D69 | 75 D15:05", "3-15.08")]
+    [InlineData("0 S0 | 1 S0:55@0 | 45 D45@44 | 46 S0:05@0 S0:30@0 D0:35@0 S25@24", "0-0")]
+    public async Task RareHistories(string uploads, string expected) => await LeavesAsync(uploads, expected);
+
     private async Task LeavesAsync(string uploads, string expected)
     {
         await FoldAsync(uploads);
