@@ -111,7 +111,7 @@ internal sealed class BolusHandler : IMyLifeHandler
         double? bgInput = null;
         double? carbInput = null;
         double? iob = null;
-        double? insulinRec = null;
+        double? forCarbs = null;
 
         // Extract calculator inputs from the info JSON
         if (MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.CalcBg, out var bg))
@@ -130,10 +130,10 @@ internal sealed class BolusHandler : IMyLifeHandler
                 out var suggested
             )
         )
-            insulinRec = suggested;
+            forCarbs = suggested;
 
         // Only create a calculation record if we have meaningful input
-        if (bgInput == null && carbInput == null && insulinRec == null)
+        if (bgInput == null && carbInput == null && forCarbs == null)
             return null;
 
         return MyLifeFactory.CreateBolusCalculation(
@@ -141,7 +141,7 @@ internal sealed class BolusHandler : IMyLifeHandler
             bgInput,
             carbInput,
             iob,
-            insulinRec,
+            forCarbs,
             correlationId
         );
     }
