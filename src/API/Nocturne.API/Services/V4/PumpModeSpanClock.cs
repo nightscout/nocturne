@@ -73,7 +73,10 @@ internal static class PumpModeSpanClock
         /// <summary>
         /// With <see cref="SuspendedAt"/>, when the first of the statuses in a row up to that last one, none more than
         /// <see cref="PumpSuspensionFold.Expiry"/> after the one before it, said suspended. A span one of the later ones
-        /// opened, as a late one does past the end of a suspension that expired, runs no longer than the first one's would.
+        /// opened, as a late one does past the end of a suspension that expired, runs no longer than the first one's would, or
+        /// for <see cref="PumpSuspensions.Confirmed"/> when that has passed: ended at its own start it would end nothing, and
+        /// a status that arrives later still would open a suspension with no end. A suspend of another kind of record is a
+        /// suspension of its own.
         /// </summary>
         public DateTime? SuspendedSince { get; init; }
 
@@ -82,9 +85,10 @@ internal static class PumpModeSpanClock
         {
             if (SuspendedAt is not { } suspended)
                 return end;
-            var since = TimeBounds.Earlier(span.StartTimestamp, SuspendedSince);
-            var limit = TimeBounds.Later(since + PumpSuspensionFold.Expiry, suspended);
-            return TimeBounds.Earlier(end, NoEarlierThanStart(span, limit));
+            var limit = SuspendedSince < span.StartTimestamp && PumpSuspensionSpanKeys.IsOfStatus(span)
+                ? TimeBounds.Later(SuspendedSince.Value + PumpSuspensionFold.Expiry, span.StartTimestamp + PumpSuspensions.Confirmed)
+                : span.StartTimestamp + PumpSuspensionFold.Expiry;
+            return TimeBounds.Earlier(end, TimeBounds.Later(limit, suspended));
         }
 
         /// <summary>
@@ -108,7 +112,11 @@ internal static class PumpModeSpanClock
         /// span's start only for a span that starts at <see cref="SuspendedAt"/>.
         /// </summary>
         public IEnumerable<DateTime> Ends =>
-            new[] { At, Stamped(ArrivedAt), TookEffect(this), SuspendedAt, SuspendedAt + PumpSuspensionFold.Expiry }
+            new[]
+                {
+                    At, Stamped(ArrivedAt), TookEffect(this), SuspendedAt, SuspendedAt + PumpSuspensionFold.Expiry,
+                    SuspendedSince + PumpSuspensionFold.Expiry, SuspendedAt + PumpSuspensions.Confirmed,
+                }
                 .OfType<DateTime>().Distinct();
     }
 

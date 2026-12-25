@@ -332,7 +332,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         { "0 S0 | 3 U3 | 26 D26 | 26:30 S2 | 30 U7 D30", "0-3" },
         { "0 S0 | 15 S15 | 30 S30 | 60 D60 | 60:10 S30", "0-30" },
         { $"{SuspendedAtForty} | 41 {Said('S', 11, 39)}", "0-10 11-40 40-open" },
-        { $"{SuspendedAtForty} | {Each(Said('S', 11, 39), 41)}", "0-10 11-35 36-40 40-open" },
+        { $"{SuspendedAtForty} | {Each(Said('S', 11, 39), 41)}", "0-10 11-24 25-40 40-open" },
     };
 
     [Theory]
@@ -343,16 +343,16 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     public static TheoryData<string, string> DeliveringStatusesAfterLateSuspendedOnes() => new()
     {
         { $"{ExpiredAtTen} | 26:30 S5 D26", "0-10" },
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 11-27" },
-        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 11-27" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 11-26" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 11-26" },
         { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D7:30", "0-7.5 8-10 11-open" },
         { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D7:30", "0-7.5 8-10 11-open" },
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27 | 28 D7:30", "0-7.5 8-10 11-27" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27 | 28 D7:30", "0-7.5 8-10 11-26" },
         { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 6)} D7 {Said('S', 8, 26)}", "0-7 8-10 11-open" },
         { $"{ExpiredAtTen} | {Each($"{Said('S', 1, 6)} D7 {Said('S', 8, 26)}")}", "0-7 8-open" },
         { $"{ExpiredAtTen} | {Each(Said('D', 7, 26))}", "0-7" },
         { $"{ExpiredAtTen} | {Each($"S23 {NewestFirst(Said('D', 12, 22))}")}", "0-10 23-open" },
-        { "0 S0 | 10 U10 | 30 D30 | 31 S20", "0-10 20-30" },
+        { "0 S0 | 10 U10 | 30 D30 | 31 S20", "0-10 20-24" },
     };
 
     [Theory]
@@ -373,7 +373,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 5:07 U5:07@4:45 | 29:10 D29:10", "0-4.83")]
     [InlineData("0 S0 | 5 S5 | 5:07 U5:07@4:45 | 29:10 U29:10 | 29:20 U5:05@4:50", "0-4.75")]
     [InlineData("0 S0 | 5 S5 | 5:05 U5:05@6 | 29:10 D29:10", "0-5.08")]
-    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S12", "0-4.83 12-29.17")]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S12", "0-4.83 12-24")]
     [InlineData("0 S0 | 10 U10@9:50 | 30 D30 | 30:10 S9:55", "0-9.83")]
     [InlineData("0 S0 | 10 U10@9:50 | 12 U12@9:50 | 30 D30 | 30:10 S11", "0-9.83")]
     [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 26 D26 | 31 U31@9:50 | 40 D40 | 41 S30", "0-9.83 30-40")]
@@ -745,14 +745,17 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
     /// <summary>
     /// A late suspended status continues the suspension that expired, unless a day passed between two of its statuses. What
-    /// it opens past the end of that one runs no longer than a day after the first of them, or to the last of them.
+    /// it opens past the end of that one runs no longer than a day after the first of them, or to the last of them, and for a
+    /// quarter of an hour when both have passed.
     /// </summary>
     [Theory]
-    [InlineData("0 S0 | 20 S20 | 50 D50 | 51 S25", "0-24")]
-    [InlineData("0 S0 | 20 S20 | 45 U45 | 46 S25 | 47 D47", "0-24")]
+    [InlineData("0 S0 | 20 S20 | 50 D50 | 51 S25", "0-24 25-25.25")]
+    [InlineData("0 S0 | 20 S20 | 45 U45 | 46 S25 | 47 D47", "0-24 25-25.25")]
     [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S12 | 40 D40", "0-10 12-24")]
     [InlineData("0 S0 | 72 D72 | 73 S20 S40 S60", "0-24 40-60")]
-    [InlineData("0 S0 | 72 D72 | 73 S20 | 74 S40 | 75 S60", "0-24")]
+    [InlineData("0 S0 | 10 U10 | 34:30 D34:30 | 50 S5 | 51 S26 | 52 S12", "0-10 12-26 26-26.25")]
+    [InlineData("0 S0 | 20 S20 | 72 D72 | 73 S24:05 | 73:01 S24:10 | 73:02 S24:20 | 73:03 S24:25", "0-24 24.08-24.33 24.42-24.67")]
+    [InlineData("0 S0 | 72 D72 | 73 S20 | 74 S40 | 75 S60", "0-24 40-40.25 60-60.25")]
     public async Task ASuspendedStatusArrivingAfterTheSuspensionExpired_RunsNoLongerThanThatOneWould(string uploads, string expected) =>
         await LeavesAsync(uploads, expected);
 

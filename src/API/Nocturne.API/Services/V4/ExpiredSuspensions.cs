@@ -131,8 +131,8 @@ internal sealed class ExpiredSuspensions(
 
     /// <remarks>
     /// The end is the time of the first silent status after the last that said suspended, or the limit
-    /// <see cref="PumpModeSpanClock.Transition.Limit"/> gives: the time of that last one, or a day after the start of the
-    /// suspension. All are found by their time, not as the status after another, since one stored later can lie between. The
+    /// <see cref="PumpModeSpanClock.Transition.Limit"/> gives: the time of that last one, a day after the start of the
+    /// suspension, or <see cref="PumpSuspensions.Confirmed"/> after a late one. All are found by their time, not as the status after another, since one stored later can lie between. The
     /// start is that of the span, or of the status that opened the one it was cut from. A pump clock further from its
     /// source's than <see cref="PumpSuspensionFold.Expiry"/> hides the status, and the end then stays. So
     /// does one that a status that says gave by a clock that is behind.
@@ -155,8 +155,11 @@ internal sealed class ExpiredSuspensions(
                 continue;
             if (PumpModeFolder.SuspendedAt(transition) == end)
                 atLimit = new(limit, snapshot.Timestamp);
-            else if (transition.At < span.StartTimestamp && transition.At + PumpSuspensionFold.Expiry == end)
+            else if ((transition.At < span.StartTimestamp && transition.At + PumpSuspensionFold.Expiry == end)
+                || (span.EndedByExpiry() && snapshot.Timestamp + PumpSuspensionFold.Expiry == end))
                 atLimit ??= new(limit, end);
+            else if (span.EndedByExpiry() && PumpModeFolder.SuspendedAt(transition) + PumpSuspensions.Confirmed == end)
+                atLimit ??= new(limit, snapshot.Timestamp);
         }
 
         return given ?? atLimit;

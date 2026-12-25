@@ -376,7 +376,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         var dated = batch.SelectMany(p => new[] { p.Timestamp, TransitionOf(p).At }).ToList();
         var (from, through) = (dated.Min(), dated.Max());
         return spans[StateSpanCategory.PumpMode].Any(s => PumpModeLines.IsSuspension(s.State)
-            && s.OriginalId?.StartsWith(SuspendedSpanKey, StringComparison.Ordinal) == true
+            && PumpSuspensionSpanKeys.IsOfStatus(s)
             && (s.EndTimestamp is null || (s.StartTimestamp <= through && s.EndTimestamp >= from)));
     }
 

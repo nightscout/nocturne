@@ -436,7 +436,7 @@ internal sealed class PumpSuspensionFold
         if (_ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
             || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _)
             || (transition.SuspendedAt is not null && (opensAt > prior.At || EndsAt(prior.At)))
-            || (opensAt > prior.At && opensAt >= PumpModeSpanClock.TookEffect(transition)))
+            || (opensAt > prior.At && opensAt >= TimeBounds.Later(at, PumpModeSpanClock.TookEffect(transition) ?? at)))
             return new(resume, ended);
         return new(resume, ended, Backfill(prior, opensAt, transition, _priorCorrected.Contains(resume)));
     }
@@ -526,7 +526,7 @@ internal sealed class PumpSuspensionFold
     /// </summary>
     private DateTime? ContradictedAt(StateSpan span, RepeatedDelivery pair) =>
         PumpModeLines.IsSuspension(span.State) && _ends.EndOf(span) is null
-            && span.OriginalId?.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal) == true
+            && PumpSuspensionSpanKeys.IsOfStatus(span)
             && _openerOf(span) is { } opener
             && PumpModeSpanClock.SentBefore(opener, pair.Previous) && PumpModeSpanClock.SentBefore(opener, pair.Repeated)
                 ? PumpModeSpanClock.EndAt(span, pair.Repeated, opener)

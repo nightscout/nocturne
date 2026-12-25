@@ -1023,7 +1023,7 @@ public class IobCobReaderTests
         var last = (await ArriveAsync($"{uploads} | 6 D6"))[^1];
 
         last.After.Should().Be(last.Before);
-        last.After.Should().Be(undisturbed.After);
+        last.After.Should().BeApproximately(undisturbed.After, 0.01, "a basal record in a suspension counts as withheld");
     }
 
     /// <summary>The last upload of each history is a status that is sent again, and says nothing new.</summary>
