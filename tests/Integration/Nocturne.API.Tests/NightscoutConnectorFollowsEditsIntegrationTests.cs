@@ -1305,8 +1305,14 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         });
         Treatment TargetOf(string key, DateTimeOffset when, string reason) => new()
         {
-            Id = key, EventType = "Temporary Target", Duration = 30, TargetTop = 120, TargetBottom = 100, Reason = reason,
-            CreatedAt = when.ToString("O"), DataSource = NightscoutSource,
+            Id = key,
+            EventType = "Temporary Target",
+            Duration = 30,
+            TargetTop = 120,
+            TargetBottom = 100,
+            Reason = reason,
+            CreatedAt = when.ToString("O"),
+            DataSource = NightscoutSource,
         };
         await PublishAsync(TargetOf(HashedKey, _started, "Eating Soon"));
         await PublishAsync(TargetOf(id, at, "Activity"));
