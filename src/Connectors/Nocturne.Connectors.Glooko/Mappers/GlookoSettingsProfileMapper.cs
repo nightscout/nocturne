@@ -113,12 +113,14 @@ public class GlookoSettingsProfileMapper
 
                 if (bolus.IsfSegments is { Length: > 0 })
                     GetOrCreateProfileData(bolusProfiles, name, dia).Sens = bolus.IsfSegments
+                        .Where(s => s.InsulinSensitivityFactor > 0)
                         .OrderBy(s => s.Start)
                         .Select(s => SecondsToTimeValue(s.Start, s.InsulinSensitivityFactor / GlucoseScale))
                         .ToList();
 
                 if (bolus.InsulinToCarbRatioSegments is { Length: > 0 })
                     GetOrCreateProfileData(bolusProfiles, name, dia).CarbRatio = bolus.InsulinToCarbRatioSegments
+                        .Where(s => s.InsulinToCarbsRatio > 0)
                         .OrderBy(s => s.Start)
                         .Select(s => SecondsToTimeValue(s.Start, s.InsulinToCarbsRatio))
                         .ToList();
@@ -200,18 +202,19 @@ public class GlookoSettingsProfileMapper
 
         foreach (var segment in segments.OrderBy(s => s.Start))
         {
-            // low/high may be null — fall back to the single target_bg for both (matches the v3 mapper's
-            // single-value fallback).
-            var target = segment.TargetBg ?? 0;
-            var low = (segment.TargetBgLow ?? target) / GlucoseScale;
-            var high = (segment.TargetBgHigh ?? target) / GlucoseScale;
+            // A side that is 0 or missing takes the single target. A target is a range, so one side alone is no target.
+            if ((Set(segment.TargetBgLow) ?? Set(segment.TargetBg)) is not { } low
+                || (Set(segment.TargetBgHigh) ?? Set(segment.TargetBg)) is not { } high)
+                continue;
 
-            targetLow.Add(SecondsToTimeValue(segment.Start, low));
-            targetHigh.Add(SecondsToTimeValue(segment.Start, high));
+            targetLow.Add(SecondsToTimeValue(segment.Start, low / GlucoseScale));
+            targetHigh.Add(SecondsToTimeValue(segment.Start, high / GlucoseScale));
         }
 
         profileData.TargetLow = targetLow;
         profileData.TargetHigh = targetHigh;
+
+        static double? Set(double? glucose) => glucose > 0 ? glucose : null;
     }
 
     /// <summary>Converts a seconds-of-day offset (0..86399) plus a value into a TimeValue.</summary>
