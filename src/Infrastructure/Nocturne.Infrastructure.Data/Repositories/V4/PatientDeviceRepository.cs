@@ -226,7 +226,10 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             var added = mirrored.Added.Contains(copy);
             var previous = added ? null : PatientDeviceMapper.ToDomainModel(copy);
             var order = EntityPriorityKeys.Snapshot(copy);
+            var rank = copy.Rank;
             PatientDeviceMapper.UpdateEntity(copy, device);
+            if (copy.IsPrimary)
+                copy.Rank = rank;
             copy.DeviceId = previous is not null && IsSameHardware(previous, device) ? previous.DeviceId : null;
             reranked |= added
                 ? IsCgm(device.DeviceCategory)

@@ -53,7 +53,8 @@ public interface IPatientDeviceRepository
     /// <param name="devices">
     /// Every device of the other instance in its priority order, each with the id it has there. The copies keep the
     /// order. <see cref="PatientDevice.DeviceId"/> names a row of that instance and is not read: a copy keeps the one
-    /// it was given here while its category, manufacturer, model and serial number stay the same.
+    /// it was given here while its category, manufacturer, model and serial number stay the same. A copy that a person
+    /// named the primary CGM here keeps its rank too.
     /// </param>
     /// <param name="copiedBefore">The ids an earlier sync copied.</param>
     /// <param name="ct">Cancels the write.</param>

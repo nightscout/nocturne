@@ -265,6 +265,26 @@ public sealed class MirroredPatientRowsTests : IDisposable
     }
 
     [Fact]
+    public async Task ACopyAPersonNamedThePrimaryCgmHereKeepsItsRankAndTheOthersFollow()
+    {
+        PatientDevice Cgm(Guid id, int? rank)
+        {
+            var device = Pump(id, serial: $"SN-{id}", rank: rank);
+            device.DeviceCategory = DeviceCategory.CGM;
+            return device;
+        }
+        var named = (await _devices.MirrorAsync([Cgm(A, 1), Cgm(B, 0)], [])).Rows.HeldCopyOf(B)!.Value;
+        await _devices.NamePrimaryAsync(named, WriteOrigin.Live);
+
+        await _devices.MirrorAsync([Cgm(A, 3), Cgm(B, 7)], [A, B]);
+
+        (await DevicesAsync()).Should().SatisfyRespectively(
+            first => first.Should().Match<PatientDevice>(d => d.Id == named && d.Rank == 0),
+            second => second.Rank.Should().Be(3));
+        (await _devices.GetNamedPrimaryAsync())!.Device.Id.Should().Be(named);
+    }
+
+    [Fact]
     public async Task AnEmptyListCopiesNothingAndTellsATenantWithCopiesWhatItHolds()
     {
         (await _insulins.MirrorAsync([], [])).Rows.Follows.Should().BeFalse();
