@@ -320,16 +320,16 @@ public class GlookoConnectorServiceBasalReadTests
     [Fact]
     public async Task A_cursor_pass_run_again_after_a_rejected_session_judges_its_feeds_afresh()
     {
-        var foods = 0;
+        var suspensions = 0;
         var glooko = Glooko((Temporary, [request => Page(Temporary, Span(Day.AddHours(-10)))(request),
             _ => FakeHttpHandler.Status(HttpStatusCode.InternalServerError)]));
-        glooko.On(GlookoConstants.FoodsPath, _ => foods++ == 0
+        glooko.On(GlookoConstants.SuspendBasalsPath, _ => suspensions++ == 0
             ? FakeHttpHandler.Status(HttpStatusCode.Forbidden)
-            : FakeHttpHandler.Json("""{"foods":[],"lastPage":true}"""));
+            : FakeHttpHandler.Json("""{"suspendBasals":[],"lastPage":true}"""));
 
         await SyncAsync(glooko, ssv2: true);
 
-        foods.Should().Be(2);
+        suspensions.Should().Be(2);
         _store.Reconciles.Should().Equal(false);
     }
 }

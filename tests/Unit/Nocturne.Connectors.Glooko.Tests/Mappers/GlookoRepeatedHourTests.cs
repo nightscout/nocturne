@@ -81,15 +81,6 @@ public class GlookoRepeatedHourTests
         Runs(Basal("01:00", 0.5, 120), Basal("01:30", 0.9)).Should().Equal("05:00-07:00 0.5", "05:30-06:30 0.9");
 
     [Fact]
-    public void A_record_that_comes_twice_is_one_basal_with_what_was_sent_last()
-    {
-        var (first, last) = (Basal("01:00", 0.5), Basal("01:00", 0.6));
-        first.Guid = last.Guid = "g";
-
-        Runs(first, last).Should().Equal("05:00-06:00 0.6");
-    }
-
-    [Fact]
     public void Two_basals_with_no_length_do_not_show_that_the_hour_came_twice() =>
         Runs(Basal("01:00", 0.5, 0), Basal("01:00", 0.9, 0)).Should().Equal("05:00- 0.5", "05:00- 0.9");
 

@@ -134,7 +134,7 @@ public class GlookoDeletedBasalSyncTests
     }
 
     [Fact]
-    public async Task Only_the_basal_feeds_are_asked_for_deleted_records()
+    public async Task Only_the_feeds_whose_deletions_are_followed_are_asked_for_deleted_records()
     {
         var account = Account(ssv2: true, Record(deleted: false));
 
@@ -142,7 +142,12 @@ public class GlookoDeletedBasalSyncTests
 
         account.Requests.Where(uri => uri.Query.Contains("sendSoftDeleted=true")).Select(uri => uri.AbsolutePath).Distinct()
             .Should().BeEquivalentTo(
-                [GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath]);
+                [
+                    GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath,
+                    GlookoConstants.NormalBolusesPath, GlookoConstants.FoodsPath, GlookoConstants.Ssv2ExtendedBolusesPath,
+                    GlookoConstants.Ssv2InjectionBolusesPath, GlookoConstants.Ssv2InjectionBasalsPath,
+                    GlookoConstants.Ssv2InsulinEventsPath, GlookoConstants.Ssv2CarbsEventsPath,
+                ]);
         account.Requests.Should().Contain(uri => uri.Query.Contains("sendSoftDeleted=false"));
     }
 
