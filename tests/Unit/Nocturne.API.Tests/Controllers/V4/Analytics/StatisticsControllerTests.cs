@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Services.Analytics;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;

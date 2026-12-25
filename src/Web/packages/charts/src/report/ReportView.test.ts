@@ -232,6 +232,27 @@ describe("a report view", () => {
       expect(full).toContain(text);
   });
 
+  it("says a figure's word in place of its number and unit in a tile", () => {
+    const tiles: ReportPanel = {
+      id: "tiles",
+      title: "Statistics",
+      kind: "stat_tiles",
+      status: "ok",
+      window: { from: 0, to: 1 },
+      tracks: [],
+      fields: [
+        { name: "median", label: "Median", kind: "number", unit: "mg/dL", wordField: "word" },
+      ],
+      rows: [{ median: 401, word: "HIGH" }],
+      summary: "",
+    };
+
+    const body = html({ report: report([tiles]) });
+
+    expect(body).toContain("HIGH");
+    expect(body).not.toMatch(/401|mg\/dL/);
+  });
+
   it("writes a comparison's figures in the host's words where it gives them, and its own elsewhere", () => {
     const field = (name: string, label: string, kind: "category" | "number") => ({
       name,
