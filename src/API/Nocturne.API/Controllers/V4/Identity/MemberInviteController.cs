@@ -910,7 +910,6 @@ public class MemberInviteController : ControllerBase
     /// </remarks>
     [HttpPost("members/{id:guid}/pause")]
     [RequireScope(Scope.MembersManage)]
-    [RemoteCommand(Invalidates = ["GetMembers", "GetMemberHistory"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -924,7 +923,6 @@ public class MemberInviteController : ControllerBase
     /// </summary>
     [HttpPost("members/{id:guid}/resume")]
     [RequireScope(Scope.MembersManage)]
-    [RemoteCommand(Invalidates = ["GetMembers", "GetMemberHistory"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]

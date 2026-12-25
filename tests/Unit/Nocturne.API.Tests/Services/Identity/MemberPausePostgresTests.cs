@@ -354,10 +354,12 @@ public class MemberPausePostgresTests(MemberPausePostgresTests.Database database
         var run = Guid.CreateVersion7();
         await using (var db = await Contexts(s.Tenant).CreateForTenantAsync(s.Tenant, Ct))
         {
+            var source = new MigrationSourceEntity { Id = Guid.CreateVersion7(), TenantId = s.Tenant, SourceIdentifier = $"{run}", CreatedAt = UtcNow };
+            db.MigrationSources.Add(source);
             db.MigrationRuns.Add(new MigrationRunEntity
             {
                 Id = run,
-                SourceId = Guid.CreateVersion7(),
+                SourceId = source.Id,
                 TenantId = s.Tenant,
                 CreatedAt = UtcNow,
                 StartedAt = UtcNow,
