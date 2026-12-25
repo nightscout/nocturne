@@ -37,7 +37,7 @@ public static class WrappedInsulin
     /// </summary>
     /// <param name="boluses">An extended one gives its insulin over its duration (<see cref="NetInsulinAboveSchedule.Given"/>).</param>
     /// <param name="until">Where a temp with no end and an extended bolus stop: the end of the window.</param>
-    /// <param name="suspensions">Read as no delivery wherever no temp basal covers them; none when null.</param>
+    /// <param name="suspensions">As for <see cref="StatisticsService.ClipOverlappingTempBasals"/>; none when null.</param>
     public static NetInsulinAboveSchedule Build(
         IEnumerable<TempBasal> tempBasals, IReadOnlyCollection<Bolus> boluses, long until, PumpSuspensions? suspensions = null)
     {
