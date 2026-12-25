@@ -67,7 +67,9 @@ public class ConnectorFoodEntryBatchDedupeTests(ConnectorFoodEntryBatchDedupeTes
             Type = "meals",
             Item = new GlookoV3HistoryMeal
             {
-                Guid = guid, Timestamp = "2026-07-20T08:00:00Z", Carbs = 20,
+                Guid = guid,
+                Timestamp = "2026-07-20T08:00:00Z",
+                Carbs = 20,
                 Foods = [new GlookoV3HistoryFood { Name = new string('x', length), Carbs = 20 }],
             },
         };

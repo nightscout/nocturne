@@ -64,7 +64,10 @@ public sealed class GlookoFoodNumbers
 
     /// <param name="stored">What the store has, by number, up to as many free numbers as the group has foods.</param>
     /// <param name="holdsAll">Whether the answer holds every food of the time.</param>
-    /// <param name="storesCarbs">Whether the run stores carbs, so an entry without them was stored by a save that failed in part.</param>
+    /// <param name="storesCarbs">
+    /// Whether the run stores carbs. An entry with no name and no carbs then takes those of a food with no name: a save
+    /// that failed in part left it so, and no stored carbs are at stake.
+    /// </param>
     public void Settle(GlookoFoodGroup group, IReadOnlyDictionary<int, GlookoStoredFood> stored, bool holdsAll, bool storesCarbs)
     {
         var left = new SortedDictionary<int, GlookoStoredFood>(stored.ToDictionary());
@@ -91,7 +94,7 @@ public sealed class GlookoFoodNumbers
             // Carbs a person deleted belong to the food they were stored for, so they must not take a new one with them.
             var number = holdsAll
                 ? Take(row => !(row.CarbsDeleted && IsNamed(row) && name.Length > 0)) ?? NextFree()
-                : Take(row => storesCarbs && row is { Name: not null, HoldsCarbs: false } && !IsNamed(row))
+                : Take(row => storesCarbs && name.Length == 0 && row is { Name: not null, HoldsCarbs: false } && !IsNamed(row))
                     ?? (stored.Count == 0 || name.Length > 0 && left.Values.All(IsNamed) ? NextFree() : null);
             Give(food, number);
             if (number is null)

@@ -1032,6 +1032,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                                 FormerExternalEntryId = string.IsNullOrEmpty(meal.Guid) && string.IsNullOrEmpty(food.Guid)
                                     ? V3SharedFoodEntryId(food.Name, occurrences[foodIndex])
                                     : null,
+                                CarbIntakeLegacyId = mealCarbLegacyId,
                                 ExternalFoodId = externalFoodId,
                                 ConsumedAt = consumedAt,
                                 MealName = mealLabel,

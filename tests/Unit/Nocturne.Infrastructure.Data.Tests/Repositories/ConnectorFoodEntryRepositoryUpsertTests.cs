@@ -433,6 +433,27 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
     }
 
     [Fact]
+    public async Task ARowUnderASharedIdThatAPurgeKeepsOut_IsNotTakenOver()
+    {
+        await StoreSharedAsync(Dinner);
+        await _repository.PurgeSourceAsync(Source, keepOut: true);
+        _context.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = Source,
+            ExternalEntryId = "shared",
+            ConsumedAt = Dinner,
+            Status = ConnectorFoodEntryStatus.Deleted,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await _repository.UpsertAsync([Toast("dinner", Dinner)]);
+
+        (await IdsAsync()).Keys.Should().Equal("shared");
+    }
+
+    [Fact]
     public async Task TheTakenIds_HaveTheirNames_AndNoneForAPurgedOne()
     {
         await _repository.UpsertAsync([Import(entryId: "purged")]);

@@ -200,15 +200,16 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
     }
 
     [Fact]
-    public async Task A_third_and_a_fourth_food_get_the_next_numbers()
+    public async Task Each_further_food_gets_the_next_number()
     {
         await CursorAsync(Food("Rice"));
         await CursorAsync(Food("Bread"));
 
         await CursorAsync(Food("Corn"), Food("Dates"));
+        await CursorAsync(Food("Eggs"));
 
-        (await CarbsOfTheDayAsync()).Should().Be(120);
-        (await NamesAsync()).Should().BeEquivalentTo("Rice", "Bread", "Corn", "Dates");
+        (await CarbsOfTheDayAsync()).Should().Be(150);
+        (await NamesAsync()).Should().BeEquivalentTo("Rice", "Bread", "Corn", "Dates", "Eggs");
     }
 
     [Theory]
@@ -275,6 +276,28 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         var result = await CursorAsync(Food("Bread"));
 
         (await CarbsOfTheDayAsync()).Should().Be(30);
+        result.FoodsNotToldApart.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_food_with_no_name_is_left_out_beside_another_one_while_no_carbs_are_synced()
+    {
+        await SyncAsync(ssv2: true, [SyncDataType.Food], [Food(null)]);
+
+        var result = await SyncAsync(ssv2: true, [SyncDataType.Food], [Food(null, protein: 9)]);
+
+        (await EntriesAsync()).Should().ContainSingle().Which.Protein.Should().Be(0);
+        result.FoodsNotToldApart.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_named_food_does_not_take_the_entry_of_one_with_no_name()
+    {
+        await SyncAsync(ssv2: true, [SyncDataType.Food], [Food(null)]);
+
+        var result = await CursorAsync(Food("Bread"));
+
+        (await NamesAsync()).Should().Equal("");
         result.FoodsNotToldApart.Should().Be(1);
     }
 
@@ -355,16 +378,19 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         result.FoodsNotToldApart.Should().Be(0);
     }
 
-    [Fact]
-    public async Task An_id_that_a_delete_keeps_out_is_taken_by_a_food_with_no_known_name()
+    [Theory]
+    [InlineData("Rice")]
+    [InlineData(null)]
+    public async Task An_id_that_a_delete_keeps_out_is_taken_by_a_food_with_no_known_name(string? name)
     {
         await SyncAsync(ssv2: true, [SyncDataType.Food], [Food("Rice")]);
         await _entries.PurgeSourceAsync(Source, keepOut: true);
         _store.Context.ChangeTracker.Clear();
 
-        var result = await SyncAsync(ssv2: true, [SyncDataType.Food], [Food("Rice")]);
+        var result = await CursorAsync(Food(name));
 
         (await EntriesAsync()).Should().BeEmpty();
+        (await CarbsOfTheDayAsync()).Should().Be(0);
         result.FoodsNotToldApart.Should().Be(1);
     }
 
@@ -453,8 +479,11 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
             .Should().BeEquivalentTo([(20m, Noon.AddHours(-4)), (25m, Noon.AddHours(7))]);
     }
 
-    [Fact]
-    public async Task A_row_that_two_meals_shared_goes_to_the_meal_of_its_carbs_and_keeps_its_link()
+    /// <param name="moved">Whether a person gave the carbs another time.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_row_that_two_meals_shared_goes_to_the_meal_of_its_carbs_and_keeps_its_link(bool moved)
     {
         object[] meals = [Meal(8, 20, MealFood("Toast", 20)), Meal(19, 25, MealFood("Toast", 25))];
         await MealsAsync(meals);
@@ -463,6 +492,8 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         await _store.Context.ConnectorFoodEntries.Where(entry => entry.Id != row.Id).ExecuteDeleteAsync();
         row.ExternalEntryId = "v3meal__Toast";
         row.ConsumedAt = Noon.AddHours(7);
+        if (moved)
+            (await _store.Context.CarbIntakes.SingleAsync(intake => intake.Id == breakfast.Id)).Timestamp = Noon.AddHours(-3.5);
         await _store.Context.SaveChangesAsync();
         _store.Context.ChangeTracker.Clear();
 
@@ -470,8 +501,8 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
 
         var entries = await EntriesAsync();
         entries.Should().HaveCount(2).And.NotContain(entry => entry.ExternalEntryId == "v3meal__Toast");
-        var moved = entries.Single(entry => entry.Id == row.Id);
-        (moved.Status, moved.MatchedCarbIntakeId, moved.Carbs, moved.ConsumedAt.UtcDateTime)
+        var renamed = entries.Single(entry => entry.Id == row.Id);
+        (renamed.Status, renamed.MatchedCarbIntakeId, renamed.Carbs, renamed.ConsumedAt.UtcDateTime)
             .Should().Be((ConnectorFoodEntryStatus.Matched, breakfast.Id, 20m, Noon.AddHours(-4)));
     }
 

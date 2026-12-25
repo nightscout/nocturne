@@ -60,8 +60,9 @@ public interface IConnectorFoodEntryRepository
     /// external entry id are one entry, written from the first of them; the others, and the food they
     /// carry, are ignored.
     /// <para>
-    /// A row under a <see cref="ConnectorFoodEntryImport.FormerExternalEntryId"/> goes to the import at its time, and of
-    /// several to the one with its carbs, else the first. The time of a row matched to a carb intake of the same source
+    /// A row under a <see cref="ConnectorFoodEntryImport.FormerExternalEntryId"/> goes to the import whose carb intake
+    /// (<see cref="ConnectorFoodEntryImport.CarbIntakeLegacyId"/>) it is matched to, whatever time a person gave that,
+    /// else to the import at its time. Of several it is the one with its carbs, else the first. The time of a row matched to a carb intake of the same source
     /// is that of the carb intake, since <see cref="ConnectorFoodEntry.ConsumedAt"/> may have been overwritten by
     /// another meal. A block under the former id keeps out only what was consumed before it was made.
     /// </para>

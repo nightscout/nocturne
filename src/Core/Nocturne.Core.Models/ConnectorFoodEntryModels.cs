@@ -257,10 +257,17 @@ public class ConnectorFoodEntryImport
 
     /// <summary>
     /// An id that entries of several meals shared, which this one can be stored under. A row found there takes
-    /// <see cref="ExternalEntryId"/> in place, when it is at the time of this entry and that id is free.
+    /// <see cref="ExternalEntryId"/> in place, when it is of the meal of this entry and that id is free.
     /// </summary>
     [JsonIgnore]
     public string? FormerExternalEntryId { get; set; }
+
+    /// <summary>
+    /// The legacy id of the carb intake the source stores the carbs of the entry in, which tells the meal of a row under
+    /// <see cref="FormerExternalEntryId"/>.
+    /// </summary>
+    [JsonIgnore]
+    public string? CarbIntakeLegacyId { get; set; }
 
     /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.

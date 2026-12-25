@@ -220,13 +220,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
             var entryEntity = stored.Entries.GetValueOrDefault((connectorSource, externalEntryId))
                 ?? formerRows.GetValueOrDefault(import);
-            if (entryEntity is null
-                && FormerIdOf(import) is { } formerId
-                && stored.HeldFormerIds.TryGetValue(ExternalKey(connectorSource, formerId), out var purgedAt)
-                && import.ConsumedAt.UtcDateTime < purgedAt)
-            {
+            if (entryEntity is null && IsKeptOutByFormerId(import, stored))
                 continue;
-            }
 
             FoodEntity? foodEntity = null;
             if (import.Food != null && !string.IsNullOrWhiteSpace(import.Food.ExternalId))
@@ -395,6 +390,11 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     private static string? FormerIdOf(ConnectorFoodEntryImport import) =>
         string.IsNullOrWhiteSpace(import.FormerExternalEntryId) ? null : import.FormerExternalEntryId.Trim();
 
+    private static bool IsKeptOutByFormerId(ConnectorFoodEntryImport import, StoredBatch stored) =>
+        FormerIdOf(import) is { } id
+        && stored.HeldFormerIds.TryGetValue(ExternalKey(import.ConnectorSource.Trim(), id), out var purgedAt)
+        && import.ConsumedAt.UtcDateTime < purgedAt;
+
     /// <summary>
     /// The row each import takes over from its former id, as <see cref="IConnectorFoodEntryRepository.UpsertAsync"/>
     /// describes.
@@ -408,7 +408,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .Select(import => (Import: import, Source: import.ConnectorSource.Trim(), Id: import.ExternalEntryId.Trim()))
             .DistinctBy(claim => (claim.Source, claim.Id))
             .Where(claim => !stored.Entries.ContainsKey((claim.Source, claim.Id))
-                && !stored.HeldEntries.Contains(ExternalKey(claim.Source, claim.Id)))
+                && !stored.HeldEntries.Contains(ExternalKey(claim.Source, claim.Id))
+                && !IsKeptOutByFormerId(claim.Import, stored))
             .GroupBy(claim => (claim.Source, Id: FormerIdOf(claim.Import)!))
             .Where(former => stored.Entries.ContainsKey(former.Key))
             .ToDictionary(former => stored.Entries[former.Key], former => former.Select(claim => claim.Import).ToList());
@@ -419,20 +420,22 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             ? []
             : await db.ReadPlannedForAsync(intakeIds.Count, token => db.CarbIntakes.IncludingDeleted().AsNoTracking()
                 .Where(intake => intakeIds.Contains(intake.Id))
-                .Select(intake => new { intake.Id, intake.DataSource, intake.Timestamp })
+                .Select(intake => new { intake.Id, intake.DataSource, intake.LegacyId, intake.Timestamp })
                 .ToDictionaryAsync(intake => intake.Id, token), ct);
 
         var rows = new Dictionary<ConnectorFoodEntryImport, ConnectorFoodEntryEntity>(ReferenceEqualityComparer.Instance);
         foreach (var (row, candidates) in claims)
         {
-            var at = row.Status == ConnectorFoodEntryStatus.Matched
-                && row.MatchedCarbIntakeId is { } intakeId
-                && intakes.TryGetValue(intakeId, out var intake)
-                && intake.DataSource == row.ConnectorSource
-                    ? new DateTimeOffset(DateTime.SpecifyKind(intake.Timestamp, DateTimeKind.Utc))
-                    : row.ConsumedAt;
+            var intake = row is { Status: ConnectorFoodEntryStatus.Matched, MatchedCarbIntakeId: { } intakeId }
+                ? intakes.GetValueOrDefault(intakeId)
+                : null;
+            var at = intake is not null && intake.DataSource == row.ConnectorSource
+                ? new DateTimeOffset(DateTime.SpecifyKind(intake.Timestamp, DateTimeKind.Utc))
+                : row.ConsumedAt;
             var fitting = candidates
-                .Where(import => import.ConsumedAt.ToUnixTimeMilliseconds() == at.ToUnixTimeMilliseconds()).ToList();
+                .Where(import => intake?.LegacyId is { } id && id == import.CarbIntakeLegacyId).ToList();
+            if (fitting.Count == 0)
+                fitting = [.. candidates.Where(import => import.ConsumedAt.ToUnixTimeMilliseconds() == at.ToUnixTimeMilliseconds())];
             if ((fitting.Find(import => import.Carbs == row.Carbs) ?? fitting.FirstOrDefault()) is { } import)
                 rows[import] = row;
         }
