@@ -28,6 +28,9 @@ internal interface IV4ToLegacyProjectionService
         CancellationToken ct = default
     );
 
+    /// <inheritdoc cref="ITreatmentService.GetDoseTimesAsync"/>
+    Task<IReadOnlyList<DateTime>> GetDoseTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
     /// <summary>
     /// The treatments that start exactly at one of <paramref name="instants"/>, each served as a read
     /// of its instant alone serves it: a bolus and a carb intake at different instants are not paired.

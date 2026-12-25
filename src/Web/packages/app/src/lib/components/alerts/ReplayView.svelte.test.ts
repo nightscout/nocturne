@@ -14,7 +14,11 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
 }));
 
 import { transformChartData } from "@nocturne/charts/core";
-import type { AlertReplayResult } from "@nocturne/api-client";
+import {
+  AlertReplayEventKind,
+  AlertRuleSeverity,
+  type AlertReplayResult,
+} from "@nocturne/api-client";
 import Harness from "./ReplayViewHarness.test.svelte";
 
 function transformed() {
@@ -117,5 +121,50 @@ describe("ReplayView chart", () => {
     await expect
       .element(page.getByRole("button", { name: "Pause", exact: true }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("ReplayView ends", () => {
+  const event = (kind: AlertReplayEventKind, hour: number, endedHour?: number) => ({
+    at: new Date(start + hour * HOUR).toISOString(),
+    endedAt:
+      endedHour === undefined ? undefined : new Date(start + endedHour * HOUR).toISOString(),
+    ruleId: "R1",
+    ruleName: "Night low",
+    severity: AlertRuleSeverity.Warning,
+    kind,
+  });
+  const bars = (testId: string) =>
+    Array.from(document.querySelectorAll(`[data-testid="${testId}"]`)).map((bar) =>
+      bar.getAttribute("data-open")
+    );
+
+  it("lists the end of an alert, and draws the alert up to it", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, {
+      props: {
+        result: {
+          ...window(0),
+          events: [event(AlertReplayEventKind.Fired, 0, 0), event(AlertReplayEventKind.Closed, 0)],
+        },
+      },
+    });
+
+    const list = page.getByTestId("replay-events");
+    await expect.element(list.getByText("Ended", { exact: true })).toBeVisible();
+    await expect.poll(() => bars("alert-span")).toEqual(["false"]);
+    expect(bars("event-span")).toEqual(["false"]);
+  });
+
+  it("draws an alert with no end as still active at the end of the window", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, {
+      props: { result: { ...window(0), events: [event(AlertReplayEventKind.Fired, 0)] } },
+    });
+
+    await expect.poll(() => bars("alert-span")).toEqual(["true"]);
+    expect(bars("event-span")).toEqual(["true"]);
   });
 });

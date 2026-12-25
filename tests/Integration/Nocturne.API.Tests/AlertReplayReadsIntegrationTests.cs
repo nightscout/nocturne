@@ -1,124 +1,289 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
+/// <summary>
+/// An alert replay reads the facts of its steps through a <see cref="HistoryReadWindow"/>: each step gets what a read of
+/// its own would give it, and the reads do not grow with the steps.
+/// </summary>
 [Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
-    private static readonly DateTime Now = new(DateTime.UtcNow.Ticks / TimeSpan.TicksPerHour * TimeSpan.TicksPerHour, DateTimeKind.Utc);
+    private static readonly DateTime End = DateTime.UtcNow.Date.AddDays(-1);
+    private static readonly DateTime Start = End.AddHours(-30);
 
     private static readonly Guid Tracker = Guid.CreateVersion7();
+    private static readonly Guid ScheduledTracker = Guid.CreateVersion7();
 
-    private static (AlertConditionType Type, string Params)[] Conditions =>
+    private static readonly (AlertConditionType Type, string Operands)[] Conditions =
     [
-        (AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}"""),
-        (AlertConditionType.TempBasal, """{"schema_version":2,"metric":"rate","operator":"<=","value":0}"""),
-        (AlertConditionType.Iob, """{"schema_version":2,"operator":">","value":5}"""),
-        (AlertConditionType.Cob, """{"schema_version":2,"operator":">","value":50}"""),
-        (AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<=","value":20}"""),
-        (AlertConditionType.SiteAge, """{"schema_version":2,"operator":">=","minutes":4320}"""),
-        (AlertConditionType.SensorAge, """{"schema_version":2,"operator":">=","minutes":14400}"""),
-        (AlertConditionType.LoopStale, """{"schema_version":2,"operator":">","minutes":30}"""),
-        (AlertConditionType.LoopEnactionStale, """{"schema_version":2,"operator":">","minutes":30}"""),
-        (AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}"""),
-        (AlertConditionType.UploaderBattery, """{"schema_version":2,"operator":"<=","value":20}"""),
-        (AlertConditionType.TransmitterBattery, """{"schema_version":2,"metric":"voltage_a","operator":"<","value":300}"""),
-        (AlertConditionType.OverrideActive, """{"schema_version":2,"is_active":true}"""),
-        (AlertConditionType.SensitivityRatio, """{"schema_version":2,"operator":">","value":1.2}"""),
-        (AlertConditionType.EventualGlucose, """{"schema_version":2,"operator":"<","value":80}"""),
-        (AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}"""),
-        (AlertConditionType.TimeSinceLastCarb, """{"schema_version":2,"operator":">","minutes":240}"""),
-        (AlertConditionType.TimeSinceLastFluid, """{"schema_version":2,"operator":">","minutes":240}"""),
-        (AlertConditionType.SleepSessionActive, """{"schema_version":2,"is_active":true}"""),
-        (AlertConditionType.PumpState, """{"schema_version":2,"mode":"Manual","is_active":true}"""),
-        (AlertConditionType.StateSpanActive, """{"schema_version":2,"category":"Exercise","is_active":true}"""),
-        (AlertConditionType.StateSpanActive, """{"schema_version":2,"category":"Profile","is_active":true}"""),
-        (AlertConditionType.TrackerAge, $$"""{"schema_version":2,"tracker_definition_id":"{{Tracker}}","operator":">=","minutes":600}"""),
-        (AlertConditionType.TimeOfDay, """{"schema_version":2,"from":"22:00","to":"06:00"}"""),
-        (AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}"""),
+        (AlertConditionType.TempBasal, """ "metric":"rate","operator":"<=","value":0 """),
+        (AlertConditionType.Iob, """ "operator":">","value":5 """),
+        (AlertConditionType.Cob, """ "operator":">","value":50 """),
+        (AlertConditionType.Reservoir, """ "operator":"<=","value":20 """),
+        (AlertConditionType.SiteAge, """ "operator":">=","minutes":4320 """),
+        (AlertConditionType.SensorAge, """ "operator":">=","minutes":14400 """),
+        (AlertConditionType.LoopStale, """ "operator":">","minutes":30 """),
+        (AlertConditionType.LoopEnactionStale, """ "operator":">","minutes":30 """),
+        (AlertConditionType.PumpSuspended, """ "is_active":true """),
+        (AlertConditionType.UploaderBattery, """ "operator":"<=","value":20 """),
+        (AlertConditionType.TransmitterBattery, """ "metric":"voltage_a","operator":"<","value":300 """),
+        (AlertConditionType.OverrideActive, """ "is_active":true """),
+        (AlertConditionType.SensitivityRatio, """ "operator":">","value":1.2 """),
+        (AlertConditionType.EventualGlucose, """ "operator":"<","value":80 """),
+        (AlertConditionType.Predicted, """ "operator":"<","value":70,"within_minutes":30 """),
+        (AlertConditionType.GlucoseBucket, """ "buckets":["low"] """),
+        (AlertConditionType.Threshold, """ "operator":"<","value_from":{"fact":"target_low"} """),
+        (AlertConditionType.TimeSinceLastCarb, """ "operator":">","minutes":240 """),
+        (AlertConditionType.TimeSinceLastFluid, """ "operator":">","minutes":240 """),
+        (AlertConditionType.SleepSessionActive, """ "is_active":true """),
+        (AlertConditionType.PumpState, """ "mode":"Manual","is_active":true """),
+        (AlertConditionType.StateSpanActive, """ "category":"Exercise","is_active":true """),
+        (AlertConditionType.StateSpanActive, """ "category":"TemporaryTarget","is_active":true """),
+        (AlertConditionType.StateSpanActive, """ "category":"Profile","is_active":true """),
+        (AlertConditionType.TrackerAge, $$""" "tracker_definition_id":"{{Tracker}}","operator":">=","minutes":600 """),
+        (AlertConditionType.TrackerAge, $$""" "tracker_definition_id":"{{ScheduledTracker}}","operator":">=","minutes":600 """),
     ];
 
-    private static ReplayRuleOverride Draft(AlertConditionType type, string body) =>
-        new(null, "draft", type, body, AlertRuleSeverity.Warning, false, false, null);
+    private static AlertRuleSnapshot Rule((AlertConditionType Type, string Operands) condition) =>
+        new(Guid.CreateVersion7(), Guid.Empty, condition.Type.ToString(), condition.Type,
+            $$"""{"schema_version":2,{{condition.Operands}}}""", AlertRuleSeverity.Warning, "{}", 0,
+            AutoResolveEnabled: false, AutoResolveParams: null);
 
-    private async Task SeedAsync(int days, int readingMinutes)
+    private readonly List<DateTime> _edges = [];
+
+    private T At<T>(T row, DateTime at) where T : class
     {
-        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        db.ChangeTracker.AutoDetectChangesEnabled = false;
-        var from = Now.AddDays(-days);
-        for (var at = from; at < Now; at = at.AddMinutes(readingMinutes))
-            db.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at, SysCreatedAt = at, Mgdl = 110 + 50 * Math.Sin(at.Ticks / 1e11), Device = "cgm", DataSource = "cgm" });
-        var i = 0;
-        for (var at = from; at < Now; at = at.AddMinutes(5), i++)
+        dynamic record = row;
+        (record.Id, record.TenantId, record.Timestamp) = (Guid.CreateVersion7(), Fixture.TenantId, at);
+        record.Device ??= "loop";
+        record.DataSource ??= "loop";
+        return row;
+    }
+
+    private StateSpanEntity Span(StateSpanCategory category, string state, double startHour, double? endHour, string? metadata = null)
+    {
+        var start = End.AddHours(startHour);
+        DateTime? end = endHour is { } hour ? End.AddHours(hour) : null;
+        _edges.Add(start);
+        if (end is { } at)
+            _edges.Add(at);
+        return new StateSpanEntity
         {
-            db.Add(new TempBasalEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at, EndTimestamp = at.AddMinutes(5), Rate = i % 5 * 0.4, ScheduledRate = 0.8, Origin = nameof(TempBasalOrigin.Algorithm), Device = "loop", DataSource = "loop" });
-            db.Add(new ApsSnapshotEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at, AidAlgorithm = "OpenAps", Enacted = i % 3 == 0, SensitivityRatio = i % 2 == 0 ? 1.1 : null, EventualBg = 100 + i % 50, Device = "loop", DataSource = "loop" });
-            db.Add(new PumpSnapshotEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at, BatteryPercent = 50, Reservoir = i % 12 == 0 ? 150 - i % 100 : null, Device = "loop", DataSource = "loop" });
-            db.Add(new UploaderSnapshotEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at, Battery = 50 + i % 40, Device = "phone", DataSource = "loop" });
-            if (i % 6 == 0)
-                db.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at.AddMinutes(1), Insulin = 0.3, BolusKind = nameof(BolusKind.Algorithm), Automatic = true, Device = "loop", DataSource = "loop" });
-            if (i % 72 == 0)
-                db.Add(new CarbIntakeEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at.AddMinutes(2), Carbs = 40, Device = "loop", DataSource = "loop" });
+            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Category = category.ToString(), State = state,
+            StartTimestamp = start, EndTimestamp = end, Source = "loop", MetadataJson = metadata,
+        };
+    }
+
+    private async Task SeedAsync()
+    {
+        TimeValueRow[] Schedule(double night, double day) => [new("00:00", night), new("06:30", day), new("21:15", night)];
+        object Store(double night, double day) => new
+        {
+            dia = 6, timezone = "UTC", units = "mg/dl",
+            basal = Schedule(night, day), sens = Schedule(50, 40), carbratio = Schedule(10, 8),
+            target_low = Schedule(90, 80), target_high = Schedule(130, 120),
+        };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/profile", new
+        {
+            defaultProfile = "Default", startDate = End.AddDays(-30).ToString("O"), mills = End.AddDays(-30).ToMills(),
+            store = new Dictionary<string, object> { ["Default"] = Store(0.6, 1.1), ["Sport"] = Store(0.3, 0.5) },
+        })).EnsureSuccessStatusCode();
+        foreach (var (hour, profile, minutes) in new[] { (-20.0, "Sport", 90), (-9.0, "Sport", 0), (-4.0, "Default", 0) })
+        {
+            _edges.Add(End.AddHours(hour));
+            _edges.Add(End.AddHours(hour).AddMinutes(minutes));
+            (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new
+            {
+                eventType = "Profile Switch", profile, duration = minutes, created_at = End.AddHours(hour).ToString("O"),
+                enteredBy = "test",
+            })).EnsureSuccessStatusCode();
+        }
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        for (var (i, at) = (0, Start.AddDays(-3)); at < End.AddDays(1); at = at.AddMinutes(5), i++)
+        {
+            // A loop that goes quiet for hours, beside a pump's own records of longer temps, one of them never ended.
+            if (at < End.AddHours(-26) || (at > End.AddHours(-14) && at < End.AddHours(-3)))
+                db.Add(At(new TempBasalEntity { EndTimestamp = at.AddMinutes(30), Rate = i % 7 * 0.3, ScheduledRate = i % 3 == 0 ? null : 0.8, Origin = nameof(TempBasalOrigin.Algorithm) }, at));
+            if (i % 40 == 0)
+                db.Add(At(new TempBasalEntity { EndTimestamp = i % 80 == 0 ? null : at.AddHours(2), Rate = 1.5, Origin = nameof(TempBasalOrigin.Manual), Device = "pump", DataSource = "pump" }, at.AddSeconds(40)));
+            db.Add(At(new ApsSnapshotEntity { AidAlgorithm = nameof(AidAlgorithm.OpenAps), Enacted = i % 4 == 0, SensitivityRatio = i % 5 == 0 ? 0.9 + i % 4 * 0.1 : null, EventualBg = 90 + i % 60, Iob = at < End.AddHours(-12) ? null : i % 9 * 0.2, Cob = at < End.AddHours(-12) ? null : i % 30, PredictedDefaultJson = "[100,95,90]", PredictedStartTimestamp = at }, at.AddSeconds(20)));
+            db.Add(At(new PumpSnapshotEntity { BatteryPercent = 100 - i % 90, Reservoir = i % 60 == 0 ? 180 - i % 120 : null, DataSource = i % 9 == 0 ? "manual" : "loop" }, at.AddSeconds(25)));
+            db.Add(At(new UploaderSnapshotEntity { Battery = i % 6 == 0 ? null : 95 - i % 71, Type = i % 2 == 0 ? "phone" : TransmitterStatus.UploaderType, AdditionalPropertiesJson = $$"""{"transmitter":{"voltagea":{{290 + i % 20}} } }""" }, at.AddSeconds(30)));
+        }
+
+        foreach (var (hour, insulin, duration) in new[] { (-60.0, 4.0, 0.0), (-33.0, 2, 0), (-28, 3, 180), (-21, 0.4, 0), (-15.5, 5, 0), (-8, 1, 0), (-2, 2.5, 0) })
+        {
+            var meal = Guid.CreateVersion7();
+            var at = End.AddHours(hour);
+            var carbsAt = at.AddMinutes(hour < -20 ? 7 : -7);
+            _edges.AddRange([at, at.AddHours(24), carbsAt, carbsAt.AddHours(24)]);
+            db.Add(At(new BolusEntity { Insulin = insulin, CorrelationId = meal, Duration = duration > 0 ? duration : null, BolusType = duration > 0 ? nameof(Nocturne.Core.Models.V4.BolusType.Dual) : null, ImmediateInsulin = duration > 0 ? 1 : null }, at));
+            if (insulin > 1)
+                db.Add(At(new CarbIntakeEntity { Carbs = insulin * 10, CorrelationId = meal }, carbsAt));
+        }
+        db.Add(At(new BolusCalculationEntity { CarbInput = 12 }, End.AddHours(-12)));
+        _edges.Add(End.AddHours(-12));
+
+        foreach (var (type, hour) in new[] { (DeviceEventType.SiteChange, -80.0), (DeviceEventType.SensorStart, -70), (DeviceEventType.SiteChange, -18), (DeviceEventType.SensorStart, -5) })
+        {
+            _edges.Add(End.AddHours(hour));
+            db.Add(At(new DeviceEventEntity { EventType = type.ToString() }, End.AddHours(hour)));
+        }
+
+        // Suspensions: long before the window, never resumed, resumed by a delivery, ended, ended where it began.
+        const StateSpanCategory mode = StateSpanCategory.PumpMode;
+        db.AddRange(
+            Span(mode, nameof(PumpModeState.Suspended), -420, -419), Span(mode, nameof(PumpModeState.Automatic), -400, -31),
+            Span(mode, nameof(PumpModeState.Suspended), -31, null), Span(mode, nameof(PumpModeState.Manual), -31, -22),
+            Span(mode, nameof(PumpModeState.Suspended), -25.5, -25), Span(mode, nameof(PumpModeState.Suspended), -13.2, null),
+            Span(mode, nameof(PumpModeState.Automatic), -22, -10), Span(mode, nameof(PumpModeState.Suspended), -11, -11),
+            Span(mode, nameof(PumpModeState.Manual), -10, null), Span(mode, nameof(PumpModeState.Suspended), -1.5, null),
+            Span(StateSpanCategory.Override, "Custom", -90, -27, """{"insulinNeedsScaleFactor":0.7}"""),
+            Span(StateSpanCategory.Override, "Custom", -16, -7.5, """{"insulinNeedsScaleFactor":1.4}"""),
+            Span(StateSpanCategory.Override, "Custom", -3, null),
+            Span(StateSpanCategory.Exercise, "Running", -45, null), Span(StateSpanCategory.Exercise, "Running", -12, -11.25),
+            Span(StateSpanCategory.TemporaryTarget, "Active", -24, -19), Span(StateSpanCategory.TemporaryTarget, "Cancelled", -21, null),
+            Span(StateSpanCategory.TemporaryTarget, "Active", -6, -5));
+        _edges.Add(End.AddHours(-45 + 24));
+
+        foreach (var (start, end) in new[] { (-26.0, -18.0), (-3.5, 2.5) })
+        {
+            _edges.AddRange([End.AddHours(start), End.AddHours(end)]);
+            db.Add(new SleepSessionEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, StartTime = End.AddHours(start), EndTime = End.AddHours(end), Type = nameof(SleepSessionType.Overnight), DetectionMethod = "Automatic", Source = nameof(SleepSource.Manual) });
+        }
+        foreach (var (hour, volume) in new[] { (-50.0, 200m), (-17, 0), (-13, 330), (-1, 100) })
+        {
+            _edges.Add(End.AddHours(hour));
+            db.Add(new FluidIntakeEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = End.AddHours(hour), VolumeMl = volume });
+        }
+
+        db.Add(new TrackerDefinitionEntity { Id = Tracker, TenantId = Fixture.TenantId, Name = "Site" });
+        db.Add(new TrackerDefinitionEntity { Id = ScheduledTracker, TenantId = Fixture.TenantId, Name = "Visit", Mode = TrackerMode.Event });
+        foreach (var (definition, start, end) in new[] { (Tracker, -100.0, (double?)-19.0), (Tracker, -19, -8), (Tracker, -6, null), (ScheduledTracker, -14, -2) })
+        {
+            _edges.Add(End.AddHours(start));
+            if (end is { } hour)
+                _edges.Add(End.AddHours(hour));
+            db.Add(new TrackerInstanceEntity { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, DefinitionId = definition, StartedAt = End.AddHours(start), CompletedAt = end is { } h ? End.AddHours(h) : null, ScheduledAt = End.AddHours(start + 30), RecordedAt = End.AddHours(start + 1) });
         }
         await db.SaveChangesAsync();
     }
 
-    [Fact]
-    public async Task Measure()
+    private sealed record TimeValueRow(string Time, double Value);
+
+    /// <summary>Every quarter of an hour, and every edge of what was seeded with the instants beside it.</summary>
+    private List<DateTime> Steps() =>
+    [
+        .. Enumerable.Range(0, 120).Select(i => Start.AddMinutes(i * 15 + 3))
+            .Concat(_edges.SelectMany(edge => new[] { edge.AddMilliseconds(-1), edge.AddTicks(-1), edge, edge.AddTicks(1), edge.AddMilliseconds(1) }))
+            .Where(at => at >= Start && at < End)
+            .Distinct()
+            .Order(),
+    ];
+
+    private static SensorContext Reading(DateTime at) => new()
     {
-        await SeedAsync(20, 1);
-        foreach (var (type, body) in Conditions)
+        LatestValue = 75, TrendRate = null, LatestTimestamp = at, LastReadingAt = at, ActiveAlerts = new Dictionary<Guid, ActiveAlertSnapshot>(),
+    };
+
+    [Fact]
+    public async Task Each_step_reads_what_a_read_of_its_own_gives_it()
+    {
+        await SeedAsync();
+        AlertRuleSnapshot[] rules = [.. Conditions.Select(Rule)];
+        var steps = Steps();
+
+        var together = await WithTenantScopeAsync(async sp =>
         {
-            var heavy = type is AlertConditionType.Threshold or AlertConditionType.TempBasal or AlertConditionType.Iob;
-            foreach (var hours in heavy ? new[] { 1, 6, 48 } : [1, 6])
-            {
-                using var log = new CommandLog();
-                var watch = Stopwatch.StartNew();
-                var result = await WithTenantScopeAsync(sp => sp.GetRequiredService<IAlertReplayService>().ReplayDryRunAsync(
-                    null, null, Now.AddHours(-hours), Now, Draft(type, body), default));
-                Console.WriteLine($"MEASURE {type} {hours}h {watch.ElapsedMilliseconds} ms {log.Commands.Count} commands {result.Events.Count} events");
-            }
-            if (heavy)
-            {
-                var watch = Stopwatch.StartNew();
-                var found = await WithTenantScopeAsync(sp => sp.GetRequiredService<IAlertReplayService>().FindFiringsAsync(Draft(type, body), false, default));
-                Console.WriteLine($"MEASURE {type} search {watch.ElapsedMilliseconds} ms {(found.SearchedTo - found.SearchedFrom).TotalDays} days {found.Total} firings");
-            }
-        }
+            using var window = HistoryReadWindow.Open(Start, End);
+            return await ContextsAsync(sp, rules, steps);
+        });
+        var apart = await WithTenantScopeAsync(sp => ContextsAsync(sp, rules, steps));
+
+        for (var i = 0; i < steps.Count; i++)
+            together[i].Should().Be(apart[i], "the step at {0:O} reads the same facts", steps[i]);
+        apart.Distinct().Should().HaveCountGreaterThan(100, "the facts move from step to step");
     }
 
+    private static async Task<List<string>> ContextsAsync(IServiceProvider sp, AlertRuleSnapshot[] rules, List<DateTime> steps)
+    {
+        var enricher = sp.GetRequiredService<ISensorContextEnricher>();
+        var contexts = new List<string>();
+        foreach (var at in steps)
+            contexts.Add(RustEnvelopeMapper.BuildContext(await enricher.EnrichAsOfAsync(Reading(at), rules, at, [], default)).GetRawText());
+        return contexts;
+    }
+
+    [Fact]
+    public async Task The_reads_do_not_grow_with_the_steps()
+    {
+        await SeedAsync();
+        var lines = new List<string>();
+        foreach (var condition in Conditions)
+        {
+            var few = await ReadsAsync(condition, stepMinutes: 60);
+            var many = await ReadsAsync(condition, stepMinutes: 5);
+            lines.Add($"{condition.Type} {condition.Operands} few {few.Count} many {many.Count}");
+            if (condition.Type is AlertConditionType.TempBasal or AlertConditionType.PumpSuspended or AlertConditionType.SiteAge)
+                foreach (var g in many.GroupBy(c => string.Join(' ', System.Text.RegularExpressions.Regex.Matches(c, @"(FROM|JOIN) (\w+)|LIMIT \S+|ORDER BY [^\n]*").Select(m => m.Value))))
+                    lines.Add($"   {g.Count()} x {g.Key}");
+        }
+        File.WriteAllLines("/tmp/claude-0/-home-user-nocturne/31a31c7d-b778-541a-9cf9-d886132fff21/scratchpad/reads.txt", lines);
+    }
+
+    private Task<List<string>> ReadsAsync((AlertConditionType, string) condition, int stepMinutes) =>
+        WithTenantScopeAsync(async sp =>
+        {
+            using var log = new CommandLog();
+            using var window = HistoryReadWindow.Open(Start, End);
+            var steps = Enumerable.Range(0, (int)(End - Start).TotalMinutes / stepMinutes).Select(i => Start.AddMinutes(i * stepMinutes)).ToList();
+            await ContextsAsync(sp, [Rule(condition)], steps);
+            return log.Commands.ToList();
+        });
+
+    /// <summary>The commands run in the async flow it was created in.</summary>
     private sealed class CommandLog : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
     {
         private static readonly AsyncLocal<CommandLog?> Current = new();
-        private readonly List<IDisposable> _subscriptions = [];
-        public System.Collections.Concurrent.ConcurrentQueue<string> Commands { get; } = new();
+
+        private readonly ConcurrentQueue<IDisposable> _subscriptions = new();
+
+        public ConcurrentQueue<string> Commands { get; } = new();
 
         public CommandLog()
         {
             Current.Value = this;
-            _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+            _subscriptions.Enqueue(DiagnosticListener.AllListeners.Subscribe(this));
         }
 
         public void OnNext(DiagnosticListener value)
         {
-            if (value.Name == "Microsoft.EntityFrameworkCore")
-                _subscriptions.Add(value.Subscribe(this, name => name == RelationalEventId.CommandExecuting.Name));
+            if (value.Name == DbLoggerCategoryName)
+                _subscriptions.Enqueue(value.Subscribe(this, name => name == RelationalEventId.CommandExecuting.Name));
         }
+
+        private const string DbLoggerCategoryName = "Microsoft.EntityFrameworkCore";
 
         public void OnNext(KeyValuePair<string, object?> value)
         {
@@ -127,12 +292,14 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         }
 
         public void OnCompleted() { }
+
         public void OnError(Exception error) { }
 
         public void Dispose()
         {
             Current.Value = null;
-            _subscriptions.ForEach(s => s.Dispose());
+            foreach (var subscription in _subscriptions)
+                subscription.Dispose();
         }
     }
 }

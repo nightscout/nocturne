@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -278,22 +279,23 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             }
         }
 
-        // Treatments — fetch once and project last-carb/last-bolus timestamps.
         if (needs.NeedsTreatments)
         {
-            var treatments = await FetchRecentTreatmentsAsync(now, ct);
-            DateTime? lastCarbAt = null;
-            DateTime? lastBolusAt = null;
-            foreach (var t in treatments)
-            {
-                if (t.Mills <= 0) continue;
-                var at = t.Mills.ToUtcDateTime();
-                if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
-                    lastCarbAt = at;
-                if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
-                    lastBolusAt = at;
-            }
-            enriched = enriched with { LastCarbAt = lastCarbAt, LastBolusAt = lastBolusAt };
+            var last = await HistoryReadWindow.BetweenChangesAsync(
+                this, nameof(LastDoses), [now],
+                async (from, to) =>
+                {
+                    var doses = await _deps.Treatments.GetDoseTimesAsync(from, to, ct);
+                    // A dose is read until the millisecond after it is older than the look-back.
+                    return
+                    [
+                        .. doses,
+                        .. doses.Select(at => at.AddHours(TreatmentLookbackHours)),
+                        .. doses.Select(at => at.AddHours(TreatmentLookbackHours).AddMilliseconds(1)),
+                    ];
+                },
+                () => ReadLastDosesAsync(now, ct));
+            enriched = enriched with { LastCarbAt = last.CarbAt, LastBolusAt = last.BolusAt };
         }
 
         if (needs.NeedsFluid)
@@ -644,6 +646,24 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         var treatments = await _deps.Treatments.GetTreatmentsByRangeAsync(cutoffMills, nowMills, ct);
         return treatments.ToList();
+    }
+
+    private readonly record struct LastDoses(DateTime? CarbAt, DateTime? BolusAt);
+
+    private async Task<LastDoses> ReadLastDosesAsync(DateTime now, CancellationToken ct)
+    {
+        DateTime? lastCarbAt = null;
+        DateTime? lastBolusAt = null;
+        foreach (var t in await FetchRecentTreatmentsAsync(now, ct))
+        {
+            if (t.Mills <= 0) continue;
+            var at = t.Mills.ToUtcDateTime();
+            if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
+                lastCarbAt = at;
+            if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
+                lastBolusAt = at;
+        }
+        return new LastDoses(lastCarbAt, lastBolusAt);
     }
 
     private async Task<IobCobInputs?> ReadIobCobInputsAsync(DateTime now, CancellationToken ct)

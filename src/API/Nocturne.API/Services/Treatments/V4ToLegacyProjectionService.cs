@@ -144,6 +144,16 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return page.Count == range.Limit ? page : null;
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateTime>> GetDoseTimesAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.Boluses.InWindow(from, to).Select(b => b.Timestamp)
+            .Concat(db.CarbIntakes.InWindow(from, to).Select(c => c.Timestamp))
+            .Concat(db.BolusCalculations.InWindow(from, to).Select(c => c.Timestamp))
+            .ToListAsync(ct);
+    }
+
     /// <summary>The records of one table <see cref="GetProjectedTreatmentsAtAsync"/> reads at each instant.</summary>
     private const int RowsPerInstant = 100;
 

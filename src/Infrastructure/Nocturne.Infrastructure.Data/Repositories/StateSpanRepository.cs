@@ -2682,7 +2682,7 @@ public class StateSpanRepository : IStateSpanRepository
         return await ReadByCategoriesAsync(asked, from, to, cancellationToken);
     }
 
-    /// <param name="Suspension">Whether the span is on the suspension line (<see cref="PumpModeLines"/>).</param>
+    /// <summary>A pump mode, and whether it is on the suspension line (<see cref="PumpModeLines"/>).</summary>
     private sealed record HeldPumpMode(StateSpanEntity Row, StateSpan Span, bool Suspension);
 
     private static readonly Func<StateSpanEntity, bool> OnSuspensionLine =

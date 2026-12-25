@@ -169,6 +169,10 @@ internal class TreatmentReadService : ITreatmentStore
         _store.GetTombstonesAsync(id, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<DateTime>> GetDoseTimesAsync(DateTime from, DateTime to, CancellationToken ct = default) =>
+        _projection.GetDoseTimesAsync(from, to, ct);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> GetByRangeAsync(
         long fromMills, long toMills, CancellationToken ct = default)
     {

@@ -38,15 +38,19 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     public async Task<IReadOnlyList<TModel>> GetNewestFirstAsync(
         int count, int skip, DateTime? from, DateTime? to, CancellationToken ct = default)
     {
-        await using var lease = await OpenAsync(ct);
-        var db = lease.Context;
-        var query = Set(db).AsNoTracking().InWindow(from, to);
-
-        var entities = await NewestFirst(query)
-            .Skip(skip)
-            .Take(count)
-            .ToListAsync(ct);
+        var asked = new HistoryReadWindow.TimePage(from, to, count, skip, Descending: true);
+        var entities = await HistoryReadWindow.PageAsync(this, "all", asked, e => e.Timestamp, ReadAsync) ?? await ReadAsync(asked);
         return entities.Select(ToDomain).ToList();
+
+        async Task<List<TEntity>> ReadAsync(HistoryReadWindow.TimePage page)
+        {
+            await using var lease = await OpenAsync(ct);
+            var rows = Set(lease.Context).AsNoTracking().InWindow(page.From, page.To);
+            return await (page.Descending ? NewestFirst(rows) : rows.OrderBy(e => e.Timestamp))
+                .Skip(page.Offset)
+                .Take(page.Limit)
+                .ToListAsync(ct);
+        }
     }
 
     /// <inheritdoc />

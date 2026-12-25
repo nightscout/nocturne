@@ -66,7 +66,7 @@ public sealed class HistoryReadWindow : IDisposable
     /// <param name="at">The instants the read is given.</param>
     /// <param name="changes">Every instant in a range where a row the read could see starts, ends or otherwise moves the answer.</param>
     /// <param name="read">The query.</param>
-    internal static async Task<T> BetweenChangesAsync<T>(
+    public static async Task<T> BetweenChangesAsync<T>(
         object reader, object what, DateTime[] at, Func<DateTime, DateTime, Task<List<DateTime>>> changes, Func<Task<T>> read)
     {
         if (Current is not { } window || Array.Exists(at, instant => !Holds(instant)))

@@ -155,6 +155,10 @@ internal class TreatmentService : ITreatmentService
         await _store.QueryAsync(query, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<DateTime>> GetDoseTimesAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+        _store.GetDoseTimesAsync(from, to, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> GetTreatmentsByRangeAsync(
         long fromMills, long toMills, CancellationToken cancellationToken = default)
     {
