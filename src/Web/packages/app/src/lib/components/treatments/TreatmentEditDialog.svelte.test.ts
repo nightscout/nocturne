@@ -406,6 +406,23 @@ describe("TreatmentEditDialog", () => {
       expect(page.getByRole("option", { name: "Lantus" }).elements()).toHaveLength(offered ? 1 : 0);
     });
 
+    it.each([
+      [-420, true],
+      [0, false],
+    ])("are those of the day by the offset it is sent with, %s", async (utcOffset, offered) => {
+      pageState.data.reportTimeZone = "Asia/Tokyo";
+      insulinsCurrent = [
+        former,
+        { id: "ins-tresiba", name: "Tresiba", role: "Both", isCurrent: true },
+      ];
+      const at = Date.parse("2026-03-11T03:00:00Z");
+      await openWith({ kind: "basalInjection", data: { mills: at, utcOffset } });
+
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Tresiba" })).toBeVisible();
+      expect(page.getByRole("option", { name: "Lantus" }).elements()).toHaveLength(offered ? 1 : 0);
+    });
+
     it("keep showing the chosen one when the time moves to a day it was not in use", async () => {
       insulinsCurrent = [former];
       const onSave = await openWith({

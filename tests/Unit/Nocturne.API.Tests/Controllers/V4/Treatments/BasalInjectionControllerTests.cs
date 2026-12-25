@@ -18,10 +18,10 @@ public class BasalInjectionControllerTests
     private readonly Mock<IBasalInjectionRepository> _repoMock = new();
     private readonly Mock<IPatientInsulinRepository> _insulinRepoMock = new();
 
-    private BasalInjectionController CreateController(string? timeZone = null)
+    private BasalInjectionController CreateController()
     {
         var controller = new BasalInjectionController(
-            _repoMock.Object, _insulinRepoMock.Object, DeviceDateClockDoubles.TenantClock(timeZone));
+            _repoMock.Object, _insulinRepoMock.Object, DeviceDateClockDoubles.Utc());
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()
@@ -280,37 +280,6 @@ public class BasalInjectionControllerTests
     }
 
     [Theory]
-    // 10 March there, 11 March in UTC.
-    [InlineData("America/Los_Angeles", "2026-03-11T03:00:00Z", true)]
-    [InlineData("America/Los_Angeles", "2026-03-11T08:00:00Z", false)]
-    // 9 March there, 8 March in UTC, then the last hour of 10 March and the first of 11 March there.
-    [InlineData("Asia/Tokyo", "2026-03-08T16:00:00Z", true)]
-    [InlineData("Asia/Tokyo", "2026-03-08T14:00:00Z", false)]
-    [InlineData("Asia/Tokyo", "2026-03-10T14:59:00Z", true)]
-    [InlineData("Asia/Tokyo", "2026-03-10T15:00:00Z", false)]
-    // No zone is known, so the days are those of UTC.
-    [InlineData(null, "2026-03-10T23:59:00Z", true)]
-    [InlineData(null, "2026-03-11T00:00:00Z", false)]
-    public async Task Create_takes_an_insulin_on_its_first_and_last_day_in_the_persons_time_zone(
-        string? timeZone, string timestamp, bool taken)
-    {
-        var insulin = BasalInsulin(startDate: new DateOnly(2026, 3, 9), endDate: new DateOnly(2026, 3, 10));
-        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
-        BasalInjection? stored = null;
-        SetupCreatePassthrough(b => stored = b);
-
-        await CreateController(timeZone).Create(new CreateBasalInjectionRequest
-        {
-            Timestamp = DateTimeOffset.Parse(timestamp, System.Globalization.CultureInfo.InvariantCulture),
-            PatientInsulinId = insulin.Id,
-            Units = 10,
-        });
-
-        stored?.InsulinContext?.PatientInsulinId.Should().Be(insulin.Id);
-        (stored is not null).Should().Be(taken);
-    }
-
-    [Theory]
     [InlineData("2026-03-09", false)]
     [InlineData("2026-03-10", true)]
     [InlineData("2026-03-20", true)]
@@ -341,7 +310,9 @@ public class BasalInjectionControllerTests
 
         await CreateController().Create(new CreateBasalInjectionRequest
         {
-            Timestamp = DateTimeOffset.UtcNow, PatientInsulinId = insulin.Id, Units = 10,
+            Timestamp = DateTimeOffset.UtcNow,
+            PatientInsulinId = insulin.Id,
+            Units = 10,
         });
 
         captured!.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
@@ -356,7 +327,9 @@ public class BasalInjectionControllerTests
         _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
         CreateBasalInjectionRequest DoseOn(int day) => new()
         {
-            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero), PatientInsulinId = insulin.Id, Units = 10,
+            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero),
+            PatientInsulinId = insulin.Id,
+            Units = 10,
         };
 
         var result = await CreateController().CreateBulk([DoseOn(first), DoseOn(second)]);

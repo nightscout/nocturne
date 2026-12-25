@@ -80,10 +80,8 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         string? specProfile,
         CancellationToken ct)
     {
-        var active = await _activeProfileResolver.GetProfileSpansForRangeAsync(window.StartMills, window.EndMills, ct);
-        IReadOnlyList<ProfileSpan> spans = specProfile is null
-            ? active
-            : [.. active.Select(s => s with { ProfileName = specProfile, Schedules = null })];
+        var spans = await ActiveSchedule.InForceOverAsync(
+            _activeProfileResolver, window.StartMills, window.EndMills, specProfile, ct);
 
         // Sequential: see INocturneDbContextFactory.
         var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);

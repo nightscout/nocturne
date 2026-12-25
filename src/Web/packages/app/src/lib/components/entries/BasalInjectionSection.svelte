@@ -28,7 +28,7 @@
   const insulinsResource = patientRemote.getInsulins();
   let patientInsulins: PatientInsulin[] = $derived(insulinsResource.current ?? []);
 
-  let eligibleInsulins = $derived(basalInsulinsInUse(patientInsulins, mills));
+  let eligibleInsulins = $derived(basalInsulinsInUse(patientInsulins, mills, injection.utcOffset));
 
   let selectedId = $derived(injection.insulinContext?.patientInsulinId);
   let selectedInsulin = $derived(eligibleInsulins.find((i) => i.id === selectedId));

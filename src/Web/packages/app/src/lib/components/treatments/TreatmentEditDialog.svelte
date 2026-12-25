@@ -302,7 +302,9 @@
     }
   });
 
-  let basalEligibleInsulins = $derived(basalInsulinsInUse(patientInsulins, editMills));
+  let basalEligibleInsulins = $derived(
+    basalInsulinsInUse(patientInsulins, editMills, activeRecord?.data.utcOffset)
+  );
 
   // Correlation group: all records sharing the same correlationId
   let correlationGroup = $derived.by(() => {
