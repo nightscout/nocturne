@@ -294,7 +294,7 @@ public class GlookoXtRecordMapperTests
     {
         var batch = _mapper.Map([Record(set: r => { r.Note = "Felt low"; r.Memo = "after walk"; })], GlucoseUnit.MgDl);
 
-        batch.Notes.Should().ContainSingle().Which.Text.Should().Be("Felt low — after walk");
+        batch.Notes.Should().ContainSingle().Which.Text.Should().Be("Felt low · after walk");
     }
 
     [Fact]

@@ -22,6 +22,7 @@ public class ConnectorKeptOutPurgeClearsTests
         ["dexcom"] = ConnectorStateSlots.Resume,
         ["eversense"] = ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor,
         ["glooko"] = ConnectorStateSlots.Resume,
+        ["glookoxt"] = ConnectorStateSlots.Resume,
         ["gluroo"] = ConnectorStateSlots.Resume,
         ["googlehealth"] = ConnectorStateSlots.None,
         ["homeassistant"] = ConnectorStateSlots.Resume,

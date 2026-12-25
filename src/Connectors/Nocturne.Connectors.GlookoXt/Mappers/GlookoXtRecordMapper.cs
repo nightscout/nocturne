@@ -1,9 +1,8 @@
-using Nocturne.Connectors.GlookoXt.Configurations;
-using Nocturne.Connectors.GlookoXt.Models;
-using Nocturne.Connectors.GlookoXt.Services;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.GlookoXt.Configurations;
+using Nocturne.Connectors.GlookoXt.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;

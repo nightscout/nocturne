@@ -1,7 +1,5 @@
-using Nocturne.Core.Models.Connectors;
-using Nocturne.Connectors.GlookoXt.Configurations;
-using Nocturne.Connectors.GlookoXt.Mappers;
 using Nocturne.Connectors.GlookoXt.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.GlookoXt.Services;
 

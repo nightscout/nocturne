@@ -11,6 +11,7 @@ public class DataSourcesTests
     [InlineData(DataSources.NocturneRemoteConnector)]
     [InlineData(DataSources.TidepoolConnector)]
     [InlineData(DataSources.GlookoConnector)]
+    [InlineData(DataSources.GlookoXtConnector)]
     [InlineData(DataSources.GlurooConnector)]
     [InlineData(DataSources.MongoDbImport)]
     [InlineData(DataSources.NightscoutApiImport)]
@@ -78,6 +79,7 @@ public class DataSourcesTests
             DataSources.NocturneRemoteConnector,
             DataSources.TidepoolConnector,
             DataSources.GlookoConnector,
+            DataSources.GlookoXtConnector,
             DataSources.GlurooConnector,
             DataSources.MongoDbImport,
             DataSources.NightscoutApiImport,

@@ -1,24 +1,23 @@
-using Nocturne.Core.Models.Connectors;
-using Nocturne.Connectors.GlookoXt.Configurations;
-using Nocturne.Connectors.GlookoXt.Mappers;
-using Nocturne.Connectors.GlookoXt.Models;
 using System.Collections.Specialized;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using SocketIOClient;
-using SocketIOClient.Common;
-using SocketIOClient.Protocol.WebSocket;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.GlookoXt.Configurations;
+using Nocturne.Connectors.GlookoXt.Models;
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Outbound;
+using Nocturne.Core.Models.Connectors;
+using SocketIOClient;
+using SocketIOClient.Common;
+using SocketIOClient.Exceptions;
+using SocketIOClient.Protocol.WebSocket;
 
 namespace Nocturne.Connectors.GlookoXt.Services;
 
 /// <summary>
 ///     <see cref="IGlookoXtDataClient"/> over the real Socket.IO endpoint: websocket transport only,
-///     Engine.IO v4, the JWT in the handshake query, no auto-reconnect, a sync opens a session,
+///     Engine.IO v4, the JWT in the handshake query, no auto-reconnect. A sync opens a session,
 ///     drains its windows and closes it, and a dropped socket is a failed sync to retry next cycle
 ///     rather than a background reconnect loop per tenant. The socket connects only through the
 ///     <see cref="GlookoXtConstants.RealtimeHttpClientName"/> connector client
@@ -45,41 +44,26 @@ public class GlookoXtSocketDataClient(
         };
 
         var socket = NewClient(new Uri(serverUrl), options, clients, handlers);
-        var refused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        socket.OnError += (_, _) => refused.TrySetResult();
-
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(GlookoXtConstants.RequestTimeout);
             await socket.ConnectAsync(timeout.Token);
-            if (!refused.Task.IsCompleted)
-                return new Session(socket, logger);
+            return new Session(socket, logger);
         }
-        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        catch (Exception ex)
         {
             socket.Dispose();
-            throw;
-        }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct) && !refused.Task.IsCompleted)
-        {
-            socket.Dispose();
-            throw new GlookoXtSessionException(
-                ConnectorSyncReason.SignInUnavailable, "Glooko XT did not open a session.", ex);
-        }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-        {
-            // The server answered with a refusal, which is reported below.
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
+            if (!CallerCancellation.IsNot(ex, ct) || ConnectorFaults.IsFinalRefusal(ex))
+                throw;
 
-        socket.Dispose();
-        throw new GlookoXtSessionException(
-            ConnectorSyncReason.SignInReconnectRequired, "Glooko XT refused the session, so its token is not valid now.");
+            // Only a refusal that the server sent over an open connection has no inner exception.
+            throw ex is ConnectionException { InnerException: null }
+                ? new GlookoXtSessionException(
+                    ConnectorSyncReason.SignInReconnectRequired, "Glooko XT refused the session, so its token is not valid now.", ex)
+                : new GlookoXtSessionException(
+                    ConnectorSyncReason.SignInUnavailable, "Glooko XT did not open a session.", ex);
+        }
     }
 
     /// <summary>

@@ -16,6 +16,7 @@ public class ConnectorWrittenRowsKeyPrefixTests
     [InlineData("eversense")]
     [InlineData("libre")]
     [InlineData("glooko")]
+    [InlineData("glookoxt")]
     [InlineData("mylife")]
     [InlineData("nocturneremote")]
     [InlineData("tandem")]

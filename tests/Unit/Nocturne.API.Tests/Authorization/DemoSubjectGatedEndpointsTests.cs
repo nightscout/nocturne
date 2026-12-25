@@ -114,6 +114,8 @@ public class DemoSubjectGatedEndpointsTests
         // guards the write, but this flow stores a refresh token as a connector secret on the way
         // and its persist step swallows exceptions, so it has to be refused at the edge too.
         { typeof(CareLinkConnectController), nameof(CareLinkConnectController.Start) },
+        { typeof(GlookoXtConnectController), nameof(GlookoXtConnectController.RequestCode) },
+        { typeof(GlookoXtConnectController), nameof(GlookoXtConnectController.Complete) },
 
         // The webhook tester posts to a caller-named destination from inside the deployment's
         // network. It carries no permission attribute at all, so [Authorize] is the whole gate.

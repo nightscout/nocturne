@@ -57,6 +57,16 @@ public class GlookoXtExportMapperTests
             ("Automatic", 0, 60), ("Boost", 60, 90), ("Automatic", 90, 120), ("EaseOff", 120, 150), ("Automatic", 150, 240));
     }
 
+    /// <summary>Boost adjusts a loop that runs, so what says that it does not run is what the person must see.</summary>
+    [Theory]
+    [InlineData("pumpMode - Suspended", "Suspended")]
+    [InlineData("pumpMode - Attempting", "Limited")]
+    public void ASuspensionOrALostLoop_IsWholeDuringBoost(string row, string state)
+    {
+        Spans(Rows((0, 60, Boost), (20, 10, row))).Should().Equal(
+            ("Boost", 0, 20), (state, 20, 30), ("Boost", 30, 60));
+    }
+
     [Theory]
     [InlineData(0, 60, 0, 90)]
     [InlineData(0, 60, 0, 60)]

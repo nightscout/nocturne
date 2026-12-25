@@ -1,9 +1,8 @@
-using Nocturne.Connectors.GlookoXt.Configurations;
-using Nocturne.Connectors.GlookoXt.Models;
-using Nocturne.Connectors.GlookoXt.Services;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.GlookoXt.Configurations;
+using Nocturne.Connectors.GlookoXt.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -37,8 +36,8 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 
     /// <summary>
     ///     Maps every row of every export in one pass into <paramref name="batch"/>, so a row two of them hold lands
-    ///     once. A pump mode that starts before <paramref name="from"/> is left out: a Boost that cuts it
-    ///     (<see cref="CutByOverrides"/>) can lie before the rows read.
+    ///     once. A pump mode that starts before <paramref name="from"/> is left out: one that cuts it
+    ///     (<see cref="WithoutTimeOf"/>) can lie before the rows read.
     /// </summary>
     public void Map(IEnumerable<GlookoXtExport> exports, DateTime from, GlucoseUnit? unit, GlookoXtMappedBatch batch)
     {
@@ -97,20 +96,23 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
             }
         }
 
-        batch.StateSpans.AddRange(modes.SelectMany(mode => CutByOverrides(mode, overrides))
-            .Concat(overrides)
+        // The loop reports that it runs also while Boost or Ease-off adjusts it, and a pump is in one mode at a time.
+        // Any other mode says that the loop does not run, so there is nothing to adjust.
+        var running = modes.ToLookup(mode => mode.State == nameof(PumpModeState.Automatic));
+        batch.StateSpans.AddRange(running[true].SelectMany(mode => WithoutTimeOf(mode, overrides))
+            .Concat(overrides.SelectMany(adjusted => WithoutTimeOf(adjusted, running[false])))
+            .Concat(running[false])
             .Where(span => span.StartTimestamp >= from));
     }
 
     /// <summary>
-    ///     What is left of <paramref name="mode"/> outside <paramref name="overrides"/>. The loop reports that it runs
-    ///     also while Boost or Ease-off adjusts it, and a pump is in one mode at a time. The first piece keeps the
-    ///     key of the row, and each later one adds its start.
+    ///     What is left of <paramref name="mode"/> outside <paramref name="others"/>. The piece at its start keeps the
+    ///     key of the row, and each later one adds its own start.
     /// </summary>
-    private static IEnumerable<StateSpan> CutByOverrides(StateSpan mode, List<StateSpan> overrides)
+    private static IEnumerable<StateSpan> WithoutTimeOf(StateSpan mode, IEnumerable<StateSpan> others)
     {
         var start = mode.StartTimestamp;
-        foreach (var cut in overrides.OrderBy(o => o.StartTimestamp))
+        foreach (var cut in others.OrderBy(o => o.StartTimestamp))
         {
             if (cut.StartTimestamp >= (mode.EndTimestamp ?? DateTime.MaxValue) || cut.EndTimestamp <= start)
                 continue;
@@ -141,7 +143,7 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 
     /// <summary>
     ///     CamAPS names its states in the export; the loop running is automatic, the loop trying to
-    ///     resume - no sensor, no pump contact - is limited, and anything that says manual, open or
+    ///     resume (no sensor, no pump contact) is limited, and anything that says manual, open or
     ///     stopped is the pump on its own. A name not seen before is limited rather than dropped:
     ///     the span still says the loop was not fully in charge, and the label keeps the raw word.
     /// </summary>

@@ -7,6 +7,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.GlookoXt;
 using Nocturne.Connectors.GlookoXt.Configurations;
 using Nocturne.Connectors.GlookoXt.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -28,15 +29,11 @@ public class GlookoXtSocketClientTests
         var sent = new ConcurrentQueue<string>();
         using var provider = BuildProvider(sent, connectorClient: true);
         var client = ActivatorUtilities.CreateInstance<GlookoXtSocketDataClient>(provider);
-        using var stop = new CancellationTokenSource();
 
-        var connect = client.ConnectAsync(app.Urls.Single(), "token", stop.Token);
-        await Eventually.UntilAsync("the WebSocket handshake to reach the site", () => site.WebSocketRequests > 0);
-        await stop.CancelAsync();
-        await FluentActions.Awaiting(() => connect).Should().ThrowAsync<OperationCanceledException>();
+        await using var session = await client.ConnectAsync(app.Urls.Single(), "a.b.c", CancellationToken.None);
 
         site.WebSocketUserAgent.Should().StartWith("Nocturne");
-        sent.Should().Contain(line => line.StartsWith("GET /socket.io/", StringComparison.Ordinal));
+        sent.Should().Contain(line => line.StartsWith("GET /socket.io/", StringComparison.Ordinal) && line.Contains("token=a.b.c"));
         site.Requests.Count.Should().Be(sent.Count, "the site receives only what the connector client sent");
     }
 
@@ -56,6 +53,35 @@ public class GlookoXtSocketClientTests
         thrown.Which.ToString().Should().Contain(GlookoXtConstants.RealtimeHttpClientName);
         site.Requests.Should().BeEmpty();
         sent.Should().BeEmpty();
+    }
+
+    /// <summary>Only the server's own refusal sends the person to sign in again.</summary>
+    [Fact]
+    public async Task ConnectAsync_RefusedByTheServer_SaysThatTheSignInIsNotValid()
+    {
+        var site = new EngineIoSite { RefusesConnectWith = "unauthorized" };
+        await using var app = await site.StartAsync();
+        using var provider = BuildProvider([], connectorClient: true);
+        var client = ActivatorUtilities.CreateInstance<GlookoXtSocketDataClient>(provider);
+
+        var connect = () => client.ConnectAsync(app.Urls.Single(), "token", CancellationToken.None);
+
+        (await connect.Should().ThrowAsync<GlookoXtSessionException>())
+            .Which.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
+    }
+
+    [Fact]
+    public async Task ConnectAsync_ToAServerThatOpensNoSession_SaysNothingAboutTheSignIn()
+    {
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        using var provider = BuildProvider([], connectorClient: true);
+        var client = ActivatorUtilities.CreateInstance<GlookoXtSocketDataClient>(provider);
+
+        var connect = () => client.ConnectAsync(app.Urls.Single(), "token", CancellationToken.None);
+
+        (await connect.Should().ThrowAsync<GlookoXtSessionException>())
+            .Which.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <param name="connectorClient">
