@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
@@ -260,14 +261,15 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
     LegacyKeyedRecords Records { get; }
 
     /// <summary>
-    /// <see cref="ILegacyTreatmentTable.LiveByCorrelationAsync"/>, only the records before <paramref name="before"/> and,
-    /// when it is given, not before <paramref name="from"/>.
+    /// The records <see cref="ILegacyTreatmentTable.InRangeAsync"/> reads over a window, bounds inclusive, that carry
+    /// one of <paramref name="correlationIds"/>.
     /// </summary>
-    Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     );
 }
@@ -514,25 +516,26 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    public Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     )
     {
         var ids = correlationIds.Select(id => (Guid?)id).ToList();
+        var rows = includeDeleted ? Table(context).IncludingDeleted() : Table(context);
         return context.LookUpPlannedForAsync<IReadOnlyList<FetchedRecord>>(
             ids.Count,
             async token =>
             [
-                .. (await Table(context)
+                .. (await rows
                     .AsNoTracking()
                     .ExcludeDuplicates()
-                    .InWindow(from, null)
-                    .Where(e => e.Timestamp < before
-                        && ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
+                    .InWindow(from, to)
+                    .Where(e => ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
                     .ToListAsync(token)).Select(Fetch),
             ],
             ct);
@@ -1087,11 +1090,12 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
 
     /// <inheritdoc />
     /// <remarks>An activation is never a meal's partner.</remarks>
-    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    public Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
 

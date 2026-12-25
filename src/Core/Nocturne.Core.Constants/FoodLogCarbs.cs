@@ -48,12 +48,15 @@ public static class FoodLogCarbs
         : syncIdentifier.EndsWith(HeldSuffix, StringComparison.Ordinal) ? syncIdentifier[..^HeldSuffix.Length]
         : null;
 
+    /// <summary>Whether a carb intake stored under <paramref name="syncIdentifier"/> is one a connector wrote for its own food log.</summary>
+    public static bool IsFoodLog(string? syncIdentifier) =>
+        syncIdentifier?.StartsWith(SyncIdentifierPrefix, StringComparison.Ordinal) == true;
+
     /// <summary>
     /// Whether the legacy treatment API may serve a carb intake stored under <paramref name="syncIdentifier"/>:
     /// any intake that is not a food log's, and a food log's only when it is <see cref="Live"/>.
     /// </summary>
     public static bool ServedToLoops(string? syncIdentifier) =>
-        syncIdentifier is null ||
-        !syncIdentifier.StartsWith(SyncIdentifierPrefix, StringComparison.Ordinal) ||
-        syncIdentifier.EndsWith(LiveSuffix, StringComparison.Ordinal);
+        !IsFoodLog(syncIdentifier) ||
+        syncIdentifier!.EndsWith(LiveSuffix, StringComparison.Ordinal);
 }

@@ -286,6 +286,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .Where(reading => reading.LegacyId is not null && reading.Timestamp >= from && reading.Timestamp <= to)
                 .ToDictionary(reading => reading.LegacyId!, reading => reading.Timestamp));
     }
+    public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<DateTime>>([.. _stored.Values.OfType<SensorGlucose>()
+                .Select(reading => reading.Timestamp).Where(at => at >= from && at <= to)]);
+    }
     public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);

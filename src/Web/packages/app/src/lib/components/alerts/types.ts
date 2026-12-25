@@ -1008,6 +1008,11 @@ export function conditionBody(condition: ConditionNode) {
   };
 }
 
+/** Whether Do Not Disturb leaves the rule alone. */
+export function passesDnd(rule: Pick<RuleEditorState, "severity" | "allowThroughDnd">): boolean {
+  return rule.severity === AlertRuleSeverity.Critical || rule.allowThroughDnd;
+}
+
 /**
  * Serialise the editor's {@link RuleEditorState} into the wire-format body shared by
  * {@link CreateAlertRuleRequest} and {@link UpdateAlertRuleRequest}.
