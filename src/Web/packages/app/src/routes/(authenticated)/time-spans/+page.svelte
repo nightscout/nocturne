@@ -12,6 +12,7 @@
   import { Toggle } from "#lib/components/ui/toggle/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import DateRangePicker from "#lib/components/ui/date-range-picker.svelte";
   import VersionRibbon from "#lib/components/therapy-timeline/VersionRibbon.svelte";
   import TimelineStage, {
@@ -21,8 +22,9 @@
   import ChangeDetail from "#lib/components/therapy-timeline/ChangeDetail.svelte";
   import { DAY_MS } from "#lib/components/therapy-timeline/timeline-format.js";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import { reportInstants, reportTimeZone } from "#lib/reports/report-day.js";
   import { toggled } from "#lib/utils/collections.js";
-  import { endOfDay, resolveDayRange, startOfDay } from "#lib/utils/date-range.js";
+  import { resolveDayRange } from "#lib/utils/date-range.js";
   import {
     formatList,
     formatMediumDateRange,
@@ -38,25 +40,27 @@
   /** Now, to the five minutes, so the server render and the browser ask for the same window. */
   const loadedAt = Math.floor(Date.now() / 300_000) * 300_000;
 
+  const zone = $derived(reportTimeZone());
+
   /**
-   * The picker's range: explicit days when the URL names them, else the last `days` of them, else
-   * seven.
+   * The picker's range: the last `days` days, also when the address holds the days a preset meant
+   * when it was selected, else the explicit ones, else the last seven.
    */
   const dayRange = $derived.by(() => {
     const params = page.url.searchParams;
     const days = Number(params.get("days"));
     return resolveDayRange(
-      { from: params.get("from"), to: params.get("to"), days: days > 0 ? days : undefined },
-      7
+      days > 0 ? { days } : { from: params.get("from"), to: params.get("to") },
+      7,
+      zone
     );
   });
-  const fromParam = $derived(dayRange.from);
-  const toParam = $derived(dayRange.to);
+  const instants = $derived(reportInstants(dayRange));
 
-  const rangeFrom = $derived(startOfDay(fromParam).getTime());
+  const rangeFrom = $derived(instants.from.getTime());
   // A range that ends today stops at now, so the lanes do not end in empty time.
   const rangeTo = $derived(
-    Math.max(rangeFrom + 1, Math.min(endOfDay(toParam).getTime(), loadedAt))
+    Math.max(rangeFrom + 1, Math.min(instants.to.getTime() - 1, loadedAt))
   );
   const rangeDays = $derived((rangeTo - rangeFrom) / DAY_MS);
 
@@ -164,13 +168,16 @@
     </div>
   </div>
 
-  <DateRangePicker showDaysPresets={true} defaultDays={7} />
+  <div class="space-y-2">
+    <DateRangePicker showDaysPresets={true} defaultDays={7} />
+    <TimeZoneLine />
+  </div>
 
   <Card.Root>
     <Card.Header class="pb-2">
       <Card.Title>Profile versions</Card.Title>
       <Card.Description>
-        {formatMediumDateRange(new Date(rangeFrom), new Date(rangeTo))}{summary
+        {formatMediumDateRange(new Date(rangeFrom), new Date(rangeTo), zone)}{summary
           ? ` · ${summary}`
           : ""}
       </Card.Description>
@@ -269,8 +276,8 @@
 
         {#if mode === "timeline"}
           <p class="text-sm text-muted-foreground tabular-nums">
-            {formatMediumDateTime(new Date(stageWindow[0]))} –
-            {formatMediumDateTime(new Date(stageWindow[1]))}
+            {formatMediumDateTime(stageWindow[0], zone)} –
+            {formatMediumDateTime(stageWindow[1], zone)}
           </p>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div class="flex flex-wrap gap-2">

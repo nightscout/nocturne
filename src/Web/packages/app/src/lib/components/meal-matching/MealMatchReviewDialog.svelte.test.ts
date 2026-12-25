@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import type { ConnectorFoodEntry, SuggestedMealMatch } from "#lib/api/index.js";
 import { updatedBy } from "#lib/test-stubs/remote-resource.js";
 
@@ -8,6 +9,7 @@ const remote = vi.hoisted(() => ({
   foodEntry: undefined as ConnectorFoodEntry | undefined,
   getSuggestions: Symbol("getSuggestions"),
   getMeals: Symbol("getMeals"),
+  accepted: [] as unknown[],
 }));
 
 vi.mock("#lib/api/generated/mealMatchings.generated.remote.js", async () => {
@@ -15,7 +17,7 @@ vi.mock("#lib/api/generated/mealMatchings.generated.remote.js", async () => {
   return {
     getFoodEntry: () => remoteQuery(() => remote.foodEntry),
     getSuggestions: remote.getSuggestions,
-    acceptMatch: remoteCommand(() => undefined),
+    acceptMatch: remoteCommand((request) => void remote.accepted.push(request)),
     dismissMatch: remoteCommand(() => undefined),
   };
 });
@@ -39,12 +41,12 @@ const match: SuggestedMealMatch = {
   consumedAt: new Date(1_700_000_000_000).toISOString(),
 };
 
-async function open() {
+async function open(shown = match) {
   const onComplete = vi.fn();
   await render(MealMatchReviewDialog, {
     open: true,
     onOpenChange: vi.fn(),
-    match,
+    match: shown,
     onComplete,
   });
   return { onComplete };
@@ -78,5 +80,58 @@ describe("MealMatchReviewDialog", () => {
 
     await vi.waitFor(() => expect(onComplete).toHaveBeenCalled());
     expect(updatedBy(dismissMatch)).toEqual([[remote.getSuggestions]]);
+  });
+
+  describe("on the patient's clock", () => {
+    afterEach(() => {
+      pageState.data = {};
+      remote.accepted = [];
+    });
+
+    const time = () => page.getByLabelText("When did you eat?");
+    const date = () => document.querySelector<HTMLInputElement>("#eat-date")!;
+    const accepted = async () => {
+      await page.getByRole("button", { name: "Accept" }).click();
+      await vi.waitFor(() => expect(remote.accepted).toHaveLength(1));
+      return remote.accepted[0];
+    };
+
+    it("shows and reads the time in the patient's zone", async () => {
+      // 22:13:20 UTC on the 14th.
+      pageState.data = { reportTimeZone: "Asia/Tokyo" };
+      await open();
+
+      await expect.element(time()).toHaveValue("07:13");
+      expect(date().value).toBe("2023-11-15");
+      await expect
+        .element(page.getByText("Dates and times are in the Asia/Tokyo time zone."))
+        .toBeVisible();
+      await time().fill("08:13");
+
+      expect(await accepted()).toMatchObject({ timeOffsetMinutes: 60 });
+    });
+
+    it("keeps an untouched time in the second of two hours a clock change repeats", async () => {
+      // 02:30 for the second time that night in Berlin.
+      pageState.data = { reportTimeZone: "Europe/Berlin" };
+      await open({ ...match, carbIntakeMills: Date.parse("2026-10-25T01:30:50Z") });
+
+      await expect.element(time()).toHaveValue("02:30");
+      expect(await accepted()).toMatchObject({ timeOffsetMinutes: 0 });
+    });
+
+    it("takes the date of the logged time with it", async () => {
+      pageState.data = { reportTimeZone: "UTC" };
+      await open({
+        ...match,
+        carbIntakeMills: Date.parse("2026-03-15T00:10:00Z"),
+        consumedAt: "2026-03-14T23:50:00Z",
+      });
+
+      await page.getByRole("button", { name: "Logged time" }).click();
+
+      expect(date().value).toBe("2026-03-14");
+      expect(await accepted()).toMatchObject({ timeOffsetMinutes: -20 });
+    });
   });
 });

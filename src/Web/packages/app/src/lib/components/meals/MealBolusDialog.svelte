@@ -1,6 +1,7 @@
 <script lang="ts">
   import { randomUUID } from "#lib/utils/index.js";
   import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import type { MealEvent, Bolus, BolusType, PatientInsulin } from "#lib/api/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -95,6 +96,7 @@
       ? new Date(meal.timestamp).toLocaleString(formatLocale(), {
           dateStyle: "medium",
           timeStyle: "short",
+          timeZone: reportTimeZone(),
         })
       : ""
   );
@@ -157,7 +159,7 @@
 
   function formatBolusTime(mills: number | undefined): string {
     if (!mills) return "";
-    return formatClock(mills);
+    return formatClock(mills, { timeZone: reportTimeZone() });
   }
 </script>
 

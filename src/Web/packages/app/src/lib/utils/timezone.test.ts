@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { localDayStart, localDayEnd, getLocalDayBoundariesUtc } from "./timezone";
+import { localDayStart, localDayEnd, getLocalDayBoundariesUtc, keepSameClock } from "./timezone";
 
 describe("localDayStart", () => {
   it("returns local midnight, not UTC midnight", () => {
@@ -105,5 +105,18 @@ describe("getLocalDayBoundariesUtc", () => {
     for (const date of ["2026-03-29", "2026-10-25"]) {
       expectDayBoundaries(date, "Europe/Berlin");
     }
+  });
+});
+
+describe("keepSameClock", () => {
+  const winter = new Date("2026-01-10T12:00:00Z");
+
+  it("holds for two names of one zone, and for neighbors that change their clocks together", () => {
+    expect(keepSameClock("Asia/Calcutta", "Asia/Kolkata", winter)).toBe(true);
+    expect(keepSameClock("Europe/Berlin", "Europe/Paris", winter)).toBe(true);
+  });
+
+  it("does not hold for zones that only read the same in winter", () => {
+    expect(keepSameClock("Europe/London", "UTC", winter)).toBe(false);
   });
 });

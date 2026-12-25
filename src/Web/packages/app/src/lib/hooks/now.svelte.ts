@@ -1,5 +1,3 @@
-import { toDayString } from "#lib/utils/date-range.js";
-
 /**
  * A wall clock for text that ages on screen ("3m ago", "today").
  *
@@ -26,10 +24,5 @@ export class Now {
   /** Unix milliseconds, as of the last tick. */
   get current(): number {
     return this.#current;
-  }
-
-  /** The current local date as `YYYY-MM-DD`, for date inputs and day filters. */
-  get localDate(): string {
-    return toDayString(this.#current);
   }
 }

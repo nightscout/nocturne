@@ -1,8 +1,9 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getLocalTimeZone, today } from "@internationalized/date";
+import { page as pageState } from "$app/state";
 
 const url = vi.hoisted(() => ({
   params: undefined as unknown as { days?: number; from?: string; to?: string },
@@ -61,5 +62,29 @@ describe("DateRangePicker presets", () => {
     await expect.element(segment(/^30d/)).toHaveAttribute("data-state", "on");
     await expect.element(segment(/^7d/)).toHaveAttribute("data-state", "off");
     expect(url.params.days).toBe(30);
+  });
+
+  describe("for a viewer whose date differs from the patient's", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 2, 15, 10, 30) });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      pageState.data = {};
+    });
+
+    it.each([
+      ["Pacific/Kiritimati", "2026-03-14", "2026-03-16"],
+      ["Pacific/Niue", "2026-03-12", "2026-03-14"],
+    ])("ends a preset on the patient's today in %s", async (zone, from, to) => {
+      pageState.data = { reportTimeZone: zone };
+      const onDateChange = vi.fn();
+      await render(DateRangePicker, { onDateChange });
+
+      await segment(/^3d/).click();
+
+      expect(url.params).toMatchObject({ days: 3, from, to });
+      expect(onDateChange).toHaveBeenLastCalledWith({ days: 3, from, to });
+    });
   });
 });

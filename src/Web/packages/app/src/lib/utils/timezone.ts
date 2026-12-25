@@ -43,6 +43,16 @@ function tzOffsetMs(timeZone: string, at: Date): number {
   );
 }
 
+/**
+ * Whether clocks in two zones read the same, as those of one zone under two names or of two
+ * neighbors do: at the start of each month of the year `at` is in, so also over clock changes.
+ */
+export function keepSameClock(a: string, b: string, at: Date = new Date()): boolean {
+  if (a === b) return true;
+  return Array.from({ length: 12 }, (_, month) => new Date(Date.UTC(at.getUTCFullYear(), month, 1)))
+    .every((start) => tzOffsetMs(a, start) === tzOffsetMs(b, start));
+}
+
 /** Local calendar date (`YYYY-MM-DD`) of an instant in `timeZone`. */
 function tzDateStr(timeZone: string, at: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone }).format(at);

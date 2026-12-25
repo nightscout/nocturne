@@ -11,6 +11,7 @@
   import { glucoseAxisMax, glucoseMarks, highestGlucose, isDrawn } from "@nocturne/charts/core";
   import { Button } from "#lib/components/ui/button/index.js";
   import { formatDateTimeCompact, formatShortDate } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import GapNote from "./GapNote.svelte";
   import { fractionOf, isSwitch, versionLabel } from "./timeline-format.js";
   import { DOT_RADIUS, tracePoints, type TracePoint } from "./trace-runs.js";
@@ -109,7 +110,7 @@
           size="icon-2xs"
           aria-label="{isSwitch(change)
             ? 'Profile switch'
-            : 'Profile edit'}, {formatDateTimeCompact(new Date(change.mills ?? 0))}"
+            : 'Profile edit'}, {formatDateTimeCompact(change.mills ?? 0, reportTimeZone())}"
           aria-pressed={selected}
           onclick={() => onSelectChange?.(change.mills ?? 0)}
         >
@@ -146,8 +147,9 @@
           style:--block-left="{left * 100}%"
           style:--block-width="{(right - left) * 100}%"
           title="{versionLabel(version)}, {formatDateTimeCompact(
-            new Date(version.startMills ?? 0)
-          )} – {formatDateTimeCompact(new Date(version.endMills ?? 0))}"
+            version.startMills ?? 0,
+            reportTimeZone()
+          )} – {formatDateTimeCompact(version.endMills ?? 0, reportTimeZone())}"
         >
           {versionLabel(version)}
         </div>
@@ -214,7 +216,7 @@
           : ''} {i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2'}"
         style:--tick-left="{(i / (ticks.length - 1)) * 100}%"
       >
-        {formatShortDate(new Date(tick))}
+        {formatShortDate(tick, false, reportTimeZone())}
       </span>
     {/each}
   </div>

@@ -5,6 +5,7 @@
    */
   import type { Snippet } from "svelte";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { formatElapsedDuration } from "#lib/utils/duration.svelte.js";
   import { fractionOf } from "./timeline-format.js";
 
@@ -32,10 +33,12 @@
 
   let { label, xDomain, spans = [], markers = [], marker }: Props = $props();
 
+  const zone = $derived(reportTimeZone());
+
   function describe(span: Span): string {
     const start = new Date(span.startMills);
     const end = new Date(span.endMills);
-    return `${span.label ? `${span.label}, ` : ""}${formatDateTimeCompact(start)} – ${formatDateTimeCompact(end)} (${formatElapsedDuration(start, end)})`;
+    return `${span.label ? `${span.label}, ` : ""}${formatDateTimeCompact(start, zone)} – ${formatDateTimeCompact(end, zone)} (${formatElapsedDuration(start, end)})`;
   }
 </script>
 
@@ -61,7 +64,7 @@
       <div
         class="absolute top-1/2 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card left-(--marker-left)"
         style:--marker-left="{fractionOf(point.mills, xDomain[0], xDomain[1]) * 100}%"
-        title="{point.title}, {formatDateTimeCompact(new Date(point.mills))}"
+        title="{point.title}, {formatDateTimeCompact(point.mills, zone)}"
       >
         {@render marker?.(point)}
       </div>

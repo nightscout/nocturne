@@ -10,8 +10,8 @@ function mealNames(): Record<MealId, string> {
   };
 }
 
-/** The name of the meal a date falls in, by time of day. */
-export function getMealNameForTime(date: Date): string {
-  const id = getMealIdForTime(date);
+/** The name of the meal a time falls in by the clock of `timeZone`. */
+export function getMealNameForTime(date: Date, timeZone: string): string {
+  const id = getMealIdForTime(date, timeZone);
   return id === undefined ? "Meal" : mealNames()[id];
 }

@@ -17,6 +17,7 @@
   import FoodEntryDetails from "#lib/components/treatments/FoodEntryDetails.svelte";
   import ConnectorEntryNutrients from "./ConnectorEntryNutrients.svelte";
   import { getMealNameForTime } from "#lib/constants/meal-time-labels.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { formatList, time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { PaintedMoment } from "#lib/forms/index.js";
@@ -74,6 +75,8 @@
     matched = { carbIntakeId: "", count: 0 },
   }: Props = $props();
 
+  const zone = $derived(reportTimeZone());
+
   function getMealLabel(meal: MealEvent): string {
     const foods = meal.foods ?? [];
     if (foods.length === 0) {
@@ -83,7 +86,7 @@
       return foods[0].foodName;
     }
     const date = new Date(meal.carbIntakes?.[0]?.mills ?? Date.now());
-    return getMealNameForTime(date);
+    return getMealNameForTime(date, zone);
   }
 
   function getFoodsSummary(foods: TreatmentFood[] | undefined): string {
@@ -226,7 +229,7 @@
                   </Table.Cell>
                   <Table.Cell class="py-3">
                     <div class="text-lg font-semibold tabular-nums">
-                      {meal.carbIntakes?.[0]?.mills ? time(meal.carbIntakes[0].mills) : "—"}
+                      {meal.carbIntakes?.[0]?.mills ? time(meal.carbIntakes[0].mills, { timeZone: zone }) : "—"}
                     </div>
                   </Table.Cell>
                   <Table.Cell class="py-3">

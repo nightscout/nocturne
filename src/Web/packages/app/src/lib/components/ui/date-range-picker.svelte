@@ -1,12 +1,13 @@
 <script lang="ts">
   import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { getLocalTimeZone, parseDate, today } from "@internationalized/date";
+  import { getLocalTimeZone, parseDate } from "@internationalized/date";
   import type { DateRange } from "bits-ui";
   import { queryParameters } from "sveltekit-search-params";
 
   import { RangeCalendar } from "#lib/components/ui/range-calendar/index.js";
   import { formatLocale, formatMediumDateRange } from "#lib/utils/formatting.js";
+  import { reportToday } from "#lib/reports/report-day.js";
   import { exceedsDaySpan, outsideDaySpan } from "#lib/utils/date-range.js";
   import { getV4ApiLimits } from "#lib/api/generated/metadatas.generated.remote.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
@@ -76,7 +77,7 @@
   function updateComponentStateFromURL() {
     if (params.days) {
       // Handle days parameter (shorthand for X days ago to today)
-      const endDate = today(getLocalTimeZone());
+      const endDate = parseDate(reportToday());
       const startDate = endDate.subtract({ days: params.days - 1 });
 
       value = { start: startDate, end: endDate };
@@ -119,7 +120,7 @@
   }
 
   function setDayRange(daysCount: number) {
-    const endDate = today(getLocalTimeZone());
+    const endDate = parseDate(reportToday());
     const startDate = endDate.subtract({ days: daysCount - 1 });
 
     value = { start: startDate, end: endDate };

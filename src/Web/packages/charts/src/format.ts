@@ -93,6 +93,7 @@ export function formatHourLabel(date: Date | number, format: ChartFormat): strin
   return d.toLocaleTimeString(format.locale, {
     hour: "numeric",
     hour12: format.hour12,
+    timeZone: format.timeZone,
   });
 }
 

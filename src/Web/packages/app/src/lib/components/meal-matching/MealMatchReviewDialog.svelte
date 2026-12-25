@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { fromAbsolute } from "@internationalized/date";
+  import { reportDay, reportTimeZone } from "#lib/reports/report-day.js";
+  import { timeOnDay } from "#lib/utils/date-range.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { formatShortDate } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -78,30 +82,20 @@
     foodEntry?.food?.name ?? foodEntry?.mealName ?? match?.foodName ?? match?.mealName ?? "Food"
   );
 
-  // Format time as HH:mm for time input
+  const zone = $derived(reportTimeZone());
+
+  /** The `HH:mm` a time input takes. */
   function formatTimeInput(mills: number): string {
-    if (!mills) return "";
-    const date = new Date(mills);
-    const hours = date.getHours().toString().padStart(2, "0");
-    const minutes = date.getMinutes().toString().padStart(2, "0");
-    return `${hours}:${minutes}`;
+    return mills ? fromAbsolute(mills, zone).toString().slice(11, 16) : "";
   }
 
-  // Format date as YYYY-MM-DD for date input
+  /** The `YYYY-MM-DD` a date input takes. */
   function formatDateInput(mills: number): string {
-    if (!mills) return "";
-    const date = new Date(mills);
-    const year = date.getFullYear();
-    const month = (date.getMonth() + 1).toString().padStart(2, "0");
-    const day = date.getDate().toString().padStart(2, "0");
-    return `${year}-${month}-${day}`;
+    return mills ? reportDay(new Date(mills)) : "";
   }
 
-  // Format date for display (e.g., "Jan 23")
   function formatDateDisplay(mills: number): string {
-    if (!mills) return "";
-    const date = new Date(mills);
-    return formatShortDate(date);
+    return mills ? formatShortDate(mills, false, zone) : "";
   }
 
   // Track selected date separately
@@ -110,22 +104,25 @@
   // Derived times for comparison
   const bolusTimeInput = $derived(formatTimeInput(carbIntakeMills));
   const loggedTimeInput = $derived(formatTimeInput(consumedAtMills));
+  const loggedDateInput = $derived(formatDateInput(consumedAtMills));
   const bolusDateInput = $derived(formatDateInput(carbIntakeMills));
   const bolusDateDisplay = $derived(formatDateDisplay(carbIntakeMills));
 
   // Check which preset is selected (if any)
   const isBolusTime = $derived(selectedTime === bolusTimeInput);
   const isLoggedTime = $derived(
-    selectedTime === loggedTimeInput && loggedTimeInput !== bolusTimeInput
+    selectedTime === loggedTimeInput &&
+      selectedDate === loggedDateInput &&
+      loggedTimeInput !== bolusTimeInput
   );
 
   // Calculate offset minutes from selected date and time
   const timeOffsetMinutes = $derived.by(() => {
-    if (!carbIntakeMills || !selectedTime || !selectedDate) return 0;
-    const [hours, minutes] = selectedTime.split(":").map(Number);
-    const [year, month, day] = selectedDate.split("-").map(Number);
-    const customDate = new Date(year, month - 1, day, hours, minutes, 0, 0);
-    return Math.round((customDate.getTime() - carbIntakeMills) / 60000);
+    // The inputs hold no seconds, and not which of the two hours a clock change repeats.
+    if (selectedTime === bolusTimeInput && selectedDate === bolusDateInput) return 0;
+    const selected = timeOnDay(selectedDate, selectedTime, zone);
+    if (!carbIntakeMills || !selected) return 0;
+    return Math.round((selected.getTime() - carbIntakeMills) / 60000);
   });
 
   // Initialize form when dialog opens
@@ -293,6 +290,7 @@
             </span>
           {/if}
         </div>
+        <TimeZoneLine />
         <div class="flex items-center gap-2 mt-2">
           <Button
             type="button"
@@ -310,7 +308,10 @@
               type="button"
               variant={isLoggedTime ? "default" : "outline"}
               size="sm"
-              onclick={() => (selectedTime = loggedTimeInput)}
+              onclick={() => {
+                selectedTime = loggedTimeInput;
+                selectedDate = loggedDateInput;
+              }}
             >
               Logged time
             </Button>
