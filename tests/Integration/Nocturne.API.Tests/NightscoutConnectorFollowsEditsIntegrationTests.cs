@@ -824,7 +824,6 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         }
 
         var id = MongoObjectId.NewObjectId();
-        await PublishMealAsync(id, at.AddHours(-5));
         _upstream.Add(id, at, t =>
         {
             t["eventType"] = "Meal Bolus";
@@ -832,6 +831,10 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             t["carbs"] = 30;
             t["identifier"] = MongoObjectId.Coerce(HashedKey);
         });
+        // The next crawl starts at these, so it leaves the meal to the comparison of the recent hours.
+        AddRecentCarbs();
+        await CatchUpAsync();
+        await PublishMealAsync(id, at.AddHours(-5));
 
         await CatchUpAsync();
 
