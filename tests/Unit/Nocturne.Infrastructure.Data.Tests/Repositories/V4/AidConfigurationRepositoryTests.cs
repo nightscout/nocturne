@@ -1,6 +1,8 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -66,7 +68,12 @@ public class AidConfigurationRepositoryTests(AidConfigurationRepositoryTests.Dat
         var tenant = await TenantAsync();
         var configuration = new AidConfiguration
         {
-            Version = "3.4.0", ApsPlugin = "SMB", SensitivityPlugin = "2", InsulinPlugin = "5", SmoothingPlugin = "Avg", Pump = "Dash",
+            Version = "3.4.0",
+            ApsPlugin = "SMB",
+            SensitivityPlugin = "2",
+            InsulinPlugin = "5",
+            SmoothingPlugin = "Avg",
+            Pump = "Dash",
             Settings = Settings("""{"use_smb":true,"openapsmb_max_iob":3.50}"""),
         };
 
@@ -147,13 +154,21 @@ public class AidConfigurationRepositoryTests(AidConfigurationRepositoryTests.Dat
     }
 
     [Fact]
-    public async Task Reports_that_arrive_at_once_leave_one_history()
+    public async Task A_write_waits_for_the_one_before_it_and_no_other_tenant_does()
     {
-        var tenant = await TenantAsync();
+        var (tenant, other) = (await TenantAsync(), await TenantAsync());
+        await using var holder = TestContexts.Context(database.AppConnectionString, tenant, []);
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await holder.LockForTransactionAsync(AidConfigurationRepository.WriteLockClass, tenant);
 
-        await Task.WhenAll(Enumerable.Range(1, 12).Select(hour => Repository(tenant).RecordAsync([.. Reports($"A{hour}")])));
+        var write = Repository(tenant).RecordAsync([.. Reports("A1")]);
+        await Repository(other).RecordAsync([.. Reports("A1")]);
+        await Task.WhenAny(write, Task.Delay(TimeSpan.FromSeconds(1)));
 
-        (await HistoryAsync(tenant)).Should().Be("A1-12");
+        write.IsCompleted.Should().BeFalse("two writes that fold the same periods at once would each miss the other's");
+        await transaction.RollbackAsync();
+        await write;
+        (await HistoryAsync(tenant)).Should().Be("A1-1");
     }
 
     [Fact]

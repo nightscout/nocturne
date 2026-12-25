@@ -12,7 +12,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 public class AidConfigurationRepository(INocturneDbContextFactory contexts) : IAidConfigurationRepository
 {
     /// <summary>First key of the advisory lock that serialises the writes of one tenant's history.</summary>
-    private const int WriteLockClass = 0x4E41_4943;
+    internal const int WriteLockClass = 0x4E41_4943;
 
     /// <inheritdoc />
     /// <remarks>

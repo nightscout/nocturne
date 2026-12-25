@@ -30,8 +30,12 @@ public class AapsConfigurationReaderTests
         report.Should().BeEquivalentTo(new { At, Source = AidConfigurationSource.DeviceStatus, App = "AAPS" });
         report.Configuration.Should().Be(new AidConfiguration
         {
-            Version = "3.4.0", ApsPlugin = "SMB", SensitivityPlugin = "2", InsulinPlugin = "5",
-            SmoothingPlugin = "AvgSmoothingPlugin", Pump = "Omnipod Dash",
+            Version = "3.4.0",
+            ApsPlugin = "SMB",
+            SensitivityPlugin = "2",
+            InsulinPlugin = "5",
+            SmoothingPlugin = "AvgSmoothingPlugin",
+            Pump = "Omnipod Dash",
             Settings = Settings("""
                 {"use_dynamic_sensitivity":true,"DynISFAdjust":90,"autosens_max":"1.3","insulin_oref_peak":45,"age":"adult",
                  "treatmentssafety_maxbolus":10}
@@ -72,8 +76,11 @@ public class AapsConfigurationReaderTests
         });
         report.Configuration.Should().Be(new AidConfiguration
         {
-            Version = "4.0.0", ApsPlugin = "OpenAPSSMBPlugin", SensitivityPlugin = "SensitivityOref1Plugin",
-            SmoothingPlugin = "NoSmoothingPlugin", Pump = "Dana-i",
+            Version = "4.0.0",
+            ApsPlugin = "OpenAPSSMBPlugin",
+            SensitivityPlugin = "SensitivityOref1Plugin",
+            SmoothingPlugin = "NoSmoothingPlugin",
+            Pump = "Dana-i",
             Settings = Settings("""{"openapsmb_max_iob":7.5,"use_smb":false}"""),
         });
     }
@@ -140,7 +147,8 @@ public class AapsConfigurationReaderTests
     private static AidConfigurationObservation? OfStatus(string configuration, string? app = null) =>
         AapsConfigurationReader.OfStatus(new DeviceStatusExtras
         {
-            Timestamp = At, Extras = new() { ["configuration"] = Json(configuration), ["app"] = app is null ? null : Json($"\"{app}\"") },
+            Timestamp = At,
+            Extras = new() { ["configuration"] = Json(configuration), ["app"] = app is null ? null : Json($"\"{app}\"") },
         });
 
     private static AidConfigurationObservation? OfDocument(string signed, string key = "aaps") =>
