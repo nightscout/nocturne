@@ -30,6 +30,15 @@ vi.mock("#lib/components/reports/GlycemicRiskIndexChart.svelte", async () => ({
   default: (await import("#lib/components/reports/year-overview/Empty.test-stub.svelte")).default,
 }));
 
+const visited = vi.hoisted(() => ({ urls: [] as string[] }));
+vi.mock("$app/navigation", async () => ({
+  ...(await import("#lib/test-stubs/app-navigation.js")),
+  goto: (url: string) => {
+    visited.urls.push(url);
+    return Promise.resolve();
+  },
+}));
+
 const excluded = vi.hoisted(() => ({
   asked: [] as string[],
   answer: (() => ({ minutes: 90, periods: 1 })) as () => { minutes: number; periods: number },
@@ -124,6 +133,27 @@ describe("year overview page loading", () => {
         window.removeEventListener("unhandledrejection", failed);
       }
     });
+  });
+
+  it.each([
+    [["*"], "/reports/day-in-review?date=2025-02-03"],
+    [
+      ["glucose.read", "reports.read"],
+      "/reports/readings?from=2025-02-03&to=2025-02-03&isDefault=false",
+    ],
+  ])("opens a day on a page that a viewer with %j can load", async (effectivePermissions, url) => {
+    pageState.data = { user: {}, effectivePermissions };
+    visited.urls = [];
+    requests.metadata.mockResolvedValue({ years: [2025], availableDataSources: [] });
+    try {
+      await render(Harness);
+
+      await page.getByRole("button", { name: "Open a day of 2025" }).click();
+
+      expect(visited.urls).toEqual([url]);
+    } finally {
+      pageState.data = {};
+    }
   });
 
   it("colours the heatmaps on the band edges the API served", async () => {

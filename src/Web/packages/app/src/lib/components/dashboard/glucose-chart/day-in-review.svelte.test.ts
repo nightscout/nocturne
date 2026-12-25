@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "$app/state";
-import { chartTimeHref, dayInReviewHref } from "./day-in-review";
+import { chartTimeHref, dayInReviewHref, dayReport } from "./day-in-review";
 
 describe("the address of Day in Review", () => {
   it("names the viewer's calendar day of a time", () => {
@@ -42,5 +42,39 @@ describe("the link of a chart's time label", () => {
   it("is not offered on the report itself", () => {
     viewer(["*"], "/reports/day-in-review?date=2026-02-03");
     expect(chartTimeHref()).toBeUndefined();
+  });
+});
+
+describe("the report a day opens", () => {
+  const { data } = page;
+  afterEach(() => Object.assign(page, { data }));
+  const REVIEW = ["glucose.read", "treatments.read", "devices.read", "reports.read"];
+  const READINGS = "/reports/readings?from=2026-02-03&to=2026-02-03&isDefault=false";
+  const opened = (effectivePermissions: string[] | undefined, viewer: object) => {
+    Object.assign(page, { data: { effectivePermissions, ...viewer } });
+    const report = dayReport();
+    return report && [report.opens, report.href("2026-02-03")];
+  };
+
+  describe.each([
+    ["a member", { user: {} }],
+    ["a public share", { user: null, isShareHost: true }],
+  ])("for %s", (_who, viewer) => {
+    it("is Day in Review with all that it needs", () => {
+      expect(opened(REVIEW, viewer)).toEqual(["review", "/reports/day-in-review?date=2026-02-03"]);
+    });
+
+    it.each(["treatments.read", "devices.read", "reports.read"])(
+      "is the day's readings without %s",
+      (missing) => {
+        const scopes = REVIEW.filter((scope) => scope !== missing);
+        expect(opened(scopes, viewer)).toEqual(["readings", READINGS]);
+      }
+    );
+
+    it("is none without glucose, or with an unknown grant", () => {
+      expect(opened(REVIEW.slice(1), viewer)).toBeUndefined();
+      expect(opened(undefined, viewer)).toBeUndefined();
+    });
   });
 });

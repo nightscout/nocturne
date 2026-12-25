@@ -25,6 +25,7 @@
     date: string;
   }
   import { formatLocale, bgText, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
+  import type { DayReport } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
   import {
     formatCalendarDate,
@@ -46,6 +47,7 @@
     unitLabel,
     glucoseCeiling,
     treatmentsWithheld = false,
+    opens,
     handleDayClick,
     getDefinition,
     getTrackerLevel,
@@ -67,6 +69,8 @@
     glucoseCeiling?: number | null;
     /** The viewer's access leaves out the insulin and carbs. */
     treatmentsWithheld?: boolean;
+    /** The report a click on the day opens. Without one the day is no button. */
+    opens: DayReport["opens"] | undefined;
     handleDayClick: (day: PunchCardDay) => void;
     getDefinition: (
       instance: TrackerInstanceDto,
@@ -161,6 +165,23 @@
   />
 {/snippet}
 
+{#snippet openHint()}
+  {#if opens}
+    <div class="text-xs text-muted-foreground italic pt-1">
+      {opens === "review"
+        ? "Select to view full day report"
+        : "Select to view the readings of this day"}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet excludedDay()}
+  <EyeOff class="size-4 @md:size-5" aria-hidden="true" />
+  <span class="sr-only">{dateLabel}</span>
+  <span class="sr-only text-xs @md:not-sr-only">Not used</span>
+  <span class="sr-only">{excludedText}</span>
+{/snippet}
+
 {#snippet dayNumber(value: number | string | undefined, strong: boolean)}
   <span
     class={cn(
@@ -248,7 +269,7 @@
                   highPercent={stats.highPercent}
                   veryHighPercent={stats.veryHighPercent}
                   date={dateLabel}
-                  onclick={() => handleDayClick(stats.source)}
+                  onclick={opens && (() => handleDayClick(stats.source))}
                 />
               </div>
               {#if showTirPercent}
@@ -271,7 +292,7 @@
                 day={stats.day}
                 date={dateLabel}
                 ceiling={glucoseCeiling}
-                onclick={() => handleDayClick(stats.source)}
+                onclick={opens && (() => handleDayClick(stats.source))}
               />
             </div>
           {/if}
@@ -340,9 +361,7 @@
             withheldHours={stats.basalScheduleWithheldHours}
           />
           <SensorRangeNote share={stats.outsideSensorRange} />
-          <div class="text-xs text-muted-foreground italic pt-1">
-            Select to view full day report
-          </div>
+          {@render openHint()}
         </div>
       </Tooltip.Content>
     </Tooltip.Root>
@@ -358,31 +377,29 @@
     <Tooltip.Root>
       <Tooltip.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
-          <!-- eslint-disable-next-line no-restricted-syntax -- the whole calendar cell is the target -->
-          <button
-            {...props}
-            type="button"
-            class={cn(
+          {@const cell = {
+            ...props,
+            class: cn(
               "absolute inset-0 flex flex-col items-center justify-center gap-1 pt-4 text-muted-foreground",
               dayTrackerEvents.length > 0 && "@max-md:pb-5"
-            )}
-            data-testid="excluded-day"
-            onclick={() => handleDayClick(stats.source)}
-          >
-            <EyeOff class="size-4 @md:size-5" aria-hidden="true" />
-            <span class="sr-only">{dateLabel}</span>
-            <span class="sr-only text-xs @md:not-sr-only">Not used</span>
-            <span class="sr-only">{excludedText}</span>
-          </button>
+            ),
+            "data-testid": "excluded-day",
+          }}
+          {#if opens}
+            <!-- eslint-disable-next-line no-restricted-syntax -- the whole calendar cell is the target -->
+            <button {...cell} type="button" onclick={() => handleDayClick(stats.source)}>
+              {@render excludedDay()}
+            </button>
+          {:else}
+            <div {...cell}>{@render excludedDay()}</div>
+          {/if}
         {/snippet}
       </Tooltip.Trigger>
       <Tooltip.Content variant="popover" side="top">
         <div class="space-y-1.5">
           <div class="font-medium text-sm">{dateLabel}</div>
           <div class="max-w-xs text-xs text-muted-foreground">{excludedText}</div>
-          <div class="text-xs text-muted-foreground italic pt-1">
-            Select to view full day report
-          </div>
+          {@render openHint()}
         </div>
       </Tooltip.Content>
     </Tooltip.Root>

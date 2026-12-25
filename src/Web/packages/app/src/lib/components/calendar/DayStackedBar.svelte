@@ -15,7 +15,7 @@
     veryHighPercent: number;
     /** The day as text, which names the report the button opens. */
     date: string;
-    /** Click handler */
+    /** Opens the day's report. Without it the bar is no button. */
     onclick?: () => void;
   }
 
@@ -51,14 +51,7 @@
   ];
 </script>
 
-<!-- eslint-disable-next-line no-restricted-syntax -- the whole chart is the click target -->
-<button
-  type="button"
-  class="w-full h-full cursor-pointer hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-primary rounded"
-  {onclick}
->
-  <!-- The day cell states the percentages, so the bar only names the report it opens. -->
-  <ChartSummary text={`Open the report for ${date}.`} />
+{#snippet bar()}
   <BarChart
     data={chartData}
     x="category"
@@ -76,4 +69,19 @@
       },
     }}
   />
-</button>
+{/snippet}
+
+{#if onclick}
+  <!-- eslint-disable-next-line no-restricted-syntax -- the whole chart is the click target -->
+  <button
+    type="button"
+    class="w-full h-full cursor-pointer hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-primary rounded"
+    {onclick}
+  >
+    <!-- The day cell states the percentages, so the bar only names the report it opens. -->
+    <ChartSummary text={`Open the report for ${date}.`} />
+    {@render bar()}
+  </button>
+{:else}
+  <div class="h-full w-full">{@render bar()}</div>
+{/if}

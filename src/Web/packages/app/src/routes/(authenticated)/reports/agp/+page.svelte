@@ -12,6 +12,7 @@
   import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
+  import { dayReport } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import GoalPin from "#lib/components/goals/GoalPin.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
@@ -78,6 +79,7 @@
   });
 
   const goals = reportGoals();
+  const openedReport = $derived(dayReport());
 
   /** The builder is a member's, and reads the reports a member may read. */
   const canOpenAsCustom = $derived(
@@ -418,7 +420,7 @@
               {#each days as day (day.date)}
                 <li class="min-w-0" data-testid="agp-day">
                   <a
-                    href={resolve(`reports/day-in-review?date=${day.date}`)}
+                    href={openedReport?.href(day.date!)}
                     class="group block rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     data-testid="agp-day-link"
                   >

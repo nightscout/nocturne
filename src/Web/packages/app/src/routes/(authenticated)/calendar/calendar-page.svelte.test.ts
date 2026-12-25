@@ -17,6 +17,15 @@ const sensorChange = {
   startedAt: new Date(year, month, 1, 12).toISOString(),
 };
 
+const visited = vi.hoisted(() => ({ urls: [] as string[] }));
+vi.mock("$app/navigation", async () => ({
+  ...(await import("#lib/test-stubs/app-navigation.js")),
+  goto: (url: string) => {
+    visited.urls.push(url);
+    return Promise.resolve();
+  },
+}));
+
 const withheld = vi.hoisted(() => ({ parts: [] as string[] }));
 const punchCard = {
   months: [
@@ -100,6 +109,31 @@ describe("calendar page", () => {
     } finally {
       withheld.parts = [];
     }
+  });
+
+  describe.each(["tir", "profile"])("a click on a day in the %s view", (viewMode) => {
+    const REVIEW = ["glucose.read", "treatments.read", "devices.read", "reports.read"];
+    const readings = `/reports/readings?from=${date}&to=${date}&isDefault=false`;
+
+    afterEach(() => {
+      localStorage.removeItem("calendar-view-mode");
+      pageState.data = {};
+    });
+
+    it.each([
+      ["all that Day in review needs", REVIEW, `/reports/day-in-review?date=${date}`],
+      ["no treatments", REVIEW.filter((s) => s !== "treatments.read"), readings],
+      ["no devices", REVIEW.filter((s) => s !== "devices.read"), readings],
+    ])("opens a page that a share of %s can load", async (_what, effectivePermissions, url) => {
+      localStorage.setItem("calendar-view-mode", viewMode);
+      pageState.data = { isShareHost: true, user: null, effectivePermissions };
+      visited.urls = [];
+      await render(CalendarPage, {});
+
+      await page.getByRole("button", { name: /^Open the report for/ }).click();
+
+      expect(visited.urls).toEqual([url]);
+    });
   });
 
   it("shows the month it opens on without a change of month", async () => {
