@@ -16,7 +16,10 @@ public class TwiistDoseAndMealMapperTests
     {
         var bolus = Boluses(new TwiistInsulinDose
         {
-            DoseType = "Bolus", StartDate = At, EndDate = At.AddMinutes(3), Value = 0.35m,
+            DoseType = "Bolus",
+            StartDate = At,
+            EndDate = At.AddMinutes(3),
+            Value = 0.35m,
         }).Should().ContainSingle().Subject;
 
         bolus.Timestamp.Should().Be(At);
@@ -55,6 +58,85 @@ public class TwiistDoseAndMealMapperTests
     [Fact]
     public void MapMeals_AMealWithoutCarbs_IsLeftOut() =>
         Meals(new TwiistMeal { StartDate = At, Grams = 0m }, new TwiistMeal { StartDate = At }).Should().BeEmpty();
+
+    /// <summary>A person changed the 30 g to 15 g. The meal of 15 g keeps its own row, and theirs stays the one of 30 g.</summary>
+    [Fact]
+    public void MapMeals_CarbsAPersonChanged_AreNotTakenForAnotherMeal()
+    {
+        List<TwiistMeal> meals =
+        [
+            new() { StartDate = At, AddedDate = At, Grams = 30m },
+            new() { StartDate = At, AddedDate = At.AddMinutes(1), Grams = 15m },
+        ];
+        var mapper = new TwiistMealMapper(NullLogger.Instance);
+        var ids = mapper.StoredIds(meals);
+
+        mapper.MapMeals(meals, new Dictionary<string, CarbIntake>
+        {
+            [ids[0]] = new() { Carbs = 15, EditedFields = [nameof(CarbIntake.Carbs)] },
+            [ids[1]] = new() { Carbs = 15 },
+        })
+            .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 30.0), (ids[1], 15.0)]);
+    }
+
+    /// <summary>A person changed the second meal from 45 g to 30 g, and twiist the first from 15 g to 25 g.</summary>
+    [Fact]
+    public void MapMeals_AsManyStoredAsSent_KeepTheirOrderBesideAChangeOfAPerson()
+    {
+        List<TwiistMeal> meals =
+        [
+            new() { StartDate = At, AddedDate = At, Grams = 25m },
+            new() { StartDate = At, AddedDate = At.AddMinutes(1), Grams = 45m },
+        ];
+        var mapper = new TwiistMealMapper(NullLogger.Instance);
+        var ids = mapper.StoredIds(meals);
+
+        mapper.MapMeals(meals, new Dictionary<string, CarbIntake>
+        {
+            [ids[0]] = new() { Carbs = 15 },
+            [ids[1]] = new() { Carbs = 30, EditedFields = [nameof(CarbIntake.Carbs)] },
+        })
+            .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 25.0), (ids[1], 45.0)]);
+    }
+
+    /// <summary>A person changed the first stored meal from 45 g to 30 g, and the second is one of 15 g or none.</summary>
+    [Theory]
+    [InlineData(new[] { 45 }, true, "1:45")]
+    [InlineData(new[] { 45, 20 }, false, "1:45 2:20")]
+    public void MapMeals_AMealWhoseCarbsAPersonChanged_IsNotAddedBesideThem(int[] sent, bool second, string expected)
+    {
+        List<TwiistMeal> meals = [.. sent.Select((grams, i) => new TwiistMeal { StartDate = At, AddedDate = At.AddMinutes(i), Grams = grams })];
+        var mapper = new TwiistMealMapper(NullLogger.Instance);
+        var ids = mapper.StoredIds(meals).ToList();
+        var stored = new Dictionary<string, CarbIntake> { [ids[0]] = new() { Carbs = 30, EditedFields = [nameof(CarbIntake.Carbs)] } };
+        if (second)
+            stored[ids[1]] = new() { Carbs = 15 };
+
+        string.Join(' ', mapper.MapMeals(meals, stored).Select(meal => $"{ids.IndexOf(meal.LegacyId!) + 1}:{meal.Carbs}").Order())
+            .Should().Be(expected);
+    }
+
+    /// <summary>The ids are those of one start time, in order, and the stored carbs are under the first ones. 0 is a meal that a person deleted.</summary>
+    [Theory]
+    [InlineData(new[] { 45 }, new[] { 30 }, "1:30")]
+    [InlineData(new[] { 45, 15 }, new[] { 15, 30 }, "1:30 2:15")]
+    [InlineData(new[] { 45 }, new[] { 45, 15 }, "1:45 2:15")]
+    [InlineData(new[] { 45 }, new[] { 30, 15 }, "2:30")]
+    [InlineData(new[] { 45, 15 }, new[] { 20 }, "3:20")]
+    [InlineData(new[] { 45, 15, 10 }, new[] { 10, 20 }, "3:10 4:20")]
+    [InlineData(new[] { 0, 15 }, new[] { 45 }, "1:45")]
+    [InlineData(new[] { 45, 15 }, new[] { 15 }, "2:15")]
+    public void MapMeals_AMealIsWrittenOverAnother_OnlyWhenAsManyAreStoredAsSent(int[] stored, int[] sent, string expected)
+    {
+        List<TwiistMeal> meals = [.. sent.Select((grams, i) => new TwiistMeal { StartDate = At, AddedDate = At.AddMinutes(i), Grams = grams })];
+        var mapper = new TwiistMealMapper(NullLogger.Instance);
+        var ids = mapper.StoredIds(meals).ToList();
+
+        var mapped = mapper.MapMeals(
+            meals, stored.Select((grams, i) => (ids[i], grams)).Where(row => row.grams > 0).ToDictionary(row => row.Item1, row => new CarbIntake { Carbs = row.grams }));
+
+        string.Join(' ', mapped.Select(meal => $"{ids.IndexOf(meal.LegacyId!) + 1}:{meal.Carbs}").Order()).Should().Be(expected);
+    }
 
     private static List<Bolus> Boluses(params TwiistInsulinDose[] doses) =>
         [.. new TwiistInsulinMapper(NullLogger.Instance).MapBoluses([.. doses])];

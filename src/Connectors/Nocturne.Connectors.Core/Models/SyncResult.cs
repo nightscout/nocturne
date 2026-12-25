@@ -67,6 +67,9 @@ public class SyncResult
     /// </summary>
     public int DosesUnreadable { get; set; }
 
+    /// <summary>Carbs left out because the source holds them in exchanges, which are no fixed number of grams.</summary>
+    public int CarbsInExchanges { get; set; }
+
     /// <summary>The basal programs left out because a rate in them could not be read.</summary>
     public List<UnreadableBasalProgram> UnreadableBasalPrograms { get; init; } = [];
 
