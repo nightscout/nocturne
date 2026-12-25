@@ -83,7 +83,9 @@ are wide, your days are different from each other at that time.
 
 One small chart for each day, from midnight to midnight. A day with no
 readings shows **No data**. Select a day to open it in
-[Day in review](/docs/reports/day-in-review).
+[Day in review](/docs/reports/day-in-review). If you cannot see all the data
+that Day in review needs, the day opens in
+[Readings](/docs/reports/readings).
 
 The app shows glucose values in mmol/L if you chose mmol/L.
 

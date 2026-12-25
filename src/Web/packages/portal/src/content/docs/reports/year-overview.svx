@@ -76,6 +76,8 @@ To change what the colors show:
 To look closer at part of the year:
 
 - Select a day to open it in [Day in review](/docs/reports/day-in-review).
+  If you cannot see all the data that Day in review needs, the day opens in
+  [Readings](/docs/reports/readings).
 - Select a week number under the calendar to open that week in
   [Week to week](/docs/reports/week-to-week).
 - Select a month name to open that month in the calendar.
