@@ -27,8 +27,8 @@ namespace Nocturne.API.Services.V4;
 /// Extracts APS (<see cref="V4Models.ApsSnapshot"/> for OpenAPS/AAPS/Trio and Loop), pump
 /// (<see cref="V4Models.PumpSnapshot"/>), and uploader (<see cref="V4Models.UploaderSnapshot"/>)
 /// snapshots, and persists them with idempotent create-or-update via <c>LegacyId</c> matching. The
-/// sections no snapshot holds go to <see cref="V4Models.DeviceStatusExtras"/>, and a sensor state the
-/// status reports (<see cref="ReportedSensorStates"/>) to a <see cref="V4Models.SensorStateReport"/>
+/// sections no snapshot holds go to <see cref="V4Models.DeviceStatusExtras"/>, and what the status
+/// reports of its CGM sensor (<see cref="ReportedSensorStates"/>) to a <see cref="V4Models.SensorStateReport"/>
 /// written with them.
 /// Device override state is folded into one <see cref="StateSpanCategory.Override"/> span per
 /// override period.

@@ -23,7 +23,7 @@ namespace Nocturne.API.Services.Alerts;
 /// dialog wrote. Its interval becomes the <see cref="AlertRenotify"/> of each rule that
 /// has none. A rule matches a profile when it reads a glucose value (a threshold, bucket, extreme or
 /// count leaf, so a rule that only reads a rate of change or a forecast never matches),
-/// <see cref="IRuleScopeClassifier"/> reads it as the profile's direction, and its severity is critical
+/// it alerts on the profile's side and not the other (<see cref="IRuleScopeClassifier.AlertsOn"/>), and its severity is critical
 /// exactly when the profile's type is urgent. Two profiles matching one rule give it the shorter interval
 /// the engine accepts. Escalation is dropped with the setting.
 /// <para>
@@ -61,7 +61,7 @@ internal sealed class AlarmReraiseMoveJob(ILogger<AlarmReraiseMoveJob> logger) :
         AlertConditionType.GlucoseCount,
     };
 
-    private readonly record struct Target(RuleScopeClass Direction, bool Urgent);
+    private readonly record struct Target(RuleAlertsOn Side, bool Urgent);
 
     private readonly record struct Repeat(int IntervalMinutes, bool Escalate);
 
@@ -129,10 +129,10 @@ internal sealed class AlarmReraiseMoveJob(ILogger<AlarmReraiseMoveJob> logger) :
 
     private static Target? TargetOf(AlarmTriggerType type) => type switch
     {
-        AlarmTriggerType.UrgentLow => new Target(RuleScopeClass.Low, true),
-        AlarmTriggerType.Low => new Target(RuleScopeClass.Low, false),
-        AlarmTriggerType.High => new Target(RuleScopeClass.High, false),
-        AlarmTriggerType.UrgentHigh => new Target(RuleScopeClass.High, true),
+        AlarmTriggerType.UrgentLow => new Target(RuleAlertsOn.Low, true),
+        AlarmTriggerType.Low => new Target(RuleAlertsOn.Low, false),
+        AlarmTriggerType.High => new Target(RuleAlertsOn.High, false),
+        AlarmTriggerType.UrgentHigh => new Target(RuleAlertsOn.High, true),
         _ => null,
     };
 
@@ -157,7 +157,7 @@ internal sealed class AlarmReraiseMoveJob(ILogger<AlarmReraiseMoveJob> logger) :
                 continue;
 
             var target = new Target(
-                classifier.Classify(snapshot.ConditionType, snapshot.ConditionParams),
+                classifier.AlertsOn(snapshot.ConditionType, snapshot.ConditionParams) & (RuleAlertsOn.Low | RuleAlertsOn.High),
                 snapshot.Severity == AlertRuleSeverity.Critical);
             if (!intervals.TryGetValue(target, out var candidates))
                 continue;
