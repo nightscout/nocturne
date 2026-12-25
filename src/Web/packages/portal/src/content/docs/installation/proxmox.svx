@@ -152,7 +152,7 @@ An update or a repair does not change the Debian version of the container.
 
 The installer stops when Docker cannot start a container because a permission is
 refused. The usual cause is that the AppArmor rules of the node are too old for the
-Docker version in the container. The message of Docker then contains `permission denied`.
+Docker version in the container. The message of Docker usually contains `permission denied`.
 
 The package `lxc-pve` has the correction. Proxmox VE 9 needs version 6.0.5-2 or newer,
 and Proxmox VE 8 needs version 6.0.0-2 or newer. To see the version on your node, run
@@ -161,8 +161,9 @@ and Proxmox VE 8 needs version 6.0.0-2 or newer. To see the version on your node
 1. Update Proxmox VE. In the Proxmox web interface, select your node, then select
    **Updates**.
 2. Stop the container, then start it again. Proxmox makes the AppArmor rules when a
-   container starts, and a restart from inside the container is not sufficient.
-3. Run the command from Step 1 again. The installer continues in the same container.
+   container starts.
+3. Run the command from Step 1 again. The installer continues in the same container. If
+   Nocturne is not installed in it yet, enter the domain and the HTTPS settings again.
 
 The installer does not change the AppArmor rules or other settings of the node.
 [Proxmox bug 7006](https://bugzilla.proxmox.com/show_bug.cgi?id=7006) has the details.

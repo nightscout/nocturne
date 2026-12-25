@@ -931,7 +931,7 @@ public class InstallScriptsTests
             .And.BeLessThan(oracle.IndexOf("oracle_install_env | sed", StringComparison.Ordinal));
     }
 
-    /// <summary>Names and order as pveam prints them on Proxmox VE 9, with older Debian 12 releases around the newest.</summary>
+    /// <summary>Names as pveam prints them, out of order, with older Debian 12 releases around the newest.</summary>
     private const string TemplatesOfProxmox9 =
         "debian-12-standard_12.7-1_amd64.tar.zst debian-12-standard_12.12-1_amd64.tar.zst debian-12-standard_12.2-1_amd64.tar.zst " +
         "debian-13-standard_13.6-1_amd64.tar.zst debian-13-standard_13.6-1_arm64.tar.zst ubuntu-24.04-standard_24.04-2_amd64.tar.zst";
@@ -993,6 +993,7 @@ public class InstallScriptsTests
     [InlineData(true, RefusedByAppArmor)]
     [InlineData(false, RefusedByAppArmor)]
     [InlineData(true, "docker: Error response from daemon: mount proc: Operation not permitted")]
+    [InlineData(true, "docker: Error response from daemon: apparmor_parser: Access denied. You need policy admin privileges to manage profiles.")]
     public void ABlockedDockerStopsTheProxmoxInstallerWithTheHelp(bool installed, string message)
     {
         var output = RunProxmoxInstaller(installed, $"RUN_STATUS=126 RUN_SAYS='{message}'");
@@ -1003,6 +1004,16 @@ public class InstallScriptsTests
             .And.Contain("which finds container 105")
             .And.NotContain("installer ran")
             .And.EndWith("status=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ABlockedDockerInAContainerTheRunMadeStopsTheProxmoxInstaller()
+    {
+        var output = RunProxmoxInstaller(installed: false, $"RUN_STATUS=126 RUN_SAYS='{RefusedByAppArmor}'", exists: false);
+
+        Position(output, "pct create 105 ").Should().BeLessThan(Position(output, RunsHelloWorld));
+        output.Should().Contain(DockerHelp + "\n").And.NotContain("installer ran").And.EndWith("status=1\n");
     }
 
     [Theory]
@@ -1087,11 +1098,11 @@ public class InstallScriptsTests
             """);
 
     /// <summary>
-    /// A run on a node whose container 105 has Docker, with Nocturne in it or not. A command the
+    /// A run on a node whose container 105 has Docker, with Nocturne in it or not, or is made by the run. A command the
     /// installer runs in the container runs here, with a docker that logs its arguments and answers as
     /// the given variables say.
     /// </summary>
-    private static string RunProxmoxInstaller(bool installed, string docker = "", string stubs = "")
+    private static string RunProxmoxInstaller(bool installed, string docker = "", string stubs = "", bool exists = true)
         => ShippedProxmoxInstaller($$"""
             mkdir bin
             cat > bin/docker <<'DOCKER_EOF'
@@ -1109,13 +1120,21 @@ public class InstallScriptsTests
             INSTALLER_IN_CT=$PWD/in-container.sh
             pct() {
               case "$1" in
-                list) printf 'VMID Status Lock Name\n105 running nocturne\n' ;;
+                list) echo 'VMID Status Lock Name'; if [[ -f exists ]]; then echo '105 running nocturne'; fi ;;
+                create) echo "pct $*" >> "$CALLS"; touch exists ;;
                 config) printf 'hostname: nocturne\nnet0: name=eth0,ip=dhcp\ntags: nocturne\n' ;;
-                status) echo 'status: running' ;;
+                status) [[ -f exists ]] && echo 'status: running' ;;
                 push) cp "$3" "$4" ;;
                 exec) shift 3; "$@" ;;
               esac
             }
+            {{(exists ? "touch exists" : "")}}
+            pvesh() { echo '[]'; }
+            choose_settings() {
+              CTID=105 TEMPLATE_STORAGE=store CT_STORAGE=disks CT_DISK_GB=20 CT_HOSTNAME=nocturne
+              CT_CORES=2 CT_RAM_MB=4096 CT_SWAP_MB=512 CT_BRIDGE=vmbr0 CT_VLAN= CT_IP=dhcp
+            }
+            ensure_template() { TEMPLATE=debian-12.tar.zst; }
             require_node() { :; }
             ensure_network() { :; }
             ensure_packages() { :; }

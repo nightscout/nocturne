@@ -578,7 +578,7 @@ check_docker() {
   fi
   if said=$(docker_in_container run --rm --pull never --network bridge hello-world); then
     info "Docker can start containers"
-  elif grep -qiE 'permission denied|operation not permitted' <<< "$said"; then
+  elif grep -qiE '(permission|access) denied|operation not permitted' <<< "$said"; then
     warn "Docker cannot start a container in container $CTID. Docker reported:"
     printf '%s\n\n' "$said" >&2
     info "The AppArmor rules of this node probably block Docker. How to fix that:"
