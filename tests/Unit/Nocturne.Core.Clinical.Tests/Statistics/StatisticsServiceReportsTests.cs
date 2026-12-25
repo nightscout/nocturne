@@ -536,6 +536,35 @@ public class StatisticsServiceReportsTests
     }
 
     [Fact]
+    public void AmongEqualValues_TheStandInsAreTheOutermost()
+    {
+        static SensorGlucose Showing(SensorRangeSide? side, double mgdl, int i) =>
+            new() { Timestamp = June1.AddMinutes(5 * i), Mgdl = mgdl, OutsideSensorRange = side };
+        SensorRangeSide?[] above = [SensorRangeSide.Above, SensorRangeSide.Above, SensorRangeSide.Above, null, null];
+        SensorRangeSide?[] below = [null, null, SensorRangeSide.Below, SensorRangeSide.Below, SensorRangeSide.Below];
+
+        var high = _service.CalculateBasicStats([.. above.Select((side, i) => Showing(side, 401, i))]).Percentiles.OutsideSensorRange;
+        var low = _service.CalculateBasicStats([.. below.Select((side, i) => Showing(side, 39, i))]).Percentiles.OutsideSensorRange;
+
+        (high?.P25, high?.P75).Should().Be(((SensorRangeSide?)null, (SensorRangeSide?)SensorRangeSide.Above));
+        (low?.P25, low?.P75).Should().Be(((SensorRangeSide?)SensorRangeSide.Below, (SensorRangeSide?)null));
+    }
+
+    [Fact]
+    public void AnHourOfTwoSensorCadences_IsSharedByTimeAndNotByReadings()
+    {
+        SensorGlucose[] readings =
+        [
+            .. Enumerable.Range(0, 6).Select(i => Past(June1.AddMinutes(5 * i), SensorRangeSide.Above)),
+            .. Enumerable.Range(30, 30).Select(i => Reading(June1.AddMinutes(i), 110)),
+        ];
+
+        var share = _service.CalculateHourlyPatterns(readings, TimeZoneInfo.Utc).Hours[0].OutsideSensorRange;
+
+        share!.AbovePercent.Should().BeInRange(45, 55);
+    }
+
+    [Fact]
     public void AnHourAndTheWholeDay_SayHowMuchOfTheirTimeWasPastTheRange()
     {
         SensorGlucose[] readings =
