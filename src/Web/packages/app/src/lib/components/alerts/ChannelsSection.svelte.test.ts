@@ -251,10 +251,18 @@ describe("ChannelsSection", () => {
 
   it("lets a webhook, and only a webhook, get end and acknowledge messages", async () => {
     const channels = $state<ChannelDef[]>([
-      { _uid: "a", channelType: ChannelType.Webhook, destination: "https://receiver.example.com/a" },
+      {
+        _uid: "a",
+        channelType: ChannelType.Webhook,
+        destination: "https://receiver.example.com/a",
+      },
       { _uid: "b", channelType: ChannelType.ResendEmail, destination: "a@example.test" },
     ]);
-    await render(ChannelsSection, { channels, severity: AlertRuleSeverity.Warning, ruleId: "rule-1" });
+    await render(ChannelsSection, {
+      channels,
+      severity: AlertRuleSeverity.Warning,
+      ruleId: "rule-1",
+    });
 
     const followUps = page.getByRole("switch", { name: FOLLOW_UPS });
     await expect.element(followUps).not.toBeChecked();

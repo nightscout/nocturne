@@ -1276,7 +1276,11 @@ export function applyChannelDestination(channel: ChannelDef, destination: string
   if (channel.hasSecret && !channel.secret && destination !== channel.destination) {
     channel.hasSecret = false;
   }
-  if (channel.storedDestination && isStoredChannel(channel) && destination !== channel.destination) {
+  if (
+    channel.storedDestination &&
+    isStoredChannel(channel) &&
+    destination !== channel.destination
+  ) {
     channel.sendsFollowUps = false;
   }
   channel.destination = destination;

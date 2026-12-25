@@ -720,7 +720,10 @@ describe("applyChannelDestination", () => {
 
 describe("toChannelRequest end and acknowledge messages", () => {
   it("sends them off for a webhook that nobody turned them on for", () => {
-    const request = toChannelRequest({ channelType: ChannelType.Webhook, destination: "https://a" });
+    const request = toChannelRequest({
+      channelType: ChannelType.Webhook,
+      destination: "https://a",
+    });
     expect(request.sendsFollowUps).toBe(false);
   });
 
