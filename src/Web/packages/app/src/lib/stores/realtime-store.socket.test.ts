@@ -41,8 +41,10 @@ class FakeSocket {
 }
 
 let socket: FakeSocket;
+const opened = vi.hoisted(() => vi.fn());
 vi.mock("socket.io-client", () => ({
   io: (_url: string, options: ConstructorParameters<typeof FakeSocket>[0]) => {
+    opened();
     socket = new FakeSocket(options);
     return socket.connect();
   },
@@ -126,9 +128,10 @@ const fire = (target: typeof win, event: string) => {
   }
 };
 
-async function openPage(): Promise<RealtimeStore> {
+async function openPage({ shareHost = false } = {}): Promise<RealtimeStore> {
   const store = new RealtimeStore({
     url: "http://localhost",
+    shareHost,
     reconnectAttempts: Infinity,
     reconnectDelay: 1_000,
     maxReconnectDelay: 30_000,
@@ -140,7 +143,7 @@ async function openPage(): Promise<RealtimeStore> {
   await vi.advanceTimersByTimeAsync(1_000);
   await opening;
   await vi.advanceTimersByTimeAsync(0);
-  expect(store.isConnected).toBe(true);
+  expect(store.isConnected).toBe(!shareHost);
   return store;
 }
 
@@ -442,6 +445,7 @@ describe("a page whose socket went silent", () => {
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
 
     expect(values(store)).toEqual([["a", 90]]);
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Synced 1 missed data points");
   });
 
   it.each([
@@ -509,6 +513,62 @@ describe("a page whose socket went silent", () => {
     socket.drop();
 
     expect(store.isConnected).toBe(false);
+  });
+});
+
+describe("a page on a share host", () => {
+  const upload = (id: string) =>
+    served.readings.push({ id, legacyApiId: id, mgdl: 90, mills: Date.now() });
+  const ids = (page: RealtimeStore) => page.entries.map(({ _id }) => _id);
+
+  it("reads its lists each minute from when it opened, with no notice, socket or ticket", async () => {
+    const shared = await openPage({ shareHost: true });
+    const held: string[] = [];
+
+    for (let minute = 1; minute <= 7; minute++) {
+      const id = `r${minute}`;
+      upload(id);
+      const before = served.reads;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      held.unshift(id);
+      expect(ids(shared)).toEqual(held);
+      // The glucose and the boluses, once each.
+      expect(served.reads - before).toBe(2);
+    }
+
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["comes back into view", () => fire(page, "visibilitychange"), 1],
+    ["comes back into view after a long time", () => fire(page, "visibilitychange"), 6],
+    ["gets the focus after more than five minutes", () => fire(win, "focus"), 6],
+  ])("reads at once and shows no notice when it %s", async (_case, back, minutes) => {
+    const shared = await openPage({ shareHost: true });
+    page.visibilityState = "hidden";
+    vi.setSystemTime(Date.now() + minutes * MINUTE);
+    upload("a");
+    page.visibilityState = "visible";
+
+    back();
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(ids(shared)).toEqual(["a"]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reads in the background while hidden, with no notice", async () => {
+    const shared = await openPage({ shareHost: true });
+    page.visibilityState = "hidden";
+    fire(page, "visibilitychange");
+    upload("a");
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(ids(shared)).toEqual(["a"]);
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
 

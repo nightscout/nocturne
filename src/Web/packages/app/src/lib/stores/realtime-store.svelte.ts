@@ -745,9 +745,10 @@ export class RealtimeStore {
       // Foreground safety net: while visible the dashboard relies solely on the realtime
       // socket. A silently-stalled socket (still "connected" but not delivering) otherwise
       // only recovers on refocus/reload. Re-check periodically; backfill once data is stale.
+      // A share host has no socket, so there each check reads.
       this.foregroundPollInterval = setInterval(() => {
         if (document.visibilityState !== "visible") return;
-        if (this.isDataStale()) {
+        if (this.config.shareHost || this.isDataStale()) {
           this.performBackfillIfNeeded(true);
         }
       }, RealtimeStore.FOREGROUND_POLL_MS);
@@ -1645,7 +1646,10 @@ export class RealtimeStore {
 
       if (backfilledCount > 0) {
         console.log(`[RealtimeStore] Backfilled ${backfilledCount} items`);
-        toast.success(`Synced ${backfilledCount} missed data points`);
+        // On a share host reads are how all new data arrives, so nothing was missed.
+        if (!this.config.shareHost) {
+          toast.success(`Synced ${backfilledCount} missed data points`);
+        }
       } else {
         console.log("[RealtimeStore] Backfill complete, no new data");
       }
