@@ -86,7 +86,8 @@ public class GlucoseGapsCalculatorTests
 
         report.CoverageNowPercent.Should().BeApproximately(100, 1e-9);
         report.CoverageAtTheTimePercent.Should().Be(0);
-        Hours(report.Gaps.Should().ContainSingle().Subject).Should().Be((0.0, 24.0, 24 - 10 / 60.0 + 2));
+        Hours(report.Gaps.Should().ContainSingle().Subject).Should().Be((0.0, 24.0, 24 - 15 / 60.0 + 2),
+            "the last readings are not needed to close the gap");
     }
 
     [Fact]
@@ -279,7 +280,7 @@ public class GlucoseGapsCalculatorTests
     }
 
     [Theory]
-    [InlineData(20.2, false)]
+    [InlineData(20.1, false)]
     [InlineData(21, true)]
     public void A_gap_that_has_not_ended_runs_up_to_now(double now, bool isGap)
     {

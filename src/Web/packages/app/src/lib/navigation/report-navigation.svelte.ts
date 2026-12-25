@@ -585,7 +585,8 @@ function reportSubRoutes(): Record<string, { title: string; description: string 
     },
     "/reports/data-quality/gaps": {
       title: "Gaps and late data",
-      description: "How much of your glucose data was there at the time, and which gaps were filled",
+      description:
+        "How much of your glucose data was there at the time, and which gaps were filled",
     },
     "/reports/data-quality/sensor-integrity": {
       title: "Signal integrity",

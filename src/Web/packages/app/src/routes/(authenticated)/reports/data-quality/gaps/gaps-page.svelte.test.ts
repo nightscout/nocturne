@@ -48,7 +48,12 @@ describe("gaps and late data page", () => {
   it("says when a gap was filled, that one is open, and that one runs up to now", async () => {
     await show({
       gaps: [
-        { startMills: NOON + 9 * HOUR, endMills: NOON + 10 * HOUR, durationMinutes: 60, ongoing: true },
+        {
+          startMills: NOON + 9 * HOUR,
+          endMills: NOON + 10 * HOUR,
+          durationMinutes: 60,
+          ongoing: true,
+        },
         { startMills: NOON + 5 * HOUR, endMills: NOON + 7 * HOUR, durationMinutes: 120 },
         {
           startMills: NOON,
@@ -59,11 +64,11 @@ describe("gaps and late data page", () => {
       ],
     });
 
-    await expect.element(row(1)).toHaveTextContent(/Now\s*1h\s*Not filled/);
-    await expect.element(row(2)).toHaveTextContent(formatDateTimeCompact(NOON + 7 * HOUR));
-    await expect.element(row(2)).toHaveTextContent(/2h\s*Not filled/);
-    await expect.element(row(3)).toHaveTextContent(formatDateTimeCompact(NOON + 4 * HOUR));
-    await expect.element(row(3)).not.toHaveTextContent("Not filled");
+    await expect.element(row(1)).toMatchTextContent(/Now\s*1h\s*Not filled/);
+    await expect.element(row(2)).toMatchTextContent(formatDateTimeCompact(NOON + 7 * HOUR));
+    await expect.element(row(2)).toMatchTextContent(/2h\s*Not filled/);
+    await expect.element(row(3)).toMatchTextContent(formatDateTimeCompact(NOON + 4 * HOUR));
+    await expect.element(row(3)).not.toMatchTextContent("Not filled");
   });
 
   it("says from when the coverage at the time is known, and what else is left out", async () => {
@@ -77,7 +82,7 @@ describe("gaps and late data page", () => {
       .toBeVisible();
     await expect
       .element(page.getByRole("listitem"))
-      .toHaveTextContent(formatDateTimeCompact(NOON + 96 * HOUR));
+      .toMatchTextContent(formatDateTimeCompact(NOON + 96 * HOUR));
   });
 
   it("gives no figure for the time when every reading was imported", async () => {

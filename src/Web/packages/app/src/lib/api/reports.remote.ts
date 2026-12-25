@@ -207,7 +207,10 @@ export const getErroneousReadingsReport = query(DateRangeSchema.optional(), asyn
   return apiClient.erroneousReadings.getErroneousReadings(startDate, endDate);
 });
 
-/** Glucose coverage at the time and now, and the gaps of a date range, open or filled by late readings. */
+/**
+ * Glucose coverage at the time and now, and the gaps of a date range, open or filled by late
+ * readings.
+ */
 export const getGlucoseGapsReport = query(DateRangeSchema.optional(), async (input) => {
   const { apiClient } = getRequestEvent().locals;
   const { startDate, endDate } = await resolveReportRange(input, 14);

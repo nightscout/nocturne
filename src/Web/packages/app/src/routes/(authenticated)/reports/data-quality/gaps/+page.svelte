@@ -50,9 +50,9 @@
           <History class="h-5 w-5 text-primary" />
         </div>
         <p class="text-muted-foreground">
-          A reading is late when it arrives more than {report.lateAfterMinutes} minutes after its own
-          time. Late readings count in your statistics, but Nocturne could not show them or use them
-          for alerts at the time.
+          A reading is late when it arrives more than {report.lateAfterMinutes} minutes after its
+          own time. Late readings count in your statistics, but Nocturne could not show them or use
+          them for alerts at the time.
         </p>
       </div>
     </div>
@@ -81,8 +81,8 @@
       {:else}
         {#if report.knownFromMills != null}
           <p class="text-sm text-muted-foreground">
-            Coverage at the time is known from {formatDateTimeCompact(report.knownFromMills)}. Before
-            that, Nocturne did not receive readings as they came.
+            Coverage at the time is known from {formatDateTimeCompact(report.knownFromMills)}.
+            Before that, Nocturne did not receive readings as they came.
           </p>
         {/if}
         {#if notKnown.length > 0}
@@ -94,9 +94,8 @@
             <ul class="list-disc pl-5">
               {#each notKnown as period (period.startMills)}
                 <li>
-                  {formatDateTimeCompact(period.startMills)} – {formatDateTimeCompact(
-                    period.endMills
-                  )}
+                  {formatDateTimeCompact(period.startMills)} –
+                  {formatDateTimeCompact(period.endMills)}
                 </li>
               {/each}
             </ul>
@@ -121,7 +120,9 @@
             <Table.Body>
               {#each rows as gap, i (i)}
                 <Table.Row>
-                  <Table.Cell class="font-medium">{formatDateTimeCompact(gap.startMills)}</Table.Cell>
+                  <Table.Cell class="font-medium">
+                    {formatDateTimeCompact(gap.startMills)}
+                  </Table.Cell>
                   <Table.Cell>
                     {#if gap.ongoing}Now{:else}{formatDateTimeCompact(gap.endMills)}{/if}
                   </Table.Cell>
