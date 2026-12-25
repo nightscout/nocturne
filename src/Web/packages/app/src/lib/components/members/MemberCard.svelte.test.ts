@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { emulateTouch, isBelow } from "#lib/test-stubs/touch-device.js";
+import { describe, it, expect, vi } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { getLocalTimeZone, today } from "@internationalized/date";
 import {
   MemberAboveCaller,
@@ -774,16 +774,7 @@ describe("MemberCard reasons", () => {
 });
 
 describe("on a phone", () => {
-  const original = [window.innerWidth, window.innerHeight] as const;
-
-  beforeEach(async () => {
-    await emulateTouch(true);
-    await page.viewport(360, 800);
-  });
-  afterEach(async () => {
-    await emulateTouch(false);
-    await page.viewport(...original);
-  });
+  onPhone();
 
   it("puts the buttons of a member below the name", async () => {
     await render(MemberCard, {

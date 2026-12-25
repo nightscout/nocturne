@@ -139,7 +139,7 @@
           href={reportPagePath(report.href, page.url.search)}
           aria-current={current ? "page" : undefined}
           class={cn(
-            "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-2 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-3 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
             current && "bg-muted text-foreground"
           )}
         >

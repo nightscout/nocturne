@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
-import { emulateTouch, isBelow } from "#lib/test-stubs/touch-device.js";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 
@@ -674,21 +674,12 @@ describe("PatientInsulinManager", () => {
 });
 
 describe("on a phone", () => {
-  const original = [window.innerWidth, window.innerHeight] as const;
+  onPhone();
 
-  beforeEach(async () => {
-    await emulateTouch(true);
-    await page.viewport(360, 800);
-  });
-  afterEach(async () => {
-    await emulateTouch(false);
-    await page.viewport(...original);
-  });
-
-  it("puts the buttons of an insulin below its name", async () => {
+  it("puts the buttons of an insulin below its name in the width that a card leaves", async () => {
+    await page.viewport(286, 800);
     insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
-    await page.viewport(300, 800);
-    await render(PatientInsulinManager, { variant: "card" });
+    await render(PatientInsulinManager, { variant: "dialog" });
 
     const name = page.getByText("Fiasp", { exact: true }).element();
     expect(isBelow(page.getByRole("button", { name: "Delete Fiasp" }).element(), name)).toBe(true);

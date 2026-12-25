@@ -390,7 +390,7 @@
       <Dialog.Description>{scopeText}</Dialog.Description>
     {/if}
   </div>
-  <div class={["shrink-0 space-y-3 @container", pad && "px-4"]}>
+  <div class={["shrink-0 space-y-3", pad && "px-4"]}>
     <InputGroup.Root>
       <InputGroup.Addon>
         <Search aria-hidden="true" />
@@ -440,7 +440,7 @@
   </div>
   <div
     class={[
-      "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain @container",
+      "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain",
       pad ? "px-2 pb-4" : "-mx-2 px-2",
     ]}
     data-testid="signal-catalogue"
@@ -533,7 +533,7 @@
       }}
     >
       {@render body()}
-      <div class="border-t border-border px-4 pb-4 pt-3 @container">
+      <div class="border-t border-border px-4 pb-4 pt-3">
         <Sheet.Close>
           {#snippet child({ props }: { props: Record<string, unknown> })}
             <Button {...props} variant="outline" class="w-full">Done</Button>

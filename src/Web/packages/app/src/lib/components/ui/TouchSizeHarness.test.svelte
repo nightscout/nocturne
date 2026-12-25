@@ -38,6 +38,25 @@
 <ToggleGroup.Root type="single" size="sm">
   <ToggleGroup.Item value="a" data-testid="toggle-group-item sm">x</ToggleGroup.Item>
 </ToggleGroup.Root>
+<ToggleGroup.Root
+  type="single"
+  variant="segmented"
+  class="w-full flex-wrap"
+  data-testid="group segmented"
+>
+  {#each ["All", "Typical day", "Around an event", "Compare periods"] as label (label)}
+    <ToggleGroup.Item value={label}>{label}</ToggleGroup.Item>
+  {/each}
+</ToggleGroup.Root>
+<ToggleGroup.Root type="single" variant="outline" class="w-[280px]" data-testid="group joined">
+  {#each ["M", "T", "W", "Th", "F", "Sa", "Su"] as day (day)}
+    <ToggleGroup.Item value={day}>{day}</ToggleGroup.Item>
+  {/each}
+</ToggleGroup.Root>
+<ToggleGroup.Root type="single" variant="segmented" size="sm" data-testid="group fit">
+  <ToggleGroup.Item value="a">All</ToggleGroup.Item>
+  <ToggleGroup.Item value="b">Needs attention</ToggleGroup.Item>
+</ToggleGroup.Root>
 <InputGroup.Root data-testid="input-group">
   <InputGroup.Input />
 </InputGroup.Root>

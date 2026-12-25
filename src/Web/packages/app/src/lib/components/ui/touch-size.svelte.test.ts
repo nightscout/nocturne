@@ -67,6 +67,29 @@ describe("the size of controls", () => {
       expect(box(id).width, id).toBeGreaterThanOrEqual(44);
   });
 
+  it.each([false, true])("keeps the label of a segment inside it, touch: %s", async (touch) => {
+    await emulateTouch(touch);
+    await page.viewport(360, 800);
+    await render(TouchSizeHarness);
+
+    for (const group of ["group segmented", "group fit"]) {
+      const items = page.getByTestId(group, { exact: true }).element().querySelectorAll("button");
+      expect(items.length).toBeGreaterThan(1);
+      for (const item of items)
+        expect(item.scrollWidth, item.textContent).toBeLessThanOrEqual(item.clientWidth);
+    }
+  });
+
+  it("keeps the items of a joined group inside its width on a touch device", async () => {
+    await emulateTouch(true);
+    await render(TouchSizeHarness);
+
+    const group = page.getByTestId("group joined").element();
+    expect(group.lastElementChild!.getBoundingClientRect().right).toBeLessThanOrEqual(
+      group.getBoundingClientRect().right + 0.5
+    );
+  });
+
   it("keeps a field in a line of text at the height of the text", async () => {
     await render(TouchSizeHarness);
     const mouse = box("input inline").height;

@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { emulateTouch, isBelow } from "#lib/test-stubs/touch-device.js";
+import { describe, expect, it } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import {
   LegacyConsumableKind,
   RailItemId,
@@ -154,16 +154,7 @@ describe("DashboardRailConfigurator", () => {
 });
 
 describe("on a phone", () => {
-  const original = [window.innerWidth, window.innerHeight] as const;
-
-  beforeEach(async () => {
-    await emulateTouch(true);
-    await page.viewport(360, 800);
-  });
-  afterEach(async () => {
-    await emulateTouch(false);
-    await page.viewport(...original);
-  });
+  onPhone();
 
   it("keeps the name of a pill on one line, with its controls below it", async () => {
     await setup({});
