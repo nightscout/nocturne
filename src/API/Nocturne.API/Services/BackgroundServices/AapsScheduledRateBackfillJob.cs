@@ -40,13 +40,13 @@ internal sealed class AapsScheduledRateBackfillJob(
         var rates = 0;
         var done = false;
 
-        await using (var db = await run.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct))
+        try
         {
+            await using var db = await run.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct);
             for (var pages = 0; pages < pagesPerRun && !done; pages++)
             {
                 var page = step == ReportStep
-                    ? await AapsScheduledRates.FillReportsPageAsync(
-                        db, tenantId, DateTime.UnixEpoch, End, next, pageSize, ct)
+                    ? await AapsScheduledRates.FillReportsPageAsync(db, tenantId, DateTime.UnixEpoch, End, next, pageSize, ct)
                     : await AapsScheduledRates.FillRatesPageAsync(
                         db, tenantId, DateTime.UnixEpoch, End, settledBy, next, pageSize, ct);
                 if (step == RateStep)
@@ -58,12 +58,9 @@ internal sealed class AapsScheduledRateBackfillJob(
                 await Task.Delay(page.Written > 0 ? TenantSweepPaging.PauseAfterWrite : TenantSweepPaging.PauseAfterRead, ct);
             }
         }
-
-        if (rates > 0)
+        finally
         {
-            await AapsScheduledRateJob.AnnounceAsync(run, ct);
-            logger.LogInformation(
-                "Gave {Written} stored AAPS temp basal(s) of tenant {TenantId} the scheduled rate of the pump", rates, tenantId);
+            await AapsScheduledRateJob.AnnounceAsync(run, rates, logger);
         }
 
         return done

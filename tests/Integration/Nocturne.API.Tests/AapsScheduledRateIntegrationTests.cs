@@ -46,6 +46,7 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         await PostTempAsync(_start, rate: 2, minutes: 120, type: "FAKE_EXTENDED");
         using var share = await CreateShareClientAsync();
         (await SplitAsync(AuthenticatedClient)).Should().Be((4, 0), "nothing says yet what the schedule was");
+        (await ReportsAsync(Main.TenantId)).Should().Equal((1.0, "Day@@@@@1", _start.AddMinutes(1).UtcDateTime));
 
         await RunJobAsync();
 
@@ -58,6 +59,7 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         {
             (await SplitAsync(client)).Should().Be((2, 2), "the rate is what the pump had at that time");
             (await DailySplitAsync(client)).Should().Be((2, 2));
+            (await ChartBolusRatesAsync(client)).Should().Equal(1.0);
         }
 
         (await ScheduledRatesAsync(Main)).Should().Equal(1.0);
@@ -123,11 +125,76 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         (await ScheduledRatesAsync(Main)).Should().Equal(1.0);
     }
 
+    [Theory]
+    [InlineData(-2, 2)]
+    [InlineData(2, -2)]
+    public async Task A_late_status_across_the_hour_gives_the_rate_to_a_temp_basal_a_run_has_passed(int tempMinute, int statusMinute)
+    {
+        var hour = DateTimeOffset.FromUnixTimeSeconds(_start.ToUnixTimeSeconds() / 3600 * 3600);
+        await PostTempAsync(hour.AddMinutes(tempMinute), rate: 2, minutes: 30, type: "NORMAL");
+        var through = await RunJobAsync();
+        await PostStatusAsync(hour.AddMinutes(statusMinute), Extended(1.0));
+
+        await RunJobAsync(through);
+
+        (await ScheduledRatesAsync(Main)).Should().Equal(1.0);
+    }
+
+    [Fact]
+    public async Task A_temp_basal_moved_while_a_run_reads_it_does_not_take_the_rate_of_its_old_start()
+    {
+        await PostStatusAsync(_start.AddMinutes(1), Extended(1.0));
+        await PostTempAsync(_start, rate: 2, minutes: 30, type: "NORMAL");
+        await using var editor = await OpenPostgresAsync();
+        await using var edit = await editor.BeginTransactionAsync();
+        await editor.PinTenantAsync(Main.TenantId);
+        await editor.ExecuteAsync(
+            "UPDATE temp_basals SET start_timestamp = start_timestamp + interval '1 hour', sys_updated_at = now() WHERE tenant_id = @tenant",
+            ("tenant", Main.TenantId));
+
+        var run = RunJobAsync();
+        await using var watcher = await OpenPostgresAsync();
+        await Eventually.UntilAsync("the run to wait for the edit", async () => await watcher.ScalarAsync<bool>("""
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%SET scheduled_rate%')
+            """));
+        await edit.CommitAsync();
+        await run;
+
+        (await ScheduledRatesAsync(Main)).Should().Equal([null]);
+    }
+
+    [Fact]
+    public async Task A_run_that_is_stopped_after_a_page_announces_what_it_wrote()
+    {
+        await SeedHistoryAsync(Main.TenantId, rate: 1.0);
+        var changes = new RecordingRecordChanges();
+        await using var scope = TenantJobScope.Open(Fixture.Services, Main, JobScheduler.AuditEndpointOf(AapsScheduledRateBackfillJob.JobName));
+        var services = new OverridingServices.Builder().With<IRecordChangePublisher>(changes).On(scope.ServiceProvider);
+        var job = new AapsScheduledRateBackfillJob(NullLogger<AapsScheduledRateBackfillJob>.Instance, pageSize: 1);
+        using var stop = new CancellationTokenSource();
+
+        var run = job.RunAsync(new JobRun(Main, null, 0, services, DateTimeOffset.UtcNow + Settled), stop.Token);
+        await Eventually.UntilAsync(
+            "a page of rates", async () => (await SeededRatesAsync(Main.TenantId)).Any(r => r is { Key: not "stored", Value: not null }));
+        await stop.CancelAsync();
+
+        await FluentActions.Awaiting(() => run).Should().ThrowAsync<OperationCanceledException>();
+        changes.Batches.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task An_upload_waits_for_what_is_uploaded_beside_it_and_the_next_run_takes_it()
     {
-        await PostTempAsync(_start, rate: 2, minutes: 30, type: "NORMAL");
         await PostStatusAsync(_start.AddMinutes(4), Extended(0.7));
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(Main.TenantId);
+            await conn.ExecuteAsync(
+                "UPDATE pump_snapshots SET sys_updated_at = now() - interval '1 hour' WHERE tenant_id = @tenant", ("tenant", Main.TenantId));
+        }
+
+        await PostTempAsync(_start, rate: 2, minutes: 30, type: "NORMAL");
 
         var early = await RunJobAsync(cursor: null, startedAt: DateTimeOffset.UtcNow);
         (await ScheduledRatesAsync(Main)).Should().Equal([null], "a nearer status may still be on its way");
@@ -198,9 +265,10 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         {
             ["aaps"] = 1.0, ["aaps-v1"] = 1.0, ["extended"] = 1.0, ["far"] = null, ["stored"] = 9, ["percent"] = null,
             ["suspended"] = null, ["scheduled"] = null, ["other-app"] = null, ["deleted"] = null,
+            ["second-phone"] = 4.0, ["two-phones"] = null,
         });
         (await ReportsAsync(Main.TenantId)).Should().Equal(
-            (1.0, "Day@@@@@1", _start.AddMinutes(-2).UtcDateTime), (null, null, null));
+            (1.0, "Day@@@@@1", _start.AddMinutes(-2).UtcDateTime), (null, null, null), (3.0, "Day@@@@@1", null), (4.0, "Day@@@@@1", null));
         (await WriteTimesAsync(Main.TenantId)).Should().Equal(written, "v3 history does not send the rows again");
         (await SeededRatesAsync(other.TenantId)).Where(r => r.Key is not "stored").Should().OnlyContain(r => r.Value == null);
         (await ReportsAsync(other.TenantId)).Should().OnlyContain(r => r.Rate == null && r.Profile == null && r.Contact == null);
@@ -308,6 +376,15 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         return (Math.Round(days.Sum(d => (double)d!["basal"]!) * 100) / 100, Math.Round(days.Sum(d => (double)d!["bolus"]!) * 100) / 100);
     }
 
+    /// <summary>The rates of the extended bolus that the chart draws apart from the basal.</summary>
+    private async Task<List<double?>> ChartBolusRatesAsync(HttpClient client)
+    {
+        var from = _start.ToUnixTimeMilliseconds();
+        var series = await client.GetFromJsonAsync<JsonObject>(
+            $"/api/v4/chartdata/basal-series?startTime={from}&endTime={from + 2 * 3_600_000 - 1}");
+        return [.. series!["points"]!.AsArray().Select(p => (double?)p!["extendedBolusRate"]).Where(r => r is not null).Distinct()];
+    }
+
     private async Task<List<JsonObject>> ReadAllAsync(string[] urls)
     {
         var read = new List<JsonObject>();
@@ -375,7 +452,8 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
 
     /// <summary>
     /// Rows as an older version stored them: one status of AAPS at <paramref name="rate"/> and one of another uploader
-    /// hours before, and temp basals of every kind a minute apart, each named by its legacy id.
+    /// hours after, then two phones a minute apart at 3 and 4 U/h, and temp basals of every kind, each named by its
+    /// legacy id.
     /// </summary>
     private async Task SeedHistoryAsync(Guid tenant, double rate)
     {
@@ -387,7 +465,11 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
               ('{{Guid.CreateVersion7()}}', '{{tenant}}', '{{_start:O}}', '{{Phone}}',
                '{"BaseBasalRate": {{rate}}, "ActiveProfile": "Day@@@@@1",
                  "uploaded:pump": {"status": {"timestamp": "{{_start.AddMinutes(-2):O}}"} } }', '{{_start:O}}', '{{_start:O}}'),
-              ('{{Guid.CreateVersion7()}}', '{{tenant}}', '{{_start.AddHours(2):O}}', 'loop://phone', NULL, '{{_start:O}}', '{{_start:O}}');
+              ('{{Guid.CreateVersion7()}}', '{{tenant}}', '{{_start.AddHours(2):O}}', 'loop://phone', NULL, '{{_start:O}}', '{{_start:O}}'),
+              ('{{Guid.CreateVersion7()}}', '{{tenant}}', '{{_start.AddHours(3):O}}', '{{Phone}}',
+               '{"BaseBasalRate": 3, "ActiveProfile": "Day@@@@@1"}', '{{_start:O}}', '{{_start:O}}'),
+              ('{{Guid.CreateVersion7()}}', '{{tenant}}', '{{_start.AddMinutes(181):O}}', 'openaps://second',
+               '{"BaseBasalRate": 4, "ActiveProfile": "Day@@@@@1"}', '{{_start:O}}', '{{_start:O}}');
             """);
         (string Name, int Minute, string Origin, string? App, string Device, string Scheduled, string Percent, string Deleted)[] temps =
         [
@@ -401,6 +483,8 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
             ("scheduled", 1, "Scheduled", "AAPS", Phone, "NULL", "NULL", "NULL"),
             ("other-app", 1, "Algorithm", "Trio", "Trio", "NULL", "NULL", "NULL"),
             ("deleted", 1, "Algorithm", "AAPS", Phone, "NULL", "NULL", "now()"),
+            ("second-phone", 180, "Algorithm", "AAPS", "openaps://second", "NULL", "NULL", "NULL"),
+            ("two-phones", 180, "Algorithm", null, "openaps://AndroidAPS", "NULL", "NULL", "NULL"),
         ];
         foreach (var t in temps)
         {

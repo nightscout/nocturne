@@ -10,8 +10,8 @@ public class AapsScheduledRatesTests
     private const string Phone = "openaps://phone";
     private static readonly DateTime Start = new(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc);
 
-    private static (string? Device, Report Report) Status(double seconds, double? rate, string? device = Phone) =>
-        (device, new Report(Start.AddSeconds(seconds), rate));
+    private static (string? Device, Report Report) Status(double seconds, double? rate, string? device = Phone, bool fromAaps = true) =>
+        (device, new Report(Start.AddSeconds(seconds), rate, fromAaps));
 
     [Theory]
     [InlineData(300, 0.8)]
@@ -60,6 +60,14 @@ public class AapsScheduledRatesTests
         AapsScheduledRates.RateFor(device, Start, [Status(10, 0.8), Status(20, 0.9)]).Should().Be(0.8);
         AapsScheduledRates.RateFor(device, Start, [Status(10, 0.8), Status(20, 0.8, "openaps://other")]).Should().BeNull();
         AapsScheduledRates.RateFor(device, Start, [Status(10, 0.8), Status(20, null, "openaps://other")]).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_status_that_is_not_of_aaps_counts_only_for_the_temp_basals_of_its_own_device()
+    {
+        AapsScheduledRates.RateFor("openaps://rig", Start, [Status(10, null, "openaps://rig", fromAaps: false), Status(20, 0.8)])
+            .Should().BeNull("the temp basal is the rig's, not the phone's");
+        AapsScheduledRates.RateFor(null, Start, [Status(10, null, "carelink", fromAaps: false), Status(20, 0.8)]).Should().Be(0.8);
     }
 
     [Fact]

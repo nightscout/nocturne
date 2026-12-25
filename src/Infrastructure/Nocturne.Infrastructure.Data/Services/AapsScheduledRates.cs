@@ -27,7 +27,7 @@ public static class AapsScheduledRates
 
     /// <summary>
     /// An AAPS temp basal <c>b</c> that takes a rate. An older row, or one uploaded over v1, names AAPS only by the
-    /// <c>openaps://</c> device, which an OpenAPS rig names too; that one has no status of AAPS near it.
+    /// <c>openaps://</c> device, which an OpenAPS rig names too; that one has statuses of its own, which know no rate.
     /// </summary>
     private const string TakesRate = """
         b.scheduled_rate IS NULL AND b.percent IS NULL AND b.origin NOT IN ('Suspended', 'Scheduled')
@@ -88,11 +88,11 @@ public static class AapsScheduledRates
         "b");
 
     private static readonly string NearbyReportsSql = LiveRows.Expand("""
-        SELECT DISTINCT ON (p.id) p.id, p.device, p.timestamp, p.scheduled_basal_rate
+        SELECT DISTINCT ON (p.id) p.id, p.device, p.timestamp, p.scheduled_basal_rate,
+               (p.scheduled_basal_rate IS NOT NULL OR p.active_profile_name IS NOT NULL OR p.last_pump_contact_at IS NOT NULL)
         FROM unnest(@starts) AS w(start)
         JOIN pump_snapshots p ON p.timestamp >= w.start - @window AND p.timestamp <= w.start + @window
         WHERE LIVE_ROWS(p)
-          AND (p.scheduled_basal_rate IS NOT NULL OR p.active_profile_name IS NOT NULL OR p.last_pump_contact_at IS NOT NULL)
           AND p.timestamp >= @from AND p.timestamp <= @to
         ORDER BY p.id
         """,
@@ -110,10 +110,11 @@ public static class AapsScheduledRates
         "@tenant",
         "b");
 
-    /// <summary>A pump status of AAPS.</summary>
+    /// <summary>A pump status.</summary>
     /// <param name="Timestamp">The status's time.</param>
     /// <param name="ScheduledRate">The scheduled rate it reported; null when unknown.</param>
-    public readonly record struct Report(DateTime Timestamp, double? ScheduledRate);
+    /// <param name="FromAaps">Whether AAPS sent it.</param>
+    public readonly record struct Report(DateTime Timestamp, double? ScheduledRate, bool FromAaps);
 
     /// <summary>What one page did, and where the next one starts; null after the last.</summary>
     public readonly record struct Page(int Written, (DateTime At, Guid Id)? Next);
@@ -121,12 +122,14 @@ public static class AapsScheduledRates
     /// <summary>
     /// The scheduled rate of a temp basal: that of the status nearest to its start, at most
     /// <see cref="TempBasalOriginCorroborator.Window"/> away, the later of two equally near. Only the statuses of its
-    /// loop count (<see cref="TempBasalOriginCorroborator.ProposalsFor"/>), and of those one that knows no rate says
-    /// nothing. Null when none is left.
+    /// loop count (<see cref="TempBasalOriginCorroborator.ProposalsFor"/>), where the one other device is one of AAPS,
+    /// and of those one that knows no rate says nothing. Null when none is left.
     /// </summary>
     public static double? RateFor(string? device, DateTime start, IEnumerable<(string? Device, Report Report)> reports)
     {
         var nearby = reports.Where(r => (r.Report.Timestamp - start).Duration() <= Window).ToList();
+        if (device is null || nearby.All(r => r.Device != device))
+            nearby.RemoveAll(r => !r.Report.FromAaps);
         return TempBasalOriginCorroborator.OfItsLoop(device, nearby).Uploads
             .Where(r => r.ScheduledRate is not null)
             .OrderBy(r => (r.Timestamp - start).Duration())
@@ -137,38 +140,39 @@ public static class AapsScheduledRates
 
     /// <summary>
     /// Fills the rates of the tenant's temp basals around what was written after <paramref name="after"/> and up to
-    /// <paramref name="through"/>, whether that was the temp basal or the status, and answers how many it wrote. A temp
-    /// basal written after <paramref name="through"/> is left for a later run.
+    /// <paramref name="through"/>, whether that was the temp basal or the status, and tells
+    /// <paramref name="onWritten"/> of each page how many it wrote, so a run that fails later knows what it changed. A
+    /// temp basal written after <paramref name="through"/> is left for a later run.
     /// </summary>
     /// <remarks>
     /// What was written is taken by the hour it is dated in, so one upload dated months back looks again only at its own
     /// hour. The statuses there are read first (<see cref="FillReportsPageAsync"/>), since an older version of the API
     /// may have stored them.
     /// </remarks>
-    public static async Task<int> FillAroundWritesAsync(
-        NocturneDbContext db, Guid tenantId, DateTime after, DateTime through, int pageSize,
+    public static async Task FillAroundWritesAsync(
+        NocturneDbContext db, Guid tenantId, DateTime after, DateTime through, Action<int> onWritten, int pageSize,
         TimeSpan pauseAfterWrite, TimeSpan pauseAfterRead, CancellationToken ct)
     {
         var hours = await db.ExecuteInTransactionAsync(attemptCt => ReadWrittenHoursAsync(db, tenantId, after, through, attemptCt), ct: ct);
-        var written = 0;
         foreach (var (from, to) in HourSpans.Of(hours, Window, Window))
         {
             await WalkAsync(next => FillReportsPageAsync(db, tenantId, from - Window, to + Window, next, pageSize, ct));
-            written += await WalkAsync(next => FillRatesPageAsync(db, tenantId, from, to, through, next, pageSize, ct));
+            await WalkAsync(async next =>
+            {
+                var page = await FillRatesPageAsync(db, tenantId, from, to, through, next, pageSize, ct);
+                onWritten(page.Written);
+                return page;
+            });
         }
 
-        return written;
-
-        async Task<int> WalkAsync(Func<(DateTime At, Guid Id)?, Task<Page>> fillPage)
+        async Task WalkAsync(Func<(DateTime At, Guid Id)?, Task<Page>> fillPage)
         {
-            var total = 0;
             (DateTime At, Guid Id)? next = null;
             while (true)
             {
                 var page = await fillPage(next);
-                total += page.Written;
                 if (page.Next is null)
-                    return total;
+                    return;
                 next = page.Next;
                 await Task.Delay(page.Written > 0 ? pauseAfterWrite : pauseAfterRead, ct);
             }
@@ -281,7 +285,7 @@ public static class AapsScheduledRates
         return hours;
     }
 
-    /// <summary>The statuses of AAPS within the window of any of <paramref name="starts"/>, which are ascending.</summary>
+    /// <summary>The pump statuses within the window of any of <paramref name="starts"/>, which are ascending.</summary>
     private static async Task<List<(string? Device, Report Report)>> ReadNearbyReportsAsync(
         NocturneDbContext db, Guid tenantId, DateTime[] starts, CancellationToken ct)
     {
@@ -297,7 +301,7 @@ public static class AapsScheduledRates
         {
             reports.Add((
                 reader.IsDBNull(1) ? null : reader.GetString(1),
-                new Report(reader.GetDateTime(2), reader.IsDBNull(3) ? null : reader.GetDouble(3))));
+                new Report(reader.GetDateTime(2), reader.IsDBNull(3) ? null : reader.GetDouble(3), reader.GetBoolean(4))));
         }
 
         return reports;

@@ -34,19 +34,17 @@ internal sealed class AapsScheduledRateJob(ILogger<AapsScheduledRateJob> logger)
         var through = run.StartedAt - TempBasalOriginCorroborationJob.SettlingDelay;
         var after = run.Cursor?.At ?? through - FirstLookback;
 
-        int written;
-        await using (var db = await run.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct))
+        var written = 0;
+        try
         {
-            written = await AapsScheduledRates.FillAroundWritesAsync(
-                db, tenantId, after.UtcDateTime, through.UtcDateTime,
+            await using var db = await run.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct);
+            await AapsScheduledRates.FillAroundWritesAsync(
+                db, tenantId, after.UtcDateTime, through.UtcDateTime, page => written += page,
                 TenantSweepPaging.PageSize, TenantSweepPaging.PauseAfterWrite, TenantSweepPaging.PauseAfterRead, ct);
         }
-
-        if (written > 0)
+        finally
         {
-            await AnnounceAsync(run, ct);
-            logger.LogInformation(
-                "Gave {Written} AAPS temp basal(s) of tenant {TenantId} the scheduled rate of the pump", written, tenantId);
+            await AnnounceAsync(run, written, logger);
         }
 
         // A clock set back must not read again what a run has read through
@@ -54,10 +52,18 @@ internal sealed class AapsScheduledRateJob(ILogger<AapsScheduledRateJob> logger)
             new JobCursor(At: through > after ? through : after), run.StartedAt + TempBasalOriginCorroborationJob.Interval);
     }
 
-    /// <summary>Tells the tenant's readers that scheduled rates were filled, and drops its cached statistics.</summary>
-    internal static async Task AnnounceAsync(JobRun run, CancellationToken ct)
+    /// <summary>
+    /// Tells the tenant's readers that scheduled rates were filled, and drops its cached statistics. A run calls it also
+    /// when it fails or is stopped, since the pages before that are stored and the next run finds nothing to write there.
+    /// </summary>
+    internal static async Task AnnounceAsync(JobRun run, int written, ILogger logger)
     {
+        if (written == 0)
+            return;
+
         await run.Services.GetRequiredService<IRecordChangePublisher>().PublishWrittenAsync([typeof(TempBasal)]);
-        await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, ct);
+        await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, CancellationToken.None);
+        logger.LogInformation(
+            "Gave {Written} AAPS temp basal(s) of tenant {TenantId} the scheduled rate of the pump", written, run.RequiredTenant.TenantId);
     }
 }
