@@ -181,42 +181,38 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         }
     }
 
-    [Fact]
-    public async Task Of_two_racing_acknowledgements_only_the_first_to_commit_is_recorded_and_kept()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Of_two_racing_acknowledgements_the_second_waits_and_only_the_first_is_recorded_and_kept(bool all)
     {
         var (tenant, excursion, _) = await SeedFiringAsync();
         var alex = Guid.NewGuid();
         var sam = Guid.NewGuid();
-        var samAcks = Acknowledgements(tenant, Member(sam, "Sam"));
-        var alexAcks = Acknowledgements(tenant, Member(alex, "Alex"), new BeforeSave(() =>
-            samAcks.AcknowledgeExcursionAsync(tenant, excursion, "sam", Everyone(sam), broadcast: false, CancellationToken.None)));
+        async Task AnswerAsync(AlertAcknowledgementService service, Guid member, string name)
+        {
+            if (all)
+                (await service.AcknowledgeAllAsync(tenant, name, CancellationToken.None)).Should().Equal(excursion);
+            else
+                (await service.AcknowledgeExcursionAsync(
+                    tenant, excursion, name, Everyone(member), broadcast: false, CancellationToken.None))
+                    .Should().Be(AlertAcknowledgementOutcome.Acknowledged);
+        }
 
-        var outcome = await alexAcks.AcknowledgeExcursionAsync(
-            tenant, excursion, "alex", Everyone(alex), broadcast: false, CancellationToken.None);
+        Task? second = null;
+        await AnswerAsync(Acknowledgements(tenant, Member(alex, "Alex"), new BeforeSave(async () =>
+        {
+            second = AnswerAsync(Acknowledgements(tenant, Member(sam, "Sam")), sam, "sam");
+            (await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(1)))).Should().NotBeSameAs(second);
+        })), alex, "alex");
+        await second!;
 
-        outcome.Should().Be(AlertAcknowledgementOutcome.Acknowledged);
-        var events = await EventsAsync(tenant);
-        events.Should().ContainSingle().Which.Should().Match<AlertExcursionEventEntity>(e =>
-            e.Kind == AlertExcursionEventKind.Acknowledged && e.ActorKind == AlertActorKind.Member && e.ActorId == sam);
+        (await EventsAsync(tenant)).Should().ContainSingle().Which.Should().Match<AlertExcursionEventEntity>(e =>
+            e.Kind == AlertExcursionEventKind.Acknowledged && e.ActorKind == AlertActorKind.Member && e.ActorId == alex);
         await using var db = Context(tenant);
         var stored = await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion);
-        stored.AcknowledgedBy.Should().Be("sam");
+        stored.AcknowledgedBy.Should().Be("alex");
         stored.AcknowledgedAt.Should().Be(Now);
-    }
-
-    [Fact]
-    public async Task An_acknowledge_all_that_loses_a_race_starts_again_and_records_nothing_twice()
-    {
-        var (tenant, excursion, _) = await SeedFiringAsync();
-        var alex = Guid.NewGuid();
-        var sam = Guid.NewGuid();
-        var samAcks = Acknowledgements(tenant, Member(sam, "Sam"));
-        var alexAcks = Acknowledgements(tenant, Member(alex, "Alex"), new BeforeSave(() =>
-            samAcks.AcknowledgeExcursionAsync(tenant, excursion, "sam", Everyone(sam), broadcast: false, CancellationToken.None)));
-
-        await alexAcks.AcknowledgeAllAsync(tenant, "alex", CancellationToken.None);
-
-        (await EventsAsync(tenant)).Should().ContainSingle().Which.ActorId.Should().Be(sam);
     }
 
     [Fact]
