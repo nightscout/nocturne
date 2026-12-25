@@ -228,6 +228,8 @@ internal sealed class AlertDeliveryService(
                         "No channel of the rule carries a notice that its repeat settings cannot be evaluated",
                     AlertPayloadKind.NoLevelZeroChannel =>
                         "No channel of the rule carries a notice that no level 0 channel sends",
+                    AlertPayloadKind.OpenState =>
+                        "No channel of the rule carries a notice that a state it reads has no recorded end",
                     AlertPayloadKind.ForecastOff =>
                         "No channel of the rule carries a notice that a setting its forecast needs is not set",
                     _ => "No channel of the rule carries a notice that it cannot be evaluated",
