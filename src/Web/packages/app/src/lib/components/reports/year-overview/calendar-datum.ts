@@ -8,7 +8,7 @@ export interface YearCalendarDatum {
   filteredCount: number;
   averageGlucoseMgdl: number | null;
   /** How much of the day the sensor showed LOW or HIGH, which makes the average an estimate. */
-  outsideSensorRange?: SensorRangeShare;
+  outsideSensorRange: SensorRangeShare | undefined;
   totalBolusUnits: number | null;
   totalBasalUnits: number | null;
   basalScheduleMissingHours: number;

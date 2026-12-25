@@ -455,7 +455,7 @@
     totalCount: number;
     filteredCount: number;
     averageGlucoseMgdl: number | null;
-    outsideSensorRange?: SensorRangeShare;
+    outsideSensorRange: SensorRangeShare | undefined;
     totalBolusUnits: number | null;
     totalBasalUnits: number | null;
     basalScheduleMissingHours: number;

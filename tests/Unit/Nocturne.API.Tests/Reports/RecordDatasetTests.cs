@@ -92,10 +92,10 @@ public class RecordDatasetTests
         }
 
         /// <summary>Glucose every five minutes over 15 days from <paramref name="mgdl"/> of the reading's time in place of the cycle.</summary>
-        public void WithGlucose(Func<DateTimeOffset, double> mgdl)
+        public void WithGlucose(Func<DateTimeOffset, double> mgdl, Func<double, SensorRangeSide?>? side = null)
         {
             var readings = Enumerable.Range(0, 15 * 288).Select(i => Now.AddMinutes(-5 * i))
-                .Select(at => new SensorGlucose { Timestamp = at.UtcDateTime, Mgdl = mgdl(at) }).ToList();
+                .Select(at => new SensorGlucose { Timestamp = at.UtcDateTime, Mgdl = mgdl(at), OutsideSensorRange = side?.Invoke(mgdl(at)) }).ToList();
             Glucose.Setup(g => g.GetForAnalyticsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
                     It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
                 .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
@@ -599,6 +599,58 @@ public class RecordDatasetTests
         panel.Omitted.Should().ContainSingle().Which.Should().Be(new ReportOmittedField("scheduled", Scope.TherapyRead));
         panel.Summary.Should().NotContain("Scheduled rate").And.Contain("The schedule on its own is omitted: it needs the therapy.read scope");
         readLog.Datasets.Should().Equal(["treatments", "profiles"], "the series is built on the profile whatever the token holds");
+    }
+
+    /// <summary>HIGH for the whole of each hour from midnight to six, so for a quarter of the time.</summary>
+    [Fact]
+    public async Task A_dataset_with_a_mean_says_how_much_of_the_time_the_sensor_showed_high()
+    {
+        var harness = new Harness();
+        harness.WithGlucose(at => at.UtcDateTime.Hour < 6 ? 401 : 120, mgdl => mgdl == 401 ? SensorRangeSide.Above : null);
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead);
+
+        var panels = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 336 }, "panels": [
+              { "kind": "table", "dataset": { "name": "glucose_statistics" }, "bindings": { "columns": ["mean", "median", "sensorLowPercent", "sensorHighPercent"] } },
+              { "kind": "table", "dataset": { "name": "daily_summary" }, "bindings": { "columns": ["date", "mean", "sensorLowPercent", "sensorHighPercent"] } },
+              { "kind": "table", "dataset": { "name": "glucose_distribution_by_hour" }, "bindings": { "columns": ["hour", "glucoseP50", "mean", "sensorHighPercent"] } } ] }
+            """), context, CancellationToken.None)).Panels;
+
+        const string note = "The mean is an estimate: the sensor showed LOW for 0% and HIGH for 25% of the time.";
+        panels[0].Rows.Single().Should().Contain(new KeyValuePair<string, object?>("sensorHighPercent", 25.0))
+            .And.Contain(new KeyValuePair<string, object?>("sensorLowPercent", 0.0))
+            .And.NotContainKey("medianSensorRange", "the middle reading was measured");
+        panels[0].Sentence.Should().Contain(note);
+        panels[0].Summary.Should().Contain(note);
+
+        panels[1].Rows.Skip(1).Take(10).Should().OnlyContain(r => (double)r["sensorHighPercent"]! == 25.0);
+        panels[1].Sentence.Should().Contain("The mean is an estimate on");
+
+        panels[2].Rows[0]["glucoseP50SensorRange"].Should().Be("HIGH");
+        panels[2].Rows[0]["sensorHighPercent"].Should().Be(100.0);
+        ((string)panels[2].Rows[0][ReportField.SentenceField]!).Should().Contain("HIGH for 100% of the time");
+        panels[2].Rows[12].Should().NotContainKey("glucoseP50SensorRange");
+        panels[2].Facts.Single(f => f.Label == "Highest median").Value.Should().Be("HIGH");
+        panels[2].Summary.Should().Contain("(HIGH)");
+    }
+
+    [Theory]
+    [InlineData(401, "HIGH")]
+    [InlineData(300, null)]
+    public async Task A_median_that_is_a_stand_in_carries_its_word_in_the_statistics_and_the_rolling_figures(double mgdl, string? word)
+    {
+        var harness = new Harness();
+        harness.WithGlucose(_ => mgdl, v => v == 401 ? SensorRangeSide.Above : null);
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead);
+
+        var panels = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 48 }, "panels": [
+              { "kind": "stat_tiles", "dataset": { "name": "glucose_statistics" }, "bindings": { "columns": ["median"] } },
+              { "kind": "table", "dataset": { "name": "rolling_figures", "windowDays": 7 }, "bindings": { "columns": ["time", "median"] } } ] }
+            """), context, CancellationToken.None)).Panels;
+
+        panels.SelectMany(p => p.Rows).Should().NotBeEmpty()
+            .And.OnlyContain(r => (string?)r.GetValueOrDefault("medianSensorRange") == word);
     }
 
     [Fact]

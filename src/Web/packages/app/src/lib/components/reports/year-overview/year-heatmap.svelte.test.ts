@@ -122,6 +122,21 @@ describe("YearHeatmap", () => {
     expect(navigated).toEqual(["2024-02-29", "2024-12-31"]);
   });
 
+  it("marks an average that rests on readings past the range of the sensor", async () => {
+    const day = {
+      ...yearData.get(2024)![0],
+      outsideSensorRange: { belowPercent: 0, abovePercent: 9 },
+    };
+    const { container } = await render(Harness, { yearData: new Map([[2024, [day]]]) });
+    const cells = await waitForCells(container, 366);
+
+    await userEvent.hover(cells[timeDay.count(START_OF_2024, FEB_29)]);
+    const text = await waitForTooltip();
+
+    expect(text).toContain("≈123");
+    expect(text).toContain("HIGH for 9.0% of the time");
+  });
+
   it("shows the complete day summary when the leap day is hovered", async () => {
     const { container } = await render(Harness, { yearData });
     const cells = await waitForCells(container, 366);
