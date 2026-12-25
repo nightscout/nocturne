@@ -37,6 +37,20 @@ public sealed class TrackerDeviceEventWriter(
             ? runId
             : null;
 
+    /// <summary>The event <see cref="WriteAsync"/> writes, or null when it writes none.</summary>
+    public static DeviceEvent? Describe(string? eventType, DateTime at, string? notes, string? syncIdentifier) =>
+        !string.IsNullOrWhiteSpace(eventType)
+        && TreatmentTypeMaps.DeviceEventTypeMap.TryGetValue(eventType.Trim(), out var type)
+            ? new DeviceEvent
+            {
+                Timestamp = at,
+                EventType = type,
+                Notes = string.IsNullOrWhiteSpace(notes) ? null : notes,
+                DataSource = DataSources.Tracker,
+                SyncIdentifier = syncIdentifier,
+            }
+            : null;
+
     /// <summary>
     /// Writes the device event <paramref name="eventType"/> names at <paramref name="at"/>, keyed on
     /// <paramref name="syncIdentifier"/>. Writes nothing for no name, or for a name with no device
@@ -52,26 +66,16 @@ public sealed class TrackerDeviceEventWriter(
     public async Task<Guid?> WriteAsync(
         string? eventType, DateTime at, string? notes, string syncIdentifier, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(eventType))
-            return null;
-
-        if (!TreatmentTypeMaps.DeviceEventTypeMap.TryGetValue(eventType.Trim(), out var type))
+        if (Describe(eventType, at, notes, syncIdentifier) is not { } deviceEvent)
         {
-            logger.LogDebug("Tracker event type {EventType} is not a device event; none written", eventType);
+            if (!string.IsNullOrWhiteSpace(eventType))
+                logger.LogDebug("Tracker event type {EventType} is not a device event; none written", eventType);
             return null;
         }
 
-        var deviceEvent = new DeviceEvent
-        {
-            Timestamp = at,
-            EventType = type,
-            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes,
-            DataSource = DataSources.Tracker,
-            SyncIdentifier = syncIdentifier,
-        };
         try
         {
-            await deviceStamper.StampAsync([deviceEvent], DeviceAttributionCategories.DeviceEvent(type), batchSource: null, ct);
+            await deviceStamper.StampAsync([deviceEvent], DeviceAttributionCategories.DeviceEvent(deviceEvent.EventType), batchSource: null, ct);
             return (await deviceEvents.CreateAsync(deviceEvent, WriteOrigin.Live, ct)).Id;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

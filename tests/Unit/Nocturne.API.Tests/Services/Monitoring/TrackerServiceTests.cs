@@ -321,6 +321,7 @@ public class TrackerServiceTests
         var running = RunOf(definition) with { StartTreatmentId = "visit-1" };
         _repository.Setup(r => r.GetActiveInstancesForDefinitionAsync(definition.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync([running]);
+        _repository.Setup(r => r.GetCopiesOfUnstoredAsync(It.IsAny<DeviceEvent>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
         var result = await _service.StartInstanceAsync(
             definition.Id, "owner", null, "visit-1", running.StartedAt, null, null, default);

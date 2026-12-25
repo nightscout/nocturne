@@ -77,7 +77,7 @@ public sealed class ConsumableTrackerWriter(
             latest.Timestamp,
             completionNotes: null,
             completeTreatmentId: null,
-            (repository, token) => repository.StartInstanceAsync(
+            (repository, _, token) => repository.StartInstanceAsync(
                 definition.Id,
                 createdBy,
                 startTreatmentId: startTreatmentId,

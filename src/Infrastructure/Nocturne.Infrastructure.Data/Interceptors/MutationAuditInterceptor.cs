@@ -71,37 +71,48 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
                     entry.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = false;
             }
 
-            if (entry.Entity is not IAuditable)
-                continue;
-
-            var (action, changesJson) = DetermineActionAndChanges(entry);
-
-            // Skip if Modified state but no actual field changes
-            if (action == "update" && changesJson is null)
-                continue;
-
-            // System/connector/background mutations have no human actor. They are high-volume
-            // automated data ingestion (CGM readings, temp basals, etc.) whose provenance is
-            // already captured on the records themselves (data_source), so they are not recorded
-            // here — auditing them grew this table to 36GB / ~1.8M rows-per-day in production.
-            // The soft-delete/dedup maintenance above still runs for these mutations.
-            if (auditContext.IsSystemMutation())
-                continue;
-
-            auditEntries.Add(MutationAuditLogEntity.Create(
-                context.TenantId,
-                auditContext,
-                EntityName(entry.Entity.GetType()),
-                AuditedEntityIds.Recorded(entry.Entity.GetType(), GetEntityId(entry), entityIds),
-                action,
-                changesJson,
-                now));
+            if (RowOf(context, entry, entityIds, now) is { } row)
+                auditEntries.Add(row);
         }
 
         if (auditEntries.Count > 0)
             context.Set<MutationAuditLogEntity>().AddRange(auditEntries);
 
         return new ValueTask<InterceptionResult<int>>(result);
+    }
+
+    /// <summary>
+    /// The audit row of the change <paramref name="entry"/> holds, or null when it is not one to record: the entity
+    /// is not auditable, nothing recorded changed, or no person made it.
+    /// </summary>
+    internal static MutationAuditLogEntity? RowOf(
+        NocturneDbContext context, EntityEntry entry, IAuditEntityIdKey? entityIds, DateTime now)
+    {
+        if (entry.Entity is not IAuditable)
+            return null;
+
+        var (action, changesJson) = DetermineActionAndChanges(entry);
+
+        // Skip if Modified state but no actual field changes
+        if (action == "update" && changesJson is null)
+            return null;
+
+        // System/connector/background mutations have no human actor. They are high-volume
+        // automated data ingestion (CGM readings, temp basals, etc.) whose provenance is
+        // already captured on the records themselves (data_source), so they are not recorded
+        // here — auditing them grew this table to 36GB / ~1.8M rows-per-day in production.
+        // The soft-delete/dedup maintenance of a save still runs for these mutations.
+        if (context.AuditContext.IsSystemMutation())
+            return null;
+
+        return MutationAuditLogEntity.Create(
+            context.TenantId,
+            context.AuditContext,
+            EntityName(entry.Entity.GetType()),
+            AuditedEntityIds.Recorded(entry.Entity.GetType(), GetEntityId(entry), entityIds),
+            action,
+            changesJson,
+            now);
     }
 
     private static (string Action, string? ChangesJson) DetermineActionAndChanges(EntityEntry entry)
