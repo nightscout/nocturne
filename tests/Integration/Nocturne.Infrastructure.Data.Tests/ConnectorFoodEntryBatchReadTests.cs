@@ -188,6 +188,10 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
         (await repository.GetLinkedCarbIntakesAsync(Source, [.. ids.Keys]))
             .Should().BeEquivalentTo(new Dictionary<string, string?> { ["entry-0"] = "pump-meal", ["entry-1"] = null });
         (await repository.GetLinkedCarbIntakesAsync("glooko-connector", [.. ids.Keys])).Should().BeEmpty();
+
+        await repository.PurgeSourceAsync(Source, keepOut: false);
+        (await repository.GetLinkedCarbIntakesAsync(Source, [.. ids.Keys])).Keys
+            .Should().BeEquivalentTo(["entry-0", "entry-1"], "the next sync matches a purged entry to its meal again");
     }
 
     private async Task<Guid> SeedTenantAsync()
