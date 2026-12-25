@@ -1,4 +1,5 @@
 using System.Data.Common;
+using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -10,6 +11,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Infrastructure.Data.Repositories;
 using Xunit;
 
@@ -26,7 +28,7 @@ public class OAuthDeviceCodeServiceTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly Mock<IJwtService> _mockJwtService;
     private readonly Mock<IOAuthClientService> _mockClientService;
-    private readonly Mock<ILogger<OAuthDeviceCodeService>> _mockLogger;
+    private readonly ListLogger<OAuthDeviceCodeService> _logger = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
     // Deterministic test values
@@ -46,7 +48,6 @@ public class OAuthDeviceCodeServiceTests : IDisposable
 
         _mockJwtService = new Mock<IJwtService>();
         _mockClientService = new Mock<IOAuthClientService>();
-        _mockLogger = new Mock<ILogger<OAuthDeviceCodeService>>();
 
         SetupDefaultMocks();
     }
@@ -83,7 +84,7 @@ public class OAuthDeviceCodeServiceTests : IDisposable
             _db.ContextFactory.AsNocturneFactory(),
             new GrantConsentService(NullLogger<GrantConsentService>.Instance),
             _time,
-            _mockLogger.Object
+            _logger
         );
     }
 
@@ -449,6 +450,100 @@ public class OAuthDeviceCodeServiceTests : IDisposable
         // Assert
         Assert.False(result);
     }
+
+    // ---------------------------------------------------------------
+    // Logging tests
+    // ---------------------------------------------------------------
+
+    public enum CodeState
+    {
+        Pending,
+        Expired,
+        Approved,
+        Denied,
+        OfAClientThatIsGone,
+        ForScopesTheApproverLacks,
+        ForAnApproverOutsideTheTenant,
+    }
+
+    /// <summary>Whoever knows a user code can approve or deny the sign-in it belongs to, for as long as it lives.</summary>
+    [Theory]
+    [InlineData(CodeState.Pending)]
+    [InlineData(CodeState.Expired)]
+    [InlineData(CodeState.Approved)]
+    [InlineData(CodeState.Denied)]
+    [InlineData(CodeState.OfAClientThatIsGone)]
+    [InlineData(CodeState.ForScopesTheApproverLacks)]
+    [InlineData(CodeState.ForAnApproverOutsideTheTenant)]
+    public async Task ADecisionOrALookup_LogsTheIdOfTheDeviceCodeAndNotItsUserCode(CodeState state)
+    {
+        foreach (var decision in new[] { "approve", "deny", "look up" })
+        {
+            using var db = CreateDbContext();
+            await db.OAuthGrants.ExecuteDeleteAsync();
+            await db.OAuthDeviceCodes.ExecuteDeleteAsync();
+            if (!await db.Subjects.AnyAsync())
+            {
+                await SeedClientAsync(db);
+                await SeedSubjectAsync(db, member: state != CodeState.ForAnApproverOutsideTheTenant);
+            }
+
+            var now = _time.GetUtcNow().UtcDateTime;
+            await SeedDeviceCodeAsync(
+                db,
+                userCode: "BCDF2345",
+                clientId: state == CodeState.OfAClientThatIsGone ? "gone" : null,
+                scopes: state == CodeState.ForScopesTheApproverLacks ? [Scope.TreatmentsReadWrite] : null,
+                expiresAt: state == CodeState.Expired ? now.AddMinutes(-5) : null,
+                approvedAt: state == CodeState.Approved ? now : null,
+                deniedAt: state == CodeState.Denied ? now : null);
+            var id = (await db.OAuthDeviceCodes.AsNoTracking().SingleAsync()).Id;
+            var logged = _logger.Text.Count;
+
+            await DecideAsync(CreateService(db), decision, "bcdf-2345");
+
+            _logger.Text.Skip(logged).Should().Contain(id.ToString(), "the log of a {0} names the record", decision);
+            _logger.Text.Should().NotContain(text => NamesUserCode(text, "BCDF2345"));
+        }
+    }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("deny")]
+    [InlineData("look up")]
+    public async Task ACodeNobodyIssued_IsNotLogged(string decision)
+    {
+        using var db = CreateDbContext();
+
+        await DecideAsync(CreateService(db), decision, "bcdf-2345");
+
+        _logger.Warnings.Should().ContainSingle();
+        _logger.Text.Should().NotContain(text => NamesUserCode(text, "BCDF2345"));
+    }
+
+    [Fact]
+    public async Task CreateDeviceCodeAsync_LogsTheIdOfTheDeviceCodeAndNotItsCodes()
+    {
+        using var db = CreateDbContext();
+
+        var result = await CreateService(db).CreateDeviceCodeAsync(TestClientId, ["glucose.read"]);
+
+        var id = (await db.OAuthDeviceCodes.AsNoTracking().SingleAsync()).Id;
+        _logger.Text.Should().Contain(id.ToString()).And.Contain(TestClientId);
+        _logger.Text.Should().NotContain(text =>
+            NamesUserCode(text, result.UserCode) || text.Contains(TestDeviceCode));
+    }
+
+    private Task DecideAsync(OAuthDeviceCodeService service, string decision, string userCode) => decision switch
+    {
+        "approve" => service.ApproveDeviceCodeAsync(
+            userCode, _testSubjectId, new HashSet<string> { Scope.GlucoseRead }),
+        "deny" => service.DenyDeviceCodeAsync(userCode),
+        _ => service.GetByUserCodeAsync(userCode),
+    };
+
+    private static bool NamesUserCode(string text, string userCode) =>
+        text.Replace("-", "").Contains(userCode.Replace("-", ""), StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>

@@ -26,10 +26,7 @@ public class MyLifeRestClient(HttpClient httpClient, ILogger<MyLifeRestClient> l
         var response = await httpClient.SendAsync(request, cancellationToken);
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
 
-        logger.LogDebug(
-            "MyLife REST auth response: {StatusCode} {Body}",
-            (int)response.StatusCode,
-            content);
+        logger.LogDebug("MyLife REST auth response: {StatusCode}", (int)response.StatusCode);
 
         if (response.IsSuccessStatusCode) return content;
 

@@ -18,6 +18,12 @@ namespace Microsoft.Extensions.Hosting;
 /// telemetry appliers in this file find those, and hosts, inside other text, such as an exception's message
 /// (see <see cref="RequestPathRedactionExtensions.TryRedactText"/>). Code that stores a path
 /// anywhere else redacts it with <see cref="RequestPathRedactionExtensions.Redact"/>.
+/// <para>
+/// Known limits, kept because every log record passes this code: a scope opened with a plain string and
+/// an attribute that is a collection of anything but strings are not redacted, so neither may hold a
+/// credential. A relative file path in prose that reads as a page path, such as <c>src/clock/readme.md</c>, is
+/// redacted, as nothing tells it from an address behind a host of one word.
+/// </para>
 /// </remarks>
 public interface IRequestPathRedactor
 {

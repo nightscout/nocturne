@@ -195,6 +195,31 @@ public class CareLinkAuthFlowServiceTests
     }
 
     [Fact]
+    public async Task LoginAsync_LogsNothingOfTheAuthorizeAddressThatBelongsToTheSignIn()
+    {
+        var handler = new CareLinkFakeHandler
+        {
+            CredentialPostUrl = "https://carelink-login.example/login",
+            AuthorizeBody = "<form action=\"https://carelink-login.example/login\"></form>",
+        };
+        var logger = new ListLogger();
+        using var flow = new CareLinkAuthFlowService(logger, handler);
+
+        var (result, _) = await flow.LoginAsync("user", "pass", "EU", CancellationToken.None);
+
+        result.Should().NotBeNull();
+        var authorize = handler.Requests.Single(r => r.Url.Contains("/authorize"));
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(authorize.Url).Query);
+        foreach (var parameter in new[] { "state", "code_challenge" })
+        {
+            query[parameter].Should().NotBeNullOrEmpty();
+            logger.Text.Should().NotContain(text => text.Contains(query[parameter]!));
+        }
+
+        logger.Messages.Should().Contain($"Requesting the authorize page of https://{CareLinkFakeHandler.LoginHost}");
+    }
+
+    [Fact]
     public async Task LoginAsync_RedirectLoop_StopsAfterMaxRedirects()
     {
         var handler = new CareLinkFakeHandler

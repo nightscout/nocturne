@@ -120,8 +120,7 @@ public class OAuthService : IOAuthService
             await _credentialStore.SaveDeviceAuthStateAsync(state);
 
             _logger.LogInformation(
-                "Device authorization initiated. User code: {UserCode}, Verification: {Uri}",
-                state.UserCode,
+                "Device authorization initiated. Verification: {Uri}",
                 state.VerificationUri
             );
 
