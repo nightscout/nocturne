@@ -501,8 +501,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             Type = uploaderSnapshot.Type,
             IsCharging = uploaderSnapshot.HasUploaderBlock ? uploaderSnapshot.IsCharging : null,
         };
-        if (!uploaderSnapshot.HasUploaderBlock)
-            ds.IsCharging = uploaderSnapshot.IsCharging;
+        ds.IsCharging = uploaderSnapshot.IsCharging;
         UploadedExtras.RestoreUploader(ds, uploaderSnapshot.AdditionalProperties);
     }
 

@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.DeviceStatuses;
 /// <c>openaps</c> and <c>pump</c> the stored object carries the top-level unknown keys, and the unknown keys
 /// of a nested object under that object's own (modelled) name, so the two cannot collide. The uploader's
 /// unknown keys are stored flat, beside markers for what its columns do not say: an uploader sent as a bare string,
-/// and the uploader's own <c>isCharging</c> when a top-level one was sent.
+/// and where <c>isCharging</c> was sent.
 /// </summary>
 /// <remarks>
 /// <c>openaps.suggested</c> and <c>openaps.enacted</c> are not here: their JSON columns already
@@ -24,7 +24,8 @@ internal static class UploadedExtras
     private const string PumpKey = PumpStoredColumns.PumpExtrasKey;
     private const string UploaderStringKey = "uploaded:uploader-string";
     private const string UploaderChargingKey = "uploaded:uploader-charging";
-    private static readonly string[] UploaderMarkers = [UploaderStringKey, UploaderChargingKey];
+    private const string OnlyUploaderChargingKey = "uploaded:only-uploader-charging";
+    private static readonly string[] UploaderMarkers = [UploaderStringKey, UploaderChargingKey, OnlyUploaderChargingKey];
     private const string IobName = ApsStoredColumns.IobName;
     private const string BatteryName = "battery";
     private const string StatusName = PumpStoredColumns.StatusName;
@@ -61,22 +62,25 @@ internal static class UploadedExtras
 
     /// <summary>
     /// The uploader's own keys, flat, plus the markers of how it was sent. The snapshot's name holds a bare string,
-    /// and its charging value is <see cref="DeviceStatus.ReportedCharging"/>.
+    /// and its charging value is <see cref="DeviceStatus.ReportedCharging"/>: beside a top-level value the uploader's own
+    /// is kept here, and a marker records that there was no top-level one.
     /// </summary>
     public static Dictionary<string, object?>? OfUploader(DeviceStatus status)
     {
-        if (status.Uploader is not { } uploader)
-            return null;
-        var stored = uploader.ExtensionData?.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value) ?? [];
-        if (uploader.SentAsName)
+        var uploader = status.Uploader;
+        var stored = uploader?.ExtensionData?.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value) ?? [];
+        if (uploader?.SentAsName == true)
             stored[UploaderStringKey] = true;
-        if (status.IsCharging is not null)
-            stored[UploaderChargingKey] = uploader.IsCharging;
+        if (status.IsCharging is not null && status.HasUploaderKey)
+            stored[UploaderChargingKey] = uploader?.IsCharging;
+        else if (uploader?.IsCharging is not null)
+            stored[OnlyUploaderChargingKey] = true;
         return stored.Count > 0 ? stored : null;
     }
 
     /// <summary>
     /// Restores the uploader of <paramref name="status"/>, which holds the snapshot's columns, to how it was sent.
+    /// A row stored without the charging markers does not say where its value was sent, so it keeps it in both places.
     /// </summary>
     public static void RestoreUploader(DeviceStatus status, Dictionary<string, object?>? stored)
     {
@@ -87,10 +91,10 @@ internal static class UploadedExtras
             .ToDictionary(kvp => kvp.Key, kvp => JsonSerializer.SerializeToElement(kvp.Value));
         uploader.ExtensionData = extras is { Count: > 0 } ? extras : null;
         uploader.SentAsName = stored?.ContainsKey(UploaderStringKey) == true;
-        // A v4 edit can clear the snapshot's value, and the uploader's own is then out of date too.
-        if (uploader.IsCharging is { } reported && stored?.TryGetValue(UploaderChargingKey, out var nested) == true)
+        if (stored?.ContainsKey(OnlyUploaderChargingKey) == true)
+            status.IsCharging = null;
+        if (stored?.TryGetValue(UploaderChargingKey, out var nested) == true)
         {
-            status.IsCharging = reported;
             uploader.IsCharging = JsonSerializer.SerializeToElement(nested).ValueKind switch
             {
                 JsonValueKind.True => true,

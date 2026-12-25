@@ -63,6 +63,9 @@ public class DeviceStatusChargingIntegrationTests(ApiIntegrationTestFixture fixt
     [InlineData("""{"uploader":{"battery":50,"isCharging":false}}""")]
     [InlineData("""{"uploader":{"battery":50}}""")]
     [InlineData("""{"uploaderBattery":50,"isCharging":true}""")]
+    [InlineData("""{"uploader":{"battery":50,"isCharging":true},"uploaderBattery":50}""")]
+    [InlineData("""{"uploader":null,"uploaderBattery":50,"isCharging":true}""")]
+    [InlineData("""{"uploader":"phone","uploaderBattery":50,"isCharging":true}""")]
     public async Task AStatus_IsReadWithIsChargingWhereItWasSent_AlsoAfterItIsWrittenBack(string shape)
     {
         var id = await PostStatusAsync(shape);
@@ -81,6 +84,9 @@ public class DeviceStatusChargingIntegrationTests(ApiIntegrationTestFixture fixt
     [InlineData(OnlyUploader, """{"uploader":{"battery":50,"isCharging":false}}""", """{"uploader":{"isCharging":false}}""", false)]
     [InlineData(Both, """{"uploader":{"battery":50,"isCharging":false}}""", """{"uploader":{"isCharging":false},"isCharging":true}""", true)]
     [InlineData(OnlyTopLevel, """{"isCharging":false}""", """{"isCharging":false}""", false)]
+    [InlineData(Both, """{"isCharging":false}""", """{"uploader":{"isCharging":true},"isCharging":false}""", false)]
+    [InlineData(Both, """{"isCharging":null}""", """{"uploader":{"isCharging":true}}""", true)]
+    [InlineData("""{"uploader":{"battery":40,"isCharging":true},"uploaderBattery":40}""", """{"uploader":{"battery":50,"isCharging":true},"uploaderBattery":50}""", OnlyUploader, true)]
     public async Task AnEditOfOneKey_TakesEffect(string shape, string edit, string expected, bool charging)
     {
         var id = await PostStatusAsync(shape);
