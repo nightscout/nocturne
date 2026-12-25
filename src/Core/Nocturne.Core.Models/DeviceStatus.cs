@@ -139,8 +139,7 @@ public class DeviceStatus : ProcessableDocumentBase
     public bool? IsCharging { get; set; }
 
     /// <summary>Whether the uploader charges: of a status with both values, the top-level one, which Nightscout reads.</summary>
-    [JsonIgnore]
-    public bool? ReportedCharging => IsCharging ?? Uploader?.IsCharging;
+    public bool? ReportedCharging() => IsCharging ?? Uploader?.IsCharging;
 
     [JsonPropertyName("uploader")]
     [JsonConverter(typeof(UploaderStatusConverter))]

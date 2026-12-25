@@ -321,7 +321,7 @@ public class DeviceStatusProjectionServiceTests
 
         var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
 
-        result.ReportedCharging.Should().Be(edited);
+        result.ReportedCharging().Should().Be(edited);
         result.Uploader!.ExtensionData.Should().BeNull();
     }
 

@@ -125,7 +125,7 @@ internal static class UploaderBatteryProperty
             Device = string.IsNullOrEmpty(status.Device) ? "uploader" : status.Device,
             Battery = status.Uploader!.Battery,
             Voltage = status.Uploader.BatteryVoltage,
-            IsCharging = status.ReportedCharging ?? false,
+            IsCharging = status.ReportedCharging() ?? false,
             Mills = status.Mills,
         };
 }
