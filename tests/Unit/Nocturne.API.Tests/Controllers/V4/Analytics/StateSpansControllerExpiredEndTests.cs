@@ -30,9 +30,9 @@ public class StateSpansControllerExpiredEndTests
                 It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .Callback((StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => _written = span)
             .ReturnsAsync((StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => span);
-        _service.Setup(s => s.UpdateStateSpanAsync("s1", It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .Callback((string _, StateSpan span, WriteOrigin _, CancellationToken _) => _written = span)
-            .ReturnsAsync((string _, StateSpan span, WriteOrigin _, CancellationToken _) => span);
+        _service.Setup(s => s.UpdateStateSpanAsync("s1", It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback((string _, StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => _written = span)
+            .ReturnsAsync((string _, StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => span);
     }
 
     private void Stored(string id, bool marked) =>

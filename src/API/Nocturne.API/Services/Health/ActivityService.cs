@@ -1,5 +1,6 @@
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.API.Authorization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Health;
@@ -379,6 +380,10 @@ public class ActivityService : IActivityService
                     throw new HistoryClampRefusalException();
                 created.AddRange(stored.Created);
                 updated.AddRange(stored.Updated);
+                await UnstorableText.RecordAsync(
+                    [.. stored.SpansKept.Select(kept => new BulkWriteRejection<Activity>(
+                        kept.Position, kept.Record, StateSpanWriteScopeGuard.KeptReason(kept.Stored)))],
+                    UnstorableText.Of, _rejected);
             }
 
             await _activityDecomposer.RecordAppliedAsync(upstreamEdits, cancellationToken);

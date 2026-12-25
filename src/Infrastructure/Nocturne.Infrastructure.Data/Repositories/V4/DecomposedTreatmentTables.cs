@@ -24,6 +24,33 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// </remarks>
 public static class DecomposedTreatmentTables
 {
+    /// <summary>
+    /// Locks the live spans stored under <paramref name="legacyIds"/>, and the copies deduplicated with them, to the
+    /// commit, and returns those that are no treatment's, since a person moved them out of
+    /// <see cref="DecomposedTreatmentKeys.TreatmentSpanCategories"/>. A delete of the treatments' spans runs
+    /// after it, in the same transaction, and spares them.
+    /// </summary>
+    /// <remarks>Past the writer's history clamp, which can hide a copy the delete takes, and links before rows, as every delete locks them.</remarks>
+    public static Task<Guid[]> LockSpansAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
+    {
+        var forms = LegacyIdCase.LookupForms(legacyIds);
+        string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
+        return db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                await db.PlanForEachArrayAsync(legacyIds.Length, token);
+                var named = await db.StateSpans.Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)).Select(s => s.Id).ToArrayAsync(token);
+                if (named.Length == 0)
+                    return [];
+
+                await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, named, token);
+                Guid[] ids = [.. named, .. await DuplicateGroupPrimaries.GroupMatesAsync(db, RecordType.StateSpan, named, token)];
+                await db.PlanForEachArrayAsync(ids.Length, token);
+                await StateSpanRepository.LockRowsAsync(db, ids, token);
+                return await db.StateSpans.Where(s => ids.Contains(s.Id) && !categories.Contains(s.Category)).Select(s => s.Id).ToArrayAsync(token);
+            }, ct);
+    }
+
     public static IReadOnlyList<DecomposedTreatmentTable> All { get; } =
     [
         Table<Bolus, BolusEntity>(db => db.Boluses, ObservationWindow.InWindow, BolusMapper.ToEntity, BolusMapper.ToDomainModel),

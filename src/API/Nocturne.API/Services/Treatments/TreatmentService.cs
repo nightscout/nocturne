@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Authorization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.V4;
@@ -216,8 +217,7 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     private static Treatment WrittenOver(Treatment treatment, Treatment stored, string? key)
     {
-        var written = treatment.ShallowCopy();
-        written.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+        var written = AsSent(treatment);
         TreatmentClientId.KeepStored(written, stored);
         written.Id = key;
         return written;
@@ -433,11 +433,13 @@ internal class TreatmentService : ITreatmentService
         {
             var created = await _store.CreateAsync(treatmentList, origin, cancellationToken, stored, mode);
             await RecordRejectedAsync(created);
+            await RecordKeptAsync(created.SpansKept);
             return created;
         }
         catch (TreatmentBatchFailedException failed)
         {
             await RecordRejectedAsync(failed.Written);
+            await RecordKeptAsync(failed.Written.SpansKept);
             if (failed.InnerException is OperationCanceledException canceled && cancellationToken.IsCancellationRequested)
                 ExceptionDispatchInfo.Throw(canceled);
             throw;
@@ -807,6 +809,25 @@ internal class TreatmentService : ITreatmentService
         }
     }
 
+    /// <summary>
+    /// Shows the owner the treatments whose span was left out for the one stored under their id. Their uploader is
+    /// answered as if they were stored.
+    /// </summary>
+    private Task RecordKeptAsync(IReadOnlyList<KeptSpan<Treatment>> kept) =>
+        _rejected is not null && kept.Count > 0
+            ? _rejected.RecordTreatmentsAsync(
+                [.. kept.Select(k => new BulkWriteRejection<Treatment>(k.Position, k.Record, StateSpanWriteScopeGuard.KeptReason(k.Stored)))],
+                CancellationToken.None)
+            : Task.CompletedTask;
+
+    /// <summary>A copy of <paramref name="treatment"/> that a write over a stored one, which takes ids it holds, does not change.</summary>
+    private static Treatment AsSent(Treatment treatment)
+    {
+        var sent = treatment.ShallowCopy();
+        sent.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+        return sent;
+    }
+
     private Task RecordRejectedAsync(BulkWrite<Treatment> written) =>
         _rejected is not null && written.Rejected.Count > 0
             ? _rejected.RecordTreatmentsAsync(written.Rejected, CancellationToken.None)
@@ -860,7 +881,21 @@ internal class TreatmentService : ITreatmentService
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
     {
         var began = BeginAnnouncedWrite();
-        var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));
+        var sent = AsSent(treatment);
+        List<StateSpanCategory> kept = [];
+        var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken, kept));
+        if (kept.Count > 0)
+        {
+            if (string.IsNullOrEmpty(sent.Id))
+                sent.Id = id;
+            await RecordKeptAsync([new KeptSpan<Treatment>(0, sent, kept[0])]);
+            if (updated is not null)
+                await AnnounceWrittenAsync(updated, began, cancellationToken);
+            else
+                await AnnounceServedAsync(ToldChanges.None, [], WrittenCopies(), began);
+            return sent;
+        }
+
         if (updated is null) return null;
 
         await AnnounceWrittenAsync(updated, began, cancellationToken);
@@ -914,12 +949,15 @@ internal class TreatmentService : ITreatmentService
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
         Treatment? merged = null;
+        List<StateSpanCategory> kept = [];
         var began = BeginAnnouncedWrite();
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
             ApplyJsonPatch(stored, patchData, _processing);
             merged = stored;
-            (await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct)).ThrowIfRejected(0);
+            var written = await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct);
+            written.ThrowIfRejected(0);
+            kept.AddRange(written.SpansKept.Values);
             return new TreatmentEdit(stored);
         }, TreatmentWriteMode.Edit, cancellationToken));
         if (existing is null) return null;
@@ -929,6 +967,16 @@ internal class TreatmentService : ITreatmentService
         // every pushed record, so the response and the event carry the record as reads serve it.
         // The upsert key is a stored legacy id, so it resolves exactly, with no hash scan.
         var served = await _store.GetByIdAsync(existing.Id ?? id, cancellationToken);
+        if (kept.Count > 0)
+        {
+            await RecordKeptAsync([new KeptSpan<Treatment>(0, existing, kept[0])]);
+            if (served is null)
+            {
+                await AnnounceServedAsync(ToldChanges.None, [], WrittenCopies(), began);
+                return existing;
+            }
+        }
+
         if (served is null)
         {
             _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);

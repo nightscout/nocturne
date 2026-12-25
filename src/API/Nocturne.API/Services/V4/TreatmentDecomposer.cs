@@ -2057,6 +2057,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ? []
             :
             [
+                .. await DecomposedTreatmentTables.LockSpansAsync(db, spanDrops, ct),
                 .. drop.KeptRows.GetValueOrDefault(typeof(StateSpan)) ?? [],
                 .. await SpanRowIdsAsync(db, drop.KeptSpans, ct),
             ];
@@ -2126,10 +2127,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>The live spans of <see cref="DecomposedTreatmentKeys.TreatmentSpanCategories"/> stored under <paramref name="legacyIds"/>.</summary>
     private static IQueryable<StateSpanEntity> StoredTreatmentSpans(NocturneDbContext db, string[] legacyIds)
     {
-        string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
         var forms = LegacyIdCase.LookupForms(legacyIds);
-        return db.StateSpans.Where(s =>
-            s.LegacyId != null && forms.Contains(s.LegacyId) && categories.Contains(s.Category));
+        return TreatmentSpans(db).Where(s => s.LegacyId != null && forms.Contains(s.LegacyId));
+    }
+
+    private static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
+    {
+        string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
+        return db.StateSpans.Where(s => categories.Contains(s.Category));
     }
 
     private static Dictionary<string, object>? BuildProfileMetadata(Treatment treatment)
@@ -2663,6 +2668,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     result.Reject(source.Index, refusal);
                 else
                     ExceptionDispatchInfo.Capture(refusal).Throw();
+            },
+            (span, category) =>
+            {
+                if (sources.TryGetValue(span, out var source))
+                    result.KeepSpan(source.Index, category);
             });
             await FoldUncoveredAsync(uncovered, origin);
             await DropAcceptedAsync(WritesAfterFirstDrop);
@@ -5231,6 +5241,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (delete.Spans is not null)
         {
+            await DecomposedTreatmentTables.LockSpansAsync(db, delete.LegacyIds, ct);
             removed.Add(typeof(StateSpan), await db.AuditedSoftDeleteWithIdsAsync(
                 delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct));
         }
@@ -5240,7 +5251,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Guid[] ids = [.. rows];
             removed.Add(rows.Key, rows.Key == typeof(StateSpan)
                 ? await db.AuditedSoftDeleteWithIdsAsync(
-                    db.StateSpans.Where(s => ids.Contains(s.Id)), _auditContext, delete.Scope, delete.Duplicates, ct)
+                    TreatmentSpans(db).Where(s => ids.Contains(s.Id)), _auditContext, delete.Scope, delete.Duplicates, ct)
                 : await DecomposedTreatmentTables.All.Single(table => table.Model == rows.Key)
                     .SoftDeleteRowsAsync(db, ids, _auditContext, delete.Scope, delete.Duplicates, ct));
         }

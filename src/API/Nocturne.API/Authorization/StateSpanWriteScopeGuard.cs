@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
@@ -70,6 +71,29 @@ internal static class StateSpanWriteScopeGuard
     /// <summary>Every category <paramref name="grantedScopes"/> writes.</summary>
     public static IReadOnlySet<StateSpanCategory> WritableCategories(IReadOnlySet<string> grantedScopes) =>
         Enum.GetValues<StateSpanCategory>().Where(c => Scope.Satisfies(grantedScopes, RequiredWriteScope(c))).ToHashSet();
+
+    /// <summary>
+    /// Limits the activity and treatment uploads written until it is disposed to the stored spans
+    /// <paramref name="grantedScopes"/> write (<see cref="UploadSpanLimit"/>).
+    /// </summary>
+    public static IDisposable LimitUploads(IReadOnlySet<string> grantedScopes) =>
+        UploadSpanLimit.Open(WritableCategories(grantedScopes));
+
+    /// <summary>
+    /// Why an uploaded record was left out in favour of the span of <paramref name="stored"/> its id names, for the
+    /// owner. It names no time or value, as whoever may read it need not be allowed to read the span.
+    /// </summary>
+    public static string KeptReason(StateSpanCategory stored)
+    {
+        var span = stored switch
+        {
+            StateSpanCategory.DataExclusion => "a data exclusion",
+            StateSpanCategory.PumpMode => "a pump mode",
+            StateSpanCategory.PumpConnectivity => "a pump connection status",
+            _ => "a time span of another kind",
+        };
+        return $"The app may not change {span}. It needs the permission {RequiredWriteScope(stored)}. The stored span was kept.";
+    }
 
     /// <summary>
     /// Returns the first write scope the caller is missing across

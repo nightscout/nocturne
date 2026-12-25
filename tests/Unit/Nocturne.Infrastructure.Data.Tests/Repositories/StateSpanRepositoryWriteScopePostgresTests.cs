@@ -5,12 +5,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
@@ -170,5 +173,258 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         await using var db = Context(tenant);
         var row = await db.StateSpans.AsNoTracking().SingleAsync(s => s.Id == id);
         (row.Category, row.State, row.StartTimestamp).Should().Be((nameof(StateSpanCategory.DataExclusion), "Custom", Start));
+    }
+
+    /// <summary>A repository whose first transaction starts once the seeded span has become a data exclusion.</summary>
+    private StateSpanRepository MovingFirst(Guid tenant, Guid id, IRecordChangePublisher? changes = null)
+    {
+        var move = new MoveBeforeTransaction(async () =>
+        {
+            await using var moving = Context(tenant);
+            await moving.StateSpans.Where(s => s.Id == id)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion)));
+        });
+        return new StateSpanRepository(
+            new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, tenant, [move])),
+            Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<StateSpanRepository>.Instance, changes);
+    }
+
+    private static StateSpan Exercise(string id, int startMinutes = 0) => new()
+    {
+        OriginalId = id,
+        Category = StateSpanCategory.Exercise,
+        State = "Other",
+        StartTimestamp = Start.AddMinutes(startMinutes),
+        EndTimestamp = Start.AddMinutes(startMinutes + 30),
+    };
+
+    private async Task<StateSpanEntity> RowAsync(Guid tenant, string legacyId)
+    {
+        await using var db = Context(tenant);
+        return await db.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == legacyId);
+    }
+
+    private async Task ShouldBeLeftAloneAsync(Guid tenant)
+    {
+        var row = await RowAsync(tenant, "jogging");
+        (row.Category, row.State, row.StartTimestamp, row.EndTimestamp)
+            .Should().Be((nameof(StateSpanCategory.DataExclusion), "Custom", Start, Start.AddSeconds(1)));
+    }
+
+    private async Task AsActivityAsync(Guid tenant, Guid id)
+    {
+        await using var db = Context(tenant);
+        await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set
+            .SetProperty(s => s.Category, nameof(StateSpanCategory.Exercise)).SetProperty(s => s.MetadataJson, (string?)null));
+    }
+
+    private static readonly IReadOnlySet<StateSpanCategory> Treatments =
+        new HashSet<StateSpanCategory> { StateSpanCategory.Override, StateSpanCategory.Exercise };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_upload_leaves_a_span_that_was_moved_while_it_ran_and_stores_the_others(bool activities)
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var changes = new RecordingRecordChanges();
+        var repository = MovingFirst(tenant, id, changes);
+        List<StateSpan> sent = [Exercise("before", -120), Exercise("jogging", 5), Exercise("after", 120)];
+
+        using (UploadSpanLimit.Open(Treatments))
+        {
+            if (activities)
+            {
+                var written = await repository.CreateActivitiesAsStateSpansAsync(sent, WriteOrigin.Live);
+                written.Select(s => s.OriginalId).Should().Equal("before", "after");
+                written.SkippedDeleted.Should().Be(0);
+                written.SpansKept.Should().ContainSingle().Which.Should().Be(new KeptSpan<StateSpan>(1, sent[1], StateSpanCategory.DataExclusion));
+            }
+            else
+            {
+                var written = await repository.BulkUpsertAsync(sent, WriteOrigin.Live);
+                written.Select(w => w.Kept).Should().Equal(null, StateSpanCategory.DataExclusion, null);
+                written.Select(w => w.Outcome).Should().Equal(UpsertOutcome.Created, null, UpsertOutcome.Created);
+            }
+        }
+
+        await ShouldBeLeftAloneAsync(tenant);
+        (await RowAsync(tenant, "before")).Category.Should().Be(nameof(StateSpanCategory.Exercise));
+        (await RowAsync(tenant, "after")).Category.Should().Be(nameof(StateSpanCategory.Exercise));
+        var change = changes.Changes.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Select(s => s.OriginalId).Should().Equal("before", "after");
+        change.Updated.Should().BeEmpty();
+        change.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_edit_and_a_delete_are_refused_for_a_span_that_was_moved_while_they_ran()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var edit = () => MovingFirst(tenant, id).UpdateStateSpanAsync("jogging", Exercise("jogging", 5), Treatments, WriteOrigin.Live);
+        (await edit.Should().ThrowAsync<StateSpanCategoryRefusedException>()).Which.Category.Should().Be(StateSpanCategory.DataExclusion);
+        await ShouldBeLeftAloneAsync(tenant);
+
+        (tenant, id) = await SeedCutOverrideAsync();
+        var delete = () => MovingFirst(tenant, id).DeleteStateSpanAsync("jogging", Treatments, WriteOrigin.Live);
+        (await delete.Should().ThrowAsync<StateSpanCategoryRefusedException>()).Which.Category.Should().Be(StateSpanCategory.DataExclusion);
+        await ShouldBeLeftAloneAsync(tenant);
+    }
+
+    [Fact]
+    public async Task An_edit_and_a_delete_of_an_activity_find_none_once_the_span_was_moved()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        await AsActivityAsync(tenant, id);
+        (await MovingFirst(tenant, id).UpdateActivityStateSpanAsync("jogging", Exercise("jogging", 5), WriteOrigin.Live)).Should().BeNull();
+        await ShouldBeLeftAloneAsync(tenant);
+
+        (tenant, id) = await SeedCutOverrideAsync();
+        await AsActivityAsync(tenant, id);
+        (await MovingFirst(tenant, id).DeleteActivityStateSpanAsync("jogging", WriteOrigin.Live)).Should().BeEmpty();
+        await ShouldBeLeftAloneAsync(tenant);
+    }
+
+    [Fact]
+    public async Task A_delete_is_refused_when_a_copy_that_would_go_with_the_span_is_in_another_category()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var copy = Guid.CreateVersion7();
+        await using (var db = Context(tenant))
+        {
+            db.StateSpans.Add(new StateSpanEntity
+            {
+                Id = copy,
+                TenantId = tenant,
+                Category = nameof(StateSpanCategory.DataExclusion),
+                State = "Moved",
+                StartTimestamp = Start,
+                EndTimestamp = Start.AddMinutes(30),
+                LegacyId = "copy",
+                Source = "other",
+            });
+            await db.SaveChangesAsync();
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, primary: copy, id);
+        }
+
+        var delete = () => Repository(tenant).DeleteStateSpanAsync("jogging", Treatments, WriteOrigin.Live);
+
+        await delete.Should().ThrowAsync<StateSpanCategoryRefusedException>();
+        (await RowAsync(tenant, "copy")).DeletedAt.Should().BeNull();
+        (await RowAsync(tenant, "jogging")).DeletedAt.Should().BeNull();
+        (await Repository(tenant).DeleteStateSpanAsync("jogging", new HashSet<StateSpanCategory>(Treatments) { StateSpanCategory.DataExclusion }, WriteOrigin.Live))
+            .Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_fold_of_an_upload_still_writes_its_pump_mode_spans()
+    {
+        var (tenant, _) = await SeedCutOverrideAsync();
+        var key = PumpSuspensionSpanKeys.OfDeviceEvent("suspend");
+        StateSpan Suspension(int minutes) => new()
+        {
+            OriginalId = key,
+            Category = StateSpanCategory.PumpMode,
+            State = nameof(PumpModeState.Suspended),
+            StartTimestamp = Start.AddMinutes(minutes),
+        };
+        await Repository(tenant).BulkUpsertAsync([Suspension(0)], WriteOrigin.Live);
+
+        using var limit = UploadSpanLimit.Open(Treatments);
+        var written = await Repository(tenant).BulkUpsertAsync([Suspension(5)], WriteOrigin.Live);
+
+        written.Should().ContainSingle().Which.Kept.Should().BeNull();
+        (await RowAsync(tenant, key)).StartTimestamp.Should().Be(Start.AddMinutes(5));
+    }
+
+    private NocturneDbContext Clamped(Guid tenant, params IInterceptor[] interceptors) =>
+        TestContexts.Context(database.AppConnectionString, tenant, interceptors)
+            .ReadingFrom(reader: Mock.Of<ICategoryReadContext>(r => r.IsHistoryClamped == true));
+
+    /// <summary>Whether another writer has to wait for the row <paramref name="id"/>.</summary>
+    private async Task<bool> IsLockedAsync(Guid tenant, Guid id)
+    {
+        await using var db = Context(tenant);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '100ms'");
+        try
+        {
+            (await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.State, "Probe"))).Should().Be(1);
+            return false;
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable })
+        {
+            return true;
+        }
+    }
+
+    /// <summary>The seeded span, moved into the clamp's window, and a copy of it that ended before the window.</summary>
+    private async Task<(Guid Tenant, Guid Span, Guid HiddenCopy)> SeedHiddenCopyAsync()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var copy = Guid.CreateVersion7();
+        await using var db = Context(tenant);
+        await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.EndTimestamp, DateTime.UtcNow.AddMinutes(-5)));
+        db.StateSpans.Add(new StateSpanEntity
+        {
+            Id = copy,
+            TenantId = tenant,
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
+            StartTimestamp = Start,
+            EndTimestamp = Start.AddSeconds(1),
+            LegacyId = "copy",
+            Source = "other",
+        });
+        await db.SaveChangesAsync();
+        await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, primary: id, copy);
+        return (tenant, id, copy);
+    }
+
+    [Fact]
+    public async Task A_drop_of_treatment_spans_holds_them_and_the_copies_the_clamp_hides()
+    {
+        var (tenant, id, copy) = await SeedHiddenCopyAsync();
+        await using var db = Clamped(tenant);
+        (await db.StateSpans.CountAsync()).Should().Be(1, "the clamp hides the copy");
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        (await DecomposedTreatmentTables.LockSpansAsync(db, ["jogging"], CancellationToken.None)).Should().BeEmpty();
+
+        (await IsLockedAsync(tenant, id)).Should().BeTrue();
+        (await IsLockedAsync(tenant, copy)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_delete_holds_a_copy_that_the_clamp_hides_before_it_writes()
+    {
+        var (tenant, _, copy) = await SeedHiddenCopyAsync();
+        bool? held = null;
+        var probe = new BeforeSpanUpdate(async () => held = await IsLockedAsync(tenant, copy));
+        var repository = new StateSpanRepository(
+            new SuppliedContextFactory(() => Clamped(tenant, probe)),
+            Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<StateSpanRepository>.Instance);
+
+        (await repository.DeleteStateSpanAsync("jogging", Treatments, WriteOrigin.Live)).Should().NotBeEmpty();
+
+        held.Should().BeTrue();
+    }
+
+    /// <summary>Runs an action once, before the first statement that changes a span.</summary>
+    private sealed class BeforeSpanUpdate(Func<Task> run) : DbCommandInterceptor
+    {
+        private bool _ran;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (!_ran && command.CommandText.Contains("UPDATE state_spans", StringComparison.Ordinal))
+            {
+                _ran = true;
+                await run();
+            }
+
+            return result;
+        }
     }
 }

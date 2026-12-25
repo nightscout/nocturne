@@ -170,6 +170,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return CreateV3ErrorResponse(400, "Treatment data is required");
         }
 
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         var sent = await SentBodyAsync(cancellationToken);
         treatment.Id = NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id;
         var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
@@ -289,6 +290,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             .Select(treatment => _documentProcessingService.ProcessTreatment(treatment))
             .ToList();
 
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         // Save to database
         var createdTreatments = await _treatmentService.CreateTreatmentsAsync(
             processedTreatments,
@@ -344,6 +346,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
                 return CreateV3ErrorResponse(400, "Treatment data is required");
             }
 
+            using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
             var sent = await SentBodyAsync(cancellationToken);
             if (EmptyBodyRefusal(sent) is { } empty)
                 return empty;
@@ -497,6 +500,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
                 V3Collection.Treatments, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } answer)
             return answer;
 
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         Treatment? result;
         try
         {

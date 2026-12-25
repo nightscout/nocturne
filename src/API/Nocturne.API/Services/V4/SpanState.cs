@@ -71,10 +71,12 @@ internal sealed class SpanState
     /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> says. Not given, a span the
     /// writer's history clamp refuses stays as stored, and any other refusal fails the write.
     /// </param>
+    /// <param name="kept">Receives each opened span that wrote nothing, with the category of the stored span kept in its place.</param>
     public async Task WriteAsync(
         IStateSpanService service, DecompositionResult result, Dictionary<StateSpan, Guid> owners,
         WriteOrigin origin,
-        CancellationToken ct, Action<StateSpan, DbUpdateException>? refuse = null)
+        CancellationToken ct, Action<StateSpan, DbUpdateException>? refuse = null,
+        Action<StateSpan, StateSpanCategory>? kept = null)
     {
         if (Changed.Count > 0)
             await WriteEachRefusedAloneAsync(
@@ -102,6 +104,11 @@ internal sealed class SpanState
             {
                 if (upsert is null or { HeldByAnotherSource: true })
                     continue;
+                if (upsert.Kept is { } stored)
+                {
+                    kept?.Invoke(span, stored);
+                    continue;
+                }
                 var (written, outcome, _) = upsert;
                 var records = outcome switch
                 {

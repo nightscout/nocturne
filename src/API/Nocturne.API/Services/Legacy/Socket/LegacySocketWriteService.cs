@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.API.Authorization;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
@@ -43,6 +44,7 @@ public sealed class LegacySocketWriteService(
             return Result(refusal);
         }
 
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(permissions.WriteScopes);
         var collection = _collections[message.GetProperty("collection").GetString()!];
         var id = LegacySocketConditions.IdOf(message);
         return socketEvent switch

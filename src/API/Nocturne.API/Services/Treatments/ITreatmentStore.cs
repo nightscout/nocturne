@@ -155,8 +155,17 @@ internal interface ITreatmentStore
     /// <see cref="TreatmentWriteMode.Upload"/> for the replace of a same-event upload, which claims as any upload.
     /// </param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The updated <see cref="Treatment"/>, or <c>null</c> if not found.</returns>
-    Task<Treatment?> UpdateAsync(string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default);
+    /// <param name="kept">
+    /// Receives the category of the span stored under the id when the write left it as it is
+    /// (<see cref="Core.Contracts.Repositories.UploadSpanLimit"/>).
+    /// </param>
+    /// <returns>
+    /// The updated <see cref="Treatment"/>, or <c>null</c> if not found or nothing but the span <paramref name="kept"/>
+    /// names is stored for it.
+    /// </returns>
+    Task<Treatment?> UpdateAsync(
+        string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default,
+        ICollection<StateSpanCategory>? kept = null);
 
     /// <summary>
     /// Deletes a treatment by ID, removing corresponding V4 decomposed records.

@@ -162,6 +162,13 @@ public interface IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.DeleteStateSpanAsync(string, IReadOnlySet{StateSpanCategory}, WriteOrigin, CancellationToken)"/>
+    Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
+        string id,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WithdrawStateSpanAsync"/>
     Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
         string id,
@@ -220,10 +227,18 @@ public interface IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
-    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpdateStateSpanAsync"/>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpdateStateSpanAsync(string, StateSpan, WriteOrigin, CancellationToken)"/>
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpdateStateSpanAsync(string, StateSpan, IReadOnlySet{StateSpanCategory}, WriteOrigin, CancellationToken)"/>
+    Task<StateSpan?> UpdateStateSpanAsync(
+        string id,
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 

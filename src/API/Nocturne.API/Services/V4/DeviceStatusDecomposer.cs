@@ -443,7 +443,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// same time that still reports the override (<see cref="HolderAtAsync"/>), with what that status sent
     /// (<see cref="TakeHeldAsync"/>), else starts at its device's next status instead (<see cref="NextCarrierAsync"/>),
     /// or is withdrawn when there is none. A span whose end the fold set stays ended; one the store ended at the opened span follows its
-    /// start (<see cref="IStateSpanService.UpdateStateSpanAsync"/>).
+    /// start (<see cref="IStateSpanService.UpdateStateSpanAsync(string, StateSpan, WriteOrigin, CancellationToken)"/>).
     /// </summary>
     /// <remarks>
     /// The spans are read with the copies reads hide, since the status's own span can be a copy of another

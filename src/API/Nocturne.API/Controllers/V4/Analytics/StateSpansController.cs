@@ -514,8 +514,13 @@ public class StateSpansController : ControllerBase
 
         try
         {
-            var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken);
-            return Ok(result);
+            var result = await _stateSpanService.UpdateStateSpanAsync(
+                id, updated, StateSpanWriteScopeGuard.WritableCategories(HttpContext.GetGrantedScopes()), WriteOrigin.Live, cancellationToken);
+            return result is null ? NotFound() : Ok(result);
+        }
+        catch (StateSpanCategoryRefusedException refused)
+        {
+            return this.ForbiddenForScope(StateSpanWriteScopeGuard.RequiredWriteScope(refused.Category));
         }
         catch (StateSpanEndsBeforeStartException refused)
         {
@@ -560,12 +565,19 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var deleted = await this.AnnouncingRowsAsync(
-            typeof(StateSpan), existing.RecordId is { } row ? [row] : [],
-            () => _stateSpanService.DeleteStateSpanAsync(id, WriteOrigin.Live, cancellationToken), cancellationToken);
-        if (deleted.Count == 0)
-            return NotFound();
-        return NoContent();
+        try
+        {
+            var deleted = await this.AnnouncingRowsAsync(
+                typeof(StateSpan), existing.RecordId is { } row ? [row] : [],
+                () => _stateSpanService.DeleteStateSpanAsync(
+                    id, StateSpanWriteScopeGuard.WritableCategories(HttpContext.GetGrantedScopes()), WriteOrigin.Live, cancellationToken),
+                cancellationToken);
+            return deleted.Count == 0 ? NotFound() : NoContent();
+        }
+        catch (StateSpanCategoryRefusedException refused)
+        {
+            return this.ForbiddenForScope(StateSpanWriteScopeGuard.RequiredWriteScope(refused.Category));
+        }
     }
 
     /// <summary>

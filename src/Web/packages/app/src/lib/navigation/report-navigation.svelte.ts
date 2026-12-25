@@ -624,7 +624,7 @@ function reportSubRoutes(): Record<string, ReportSubRoute> {
     },
     "/reports/data-quality/rejected-uploads": {
       title: "Rejected uploads",
-      description: "Records an uploader sent that Nocturne could not store",
+      description: "Records an uploader sent that Nocturne did not store",
       scopes: [TENANT_SETTINGS],
       fullHistory: true,
     },

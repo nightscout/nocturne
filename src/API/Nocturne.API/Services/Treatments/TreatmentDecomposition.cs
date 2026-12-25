@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Treatments;
@@ -9,6 +10,7 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
 {
     private readonly Dictionary<int, Exception> _rejected = [];
     private readonly HashSet<int> _wroteNothing = [];
+    private readonly Dictionary<int, StateSpanCategory> _spansKept = [];
     private readonly HashSet<int> _invalidated = [];
 
     /// <summary>
@@ -19,6 +21,14 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     public IReadOnlyDictionary<int, Exception> Rejected => _rejected;
 
     internal void Reject(int index, Exception refusal) => _rejected.TryAdd(index, refusal);
+
+    /// <summary>
+    /// The treatments, by batch index, whose span was left out for the one stored under their id, with the category that
+    /// one is stored in (<see cref="Core.Contracts.Repositories.UploadSpanLimit"/>). Their other records are stored.
+    /// </summary>
+    public IReadOnlyDictionary<int, StateSpanCategory> SpansKept => _spansKept;
+
+    internal void KeepSpan(int index, StateSpanCategory stored) => _spansKept[index] = stored;
 
     /// <summary>Whether the treatment at <paramref name="index"/> stores nothing by design: refused, or writing nothing of its own.</summary>
     public bool StoresNothing(int index) => _rejected.ContainsKey(index) || _wroteNothing.Contains(index);

@@ -237,6 +237,15 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
+        string id,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => _upstreamDeletion.AroundAsync(
+            id, () => _repository.DeleteStateSpanAsync(id, writable, origin, cancellationToken), spans => spans.Count > 0, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
         string id,
         WriteOrigin origin,
@@ -327,6 +336,15 @@ public class StateSpanService : IStateSpanService
 
         return await _repository.UpdateStateSpanAsync(id, stateSpan, origin, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<StateSpan?> UpdateStateSpanAsync(
+        string id,
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => _repository.UpdateStateSpanAsync(id, stateSpan, writable, origin, cancellationToken);
 
     /// <inheritdoc />
     public async Task<StateSpan?> GetActiveAtAsync(
@@ -457,12 +475,21 @@ public class StateSpanService : IStateSpanService
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Successfully created {Count} activities", activityOf.Count);
 
-        return new BulkWrite<Activity>(Stored(createdSpans), createdSpans.SkippedDeleted)
+        var kept = createdSpans.SpansKept
+            .Select(k => new KeptSpan<Activity>(k.Position, SentAs(k.Record), k.Stored)).OrderBy(k => k.Position).ToList();
+        var answer = Stored(createdSpans);
+        foreach (var span in kept)
+            answer.Insert(span.Position, span.Record);
+
+        return new BulkWrite<Activity>(answer, createdSpans.SkippedDeleted)
         {
+            SpansKept = kept,
             Updated = Stored(createdSpans.Updated),
             Unchanged = Stored(createdSpans.Unchanged),
             Rejected = [.. createdSpans.Rejected.Select(r => new BulkWriteRejection<Activity>(r.Index, activityList[r.Index], r.Reason))],
         };
+
+        Activity SentAs(StateSpan span) => activityList[stateSpans.FindIndex(sent => ReferenceEquals(sent, span))];
 
         List<Activity> Stored(IEnumerable<StateSpan> spans) =>
             [.. spans.Where(activityOf.ContainsKey).Select(span => activityOf[span])];

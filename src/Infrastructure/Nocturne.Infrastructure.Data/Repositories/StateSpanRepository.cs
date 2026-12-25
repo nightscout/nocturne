@@ -43,6 +43,9 @@ public class StateSpanRepository : IStateSpanRepository
     private static readonly List<string> NonActivityCategories =
         StateSpanMapper.CategoryNames.Except(StateSpanOrigin.ActivityCategories).ToList();
 
+    private static readonly IReadOnlySet<StateSpanCategory> ActivityCategories =
+        ActivityStateSpanMapper.ActivityCategories.ToHashSet();
+
     /// <summary>
     /// Open spans per non-exclusive category that <see cref="GetByCategories"/> returns from
     /// before its window.
@@ -422,7 +425,8 @@ public class StateSpanRepository : IStateSpanRepository
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => await UpsertAsync(stateSpans.ToList(), origin, keyed: false, activities: false, cancellationToken);
+    ) => await UpsertAsync(
+        stateSpans.ToList(), origin, keyed: false, activities: false, cancellationToken, UploadSpanLimit.Writable, keeps: true);
 
     /// <inheritdoc />
     /// <remarks>
@@ -828,6 +832,10 @@ public class StateSpanRepository : IStateSpanRepository
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <param name="writable">The categories the writer may write a stored span of; null for every one.</param>
+    /// <param name="keeps">
+    /// Whether a stored span of another category is left as it is (<see cref="StateSpanUpsert.Kept"/>) and the others
+    /// are written, rather than the batch refused.
+    /// </param>
     /// <returns>What was written, which the caller links and announces once it is committed (<see cref="LinkAndPublishAsync"/>).</returns>
     private async Task<SpanUpsertBatch> UpsertBatchAsync(
         NocturneDbContext db,
@@ -836,7 +844,8 @@ public class StateSpanRepository : IStateSpanRepository
         bool activities,
         bool keepsMetadata,
         CancellationToken cancellationToken,
-        IReadOnlySet<StateSpanCategory>? writable = null)
+        IReadOnlySet<StateSpanCategory>? writable = null,
+        bool keeps = false)
     {
         var guarded = (keyed || UpstreamFingerprintScope.IsConnectorPublish) && !NightscoutPull.IsUnderWay;
         AtRecordTime(stateSpans);
@@ -864,6 +873,8 @@ public class StateSpanRepository : IStateSpanRepository
             : [];
 
         var written = new List<(StateSpanEntity Row, StateSpan Sent, UpsertOutcome? Outcome, bool Held)>(stateSpans.Count);
+        var kept = new Dictionary<int, StateSpanCategory>();
+        var limited = new HashSet<StateSpanEntity>(ReferenceEqualityComparer.Instance);
         var inserted = new List<StateSpanEntity>();
         var vacated = new List<StateSpan>();
         foreach (var stateSpan in stateSpans)
@@ -871,8 +882,20 @@ public class StateSpanRepository : IStateSpanRepository
             var hasOriginalId = !string.IsNullOrEmpty(stateSpan.OriginalId);
             if (hasOriginalId && governingByOriginalId.TryGetValue(stateSpan.OriginalId!, out var governing))
             {
-                if (writable is not null && CategoryOf(governing) is var stored && !writable.Contains(stored))
-                    throw new StateSpanCategoryRefusedException(stored);
+                // An upload's own answer to a deleted span does not depend on its category.
+                if (writable is not null && !(keeps && (governing.DeletedAt != null || stateSpan.Category == StateSpanCategory.PumpMode)))
+                {
+                    if (CategoryOf(governing) is var stored && !writable.Contains(stored))
+                    {
+                        if (!keeps)
+                            throw new StateSpanCategoryRefusedException(stored);
+                        kept[written.Count] = stored;
+                        written.Add((governing, stateSpan, null, false));
+                        continue;
+                    }
+
+                    limited.Add(governing);
+                }
 
                 if (governing.DeletedAt != null)
                 {
@@ -950,10 +973,14 @@ public class StateSpanRepository : IStateSpanRepository
         var neighbours = await settlement.SaveAsync(
             cancellationToken,
             () => RefuseMovedIntoWindow(db, hidden),
-            writable is null ? null : token => LockWritableAsync(db, notDeleted, writable, token));
+            writable is null ? null : token => LockWritableAsync(db, [.. notDeleted.Where(limited.Contains)], writable, token));
 
         IReadOnlyList<StateSpanUpsert> committed =
-            [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : db.AsAnswered(w.Row, settlement.Answer(w.Row)), w.Outcome, w.Held))];
+        [
+            .. written.Select((w, index) => kept.TryGetValue(index, out var stored)
+                ? new StateSpanUpsert(w.Sent, null) { Kept = stored }
+                : new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : db.AsAnswered(w.Row, settlement.Answer(w.Row)), w.Outcome, w.Held)),
+        ];
         return new SpanUpsertBatch(committed, inserted, Of(UpsertOutcome.Created), Of(UpsertOutcome.Updated), vacated, neighbours);
 
         // A span sent as stored is announced as updated when the settle changed it.
@@ -979,20 +1006,37 @@ public class StateSpanRepository : IStateSpanRepository
         IReadOnlyList<StateSpan> Vacated, IReadOnlyList<StateSpanEntity> Neighbours);
 
     /// <summary>Upserts <paramref name="stateSpans"/> (<see cref="UpsertBatchAsync"/>), links the spans it added and announces it.</summary>
+    /// <remarks>
+    /// With <paramref name="keeps"/>, a span moved out of <paramref name="writable"/> after the batch read it, which rolls
+    /// the batch back, has the batch read and written again from the spans as they were sent.
+    /// </remarks>
     /// <returns>Per input span, what the upsert did with it.</returns>
     private async Task<IReadOnlyList<StateSpanUpsert>> UpsertAsync(
         IReadOnlyList<StateSpan> stateSpans, WriteOrigin origin, bool keyed, bool activities,
-        CancellationToken cancellationToken, IReadOnlySet<StateSpanCategory>? writable = null)
+        CancellationToken cancellationToken, IReadOnlySet<StateSpanCategory>? writable = null, bool keeps = false)
     {
         if (stateSpans.Count == 0)
             return [];
 
-        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
-        using var untold = UntoldGroups.Watch(origin);
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var upsert = await UpsertBatchAsync(db, stateSpans, keyed, activities, keepsMetadata: false, cancellationToken, writable);
-        await LinkAndPublishAsync(db, upsert, origin, cancellationToken);
-        return upsert.Committed;
+        List<DateTime?> ends = [.. stateSpans.Select(span => span.EndTimestamp)];
+        while (true)
+        {
+            try
+            {
+                using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+                using var untold = UntoldGroups.Watch(origin);
+                await using var db = await _contexts.CreateAsync(cancellationToken);
+                var upsert = await UpsertBatchAsync(db, stateSpans, keyed, activities, keepsMetadata: false, cancellationToken, writable, keeps);
+                await LinkAndPublishAsync(db, upsert, origin, cancellationToken);
+                return upsert.Committed;
+            }
+            catch (StateSpanCategoryRefusedException) when (keeps)
+            {
+                // KeepExerciseOpen changes the end of a span sent over the row it read.
+                foreach (var (span, end) in stateSpans.Zip(ends))
+                    span.EndTimestamp = end;
+            }
+        }
     }
 
     /// <summary>
@@ -1122,15 +1166,53 @@ public class StateSpanRepository : IStateSpanRepository
             return;
 
         Guid[] ids = [.. rows.Select(r => r.Id)];
+        await LockRowsAsync(db, ids, ct);
+        RefuseUnwritable(await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(ct), writable);
+    }
+
+    /// <summary>Locks the spans <paramref name="ids"/> the context can read to the commit, in the order every writer of several takes them in.</summary>
+    internal static async Task LockRowsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
+    {
         if (db.Database.IsNpgsql())
             await db.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM state_spans WHERE id = ANY({ids}) ORDER BY id FOR NO KEY UPDATE", ct);
-        foreach (var row in await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(ct))
+    }
+
+    private static void RefuseUnwritable(IEnumerable<StateSpanEntity> rows, IReadOnlySet<StateSpanCategory> writable)
+    {
+        foreach (var row in rows)
         {
             if (CategoryOf(row) is var stored && !writable.Contains(stored))
                 throw new StateSpanCategoryRefusedException(stored);
         }
     }
+
+    /// <summary>
+    /// Locks the rows <paramref name="ids"/>, the first of which an edit or a delete by id found, to the commit, and
+    /// judges the live ones as they are stored by now, past the writer's history clamp.
+    /// </summary>
+    /// <exception cref="LeftScopeException">The first is no longer a live span of <paramref name="scope"/>.</exception>
+    /// <exception cref="StateSpanCategoryRefusedException">One is in a category outside <paramref name="writable"/>.</exception>
+    private static async Task LockToWriteAsync(
+        NocturneDbContext db, Guid[] ids, Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
+        IReadOnlySet<StateSpanCategory>? writable, CancellationToken ct)
+    {
+        var (live, inScope) = await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                await LockRowsAsync(db, ids, token);
+                return (
+                    await db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token),
+                    await scope(db.StateSpans).AnyAsync(s => s.Id == ids[0], token));
+            }, ct);
+        if (writable is not null)
+            RefuseUnwritable(live, writable);
+        if (!inScope)
+            throw new LeftScopeException();
+    }
+
+    /// <summary>The span an edit or a delete by id found is no longer one it may address.</summary>
+    private sealed class LeftScopeException : Exception;
 
     /// <summary>
     /// The category of <paramref name="row"/>, or <see cref="StateSpanCategory.Profile"/>, which no writer is granted
@@ -1298,7 +1380,17 @@ public class StateSpanRepository : IStateSpanRepository
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     ) => EditByIdAsync(
-        id, stateSpan, spans => spans, keepRecordId: false, activity: false, origin, cancellationToken);
+        id, stateSpan, spans => spans, keepRecordId: false, activity: false, writable: null, origin, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<StateSpan?> UpdateStateSpanAsync(
+        string id,
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default
+    ) => EditByIdAsync(
+        id, stateSpan, spans => spans, keepRecordId: false, activity: false, writable, origin, cancellationToken);
 
     /// <summary>
     /// The span of <paramref name="spans"/> whose record id is <paramref name="id"/>, or else whose row id is.
@@ -1333,15 +1425,20 @@ public class StateSpanRepository : IStateSpanRepository
     /// other edit that leaves the span ending before it starts throws <see cref="StateSpanEndsBeforeStartException"/>,
     /// before anything is written.
     /// </param>
+    /// <param name="writable">The categories the writer may write a stored span of; null for every one.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The edited span, or null if none of <paramref name="scope"/> has the id.</returns>
+    /// <returns>
+    /// The edited span, or null if none of <paramref name="scope"/> has the id, or the one that had it left the scope
+    /// before the edit was saved.
+    /// </returns>
     private async Task<StateSpan?> EditByIdAsync(
         string id,
         StateSpan stateSpan,
         Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
         bool keepRecordId,
         bool activity,
+        IReadOnlySet<StateSpanCategory>? writable,
         WriteOrigin origin,
         CancellationToken cancellationToken)
     {
@@ -1366,7 +1463,20 @@ public class StateSpanRepository : IStateSpanRepository
             throw new DataExclusionWithoutEndException();
         if (keepRecordId)
             entity.LegacyId = legacyId;
-        var neighbours = await settlement.SaveAsync(cancellationToken);
+        IReadOnlyList<StateSpanEntity> neighbours;
+        try
+        {
+            neighbours = await settlement.SaveAsync(
+                cancellationToken,
+                beforeSave: activity || writable is not null
+                    ? token => LockToWriteAsync(db, [entity.Id], scope, writable, token)
+                    : null);
+        }
+        catch (LeftScopeException)
+        {
+            return null;
+        }
+
         await PublishAsync(ChangeOf(
             origin, updated: settlement.Wrote(entity) ? [new WrittenSpan(entity, settlement.Answer(entity))] : [],
             deleted: vacated, neighbours: neighbours));
@@ -1405,6 +1515,31 @@ public class StateSpanRepository : IStateSpanRepository
 
         return entity == null ? [] : await SoftDeleteWithCopiesAsync(db, entity, origin, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
+        string id,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var entity = await FindByIdAsync(db.StateSpans, id, cancellationToken);
+
+        return entity == null
+            ? []
+            : await SoftDeleteWithCopiesAsync(
+                db, entity, origin, cancellationToken,
+                token => LockGroupToDeleteAsync(db, entity.Id, spans => spans, writable, token));
+    }
+
+    /// <summary><see cref="LockToWriteAsync"/> over the span <paramref name="id"/> and the copies a delete of it takes with it.</summary>
+    private static async Task LockGroupToDeleteAsync(
+        NocturneDbContext db, Guid id, Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
+        IReadOnlySet<StateSpanCategory> writable, CancellationToken ct) =>
+        await LockToWriteAsync(
+            db, [id, .. await DuplicateGroupPrimaries.GroupMatesAsync(db, RecordType.StateSpan, [id], ct)], scope, writable, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -1525,10 +1660,21 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
-        NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken)
+        NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? check = null)
     {
         var (deleted, released) = await db.ExecuteInTransactionAsync(
-            token => SoftDeleteGroupAsync(db, entity, token), ct: cancellationToken);
+            async token =>
+            {
+                if (check is not null)
+                {
+                    // The links before the rows, the order every delete, restore and repick takes them in.
+                    await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [entity.Id], token);
+                    await check(token);
+                }
+
+                return await SoftDeleteGroupAsync(db, entity, token);
+            }, ct: cancellationToken);
         if (deleted.Count > 0)
             await PublishAsync(ChangeOf(origin, deleted: deleted, neighbours: released));
         return deleted;
@@ -2839,7 +2985,8 @@ public class StateSpanRepository : IStateSpanRepository
         var rejected = new List<BulkWriteRejection<StateSpan>>();
         var writes = await StoreRefusal.WriteEachRefusedAloneAsync(
             spans,
-            batch => UpsertAsync(batch, origin, keyed: false, activities: true, cancellationToken),
+            batch => UpsertAsync(
+                batch, origin, keyed: false, activities: true, cancellationToken, UploadSpanLimit.Writable, keeps: true),
             (span, refusal) =>
             {
                 _logger.LogRefused(nameof(StateSpan), refusal.Message, span.Source ?? "api", refusal);
@@ -2849,8 +2996,16 @@ public class StateSpanRepository : IStateSpanRepository
         List<StateSpanUpsert> upserted = [.. writes.SelectMany(w => w)];
         List<StateSpan> Of(Func<UpsertOutcome, bool> outcome) =>
             [.. upserted.Where(w => w.Outcome is { } o && outcome(o)).Select(w => w.Span)];
-        return new BulkWrite<StateSpan>(Of(_ => true), upserted.Count(w => w.Outcome is null && !w.HeldByAnotherSource))
+        return new BulkWrite<StateSpan>(
+            Of(_ => true), upserted.Count(w => w is { Outcome: null, HeldByAnotherSource: false, Kept: null }))
         {
+            SpansKept =
+            [
+                .. upserted.Where(w => w.Outcome is not null || w.Kept is not null)
+                    .Select((w, position) => (w, position))
+                    .Where(at => at.w.Kept is not null)
+                    .Select(at => new KeptSpan<StateSpan>(at.position, at.w.Span, at.w.Kept!.Value)),
+            ],
             Updated = Of(o => o == UpsertOutcome.Updated),
             Unchanged = Of(o => o == UpsertOutcome.Unchanged),
             Rejected = rejected,
@@ -2871,7 +3026,7 @@ public class StateSpanRepository : IStateSpanRepository
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     ) => EditByIdAsync(
-        id, stateSpan, Activities, keepRecordId: true, activity: true, origin, cancellationToken);
+        id, stateSpan, Activities, keepRecordId: true, activity: true, writable: null, origin, cancellationToken);
 
     /// <summary>
     /// Delete an Activity state span by ID
@@ -2889,8 +3044,19 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entity = await FindByIdAsync(
             Activities(db.StateSpans), id, cancellationToken);
+        if (entity == null)
+            return [];
 
-        return entity == null ? [] : await SoftDeleteWithCopiesAsync(db, entity, origin, cancellationToken);
+        try
+        {
+            return await SoftDeleteWithCopiesAsync(
+                db, entity, origin, cancellationToken,
+                token => LockGroupToDeleteAsync(db, entity.Id, Activities, ActivityCategories, token));
+        }
+        catch (Exception ex) when (ex is LeftScopeException or StateSpanCategoryRefusedException)
+        {
+            return [];
+        }
     }
 
     #endregion
