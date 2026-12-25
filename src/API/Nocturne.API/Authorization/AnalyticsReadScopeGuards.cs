@@ -86,6 +86,7 @@ internal static class ChartDataReadScopeGuard
             data.BolusMarkers = [];
             data.CarbMarkers = [];
             data.BasalInjectionMarkers = [];
+            data.Notes = [];
             data.OverrideSpans = [];
             data.TemporaryTargetSpans = [];
             data.PumpModeSpans.RemoveAll(s => s.Category == StateSpanCategory.LoopSuspension);

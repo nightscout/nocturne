@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -29,4 +30,17 @@ public class Note : V4RecordBase, ISyncIdentified
     /// APS system sync/deduplication identifier (used by Loop and AAPS)
     /// </summary>
     public string? SyncIdentifier { get; set; }
+
+    /// <summary>
+    /// The member who wrote the note in Nocturne. Null for a note from an app or a connector, and for one older than
+    /// this field. A write cannot set it.
+    /// </summary>
+    [JsonIgnore]
+    public Guid? CreatedBySubjectId { get; set; }
+
+    /// <summary>
+    /// The name of who wrote the note: the member, or for a note from an app the name that the app sent. Filled when a
+    /// note is read, and null when neither is known.
+    /// </summary>
+    public string? Author { get; set; }
 }

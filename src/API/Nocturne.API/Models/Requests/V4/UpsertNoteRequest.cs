@@ -63,4 +63,10 @@ public class UpsertNoteRequest : IBulkUpsertRequest, IRepeatableCreateRequest
     /// Upstream sync identifier for deduplication.
     /// </summary>
     public string? SyncIdentifier { get; set; }
+
+    /// <summary>
+    /// Correlation identifier of the group that the note belongs to, such as the `correlationId` of a bolus. An update
+    /// without it leaves the note in its group.
+    /// </summary>
+    public Guid? CorrelationId { get; set; }
 }

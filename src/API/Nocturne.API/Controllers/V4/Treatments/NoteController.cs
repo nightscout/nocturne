@@ -1,8 +1,11 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -18,7 +21,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// Standard V4 CRUD operations via <see cref="V4CrudControllerBase{TModel,TCreateRequest,TUpdateRequest,TRepository}"/>.
 ///
 /// Create and update use the same <see cref="UpsertNoteRequest"/> shape.
-/// On update, immutable fields (<see cref="V4RecordBase.CorrelationId"/>, <see cref="V4RecordBase.LegacyId"/>,
+/// On update, immutable fields (<see cref="V4RecordBase.LegacyId"/>,
 /// <see cref="V4RecordBase.CreatedAt"/>, <see cref="Note.SyncIdentifier"/>, and
 /// <see cref="V4RecordBase.AdditionalProperties"/>) are preserved from the existing record.
 /// </remarks>
@@ -31,7 +34,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 [Route("api/v4/observations/notes")]
 [RequireScope(Scope.TreatmentsRead)]
 [Produces("application/json")]
-public class NoteController(INoteRepository repo)
+public class NoteController(INoteRepository repo, INoteAuthors authors)
     : V4CrudControllerBase<Note, UpsertNoteRequest, UpsertNoteRequest, INoteRepository>(repo)
 {
     /// <inheritdoc/>
@@ -48,12 +51,20 @@ public class NoteController(INoteRepository repo)
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Note", "notes");
 
+    /// <inheritdoc/>
+    protected override bool MintsGroup => true;
+
+    /// <inheritdoc/>
+    protected override Task OnBeforeReturnAsync(IReadOnlyCollection<Note> records, CancellationToken ct) =>
+        authors.NameAsync(records, ct);
+
     protected override Note MapCreateToModel(UpsertNoteRequest request) => new Note
     {
         Text = request.Text ?? string.Empty,
         EventType = request.EventType,
         IsAnnouncement = request.IsAnnouncement,
         SyncIdentifier = request.SyncIdentifier,
+        CorrelationId = request.CorrelationId,
     }.WithHeaderFrom(request);
 
     protected override Note MapUpdateToModel(Guid id, UpsertNoteRequest request, Note existing) => new Note
@@ -62,11 +73,42 @@ public class NoteController(INoteRepository repo)
         Text = request.Text ?? string.Empty,
         EventType = request.EventType,
         IsAnnouncement = request.IsAnnouncement,
-        CorrelationId = existing.CorrelationId,
+        CorrelationId = request.CorrelationId ?? existing.CorrelationId,
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
         AdditionalProperties = existing.AdditionalProperties,
     }.WithHeaderFrom(request);
+
+    /// <summary>
+    /// Lists the notes that have a text, newest first, from the whole history. With `query`, only those whose text
+    /// holds each word of it, in any case and order.
+    /// </summary>
+    /// <param name="query">The words to look for, at most 200 characters.</param>
+    /// <param name="limit">Maximum number of records to return. Defaults to `50`.</param>
+    /// <param name="offset">Number of records to skip for pagination. Defaults to `0`.</param>
+    /// <param name="includeTotal">Count every note found and return it as `pagination.total`. Defaults to `false`.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("search")]
+    [RemoteQuery]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PaginatedResponse<Note>>> Search(
+        [FromQuery, MaxLength(200)] string? query = null,
+        [FromQuery] int limit = 50, [FromQuery] int offset = 0,
+        [FromQuery] bool includeTotal = false,
+        CancellationToken ct = default)
+    {
+        limit = V4ReadLimits.ClampLimit(limit);
+        offset = V4ReadLimits.ClampOffset(offset);
+        if (RecordsWithheld)
+            return Ok(new PaginatedResponse<Note> { Pagination = new PaginationInfo(limit, offset), Withheld = true });
+
+        var found = await Repository.SearchAsync(query, limit, offset, ct);
+        await OnBeforeReturnAsync(found, ct);
+        var pagination = await PaginationInfo.ForPageAsync(
+            limit, offset, found.Count, includeTotal, () => Repository.CountSearchAsync(query, ct));
+        return Ok(new PaginatedResponse<Note> { Data = found, Pagination = pagination });
+    }
 
     /// <summary>
     /// Delete a note by its external sync identifier (dataSource + syncIdentifier pair).

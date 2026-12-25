@@ -579,8 +579,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         foreach (var part in shown.Where(row => row.Record is Note or BolusCalculation))
         {
             var beside = deleted
-                .Where(d => d.Row.Record is Bolus or CarbIntake || (part.Record is Note && d.Row.Record is IV4Record and not Note))
-                .Where(d => ((IV4Record)d.Row.Record).CorrelationId is { } id && id == ((IV4Record)part.Record).CorrelationId)
+                .Where(d => part.Record is Note note
+                    ? IsNoteOf(note, d.Row.Record)
+                    : d.Row.Record is Bolus or CarbIntake
+                        && ((IV4Record)d.Row.Record).CorrelationId is { } id && id == ((IV4Record)part.Record).CorrelationId)
                 .Select(d => d.Ids).FirstOrDefault();
             if (beside is not null)
                 inPlaceOf.TryAdd(part.Id, beside);
@@ -738,19 +740,32 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     private static List<Guid> CorrelationsOf(IEnumerable<FetchedRecord> rows) =>
         [.. rows.Select(r => (r.Record as IV4Record)?.CorrelationId).OfType<Guid>().Distinct()];
 
-    /// <summary>The live boluses, carb intakes and Notes reads show that were written with one of <paramref name="rows"/>.</summary>
+    /// <summary>
+    /// The live boluses and carb intakes reads show that share a group with one of <paramref name="rows"/>, and the
+    /// Notes that are part of the treatment of one (<see cref="IsNoteOf"/>).
+    /// </summary>
     private static async Task<List<FetchedRecord>> PartnersAsync(
         NocturneDbContext db, IEnumerable<FetchedRecord> rows, CancellationToken ct)
     {
         var partners = new List<FetchedRecord>();
-        var correlationIds = CorrelationsOf(rows);
+        var written = rows.ToList();
+        var correlationIds = CorrelationsOf(written);
         if (correlationIds.Count == 0)
             return partners;
 
-        foreach (var table in LegacyTreatmentTables.MealTables.Append(LegacyTreatmentTables.KeyedTableOf<Note>()))
+        foreach (var table in LegacyTreatmentTables.MealTables)
             partners.AddRange(await table.LiveByCorrelationAsync(db, correlationIds, ct));
+        partners.AddRange((await LegacyTreatmentTables.KeyedTableOf<Note>().LiveByCorrelationAsync(db, correlationIds, ct))
+            .Where(note => written.Any(row => IsNoteOf((Note)note.Record, row.Record))));
         return partners;
     }
+
+    /// <summary>
+    /// Whether <paramref name="note"/> is served as part of <paramref name="record"/>. One that a member entered with a
+    /// dose shares its group only: v1 and v3 clients hold it as a treatment of its own, whatever becomes of the dose.
+    /// </summary>
+    private static bool IsNoteOf(Note note, object record) =>
+        note.LegacyId is { } key && LegacyIdCase.Stored(LegacyTreatmentTables.ServedKey(record)) == key;
 
     /// <summary>
     /// The treatment each of <paramref name="changed"/> is served as, with its meal's other half. One served
