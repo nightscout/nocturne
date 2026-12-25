@@ -7,7 +7,12 @@
     TrackerInstanceDto,
     TrackerDefinitionDto,
   } from "#lib/api/index.js";
-  import { TrackerCategory } from "#lib/api/index.js";
+  import { TrackerCategory, type RunWithoutSite } from "#lib/api/index.js";
+  import { getRunsWithoutSite } from "#lib/api/generated/siteRotations.generated.remote.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import SiteDialog from "#lib/components/sites/SiteDialog.svelte";
+  import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
+  import { page } from "$app/state";
   import { cn } from "#lib/utils/index.js";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
@@ -48,17 +53,36 @@
 
   const visibleInstances = $derived(visibleTrackerInstances(instances, definitions, now));
 
+  const runsWithoutSite = satisfiesScope(
+    page.data?.effectivePermissions ?? [],
+    "devices.readwrite"
+  )
+    ? getRunsWithoutSite()
+    : undefined;
+  if (runsWithoutSite) refreshOnTrackerChange("active", runsWithoutSite);
+  let addingSite = $state.raw<RunWithoutSite>();
+
   const hasVisiblePills = $derived(visibleInstances.length > 0 || fallbacks.length > 0);
 </script>
 
 {#snippet pill(instance: TrackerInstanceDto)}
+  {@const run = runsWithoutSite?.current?.find((r) => r.trackerInstanceId === instance.id)}
   <TrackerPill
     {instance}
     definition={trackerDefinition(instance, definitions)}
     {now}
     {onComplete}
+    onAddSite={run ? () => (addingSite = run) : undefined}
   />
 {/snippet}
+
+{#if addingSite?.kind}
+  <SiteDialog
+    kind={addingSite.kind}
+    trackerInstanceId={addingSite.trackerInstanceId}
+    onClose={() => (addingSite = undefined)}
+  />
+{/if}
 
 {#if hasVisiblePills}
   <div

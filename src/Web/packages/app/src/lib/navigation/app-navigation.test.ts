@@ -216,6 +216,10 @@ describe("trackers, community and legacy", () => {
     expect(hrefs("trackers")).toEqual(["/trackers", "/notifications"]);
   });
 
+  it("offers the body sites to a viewer who can read devices", () => {
+    expect(hrefs("body-sites")).toEqual(["/sites"]);
+  });
+
   it("offers the community page as its own entry", () => {
     expect(hrefs("community")).toEqual(["/community"]);
   });

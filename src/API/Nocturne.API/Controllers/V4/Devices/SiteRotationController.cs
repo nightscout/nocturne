@@ -81,7 +81,7 @@ public class SiteRotationController(
     [HttpPut("settings")]
     [RequireScope(Scope.TenantSettings)]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetSiteRotationSettings"])]
+    [RemoteCommand(Invalidates = ["GetSiteRotationSettings", "GetSiteZones", "GetRunsWithoutSite"])]
     [ProducesResponseType(typeof(SiteRotationSettings), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

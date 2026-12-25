@@ -18,7 +18,14 @@
     TrackerCategory,
     TrackerMode,
     CompletionReason,
+    type SiteRequest,
   } from "#lib/api/index.js";
+  import { createSitePlacement } from "#lib/api/generated/siteRotations.generated.remote.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { EnabledSiteKinds } from "#lib/components/sites/enabled-kinds.svelte.js";
+  import SitePicker from "#lib/components/sites/SitePicker.svelte";
+  import { page } from "$app/state";
+  import { toast } from "svelte-sonner";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
   import ReplacedReasonField from "./ReplacedReasonField.svelte";
   import { completionReasonLabel } from "./completion-reasons.svelte";
@@ -45,6 +52,14 @@
   let scheduledAtString = $state("");
   const submission = useToastSubmission("Failed to start tracker");
 
+  const siteKinds = new EnabledSiteKinds();
+  let site = $state<SiteRequest | null>(null);
+  const siteKind = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "devices.readwrite")
+      ? siteKinds.ofTracker(definition?.category)
+      : undefined
+  );
+
   // Derived mode check
   const isEventMode = $derived(definition?.mode === TrackerMode.Event);
 
@@ -56,6 +71,7 @@
   $effect(() => {
     if (open) {
       startNotes = "";
+      site = null;
       replacement = undefined;
       chosenReason = undefined;
       const now = new Date();
@@ -174,7 +190,7 @@
     const scheduledAt = scheduledAtString ? new Date(scheduledAtString) : undefined;
 
     await submission.run(async () => {
-      await trackersRemote.startInstance({
+      const started = await trackersRemote.startInstance({
         definitionId: defId,
         startNotes: startNotes || undefined,
         startedAt: isEventMode ? undefined : startedAt,
@@ -186,6 +202,15 @@
         replacedRun:
           replacedId && chosenReason ? { instanceId: replacedId, reason: chosenReason } : undefined,
       });
+
+      if (siteKind && !isEventMode && site?.zone && started?.id) {
+        try {
+          await createSitePlacement({ ...site, kind: siteKind, trackerInstanceId: started.id });
+        } catch {
+          // The tracker runs, so a second try of the whole form would start another one.
+          toast.error("The tracker started, but the place was not saved. Add it on Body sites.");
+        }
+      }
 
       open = false;
       onStart?.();
@@ -199,7 +224,7 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-[425px]">
+  <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-[425px]">
     <Dialog.Header>
       <Dialog.Title>Start {definition?.name ?? "Tracker"}</Dialog.Title>
       <Dialog.Description>
@@ -247,6 +272,10 @@
           Nocturne could not check for a running tracker. If one is running, this start completes
           it.
         </p>
+      {/if}
+
+      {#if siteKind && !isEventMode}
+        <SitePicker kind={siteKind} bind:value={site} />
       {/if}
 
       <div class="space-y-2">

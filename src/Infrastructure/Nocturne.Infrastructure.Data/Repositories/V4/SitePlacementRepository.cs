@@ -278,7 +278,7 @@ public class SitePlacementRepository(
         [
             .. runs.Select(run =>
             {
-                var kind = SitePlacementSettlement.KindOf(run.Category);
+                var kind = SiteEvents.KindFollowedBy(run.Category);
                 var deviceEvent = events.Find(e => e.Id == run.StartedBy
                     || TrackerStartEvent.RunStartedBy(e.DataSource, e.SyncIdentifier) == run.Id);
                 var putsIn = deviceEvent is not null && kind is not null

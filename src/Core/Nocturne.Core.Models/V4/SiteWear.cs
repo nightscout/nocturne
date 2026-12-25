@@ -42,6 +42,14 @@ public static class SiteEvents
     public static SitePlacementKind? KindInsertedBy(DeviceEventType type) =>
         Of(type) is { Role: not SiteEventRole.End } of ? of.Kind : null;
 
+    /// <summary>The kind of site a tracker of <paramref name="category"/> follows, or null for one that follows none.</summary>
+    public static SitePlacementKind? KindFollowedBy(TrackerCategory category) => category switch
+    {
+        TrackerCategory.Sensor => SitePlacementKind.Sensor,
+        TrackerCategory.Cannula or TrackerCategory.Pod => SitePlacementKind.InfusionSite,
+        _ => null,
+    };
+
     /// <summary>The events about sites of <paramref name="kind"/>.</summary>
     public static IReadOnlyList<DeviceEventType> About(SitePlacementKind kind) =>
         [.. Roles.Where(r => r.Value.Kind == kind).Select(r => r.Key)];

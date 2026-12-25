@@ -599,20 +599,12 @@ internal static class SitePlacementSettlement
             var id = row.DeviceEventId!.Value;
             var run = runs
                 .Where(r => r.StartTreatmentId == id.ToString() || recorded.TryGetValue(id, out var recordedRun) && r.Id == recordedRun)
-                .Where(r => KindOf(r.Category)?.ToString() == row.Kind)
+                .Where(r => SiteEvents.KindFollowedBy(r.Category)?.ToString() == row.Kind)
                 .OrderBy(r => r.Id).FirstOrDefault();
             if (run is not null)
                 Set(db.Entry(row), nameof(SitePlacementEntity.TrackerInstanceId), run.Id);
         }
     }
-
-    /// <summary>The kind of site a tracker of <paramref name="category"/> follows, or null for one that follows none.</summary>
-    internal static SitePlacementKind? KindOf(TrackerCategory category) => category switch
-    {
-        TrackerCategory.Sensor => SitePlacementKind.Sensor,
-        TrackerCategory.Cannula or TrackerCategory.Pod => SitePlacementKind.InfusionSite,
-        _ => null,
-    };
 
     /// <summary>
     /// When each run a person ended was ended. A run that a device event ended names it, and that event ends the

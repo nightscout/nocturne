@@ -31,14 +31,14 @@ interface Requests {
 
 /**
  * The request fields an update does not send: the server keeps the stored value of the first ones,
- * and reads `recordId` and `isRepeat` from a create only.
+ * and reads `recordId` and `isRepeat` from a create only. The dialog that asks for a `site` adds it.
  */
 export const NOT_SENT = {
   bolus: ["correlationId", "patientDeviceId"],
   carbs: ["correlationId"],
   bgCheck: ["syncIdentifier", "recordId", "isRepeat"],
   note: ["syncIdentifier", "recordId", "isRepeat"],
-  deviceEvent: ["patientDeviceId", "syncIdentifier", "recordId", "isRepeat"],
+  deviceEvent: ["patientDeviceId", "syncIdentifier", "recordId", "isRepeat", "site"],
   basalInjection: ["correlationId"],
 } as const satisfies { [K in EntryCategoryId]: readonly (keyof Requests[K])[] };
 

@@ -1,10 +1,11 @@
 <script lang="ts">
   import { enumValue } from "#lib/components/ui/enum-value.js";
   import type { DeviceEvent } from "#lib/api/index.js";
-  import { DeviceEventType } from "#lib/api/index.js";
+  import { DeviceEventType, type SitePlacementKind, type SiteRequest } from "#lib/api/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import SitePicker from "#lib/components/sites/SitePicker.svelte";
   import * as Select from "#lib/components/ui/select/index.js";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import X from "@lucide/svelte/icons/x";
@@ -15,10 +16,21 @@
 
   interface Props {
     deviceEvent: Partial<DeviceEvent>;
+    /** The kind of site the event puts in, when the form asks where it went. */
+    siteKind?: SitePlacementKind;
+    site?: SiteRequest | null;
+    /** Set when a site is stored for the event, which this form changes and does not clear. */
+    hasStoredSite?: boolean;
     onRemove?: () => void;
   }
 
-  let { deviceEvent = $bindable(), onRemove }: Props = $props();
+  let {
+    deviceEvent = $bindable(),
+    siteKind,
+    site = $bindable(null),
+    hasStoredSite = false,
+    onRemove,
+  }: Props = $props();
 
   const readOnly = $derived(deviceEvent.eventType === DeviceEventType.Unknown);
 </script>
@@ -68,6 +80,10 @@
     >
       This device event has a type that this version does not know. You cannot change it.
     </p>
+  {/if}
+
+  {#if siteKind}
+    <SitePicker kind={siteKind} bind:value={site} required={hasStoredSite} />
   {/if}
 
   <div class="space-y-1.5">

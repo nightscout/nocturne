@@ -25,7 +25,7 @@ namespace Nocturne.API.Controllers.V4.Devices;
 /// </remarks>
 [ApiController]
 [System.ComponentModel.DisplayName("Site Placements")]
-[Tags("Site Placements")]
+[Tags("Site Rotation")]
 [Route("api/v4/observations/site-placements")]
 [RequireScope(Scope.DevicesRead)]
 [DenyNoAccountViewer]
@@ -98,7 +98,7 @@ public class SitePlacementController(
     /// Without a record, the next change of the same device within 48 hours takes the site over.
     /// </remarks>
     [HttpPost]
-    [RemoteCommand(Invalidates = ["GetSitePlacements"])]
+    [RemoteCommand(Invalidates = ["GetSitePlacements", "GetSiteZones", "GetRunsWithoutSite"])]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(typeof(SitePlacement), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -160,7 +160,7 @@ public class SitePlacementController(
     /// whatever later device events say. Send no `removedAt` to let the device events say when the site ended.
     /// </summary>
     [HttpPut("{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetSitePlacements"])]
+    [RemoteCommand(Invalidates = ["GetSitePlacements", "GetSiteZones", "GetRunsWithoutSite"])]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(typeof(SitePlacement), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -184,7 +184,7 @@ public class SitePlacementController(
 
     /// <summary>Deletes a site. The device event, bolus or injection it belongs to stays.</summary>
     [HttpDelete("{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetSitePlacements"])]
+    [RemoteCommand(Invalidates = ["GetSitePlacements", "GetSiteZones", "GetRunsWithoutSite"])]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
