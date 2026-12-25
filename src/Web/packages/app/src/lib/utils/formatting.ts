@@ -328,18 +328,20 @@ export function chartFormat(): ChartFormat {
  * @param date - Date object or Unix milliseconds
  * @param opts.compact - If true, use numeric minutes in 12h mode
  * @param opts.seconds - If true, append 2-digit seconds
+ * @param opts.timeZone - The zone to read the time in; the viewer's when absent, here and in every
+ *   function of this module that takes one
  * @returns Formatted time string (e.g. "2:30 pm" or "14:30")
  */
 export function time(
   date: Date | string | number | null | undefined,
-  opts: { compact?: boolean; seconds?: boolean } = {}
+  { timeZone, ...opts }: { compact?: boolean; seconds?: boolean; timeZone?: string } = {}
 ): string {
-  return formatClockTime(date, chartFormat(), opts);
+  return formatClockTime(date, { ...chartFormat(), timeZone }, opts);
 }
 
 /** A time axis's hour label under the viewer's preferences; see {@link formatHourLabel}. */
-export function hourLabel(date: Date | number): string {
-  return formatHourLabel(date, chartFormat());
+export function hourLabel(date: Date | number, timeZone?: string): string {
+  return formatHourLabel(date, { ...chartFormat(), timeZone });
 }
 
 /**
@@ -445,17 +447,22 @@ export function formatDateDetailed(dateString: string | undefined): string {
  * Date with its weekday and no time, e.g. "Tue, 28 Jul" — ordering and names follow the regional
  * format.
  */
-export function formatWeekdayDate(date: Date | string | number): string {
-  return formatChartWeekdayDate(date, chartFormat());
+export function formatWeekdayDate(date: Date | string | number, timeZone?: string): string {
+  return formatChartWeekdayDate(date, { ...chartFormat(), timeZone });
 }
 
 /** Short date with no time, e.g. "28 Jul" or "28 Jul 2026" with `withYear`. */
-export function formatShortDate(date: Date | string | number, withYear = false): string {
+export function formatShortDate(
+  date: Date | string | number,
+  withYear = false,
+  timeZone?: string
+): string {
   const d = date instanceof Date ? date : new Date(date);
   return d.toLocaleDateString(formatLocale(), {
     month: "short",
     day: "numeric",
     ...(withYear ? { year: "numeric" as const } : {}),
+    timeZone,
   });
 }
 
@@ -501,7 +508,10 @@ export function formatMediumDateRange(start: Date, end: Date): string {
  * {@link formatMediumDate} with the time of day, e.g. "29 Aug 2026, 02:30". Follows the locale's
  * hour cycle — see {@link formatDayTime}.
  */
-export function formatMediumDateTime(date: Date | string | number | null | undefined): string {
+export function formatMediumDateTime(
+  date: Date | string | number | null | undefined,
+  timeZone?: string
+): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
@@ -510,6 +520,7 @@ export function formatMediumDateTime(date: Date | string | number | null | undef
     month: "short",
     day: "numeric",
     ...localeHourFields(),
+    timeZone,
   });
 }
 
@@ -551,13 +562,14 @@ const localeHourFields = (() => {
  */
 export function formatClock(
   date: Date | string | number | null | undefined,
-  opts: { seconds?: boolean } = {}
+  opts: { seconds?: boolean; timeZone?: string } = {}
 ): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleTimeString(formatLocale(), {
     timeStyle: opts.seconds ? "medium" : "short",
+    timeZone: opts.timeZone,
   });
 }
 
@@ -613,33 +625,15 @@ export function weekdayLabel(day: number): string {
 }
 
 /**
- * Formats a date string for use in datetime-local input fields
- *
- * @param dateStr - ISO date string or undefined
- * @returns Date in YYYY-MM-DDTHH:MM format for HTML input
- */
-export function formatDateForInput(dateStr: string | undefined): string {
-  if (!dateStr) return "";
-  const date = new Date(dateStr);
-  if (Number.isNaN(date.getTime())) return "";
-  // Local getters, deliberately: a `datetime-local` value carries no offset, so
-  // the browser parses it back in its own zone. Rendering it on any other
-  // calendar makes the round trip asymmetric and moves the instant on save.
-  const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, "0");
-  const day = date.getDate().toString().padStart(2, "0");
-  const hours = date.getHours().toString().padStart(2, "0");
-  const minutes = date.getMinutes().toString().padStart(2, "0");
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
-}
-
-/**
  * Formats a date string to compact date and time (short month)
  *
  * @param dateStr - ISO date string or undefined
  * @returns Compact formatted date and time, or "—"
  */
-export function formatDateTimeCompact(date: Date | string | number | undefined): string {
+export function formatDateTimeCompact(
+  date: Date | string | number | undefined,
+  timeZone?: string
+): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   return d.toLocaleDateString(formatLocale(), {
@@ -648,6 +642,7 @@ export function formatDateTimeCompact(date: Date | string | number | undefined):
     hour: "2-digit",
     minute: "2-digit",
     hour12: prefersHour12(),
+    timeZone,
   });
 }
 

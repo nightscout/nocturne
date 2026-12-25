@@ -5,13 +5,15 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { getErroneousReadingsDay } from "#lib/api/generated/erroneousReadings.generated.remote.js";
-  import { reportToday } from "#lib/reports/report-day.js";
+  import { reportTimeZone, reportToday } from "#lib/reports/report-day.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Info from "@lucide/svelte/icons/info";
   import { getErroneousReadingsReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { setRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ErrorDayCard from "#lib/components/reports/erroneous-readings/ErrorDayCard.svelte";
@@ -27,6 +29,7 @@
   import { tick } from "svelte";
 
   const params = requireDateParamsContext(14);
+  setRecordZone(reportTimeZone);
 
   const readReport = documentAnswers().over(
     "getErroneousReadingsReport",
@@ -125,6 +128,8 @@
         </p>
       </div>
     </div>
+
+    <TimeZoneLine />
 
     <OpenExclusions
       exclusions={resource.current.openExclusions ?? []}

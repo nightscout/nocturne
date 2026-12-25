@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { uniqueBy } from "#lib/utils/collections.js";
   import { DeviceEventType } from "#lib/api/index.js";
   import type {
@@ -33,7 +34,8 @@
   import Database from "@lucide/svelte/icons/database";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
-  import { formatDateForInput, formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
+  import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import { getCatalog } from "#lib/api/generated/insulinCatalogs.generated.remote.js";
   import BolusFormFields from "./edit-dialog/BolusFormFields.svelte";
@@ -73,6 +75,8 @@
     onDelete,
     historyParam,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   // On mobile, present the editor as a bottom sheet instead of a centered dialog.
   const isMobile = new IsMobile();
@@ -437,11 +441,7 @@
 
   function formatMills(mills: number | undefined): string {
     if (!mills) return "\u2014";
-    return formatDateTimeCompact(new Date(mills).toISOString());
-  }
-
-  function millsToInputValue(mills: number): string {
-    return formatDateForInput(new Date(mills).toISOString());
+    return formatDateTimeCompact(mills, zone.current);
   }
 </script>
 
@@ -512,10 +512,10 @@
         <Input
           id="datetime"
           type="datetime-local"
-          value={millsToInputValue(editMills)}
+          value={clockInputValue(editMills, zone.current)}
           onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
             const val = e.currentTarget.value;
-            if (val) editMills = new Date(val).getTime();
+            if (val) editMills = clockInputMills(val, zone.current);
           }}
         />
       </div>

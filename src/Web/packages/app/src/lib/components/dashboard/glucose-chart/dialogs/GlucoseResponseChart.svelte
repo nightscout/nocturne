@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { Chart, Svg, Spline, Rule, Circle, Axis, ChartClipPath } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { curveMonotoneX } from "d3";
@@ -6,6 +7,7 @@
   import { time, bgText } from "#lib/utils/formatting.js";
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import {
+    clockTicks,
     glucoseAxisMaxOrFloor,
     highestGlucose,
     isDrawn,
@@ -40,6 +42,8 @@
     label,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const lineData = $derived(withRunBreaks(glucoseData));
 
@@ -202,8 +206,8 @@
         <!-- Bottom X-axis with time labels -->
         <Axis
           placement="bottom"
-          ticks={4}
-          format={(v) => (v instanceof Date ? time(v) : String(v))}
+          ticks={(scale: Parameters<typeof clockTicks>[0]) => clockTicks(scale, 4, zone.current)}
+          format={(v) => (v instanceof Date ? time(v, { timeZone: zone.current }) : String(v))}
           tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
         />
       </Svg>

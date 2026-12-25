@@ -18,6 +18,7 @@
   import { plotHoverTime } from "./marker-hover.js";
   import { forecastFor } from "./predictions.js";
   import { hourTicks } from "./view/axis-ticks.js";
+  import { startsDay } from "./view/zoned-ticks.js";
 
   interface Props {
     view: ChartDataView;
@@ -141,8 +142,7 @@
 
   function tickLabel(v: unknown): string {
     if (!(v instanceof Date)) return String(v);
-    const midnight = v.getHours() === 0 && v.getMinutes() === 0;
-    return multiDay && midnight ? formatWeekdayDate(v, format) : formatHourLabel(v, format);
+    return multiDay && startsDay(v, format.timeZone) ? formatWeekdayDate(v, format) : formatHourLabel(v, format);
   }
 
   const ctx: GlucoseChartContext = {
@@ -224,7 +224,7 @@
           {#if showTimeAxis}
             <Axis
               placement="bottom"
-              ticks={hourTicks}
+              ticks={(scale: Parameters<typeof hourTicks>[0]) => hourTicks(scale, format.timeZone)}
               format={tickLabel}
               tickOcclusion
               tickLabelProps={{

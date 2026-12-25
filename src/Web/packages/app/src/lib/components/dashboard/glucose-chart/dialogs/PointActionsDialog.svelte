@@ -7,6 +7,8 @@
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
   import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
   import { formatDateTimeCompact, time } from "#lib/utils/formatting.js";
+  import { isToday } from "#lib/utils/timezone.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import type { InspectionPickerOption } from "../engine/point-inspection.svelte";
   import Activity from "@lucide/svelte/icons/activity";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -50,6 +52,8 @@
     onClose,
   }: Props = $props();
 
+  const zone = getRecordZone();
+
   const inspectIcons = {
     glucose: Activity,
     delivery: Waves,
@@ -67,8 +71,10 @@
 
   const title = $derived.by(() => {
     if (!timestamp) return "";
-    const sameDay = timestamp.toDateString() === new Date().toDateString();
-    return sameDay ? time(timestamp) : formatDateTimeCompact(timestamp);
+    const timeZone = zone.current;
+    return isToday(timestamp, timeZone)
+      ? time(timestamp, { timeZone })
+      : formatDateTimeCompact(timestamp, timeZone);
   });
 
   const description = $derived.by(() => {
@@ -161,7 +167,7 @@
               entryIcons[entry.kind],
               category.colorClass,
               entrySummary(entry) || entryCategoryName(entry.kind),
-              [entryCategoryName(entry.kind), entry.data.mills ? time(entry.data.mills) : ""]
+              [entryCategoryName(entry.kind), entry.data.mills ? time(entry.data.mills, { timeZone: zone.current }) : ""]
                 .filter(Boolean)
                 .join(" · "),
               () => onEdit(entry)
