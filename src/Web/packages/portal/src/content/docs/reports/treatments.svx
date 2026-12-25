@@ -68,10 +68,6 @@ at the start of the rows, and then select **Delete selected**.
 
 ## Good to know
 
-- A note that you save together with a dose belongs to that dose. The chart shows
-  the note in the details of the dose. A note that you save by itself has its own
-  mark on the chart.
-- Share links and guest links do not show the marks or the **Notes** page.
 - A delete cannot be undone. The confirmation shows the time, type and value of
   the record before you delete it.
 - An override that you delete does not come back while your app goes on with it.
@@ -83,3 +79,7 @@ at the start of the rows, and then select **Delete selected**.
 - The **Carbs** figure counts each carb entry as one meal, so a snack or a
   treatment for a low counts too.
 - The printed report shows the filters that were active.
+- A note that you save together with a dose belongs to that dose. The chart shows
+  the note in the details of the dose. A note that you save by itself has its own
+  mark on the chart.
+- Share links and guest links do not show the marks or the **Notes** page.
