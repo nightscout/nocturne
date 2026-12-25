@@ -1,11 +1,13 @@
 <script lang="ts">
   import { randomUUID } from "#lib/utils/index.js";
   import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
-  import type { MealEvent, Bolus, BolusType, PatientInsulin } from "#lib/api/index.js";
+  import { BolusType } from "#lib/api/index.js";
+  import type { MealEvent, Bolus, PatientInsulin } from "#lib/api/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import BolusFormFields from "#lib/components/treatments/edit-dialog/BolusFormFields.svelte";
+  import { missingBolusParts } from "#lib/components/entries/extended-bolus-parts.svelte.js";
   import RequestFields from "#lib/components/entries/RequestFields.svelte";
   import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
@@ -16,7 +18,7 @@
   } from "#lib/api/generated/bolus.generated.remote.js";
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { useSubmission, useToastSubmission } from "#lib/forms/index.js";
+  import { FormError, useSubmission, useToastSubmission } from "#lib/forms/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
   import Plus from "@lucide/svelte/icons/plus";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -50,6 +52,7 @@
     programmed: number | undefined;
     delivered: number | undefined;
     duration: number | undefined;
+    immediateInsulin: number | undefined;
     automatic: boolean;
     insulinType: string;
     patientInsulinId: string | undefined;
@@ -62,6 +65,7 @@
     programmed: undefined,
     delivered: undefined,
     duration: undefined,
+    immediateInsulin: undefined,
     automatic: false,
     insulinType: "",
     patientInsulinId: undefined,
@@ -108,6 +112,7 @@
         programmed: bolus.programmed ?? undefined,
         delivered: bolus.delivered ?? undefined,
         duration: bolus.duration ?? undefined,
+        immediateInsulin: bolus.immediateInsulin ?? undefined,
         automatic: bolus.automatic ?? false,
         insulinType: bolus.insulinType ?? "",
         patientInsulinId: bolus.insulinContext?.patientInsulinId ?? undefined,
@@ -122,6 +127,7 @@
         programmed: undefined,
         delivered: undefined,
         duration: undefined,
+        immediateInsulin: undefined,
         automatic: false,
         insulinType: "",
         patientInsulinId: undefined,
@@ -137,8 +143,11 @@
     deletingBolusId = null;
   }
 
+  /** What an extended bolus still needs. Empty when the save is not held. */
+  const missingParts = $derived(missingBolusParts(editForm, editingBolus ?? undefined));
+
   function handleSave() {
-    if (!meal || !formRef) return;
+    if (!meal || !formRef || missingParts.length > 0) return;
     isSaving = true;
     formRef.requestSubmit();
   }
@@ -190,6 +199,7 @@
           programmed: editForm.programmed,
           delivered: editForm.delivered,
           duration: editForm.duration,
+          immediateInsulin: editForm.immediateInsulin,
           automatic: editForm.automatic,
           insulinType: editForm.insulinType,
           insulinContext: { patientInsulinId: editForm.patientInsulinId },
@@ -218,6 +228,11 @@
       {/if}
       {#if editForm.duration != null}
         <input {...createBolusForm.fields.duration.as("hidden", editForm.duration)} />
+      {/if}
+      {#if editForm.bolusType === BolusType.Dual && editForm.immediateInsulin != null}
+        <input
+          {...createBolusForm.fields.immediateInsulin.as("hidden", editForm.immediateInsulin)}
+        />
       {/if}
       {#if editForm.insulinType}
         <input {...createBolusForm.fields.insulinType.as("hidden", editForm.insulinType)} />
@@ -346,11 +361,12 @@
     {:else}
       <div class="space-y-4">
         <BolusFormFields bind:form={editForm} {patientInsulins} typeLocked={editingBolus != null} />
+        <FormError issues={missingParts} />
       </div>
 
       <div class="flex justify-end gap-2 pt-4">
         <Button variant="outline" onclick={returnToList} disabled={isSaving}>Cancel</Button>
-        <Button onclick={handleSave} disabled={isSaving}>
+        <Button onclick={handleSave} disabled={isSaving || missingParts.length > 0}>
           {isSaving ? "Saving..." : "Save"}
         </Button>
       </div>

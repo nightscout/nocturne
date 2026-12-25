@@ -202,6 +202,26 @@ public class RecordDatasetTests
     // ---- treatments ----
 
     [Fact]
+    public async Task Treatments_hold_of_a_running_extended_bolus_what_it_has_given()
+    {
+        var harness = new Harness();
+        harness.Boluses.Setup(b => b.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Bolus
+            {
+                Timestamp = Now.AddHours(-1).UtcDateTime, Insulin = 6, ImmediateInsulin = 2, BolusType = Nocturne.Core.Models.V4.BolusType.Dual, Duration = 240,
+            }]);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead);
+
+        var result = await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [
+              { "dataset": { "name": "treatments", "types": ["bolus"] }, "kind": "table" } ] }
+            """), context, CancellationToken.None);
+
+        result.Panels.Single().Summary.Should().Contain("3 U in all");
+    }
+
+    [Fact]
     public async Task Treatments_read_only_the_kinds_asked_for_over_the_panel_range_and_filter_amounts_by_kind()
     {
         var harness = new Harness();
