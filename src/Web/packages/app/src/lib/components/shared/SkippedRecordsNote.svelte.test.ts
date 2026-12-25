@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
+import { formatMediumDate, formatMediumDateRange } from "#lib/utils/formatting.js";
 import SkippedRecordsNote from "./SkippedRecordsNote.svelte";
 
 describe("SkippedRecordsNote", () => {
@@ -23,6 +24,37 @@ describe("SkippedRecordsNote", () => {
       .element(
         page.getByText(
           'basal program "Sick" and has no earlier version of it. There is no basal rate for this program.'
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("names the days that the next syncs get", async () => {
+    await render(SkippedRecordsNote, {
+      historyToCome: {
+        from: new Date(2026, 4, 1, 12).toISOString(),
+        to: new Date(2026, 4, 15, 12).toISOString(),
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          `In the next syncs, Nocturne gets the records from this time: ${formatMediumDateRange(new Date(2026, 4, 1), new Date(2026, 4, 15))}.`
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("names the day before which the next syncs get everything", async () => {
+    await render(SkippedRecordsNote, {
+      historyToCome: { to: new Date(2026, 4, 15, 12).toISOString() },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          `In the next syncs, Nocturne gets the records from before ${formatMediumDate(new Date(2026, 4, 15))}.`
         )
       )
       .toBeVisible();

@@ -51,6 +51,99 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// A range above what is stored records what it left out under each type that resumes from its stored records.
+    /// Heart rate and sleep resume from how far their crawls reached, which a range does not move.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_ARangeAboveTheStoredRecords_OwesTheDaysBeforeIt()
+    {
+        var stored = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var from = new DateTime(2026, 1, 3, 0, 0, 0, DateTimeKind.Utc);
+        var owedFrom = stored.AddMinutes(-5);
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.SensorGlucose, RemoteFakeHandler.GlucosePage(total: 1, "2026-01-03T08:00:00Z"));
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = false;
+        var fixture = new ServiceFixture(handler, config, latestGlucose: stored,
+            latestByType: new Dictionary<SyncDataType, DateTime> { [SyncDataType.Boluses] = stored });
+        fixture.Marks["HeartRate.Through"] = stored;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                From = from,
+                To = from.AddDays(1),
+                DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.HeartRate, SyncDataType.Sleep],
+            },
+            fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.HistoryToCome.Should().Be(new HistoryStretch(owedFrom, from));
+        fixture.Marks.Should().BeEquivalentTo(new Dictionary<string, DateTime>
+        {
+            ["Glucose.GapFrom"] = owedFrom,
+            ["Glucose.GapTo"] = from,
+            ["Boluses.GapFrom"] = owedFrom,
+            ["Boluses.GapTo"] = from,
+            ["HeartRate.Through"] = stored,
+        });
+    }
+
+    /// <summary>
+    /// The backfill budget is spent in the order of the crawls, so glucose comes first, and the crawls whose records
+    /// move the activity point come after activity.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_CrawlsGlucoseFirst_AndActivityBeforeWhatMovesItsPoint()
+    {
+        var handler = new RemoteFakeHandler();
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = true;
+
+        await new ServiceFixture(handler, config).Service.SyncDataAsync(config, CancellationToken.None);
+
+        int FirstRead(string endpoint) => handler.Requests.ToList().FindIndex(1, url => url.Contains(endpoint));
+        FirstRead(NocturneRemoteConstants.SensorGlucose).Should().Be(1, "only the sign-in check comes before it");
+        FirstRead(NocturneRemoteConstants.Activity).Should().BeGreaterThan(0)
+            .And.BeLessThan(FirstRead(NocturneRemoteConstants.HeartRate))
+            .And.BeLessThan(FirstRead(NocturneRemoteConstants.StateSpans));
+    }
+
+    /// <summary>
+    /// The activity point reads the heart rates and the activity spans of every crawl, so a range of those alone
+    /// records the activity it did not ask for, up to its end.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.HeartRate, true, true)]
+    [InlineData(SyncDataType.StateSpans, true, true)]
+    [InlineData(SyncDataType.HeartRate, false, false)]
+    [InlineData(SyncDataType.Boluses, true, false)]
+    public async Task SyncDataAsync_ARangeThatMovesTheActivityPoint_OwesTheActivityItDidNotRead(
+        SyncDataType type, bool activityOn, bool owes)
+    {
+        var stored = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = activityOn;
+        var fixture = new ServiceFixture(new RemoteFakeHandler(), config, latestActivity: stored);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = stored.AddDays(2), To = stored.AddDays(3), DataTypes = [type] },
+            fixture.Config, CancellationToken.None);
+
+        if (owes)
+            fixture.Marks.Should().Contain(new Dictionary<string, DateTime>
+            {
+                ["Activity.GapFrom"] = stored.AddMinutes(-5),
+                ["Activity.GapTo"] = stored.AddDays(3),
+            });
+        else
+            fixture.Marks.Keys.Should().NotContain(key => key.StartsWith("Activity"));
+    }
+
+    /// <summary>
     /// The same swallow by a different route: a 200 whose envelope carries no page is a fetch that
     /// failed, not a range that ran out. A range that ran out answers an empty array.
     /// </summary>
@@ -484,9 +577,11 @@ public class NocturneRemoteConnectorServiceCrawlTests
             TimeProvider.System,
             publisher.Object);
 
+        var config = NewConfig();
+        config.SyncActivity = false;
         var result = await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.HeartRate, SyncDataType.Sleep] },
-            NewConfig(), CancellationToken.None);
+            config, CancellationToken.None);
 
         NocturneRemoteConnectorService.CrawlStateResumed.Should().BeEquivalentTo(
             [SyncDataType.HeartRate, SyncDataType.Sleep]);

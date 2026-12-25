@@ -417,6 +417,7 @@ public class NightscoutIdentifierCopiesTests
         var hours = Enumerable.Range(1, 3).ToList();
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [.. hours.Select(h => V3(type, h, Now.AddHours(-h)))],
             Resumed = true,
             SyncFrom = Now.AddHours(-4),
@@ -438,11 +439,11 @@ public class NightscoutIdentifierCopiesTests
     {
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [.. Enumerable.Range(1, 3).Select(m => Document(SyncDataType.DeviceStatus, Upload(m), null, From.AddMinutes(m), 0))],
             SyncFrom = From,
             ReadsFailBelow = Now.AddDays(-29),
         };
-        harness.State.Resume["DeviceStatus.Through"] = From + TimeSpan.FromMinutes(5);
         harness.State.Resume["DeviceStatus"] = Now.AddDays(-30);
 
         (await harness.PublishedBySyncAsync(SyncDataType.DeviceStatus, succeeds: false))
@@ -458,6 +459,7 @@ public class NightscoutIdentifierCopiesTests
     {
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [V3(SyncDataType.Boluses, 1, Now.AddHours(-1))],
             Resumed = true,
             SyncFrom = Now.AddHours(-4),
@@ -477,6 +479,7 @@ public class NightscoutIdentifierCopiesTests
     {
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [V3(SyncDataType.Boluses, 1, Now.AddHours(-1))],
             Resumed = true,
             SyncFrom = Now.AddHours(-4),
@@ -633,6 +636,7 @@ public class NightscoutIdentifierCopiesTests
     {
         var harness = new Harness
         {
+            Scheduled = true,
             Documents = [Document(SyncDataType.Glucose, Key, null, Now.AddMinutes(-2), 120), Document(SyncDataType.Glucose, Moved, null, From.AddHours(-1), 120)],
             Resumed = true,
         };
@@ -834,6 +838,12 @@ public class NightscoutIdentifierCopiesTests
         /// <summary>The start each sync asks for.</summary>
         public DateTime? SyncFrom { get; set; } = From;
 
+        /// <summary>
+        /// Whether each sync is a scheduled one, which alone reads owed history. It resumes from <see cref="SyncFrom"/>,
+        /// where the crawls are said to have reached.
+        /// </summary>
+        public bool Scheduled { get; init; }
+
         /// <summary>The newest treatment and activity this connector stored, which their resume points read.</summary>
         public DateTime? StoredLatest { get; init; }
 
@@ -931,8 +941,11 @@ public class NightscoutIdentifierCopiesTests
             LowestRead = null;
             RangeReads.Clear();
             StoredReadFrom = null;
+            if (Scheduled)
+                foreach (var family in new[] { "Glucose", "Treatments", "Activity", "DeviceStatus" })
+                    _state.Resume[$"{family}.Through"] = SyncFrom!.Value.AddMinutes(5);
             Result = await NewService().SyncDataAsync(
-                new SyncRequest { From = SyncFrom, DataTypes = [type] },
+                new SyncRequest { From = Scheduled ? null : SyncFrom, DataTypes = [type] },
                 new NightscoutConnectorConfiguration { Url = _url, ApiSecret = "secret", MaxCount = MaxCount, HistoryDays = HistoryDays },
                 _cancellation.Token);
             Result.Success.Should().Be(succeeds);
