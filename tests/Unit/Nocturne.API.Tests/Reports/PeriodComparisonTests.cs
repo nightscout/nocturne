@@ -8,6 +8,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -19,9 +20,6 @@ public class PeriodComparisonTests
         Assert.IsType<PeriodComparisonParameters>(Spec($$"""
             { "version": 1, "panels": [ { "dataset": { "name": "period_comparison", {{json}} }, "kind": "comparison" } ] }
             """).Panels[0].Dataset);
-
-    private static ReportSpec Spec(string json) =>
-        Validator.Validate(JsonDocument.Parse(json).RootElement).Spec ?? throw new InvalidOperationException("invalid spec");
 
     [Theory]
     [InlineData("last7-prior7", "Prior 7 days", "2026-10-16", "2026-10-22", "Last 7 days", "2026-10-23", "2026-10-29")]
