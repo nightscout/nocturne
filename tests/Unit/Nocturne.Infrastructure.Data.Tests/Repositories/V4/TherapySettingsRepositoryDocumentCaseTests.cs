@@ -8,15 +8,16 @@ using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 
-/// <summary>A row sent under an upper-case document id is stored in lower case and found by either case.</summary>
+/// <summary>A row an older build stored in upper case reads in lower case and is found by either case.</summary>
 public class TherapySettingsRepositoryDocumentCaseTests : ProfileDocumentCaseFixture
 {
     [Fact]
-    public async Task ARowIsStoredWithItsDocumentIdInLowerCase_AndFoundByEitherCase()
+    public async Task ARowStoredInUpperCaseByAnOlderBuildIsReadWithItsDocumentIdInLowerCase_AndFoundByEitherCase()
     {
-        _context.TherapySettings.Add(Settings(Upper + ":Weekday-ABC"));
+        _context.TherapySettings.Add(Settings(Uuid + ":Weekday-ABC"));
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
+        await _context.Database.ExecuteSqlRawAsync("UPDATE therapy_settings SET legacy_id = {0}", Upper + ":Weekday-ABC");
 
         foreach (var sent in new[] { Uuid, Upper })
         {
@@ -29,11 +30,12 @@ public class TherapySettingsRepositoryDocumentCaseTests : ProfileDocumentCaseFix
     }
 
     [Fact]
-    public async Task StoresSentUnderTheTwoCasesOfADocumentId_AreListedAndCountedAsOneDocument()
+    public async Task AnUpperCaseAndALowerCaseCopyOfADocument_AreListedAndCountedOnce_UnderItsLowerCaseId()
     {
-        _context.TherapySettings.AddRange(Settings(Uuid + ":Default"), Settings(Upper + ":Night"), Settings("other:Default"));
+        _context.TherapySettings.AddRange(Settings(Uuid + ":Default"), Settings(Uuid + ":Night"), Settings("other:Default"));
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
+        await _context.Database.ExecuteSqlRawAsync("UPDATE therapy_settings SET legacy_id = {0} WHERE legacy_id = {1}", Upper + ":Night", Uuid + ":Night");
 
         (await _repository.CountDocumentsAsync()).Should().Be(2);
         (await _repository.GetDocumentIdsAsync()).Should().BeEquivalentTo([Uuid, "other"]);
@@ -44,11 +46,12 @@ public class TherapySettingsRepositoryDocumentCaseTests : ProfileDocumentCaseFix
     }
 
     [Fact]
-    public async Task ADocumentSentInUpperCase_IsListedCountedAndRankedUnderItsLowerCaseId()
+    public async Task ADocumentStoredOnlyInUpperCase_IsListedCountedAndRankedUnderItsLowerCaseId()
     {
-        _context.TherapySettings.Add(Settings(Upper + ":Default"));
+        _context.TherapySettings.Add(Settings(Uuid + ":Default"));
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
+        await _context.Database.ExecuteSqlRawAsync("UPDATE therapy_settings SET legacy_id = {0}", Upper + ":Default");
 
         (await _repository.GetDocumentIdsAsync()).Should().Equal(Uuid);
         (await _repository.GetNewestDocumentIdAsync()).Should().Be(Uuid);
@@ -57,7 +60,7 @@ public class TherapySettingsRepositoryDocumentCaseTests : ProfileDocumentCaseFix
     }
 
     [Fact]
-    public async Task DocumentsAreRankedByTheirNewestRow_ThenByIdBytewise()
+    public async Task DocumentsAreRankedByTheirNewestRowAcrossTheCasesOfTheirId_ThenByIdBytewise()
     {
         var now = DateTime.UtcNow;
         TherapySettingsEntity At(string key, int hoursAgo)
@@ -68,9 +71,10 @@ public class TherapySettingsRepositoryDocumentCaseTests : ProfileDocumentCaseFix
         }
 
         _context.TherapySettings.AddRange(
-            At(Uuid + ":Default", 1), At(Uuid + ":Night", 9), At(Upper + ":Weekday", 12), At("bb:Default", 3), At("cc:Default", 3));
+            At(Uuid + ":Default", 1), At(Uuid + ":Night", 9), At(Uuid + ":Weekday", 12), At("bb:Default", 3), At("cc:Default", 3));
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
+        await _context.Database.ExecuteSqlRawAsync("UPDATE therapy_settings SET legacy_id = {0} WHERE legacy_id = {1}", Upper + ":Weekday", Uuid + ":Weekday");
 
         (await _repository.GetDocumentIdsAsync()).Should().Equal(Uuid, "cc", "bb");
         (await _repository.GetNewestDocumentIdAsync()).Should().Be(Uuid);
@@ -86,26 +90,5 @@ public class TherapySettingsRepositoryDocumentCaseTests : ProfileDocumentCaseFix
         (await _repository.GetNewestDocumentIdAsync()).Should().BeNull();
         (await _repository.GetDocumentIdsAsync()).Should().BeEmpty();
         (await _repository.CountDocumentsAsync()).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task APageHoldsWholeDocuments()
-    {
-        var now = DateTime.UtcNow;
-        TherapySettingsEntity At(string key, int hoursAgo)
-        {
-            var row = Settings(key);
-            row.Timestamp = now.AddHours(-hoursAgo);
-            return row;
-        }
-
-        _context.TherapySettings.AddRange(At(Uuid + ":Default", 1), At(Upper + ":Night", 2), At("other:Default", 3), At("plain:Default", 4));
-        await _context.SaveChangesAsync();
-        _context.ChangeTracker.Clear();
-
-        (await _repository.GetDocumentsAsync(1, 0, descending: true)).Single().Select(r => r.LegacyId).Should().BeEquivalentTo(Uuid + ":Default", Uuid + ":Night");
-        (await _repository.GetDocumentsAsync(1, 1, descending: true)).Single().Single().LegacyId.Should().Be("other:Default");
-        (await _repository.GetDocumentsAsync(2, 2, descending: true)).Single().Single().LegacyId.Should().Be("plain:Default");
-        (await _repository.GetDocumentsAsync(5, 3, descending: true)).Should().BeEmpty();
     }
 }

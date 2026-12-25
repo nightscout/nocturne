@@ -130,7 +130,7 @@ public sealed class TenantLedTimeIndexPlanTests(TenantLedTimeIndexPlanTests.Seed
             name => name.StartsWith($"ix_{table}_tenant_"), "any other index holds the rows of every tenant");
     }
 
-    /// <summary>The plans of what <paramref name="read"/> sends, for its values and as the generic plan.</summary>
+    /// <summary>The plans of what <paramref name="read"/> sends, for the values it sends.</summary>
     private async Task<IReadOnlyList<JsonElement>> PlansAsync(Func<INocturneDbContextFactory, Task> read)
     {
         await using var conn = new NpgsqlConnection(db.AppConnectionString);

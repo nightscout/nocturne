@@ -21,7 +21,7 @@ internal static class WriteBackSendAcceptedQuery
         this IQueryable<T> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
         where T : class, IWriteBackSent
     {
-        var forms = LegacyIdCase.StoredAll(ids);
+        var forms = LegacyIdCase.LookupForms(ids);
         var rowIds = RowIds(ids);
         return (await rows.AsNoTracking().WhereSendAccepted()
                 .Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
@@ -35,7 +35,7 @@ internal static class WriteBackSendAcceptedQuery
         this IQueryable<T> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
         where T : class, IOriginalIdentified, IWriteBackFingerprinted
     {
-        var forms = LegacyIdCase.UpstreamForms(ids);
+        var forms = LegacyIdCase.LookupForms(ids);
         var rowIds = RowIds(ids);
         return (await rows.AsNoTracking().WhereSendAccepted()
                 .Where(e => (e.OriginalId != null && forms.Contains(e.OriginalId)) || rowIds.Contains(e.Id))
@@ -155,7 +155,7 @@ internal sealed class WriteBackSentStamp
     public async Task WriteAsync<T>(IQueryable<T> rows, CancellationToken ct)
         where T : class, IIdentified, IWriteBackSent
     {
-        var ids = LegacyIdCase.StoredAll(ByLegacyId.Keys);
+        var ids = LegacyIdCase.LookupForms(ByLegacyId.Keys);
         Guid[] rowIds = [.. ByRow.Keys];
         var found = await rows.AsNoTracking()
             .Where(e => (e.LegacyId != null && ids.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
@@ -169,12 +169,12 @@ internal sealed class WriteBackSentStamp
 
     /// <summary>
     /// Stamps the live rows among <paramref name="rows"/> a record names by their original id or their own.
-    /// An original id is not read under <see cref="LegacyIdCase.Stored"/>, so it is looked up in each form.
+    /// An original id is not read under <see cref="LegacyIdCase.Stored"/>, so it is looked up in that form.
     /// </summary>
     public async Task WriteByOriginalIdAsync<T>(IQueryable<T> rows, CancellationToken ct)
         where T : class, IOriginalIdentified, IWriteBackFingerprinted
     {
-        var ids = LegacyIdCase.UpstreamForms(ByLegacyId.Keys);
+        var ids = LegacyIdCase.LookupForms(ByLegacyId.Keys);
         Guid[] rowIds = [.. ByRow.Keys];
         var found = await rows.AsNoTracking()
             .Where(e => (e.OriginalId != null && ids.Contains(e.OriginalId)) || rowIds.Contains(e.Id))

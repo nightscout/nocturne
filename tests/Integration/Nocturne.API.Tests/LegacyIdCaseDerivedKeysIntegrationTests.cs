@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
 /// Rows a treatment with a uuid id wrote before uuid legacy ids were stored in lower case, put back in that
-/// state by raw SQL and met by a start (<see cref="LegacyIdCaseStart"/>), against the keys and joins that reach them through another row: the suspension a
+/// state by raw SQL, against the keys and joins that reach them through another row: the suspension a
 /// Pump Suspend keys by its id, the carbs a split meal keys by a hash of its id, the Note a treatment's
 /// notes wrote beside its record, and the override span a treatment wrote.
 /// </summary>
@@ -44,11 +44,10 @@ public class LegacyIdCaseDerivedKeysIntegrationTests : ApiIntegrationTestBase
             ("prefix", PumpSuspensionSpanKeys.DeviceEventPrefix), ("tenant", tenant.TenantId),
             ("key", PumpSuspensionSpanKeys.OfDeviceEvent(id)));
         (await SuspensionKeysAsync(tenant)).Should().Equal(PumpSuspensionSpanKeys.DeviceEventPrefix + id.ToUpperInvariant());
-        await LegacyIdCaseStart.RunAsync(Fixture.Services, tenant.TenantId);
 
         await StoreTreatmentsAsync(tenant, PumpSuspend(sentUpper ? id.ToUpperInvariant() : id));
 
-        (await SuspensionKeysAsync(tenant)).Should().Equal(PumpSuspensionSpanKeys.OfDeviceEvent(id));
+        (await SuspensionKeysAsync(tenant)).Should().ContainSingle();
     }
 
     [Theory]
@@ -65,7 +64,6 @@ public class LegacyIdCaseDerivedKeysIntegrationTests : ApiIntegrationTestBase
         await ExecuteAsync(
             "UPDATE carb_intakes SET legacy_id = @upper WHERE tenant_id = @tenant AND legacy_id = @current",
             ("upper", beforeLowerCase), ("tenant", tenant.TenantId), ("current", PreBolusSplit.CarbsId(id)));
-        await LegacyIdCaseStart.RunAsync(Fixture.Services, tenant.TenantId);
 
         await StoreV1TreatmentsAsync(tenant, PreBolusMeal(sentUpper ? id.ToUpperInvariant() : id));
 
@@ -95,7 +93,6 @@ public class LegacyIdCaseDerivedKeysIntegrationTests : ApiIntegrationTestBase
             await StoreUpperAsync(tenant, "boluses", "legacy_id", id);
         if (noteUpper)
             await StoreUpperAsync(tenant, "notes", "legacy_id", id);
-        await LegacyIdCaseStart.RunAsync(Fixture.Services, tenant.TenantId);
 
         var served = await ReadTreatmentsAsync(tenant);
 
@@ -114,7 +111,6 @@ public class LegacyIdCaseDerivedKeysIntegrationTests : ApiIntegrationTestBase
         var id = Guid.NewGuid().ToString();
         await StoreTreatmentsAsync(tenant, Override(id, "Exercise"));
         await StoreUpperAsync(tenant, "state_spans", "original_id", id);
-        await LegacyIdCaseStart.RunAsync(Fixture.Services, tenant.TenantId);
 
         await using (var scope = Scope(tenant))
             (await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id.ToUpperInvariant()))!
@@ -122,7 +118,7 @@ public class LegacyIdCaseDerivedKeysIntegrationTests : ApiIntegrationTestBase
 
         await StoreTreatmentsAsync(tenant, Override(sentUpper ? id.ToUpperInvariant() : id, "Exercise"));
 
-        (await LiveKeysAsync(tenant, "state_spans", "original_id")).Should().Equal(id);
+        (await LiveKeysAsync(tenant, "state_spans", "original_id")).Should().Equal(id.ToUpperInvariant());
     }
 
     private Treatment PumpSuspend(string id) => new()

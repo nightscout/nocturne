@@ -89,6 +89,12 @@
       </ul>
     </li>
     <li data-install-step="5">
+      The Docker Compose bundle reports the disk of its own server, which does not hold your
+      database. On <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">nocturne-api</code>, set
+      <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DbSize__DataPath: ""</code>. Otherwise,
+      administrators see the free space of the wrong disk.
+    </li>
+    <li data-install-step="6">
       Start Nocturne. If a role is missing or misconfigured, the startup error will inline the exact
       SQL needed to fix it.
     </li>
@@ -105,12 +111,6 @@
       No role has <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">SUPERUSER</code> or
       <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">BYPASSRLS</code>. Nocturne refuses to
       start if the runtime role can bypass Row Level Security.
-    </li>
-    <li>
-      The Docker Compose bundle reads the free disk space of its own server, which does not hold
-      your database. Set
-      <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DbSize__DataPath: ""</code>
-      on <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">nocturne-api</code> to turn this off.
     </li>
     <li>
       On managed PostgreSQL services (RDS, Cloud SQL, Supabase, Neon), run the script as the

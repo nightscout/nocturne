@@ -12,7 +12,9 @@ namespace Nocturne.API.Services.Platform;
 /// <remarks>
 /// The room of one disk goes up and down by itself as PostgreSQL recycles its log, so the notice ends at a higher mark
 /// than it starts at. Each time the disk runs low is an occurrence of its own, named by the time it began, which the
-/// job keeps in its cursor. A disk that cannot be read now changes nothing.
+/// job keeps in its cursor. The run that finds the disk low only keeps that time, and the next one, due at once, sends:
+/// a run that fails part way loses its cursor, so an occurrence it named itself would be sent again to those already
+/// told. A disk that cannot be read now changes nothing.
 /// </remarks>
 public class LowDiskNoticeJob(IDatabaseDisk disk, OwnerNotices notices) : IScheduledJob
 {
@@ -41,7 +43,10 @@ public class LowDiskNoticeJob(IDatabaseDisk disk, OwnerNotices notices) : ISched
         if (space is not null || !disk.IsNamed)
         {
             var low = space is not null && space.FreeBytes < (lowSince is null ? LowBytes : RoomAgainBytes);
-            lowSince = low ? lowSince ?? run.StartedAt : null;
+            if (low && lowSince is null)
+                return JobOutcome.Resume(new JobCursor(At: run.StartedAt), run.StartedAt);
+
+            lowSince = low ? lowSince : null;
             await notices.ReconcilePlatformAdminsAsync(NoticeOf(lowSince ?? run.StartedAt), clear: !low, AuditEndpoint, ct);
         }
 

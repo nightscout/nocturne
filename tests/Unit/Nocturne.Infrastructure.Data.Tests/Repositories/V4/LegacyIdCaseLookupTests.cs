@@ -64,24 +64,29 @@ public class LegacyIdCaseLookupTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ALiveRowIsFoundByEitherCaseOfItsUuid_AndReadInLowerCase(bool sentUpper)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ALiveRowIsFoundByEitherCaseOfItsUuid_AndReadInLowerCase(bool storedUpper, bool sentUpper)
     {
-        var row = Seed(Uuid, deleted: false);
+        var row = Seed(Uuid, deleted: false, storedUpper);
         var sent = sentUpper ? Uuid.ToUpperInvariant() : Uuid;
 
         (await _bgChecks.GetByLegacyIdAsync(sent))!.LegacyId.Should().Be(Uuid);
         (await _bgChecks.GetByLegacyIdsAsync([sent])).Select(r => r.Id).Should().Equal(row.Id);
+        (await _context.BGChecks.AsNoTracking().SingleAsync()).LegacyId.Should().Be(Uuid, "a row is read in lower case");
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ADeletedRowIsATombstoneUnderEitherCaseOfItsUuid(bool sentUpper)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ADeletedRowIsATombstoneUnderEitherCaseOfItsUuid(bool storedUpper, bool sentUpper)
     {
         Seed("Uploader-ABC", deleted: true);
-        var row = Seed(Uuid, deleted: true);
+        var row = Seed(Uuid, deleted: true, storedUpper);
         var sent = sentUpper ? Uuid.ToUpperInvariant() : Uuid;
 
         (await _bgChecks.GetTombstonesAsync(sent)).Select(t => t.Id).Should().Equal(row.Id);
@@ -102,11 +107,11 @@ public class LegacyIdCaseLookupTests : IDisposable
     {
         var table = Table;
         foreach (var kind in new[] { RecreationBlockKind.LegacyId, RecreationBlockKind.OriginalId })
-            _context.RecreationBlocks.Add(new RecreationBlockEntity { TenantId = TenantId, RecordTable = table, KeyKind = kind, Key = Uuid });
+            _context.RecreationBlocks.Add(new RecreationBlockEntity { TenantId = TenantId, RecordTable = table, KeyKind = kind, Key = Uuid.ToUpperInvariant() });
         await _context.SaveChangesAsync();
 
-        (await _context.HeldKeysAsync<BGCheckEntity>(RecreationBlockKind.LegacyId, [Uuid.ToUpperInvariant()])).Should().Equal(Uuid.ToUpperInvariant());
-        (await _context.HeldKeysAsync<BGCheckEntity>(RecreationBlockKind.OriginalId, [Uuid.ToUpperInvariant()])).Should().BeEmpty();
+        (await _context.HeldKeysAsync<BGCheckEntity>(RecreationBlockKind.LegacyId, [Uuid])).Should().Equal(Uuid);
+        (await _context.HeldKeysAsync<BGCheckEntity>(RecreationBlockKind.OriginalId, [Uuid])).Should().BeEmpty();
     }
 
     [Fact]
@@ -114,17 +119,14 @@ public class LegacyIdCaseLookupTests : IDisposable
     {
         _context.RecreationBlocks.Add(new RecreationBlockEntity
         {
-            TenantId = TenantId,
-            RecordTable = Table,
-            KeyKind = RecreationBlockKind.LegacyId,
-            Key = "Uploader-ABC",
+            TenantId = TenantId, RecordTable = Table, KeyKind = RecreationBlockKind.LegacyId, Key = "Uploader-ABC",
         });
         await _context.SaveChangesAsync();
 
         (await _bgChecks.GetDeletedLegacyIdsAsync(["Uploader-ABC", "Uploader-DEF"])).Should().Equal("Uploader-ABC");
     }
 
-    private BGCheckEntity Seed(string legacyId, bool deleted)
+    private BGCheckEntity Seed(string legacyId, bool deleted, bool storedUpper = false)
     {
         var entity = new BGCheckEntity
         {
@@ -140,6 +142,9 @@ public class LegacyIdCaseLookupTests : IDisposable
         _context.BGChecks.Add(entity);
         _context.SaveChanges();
         _context.ChangeTracker.Clear();
+        if (storedUpper)
+            _context.Database.ExecuteSqlRaw(
+                $"UPDATE {Table} SET legacy_id = upper(legacy_id) WHERE legacy_id = {{0}}", LegacyIdCase.Stored(legacyId)!);
         return entity;
     }
 

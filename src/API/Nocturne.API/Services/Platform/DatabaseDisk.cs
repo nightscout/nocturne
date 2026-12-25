@@ -39,7 +39,6 @@ public sealed class DatabaseDisk(IOptions<DbSizeOptions> options, ILogger<Databa
 
         try
         {
-            // A path that does not exist would be read as the disk of nothing in particular on some systems.
             if (!Directory.Exists(_path))
                 throw new DirectoryNotFoundException($"{_path} does not exist.");
 

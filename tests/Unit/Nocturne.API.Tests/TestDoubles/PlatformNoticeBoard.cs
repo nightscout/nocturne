@@ -28,6 +28,9 @@ internal sealed class PlatformNoticeBoard
     /// <summary>The notices that stand, which a test can add to.</summary>
     public List<InAppNotification> Active { get; } = [];
 
+    /// <summary>A person whose notices cannot be stored.</summary>
+    public string? Refused { get; set; }
+
     public ListLogger<OwnerNotices> Log { get; } = new();
 
     public async Task<JobOutcome> RunAsync(
@@ -42,6 +45,11 @@ internal sealed class PlatformNoticeBoard
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string kind, string version, Guid tenantId, Guid subjectId, CancellationToken _) =>
                 _claims.Add((kind, version, tenantId, subjectId)));
+        ledger.Setup(l => l.ReleaseAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback((string kind, string version, Guid tenantId, Guid subjectId, CancellationToken _) =>
+                _claims.Remove((kind, version, tenantId, subjectId)))
+            .Returns(Task.CompletedTask);
 
         var repository = new Mock<IInAppNotificationRepository>();
         repository.Setup(r => r.GetActiveBySourceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -70,6 +78,8 @@ internal sealed class PlatformNoticeBoard
                     string? _, string? _, string? subtitle, string? sourceId, List<NotificationActionDto>? _,
                     ResolutionConditions? _, Dictionary<string, object>? _, CancellationToken _) =>
             {
+                if (userId == Refused)
+                    throw new InvalidOperationException("refused");
                 Sent.Add((tenant.TenantId, userId, type.ToWireString(), title, subtitle));
                 Active.Add(new InAppNotification { Id = Guid.NewGuid(), UserId = userId, Type = type.ToWireString(), SourceId = sourceId });
             })

@@ -28,7 +28,10 @@ public class LegacyKeyCaseTests : ProfileDocumentCaseFixture
         LegacyKeyCase.Stored<BGCheckEntity>(Upper + ":Weekday-ABC").Should().Be(Upper + ":Weekday-ABC");
         LegacyKeyCase.Stored<BGCheckEntity>(Upper).Should().Be(Uuid);
 
-        LegacyKeyCase.StoredAll<TherapySettingsEntity>([Uuid + ":a", Upper + ":a"]).Should().Equal(Uuid + ":a");
-        LegacyKeyCase.StoredAll<BGCheckEntity>([Upper, Upper + ":a"]).Should().Equal(Uuid, Upper + ":a");
+        LegacyKeyCase.LookupForms<TherapySettingsEntity>(Uuid + ":a").Should().Equal(Uuid + ":a", Upper + ":a");
+        LegacyKeyCase.LookupForms<BGCheckEntity>(Uuid + ":a").Should().Equal(Uuid + ":a");
+        LegacyKeyCase.LookupForms<TherapySettingsEntity>([Uuid + ":a", Upper + ":a"]).Should().Equal(Uuid + ":a", Upper + ":a");
+        LegacyKeyCase.LookupForms<BGCheckEntity>([Uuid]).Should().Equal(Uuid, Upper);
+        LegacyKeyCase.LookupForms<BGCheckEntity>([Uuid + ":a"]).Should().Equal(Uuid + ":a");
     }
 }

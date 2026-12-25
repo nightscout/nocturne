@@ -185,7 +185,7 @@ public class ProfileProjectionService : IProfileProjectionService
 
             foreach (var id in named)
             {
-                if (byLegacyId.GetValueOrDefault(LegacyIdCase.Stored(id)!) is { } row)
+                if (LegacyIdCase.LookupForms(id).Select(form => byLegacyId.GetValueOrDefault(form)).FirstOrDefault(row => row is not null) is { } row)
                     resolved[id] = new Resolved(TherapySettings.DocumentIdOf(row), null);
             }
         }

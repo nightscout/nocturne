@@ -16,11 +16,11 @@ public class RecreationBlockStoreDocumentCaseTests : ProfileDocumentCaseFixture
     {
         var table = _context.Model.FindEntityType(typeof(TherapySettingsEntity))!.GetTableName()!;
         foreach (var kind in new[] { RecreationBlockKind.LegacyId, RecreationBlockKind.OriginalId })
-            _context.RecreationBlocks.Add(new RecreationBlockEntity { TenantId = TenantId, RecordTable = table, KeyKind = kind, Key = Uuid + ":Night" });
+            _context.RecreationBlocks.Add(new RecreationBlockEntity { TenantId = TenantId, RecordTable = table, KeyKind = kind, Key = Upper + ":Night" });
         await _context.SaveChangesAsync();
 
-        (await _context.HeldKeysAsync<TherapySettingsEntity>(RecreationBlockKind.LegacyId, [Upper + ":Night"])).Should().Equal(Upper + ":Night");
-        (await _context.HeldKeysAsync<TherapySettingsEntity>(RecreationBlockKind.OriginalId, [Upper + ":Night"])).Should().BeEmpty();
+        (await _context.HeldKeysAsync<TherapySettingsEntity>(RecreationBlockKind.LegacyId, [Uuid + ":Night"])).Should().Equal(Uuid + ":Night");
+        (await _context.HeldKeysAsync<TherapySettingsEntity>(RecreationBlockKind.OriginalId, [Uuid + ":Night"])).Should().BeEmpty();
         (await _context.BlockedDocumentIdsAsync<TherapySettingsEntity>([Uuid])).Should().Equal(Uuid);
         (await _context.BlockedDocumentIdsAsync<TherapySettingsEntity>([Upper])).Should().Equal(Uuid);
         (await _context.BlockedDocumentIdsAsync<TherapySettingsEntity>()).Should().Equal(Uuid);

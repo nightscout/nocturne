@@ -50,9 +50,12 @@ public class LegacyIdCaseTests
         LegacyIdCase.Stored(id).Should().Be(stored);
 
     [Fact]
-    public void AListOfIdsIsLookedUpInTheStoredFormOfEachAlone() =>
-        LegacyIdCase.StoredAll([Dashed, Dashed.ToLowerInvariant(), "507F1F77BCF86CD799439011", "x"])
-            .Should().Equal(Dashed.ToLowerInvariant(), "507F1F77BCF86CD799439011", "x");
+    public void LookupFormsAsksForTheLowerAndUpperCaseOfAUuidAndForAnyOtherIdAsSent()
+    {
+        LegacyIdCase.LookupForms("0b8E9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b").Should().Equal(Dashed.ToLowerInvariant(), Dashed);
+        LegacyIdCase.LookupForms("507F1F77BCF86CD799439011").Should().Equal("507F1F77BCF86CD799439011");
+        LegacyIdCase.LookupForms([Dashed, Dashed.ToLowerInvariant(), "x"]).Should().Equal(Dashed.ToLowerInvariant(), Dashed, "x");
+    }
 
     [Fact]
     public void AnUpstreamCopyIsNamedInAnyCaseOfAUuidAndOnlyExactlyOtherwise()
@@ -65,8 +68,6 @@ public class LegacyIdCaseTests
         LegacyIdCase.UpstreamForms("0b8E9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b")
             .Should().Equal("0b8E9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b", Dashed.ToLowerInvariant(), Dashed);
         LegacyIdCase.UpstreamForms("MyUploader-ABC").Should().Equal("MyUploader-ABC");
-        LegacyIdCase.UpstreamForms([Dashed.ToLowerInvariant(), Dashed, "MyUploader-ABC"])
-            .Should().Equal(Dashed.ToLowerInvariant(), Dashed, "MyUploader-ABC");
     }
 
     [Fact]
@@ -85,10 +86,15 @@ public class LegacyIdCaseTests
     }
 
     [Fact]
-    public void AKeyDerivedFromAUuidIsBuiltFromItsLowerCaseAndTheCarbsOfASplitMealAreAlsoKnownByTheHashOfItsUpperCase()
+    public void AKeyDerivedFromAUuidIsBuiltFromItsLowerCaseAndLookedUpUnderBothCases()
     {
         PumpSuspensionSpanKeys.OfDeviceEvent(Dashed).Should().Be(PumpSuspensionSpanKeys.DeviceEventPrefix + Dashed.ToLowerInvariant());
-        PumpSuspensionSpanKeys.OfDeviceEvent("MyUploader-ABC").Should().Be(PumpSuspensionSpanKeys.DeviceEventPrefix + "MyUploader-ABC");
+        PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(Dashed)).Should().Equal(
+            PumpSuspensionSpanKeys.DeviceEventPrefix + Dashed.ToLowerInvariant(),
+            PumpSuspensionSpanKeys.DeviceEventPrefix + Dashed);
+        PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent("MyUploader-ABC"))
+            .Should().Equal(PumpSuspensionSpanKeys.DeviceEventPrefix + "MyUploader-ABC");
+        PumpSuspensionSpanKeys.LookupForms("pump-mode:x").Should().Equal("pump-mode:x");
 
         PreBolusSplit.CarbsId(Dashed).Should().Be(PreBolusSplit.CarbsId(Dashed.ToLowerInvariant()));
         PreBolusSplit.CarbsIdLookupForms(Dashed).Should().HaveCount(2).And.StartWith(PreBolusSplit.CarbsId(Dashed));
@@ -137,9 +143,15 @@ public class LegacyIdCaseTests
         LegacyIdCase.DocumentIdOf(key).Should().Be(document);
 
     [Fact]
-    public void AListOfDocumentKeysIsLookedUpInTheStoredFormOfEachAlone() =>
-        LegacyIdCase.StoredDocumentKeys([Dashed + ":Weekday-ABC", Dashed.ToLowerInvariant() + ":Weekday-ABC", Dashed, "507F1F77BCF86CD799439011:Default"])
-            .Should().Equal(Dashed.ToLowerInvariant() + ":Weekday-ABC", Dashed.ToLowerInvariant(), "507F1F77BCF86CD799439011:Default");
+    public void ADocumentKeyIsLookedUpUnderItsStoredFormAndTheFormWithItsDocumentIdInUpperCase()
+    {
+        LegacyIdCase.DocumentKeyLookupForms("0b8E9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b:Weekday-abc")
+            .Should().Equal(Dashed.ToLowerInvariant() + ":Weekday-abc", Dashed + ":Weekday-abc");
+        LegacyIdCase.DocumentKeyLookupForms("507F1F77BCF86CD799439011:Default").Should().Equal("507F1F77BCF86CD799439011:Default");
+        LegacyIdCase.DocumentKeyLookupForms(Dashed).Should().Equal(Dashed.ToLowerInvariant(), Dashed);
+        LegacyIdCase.DocumentKeyLookupForms([Dashed + ":a", Dashed.ToLowerInvariant() + ":a", "x"])
+            .Should().Equal(Dashed.ToLowerInvariant() + ":a", Dashed + ":a", "x");
+    }
 
     [Theory]
     [InlineData(Dashed + ":Default", true)]

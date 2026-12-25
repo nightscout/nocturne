@@ -77,16 +77,41 @@ public class LowDiskNoticeJobTests
         _board.Active.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task An_admin_already_told_is_not_told_again_when_the_notice_of_another_fails()
+    {
+        _board.Refused = PlatformNoticeBoard.Second.SubjectId.ToString();
+        for (var i = 0; i < 3; i++)
+        {
+            var run = () => RunAsync(Gib);
+            await run.Should().ThrowAsync<InvalidOperationException>();
+            _now += TimeSpan.FromMinutes(1);
+        }
+
+        _board.Refused = null;
+        await RunAsync(Gib);
+
+        _board.Sent.Select(n => n.UserId).Should().BeEquivalentTo(
+            [PlatformNoticeBoard.First.SubjectId.ToString(), PlatformNoticeBoard.Second.SubjectId.ToString()]);
+    }
+
+    /// <summary>Runs the job until it waits for its next check, keeping the cursor of each run that succeeds.</summary>
     private async Task RunAsync(long? free, bool named = true)
     {
         var disk = new Mock<IDatabaseDisk>();
         disk.SetupGet(d => d.IsNamed).Returns(named);
         disk.Setup(d => d.Read()).Returns(free is { } bytes ? new DiskSpace(10 * Gib, 10 * Gib - bytes, bytes) : null);
 
-        var outcome = await _board.RunAsync(notices => new LowDiskNoticeJob(disk.Object, notices), _now, _cursor);
+        JobOutcome.Resumed next;
+        do
+        {
+            var outcome = await _board.RunAsync(notices => new LowDiskNoticeJob(disk.Object, notices), _now, _cursor);
+            next = outcome.Should().BeOfType<JobOutcome.Resumed>().Subject;
+            _cursor = next.Cursor;
+        }
+        while (next.NextDueAt == _now);
 
-        var next = outcome.Should().BeOfType<JobOutcome.Resumed>().Subject;
         next.NextDueAt.Should().Be(_now + LowDiskNoticeJob.CheckInterval);
-        (_now, _cursor) = (next.NextDueAt, next.Cursor);
+        _now = next.NextDueAt;
     }
 }

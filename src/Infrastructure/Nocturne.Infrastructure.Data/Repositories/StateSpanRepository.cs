@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -369,13 +370,13 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default
     )
     {
-        var stored = LegacyIdCase.Stored(id)!;
+        var forms = LegacyIdCase.LookupForms(id);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         if (db.IsShareContext)
             return null;
 
         var entity = await Readable(db).FirstOrDefaultAsync(
-            s => s.LegacyId == stored,
+            s => s.LegacyId != null && forms.Contains(s.LegacyId),
             cancellationToken
         );
 
@@ -466,7 +467,7 @@ public class StateSpanRepository : IStateSpanRepository
             return new SpanUpdate(false, [.. stateSpans.Select(_ => (StateSpan?)null)], [], []);
 
         var guids = ids.Select(id => Guid.TryParse(id, out var guid) ? guid : (Guid?)null).OfType<Guid>().ToList();
-        var forms = LegacyIdCase.StoredAll(ids);
+        var forms = LegacyIdCase.LookupForms(ids);
         var named = db.StateSpans.Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || guids.Contains(s.Id));
         var entities = await named.ToListAsync(cancellationToken);
         HashSet<StateSpanEntity> hidden = new(ReferenceEqualityComparer.Instance);
@@ -481,7 +482,7 @@ public class StateSpanRepository : IStateSpanRepository
         // A mark one kept from when the window showed it does not say that this write reopens it.
         foreach (var span in hidden)
             span.ReopenedIntoWindow = false;
-        var byOriginalId = entities.Where(e => e.LegacyId != null).ToDictionary(e => e.LegacyId!, StringComparer.Ordinal);
+        var byOriginalId = FirstArrivedByKey(entities.Where(e => e.LegacyId != null));
         var byId = entities.ToDictionary(e => e.Id.ToString(), StringComparer.OrdinalIgnoreCase);
         var superseders = await SupersedersOfAsync(db, entities, hidden, cancellationToken);
         var settlement = new StateSpanSettlement(db, entities, superseders);
@@ -544,7 +545,7 @@ public class StateSpanRepository : IStateSpanRepository
         if (sent.Count == 0)
             return [];
 
-        var ids = LegacyIdCase.StoredAll(sent.Keys);
+        var ids = LegacyIdCase.LookupForms(sent.Keys);
         string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -645,7 +646,7 @@ public class StateSpanRepository : IStateSpanRepository
         if (originalIds.Count == 0)
             return [];
 
-        var forms = LegacyIdCase.StoredAll(originalIds);
+        var forms = LegacyIdCase.LookupForms(originalIds);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var rows = await db.StateSpans.AsNoTracking()
             .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
@@ -701,7 +702,7 @@ public class StateSpanRepository : IStateSpanRepository
         DateTime? first = endingAt.Count == 0 ? null : endingAt.Min();
         DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
         DateTime? from = endingAt.Concat(firstSuspensionAfter).Select(t => (DateTime?)t).Min();
-        var keys = LegacyIdCase.StoredAll(originalIds);
+        var keys = LegacyIdCase.LookupForms(originalIds);
         if (!db.Database.IsNpgsql())
         {
             var candidates = await FoldRows(db, category)
@@ -1086,13 +1087,12 @@ public class StateSpanRepository : IStateSpanRepository
         if (originalIds.Count == 0)
             return new Dictionary<string, StateSpanEntity>(StringComparer.Ordinal);
 
-        var forms = LegacyIdCase.StoredAll(originalIds);
-        var governing = (await db.StateSpans
-                .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
-                .ToListAsync(cancellationToken))
-            .ToDictionary(s => s.LegacyId!, StringComparer.Ordinal);
+        var forms = LegacyIdCase.LookupForms(originalIds);
+        var governing = FirstArrivedByKey(await db.StateSpans
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+            .ToListAsync(cancellationToken));
 
-        var unheld = forms.Where(form => !governing.ContainsKey(form)).ToList();
+        var unheld = forms.Where(form => !governing.ContainsKey(LegacyIdCase.Stored(form)!)).ToList();
         if (unheld.Count == 0)
             return governing;
 
@@ -1205,6 +1205,18 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
+    /// Each of <paramref name="spans"/> by its original id. Two live spans read under one key hold one uuid in
+    /// two cases, which the legacy id backfill job resolves to the one that arrived first, so that one is kept.
+    /// </summary>
+    private static Dictionary<string, StateSpanEntity> FirstArrivedByKey(IEnumerable<StateSpanEntity> spans)
+    {
+        var byKey = new Dictionary<string, StateSpanEntity>(StringComparer.Ordinal);
+        foreach (var span in spans.OrderBy(s => s.SysCreatedAt).ThenBy(s => s.Id))
+            byKey.TryAdd(span.LegacyId!, span);
+        return byKey;
+    }
+
+    /// <summary>
     /// The governing rows of the ids <paramref name="governing"/> lacks that a history-clamped writer cannot
     /// see, added to <paramref name="governing"/>. The unique legacy-id index spans the whole tenant, so an
     /// insert beside one fails with 23505 however the clamp reads. The writer's span overwrites the row, and
@@ -1296,8 +1308,8 @@ public class StateSpanRepository : IStateSpanRepository
         string id,
         CancellationToken cancellationToken)
     {
-        var stored = LegacyIdCase.Stored(id)!;
-        var entity = await spans.FirstOrDefaultAsync(s => s.LegacyId == stored, cancellationToken);
+        var forms = LegacyIdCase.LookupForms(id);
+        var entity = await spans.FirstOrDefaultAsync(s => s.LegacyId != null && forms.Contains(s.LegacyId), cancellationToken);
         if (entity == null && Guid.TryParse(id, out var guidId))
             entity = await spans.FirstOrDefaultAsync(s => s.Id == guidId, cancellationToken);
         return entity;
@@ -1827,8 +1839,12 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <summary>
     /// The keys of the <see cref="KeyedToRecordsFrom"/> spans dated later than their record arrived, each with that
-    /// arrival. One join for each kind of key, so that each compares two columns.
+    /// arrival. One join for each form a key takes, so that each compares two columns.
     /// </summary>
+    /// <remarks>
+    /// Two events that hold one uuid in two cases, which the legacy id backfill job resolves, both match its span, and
+    /// the earlier arrival is taken even when the later event opened the span.
+    /// </remarks>
     private static async Task<Dictionary<string, DateTime>> UncarriedFromAsync(
         NocturneDbContext db, DateTime from, PumpFoldSpans which, CancellationToken ct)
     {
@@ -1838,11 +1854,16 @@ public class StateSpanRepository : IStateSpanRepository
         var suspends = db.DeviceEvents.AsNoTracking()
             .Where(e => e.Timestamp >= from && e.EventType == suspend)
             .Where(DeviceEventRepository.ReadByTheSuspensionFold);
+        var uuids = suspends.Where(e => Regex.IsMatch(e.LegacyId!, LegacyIdCase.UuidShapedPattern));
         var arrivals = new Dictionary<string, DateTime>(StringComparer.Ordinal);
 
         await AddAsync(live.Join(snapshots, s => s.LegacyId!, p => PumpSuspensionSpanKeys.StatusPrefix + p.Id.ToString(),
             (s, p) => new SpanArrival { Key = s.LegacyId!, StoredAt = s.CreatedAt, ArrivedAt = p.SysCreatedAt }));
         await AddAsync(live.Join(suspends, s => s.LegacyId!, e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId,
+            (s, e) => new SpanArrival { Key = s.LegacyId!, StoredAt = s.CreatedAt, ArrivedAt = e.SysCreatedAt }));
+        await AddAsync(live.Join(uuids, s => s.LegacyId!, e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToLower(),
+            (s, e) => new SpanArrival { Key = s.LegacyId!, StoredAt = s.CreatedAt, ArrivedAt = e.SysCreatedAt }));
+        await AddAsync(live.Join(uuids, s => s.LegacyId!, e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToUpper(),
             (s, e) => new SpanArrival { Key = s.LegacyId!, StoredAt = s.CreatedAt, ArrivedAt = e.SysCreatedAt }));
         if (which == PumpFoldSpans.SuspensionsAndLoopModes)
         {
@@ -1886,17 +1907,19 @@ public class StateSpanRepository : IStateSpanRepository
         if (keys.Length == 0)
             return [];
 
-        await db.PlanForEachArrayAsync(keys.Length, token);
-        var refolded = await Refolded(db.StateSpans, spans).Where(s => keys.Contains(s.LegacyId!)).ToListAsync(token);
-        var uncarried = refolded.Where(s => added.Contains(s.Id) || s.CreatedAt > opened[s.LegacyId!]).ToList();
+        var keyOf = KeysByForm(keys);
+        string[] forms = [.. keyOf.Keys];
+        await db.PlanForEachArrayAsync(forms.Length, token);
+        var refolded = await Refolded(db.StateSpans, spans).Where(s => forms.Contains(s.LegacyId!)).ToListAsync(token);
+        var uncarried = refolded.Where(s => added.Contains(s.Id) || s.CreatedAt > opened[keyOf[s.LegacyId!]]).ToList();
         if (uncarried.Count == 0)
             return [];
 
-        var deleted = await DeletedRowsAsync(db, [.. uncarried.Select(s => s.LegacyId!).Distinct(StringComparer.Ordinal)], token);
+        var deleted = await DeletedRowsAsync(db, [.. uncarried.Select(s => keyOf[s.LegacyId!])], token);
         List<StateSpanEntity> written = [];
         foreach (var span in uncarried)
         {
-            var key = span.LegacyId!;
+            var key = keyOf[span.LegacyId!];
             var arrived = opened[key];
             var metadata = deleted.TryGetValue(key, out var rows)
                 ? WithMetadataOfReplaced(span.MetadataJson, rows, arrived)
@@ -2047,15 +2070,21 @@ public class StateSpanRepository : IStateSpanRepository
             .Where(e => e.Timestamp >= from && e.EventType == suspend)
             .Where(DeviceEventRepository.ReadByTheSuspensionFold);
         var events = suspends.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId);
+        // Either side may not be lower-cased yet; in memory, PumpSuspensionSpanKeys.LookupForms.
+        var uuids = suspends.Where(e => Regex.IsMatch(e.LegacyId!, LegacyIdCase.UuidShapedPattern));
+        var lowerUuids = uuids.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToLower());
+        var upperUuids = uuids.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToUpper());
         if (which == PumpFoldSpans.Suspensions)
         {
             return Refolded(db.StateSpans, which)
-                .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!));
+                .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!)
+                    || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!));
         }
 
         var modes = snapshots.Select(p => PumpModeSpanKeys.Prefix + p.Id.ToString());
         return Refolded(db.StateSpans, which)
-            .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!) || modes.Contains(s.LegacyId!));
+            .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!)
+                || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!) || modes.Contains(s.LegacyId!));
     }
 
     /// <summary>What a row the system deleted held, and when the store dated it.</summary>
@@ -2065,19 +2094,34 @@ public class StateSpanRepository : IStateSpanRepository
     private static async Task<Dictionary<string, List<ReplacedRow>>> DeletedRowsAsync(
         NocturneDbContext db, string[] keys, CancellationToken ct)
     {
+        var keyOf = KeysByForm(keys);
+        string[] forms = [.. keyOf.Keys];
         return (await db.StateSpans.IncludingDeleted().AsNoTracking()
                 .Where(s => s.DeletedAt != null
                     && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)
-                    && keys.Contains(s.LegacyId!))
+                    && forms.Contains(s.LegacyId!))
                 .Select(s => new { s.LegacyId, s.DeletedAt, s.StartTimestamp, s.EndTimestamp, s.MetadataJson, s.CreatedAt })
                 .ToListAsync(ct))
-            .GroupBy(s => s.LegacyId!, StringComparer.Ordinal)
+            .GroupBy(s => keyOf[s.LegacyId!], StringComparer.Ordinal)
             .ToDictionary(
                 g => g.Key,
                 g => g.OrderByDescending(s => s.DeletedAt)
                     .Select(s => new ReplacedRow(s.StartTimestamp, s.EndTimestamp, s.MetadataJson, s.CreatedAt))
                     .ToList(),
                 StringComparer.Ordinal);
+    }
+
+    /// <summary>Each of <paramref name="keys"/> under every form a span of it may be held under (<see cref="PumpSuspensionSpanKeys.LookupForms"/>).</summary>
+    private static Dictionary<string, string> KeysByForm(IEnumerable<string> keys)
+    {
+        var keyOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var key in keys)
+        {
+            foreach (var form in PumpSuspensionSpanKeys.LookupForms(key))
+                keyOf.TryAdd(form, key);
+        }
+
+        return keyOf;
     }
 
     /// <summary><paramref name="metadata"/> with each key of <paramref name="carried"/> it lacks.</summary>
@@ -2125,7 +2169,7 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var rowIds = ids.Select(id => Guid.TryParse(id, out var rowId) ? rowId : (Guid?)null).ToList();
-        var forms = LegacyIdCase.StoredAll(ids);
+        var forms = LegacyIdCase.LookupForms(ids);
         var deleted = await db.StateSpans.IncludingDeleted().AsNoTracking()
             .WhereCategoryIsCurrent()
             .Where(s => s.DeletedAt != null
@@ -2207,16 +2251,17 @@ public class StateSpanRepository : IStateSpanRepository
     private static async Task<IReadOnlySet<string>> UserDeletedKeysAsync(
         NocturneDbContext db, IReadOnlyCollection<string> keys, CancellationToken ct)
     {
-        string[] asked = [.. keys];
+        var keyOf = KeysByForm(keys);
+        string[] forms = [.. keyOf.Keys];
         var deleted = await db.WriteWithHistoryClampLiftedAsync(
-            lifted => db.ReadPlannedForAsync(asked.Length, token => db.UserTombstones<StateSpanEntity>()
+            lifted => db.ReadPlannedForAsync(forms.Length, token => db.UserTombstones<StateSpanEntity>()
                 .WhereCategoryIsCurrent()
-                .Where(s => asked.Contains(s.LegacyId!))
+                .Where(s => forms.Contains(s.LegacyId!))
                 .Select(s => s.LegacyId!)
                 .ToListAsync(token), lifted),
             ct);
-        var erased = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, asked, ct);
-        return deleted.Concat(erased).ToHashSet(StringComparer.Ordinal);
+        var erased = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, forms, ct);
+        return deleted.Concat(erased).Select(form => keyOf[form]).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
@@ -2225,7 +2270,7 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var forms = LegacyIdCase.StoredAll(originalIds);
+        var forms = LegacyIdCase.LookupForms(originalIds);
         var taken = await db.StateSpans.IncludingDeleted().AsNoTracking()
             .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)
                 && (s.DeletedAt == null || EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
@@ -2253,7 +2298,7 @@ public class StateSpanRepository : IStateSpanRepository
             return [];
 
         const string category = nameof(StateSpanCategory.Override);
-        var forms = LegacyIdCase.StoredAll(rows.Select(r => r.Key).Distinct());
+        var forms = LegacyIdCase.LookupForms(rows.Select(r => r.Key).Distinct());
         var spans = await db.StateSpans.IncludingDeleted().AsNoTracking()
             .Where(s => s.DeletedAt != null && s.Category == category && s.LegacyId != null && forms.Contains(s.LegacyId))
             .Select(s => new { Row = s, ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) })

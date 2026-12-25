@@ -37,41 +37,25 @@ public class DecomposedTreatmentKeysTests : IDisposable
 
     private static BolusEntity Bolus(string legacyId, string source, string? fingerprint = null) => new()
     {
-        Id = Guid.CreateVersion7(),
-        Timestamp = Stamp,
-        Insulin = 1,
-        DataSource = source,
-        LegacyId = legacyId,
+        Id = Guid.CreateVersion7(), Timestamp = Stamp, Insulin = 1, DataSource = source, LegacyId = legacyId,
         UpstreamFingerprint = fingerprint,
     };
 
     private static NoteEntity Note(string legacyId, string source) => new()
     {
-        Id = Guid.CreateVersion7(),
-        Timestamp = Stamp,
-        Text = "note",
-        DataSource = source,
-        LegacyId = legacyId,
+        Id = Guid.CreateVersion7(), Timestamp = Stamp, Text = "note", DataSource = source, LegacyId = legacyId,
     };
 
     private static CarbIntakeEntity Carbs(string legacyId, string source, string? fingerprint = null) => new()
     {
-        Id = Guid.CreateVersion7(),
-        Timestamp = Stamp,
-        Carbs = 10,
-        DataSource = source,
-        LegacyId = legacyId,
+        Id = Guid.CreateVersion7(), Timestamp = Stamp, Carbs = 10, DataSource = source, LegacyId = legacyId,
         UpstreamFingerprint = fingerprint,
     };
 
     private static StateSpanEntity Override(string legacyId, string source) => new()
     {
-        Id = Guid.CreateVersion7(),
-        Category = nameof(StateSpanCategory.Override),
-        State = "Custom",
-        StartTimestamp = Stamp,
-        Source = source,
-        LegacyId = legacyId,
+        Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Override), State = "Custom",
+        StartTimestamp = Stamp, Source = source, LegacyId = legacyId,
     };
 
     private async Task StoreAsync(Guid tenant, params ITenantScoped[] rows)
@@ -443,12 +427,25 @@ public class DecomposedTreatmentKeysTests : IDisposable
     private const string Uuid = "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
     private const string OtherUuid = "1c9f0a8b-2d3e-4f5a-9b0c-1d2e3f4a5b6c";
 
+    private async Task StoreUpperAsync(Guid tenant, params ITenantScoped[] rows)
+    {
+        await StoreAsync(tenant, rows);
+        await using var db = _db.CreateContext(tenant);
+        foreach (var table in new[] { typeof(BolusEntity), typeof(NoteEntity), typeof(StateSpanEntity) })
+        {
+            var entity = db.Model.FindEntityType(table)!;
+            var column = entity.FindProperty("LegacyId")!.GetColumnName();
+            await db.Database.ExecuteSqlRawAsync(
+                $"UPDATE {entity.GetTableName()} SET {column} = upper({column}) WHERE {column} = {{0}}", Uuid);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ARowStoredUnderAUuidIsRekeyedAndStampedByEitherCase(bool sentUpper)
+    public async Task ARowStoredUnderTheUpperCaseOfAUuidIsRekeyedAndStampedByEitherCase(bool sentUpper)
     {
-        await StoreAsync(_tenant, Bolus(Uuid, Connector), Note(Uuid, Connector), Override(Uuid, Connector),
+        await StoreUpperAsync(_tenant, Bolus(Uuid, Connector), Note(Uuid, Connector), Override(Uuid, Connector),
             Bolus(OtherUuid, Connector));
         var sent = sentUpper ? Uuid.ToUpperInvariant() : Uuid;
         var keys = Keys(_tenant);

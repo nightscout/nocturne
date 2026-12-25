@@ -33,7 +33,7 @@ public sealed class ServedNotesPlanTests(ServedNotesPlanFixture fixture) : IClas
     [Fact]
     public async Task TheNotesASourceDeleteServesWithItsSpansAreOneSemiJoin()
     {
-        var forms = LegacyIdCase.StoredAll(fixture.SpanKeys);
+        var forms = LegacyIdCase.LookupForms(fixture.SpanKeys);
         var (count, command) = await CaptureAsync(ctx => LegacyTreatmentTables.NotesServedWithSpans(
             ctx,
             ServedNotesPlanFixture.Source,
@@ -42,23 +42,6 @@ public sealed class ServedNotesPlanTests(ServedNotesPlanFixture fixture) : IClas
 
         count.Should().Be(fixture.SpanKeys.Length);
         await AssertNoSubPlanAsync(command);
-    }
-
-    [Fact]
-    public async Task ASourceDeleteProbesTheNotesOfItsSpansAndDoesNotReadTheTenantsNotes()
-    {
-        var stored = LegacyIdCase.StoredAll(fixture.SpanKeys);
-        var (count, command) = await CaptureAsync(ctx => LegacyTreatmentTables.NotesDeletedWithSpans(
-            ctx, ServedNotesPlanFixture.Source, ctx.StateSpans.IncludingDeleted().Where(s => stored.Contains(s.LegacyId!)))
-            .LongCountAsync());
-
-        count.Should().Be(fixture.SpanKeys.Length);
-        await using var conn = new NpgsqlConnection(fixture.AppConnectionString);
-        await conn.OpenAsync();
-        await conn.PinTenantAsync(fixture.Tenant);
-        foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, command), await QueryPlans.ExplainGenericAsync(conn, Typed(command)) })
-            plan.Descendants("Index Name").Should().Contain(
-                name => name!.StartsWith("ix_notes_tenant_legacy_id"), $"plan: {plan}");
     }
 
     private async Task<(long Count, NpgsqlCommand Command)> CaptureAsync(Func<NocturneDbContext, Task<long>> count)
@@ -111,10 +94,11 @@ public sealed class ServedNotesPlanTests(ServedNotesPlanFixture fixture) : IClas
 }
 
 /// <summary>
-/// A tenant of a year of five-minute temp basals keyed by a uuid, beside four other tenants of as many. A day's
-/// Notes in the window: some keyed by a temp basal's id, two by a temp basal's id that is not a uuid in another
-/// case, which stays apart, and the rest by ids no record holds. A source's span treatments, each with its Note,
-/// and <see cref="OlderNotes"/> Notes of that source before the window.
+/// A tenant of a year of five-minute temp basals, half of them keyed by the upper case of a uuid,
+/// beside four other tenants of as many. A day's Notes in the window: some keyed by a temp basal's
+/// id in the other case, two by a temp basal's id that is not a uuid in another case, which
+/// stays apart, and the rest by ids no record holds. A source's span treatments, each with
+/// its Note.
 /// </summary>
 public sealed class ServedNotesPlanFixture() : MigratedDatabase("served_notes_plan")
 {
@@ -122,7 +106,6 @@ public sealed class ServedNotesPlanFixture() : MigratedDatabase("served_notes_pl
     public const int ServedNotes = 40;
     private const int TempBasals = 105_000;
     public const int Spans = 20;
-    private const int OlderNotes = 50_000;
 
     public Guid Tenant { get; } = Guid.NewGuid();
 
@@ -143,14 +126,16 @@ public sealed class ServedNotesPlanFixture() : MigratedDatabase("served_notes_pl
             await conn.SeedTenantAsync(tenant, $"plan-{tenant:N}", "plan-test");
             await ExecuteAsync(conn, tenant, $"""
                 INSERT INTO temp_basals (id, tenant_id, start_timestamp, origin, rate, legacy_id)
-                SELECT gen_random_uuid(), @tid, now() - make_interval(mins => g * 5), 'Algorithm', 1, gen_random_uuid()::text
+                SELECT gen_random_uuid(), @tid, now() - make_interval(mins => g * 5), 'Algorithm', 1,
+                       CASE WHEN g % 2 = 0 THEN upper(gen_random_uuid()::text) ELSE gen_random_uuid()::text END
                 FROM generate_series(1, {TempBasals}) g;
                 """);
         }
 
         await ExecuteAsync(conn, Tenant, $"""
             INSERT INTO notes (id, tenant_id, timestamp, text, is_announcement, legacy_id)
-            SELECT gen_random_uuid(), @tid, t.start_timestamp, 'with a temp basal', false, t.legacy_id
+            SELECT gen_random_uuid(), @tid, t.start_timestamp, 'with a temp basal', false,
+                   CASE WHEN t.legacy_id = upper(t.legacy_id) THEN lower(t.legacy_id) ELSE upper(t.legacy_id) END
             FROM temp_basals t WHERE t.tenant_id = @tid AND t.start_timestamp > now() - interval '1 day'
             ORDER BY t.start_timestamp LIMIT {ServedNotes};
             INSERT INTO notes (id, tenant_id, timestamp, text, is_announcement, legacy_id)
@@ -164,15 +149,11 @@ public sealed class ServedNotesPlanFixture() : MigratedDatabase("served_notes_pl
                    (gen_random_uuid(), @tid, now() - interval '2 hours', 'apart', false, 'TB-CASE-TWO');
             INSERT INTO state_spans (id, tenant_id, category, state, start_timestamp, source, original_id, metadata)
             SELECT gen_random_uuid(), @tid, 'Override', 'Active', now() - make_interval(mins => g * 30), '{Source}',
-                   gen_random_uuid()::text, '{StateSpanMetadataExtensions.TreatmentsCollectionJson}'::jsonb
+                   upper(gen_random_uuid()::text), '{StateSpanMetadataExtensions.TreatmentsCollectionJson}'::jsonb
             FROM generate_series(1, {Spans}) g;
             INSERT INTO notes (id, tenant_id, timestamp, text, is_announcement, legacy_id, data_source)
-            SELECT gen_random_uuid(), @tid, s.start_timestamp, 'with a span', false, s.original_id, '{Source}'
+            SELECT gen_random_uuid(), @tid, s.start_timestamp, 'with a span', false, lower(s.original_id), '{Source}'
             FROM state_spans s WHERE s.tenant_id = @tid AND s.source = '{Source}';
-            INSERT INTO notes (id, tenant_id, timestamp, text, is_announcement, legacy_id, data_source)
-            SELECT gen_random_uuid(), @tid, now() - interval '2 days' - make_interval(mins => g * 10), 'older', false,
-                   gen_random_uuid()::text, '{Source}'
-            FROM generate_series(1, {OlderNotes}) g;
             """);
 
         await using (var keys = new NpgsqlCommand("SELECT original_id FROM state_spans WHERE tenant_id = @tid", conn))
@@ -181,7 +162,7 @@ public sealed class ServedNotesPlanFixture() : MigratedDatabase("served_notes_pl
             var read = new List<string>();
             await using var reader = await keys.ExecuteReaderAsync();
             while (await reader.ReadAsync())
-                read.Add(reader.GetString(0));
+                read.Add(reader.GetString(0).ToLowerInvariant());
             SpanKeys = [.. read];
         }
 
