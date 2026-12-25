@@ -1628,7 +1628,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                         return RetryStep<T>.RetryImmediately;
                     }
 
-                    if (session?.RefusedForGood(renewals) == true || signedInAgain)
+                    if (session?.RefusedForGood(renewals, signedInAgain) == true || signedInAgain)
                     {
                         _logger.LogWarning(
                             "[{ConnectorSource}] {Operation} was refused again on a new session: {StatusCode}",

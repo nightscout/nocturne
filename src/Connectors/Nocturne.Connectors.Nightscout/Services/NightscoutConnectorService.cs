@@ -1218,7 +1218,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         /// <summary>
         ///     Each the path of a find, at any date, of a list of ids by a field other than <c>_id</c>, given the most
         ///     documents to serve, for <see cref="FindMovedAsync"/>. None of these fields is indexed, so a find can read
-        ///     the whole collection. Device statuses have none (<see cref="DeviceStatusesGoneUpstream"/>).
+        ///     the whole collection. A search sends no more of them than the delete pass sends for the few missing
+        ///     (<see cref="FindAtAnyDateAsync{T}"/>), in the same limit of time. Device statuses have none (<see cref="DeviceStatusesGoneUpstream"/>).
         /// </summary>
         public IReadOnlyList<Func<string[], int, string>> ClientKeyFinds { get; init; } = [];
     }

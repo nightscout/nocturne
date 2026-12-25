@@ -7,7 +7,8 @@ namespace Nocturne.Connectors.Core.Services;
 /// <remarks>
 ///     A session signed in for during the run, and refused before it served anything, is not replaced: the
 ///     sign-in worked, so another gives the same answer, and many in a short time can lock the account. The
-///     limit is the run's, whichever request meets it. A session that has served something ended early instead.
+///     limit is the run's, whichever request meets it, and holds although the session serves other requests: a
+///     session that then ends is replaced by the next run. One that only served requests is replaced when it ends.
 ///     <see cref="BaseConnectorService{TConfig}.ExecuteWithRetryAsync{T}"/> keeps to this.
 /// </remarks>
 public sealed class TokenSession
@@ -80,11 +81,13 @@ public sealed class TokenSession
         if (!Overtaken(renewals)) _served = true;
     }
 
-    /// <summary>Records that the source refused the session of a request sent after <paramref name="renewals"/>.</summary>
+    /// <summary>Records that the source refused the session of a request.</summary>
+    /// <param name="renewals">The <see cref="Renewals"/> the request was sent after.</param>
+    /// <param name="onNewSession">Whether the request had been refused on the session before as well.</param>
     /// <returns>Whether the run signs in no more, because the session it had signed in again for was refused.</returns>
-    internal bool RefusedForGood(int renewals)
+    internal bool RefusedForGood(int renewals, bool onNewSession)
     {
-        if (!Overtaken(renewals) && Renewals > 0 && !_served) _renewalRefused = true;
+        if (!Overtaken(renewals) && Renewals > 0 && (onNewSession || !_served)) _renewalRefused = true;
         return _renewalRefused;
     }
 }

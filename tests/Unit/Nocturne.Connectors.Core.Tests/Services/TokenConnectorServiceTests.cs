@@ -196,6 +196,26 @@ public class TokenConnectorServiceTests
     }
 
     [Fact]
+    public async Task Requests_RefusedOnTheNewSessionWhileAnotherIsAnsweredOnIt_SignInNoMore()
+    {
+        var (service, provider) = await SignedInAsync();
+        var answered = new TaskCompletionSource();
+        var refused = service.AskAsync(async token =>
+        {
+            if (token == "token-2")
+                await answered.Task;
+            throw Refusal();
+        });
+        await service.AskAsync(token => token);
+        answered.SetResult();
+        await refused;
+
+        await service.AskAsync(_ => throw Refusal());
+
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Requests_RefusedLateOnASessionThatWasReplaced_DoNotBlameTheNewOne()
     {
         var (service, provider) = await SignedInAsync();
