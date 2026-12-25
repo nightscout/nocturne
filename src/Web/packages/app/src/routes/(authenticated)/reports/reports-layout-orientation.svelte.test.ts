@@ -9,7 +9,8 @@ import {
 } from "#lib/components/reports/print/paper.js";
 import { resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
 import Harness from "./ReportsLayoutHarness.test.svelte";
-import LandscapeReport from "./LandscapeReport.test.svelte";
+import LandscapeReport, { slow } from "./LandscapeReport.test.svelte";
+import { toast } from "svelte-sonner";
 
 vi.mock(
   "#lib/watercolour-deferral.svelte.js",
@@ -17,6 +18,7 @@ vi.mock(
 );
 
 afterEach(async () => {
+  slow.reading = Promise.resolve();
   vi.restoreAllMocks();
   resetWatercolour();
   await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
@@ -40,5 +42,24 @@ describe("the sheet a report prints on", () => {
 
     await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
     expect(getComputedStyle(document.body).getPropertyValue("page")).toBe(name);
+  });
+});
+
+describe("the note that the report is loading for print", () => {
+  it("shows while a slow report reads what it prints, and goes when the dialog opens", async () => {
+    vi.spyOn(window, "print").mockImplementation(() => {});
+    const loading = vi.spyOn(toast, "loading").mockReturnValue(7);
+    const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(7);
+    let ready!: () => void;
+    slow.reading = new Promise<void>((resolve) => (ready = resolve));
+    await render(Harness, { report: LandscapeReport });
+    await expect.element(page.getByText("Wide report")).toBeVisible();
+
+    await userEvent.keyboard("{Control>}p{/Control}");
+    await vi.waitFor(() => expect(loading).toHaveBeenCalledOnce());
+    expect(dismiss).not.toHaveBeenCalled();
+
+    ready();
+    await vi.waitFor(() => expect(dismiss).toHaveBeenCalledWith(7));
   });
 });

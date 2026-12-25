@@ -23,23 +23,30 @@ export function weeksOf(range: DayRangeStrings): DayRangeStrings[] {
   });
 }
 
+const windowOf = ({ startDate, endDate }: { startDate: string; endDate: string }) =>
+  chartWindow({ from: new Date(startDate), to: new Date(endDate) });
+
 /**
  * Reads every chart a period longer than seven days prints as, one after the other, so a long
- * period does not send all its reads at once. Ends early, with null, once `isCurrent` says the page
- * moved on.
+ * period does not send all its reads at once. It fails when the period's own chart cannot be read:
+ * each week is within the longest period the server answers, so the weeks alone would print any
+ * period. Ends early, with null, once `isCurrent` says the page moved on.
  */
 export async function readPrintedWeeks(
   range: DayRangeStrings,
   isCurrent: () => boolean
 ): Promise<PrintedWeek[] | null> {
+  await getChartData(windowOf(await getReportRange(range)));
+  if (!isCurrent()) return null;
+
+  const runs = weeksOf(range);
+  const instants = await Promise.all(runs.map((days) => fresh(getReportRange(days))));
   const weeks: PrintedWeek[] = [];
-  for (const days of weeksOf(range)) {
-    const { startDate, endDate } = await fresh(getReportRange(days));
+  for (const [i, days] of runs.entries()) {
     if (!isCurrent()) return null;
-    const instants = { from: new Date(startDate), to: new Date(endDate) };
-    const chart = await fresh(getChartData(chartWindow(instants)));
-    if (!isCurrent()) return null;
+    const { startDate, endDate } = instants[i];
+    const chart = await fresh(getChartData(windowOf(instants[i])));
     weeks.push({ days, dateRange: { from: startDate, to: endDate }, chart });
   }
-  return weeks;
+  return isCurrent() ? weeks : null;
 }

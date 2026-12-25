@@ -151,7 +151,7 @@ describe("readings report", () => {
       const context = await printed();
 
       await expect.poll(() => weeks().elements().length).toBe(3);
-      expect(hoisted.asked).toEqual([
+      expect(hoisted.asked.slice(1)).toEqual([
         { from: "2025-06-01", to: "2025-06-07" },
         { from: "2025-06-08", to: "2025-06-14" },
         { from: "2025-06-15", to: "2025-06-16" },
@@ -172,7 +172,7 @@ describe("readings report", () => {
         await expect.element(chart).toBeVisible();
         expect(chart.getAttribute("data-from")).toBe(from);
         expect(chart.getAttribute("data-show-predictions")).toBe("false");
-        expect(chart.textContent).toContain(`asked to ${Date.parse(end)}`);
+        expect(chart.getAttribute("data-initial")).toContain(`asked to ${Date.parse(end)}`);
       }
 
       document.documentElement.classList.remove(PRINT_LAYOUT_CLASS);
@@ -194,8 +194,12 @@ describe("readings report", () => {
       const context = await printed();
       await expect.poll(() => weeks().elements().length).toBe(3);
 
+      const note = page.getByText("This is the full period on one chart.", { exact: false });
+      expect(note.elements()).toHaveLength(0);
+
       context.printing = false;
 
+      await expect.element(note).toBeVisible();
       await expect.poll(() => weeks().elements().length).toBe(0);
       await expect.element(page.getByTestId("glucose-chart")).toBeVisible();
     });

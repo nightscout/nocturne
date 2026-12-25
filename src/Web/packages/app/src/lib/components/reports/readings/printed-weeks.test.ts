@@ -1,20 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { endOfDay, startOfDay } from "#lib/utils/date-range.js";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
-const asked = vi.hoisted(() => ({ ranges: [] as unknown[], charts: [] as unknown[] }));
+const asked = vi.hoisted(() => ({
+  ranges: [] as unknown[],
+  charts: [] as { startTime: number; endTime: number }[],
+  refused: false,
+}));
+/** Its clocks go forward on 8 March 2026. */
+const ZONE = "America/New_York";
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReportRange: (days: { from: string; to: string }) => {
     asked.ranges.push(days);
     return remoteQuery(() => ({
-      startDate: `${days.from}T04:00:00.000Z`,
-      endDate: `${days.to}T03:59:59.999Z`,
+      startDate: startOfDay(days.from, ZONE).toISOString(),
+      endDate: endOfDay(days.to, ZONE).toISOString(),
     }));
   },
 }));
 vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: (window: { startTime: number }) => {
+  getChartData: (window: { startTime: number; endTime: number }) => {
     asked.charts.push(window);
+    if (asked.refused) return remoteQueryError(new Error("Too long"));
     return remoteQuery(() => `chart from ${new Date(window.startTime).toISOString()}`);
   },
 }));
@@ -24,6 +32,7 @@ import { readPrintedWeeks, weeksOf } from "./printed-weeks";
 beforeEach(() => {
   asked.ranges = [];
   asked.charts = [];
+  asked.refused = false;
 });
 
 describe("weeksOf", () => {
@@ -48,40 +57,35 @@ describe("weeksOf", () => {
 });
 
 describe("readPrintedWeeks", () => {
-  const range = { from: "2026-02-20", to: "2026-03-07" };
+  const range = { from: "2026-02-20", to: "2026-03-09" };
 
-  it("reads each week's chart over the instants the server gives for its days", async () => {
+  it("reads each week over the instants of its days, with no gap between them", async () => {
     const weeks = await readPrintedWeeks(range, () => true);
 
-    expect(asked.ranges).toEqual(weeksOf(range));
-    expect(asked.charts).toEqual([
-      {
-        startTime: Date.parse("2026-02-20T04:00:00Z"),
-        endTime: Date.parse("2026-02-26T04:00:00Z"),
-        intervalMinutes: 5,
-      },
-      {
-        startTime: Date.parse("2026-02-27T04:00:00Z"),
-        endTime: Date.parse("2026-03-05T04:00:00Z"),
-        intervalMinutes: 5,
-      },
-      {
-        startTime: Date.parse("2026-03-06T04:00:00Z"),
-        endTime: Date.parse("2026-03-07T04:00:00Z"),
-        intervalMinutes: 5,
-      },
+    const [whole, ...charts] = asked.charts;
+    expect(charts.map((c) => [new Date(c.startTime), new Date(c.endTime)])).toEqual([
+      [new Date("2026-02-20T05:00Z"), new Date("2026-02-27T05:00Z")],
+      [new Date("2026-02-27T05:00Z"), new Date("2026-03-06T05:00Z")],
+      [new Date("2026-03-06T05:00Z"), new Date("2026-03-10T04:00Z")],
     ]);
-    expect(weeks?.[1]).toEqual({
-      days: { from: "2026-02-27", to: "2026-03-05" },
-      dateRange: { from: "2026-02-27T04:00:00.000Z", to: "2026-03-05T03:59:59.999Z" },
-      chart: "chart from 2026-02-27T04:00:00.000Z",
+    expect(whole).toMatchObject({ startTime: charts[0].startTime, endTime: charts[2].endTime });
+    expect(weeks?.[2]).toEqual({
+      days: { from: "2026-03-06", to: "2026-03-09" },
+      dateRange: { from: "2026-03-06T05:00:00.000Z", to: "2026-03-10T03:59:59.999Z" },
+      chart: "chart from 2026-03-06T05:00:00.000Z",
     });
   });
 
-  it("stops reading once the page has moved on", async () => {
-    let answers = 0;
-    expect(await readPrintedWeeks(range, () => ++answers < 3)).toBeNull();
-    expect(asked.ranges).toHaveLength(2);
+  it("reads no week of a period the server refuses", async () => {
+    asked.refused = true;
+    await expect(readPrintedWeeks(range, () => true)).rejects.toThrow("Too long");
     expect(asked.charts).toHaveLength(1);
+    expect(asked.ranges).toEqual([range]);
+  });
+
+  it("stops reading once the page has moved on", async () => {
+    let checks = 0;
+    expect(await readPrintedWeeks(range, () => ++checks < 3)).toBeNull();
+    expect(asked.charts).toHaveLength(2);
   });
 });

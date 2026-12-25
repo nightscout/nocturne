@@ -18,7 +18,6 @@
     weeksOf,
     type PrintedWeek,
   } from "#lib/components/reports/readings/printed-weeks.js";
-  import type { ChartRead } from "#lib/utils/chart-read.js";
   import { endOfDay, startOfDay } from "#lib/utils/date-range.js";
   import { formatMediumDateRange } from "#lib/utils/formatting.js";
 
@@ -55,13 +54,19 @@
   onDestroy(() => (disposed = true));
 
   let readWeeks = $state.raw<PrintedWeek[]>([]);
+  const printsWeeks = $derived(
+    weeksOf({ from: reportsParams.fromDay, to: reportsParams.toDay }).length > 1
+  );
+  $effect(() => {
+    if (!printContext?.printing) readWeeks = [];
+  });
   // The browser's own Print command does not wait for these reads, so it prints the screen's chart.
   const printedWeeks = $derived(print.active && printContext?.printing ? readWeeks : []);
 
   setReportPrintPreparation(async () => {
     readWeeks = [];
     const range = { from: reportsParams.fromDay, to: reportsParams.toDay };
-    if (weeksOf(range).length === 1) return;
+    if (!printsWeeks) return;
     const weeks = await readPrintedWeeks(
       range,
       () => !disposed && range.from === reportsParams.fromDay && range.to === reportsParams.toDay
@@ -69,16 +74,15 @@
     if (!weeks) throw new Error("Readings changed before printing");
     readWeeks = weeks;
   });
-
-  const alreadyRead = (current: ChartRead) => () => ({
-    loading: false,
-    error: undefined,
-    current,
-    refresh: () => {},
-  });
 </script>
 
 <div class="@container relative">
+  {#if printsWeeks && printedWeeks.length === 0}
+    <p class="hidden print:block">
+      This is the full period on one chart. For one chart for each 7 days, select “Print or save
+      PDF” in the report's menu.
+    </p>
+  {/if}
   {#if dateRange}
     <!-- Out of sight, not removed, while the weeks print: it keeps its readings, its zoom and a width to draw in. -->
     <div class={{ "invisible absolute inset-x-0 h-0 overflow-hidden": printedWeeks.length > 0 }}>
@@ -98,7 +102,7 @@
         dateRange={week.dateRange}
         {legend}
         showPredictions={false}
-        readChartData={alreadyRead(week.chart)}
+        initialChartData={week.chart}
         {heightClass}
       />
     </div>

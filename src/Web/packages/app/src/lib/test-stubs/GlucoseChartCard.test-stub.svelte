@@ -13,7 +13,7 @@
     deferDrawing?: boolean;
     showPredictions?: boolean;
     dateRange?: { from: Date | string; to: Date | string };
-    initialChartData?: { glucoseData: unknown[] } | null;
+    initialChartData?: { glucoseData?: unknown[] } | null;
     initialDataPending?: boolean;
     readChartData?: (window: { startTime: number; endTime: number; intervalMinutes: number }) => {
       current: unknown;
@@ -31,11 +31,12 @@
   data-testid="glucose-chart"
   data-defer-drawing={deferDrawing}
   data-show-predictions={showPredictions}
-  data-readings={initialChartData?.glucoseData.length}
+  data-readings={initialChartData?.glucoseData?.length}
   data-pending={initialDataPending}
   data-from={dateRange?.from}
   data-to={dateRange?.to}
   data-title={title}
+  data-initial={JSON.stringify(initialChartData)}
 >
   glucose chart
   {#if read}
