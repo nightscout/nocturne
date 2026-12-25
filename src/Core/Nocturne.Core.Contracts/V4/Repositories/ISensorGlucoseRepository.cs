@@ -312,9 +312,9 @@ public interface ISensorGlucoseRepository
     /// <summary>
     /// The first arrival of every stream the tenant ever stored a reading from: the earliest
     /// <c>sys_created_at</c> per writer, data source and device, in one grouped read. It is read with
-    /// the member history clamp lifted, since it feeds only replay's internal classification of
-    /// readings as live arrivals or imported history (docs/alerts/engine-semantics.md §8) and no row
-    /// of it reaches the caller.
+    /// the member history clamp lifted, since it feeds only the classification of readings as live
+    /// arrivals or imported history (docs/alerts/engine-semantics.md §8) and no row of it reaches the
+    /// caller.
     /// </summary>
     Task<IEnumerable<GlucoseStreamArrival>> GetStreamFirstArrivalsAsync(CancellationToken ct = default);
 
@@ -324,6 +324,12 @@ public interface ISensorGlucoseRepository
     /// </summary>
     Task<IEnumerable<GlucoseStreamReading>> GetStreamReadingsAsync(
         DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every live reading with a glucose value dated in [<paramref name="from"/>, <paramref name="to"/>), in no
+    /// order, the copies a canonical read hides included, each with its arrival.
+    /// </summary>
+    Task<IReadOnlyList<GlucoseArrival>> GetArrivalsAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
     /// The live readings in [<paramref name="from"/>, <paramref name="to"/>] a

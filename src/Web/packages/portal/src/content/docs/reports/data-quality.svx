@@ -37,11 +37,32 @@ Select a category to open its own page:
 - **Compression lows**: the list of possible compression lows, night by night.
 - **Erroneous readings**: readings that the sensor marked as not reliable. Only
   some uploaders can send them.
+- **Gaps and late data**: how much of your glucose data was there at the time,
+  how much there is now, and each gap with the time it was filled.
 - **Signal integrity**: periods where the readings go up and down in a way that
   a real glucose change is unlikely to cause.
 - **CGM comparison**: how far apart two sensors read over the same period.
 - **Rejected uploads**: records that an uploader sent and that Nocturne could
   not store, with their number.
+
+### Gaps and late data
+
+A reading is late when it arrives more than 12 minutes after its own time. This
+is the default limit that alerts use for an old reading.
+
+- **Coverage at the time**: the part of the period with readings that were not
+  late. If two sources send the same reading, the first one to arrive counts.
+- **Coverage now**: the part of the period with readings, late readings
+  included.
+- **Gaps**: each period without readings at the time. The **Filled** column
+  shows when late readings filled the gap, or that the gap is not filled. One
+  or two late readings do not make a gap.
+
+Nocturne does not know the coverage at the time for history that you imported.
+The page then shows from when the figure is known. If all the readings were
+imported, the page shows no figure.
+
+This page uses the date range at the top. A share link does not show it.
 
 ## How to use it
 

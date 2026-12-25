@@ -48,16 +48,23 @@ public static class GlucoseGaps
             if (interval < 0)
                 continue;
 
-            var limit = GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, interval);
+            var limit = LimitMinutes(intervals, interval);
             starts[i] = intervals[interval] > limit;
             shortestLimit = Math.Min(shortestLimit ?? limit, limit);
         }
 
         return new GlucoseRuns(
             starts,
-            GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, intervals.Length),
+            LimitMinutes(intervals, intervals.Length),
             shortestLimit);
     }
+
+    /// <summary>
+    /// The longest that interval <paramref name="index"/> of a series may be without being a gap; an index past
+    /// the last one is judged by the end of the series.
+    /// </summary>
+    internal static double LimitMinutes(double[] intervals, int index) =>
+        GapCadences * GlucoseCadence.LocalCadenceMinutes(intervals, index);
 
     /// <summary>
     /// For each reading <paramref name="runs"/> marks, whether it still starts a run once the series is thinned to

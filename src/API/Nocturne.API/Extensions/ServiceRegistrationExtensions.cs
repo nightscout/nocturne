@@ -513,6 +513,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ISensorIntegrityService, SensorIntegrityService>();
         services.AddScoped<IErroneousReadingsService, ErroneousReadingsService>();
+        services.AddScoped<GlucoseGapsService>();
 
         // Analytics
         services.Configure<AnalyticsConfiguration>(

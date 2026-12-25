@@ -755,6 +755,19 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<GlucoseArrival>> GetArrivalsAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.SensorGlucose.AsNoTracking()
+            .WithUsableValue()
+            .Where(e => e.Timestamp >= from && e.Timestamp < to)
+            .Select(e => new GlucoseArrival(
+                new GlucoseStreamReading(e.Id, e.Timestamp, e.WriterGrantId, e.DataSource, e.Device),
+                e.SysCreatedAt, e.PatientDeviceId, !e.IsDuplicate && !e.IsSecondaryStream))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> GetHiddenAsync(
         DateTime from, DateTime to, int limit, DateTime? afterTimestamp, Guid? afterId,
         CancellationToken ct = default)

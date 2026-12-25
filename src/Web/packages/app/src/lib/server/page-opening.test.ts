@@ -51,6 +51,7 @@ const reads = vi.hoisted(() => {
       "getDailyBasalBolusReport",
       "getDataQualityReport",
       "getErroneousReadingsReport",
+      "getGlucoseGapsReport",
       "getHourlyDeliveryReport",
       "getInsulinDeliveryReport",
       "getReadingCount",
@@ -203,6 +204,7 @@ describe("the reads a page opens with", () => {
     ["heart-rate", "", { getActogramRange: FORTNIGHT }],
     ["treatments", "", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],
     ["battery", "", { getBatteryReportData: { ...SEVEN_DAYS, cycleLimit: 50 } }],
+    ["data-quality/gaps", "", { getGlucoseGapsReport: { days: 14, ...FORTNIGHT } }],
     ["data-quality/sensor-integrity", "", { getDataQualityReport: { days: 14, ...FORTNIGHT } }],
     [
       "loop-analysis/recurring-events",

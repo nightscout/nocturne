@@ -135,7 +135,7 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.IsRecreationBlockedAsync",
         // The stored times a sync-key upsert moves only key cache clears and never reach the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.GetUpsertTargetTimestampsAsync",
-        // Each glucose stream's first arrival feeds only replay's internal classification of readings as
+        // Each glucose stream's first arrival feeds only the internal classification of readings as
         // live arrivals or imported history; no row of it reaches the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SensorGlucoseRepository.cs: SensorGlucoseRepository.GetStreamFirstArrivalsAsync",
         // A decomposer writes a re-sent record into its stored group whether or not the clamp hides it: the

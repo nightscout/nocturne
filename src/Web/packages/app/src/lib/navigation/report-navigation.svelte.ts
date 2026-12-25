@@ -583,6 +583,10 @@ function reportSubRoutes(): Record<string, { title: string; description: string 
       description:
         "Readings that the sensor marked as not reliable. Only some uploaders can send them.",
     },
+    "/reports/data-quality/gaps": {
+      title: "Gaps and late data",
+      description: "How much of your glucose data was there at the time, and which gaps were filled",
+    },
     "/reports/data-quality/sensor-integrity": {
       title: "Signal integrity",
       description: "Days and windows where the sensor signal was unreliable",

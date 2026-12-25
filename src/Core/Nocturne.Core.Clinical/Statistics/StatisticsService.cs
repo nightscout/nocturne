@@ -3693,32 +3693,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         if (periodMinutes <= 0)
             return null;
 
-        var credited = new List<(DateTime Start, DateTime End)>(entries.Count);
-        foreach (var stream in entries.GroupBy(CanonicalGlucoseStream.StreamKey, StringComparer.Ordinal))
-        {
-            var ordered = InTimeOrder(stream);
-            var cadence = TimeSpan.FromMinutes(
-                ordered[0].PatientDeviceId is { } id && cadences.TryGetValue(id, out var registered)
-                    ? registered
-                    : GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(ordered)));
-
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                var start = ordered[i].Timestamp;
-                var end = start + cadence;
-                if (i + 1 < ordered.Count && ordered[i + 1].Timestamp < end)
-                    end = ordered[i + 1].Timestamp;
-
-                foreach (var window in period)
-                {
-                    credited.Add((
-                        TimeBounds.Later(start, window.Start),
-                        TimeBounds.Earlier(end, window.End)));
-                }
-            }
-        }
-
-        return IntervalUnion.Length(credited).TotalMinutes / periodMinutes * 100.0;
+        return GlucoseCoverage.Percent(GlucoseCoverage.Credit(entries, cadences).Select(c => (c.Start, c.End)), period);
     }
 
     #endregion

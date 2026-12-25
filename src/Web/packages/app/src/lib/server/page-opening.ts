@@ -39,6 +39,7 @@ import {
   getDailyBasalBolusReport,
   getDataQualityReport,
   getErroneousReadingsReport,
+  getGlucoseGapsReport,
   getHourlyDeliveryReport,
   getInsulinDeliveryReport,
   getReadingCount,
@@ -271,6 +272,10 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
   "/(authenticated)/reports/data-quality/erroneous-readings": {
     defaultDays: 14,
     range: (send, input) => send("getErroneousReadingsReport", getErroneousReadingsReport, input),
+  },
+  "/(authenticated)/reports/data-quality/gaps": {
+    defaultDays: 14,
+    range: (send, input) => send("getGlucoseGapsReport", getGlucoseGapsReport, input),
   },
   "/(authenticated)/reports/data-quality/sensor-integrity": {
     defaultDays: 14,
