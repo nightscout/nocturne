@@ -135,6 +135,11 @@ internal class TreatmentService : ITreatmentService
         _store.GetToEditAsync(id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<Treatment?> GetUploadBesideDoseAsync(
+        Treatment dose, string eventType, CancellationToken cancellationToken = default) =>
+        _store.GetUploadBesideDoseAsync(dose, eventType, cancellationToken);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetLatestTreatmentOfTypeAsync(
         string eventType, long fromMills, long toMills, CancellationToken cancellationToken = default) =>
         _store.GetLatestOfTypeAsync(eventType, fromMills, toMills, cancellationToken);

@@ -223,7 +223,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (replaced is not null)
             {
                 // Of a meal's carbs, their own: the replace answers the meal, and a delete by its id takes the insulin too
-                var written = await _treatmentService.GetTreatmentToEditAsync(target, cancellationToken);
+                var written = await FindNamedAsync(target, treatment.EventType, cancellationToken);
                 return V3Deduplicated(written?.Id ?? replaced.Id ?? existingId, replaced.SrvModified);
             }
 
@@ -361,7 +361,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
             id = await ReplacedTreatmentId.OfAsync(
                 _treatmentService, id, NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id, cancellationToken);
-            var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);
+            var stored = await FindNamedAsync(id, treatment.EventType, cancellationToken);
             if (stored is null && treatment.IsValid == false)
                 return ImmutableFieldRefusal("isValid");
 
@@ -528,11 +528,39 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     #region Helper Methods
 
+    /// <summary><see cref="ITreatmentService.GetUploadBesideDoseAsync"/>, for a stored treatment and an event type sent.</summary>
+    private async Task<Treatment?> UploadBesideDoseAsync(Treatment stored, string? eventType, CancellationToken ct) =>
+        eventType is not null && stored.Insulin is > 0 && stored.EventType != eventType
+            ? await _treatmentService.GetUploadBesideDoseAsync(stored, eventType, ct)
+            : null;
+
+    /// <summary>The stored treatment <paramref name="id"/> names, as an upload of <paramref name="eventType"/> where it is one.</summary>
+    private async Task<Treatment?> FindNamedAsync(string id, string? eventType, CancellationToken ct) =>
+        await _treatmentService.GetTreatmentToEditAsync(id, ct) is { } named
+            ? await UploadBesideDoseAsync(named, eventType, ct) ?? named
+            : null;
+
+    /// <summary>The upload among <paramref name="stored"/>, treatments of its instant, that <paramref name="treatment"/> repeats with its dose, or null.</summary>
+    private async Task<Treatment?> FindUploadBesideDoseAsync(
+        Treatment treatment, IReadOnlyList<Treatment> stored, CancellationToken ct)
+    {
+        var asServed = treatment.ShallowCopy();
+        foreach (var dose in stored)
+        {
+            asServed.EventType = dose.EventType;
+            if (TreatmentFallbackKey.IsSameV3Document(asServed, dose)
+                && await UploadBesideDoseAsync(dose, treatment.EventType, ct) is { } upload)
+                return upload;
+        }
+
+        return null;
+    }
+
     /// <summary>The stored treatment a create is of: the one its id names, else the one it is a repeat of.</summary>
     private async Task<Treatment?> FindStoredAsync(Treatment treatment, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(treatment.Id))
-            return await _treatmentService.GetTreatmentToEditAsync(treatment.Id, ct);
+            return await FindNamedAsync(treatment.Id, treatment.EventType, ct);
 
         // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
         if (treatment.IsValid == false || treatment.Mills <= 0)
@@ -540,7 +568,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         var typed = treatment.ShallowCopy();
         typed.EventType = UntypedTreatment.TypeOf(treatment);
-        return (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
+        var atInstant = await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct);
+        return await FindUploadBesideDoseAsync(typed, atInstant, ct) ?? atInstant
             .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
             .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
             .FirstOrDefault();

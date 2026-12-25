@@ -171,9 +171,38 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         ShouldHaveReplaced(await SendAsync(HttpMethod.Post, "treatments", WithADose(eventType, fields, identified)), "treatments", id);
         (await TotalsAsync()).Should().Be(before);
 
+        // A dose under the id of a stored temp basal stays as it was first stored
+        if (eventType != "Temp Basal")
+        {
+            var changed = WithADose(eventType, fields, identified);
+            (changed["insulin"], changed["carbs"]) = (3, 40);
+            ShouldHaveReplaced(await SendAsync(HttpMethod.Post, "treatments", changed), "treatments", id);
+            (await TotalsAsync()).Should().Be((before.Insulin + 0.5, before.Carbs + 10, before.Treatments));
+        }
+
         var put = await SendAsync(HttpMethod.Put, $"treatments/{id}", WithADose(eventType, fields, identified));
         put.Status.Should().Be(HttpStatusCode.OK, put.Body.ToJsonString());
         (await TotalsAsync()).Should().Be(before);
+    }
+
+    [Theory]
+    [InlineData("Exercise", "Temporary Override")]
+    [InlineData("BG Check", "Site Change")]
+    [InlineData("Note", "Announcement")]
+    public async Task A_change_of_the_event_type_of_a_treatment_with_a_dose_is_refused(string eventType, string another)
+    {
+        var id = await CreateAsync("treatments", WithADose(eventType, "{}", identified: true));
+        var document = WithADose(another, "{}", identified: true);
+
+        foreach (var answer in new[]
+                 {
+                     await SendAsync(HttpMethod.Post, "treatments", document),
+                     await SendAsync(HttpMethod.Put, $"treatments/{id}", document),
+                 })
+        {
+            answer.Status.Should().Be(HttpStatusCode.BadRequest);
+            answer.Body["message"]!.GetValue<string>().Should().Be("Field eventType cannot be modified by the client");
+        }
     }
 
     [Theory]

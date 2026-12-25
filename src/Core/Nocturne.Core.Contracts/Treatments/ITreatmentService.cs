@@ -54,6 +54,15 @@ public interface ITreatmentService
     Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The upload <paramref name="dose"/> is a part of, as a treatment of <paramref name="eventType"/>, or null when it
+    /// stored no record of that type. A treatment that holds a dose and is an exercise, an override or a fingerstick
+    /// too is stored as more than one record under one legacy id, and that id reads the dose alone, as a
+    /// <c>Meal Bolus</c>. The answer has the id the create was answered with: that of a state span, else of the dose.
+    /// </summary>
+    Task<Treatment?> GetUploadBesideDoseAsync(
+        Treatment dose, string eventType, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether <paramref name="id"/>, as the client sent it, names a treatment the user deleted, so a save under it
     /// must not bring the treatment back
     /// </summary>
