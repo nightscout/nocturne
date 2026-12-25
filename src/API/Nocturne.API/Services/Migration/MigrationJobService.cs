@@ -2467,7 +2467,7 @@ internal class MigrationJob
             return;
         }
 
-        var documents = history.ToArray();
+        var documents = history.Documents.ToArray();
         var (profiles, newlyFailed) = ParseDocuments(documents, new NightscoutDocumentReader<Profile>(), collectionName, 1, []);
         totalFailed += newlyFailed;
 
@@ -2507,6 +2507,10 @@ internal class MigrationJob
 
         _logger.LogInformation(
             "Migrated {Count} profiles via API, skipped {Deleted} deleted records", totalMigrated, tally.RecordsSkippedDeleted);
+
+        // What was read is stored; the run still has to say that older profiles are missing.
+        if (history.Cut is { } cut)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(cut);
     }
 
     private async Task MigrateFoodViaApiAsync(
