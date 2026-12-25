@@ -27,7 +27,7 @@ public class NightscoutBackgroundSyncAuthTests
             Mock.Of<ILogger<NightscoutConnectorService>>(),
             Mock.Of<IRetryDelayStrategy>(),
             new ConnectorRegistration<NightscoutConnectorConfiguration>(startupDefaults, "Nightscout"),
-            new NightscoutLookups(),
+            new RecordLookups(),
             SettableTenantAccessor.Resolved(),
             publisher: null, timeProvider: TimeProvider.System);
     }
@@ -43,7 +43,7 @@ public class NightscoutBackgroundSyncAuthTests
             Mock.Of<ILogger<GlurooConnectorService>>(),
             Mock.Of<IRetryDelayStrategy>(),
             new ConnectorRegistration<GlurooConnectorConfiguration>(startupDefaults, "Gluroo"),
-            new NightscoutLookups(),
+            new RecordLookups(),
             SettableTenantAccessor.Resolved(),
             publisher: null, timeProvider: TimeProvider.System);
     }
