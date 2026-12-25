@@ -22,6 +22,7 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
     remoteQuery(() => ({ formulation: nameMatches[params.name] })),
 }));
 
+import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import { BolusType, GlucoseUnit } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -65,7 +66,6 @@ describe("TreatmentEditDialog", () => {
     ["Asia/Kathmandu", "2026-03-01T14:15", "2026-03-02T00:10", Date.UTC(2026, 2, 1, 18, 25)],
     ["Pacific/Niue", "2026-02-28T21:30", "2026-02-28T23:50", Date.UTC(2026, 2, 1, 10, 50)],
   ])("shows and stores the time on the clock of %s", async (timeZone, shown, typed, stored) => {
-    pageState.data = { reportTimeZone: timeZone };
     const onSave = vi.fn();
     await renderDialog(TreatmentEditDialog, {
       props: {
@@ -82,9 +82,29 @@ describe("TreatmentEditDialog", () => {
     await expect.element(page.getByText(`Dates and times are in the ${timeZone}`)).toBeVisible();
     await input.fill(typed);
     await page.getByRole("button", { name: "Save changes" }).click();
-    pageState.data = {};
 
     expect((onSave.mock.calls[0][0] as EntryRecord).data.mills).toBe(stored);
+  });
+
+  it("shows the linked records on the clock that the input uses", async () => {
+    const timeZone = "Asia/Kathmandu";
+    const bolus: EntryRecord = { kind: "bolus", data: { id: "b1", mills, insulin: 2 } };
+    const carbs: EntryRecord = { kind: "carbs", data: { id: "c1", mills, carbs: 45 } };
+    await renderDialog(TreatmentEditDialog, {
+      props: {
+        open: true,
+        record: bolus,
+        correlatedRecords: [carbs],
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+        timeZone,
+      },
+    });
+
+    // The time of the record itself, and of each of the two in the panel.
+    const shown = page.getByText(formatDateTimeCompact(mills, timeZone), { exact: true });
+    await expect.element(shown.nth(2)).toBeInTheDocument();
+    expect(formatDateTimeCompact(mills, timeZone)).not.toBe(formatDateTimeCompact(mills));
   });
 
   it("stores the time as it was when only another field changed", async () => {

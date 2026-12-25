@@ -526,7 +526,7 @@
           }}
         />
         {#if timeZone}
-          <TimeZoneLine />
+          <TimeZoneLine {timeZone} />
         {/if}
       </div>
 
@@ -580,6 +580,7 @@
         records={correlationGroup}
         activeRecordId={activeRecord?.data.id ?? ""}
         onSwitch={switchToRecord}
+        {timeZone}
       />
 
       <Dialog.Footer class="gap-2">
