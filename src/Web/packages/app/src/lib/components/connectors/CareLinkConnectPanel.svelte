@@ -362,9 +362,7 @@
       >
         <div class="space-y-1 text-sm">
           {#if signedInUsername}
-            <p class="font-medium wrap-anywhere">
-              You signed in as {signedInUsername}. Use it?
-            </p>
+            <p class="font-medium wrap-anywhere">You signed in as {signedInUsername}. Use it?</p>
           {:else}
             <p class="font-medium">Which account did you use?</p>
             <p class="text-muted-foreground">

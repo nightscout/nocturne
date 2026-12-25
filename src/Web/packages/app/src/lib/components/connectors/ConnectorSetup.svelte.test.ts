@@ -558,7 +558,9 @@ describe("ConnectorSetup", () => {
       expect(page.getByRole("button", { name: "Connect CareLink" }).elements()).toHaveLength(0);
     });
 
-    it("saves the confirmed CareLink account over the one the form held", async ({ onTestFinished }) => {
+    it("saves the confirmed CareLink account over the one the form held", async ({
+      onTestFinished,
+    }) => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
       onTestFinished(() => open.mockRestore());
       grant.scopes = CARETAKER;

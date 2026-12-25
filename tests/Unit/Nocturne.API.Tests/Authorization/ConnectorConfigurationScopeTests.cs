@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Authorization;
@@ -525,7 +524,7 @@ public class ConnectorConfigurationScopeTests
         var tenantId = Guid.CreateVersion7();
         var httpContext = new DefaultHttpContext
         {
-            RequestServices = new ServiceCollection().AddLiveSession().AddBaseDomain().BuildServiceProvider(),
+            RequestServices = TestRequestServices.Build(clamped: false),
         };
         httpContext.Request.Scheme = "https";
         httpContext.Request.Host = new HostString("acme.nocturne.run");

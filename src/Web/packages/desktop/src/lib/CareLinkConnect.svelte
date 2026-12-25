@@ -348,8 +348,8 @@
         <KeyRound class="h-4 w-4" /> Confirm the CareLink account
       </CardTitle>
       <CardDescription>
-        <span class="text-foreground font-mono">{serverUrl}</span> does not use the account until you confirm
-        it. You have less than 10 minutes.
+        <span class="text-foreground font-mono">{serverUrl}</span> does not use the account until
+        you confirm it. You have less than 10 minutes.
       </CardDescription>
     </CardHeader>
     <CardContent>
