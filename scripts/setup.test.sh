@@ -160,7 +160,7 @@ CLIENT=$WORK/repo/src/Web/packages/api-client/src/nocturne-api-client.ts
 stub "$STUBS/dotnet" 'echo "dotnet $1" >>"$WORK/calls"
 cd "$WORK/repo"
 mkdir -p src/API/Nocturne.API/bin src/Web/packages/app/src/lib/api/generated src/Web/packages/api-client/src
-for f in app/src/lib/api/api-client.generated.ts api-client/src/{nocturne-api-client,schemas,known-oauth-clients,credential-routes}.ts api-client/src/openapi.json; do echo generated >"src/Web/packages/$f"; done'
+for f in app/src/lib/api/api-client.generated.ts api-client/src/{nocturne-api-client,schemas,known-oauth-clients,credential-routes,scope-rules}.ts api-client/src/openapi.json; do echo generated >"src/Web/packages/$f"; done'
 git init -q "$WORK/repo"
 mkdir -p "$WORK/repo/src/API" "$WORK/repo/src/Web/utils" "$WORK/repo/crates"
 touch "$WORK/repo/src/API/a.cs" "$WORK/repo/src/Web/utils/a.ts" "$WORK/repo/crates/a.rs"

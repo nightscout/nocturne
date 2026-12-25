@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DirectGrantScopeOptions } from "@nocturne/api-client";
-  import { distinct } from "#lib/utils/collections.js";
+  import { coversOf } from "#lib/authorization/scopes.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import {
@@ -8,8 +8,13 @@
     type Scope,
     type ScopeCategory,
   } from "#lib/constants/scope-labels.svelte.js";
-  import { levelsOf, type AccessLevel } from "#lib/components/rbac/permission-categories.svelte.js";
-  import { coversOf, rowState } from "./token-scope-rows.js";
+  import {
+    levelsOf,
+    rowState,
+    scopesOf,
+    withLevel,
+    type AccessLevel,
+  } from "#lib/components/rbac/permission-categories.svelte.js";
 
   interface PermissionCategory {
     name: string;
@@ -30,6 +35,9 @@
 
   const uid = $props.id();
 
+  const delegable = $derived(new Set(options.delegableScopes));
+  const outside = (level: AccessLevel) => level.atoms.some((atom) => !delegable.has(atom));
+
   function row(cat: ScopeCategory, extra: Partial<PermissionCategory> = {}): PermissionCategory {
     return {
       name: cat.label,
@@ -39,9 +47,6 @@
     };
   }
 
-  const scopesOf = (cat: ScopeCategory) =>
-    [cat.read, cat.readwrite, cat.full].filter((s) => s !== undefined);
-
   const groups = $derived.by((): PermissionGroup[] => {
     const categories = scopeCategories();
     const rowsFor = (scopes: Scope[]) =>
@@ -49,9 +54,7 @@
         categories.filter((cat) => scopesOf(cat).includes(scope)).map((cat) => row(cat))
       );
     const health = categories.filter((cat) => cat.read === "health.read");
-    const healthCovers = new Set(
-      health.flatMap(scopesOf).flatMap((scope) => coversOf(options, scope))
-    );
+    const healthCovers = new Set(health.flatMap(scopesOf).flatMap(coversOf));
     return [
       {
         header: "Health data",
@@ -89,38 +92,28 @@
       .map((cat) => row(cat))
   );
 
-  function rowName(scope: string): string | undefined {
-    return scopeCategories().find((cat) => scopesOf(cat).some((s) => s === scope))?.label;
-  }
-
-  /** Set a new level: remove all category atoms then add the new level's atoms. */
-  function setLevel(cat: PermissionCategory, newLevel: string) {
-    const remove = new Set(distinct(cat.levels.flatMap((level) => level.atoms)));
-    const level = cat.levels.find((l) => l.value === newLevel);
-    const add = level?.atoms ?? [];
-    selected = [...selected.filter((s) => !remove.has(s)), ...add];
-  }
 </script>
 
 {#snippet scopeRow(cat: PermissionCategory, id: string)}
-  {@const state = rowState(cat.levels, selected, options)}
-  {@const parent = state.coveredBy.map(rowName).find((name) => name !== undefined)}
+  {@const state = rowState(cat.levels, selected, outside)}
+  {@const refused = cat.levels.slice(1).every(outside)}
+  {@const locked = state.choices.every((c) => c.level === state.shown || c.block !== undefined)}
   <div
     class="flex items-center justify-between gap-4 py-1.5 {cat.isSubItem ? 'pl-3' : ''}"
-    class:opacity-60={state.locked}
+    class:opacity-60={locked}
   >
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2">
         <span class="text-sm {!cat.isSubItem ? 'font-medium' : ''}">
           {cat.name}
         </span>
-        {#if parent}
-          <span class="text-xs text-muted-foreground">Covered by {parent}</span>
+        {#if state.coveredBy}
+          <span class="text-xs text-muted-foreground">Covered by {state.coveredBy}</span>
         {/if}
       </div>
-      {#if state.refused}
+      {#if refused}
         <p {id} class="text-xs text-muted-foreground leading-tight">You do not have this access.</p>
-      {:else if cat.description && !state.locked}
+      {:else if cat.description && !locked}
         <p class="text-xs text-muted-foreground leading-tight">
           {cat.description}
         </p>
@@ -130,15 +123,15 @@
       type="single"
       value={state.shown.value}
       onValueChange={(v) => {
-        if (v) setLevel(cat, v);
+        if (v) selected = withLevel(cat.levels, selected, v);
       }}
-      disabled={state.locked}
+      disabled={locked}
     >
       <Select.Trigger
         size="sm"
         class="w-40"
         aria-label={cat.name}
-        aria-describedby={state.refused ? id : undefined}
+        aria-describedby={refused ? id : undefined}
       >
         {state.shown.label}
       </Select.Trigger>
@@ -151,7 +144,7 @@
           >
             <span class="flex flex-col">
               <span>{choice.level.label}</span>
-              {#if choice.block === "ceiling"}
+              {#if choice.block === "refused"}
                 <span class="text-xs text-muted-foreground">You do not have this access.</span>
               {/if}
             </span>

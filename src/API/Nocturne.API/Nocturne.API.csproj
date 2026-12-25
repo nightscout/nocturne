@@ -166,6 +166,7 @@
     <_ZodSchemasFile>$(MSBuildProjectDirectory)/../../Web/packages/api-client/src/schemas.ts</_ZodSchemasFile>
     <_KnownOAuthClientsFile>$(MSBuildProjectDirectory)/../../Web/packages/api-client/src/known-oauth-clients.ts</_KnownOAuthClientsFile>
     <_CredentialRoutesFile>$(MSBuildProjectDirectory)/../../Web/packages/api-client/src/credential-routes.ts</_CredentialRoutesFile>
+    <_ScopeRulesFile>$(MSBuildProjectDirectory)/../../Web/packages/api-client/src/scope-rules.ts</_ScopeRulesFile>
     <_RemoteCodegenConfigFile>$(MSBuildProjectDirectory)/../../Web/remote-codegen.config.ts</_RemoteCodegenConfigFile>
     <!-- Pins the version of openapi-remote-codegen. The files under node_modules keep the times they were packed with. -->
     <_RemoteCodegenVersionFile>$(MSBuildProjectDirectory)/../../Web/package.json</_RemoteCodegenVersionFile>
@@ -183,7 +184,7 @@
       <_MissingRemoteFile Include="@(_WrittenRemoteFile)" Condition="!Exists('%(_WrittenRemoteFile.Identity)')" />
       <_InvalidStamp Include="$(IntermediateOutputPath)api-client.stamp" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or !Exists('$(_OpenApiSpecFile)') Or !Exists('$(_ApiClientPackageFile)')" />
       <_InvalidStamp Include="$(IntermediateOutputPath)zod-schemas.stamp" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or !Exists('$(_ZodSchemasFile)')" />
-      <_InvalidStamp Include="$(IntermediateOutputPath)api-constants.stamp" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or !Exists('$(_KnownOAuthClientsFile)') Or !Exists('$(_CredentialRoutesFile)')" />
+      <_InvalidStamp Include="$(IntermediateOutputPath)api-constants.stamp" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or !Exists('$(_KnownOAuthClientsFile)') Or !Exists('$(_CredentialRoutesFile)') Or !Exists('$(_ScopeRulesFile)')" />
       <_InvalidStamp Include="$(IntermediateOutputPath)remote-functions.list" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or '@(_MissingRemoteFile)' != ''" />
     </ItemGroup>
     <Delete Files="@(_InvalidStamp)" />
@@ -207,8 +208,8 @@
     <Message Importance="high" Text="Zod schema generation complete." />
     <Touch Files="$(IntermediateOutputPath)zod-schemas.stamp" AlwaysCreate="true" />
   </Target>
-  <!-- Constants from the x- extensions of openapi.json: the known OAuth clients, for the docs, and -->
-  <!-- the credential routes, for the web server's telemetry. -->
+  <!-- Constants from the x- extensions of openapi.json: the known OAuth clients, for the docs, -->
+  <!-- the credential routes, for the web server's telemetry, and the scope rules, for the app. -->
   <Target Name="GenerateApiConstants" AfterTargets="GenerateZodSchemas" Condition="'$(GenerateNSwagClient)' == 'true'" Inputs="$(IntermediateOutputPath)api-client.stamp;@(_ApiConstantsGeneratorFile)" Outputs="$(IntermediateOutputPath)api-constants.stamp">
     <Exec Command="pnpm run generate-api-constants" WorkingDirectory="$(WebMonorepoRoot)" ContinueOnError="false" />
     <Touch Files="$(IntermediateOutputPath)api-constants.stamp" AlwaysCreate="true" />

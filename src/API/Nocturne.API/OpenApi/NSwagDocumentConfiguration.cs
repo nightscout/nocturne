@@ -45,6 +45,7 @@ public static class NSwagDocumentConfiguration
         settings.OperationProcessors.Add(new SummaryToDescriptionOperationProcessor());
         settings.DocumentProcessors.Add(new SecuritySchemeDocumentProcessor());
         settings.DocumentProcessors.Add(new KnownOAuthClientsDocumentProcessor());
+        settings.DocumentProcessors.Add(new ScopeRulesDocumentProcessor());
         settings.DocumentProcessors.Add(new CredentialRoutesDocumentProcessor(actions));
         settings.OperationProcessors.Add(new SecurityRequirementOperationProcessor());
     }

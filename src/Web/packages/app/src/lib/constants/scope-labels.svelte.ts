@@ -15,8 +15,7 @@ export type ScopeCategoryGroup =
 /**
  * A category groups the scopes one row of a permission picker or summary grants. `read` and
  * `readwrite` are the two levels of a data category, `full` the single scope of a toggle.
- * `alsoGrants` lists scopes that holding `full` implies. The `oauth` group is scopes that only
- * OAuth clients and tokens hold, never a role.
+ * The `oauth` group is scopes that only OAuth clients and tokens hold, never a role.
  */
 export interface ScopeCategory {
   label: string;
@@ -25,7 +24,6 @@ export interface ScopeCategory {
   read?: Scope;
   readwrite?: Scope;
   full?: Scope;
-  alsoGrants?: Scope[];
 }
 
 /** Built per call, as `reportCategories` is. */
@@ -244,7 +242,6 @@ export function scopeCategories(): ScopeCategory[] {
       description: labels["audit.manage"],
       group: "audit",
       full: "audit.manage",
-      alsoGrants: ["audit.read"],
     },
     {
       label: "All health data",

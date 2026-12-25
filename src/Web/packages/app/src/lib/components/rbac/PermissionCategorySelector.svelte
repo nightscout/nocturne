@@ -1,7 +1,14 @@
 <script lang="ts">
-  import { distinct } from "#lib/utils/collections.js";
+  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
   import * as Select from "#lib/components/ui/select/index.js";
-  import { permissionGroups, type PermissionCategory } from "./permission-categories.svelte";
+  import {
+    permissionGroups,
+    rowState,
+    withLevel,
+    type AccessLevel,
+    type PermissionCategory,
+    type RowState,
+  } from "./permission-categories.svelte";
 
   let {
     selected = $bindable<string[]>([]),
@@ -21,65 +28,48 @@
 
   const groups = $derived(permissionGroups());
 
-  /** All unique atoms across every level of a category. */
-  function allAtoms(cat: PermissionCategory): string[] {
-    return distinct(cat.levels.flatMap((level) => level.atoms));
+  interface Row {
+    cat: PermissionCategory;
+    state: RowState;
+    /** The member's roles give the shown level already. */
+    roleGranted: boolean;
+    /** The row can be changed, but a lock keeps a level of it from being chosen. */
+    showsLock: boolean;
   }
 
-  /** Determine the current access level for a category (most permissive first). */
-  function getLevel(cat: PermissionCategory): string {
-    for (let i = cat.levels.length - 1; i >= 0; i--) {
-      const level = cat.levels[i];
-      if (level.atoms.length > 0 && level.atoms.every((a) => selected.includes(a))) {
-        return level.value;
-      }
-    }
-    return "none";
+  function changesLocked(cat: PermissionCategory, level: AccessLevel): boolean {
+    return cat.levels
+      .flatMap((l) => l.atoms)
+      .some((a) => lockedAtoms.includes(a) && selected.includes(a) !== level.atoms.includes(a));
   }
 
-  /** Whether the current level's atoms are all covered by grantedByRoles. */
-  function isGrantedByRole(cat: PermissionCategory): boolean {
-    const levelValue = getLevel(cat);
-    const level = cat.levels.find((l) => l.value === levelValue);
-    if (!level || level.atoms.length === 0) return false;
-    return level.atoms.every((a) => grantedByRoles.includes(a));
-  }
-
-  function holdsRefused(level: PermissionCategory["levels"][number]): boolean {
-    return level.atoms.some((a) => refusedAtoms.includes(a));
-  }
-
-  function changesLocked(
-    cat: PermissionCategory,
-    level: PermissionCategory["levels"][number]
-  ): boolean {
-    return allAtoms(cat).some(
-      (a) => lockedAtoms.includes(a) && selected.includes(a) !== level.atoms.includes(a)
+  function rowOf(cat: PermissionCategory): Row {
+    const state = rowState(
+      cat.levels,
+      selected,
+      (level) => level.atoms.some((a) => refusedAtoms.includes(a)) || changesLocked(cat, level)
     );
+    const { atoms } = state.shown;
+    const roleGranted = atoms.length > 0 && satisfiesAllScopes(grantedByRoles, atoms);
+    return {
+      cat,
+      state,
+      roleGranted,
+      showsLock:
+        !readonly &&
+        !roleGranted &&
+        !state.coveredInFull &&
+        cat.levels.some((level) => changesLocked(cat, level)),
+    };
   }
 
-  /** Whether the category can be changed, but a lock keeps a level of it from being chosen. */
-  function showsLock(cat: PermissionCategory): boolean {
-    return !readonly && !isGrantedByRole(cat) && cat.levels.some((l) => changesLocked(cat, l));
-  }
+  const rows = $derived(
+    groups.map((group) => ({ header: group.header, rows: group.categories.map(rowOf) }))
+  );
+  const lockShown = $derived(rows.some((group) => group.rows.some((row) => row.showsLock)));
 
   const id = $props.id();
   const lockReasonId = `${id}-lock`;
-  const lockShown = $derived(groups.some((g) => g.categories.some(showsLock)));
-
-  /** Get the display label for the current level. */
-  function getLevelLabel(cat: PermissionCategory): string {
-    const levelValue = getLevel(cat);
-    return cat.levels.find((l) => l.value === levelValue)?.label ?? "No access";
-  }
-
-  /** Set a new level: remove all category atoms then add the new level's atoms. */
-  function setLevel(cat: PermissionCategory, newLevel: string) {
-    const remove = new Set(allAtoms(cat));
-    const level = cat.levels.find((l) => l.value === newLevel);
-    const add = level?.atoms ?? [];
-    selected = [...selected.filter((s) => !remove.has(s)), ...add];
-  }
 </script>
 
 <div class="space-y-1">
@@ -88,47 +78,48 @@
       You cannot change a permission that you cannot give.
     </p>
   {/if}
-  {#each groups as group (group.header)}
+  {#each rows as group (group.header)}
     <p class="text-sm font-medium pt-3 pb-1">{group.header}</p>
-    {#each group.categories as cat (cat.name)}
-      {@const level = getLevel(cat)}
-      {@const roleGranted = isGrantedByRole(cat)}
+    {#each group.rows as { cat, state, roleGranted, showsLock } (cat.name)}
+      {@const locked = roleGranted || state.coveredInFull}
       <div
         class="flex items-center justify-between gap-4 py-1.5 {cat.isSubItem ? 'pl-3' : ''}"
-        class:opacity-60={roleGranted}
+        class:opacity-60={locked}
       >
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
             <span class="text-sm">{cat.name}</span>
             {#if roleGranted}
               <span class="text-xs text-muted-foreground">Granted by role</span>
+            {:else if state.coveredBy}
+              <span class="text-xs text-muted-foreground">Covered by {state.coveredBy}</span>
             {/if}
           </div>
-          {#if !roleGranted}
+          {#if !locked}
             <p class="text-xs text-muted-foreground leading-tight">{cat.description}</p>
           {/if}
         </div>
         <Select.Root
           type="single"
-          value={level}
+          value={state.shown.value}
           onValueChange={(v) => {
-            if (v) setLevel(cat, v);
+            if (v) selected = withLevel(cat.levels, selected, v);
           }}
-          disabled={readonly || roleGranted}
+          disabled={readonly || locked}
         >
           <Select.Trigger
             size="sm"
             class="w-40"
-            aria-describedby={showsLock(cat) ? lockReasonId : undefined}
+            aria-describedby={showsLock ? lockReasonId : undefined}
           >
-            {getLevelLabel(cat)}
+            {state.shown.label}
           </Select.Trigger>
           <Select.Content>
-            {#each cat.levels as opt (opt.value)}
+            {#each state.choices as { level, block } (level.value)}
               <Select.Item
-                value={opt.value}
-                label={opt.label}
-                disabled={holdsRefused(opt) || changesLocked(cat, opt)}
+                value={level.value}
+                label={level.label}
+                disabled={block !== undefined}
               />
             {/each}
           </Select.Content>

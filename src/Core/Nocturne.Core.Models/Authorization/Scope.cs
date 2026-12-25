@@ -525,6 +525,19 @@ public static class Scope
     }
 
     /// <summary>
+    /// Every other scope of <see cref="MemberGrantableScopes"/> that holding <paramref name="scope"/> gives, with
+    /// aliases expanded on both sides: <see cref="HealthReadWrite"/> covers <see cref="HealthRead"/>.
+    /// </summary>
+    /// <param name="scope">The granted scope.</param>
+    public static List<string> CoveredBy(string scope)
+    {
+        var held = NormalizeMemberPermissions([scope]);
+        return MemberGrantableScopes
+            .Where(other => other != scope && NormalizeMemberPermissions([other]).All(part => Satisfies(held, part)))
+            .ToList();
+    }
+
+    /// <summary>
     /// Returns the read scope a readwrite scope narrows to, or <see langword="null"/> when the
     /// scope has no read counterpart (a capability grant, an already-read scope, or full access).
     /// </summary>

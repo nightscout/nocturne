@@ -60,7 +60,6 @@ vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   getScopeOptions: () =>
     remoteQuery(() => ({
       delegableScopes: ["health.read", "health.readwrite"],
-      coverage: [],
     })),
 }));
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({

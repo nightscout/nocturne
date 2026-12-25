@@ -167,7 +167,7 @@ public class ApiClientGenerationInputsTests
     [Theory]
     [InlineData(ClientStamp, "_OpenApiSpecFile", "_ApiClientPackageFile")]
     [InlineData(ZodStamp, "_ZodSchemasFile")]
-    [InlineData(ConstantsStamp, "_KnownOAuthClientsFile", "_CredentialRoutesFile")]
+    [InlineData(ConstantsStamp, "_KnownOAuthClientsFile", "_CredentialRoutesFile", "_ScopeRulesFile")]
     public void AForcedRunOrAMissingOutputInvalidatesTheStampOfTheStepThatWritesIt(string stamp, params string[] outputs)
     {
         InvalidationOf(stamp).Should().Be(
@@ -217,6 +217,7 @@ public class ApiClientGenerationInputsTests
         ShouldBeWrittenBy("generateZodSchemas", "_ZodSchemasFile");
         ShouldBeWrittenBy("generateApiConstants", "_KnownOAuthClientsFile");
         ShouldBeWrittenBy("generateApiConstants", "_CredentialRoutesFile");
+        ShouldBeWrittenBy("generateApiConstants", "_ScopeRulesFile");
 
         static void ShouldBeWrittenBy(string generator, string property)
         {
