@@ -3,13 +3,20 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ChannelType } from "@nocturne/api-client";
 import type { RelayFallbackChannelsResponse } from "@nocturne/api-client";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import {
+  pendingQuery,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 
 let fallback: RelayFallbackChannelsResponse;
+let fallbackQuery: RemoteQueryStub<RelayFallbackChannelsResponse>;
 const saved = vi.fn();
 
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
-  getRelayFallback: () => remoteQuery(() => fallback),
+  getRelayFallback: () => fallbackQuery,
   updateRelayFallback: remoteCommand((request) => saved(request)),
 }));
 
@@ -24,7 +31,8 @@ import RelayFallbackCard from "./RelayFallbackCard.svelte";
 
 describe("RelayFallbackCard", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    fallbackQuery = remoteQuery(() => fallback);
     fallback = {
       channels: [],
       allowedChannelTypes: [ChannelType.InApp, ChannelType.Webhook, ChannelType.ResendEmail],
@@ -90,5 +98,53 @@ describe("RelayFallbackCard", () => {
       .toEqual({
         channels: [{ channelType: ChannelType.Webhook, destination: "https://example.test/hook" }],
       });
+  });
+
+  it.each([
+    {
+      read: "has not answered",
+      query: () => pendingQuery<RelayFallbackChannelsResponse>(),
+      text: /Loading fallback channels/,
+    },
+    {
+      read: "failed",
+      query: () => remoteQueryError<RelayFallbackChannelsResponse>(new Error("offline")),
+      text: /Could not load the fallback channels/,
+    },
+  ])("does not say that no channel is set when the read $read", async ({ query, text }) => {
+    fallbackQuery = query();
+    await render(RelayFallbackCard, { canEdit: true });
+
+    await expect.element(page.getByText(text)).toBeVisible();
+    expect(page.getByTestId("relay-fallback-default").elements()).toHaveLength(0);
+    expect(page.getByText(/at most 5/).elements()).toHaveLength(0);
+  });
+
+  it("keeps an address typed while a save runs as an edit that is not saved", async () => {
+    let answer!: () => void;
+    saved.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    fallback = {
+      ...fallback,
+      channels: [{ channelType: ChannelType.Webhook, destination: "https://example.test/stored" }],
+    };
+    await render(RelayFallbackCard, { canEdit: true });
+    const field = page.getByRole("textbox");
+    const save = page.getByRole("button", { name: "Save" });
+
+    await field.fill("https://example.test/first");
+    await save.click();
+    await field.fill("https://example.test/second");
+    answer();
+
+    await expect.element(save).toBeEnabled();
+    await expect.element(field).toHaveValue("https://example.test/second");
+    await save.click();
+
+    await expect.poll(() => saved.mock.calls.length).toBe(2);
+    expect(saved.mock.calls.map(([request]) => request.channels[0].destination)).toEqual([
+      "https://example.test/first",
+      "https://example.test/second",
+    ]);
+    await expect.poll(() => save.elements()).toHaveLength(0);
   });
 });
