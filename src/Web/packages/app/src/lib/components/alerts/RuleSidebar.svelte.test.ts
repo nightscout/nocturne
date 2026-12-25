@@ -153,27 +153,88 @@ describe("RuleSidebar", () => {
     expect(pip?.getAttribute("data-truth")).toBe("false");
   });
 
-  it.each([
-    [true, "Not true:", "false"],
-    [false, "True:", "true"],
-  ])("says of a NOT condition, while its inner one is %s: %s", async (inner, says, truth) => {
-    const tree = and("g", { type: "not", _uid: "n", not: { child: leaf("a") } });
+  const not = (uid: string, child: ConditionNode): ConditionNode => ({
+    type: "not",
+    _uid: uid,
+    not: { child },
+  });
+  const lasting = (uid: string, minutes: number, child: ConditionNode): ConditionNode => ({
+    type: "sustained",
+    _uid: uid,
+    sustained: { minutes, child },
+  });
 
+  async function renderTree(
+    tree: ConditionNode,
+    leaves: { atMs: number; value: boolean; unknown?: boolean }[][],
+    minutes: number
+  ) {
     await render(RuleSidebar, {
       rules: [makeRule("R1", "Rule One", tree)],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
       leafLog: new LeafTransitionLog({
-        R1: [{ leafId: 0, points: [{ atMs: 0, value: inner }] }],
+        R1: leaves.map((points, leafId) => ({ leafId, points })),
       }),
-      currentTimeMs: 100,
+      currentTimeMs: minutes * MINUTE,
       disabledRuleIds: new Set<string>(),
       availableRules: [],
     });
+    const truths = (id: string) =>
+      Array.from(document.querySelectorAll(`[data-testid="${id}"]`), (el) =>
+        el.getAttribute("data-truth")
+      );
+    return {
+      dot: truths("rule-status-pip"),
+      rows: truths("rule-leaf"),
+      group: truths("rule-group"),
+    };
+  }
 
-    await expect.element(page.getByTestId("rule-leaf")).toMatchTextContent(says);
-    await expect.element(page.getByTestId("rule-status-pip")).toHaveAttribute("data-truth", truth);
+  const MINUTE = 60_000;
+  const lowFrom25 = [
+    { atMs: 0, value: false },
+    { atMs: 25 * MINUTE, value: true },
+  ];
+
+  it.each<[string, ConditionNode, string]>([
+    ["below 70 for 15 minutes", lasting("s", 15, leaf("a")), "false"],
+    ["NOT (below 70 for 15 minutes)", not("n", lasting("s", 15, leaf("a"))), "true"],
+    ["(NOT below 70) for 15 minutes", lasting("s", 15, not("n", leaf("a"))), "false"],
+    ["below 70", leaf("a"), "true"],
+  ])("says the same on the row and the dot after 5 minutes low: %s", async (_, tree, truth) => {
+    expect(await renderTree(and("g", tree), [lowFrom25], 30)).toEqual({
+      dot: [truth],
+      rows: [truth],
+      group: [],
+    });
+  });
+
+  it("says a NOT of a condition that is not known is not true", async () => {
+    const tree = and("g", not("n", leaf("a")));
+    const shown = await renderTree(tree, [[{ atMs: 0, value: false, unknown: true }]], 5);
+    expect(shown).toEqual({ dot: ["false"], rows: ["false"], group: [] });
+  });
+
+  it.each<[string, (group: ConditionNode) => ConditionNode, string, string]>([
+    ["NOT", (g) => not("n", g), "Not (Glucose below 70 mg/dL and Glucose below 70 mg/dL)", "true"],
+    [
+      "for at least",
+      (g) => lasting("s", 10, g),
+      "(Glucose below 70 mg/dL and Glucose below 70 mg/dL) for 10 minutes",
+      "false",
+    ],
+  ])("lists a group in “%s” and its conditions", async (_, wrap, words, truth) => {
+    const tree = and("g", wrap(and("inner", leaf("a"), leaf("b"))));
+    const shown = await renderTree(
+      tree,
+      [[{ atMs: 0, value: true }], [{ atMs: 0, value: false }]],
+      30
+    );
+    expect(shown).toEqual({ dot: [truth], rows: ["true", "false"], group: [truth] });
+    expect(document.querySelector('[data-testid="rule-group"]')?.textContent).toContain(words);
+    expect(document.body.textContent).not.toContain("No conditions.");
   });
 
   it("leaves a rule out once it is switched off, and takes it back", async () => {
