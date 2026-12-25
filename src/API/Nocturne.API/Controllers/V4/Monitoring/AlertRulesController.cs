@@ -123,6 +123,8 @@ public class AlertRulesController : ControllerBase
 
     /// <summary>
     /// List all alert rules for the current tenant with their flat channel list.
+    /// Prelude reads the <c>alert_state</c> state <c>delivered</c> as <c>firing</c>, unless it sends the header
+    /// <c>Nocturne-Alert-States: delivered</c> to say that its engine knows the state.
     /// </summary>
     [HttpGet]
     [RequireScope(Scope.AlertsRead)]
@@ -390,6 +392,8 @@ public class AlertRulesController : ControllerBase
 
         var renotify = request.ClearRenotify ? null : request.Renotify ?? rule.Rule.Renotify;
         var trees = RequestTrees.From(request.ConditionParams, request.AutoResolveParams, request.ClientConfiguration);
+        if (await AlertStateWords.NeedOlderAsync(HttpContext, ct))
+            trees = trees.RestoredFrom(rule.Rule, request.ConditionType);
         if (RejectInvalidConditions(request.ConditionType, trees, request.AutoResolveEnabled, renotify) is { } invalid)
             return invalid;
         if (RejectChannelLevels(
@@ -806,8 +810,9 @@ public class AlertRulesController : ControllerBase
         var mayEdit = HttpContext?.HasScope(Scope.AlertsReadWrite) == true;
         var callerId = HttpContext?.GetSubjectId();
         var sameDestination = AlertRuleResponses.SameDestinationIds(allRules.Concat(rules).SelectMany(r => r.Channels));
+        var older = await AlertStateWords.NeedOlderAsync(HttpContext, ct);
         var responses = rules
-            .Select(r => MapToResponse(r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule, ruleIds), covering, ruleIds, relation,
+            .Select(r => MapToResponse(older ? InOlderWords(r) : r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule, ruleIds), covering, ruleIds, relation,
                 c => AlertRuleResponses.ChannelFor(c, mayEdit, callerId, sameDestination)))
             .ToList();
         foreach (var response in responses.Where(r => r.IsEnabled))
@@ -843,6 +848,16 @@ public class AlertRulesController : ControllerBase
             .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList());
     }
+
+    private static AlertRuleRecord InOlderWords(AlertRuleRecord record) => record with
+    {
+        Rule = record.Rule with
+        {
+            ConditionParams = AlertStateWords.OlderBody(record.Rule.ConditionType, record.Rule.ConditionParams),
+            AutoResolveParams = AlertStateWords.OlderNodes(record.Rule.AutoResolveParams),
+            ClientConfiguration = AlertStateWords.OlderNodes(record.Rule.ClientConfiguration)!,
+        },
+    };
 
     private static AlertRuleResponse MapToResponse(
         AlertRuleRecord record,
@@ -1003,6 +1018,14 @@ public class AlertRulesController : ControllerBase
     /// </summary>
     private sealed record RequestTrees(string ConditionParams, string? AutoResolveParams, string? ClientConfiguration)
     {
+        /// <inheritdoc cref="AlertStateWords.Restore"/>
+        public RequestTrees RestoredFrom(AlertRuleSnapshot stored, AlertConditionType type)
+        {
+            var (body, autoResolve, clientConfiguration) =
+                AlertStateWords.Restore(stored, type, ConditionParams, AutoResolveParams, ClientConfiguration);
+            return new(body, autoResolve, clientConfiguration);
+        }
+
         public static RequestTrees From(object? conditionParams, object? autoResolveParams, object? clientConfiguration) =>
             new(
                 conditionParams is not null ? JsonSerializer.Serialize(conditionParams) : "{}",
