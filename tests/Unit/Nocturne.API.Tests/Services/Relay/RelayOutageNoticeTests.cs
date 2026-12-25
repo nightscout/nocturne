@@ -187,6 +187,7 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
         _outbox.VerifyNoOtherCalls();
 
         await OpenSocketAsync();
+        job = Job();
         await job.CheckAsync(CancellationToken.None);
         await job.CheckAsync(CancellationToken.None);
         _outbox.Verify(o => o.EndedAsync(true, It.IsAny<CancellationToken>()), Times.Once);

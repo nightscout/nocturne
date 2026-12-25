@@ -56,6 +56,8 @@ public partial class ExcursionLifecycleWriterGuardTests
             "records the interval repeat the engine decided, with the send it owes in the same write, while every value the decision read still holds",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.StartRepeatClockAsync ({Set})"] =
             "stores the repeat clock the engine started on an excursion that had none, while it still has none",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.HoldAsync ({Set})"] =
+            "keeps the level and cause of the re-notification the engine returned, whose send Do Not Disturb holds back",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.OweMutedOpeningAsync ({Set})"] =
             "moves the repeat clock to the first send of an alert that Do Not Disturb muted, which is the host's to know, with the opening it owes in the same write",
         [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.ClearHysteresisAsync ({Assign})"] =
