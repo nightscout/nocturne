@@ -114,10 +114,10 @@ public sealed record PeerSummary(
 /// <param name="BlockedKeyIds">
 /// The keys the operator's key blocks reach, among those this server holds for the peer, in use or
 /// retired, and those the document lists: a key that is blocked itself, or that a blocked key
-/// announced, however far back. The peer is refused while a key in use for it is blocked or descends
-/// from a blocked key by the lineage this server stores. A descent that only the peer's document
-/// states leaves the peer as it was and makes a refresh answer <c>document_blocked</c>. The peer is
-/// not reinstated while a listed key is among these.
+/// announced, however far back. The peer is refused while a key in use for it is blocked or
+/// descends from a blocked key by the lineage this server stores. For a key with no stored parent,
+/// a descent that only the peer's document states leaves the peer as it was and makes a refresh
+/// answer <c>document_blocked</c>. The peer is not reinstated while a listed key is among these.
 /// </param>
 public sealed record PeerIdentityReview(
     Guid Id,

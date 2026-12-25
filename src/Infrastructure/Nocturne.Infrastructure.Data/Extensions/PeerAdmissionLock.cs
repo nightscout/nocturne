@@ -7,9 +7,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </summary>
 /// <remarks>
 /// Each of those takes it first in its transaction, before any row lock. A pin, refresh or
-/// reinstatement judges the peer, writes, and judges it again for its answer, so a change lands
-/// either before the first judgment or after the commit, and the answer is what was stored. Every
-/// one of them waits for the holder, which therefore reads and writes the database and does nothing else.
+/// reinstatement that leaves the peer in good standing judges it, writes, and judges it again for
+/// its answer, so a change lands either before the first judgment or after the commit, and the
+/// answer is what was stored. Every one of them waits for the holder, which therefore reads and
+/// writes the database and does nothing else.
 /// </remarks>
 public static class PeerAdmissionLock
 {
