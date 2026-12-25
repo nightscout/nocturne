@@ -7,6 +7,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { toDayString } from "#lib/utils/date-range.js";
   import { toastSaved } from "#lib/forms/index.js";
   import {
     createRule,
@@ -293,8 +294,7 @@
   }
 
   function openReplay(day: Date): void {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    replayDay = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+    replayDay = toDayString(day);
     replayOpen = true;
   }
 
