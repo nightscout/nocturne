@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatLocale } from "#lib/utils/formatting.js";
+  import { formatLocale, wholePercent } from "#lib/utils/formatting.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto } from "#lib/api/index.js";
@@ -106,7 +106,7 @@
       rows.push({
         label: "Transmitter battery",
         value: withReportedAge(
-          `${transmitterBatteryPercent}%`,
+          wholePercent(transmitterBatteryPercent),
           reportedAge(transmitterBatteryMills, at)
         ),
       });
