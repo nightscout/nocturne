@@ -492,6 +492,13 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
 
     private static void ProjectUploaderData(DeviceStatus ds, UploaderSnapshot uploaderSnapshot)
     {
+        ds.IsCharging = uploaderSnapshot.IsCharging;
+        if (!uploaderSnapshot.HasUploaderBlock)
+        {
+            ds.UploaderBattery = uploaderSnapshot.Battery;
+            return;
+        }
+
         ds.Uploader = new UploaderStatus
         {
             Battery = uploaderSnapshot.Battery,
@@ -501,9 +508,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             Type = uploaderSnapshot.Type,
             IsCharging = uploaderSnapshot.IsCharging,
         };
-        UploadedExtras.RestoreUploader(ds.Uploader, uploaderSnapshot.AdditionalProperties);
-
-        ds.IsCharging = uploaderSnapshot.IsCharging;
+        UploadedExtras.RestoreUploader(ds, uploaderSnapshot.AdditionalProperties);
     }
 
     internal static void ProjectOverrideData(DeviceStatus ds, StateSpan overrideSpan)

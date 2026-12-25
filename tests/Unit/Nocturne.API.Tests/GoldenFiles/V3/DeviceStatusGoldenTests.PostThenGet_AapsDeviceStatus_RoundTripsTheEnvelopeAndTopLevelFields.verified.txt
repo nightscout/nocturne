@@ -23,9 +23,7 @@
         utcOffset: 120,
         uploaderBattery: 87,
         device: openaps://Pixel 7,
-        uploader: {
-          battery: 87
-        },
+        uploader: {},
         pump: {
           battery: {
             percent: 75

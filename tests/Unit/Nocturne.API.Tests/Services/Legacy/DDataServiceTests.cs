@@ -193,6 +193,22 @@ public class DDataServiceTests
     }
 
     [Fact]
+    public async Task GetDDataAsync_AFlattenedBattery_IsTheUploaders()
+    {
+        var status = new DeviceStatus { Mills = 1000, UploaderBattery = 65 };
+        _mockDeviceStatusService
+            .Setup(x => x.GetDeviceStatusesAsync(
+                It.IsAny<FindQuery>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(),
+                It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+            .ReturnsAsync([status]);
+
+        var ddata = await _ddataService.GetDDataAsync(2000, CancellationToken.None);
+
+        var loaded = Assert.Single(ddata.DeviceStatus);
+        Assert.Equal((65, null), (loaded.Uploader?.Battery, loaded.UploaderBattery));
+    }
+
+    [Fact]
     public async Task GetDDataFrameAsync_AnOlderTimestampPagesFromIt()
     {
         var at = DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeMilliseconds();

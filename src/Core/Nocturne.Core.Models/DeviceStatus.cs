@@ -12,7 +12,8 @@ namespace Nocturne.Core.Models;
 /// and contain nested status objects for the specific systems they manage.
 /// <see cref="UploaderBattery"/> is the flattened battery some uploaders send beside, or instead of,
 /// <see cref="UploaderStatus.Battery"/>. It is held apart from <see cref="Uploader"/>, so the order of the
-/// two keys in a body does not matter.
+/// two keys in a body does not matter, and each is served only when it was sent: a client that writes back
+/// what it read must not add a key. <see cref="ReportedUploaderBattery"/> is the battery of either.
 /// Unknown top-level keys (e.g. AAPS <c>configuration</c>) are captured in <see cref="ExtensionData"/>.
 /// </remarks>
 /// <seealso cref="ProcessableDocumentBase"/>
@@ -113,19 +114,18 @@ public class DeviceStatus : ProcessableDocumentBase
     public override int? UtcOffset { get; set; } = 0;
 
     /// <summary>
-    /// Uploader battery level in the Nightscout flattened format. Reads as the nested
-    /// <see cref="UploaderStatus.Battery"/> when the status carries no flattened value.
+    /// Uploader battery level in the Nightscout flattened format.
     /// </summary>
     [JsonPropertyName("uploaderBattery")]
     [JsonConverter(typeof(FlexibleNullableIntConverter))]
-    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    public int? UploaderBattery
-    {
-        get => _uploaderBattery ?? Uploader?.Battery;
-        set => _uploaderBattery = value;
-    }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? UploaderBattery { get; set; }
 
-    private int? _uploaderBattery;
+    /// <summary>
+    /// The uploader's battery: of a status with both, Nightscout's <c>dataloader.js</c> takes the flattened one.
+    /// </summary>
+    [JsonIgnore]
+    public int? ReportedUploaderBattery => UploaderBattery ?? Uploader?.Battery;
 
     [JsonPropertyName("device")]
     public string Device { get; set; } = string.Empty;
@@ -133,26 +133,13 @@ public class DeviceStatus : ProcessableDocumentBase
     [JsonPropertyName("isCharging")]
     public bool? IsCharging { get; set; }
 
+    /// <summary>
+    /// Null only when the status has no <c>uploader</c> key; one sent as null is <see cref="UploaderStatus.SentAsNull"/>.
+    /// </summary>
     [JsonPropertyName("uploader")]
     [JsonConverter(typeof(UploaderStatusConverter))]
-    public UploaderStatus? Uploader
-    {
-        get => _uploader;
-        set
-        {
-            _uploader = value;
-            HasUploaderKey = true;
-        }
-    }
-
-    private UploaderStatus? _uploader;
-
-    /// <summary>
-    /// Whether the status was given an <c>uploader</c> key, as opposed to only the top-level
-    /// <c>uploaderBattery</c>.
-    /// </summary>
-    [JsonIgnore]
-    public bool HasUploaderKey { get; private set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UploaderStatus? Uploader { get; set; }
 
     [JsonPropertyName("pump")]
     public PumpStatus? Pump { get; set; }
@@ -202,6 +189,19 @@ public class DeviceStatus : ProcessableDocumentBase
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// Rewrites a flattened <see cref="UploaderBattery"/> into the <c>uploader</c>, as Nightscout's
+    /// <c>dataloader.js</c> does for the statuses its plugins, its socket and <c>/api/v2/ddata</c> read. The v1 and v3
+    /// reads serve the status as it was sent.
+    /// </summary>
+    public void LoadUploaderBattery()
+    {
+        if (UploaderBattery is not { } battery)
+            return;
+        Uploader = new UploaderStatus { Battery = battery };
+        UploaderBattery = null;
+    }
 }
 
 public class UploaderStatus
@@ -239,6 +239,13 @@ public class UploaderStatus
     /// </summary>
     [JsonIgnore]
     public bool SentAsName { get; set; }
+
+    /// <summary>
+    /// Whether the status was sent with <c>"uploader": null</c>, which Nightscout stores and reads as the status's
+    /// uploader.
+    /// </summary>
+    [JsonIgnore]
+    public bool SentAsNull { get; set; }
 
     /// <summary>
     /// Keys the uploader sends beyond the typed ones, e.g. the readings xDrip+ reports for a

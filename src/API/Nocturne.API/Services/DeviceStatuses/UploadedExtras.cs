@@ -11,7 +11,8 @@ namespace Nocturne.API.Services.DeviceStatuses;
 /// <see cref="PumpStatus.Serial"/>, ...) are stored the same way and restored to their properties. For
 /// <c>openaps</c> and <c>pump</c> the stored object carries the top-level unknown keys, and the unknown keys
 /// of a nested object under that object's own (modelled) name, so the two cannot collide. The uploader's
-/// unknown keys are stored flat, beside a marker that records an uploader sent as a bare string.
+/// unknown keys are stored flat, beside markers for what its columns do not say: an uploader sent as a bare string or
+/// as null, and the uploader's own battery when a top-level <c>uploaderBattery</c> was sent beside it.
 /// </summary>
 /// <remarks>
 /// <c>openaps.suggested</c> and <c>openaps.enacted</c> are not here: their JSON columns already
@@ -22,6 +23,9 @@ internal static class UploadedExtras
     private const string OpenApsKey = ApsStoredColumns.OpenApsExtrasKey;
     private const string PumpKey = PumpStoredColumns.PumpExtrasKey;
     private const string UploaderStringKey = "uploaded:uploader-string";
+    private const string UploaderNullKey = "uploaded:uploader-null";
+    private const string UploaderBatteryKey = "uploaded:uploader-battery";
+    private static readonly string[] UploaderMarkers = [UploaderStringKey, UploaderNullKey, UploaderBatteryKey];
     private const string IobName = ApsStoredColumns.IobName;
     private const string BatteryName = "battery";
     private const string StatusName = PumpStoredColumns.StatusName;
@@ -57,24 +61,43 @@ internal static class UploadedExtras
     }
 
     /// <summary>
-    /// The uploader's own keys, flat, plus a marker when it was sent as a bare string, which the
-    /// snapshot's name holds.
+    /// The uploader's own keys, flat, plus the markers of how it was sent. The snapshot's name holds a bare string,
+    /// and its battery holds <see cref="DeviceStatus.ReportedUploaderBattery"/>.
     /// </summary>
-    public static Dictionary<string, object?>? OfUploader(UploaderStatus? uploader)
+    public static Dictionary<string, object?>? OfUploader(DeviceStatus status)
     {
-        var stored = uploader?.ExtensionData?.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value) ?? [];
-        if (uploader?.SentAsName == true)
+        if (status.Uploader is not { } uploader)
+            return null;
+        var stored = uploader.ExtensionData?.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value) ?? [];
+        if (uploader.SentAsName)
             stored[UploaderStringKey] = true;
+        if (uploader.SentAsNull)
+            stored[UploaderNullKey] = true;
+        if (status.UploaderBattery is not null)
+            stored[UploaderBatteryKey] = uploader.Battery;
         return stored.Count > 0 ? stored : null;
     }
 
-    public static void RestoreUploader(UploaderStatus uploader, Dictionary<string, object?>? stored)
+    /// <summary>
+    /// Restores the uploader of <paramref name="status"/>, which holds the snapshot's columns, to how it was sent.
+    /// </summary>
+    public static void RestoreUploader(DeviceStatus status, Dictionary<string, object?>? stored)
     {
+        if (status.Uploader is not { } uploader)
+            return;
         var extras = stored?
-            .Where(kvp => kvp.Key != UploaderStringKey)
+            .Where(kvp => !UploaderMarkers.Contains(kvp.Key))
             .ToDictionary(kvp => kvp.Key, kvp => JsonSerializer.SerializeToElement(kvp.Value));
         uploader.ExtensionData = extras is { Count: > 0 } ? extras : null;
         uploader.SentAsName = stored?.ContainsKey(UploaderStringKey) == true;
+        uploader.SentAsNull = stored?.ContainsKey(UploaderNullKey) == true;
+        if (stored?.TryGetValue(UploaderBatteryKey, out var nested) == true)
+        {
+            status.UploaderBattery = uploader.Battery;
+            uploader.Battery = JsonSerializer.SerializeToElement(nested) is { ValueKind: JsonValueKind.Number } battery
+                ? battery.GetInt32()
+                : null;
+        }
     }
 
     /// <summary>

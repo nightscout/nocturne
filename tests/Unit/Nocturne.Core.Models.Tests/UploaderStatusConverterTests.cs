@@ -41,13 +41,8 @@ public class UploaderStatusConverterTests
     [Theory]
     [InlineData("null")]
     [InlineData("[1,2]")]
-    public void NullAndAnArray_ReadAsNoUploaderButStillNameTheKey(string uploader)
-    {
-        var status = Read(uploader);
-
-        status.Uploader.Should().BeNull();
-        status.HasUploaderKey.Should().BeTrue();
-    }
+    public void NullAndAnArray_ReadAsAnUploaderThatSaysNothing(string uploader) =>
+        Read(uploader).Uploader.Should().BeEquivalentTo(new UploaderStatus { SentAsNull = true });
 
     [Fact]
     public void AStringUploader_WritesAsAString() =>
@@ -60,7 +55,7 @@ public class UploaderStatusConverterTests
             .RootElement.GetProperty("uploader").GetProperty("name").GetString().Should().Be("phone");
 
     [Fact]
-    public void ANullUploader_WritesAsNull() =>
+    public void AStatusWithNoUploader_WritesNone() =>
         JsonDocument.Parse(JsonSerializer.Serialize(new DeviceStatus()))
-            .RootElement.GetProperty("uploader").ValueKind.Should().Be(JsonValueKind.Null);
+            .RootElement.TryGetProperty("uploader", out _).Should().BeFalse();
 }
