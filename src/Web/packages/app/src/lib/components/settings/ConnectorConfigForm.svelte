@@ -854,7 +854,9 @@
           {/if}
           {saveLabel}
         </Button>
-        <Button variant="ghost" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+        {#if hasAnyUnsavedChanges}
+          <Button variant="ghost" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+        {/if}
       </div>
     {:else if hasAnyUnsavedChanges || needsSave}
       <div
@@ -864,7 +866,9 @@
           {#if hasAnyUnsavedChanges}You have unsaved changes{/if}
         </p>
         <div class="flex gap-2">
-          <Button variant="outline" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+          {#if hasAnyUnsavedChanges}
+            <Button variant="outline" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+          {/if}
           <Button onclick={handleSave} disabled={isSaving}>
             {#if isSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />

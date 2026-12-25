@@ -517,7 +517,7 @@
             role="status"
           >
             <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>CareLink gave this login name. It replaces the name that you entered.</span>
+            <span>CareLink gave this username. It replaces the name that you entered.</span>
           </p>
         {/if}
         {#if secretInUseStopsAt}

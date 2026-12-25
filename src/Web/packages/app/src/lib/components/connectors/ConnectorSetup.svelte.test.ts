@@ -804,7 +804,7 @@ describe("ConnectorSetup", () => {
       const note = page.getByTestId("carelink-name-replaced");
       await expect
         .element(note)
-        .toHaveTextContent("CareLink gave this login name. It replaces the name that you entered.");
+        .toHaveTextContent("CareLink gave this username. It replaces the name that you entered.");
 
       await page.getByRole("textbox").first().fill("https://new.example");
       await page.getByRole("button", { name: "Save" }).click();
