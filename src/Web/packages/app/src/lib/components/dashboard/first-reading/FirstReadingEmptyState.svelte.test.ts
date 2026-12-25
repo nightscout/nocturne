@@ -1,4 +1,4 @@
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
@@ -83,6 +83,22 @@ describe("FirstReadingEmptyState", () => {
     await expect
       .element(page.getByTestId("connector-outcome"))
       .toMatchTextContent("Sign-in to the connector failed. Check the connector settings.");
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await render(FirstReadingEmptyState, {
+      connectors: [
+        connector({
+          lastSyncAttempt: new Date().toISOString(),
+          stateReason: ConnectorSyncReason.SourceUnreachable,
+          sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+        }),
+      ],
+    });
+
+    await expect
+      .element(page.getByTestId("connector-outcome"))
+      .toMatchTextContent(/The service did not answer.*mylife Cloud ends/);
   });
 
   it("shows the generic failed line for a failed row that has no stored reason", async () => {

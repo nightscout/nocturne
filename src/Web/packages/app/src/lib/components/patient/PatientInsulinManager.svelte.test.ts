@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 
@@ -231,6 +232,32 @@ describe("PatientInsulinManager", () => {
       await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
       expect(createInsulin.mock.calls[0][0].concentration).toBe(200);
     });
+
+    it.each([
+      ["inline", "Add insulin"],
+      ["dialog", "Add insulin"],
+    ] as const)(
+      "empties with the formulation's other values when the category changes, %s",
+      async (variant, opener) => {
+        catalogCurrent = [humalogU200];
+        await render(PatientInsulinManager, { variant });
+
+        await page.getByRole("button", { name: opener }).click();
+        if (variant === "dialog") await overlayFocused();
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Rapid acting/ }).click();
+        await page.getByLabelText("Formulation").click();
+        await page.getByRole("option", { name: /Humalog U200/ }).click();
+        await expect.element(page.getByLabelText("Concentration")).toHaveValue(200);
+        await page.getByLabelText("Category").click();
+        await page
+          .getByRole("option", { name: /Long acting/ })
+          .first()
+          .click();
+
+        await expect.element(page.getByLabelText("Concentration")).toHaveValue(null);
+      }
+    );
 
     it("empties again when the person clears the field", async () => {
       catalogCurrent = [humalogU200];
@@ -689,5 +716,19 @@ describe("PatientInsulinManager", () => {
       await expect.element(page.getByLabelText("Brand / name")).toHaveValue("Tresiba");
       await expect.element(page.getByLabelText("Start date")).toHaveValue("2026-01-15");
     });
+  });
+});
+
+describe("on a phone", () => {
+  onPhone();
+
+  it("puts the buttons of an insulin below its name in the width that a card leaves", async () => {
+    await page.viewport(286, 800);
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
+    insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
+    await render(PatientInsulinManager, { variant: "dialog" });
+
+    const name = page.getByText("Fiasp", { exact: true }).element();
+    expect(isBelow(page.getByRole("button", { name: "Delete Fiasp" }).element(), name)).toBe(true);
   });
 });

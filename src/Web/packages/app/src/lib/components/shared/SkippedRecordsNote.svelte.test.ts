@@ -1,9 +1,38 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
+import { page as pageState } from "$app/state";
 import SkippedRecordsNote from "./SkippedRecordsNote.svelte";
 
+const initialData = pageState.data;
+
 describe("SkippedRecordsNote", () => {
+  afterEach(() => {
+    pageState.data = initialData;
+  });
+
+  it("links the refused records for a member who can open the list", async () => {
+    pageState.data = { user: { name: "Anna" }, effectivePermissions: ["tenant.settings"] };
+    await render(SkippedRecordsNote, { refused: 2 });
+
+    await expect
+      .element(page.getByRole("link", { name: "Rejected uploads" }))
+      .toHaveAttribute("href", "/reports/data-quality/rejected-uploads");
+    await expect.element(page.getByText(/They are listed under/)).toBeVisible();
+  });
+
+  it.each([
+    ["cannot read the list", { effectivePermissions: ["connectors.readwrite"] }],
+    ["is limited to 24 hours", { effectivePermissions: ["*"], limitTo24Hours: true }],
+  ])("names no list for a member who %s", async (_why, data) => {
+    pageState.data = { user: { name: "Anna" }, ...data };
+    await render(SkippedRecordsNote, { refused: 1 });
+
+    await expect.element(page.getByText("1 record could not be stored.")).toBeVisible();
+    await expect.element(page.getByText(/listed under/)).not.toBeInTheDocument();
+    expect(page.getByRole("link").elements()).toHaveLength(0);
+  });
+
   it("names each basal program it could not read, and says what is in use", async () => {
     await render(SkippedRecordsNote, {
       unreadableBasalPrograms: [
