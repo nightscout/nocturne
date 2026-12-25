@@ -17,7 +17,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// source sends for it later, and every other field follows the source.
 /// </summary>
 /// <remarks>
-/// Who writes decides, by the audit actor. A person (<see cref="AuditContextExtensions.IsPerson"/>) marks the fields
+/// Who writes decides, by the audit actor. A person (<see cref="AuditContextExtensions.IsPerson(IAuditContext)"/>) marks the fields
 /// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves
 /// the marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a
 /// marked field it changes is no longer the person's. A marked field that a later edit leaves out keeps its value,
