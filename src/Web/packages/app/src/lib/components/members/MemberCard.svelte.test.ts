@@ -9,6 +9,7 @@ import {
   type TenantMemberDto,
   type TenantRoleDto,
 } from "@nocturne/api-client";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { formatMediumDate, formatShortDate } from "#lib/utils/formatting.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
 import MemberCard, { type MemberChanges } from "./MemberCard.svelte";
@@ -54,11 +55,12 @@ const ownerMember: TenantMemberDto = {
 
 async function openEditor(
   onSave: (changes: MemberChanges) => void = () => {},
-  member: TenantMemberDto = ownerMember
+  member: TenantMemberDto = ownerMember,
+  roles: TenantRoleDto[] = administratorRoles
 ) {
   const props = {
     member,
-    roles: administratorRoles,
+    roles,
     canEditRoles: true,
     canManage: true,
     isExpanded: false,
@@ -87,6 +89,17 @@ describe("MemberCard", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).toBeVisible();
     await expect.element(page.getByRole("checkbox", { name: "Denied" })).not.toBeInTheDocument();
+  });
+
+  it("says what a Follower can see and do, beside its box", async () => {
+    await openEditor(undefined, ownerMember, [...administratorRoles, followerRole]);
+
+    await expect
+      .element(page.getByRole("checkbox", { name: "Follower" }))
+      .toHaveAccessibleDescription(followerWords);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Caretaker" }))
+      .not.toHaveAccessibleDescription();
   });
 
   it("counts the permissions of a held role the editor cannot grant", async () => {

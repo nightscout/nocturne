@@ -169,7 +169,7 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
         var roles = (await Teams().GetAsync(team, manager, Now, default))!.SuggestableRoles;
 
         roles.Select(r => r.Slug).Should().BeEquivalentTo(
-            [RoleSeeds.Caretaker, RoleSeeds.Clinician, RoleSeeds.Viewer], o => o.WithoutStrictOrdering());
+            [RoleSeeds.Caretaker, RoleSeeds.Clinician, RoleSeeds.Follower, RoleSeeds.Viewer], o => o.WithoutStrictOrdering());
         roles.Should().OnlyContain(r => r.Permissions.Count > 0 && Scope.IsDataOnly(r.Permissions));
         roles.Single(r => r.Slug == RoleSeeds.Viewer).Permissions.Should().Equal(RoleSeeds.Permissions[RoleSeeds.Viewer]);
         (await Teams().GetAsync(team, stranger, Now, default)).Should().BeNull();

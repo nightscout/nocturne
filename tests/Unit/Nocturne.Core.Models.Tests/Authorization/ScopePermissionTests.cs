@@ -96,6 +96,7 @@ public class ScopePermissionTests
     [InlineData(RoleSeeds.Caretaker)]
     [InlineData(RoleSeeds.Clinician)]
     [InlineData(RoleSeeds.Viewer)]
+    [InlineData(RoleSeeds.Follower)]
     public void SeedRoles_HumanMemberRoles_HaveDeviceCapabilityGrants(string roleSlug)
     {
         // Device scopes drive the member's own client devices (Companion/Prelude), not the

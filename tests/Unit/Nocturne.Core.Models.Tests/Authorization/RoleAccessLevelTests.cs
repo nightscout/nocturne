@@ -8,6 +8,7 @@ public class RoleAccessLevelTests
 {
     [Theory]
     [InlineData(RoleSeeds.Viewer, RoleAccessLevel.ReadOnly)]
+    [InlineData(RoleSeeds.Follower, RoleAccessLevel.ReadOnly)]
     [InlineData(RoleSeeds.Clinician, RoleAccessLevel.ReadOnly)]
     [InlineData(RoleSeeds.Caretaker, RoleAccessLevel.ReadAndLogTreatments)]
     [InlineData(RoleSeeds.Admin, RoleAccessLevel.Manage)]

@@ -64,6 +64,7 @@ public class RealtimeCategoriesTests
         { RoleSeeds.Caretaker, false },
         { RoleSeeds.Clinician, false },
         { RoleSeeds.Viewer, false },
+        { RoleSeeds.Follower, false },
     };
 
     [Theory]

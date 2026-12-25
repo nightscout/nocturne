@@ -165,6 +165,25 @@ describe("sharing guided page", () => {
     await vi.waitFor(() => expect(refreshHub).toHaveBeenCalled());
   });
 
+  it("does not offer the Follower role", async () => {
+    state.roles = [
+      ...SEEDED_ROLES,
+      {
+        id: "role-follower",
+        slug: "follower",
+        name: "Follower",
+        accessLevel: "ReadOnly",
+        canGrant: true,
+      },
+    ];
+    await render(SharingPage);
+    await card("family").click();
+
+    const invite = flow("family");
+    await expect.element(invite.getByText("Can see everything")).toBeVisible();
+    expect(invite.getByText(/follow/i).elements()).toHaveLength(0);
+  });
+
   it("drops an access level whose role was edited past what its words promise", async () => {
     state.roles = SEEDED_ROLES.map((r) =>
       r.slug === "clinician" || r.slug === "caretaker" ? { ...r, accessLevel: "Manage" } : r
