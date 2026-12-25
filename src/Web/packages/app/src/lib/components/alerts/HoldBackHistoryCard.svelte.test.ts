@@ -45,10 +45,10 @@ describe("HoldBackHistoryCard", () => {
     await render(HoldBackHistoryCard);
 
     const rows = page.getByRole("listitem");
-    await expect.element(rows.nth(0)).toHaveTextContent('Held back by "Fast fall"');
+    await expect.element(rows.nth(0).getByText('Held back by "Fast fall"')).toBeVisible();
     await expect.element(rows.nth(0).getByText("Now", { exact: true })).toBeVisible();
-    await expect.element(rows.nth(1)).toHaveTextContent('Held back by "Low"');
-    await expect.element(rows.nth(1)).toHaveTextContent("→");
+    await expect.element(rows.nth(1).getByText('Held back by "Low"')).toBeVisible();
+    await expect.element(rows.nth(1).getByText(/→/)).toBeVisible();
     expect(rows.nth(1).getByText("Now", { exact: true }).elements()).toHaveLength(0);
   });
 

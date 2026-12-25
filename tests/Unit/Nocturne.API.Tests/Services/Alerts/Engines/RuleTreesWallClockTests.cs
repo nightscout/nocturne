@@ -122,8 +122,7 @@ public class RuleTreesWallClockTests
         var signalLoss = Rule(AlertConditionType.SignalLoss, """{"schema_version": 2, "timeout_minutes": 15}""") with { AutoResolveParams = iob };
         var belowTarget = Rule(
             AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value_from": {"fact": "target_low"}}""")
-            with
-        { AutoResolveParams = stale, AutoResolveEnabled = true };
+            with { AutoResolveParams = stale, AutoResolveEnabled = true };
 
         RuleTrees.Reads(signalLoss).Should().NotContain(ContextFactWrites.Insulin);
         RuleTrees.WaitsForNextChange(signalLoss).Should().BeTrue();

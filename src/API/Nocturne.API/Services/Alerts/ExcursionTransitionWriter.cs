@@ -277,8 +277,7 @@ internal static class ExcursionTransitionWriter
               && SameInstant(stored.NextChangeAt, prior.NextChangeAt)
               && stored.NextChangeGlucose == prior.NextChangeGlucose
               && SameInstant(stored.HeldSince, prior.HeldSince)
-              && stored.HeldFacts == prior.HeldFacts
-              && SameRules(stored.HeldBackBy, prior.HeldBackBy);
+              && stored.HeldFacts == prior.HeldFacts;
 
     /// <summary>
     /// Whether what is <paramref name="stored"/> is a transition away from <paramref name="prior"/>. A

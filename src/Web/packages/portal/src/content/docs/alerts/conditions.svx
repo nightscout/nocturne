@@ -491,8 +491,8 @@ acknowledged, and optionally for how long.
   not count, and neither does an action on a device. An alert that a person acknowledged
   counts as delivered, because somebody knows about it. The editor selects "Delivered" when
   you make this condition the opposite (NOT).
-- **When this rule waits:** if every other condition is true and only the other alert keeps
-  this rule from alerting, the rule shows **Held back** and the name of that alert on the
+- **When this rule waits:** if every other condition is true and only the other alert holds
+  this rule back, the rule shows **Held back** and the name of that alert on the
   **Alerts** page. **Alerts > History** keeps when it was held back.
 - **Good to know:** "unacknowledged" means firing and not yet acknowledged.
   Snoozing an alert does not acknowledge it, so a snoozed alert still counts as

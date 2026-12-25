@@ -614,21 +614,39 @@ pub(crate) fn evaluate_body(
 }
 
 /// Of the alerts in `blocking`, those that keep the body from being true;
-/// `met` is whether it is with the given alerts released. Where any one of
-/// several would do ("not A, or not B"), every one of them counts.
+/// `met` is whether it is with the given alerts released. An alert the body
+/// needs released whatever the others do counts, and where that is not
+/// enough, so does each that would complete it: "not A, and (not B or not C)"
+/// names all three.
 fn held_back_by(blocking: Vec<Uuid>, met: impl Fn(&[Uuid]) -> bool) -> Vec<Uuid> {
     if blocking.is_empty() || !met(&blocking) {
         return Vec::new();
     }
-    let needed: Vec<Uuid> = blocking
+    let without =
+        |id: Uuid| -> Vec<Uuid> { blocking.iter().copied().filter(|&o| o != id).collect() };
+    let mut needed: Vec<Uuid> = blocking
+        .iter()
+        .copied()
+        .filter(|&id| !met(&without(id)))
+        .collect();
+    if met(&needed) {
+        return needed;
+    }
+    let completing: Vec<Uuid> = blocking
         .iter()
         .copied()
         .filter(|&id| {
-            let others: Vec<Uuid> = blocking.iter().copied().filter(|&o| o != id).collect();
-            !met(&others)
+            let mut released = needed.clone();
+            released.push(id);
+            !needed.contains(&id) && met(&released)
         })
         .collect();
-    if needed.is_empty() { blocking } else { needed }
+    if completing.is_empty() {
+        return blocking;
+    }
+    needed.extend(completing);
+    needed.sort_unstable();
+    needed
 }
 
 /// Only while an excursion is active or in hysteresis; one that the

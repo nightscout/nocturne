@@ -19,6 +19,8 @@
 </script>
 
 <svelte:boundary>
+  {#snippet pending()}{/snippet}
+
   {#snippet failed(error)}
     <div
       class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
@@ -39,7 +41,7 @@
           </span>
         </CardTitle>
         <CardDescription>
-          These rules did not alert because they wait for another alert.
+          The conditions of these rules were true, but the rules waited for another alert.
         </CardDescription>
       </CardHeader>
       <CardContent>

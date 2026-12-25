@@ -3303,6 +3303,7 @@ fn an_exact_reservoir_compares_and_a_lower_bound_outranks_an_upper_bound() {
 
 const LOW_ALERT: Uuid = Uuid::from_u128(0xa1);
 const OTHER_ALERT: Uuid = Uuid::from_u128(0xa2);
+const THIRD_ALERT: Uuid = Uuid::from_u128(0xa3);
 
 fn unless(alert: Uuid, state: &str) -> Value {
     json!({ "type": "not", "not": { "child":
@@ -3381,6 +3382,19 @@ fn a_rule_names_the_alerts_without_which_it_would_be_true() {
             group("and", vec![below(70), group("or", vec![low(), other()])]),
             &both,
             &both,
+        ),
+        (
+            "one is needed, and either of two would complete it",
+            group(
+                "and",
+                vec![
+                    below(70),
+                    low(),
+                    group("or", vec![other(), unless(THIRD_ALERT, "firing")]),
+                ],
+            ),
+            &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT],
+            &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT],
         ),
         (
             "the other branch waits for the glucose",

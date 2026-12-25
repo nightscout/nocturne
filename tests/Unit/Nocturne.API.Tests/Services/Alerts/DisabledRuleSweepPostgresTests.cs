@@ -213,6 +213,53 @@ public class DisabledRuleSweepPostgresTests(DisabledRuleSweepPostgresTests.Datab
         site.VerifyResolved(excursion, Times.Once());
     }
 
+    /// <summary>
+    /// "Backup" waits on "Low" and "Fall", and "Low" holds it back. A rule that waits on one that is off is not
+    /// evaluated, so no evaluation ends the period.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(null, false)]
+    [InlineData("Backup", true)]
+    [InlineData("Low", true)]
+    [InlineData("Fall", true)]
+    public async Task The_sweep_ends_what_holds_a_rule_back_once_the_rule_is_not_evaluated_any_more(string? off, bool ends)
+    {
+        var site = await SeedAsync();
+        var rules = new[] { "Backup", "Low", "Fall" }.ToDictionary(name => name, _ => Guid.CreateVersion7());
+        string Unless(string name) =>
+            $$$$$"""{"type":"not","not":{"child":{"type":"alert_state","alert_state":{"alert_id":"{{{{{rules[name]}}}}}","state":"firing"}}}}""";
+        await using (var db = site.Context())
+        {
+            db.AlertRules.AddRange(rules.Select(rule => new AlertRuleEntity
+            {
+                Id = rule.Value,
+                TenantId = site.Id,
+                Name = rule.Key,
+                ConditionType = rule.Key == "Backup" ? AlertConditionType.Composite : AlertConditionType.Threshold,
+                ConditionParams = rule.Key == "Backup"
+                    ? $$"""{"schema_version":2,"operator":"and","conditions":[{{Unless("Low")}},{{Unless("Fall")}}]}"""
+                    : """{"schema_version":2,"operator":"<","value":55}""",
+                IsEnabled = rule.Key != off,
+                CreatedAt = Now,
+                UpdatedAt = Now,
+            }));
+            db.AlertHoldBacks.Add(new AlertHoldBackEntity
+            {
+                TenantId = site.Id,
+                AlertRuleId = rules["Backup"],
+                HeldBackById = rules["Low"],
+                HeldBackByName = "Low",
+                StartedAt = Now.AddMinutes(-20),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await site.SweepAsync();
+
+        await using var after = site.Context();
+        (await after.AlertHoldBacks.SingleAsync()).EndedAt.Should().Be(ends ? Now : null);
+    }
+
     [Fact]
     public async Task The_alert_that_a_rule_turned_off_kept_silent_is_sent_once_the_sweep_closed_it()
     {

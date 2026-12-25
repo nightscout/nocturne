@@ -504,7 +504,7 @@
           <p>{heldBackText(holdBack)}</p>
         {/each}
         <p class="text-muted-foreground">
-          This rule would alert now if it did not wait for another alert.
+          The condition of this rule would be true if it did not wait for another alert.
         </p>
       </div>
     </div>

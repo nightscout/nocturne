@@ -30,7 +30,7 @@ use serde_json::Value;
 use crate::enums::{
     CmpOp, CompositeOp, GlucoseBucket, LimitFact, TrendBucket, WindowExtreme, WireEnum,
 };
-use crate::model::{ConditionKind, Container, Node, Payload, Tally, parse_payload};
+use crate::model::{ConditionKind, Container, Limit, Node, Payload, Tally, parse_payload};
 
 /// A rule's low/high classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,8 +71,8 @@ pub fn classify(condition_type: &str, condition_params: &Value) -> ScopeClass {
 /// can alert on a low beside what makes it undirected ("below 70, or a fast
 /// fall"), although no mute of lows silences it. A condition under a `not`
 /// counts as what it says the other way round: "not above 70" alerts on a low,
-/// as "70 or below" does. That side does not count where the rest of the rule
-/// leaves no room for it: "above 180 and not above 250" is a high alert only.
+/// as "70 or below" does. That side does not count where another condition on
+/// the same quantity rules it out: "above 180 and not above 250" is a high alert only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AlertsOn {
     pub low: bool,
@@ -129,13 +129,12 @@ impl AlertsOn {
         }
     }
 
-    /// The sides that cannot hold together with a condition that needs `self`.
-    fn ruled_out(self) -> Self {
+    fn and(self, other: Self) -> Self {
         Self {
-            low: self.high && !self.low,
-            high: self.low && !self.high,
-            fall: self.rise && !self.fall,
-            rise: self.fall && !self.rise,
+            low: self.low && other.low,
+            high: self.high && other.high,
+            fall: self.fall && other.fall,
+            rise: self.rise && other.rise,
         }
     }
 }
@@ -147,7 +146,7 @@ pub fn alerts_on(condition_type: &str, condition_params: &Value) -> AlertsOn {
             node: &root,
             negated: false,
         }
-        .alerts_on(AlertsOn::default())
+        .alerts_on(&[])
     })
 }
 
@@ -178,6 +177,20 @@ struct Acc {
     undirected: bool,
 }
 
+/// What a leaf compares, where two leaves over the same one can rule out each other's side.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Quantity {
+    Glucose,
+    Forecast,
+    Rate,
+    Change(i32),
+}
+
+/// The target range that the engine takes a limit in mg/dL against, to tell whether glucose past the
+/// limit can still be low or high.
+const RANGE_LOW: Decimal = Decimal::from_parts(70, 0, 0, false, 0);
+const RANGE_HIGH: Decimal = Decimal::from_parts(180, 0, 0, false, 0);
+
 /// A node of the tree, and whether it is under an odd number of `not`s.
 #[derive(Clone, Copy)]
 struct Part<'a> {
@@ -186,36 +199,41 @@ struct Part<'a> {
 }
 
 impl<'a> Part<'a> {
-    /// `ruled_out`: the sides that the conditions beside this one leave no room for. They take a side
-    /// only from a condition under a `not`.
-    fn alerts_on(self, ruled_out: AlertsOn) -> AlertsOn {
-        let mut all = Vec::new();
-        self.conjuncts(&mut all);
+    /// `beside`: the parts that must hold whenever this one makes the rule true. They rule out a side
+    /// only of a condition under a `not`.
+    fn alerts_on(self, beside: &[Self]) -> AlertsOn {
+        let all = self.conjuncts();
         if let [only] = all[..] {
             return match only.children() {
                 Some(any) => any.into_iter().fold(AlertsOn::default(), |on, part| {
-                    on.or(part.alerts_on(ruled_out))
+                    on.or(part.alerts_on(beside))
                 }),
-                None if only.negated => only.sides().without(ruled_out),
+                None if only.negated => only.sides().without(only.ruled_out_by(beside)),
                 None => only.sides(),
             };
         }
         all.iter()
             .enumerate()
             .fold(AlertsOn::default(), |on, (i, part)| {
-                let ruled_out = all
+                let others = all
                     .iter()
                     .enumerate()
-                    .filter(|&(j, _)| j != i)
-                    .fold(ruled_out, |out, (_, beside)| {
-                        out.or(beside.needs().ruled_out())
-                    });
-                on.or(part.alerts_on(ruled_out))
+                    .filter_map(|(j, other)| (j != i).then_some(*other));
+                let beside: Vec<_> = beside.iter().copied().chain(others).collect();
+                on.or(part.alerts_on(&beside))
             })
     }
 
+    fn ruled_out_by(self, beside: &[Self]) -> AlertsOn {
+        self.quantity().map_or_else(AlertsOn::default, |quantity| {
+            beside.iter().fold(AlertsOn::default(), |out, part| {
+                out.or(part.rules_out(quantity))
+            })
+        })
+    }
+
     /// The parts that must all hold for this one to hold. "Not (a or b)" is "not a and not b".
-    fn conjuncts(self, into: &mut Vec<Self>) {
+    fn conjuncts(self) -> Vec<Self> {
         let all = match self.node.payload() {
             Payload::Not(_) => true,
             Payload::Sustained(_) => !self.negated,
@@ -223,8 +241,8 @@ impl<'a> Part<'a> {
             _ => false,
         };
         match self.children() {
-            Some(children) if all => children.into_iter().for_each(|part| part.conjuncts(into)),
-            _ => into.push(self),
+            Some(children) if all => children.into_iter().flat_map(Self::conjuncts).collect(),
+            _ => vec![self],
         }
     }
 
@@ -239,39 +257,107 @@ impl<'a> Part<'a> {
         )
     }
 
-    /// The sides one of which this part needs to hold, none if it can hold without any.
-    fn needs(self) -> AlertsOn {
+    fn quantity(self) -> Option<Quantity> {
+        match self.node.payload() {
+            Payload::Threshold(_) | Payload::GlucoseBucket(_) => Some(Quantity::Glucose),
+            Payload::Predicted(_) if !is_relative(self.node) => Some(Quantity::Forecast),
+            Payload::RateOfChange(_) | Payload::Trend(_) => Some(Quantity::Rate),
+            Payload::GlucoseChange(p) => Some(Quantity::Change(p.window_minutes.get())),
+            _ => None,
+        }
+    }
+
+    /// The sides `quantity` cannot be on while this part holds.
+    fn rules_out(self, quantity: Quantity) -> AlertsOn {
         match self.node.payload() {
             // "Not above 70 for 15 minutes" holds during the first 15 minutes above 70.
             Payload::Sustained(_) => AlertsOn::default(),
-            Payload::Composite(_) => {
-                let needs: Vec<_> = self
-                    .children()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|part| {
-                        let mut all = Vec::new();
-                        part.conjuncts(&mut all);
-                        all.into_iter()
-                            .fold(AlertsOn::default(), |on, part| on.or(part.needs()))
-                    })
-                    .collect();
-                let any = needs
-                    .iter()
-                    .fold(AlertsOn::default(), |on, &part| on.or(part));
-                AlertsOn {
-                    low: any.low && needs.iter().all(|n| n.low || n.high),
-                    high: any.high && needs.iter().all(|n| n.low || n.high),
-                    fall: any.fall && needs.iter().all(|n| n.fall || n.rise),
-                    rise: any.rise && needs.iter().all(|n| n.fall || n.rise),
+            Payload::Composite(_) => self
+                .children()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|part| {
+                    part.conjuncts()
+                        .into_iter()
+                        .fold(AlertsOn::default(), |out, part| {
+                            out.or(part.rules_out(quantity))
+                        })
+                })
+                .reduce(AlertsOn::and)
+                .unwrap_or_default(),
+            // The current reading is in the window, so the window's lowest bounds it from below.
+            Payload::GlucoseExtreme(p) if quantity == Quantity::Glucose => {
+                let bounds = self.level_past(p.operator, &Limit::Literal(p.value));
+                match p.of {
+                    WindowExtreme::Min => AlertsOn {
+                        low: bounds.low,
+                        ..AlertsOn::default()
+                    },
+                    WindowExtreme::Max => AlertsOn {
+                        high: bounds.high,
+                        ..AlertsOn::default()
+                    },
                 }
             }
-            Payload::GlucoseBucket(p)
-                if self.buckets(&p.buckets).any(|b| bucket_side(b).is_none()) =>
-            {
-                AlertsOn::default()
+            _ if self.quantity() != Some(quantity) => AlertsOn::default(),
+            Payload::Threshold(p) => self.level_past(p.operator, &p.value),
+            Payload::Predicted(p) => self.level_past(p.operator, &p.value),
+            Payload::GlucoseBucket(_) => {
+                let held = self.sides();
+                AlertsOn {
+                    low: !held.low,
+                    high: !held.high,
+                    ..AlertsOn::default()
+                }
             }
-            _ => self.sides(),
+            Payload::RateOfChange(p) => self.movement_past(p.operator, p.value),
+            Payload::GlucoseChange(p) => self.movement_past(p.operator, p.value),
+            Payload::Trend(p) if !self.negated && p.bucket != TrendBucket::Unknown => {
+                let side = trend_side(p.bucket);
+                AlertsOn {
+                    fall: side != Some(Side::Low),
+                    rise: side != Some(Side::High),
+                    ..AlertsOn::default()
+                }
+            }
+            _ => AlertsOn::default(),
+        }
+    }
+
+    /// The levels a comparison with `limit` rules out.
+    fn level_past(self, operator: CmpOp, limit: &Limit) -> AlertsOn {
+        let (from, to) = match limit {
+            Limit::Literal(value) => (*value >= RANGE_LOW, *value <= RANGE_HIGH),
+            Limit::Fact(r) if r.fact != LimitFact::LatestGlucose => {
+                (r.offset() >= Decimal::ZERO, r.offset() <= Decimal::ZERO)
+            }
+            Limit::Fact(_) => (false, false),
+        };
+        let (above, below) = self.bounds(operator);
+        AlertsOn {
+            low: above && from,
+            high: below && to,
+            ..AlertsOn::default()
+        }
+    }
+
+    /// The movements a comparison with `value` rules out.
+    fn movement_past(self, operator: CmpOp, value: Decimal) -> AlertsOn {
+        let (above, below) = self.bounds(operator);
+        AlertsOn {
+            fall: above && value >= Decimal::ZERO,
+            rise: below && value <= Decimal::ZERO,
+            ..AlertsOn::default()
+        }
+    }
+
+    /// Whether a comparison by `operator` bounds its value from below, and from above.
+    fn bounds(self, operator: CmpOp) -> (bool, bool) {
+        match self.operator(operator) {
+            Some(CmpOp::Gt | CmpOp::Ge) => (true, false),
+            Some(CmpOp::Lt | CmpOp::Le) => (false, true),
+            Some(CmpOp::Eq) => (true, true),
+            None => (false, false),
         }
     }
 
@@ -729,12 +815,20 @@ mod tests {
         let trend = |bucket: &str| json!({ "type": "trend", "trend": { "bucket": bucket } });
         let bucket = |bucket: &str| json!({ "type": "glucose_bucket", "glucose_bucket": { "buckets": [bucket] } });
         let iob = json!({ "type": "iob", "iob": { "operator": ">", "value": 1 } });
+        let glucose = |operator: &str, value: i64| json!({ "type": "threshold", "threshold": { "operator": operator, "value": value } });
+        let target = |operator: &str, fact: &str, offset: i64| json!({ "type": "threshold", "threshold": { "operator": operator, "value_from": { "fact": fact, "offset": offset } } });
+        let forecast = |operator: &str, value: i64| json!({ "type": "predicted", "predicted": { "operator": operator, "value": value, "within_minutes": 30 } });
+        let extreme = |of: &str, operator: &str, value: i64| json!({ "type": "glucose_extreme", "glucose_extreme": { "of": of, "operator": operator, "value": value, "window_minutes": 60 } });
+        let rate = |operator: &str, value: i64| json!({ "type": "rate_of_change", "rate_of_change": { "operator": operator, "value": value } });
+        let change = |operator: &str, value: i64, window: i64| json!({ "type": "glucose_change", "glucose_change": { "operator": operator, "value": value, "window_minutes": window } });
+        let and = |a: &Value, b: Value| group("and", vec![a.clone(), b]);
         let (high, not_high, low, not_low) = (
-            threshold(">"),
-            not(threshold(">")),
-            threshold("<"),
-            not(threshold("<")),
+            glucose(">", 180),
+            not(glucose(">", 250)),
+            glucose("<", 70),
+            not(glucose("<", 54)),
         );
+        let not_above_70 = not(glucose(">", 70));
         let cases: Vec<(Value, &[&str])> = vec![
             (
                 group("and", vec![high.clone(), not_high.clone()]),
@@ -784,8 +878,60 @@ mod tests {
                 &["fall"],
             ),
             // In range.
-            (group("and", vec![not_high.clone(), not_low.clone()]), &[]),
+            (and(&not(glucose(">", 180)), not(glucose("<", 70))), &[]),
             (not(group("or", vec![high.clone(), low.clone()])), &[]),
+            (
+                and(
+                    &not(glucose(">", 140)),
+                    json!({ "type": "glucose_bucket", "glucose_bucket": { "buckets": ["in_range", "tight_range"] } }),
+                ),
+                &[],
+            ),
+            (
+                and(
+                    &not(glucose(">", 180)),
+                    not(
+                        json!({ "type": "glucose_bucket", "glucose_bucket": { "buckets": ["low", "very_low"] } }),
+                    ),
+                ),
+                &[],
+            ),
+            (and(&not(glucose(">", 180)), extreme("min", ">", 70)), &[]),
+            (and(&not(glucose("<", 70)), extreme("max", "<", 180)), &[]),
+            (and(&not(glucose(">", 180)), glucose("==", 120)), &[]),
+            (
+                and(
+                    &not(target(">", "target_high", 0)),
+                    not(target("<", "target_low", 0)),
+                ),
+                &[],
+            ),
+            // The other condition leaves room: its limit is low itself, or it is on another quantity.
+            (and(&not_above_70, glucose(">", 54)), &["low", "high"]),
+            (and(&not_above_70, not(glucose("<", 54))), &["low"]),
+            (
+                and(&not_above_70, target(">", "target_low", -20)),
+                &["low", "high"],
+            ),
+            (
+                and(&not_above_70, extreme("max", ">", 180)),
+                &["low", "high"],
+            ),
+            (and(&not_above_70, extreme("min", ">", 54)), &["low"]),
+            (and(&not_above_70, forecast(">", 180)), &["low", "high"]),
+            (and(&not(forecast(">", 70)), high.clone()), &["low", "high"]),
+            (and(&not(forecast(">", 250)), forecast(">", 180)), &["high"]),
+            (and(&not(rate("<", -5)), rate("<", -2)), &["fall"]),
+            (and(&not(rate("<", -5)), trend("falling_fast")), &["fall"]),
+            (and(&not(rate(">", 5)), trend("flat")), &[]),
+            (
+                and(&not(change("<", -60, 15)), change("<", -30, 15)),
+                &["fall"],
+            ),
+            (
+                and(&not(change("<", -60, 60)), change("<", -30, 15)),
+                &["fall", "rise"],
+            ),
             // There is room for a low.
             (group("and", vec![iob.clone(), not_high.clone()]), &["low"]),
             (group("and", vec![low.clone(), not_high.clone()]), &["low"]),
@@ -806,7 +952,7 @@ mod tests {
             ),
             (
                 group("and", vec![not(sustained(low.clone())), not_high.clone()]),
-                &["low"],
+                &["low", "high"],
             ),
             (
                 group("and", vec![trend("rising"), not_high]),

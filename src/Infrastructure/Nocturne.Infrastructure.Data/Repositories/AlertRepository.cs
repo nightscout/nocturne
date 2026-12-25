@@ -1320,13 +1320,12 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task EndAbandonedHoldBacksAsync(DateTime at, CancellationToken ct)
+    public virtual async Task EndHoldBacksAsync(IReadOnlyCollection<Guid> ruleIds, DateTime at, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         await context.AlertHoldBacks
-            .Where(h => h.EndedAt == null
-                        && (!h.AlertRule!.IsEnabled || !context.AlertRules.Any(r => r.Id == h.HeldBackById)))
+            .Where(h => h.EndedAt == null && ruleIds.Contains(h.AlertRuleId))
             .ExecuteUpdateAsync(s => s.SetProperty(h => h.EndedAt, at), ct);
     }
 

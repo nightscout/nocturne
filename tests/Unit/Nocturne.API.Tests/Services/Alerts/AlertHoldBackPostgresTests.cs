@@ -163,32 +163,40 @@ public class AlertHoldBackPostgresTests(AlertHoldBackPostgresTests.Database data
         (await Repository(setup.Tenant).GetHoldBacksAsync(CancellationToken.None)).Should().BeEmpty();
     }
 
-    [NativeTheory]
-    [InlineData(false, false, null)]
-    [InlineData(true, false, 30)]
-    [InlineData(false, true, 30)]
-    public async Task The_sweep_ends_only_a_period_that_no_evaluation_will_end(bool off, bool otherDeleted, int? endsAt)
+    [NativeFact]
+    public async Task Only_the_periods_of_the_given_rules_are_ended()
     {
         var setup = await SeedAsync();
         await EvaluateAsync(setup, 0, 60, setup.Low);
-        await using (var db = Context(setup.Tenant))
-        {
-            if (off)
-                await db.AlertRules.Where(r => r.Id == setup.Backup.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.IsEnabled, false));
-            if (otherDeleted)
-                await db.AlertRules.Where(r => r.Id == setup.Low).ExecuteDeleteAsync();
-        }
 
-        await Repository(setup.Tenant).EndAbandonedHoldBacksAsync(Start.AddMinutes(30), CancellationToken.None);
+        await Repository(setup.Tenant).EndHoldBacksAsync([setup.Low], Start.AddMinutes(30), CancellationToken.None);
+        (await StoredAsync(setup)).Should().Equal(("Low", 0, null));
 
-        (await StoredAsync(setup)).Should().Equal(("Low", 0, endsAt));
+        await Repository(setup.Tenant).EndHoldBacksAsync([setup.Backup.Id], Start.AddMinutes(30), CancellationToken.None);
+        (await StoredAsync(setup)).Should().Equal(("Low", 0, 30));
+    }
+
+    [NativeFact]
+    public async Task A_period_ended_since_the_rule_was_read_is_not_ended_again()
+    {
+        var setup = await SeedAsync();
+        await EvaluateAsync(setup, 0, 60, setup.Low);
+        await using var unit = DbUnitOfWork.Own(Context(setup.Tenant));
+        await Repository(setup.Tenant).EndHoldBacksAsync([setup.Backup.Id], Start.AddMinutes(5), CancellationToken.None);
+
+        await new AlertTrackerRepository(unit)
+            .RecordHoldBacksAsync(setup.Backup.Id, [setup.Fall], Start.AddMinutes(10), CancellationToken.None);
+
+        (await StoredAsync(setup)).Should().Equal(("Low", 0, 5), ("Fall", 10, null));
     }
 
     [NativeFact]
     public async Task The_history_lists_the_newest_period_first_with_one_that_lasts_and_no_other_tenants()
     {
         var setup = await SeedAsync();
-        await EvaluateAsync(await SeedAsync(), 0, 60, setup.Low);
+        var other = await SeedAsync();
+        await EvaluateAsync(other, 0, 60, other.Low);
+        (await StoredAsync(other)).Should().Equal(("Low", 0, null));
         await EvaluateAsync(setup, 0, 60, setup.Low);
         await EvaluateAsync(setup, 5, 60, setup.Fall);
 

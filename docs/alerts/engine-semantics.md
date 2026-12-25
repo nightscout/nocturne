@@ -781,8 +781,10 @@ by an `or` whose every child does, and by a `sustained` whose child does. A leaf
 from each leaf: `low` and `high` from a leaf that says where glucose is, `fall` and `rise` from one that
 says how it moves, a `trend` among them. Under an odd number of `not`s a leaf counts as what it says the
 other way round: "not above 70" is "70 or below" and alerts on a `low`, and "not in range" alerts on both. That side
-does not count where a condition that must hold beside it leaves no room for it: "above 180 and not above
-250" alerts on a `high` only. The backend reads this, not the class:
+does not count where a condition that must hold beside it, on the same quantity (current glucose, the
+forecast, the rate, or the change over the same window), rules it out: "above 180 and not above 250" alerts on
+a `high` only, and "not above 180 and not below 70" on nothing. A lower bound rules a low out from 70 mg/dL
+or a target up, and an upper bound a high from 180 mg/dL or a target down. The backend reads this, not the class:
 
 - a rule that alerts on a `low` counts as a low alert, where it warns that no alert is on for lows and
   where it asks an urgent low for a channel off Nocturne Relay;
@@ -2564,13 +2566,14 @@ false names the alerts the rule waits for (`held_back_by`, their ids in order):
 - the body is evaluated once more, at the same instant and with the timers this evaluation left, with every such leaf
   over a candidate read as false. Where the root is then not true, nothing is reported: the rule waits for
   more than an alert. That covers a `sustained` around the leaf, whose run has not started;
-- of several candidates, those are named without which the root stays not true. Where any one of them would do
-  ("not A, or not B"), all are.
+- of several candidates, those are named without which the root stays not true. Where releasing those is not
+  enough, each that would complete it is named too: "not A, or not B" names both, and "not A, and (not B or not
+  C)" all three.
 
 It changes nothing: no timer, no transition and no `next_change_at`. The backend records each period in which
 one alert holds a rule back (`alert_hold_backs`), from the evaluation that first names it to the first that does
-not. It ends the period in the alert sweep when the rule is turned off or the other rule is deleted, since
-no evaluation of the rule follows.
+not. The alert sweep ends the periods of a rule that is no longer evaluated: one that is off, or that reads a
+rule that is off or deleted.
 
 Evaluation errors in one rule are caught and logged; remaining rules still evaluate. A
 rule whose tree cannot be evaluated (§1.4) is skipped before step 2, so it writes no
