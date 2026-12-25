@@ -731,6 +731,46 @@ public class DtoMappingStageTests
         span.State.Should().Be("Running");
     }
 
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise, 23, null)]
+    [InlineData(StateSpanCategory.Exercise, 24, 24)]
+    [InlineData(StateSpanCategory.Exercise, 500, 24)]
+    [InlineData(StateSpanCategory.Illness, 500, null)]
+    [InlineData(StateSpanCategory.Travel, 500, null)]
+    [InlineData(StateSpanCategory.Override, 500, null)]
+    public async Task ExecuteAsync_ASpanWithNoEnd_IsDrawnEndedOnceItsLongestRunIsPast(
+        StateSpanCategory category, int nowHours, int? endHours)
+    {
+        const long hour = 3_600_000;
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                NowMills = StartTime + nowHours * hour,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+                {
+                    [category] =
+                    [
+                        new StateSpan
+                        {
+                            Category = category,
+                            State = "Running",
+                            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
+                        },
+                    ],
+                },
+            },
+            CancellationToken.None);
+
+        result.ActivitySpans.Concat(result.OverrideSpans).Should().ContainSingle()
+            .Which.EndMills.Should().Be(endHours is { } h ? StartTime + h * hour : null);
+    }
+
     [Fact]
     public async Task ExecuteAsync_StepSeries_LeavesOutEmptyCountsAndPossibleRunningTotals()
     {
