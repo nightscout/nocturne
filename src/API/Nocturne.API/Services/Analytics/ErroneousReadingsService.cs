@@ -1,4 +1,5 @@
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -25,6 +26,28 @@ public class ErroneousReadingsService(
 {
     public async Task<ErroneousReadingsReport> GetAsync(
         DateTime from, DateTime to, ErroneousReadingsCategories categories, CancellationToken ct = default)
+    {
+        var openTask = ReadIf(categories.Glucose, () => stateSpanService.GetStateSpansAsync(
+            StateSpanCategory.DataExclusion,
+            active: true, count: int.MaxValue, descending: false, cancellationToken: ct));
+        var reportTask = BuildAsync(from, to, categories, ct);
+        await Task.WhenAll(openTask, reportTask);
+
+        var report = await reportTask;
+        report.OpenExclusions = [.. (await openTask).Where(s => s.LeavesOutEveryLaterReading()).Select(ToOpenExclusion)];
+        return report;
+    }
+
+    private static OpenDataExclusion ToOpenExclusion(StateSpan span) => new()
+    {
+        Id = span.Id ?? "",
+        StartMills = span.StartMills,
+        State = Enum.TryParse<DataExclusionState>(span.State, out var state) && Enum.IsDefined(state) ? state : null,
+        CopiedFromRemote = span.Source == DataSources.NocturneRemoteConnector,
+    };
+
+    private async Task<ErroneousReadingsReport> BuildAsync(
+        DateTime from, DateTime to, ErroneousReadingsCategories categories, CancellationToken ct)
     {
         var fromUtc = from.AsUtc();
         var toUtc = to.AsUtc();
@@ -58,7 +81,7 @@ public class ErroneousReadingsService(
 
         var report = ErroneousReadingEpisodes.Build(
             fromUtc.ToMills(), toUtc.ToMills(), [.. await glucoseTask], await spansTask, await notesTask, fingerSticks,
-            (await clockTask).Zone);
+            (await clockTask).Zone, time.GetUtcNow().ToUnixTimeMilliseconds());
         report.ReadingsIncluded = categories.Glucose;
         report.NotesIncluded = categories.Notes;
         return report;
@@ -70,7 +93,7 @@ public class ErroneousReadingsService(
         var zone = (await tenantClock.ResolveAsync(ct)).Zone ?? TimeZoneInfo.Utc;
         var day = date ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
         var empty = ErroneousReadingEpisodes.EmptyDay(day, zone);
-        var report = await GetAsync(
+        var report = await BuildAsync(
             empty.FromMills.ToUtcDateTime(), empty.ToMills.ToUtcDateTime(), categories, ct);
         return report.Days.SingleOrDefault(d => d.Date == empty.Date) ?? empty;
     }

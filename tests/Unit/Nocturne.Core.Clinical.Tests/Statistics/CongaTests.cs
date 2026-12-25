@@ -50,11 +50,11 @@ public class CongaTests
 
     /// <summary>The first pair differs by 10. The second, by 30, counts only when its lag is within 2.5 minutes of two hours.</summary>
     [Theory]
-    [InlineData(117.4, 0)]
+    [InlineData(117.4, null)]
     [InlineData(117.5, 14.1)]
     [InlineData(122.5, 14.1)]
-    [InlineData(122.6, 0)]
-    public void ALagNearTwoHours_CountsWithinHalfASensorInterval(double lag, double expected)
+    [InlineData(122.6, null)]
+    public void ALagNearTwoHours_CountsWithinHalfASensorInterval(double lag, double? expected)
     {
         Conga([(0, 100), (30, 100), (120, 110), (30 + lag, 130)]).Should().Be(expected);
     }
@@ -94,15 +94,15 @@ public class CongaTests
     }
 
     [Fact]
-    public void FewerThanTwoPairs_AreZero()
+    public void FewerThanTwoPairs_HaveNoValue()
     {
-        Conga([(0, 100), (5, 140), (120, 180)]).Should().Be(0);
+        Conga([(0, 100), (5, 140), (120, 180)]).Should().BeNull();
     }
 
     private static IEnumerable<(double Minute, double Mgdl)> Every(int minutes, int count, Func<int, double> mgdl) =>
         Enumerable.Range(0, count).Select(i => ((double)(i * minutes), mgdl(i * minutes)));
 
-    private double Conga(IEnumerable<(double Minute, double Mgdl)> readings)
+    private double? Conga(IEnumerable<(double Minute, double Mgdl)> readings)
     {
         var entries = readings
             .Select(r => new SensorGlucose { Timestamp = Start.AddMinutes(r.Minute), Mgdl = r.Mgdl })

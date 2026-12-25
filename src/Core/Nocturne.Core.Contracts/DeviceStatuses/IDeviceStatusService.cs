@@ -37,6 +37,12 @@ public interface IDeviceStatusService
     Task<DeviceStatus?> GetDeviceStatusByIdAsync(string id, CancellationToken cancellationToken);
 
     /// <summary>
+    /// <see cref="GetDeviceStatusByIdAsync"/> for the id of an upload, which mostly names no status yet. It does not
+    /// find a status by the ObjectId a text id is served as, since that lookup hashes every stored id.
+    /// </summary>
+    Task<DeviceStatus?> GetDeviceStatusByUploadedIdAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Statuses modified after <paramref name="lastModified"/> (Unix milliseconds), for the v3
     /// history endpoint. A deleted status reads with <c>isValid: false</c>.
     /// </summary>
