@@ -17,6 +17,7 @@ using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -131,6 +132,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
                 resolution.Object,
                 new ConditionVersionLog(),
                 validator.Object,
+                Mock.Of<IStateSpanService>(),
                 new FakeTimeProvider(new DateTimeOffset(Now)),
                 new ListLogger<UnevaluableRuleNotice>()),
         };

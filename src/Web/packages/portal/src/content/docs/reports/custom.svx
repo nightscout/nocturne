@@ -94,7 +94,8 @@ letter: A, B, C and so on.
   highs, exercise, sleep starts, sensor starts or site changes.
 - Select **Narrow** to keep only some events of the group. You can narrow by
   time of day, weekday, meal size, food, or the time since the last carbs. You
-  can also narrow by the glucose or the insulin on board at the event.
+  can also narrow by the glucose or the insulin on board at the event. The
+  insulin on board does not include a bolus that you give at the event.
 - Select **Compare with another group** to add a group.
 - Select **Compare with everything else** to add a group of all the other events
   of the same kind.

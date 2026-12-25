@@ -411,8 +411,8 @@ table. By category:
 | `TemporaryTarget` | A cancel is stored as a span with no end, and is never active. A target is active until its own end or the start of the next target or cancel, whichever is first, whoever uploaded that one (`TemporaryTargetRuns`). A cancel at the target's own start does not end it, as in Nightscout. `state: "Cancelled"` therefore never matches: `is_active:true` is always false and `is_active:false` always true. |
 | `Override` | Active until its end, a person or the uploader ends it, or the next override starts. An indefinite override may last weeks. |
 | `Illness`, `Travel` | Active until a person or the uploader ends it. An illness may last weeks. |
-| `Exercise` | A new activity or treatment sent with no duration is stored as ended at its start, so it is never active. An activity edit with no duration leaves a running exercise running, and so does an activity upload over a row that is not known to be the uploader's own. A span another source leaves open, such as a pump's exercise mode, is active until it is ended, for its longest run at most. |
-| `PumpConnectivity` | Active until the source sends its end, for its longest run at most. Glooko's length of 0 is an end at the start; no length is no end. |
+| `Exercise` | A new activity or treatment sent with no duration is stored as ended at its start, so it is never active. An activity edit with no duration leaves a running exercise running, and so does an activity upload over a row that is not known to be the uploader's own. A span another source leaves open, such as a pump's exercise mode, is active until it is ended, for its longest run at most. An upload with no end keeps an end that is stored, which can be one a person set. |
+| `PumpConnectivity` | Active until the source sends its end, for its longest run at most. Glooko's length of 0 is an end at the start; no length is no end, and keeps an end that is stored. |
 | `LoopSuspension` | Active until its end. A loop disabled with no end stays disabled until the next running mode arrives, whoever uploaded it, which may be weeks later. |
 | `DataExclusion`, `Motion` | Active until its end; a motion state also ends where the next one starts. |
 | `Profile` | Not read from state spans: the profile activation in force at `now`. |
@@ -438,6 +438,7 @@ From the longest run on, `on_unknown` decides for a rule that the span makes unk
 `hold` an open alert is held and closes at the 24-hour hold bound, unless the state is known again
 before. A rule that joins the span with a condition that is often false, such as low glucose, is known
 to be false in between, which ends each hold: under `hold` it opens no alert and never reaches the bound.
+So the backend does not wait for the bound to tell the person (§6.4, a state past its longest run).
 
 **Forecast curves.** The context carries forecast series by name (`ForecastCurve`, §1.1):
 `default` and the oref curves `iob`, `cob`, `uam` and `zt`. `default` is whatever series the host
@@ -1925,6 +1926,22 @@ sent the held notice, which would name the same cause again; the hold, and the c
 at the bound, go on as for any hold. Once the notice is taken back, a hold that goes on is sent the
 held notice as any other is. A public share is not told the setting: the therapy settings are in no
 share category, so every one reads as not set there.
+
+**A state past its longest run.** For every enabled rule whose body, auto-resolve tree or smart-snooze
+conditions in use read an `Exercise` or `PumpConnectivity` state, the alert sweep asks whether the key is
+overrun (§3), whatever the rule's root is. A rule that reads one is sent a notice of payload kind
+`open_state` on the notice row of §1.4, versioned by the category and by whether the rule can still alert
+(`OpenState`), so one is sent for each category, and a new one when the rule goes silent. A rule
+whose body cannot be true while the overrun keys are unknown cannot alert, so its notice goes at the rule's
+severity behind the Do Not Disturb gate, unless `on_unknown` is `met`. Any other goes at `info` and never
+through Do Not Disturb. The sweep resolves the notice once no key of the category that the rule reads is
+overrun: the state got an end, or a later one started. While it stands and owes no dispatch, a hold whose only held
+fact is `state_spans` is not sent the `held` notice, as for the forecast above, nor is one that waits for
+both causes while both notices stand. A hold that closes an open alert is always sent `held_closed`.
+
+An `open_state` notice that a Do Not Disturb scope covers stays owed: each sweep asks the gate again, and
+sends the notice once no scope covers it, if it still stands then. Any other notice about a rule that a
+scope covers is recorded and not sent later.
 
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves

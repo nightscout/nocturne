@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DocumentPulse } from "#lib/utils/served-with-document.js";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const { renderPlotSnapshot, summary } = vi.hoisted(() => ({
@@ -66,6 +67,7 @@ function runLoad(
     initialChartData: unknown;
     streamedChartData: Promise<unknown> | null;
     statistics: unknown;
+    pulse: DocumentPulse | null;
   }>;
 }
 
@@ -255,6 +257,35 @@ describe("dashboard page load", () => {
     answer(periods);
 
     expect(await data.statistics).toMatchObject({ lastDay: { entryCount: 288 } });
+  });
+
+  it.each(["chart", "statistics"] as const)(
+    "sends a pulse until all that is read behind the page is, the %s last",
+    async (last) => {
+      const answer: Record<"chart" | "statistics", () => void> = {
+        chart: () => {},
+        statistics: () => {},
+      };
+      getMultiPeriodStatistics.mockImplementationOnce(
+        () => new Promise((resolve) => (answer.statistics = () => resolve(periods)))
+      );
+      const data = await runLoad(
+        vi.fn(() => new Promise((resolve) => (answer.chart = () => resolve({}))))
+      );
+      const ended = vi.fn();
+      void data.pulse?.next.then(ended);
+
+      answer[last === "chart" ? "statistics" : "chart"]();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(ended).not.toHaveBeenCalled();
+
+      answer[last]();
+      await vi.waitFor(() => expect(ended).toHaveBeenCalledExactlyOnceWith(null));
+    }
+  );
+
+  it("sends no pulse with a document that brings all of it", async () => {
+    expect((await runLoad(vi.fn().mockResolvedValue({}))).pulse).toBeNull();
   });
 
   it.each([
