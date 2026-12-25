@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -201,9 +202,30 @@ public static class PersonEdits
         row => (("," + (string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) + ",")
             .Contains("," + nameof(V4RecordBase.Timestamp) + ",")) == moved;
 
-    /// <summary>A filter for the rows of which a person changed no field.</summary>
-    internal static Expression<Func<T, bool>> IsUnedited<T>() where T : class =>
-        row => EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) == null;
+    /// <summary>The credentials whose write <see cref="AuditContextExtensions.IsPerson"/> can take for a person's, as the audit log keeps them.</summary>
+    private static readonly string[] PersonAuthTypes =
+        [.. Enum.GetValues<AuthType>().Where(AuditContextExtensions.IsPersonCredential).Select(type => type.ToString())];
+
+    /// <summary>
+    /// The rows that hold a person's edit, or the others. A table that marks no edited fields is read from the audit log,
+    /// and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
+    /// holds all that was done to it.
+    /// </summary>
+    internal static IQueryable<T> WhereEdited<T>(
+        this IQueryable<T> rows, NocturneDbContext context, bool edited, DateTime? auditedSince)
+        where T : class, IIdentified, ISystemTimestamped
+    {
+        if (typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T)))
+            return rows.Where(row => ((string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) != null) == edited);
+
+        var type = MutationAuditInterceptor.EntityName(typeof(T));
+        var since = auditedSince ?? DateTime.MinValue.ToUniversalTime();
+        return rows.Where(row =>
+            ((row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
+                || context.MutationAuditLog.Any(a =>
+                    a.EntityType == type && a.EntityId == row.Id && a.Action == "update"
+                    && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!))) == edited);
+    }
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(

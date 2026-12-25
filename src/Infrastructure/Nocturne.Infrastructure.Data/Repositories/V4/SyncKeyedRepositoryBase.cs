@@ -84,15 +84,11 @@ public abstract class SyncKeyedRepositoryBase<TModel, TEntity> : V4RepositoryBas
 
         string[] syncIdentifiers = [.. keys];
         var legacyIds = LegacyKeyCase.LookupForms<TEntity>(keys);
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var rows = ctx.Set<TEntity>().Where(e => e.DataSource == dataSource
-            && (syncIdentifiers.Contains(e.SyncIdentifier!)
-                || (e.SyncIdentifier == null && legacyIds.Contains(e.LegacyId!))));
-        if (IsPersonEdited)
-            rows = rows.Where(PersonEdits.IsUnedited<TEntity>());
-        var deleted = await SoftDeleteAndBroadcastAsync(
-            ctx, rows, $"data_source={dataSource};key={string.Join(",", syncIdentifiers)}",
-            DuplicateDelete.PromoteSurvivor, origin, ct);
+        var deleted = await DeleteUneditedAsync(
+            rows => rows.Where(e => e.DataSource == dataSource
+                && (syncIdentifiers.Contains(e.SyncIdentifier!)
+                    || (e.SyncIdentifier == null && legacyIds.Contains(e.LegacyId!)))),
+            $"data_source={dataSource};key={string.Join(",", syncIdentifiers)}", auditedSince: null, origin, ct);
         return [.. deleted.Entities.Select(ToDomain)];
     }
 

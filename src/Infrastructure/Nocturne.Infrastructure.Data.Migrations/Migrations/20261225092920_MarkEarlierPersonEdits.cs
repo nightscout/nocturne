@@ -10,9 +10,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// </summary>
     /// <remarks>
     /// The change log names the person's change. A change that the row no longer holds was replaced since, so it is not
-    /// marked, and one older than the log is kept is not known. Left out are the notes, the kind and unabsorbed insulin
-    /// of a bolus, fat and protein, the origin of a basal, the type of a BG check and all of a device event. The length
-    /// of a temp basal is judged, not its end, as <c>PersonEdits</c> does. FORCE ROW LEVEL SECURITY hides a tenant's
+    /// marked, and one older than the log is kept is not known. Left out are the kind and unabsorbed insulin of a
+    /// bolus, fat and protein, the type of a BG check and all of a device event. The length of a temp basal is judged, not its end, as <c>PersonEdits</c> does. FORCE ROW LEVEL SECURITY hides a tenant's
     /// rows until its tenant is set, and the rows keep <c>sys_updated_at</c>, since nothing a client reads changes.
     /// Running it again changes nothing.
     /// </remarks>
@@ -50,7 +49,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                                 AND ((e.new_at IS NULL) <> (e.old_at IS NULL)
                                     OR abs(extract(epoch FROM (e.new_at - s.new_at) - (e.old_at - s.old_at))) >= 1))),
                             ('Rate', (p.changes ? 'Rate' AND (CASE WHEN jsonb_typeof(p.changes -> 'Rate' -> 'new') = 'number'
-                                THEN (p.changes -> 'Rate' ->> 'new')::float8 END) IS NOT DISTINCT FROM r.rate)),
+                                THEN (p.changes -> 'Rate' ->> 'new')::float8 END) IS NOT DISTINCT FROM r.rate)
+                                OR (p.changes ? 'Origin' AND p.changes -> 'Origin' ->> 'new' = r.origin)),
                             ('Timestamp', (p.changes ? 'Timestamp' AND date_trunc('milliseconds', CASE WHEN p.changes -> 'Timestamp' ->> 'new' ~ '^\d{4}-'
                                 THEN (p.changes -> 'Timestamp' ->> 'new')::timestamptz END) IS NOT DISTINCT FROM date_trunc('milliseconds', r.start_timestamp)))) f(name, holds)
                         WHERE a.tenant_id = t.id AND a.entity_type = 'TempBasal' AND a.action = 'update'
@@ -77,6 +77,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                                         = r.insulin_context ->> 'PatientInsulinId'
                                     AND substring(p.changes -> 'InsulinContextJson' ->> 'old' FROM '"PatientInsulinId": *"([^"]+)"')
                                         IS DISTINCT FROM r.insulin_context ->> 'PatientInsulinId')),
+                            ('Notes', (p.changes ? 'Notes' AND coalesce(p.changes -> 'Notes' ->> 'new', '') = coalesce(r.notes, ''))),
                             ('Units', (p.changes ? 'Units' AND (CASE WHEN jsonb_typeof(p.changes -> 'Units' -> 'new') = 'number'
                                 THEN (p.changes -> 'Units' ->> 'new')::float8 END) IS NOT DISTINCT FROM r.units))) f(name, holds)
                         WHERE a.tenant_id = t.id AND a.entity_type = 'BasalInjection' AND a.action = 'update'
