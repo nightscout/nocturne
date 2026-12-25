@@ -48,10 +48,11 @@ public sealed class TreatmentSocketCollection(
     {
         LegacyRetime.Change(record, [.. named, .. unset], merge, processing);
         processing.SanitizeNamed(record, named);
+        record.SettleEditedLength([.. named, .. unset]);
     }
 
     protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>
-        NoneOrOne(await treatments.GetTreatmentByIdAsync(id, cancellationToken));
+        NoneOrOne(await treatments.GetTreatmentToEditAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Treatment>> CreateAsync(
         Treatment record, CancellationToken cancellationToken)

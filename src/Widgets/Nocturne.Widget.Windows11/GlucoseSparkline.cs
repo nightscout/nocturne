@@ -28,7 +28,7 @@ internal static class GlucoseSparkline
     /// Renders the sparkline. Returns a <c>data:image/png;base64,…</c> URI, or <c>null</c> when
     /// there are too few points to draw a meaningful line.
     /// </summary>
-    public static string? RenderDataUri(V4SummaryResponse summary, int width, int height)
+    public static string? RenderDataUri(V4SummaryResponse summary, int width, int height, bool drawPredictions)
     {
         var points = summary.History.Select(h => (h.Mills, h.Sgv)).ToList();
         if (summary.Current is not null)
@@ -43,7 +43,7 @@ internal static class GlucoseSparkline
         }
 
         var preds = new List<(long Mills, double Sgv)>();
-        var p = summary.Predictions;
+        var p = drawPredictions ? summary.Predictions : null;
         if (p?.Values is { Count: > 0 } && p.IntervalMills > 0)
         {
             for (var i = 0; i < p.Values.Count; i++)
@@ -101,6 +101,13 @@ internal static class GlucoseSparkline
             var seq = new List<PointF> { new(X(summary.Current.Mills), Y(summary.Current.Sgv)) };
             seq.AddRange(preds.Select(pt => new PointF(X(pt.Mills), Y(pt.Sgv))));
             g.DrawLines(predPen, seq.ToArray());
+            if (summary.Predictions!.IsEstimate)
+            {
+                using var font = new Font("Segoe UI", 16f, FontStyle.Regular, GraphicsUnit.Pixel);
+                using var ink = new SolidBrush(Predicted);
+                using var right = new StringFormat { Alignment = StringAlignment.Far };
+                g.DrawString("Forecast (estimate)", font, ink, width - padR, padT, right);
+            }
         }
 
         // Reading dots, coloured by range

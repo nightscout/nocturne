@@ -538,7 +538,6 @@ class Program
         // Web app (SvelteKit + integrated WebSocket bridge)
         // ------------------------------------------------------------------
         var webPackagePath = Path.Combine(solutionRoot, "src", "Web", "packages", "app");
-        var webDockerContextPath = Path.Combine(solutionRoot, "src", "Web");
 
         IResourceBuilder<T> ConfigureWebEnvironment<T>(IResourceBuilder<T> resource)
             where T : IResourceWithEnvironment, IResourceWithEndpoints
@@ -634,8 +633,9 @@ class Program
         }
         else
         {
-            var dockerWeb = builder
-                .AddDockerfile(ServiceNames.NocturneWeb, webDockerContextPath)
+            // Stryker disable once String : DockerfileResourceTests pins this path by reading the source, and no unit test builds the AppHost model
+            var webImage = builder.AddDockerfile(ServiceNames.NocturneWeb, solutionRoot, "Dockerfile.web");
+            var dockerWeb = webImage
                 .WithHttpEndpoint(env: "PORT")
                 .WaitFor(api)
                 .PublishAsDockerComposeService((_, _) => { })
@@ -695,9 +695,10 @@ class Program
 #pragma warning disable ASPIRECERTIFICATES001
         var gateway = builder.AddYarp("gateway");
 
-        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway); run mode
-        // keeps the prebuilt one, which needs no build. The compose image carries a default so an
-        // .env written before this variable existed still resolves.
+        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway, also for why no
+        // OTEL_EXPORTER_OTLP_* variable is passed here); run mode keeps the prebuilt one, which needs
+        // no build. The compose image carries a default so an .env written before this variable existed
+        // still resolves.
         if (builder.ExecutionContext.IsPublishMode)
         {
             const string gatewayImageDefault = "ghcr.io/nightscout/nocturne/nocturne-gateway:latest";

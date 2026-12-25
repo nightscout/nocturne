@@ -48,8 +48,20 @@ public sealed record TrackerInstance
 
     public bool IsActive => CompletedAt == null;
 
-    /// <summary>Hours from the start to <paramref name="now"/>.</summary>
-    public double AgeHoursAt(DateTime now) => (now - StartedAt).TotalHours;
+    /// <summary>
+    /// Why this run cannot become one of <paramref name="definition"/>, or null when it can. A running
+    /// one stays: another definition's reminders would start to fire for it. A run of one mode holds no
+    /// reference time for the other: a Duration run has no scheduled time.
+    /// </summary>
+    public string? CannotMoveTo(TrackerDefinition definition) =>
+        definition.Id == Definition.Id ? null
+        : IsActive ? "A run can only move to another tracker after it is completed"
+        : definition.Category != Definition.Category ? "A run can only move to a tracker of the same category"
+        : definition.Mode != Definition.Mode ? "A run can only move to a tracker of the same mode"
+        : null;
+
+    /// <summary>Hours from the start to <paramref name="now"/>, or to the completion of a completed run.</summary>
+    public double AgeHoursAt(DateTime now) => ((CompletedAt ?? now) - StartedAt).TotalHours;
 }
 
 /// <summary>A saved way to start a run of a definition, with notes to start it with.</summary>

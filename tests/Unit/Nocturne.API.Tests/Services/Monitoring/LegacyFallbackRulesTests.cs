@@ -245,7 +245,7 @@ public class ConsumableTrackerSpecsTests
         foreach (var kind in Enum.GetValues<LegacyConsumableKind>())
         {
             ConsumableTrackerSpecs.TriggerEventTypes(ConsumableTrackerSpecs.Generic(kind))
-                .Should().BeEquivalentTo(ConsumableTrackerSpecs.EventTypes(kind), kind.ToString());
+                .Should().BeEquivalentTo(DeviceRenewals.Of(kind), kind.ToString());
         }
     }
 

@@ -22,6 +22,9 @@ export default defineConfig({
     // the node config without the production translation transform.
     include: ["src/**/*.render.test.ts"],
     environment: "node",
+    // wuchale takes a message into the catalogue while it transforms the module, so a transform
+    // read back from an earlier run would leave its messages out.
+    fsModuleCache: false,
     // The static chart theme reads the stylesheets as text, which vitest empties unless it processes them.
     css: { include: [/\.css\?raw$/] },
     // Draw on the test's thread from the source, not in a worker from a bundle built earlier.

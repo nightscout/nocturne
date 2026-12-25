@@ -36,11 +36,11 @@ describe("device approval", () => {
   });
 
   it("names the app only as the request's own claim, beside the warning", async () => {
-    render(DevicePage);
+    await render(DevicePage);
 
     const notice = browserPage.getByRole("note");
-    await expect.element(notice).toHaveTextContent("This request says it is from Trio");
-    await expect.element(notice).toHaveTextContent("cannot prove which app started it");
+    await expect.element(notice).toMatchTextContent("This request says it is from Trio");
+    await expect.element(notice).toMatchTextContent("cannot prove which app started it");
     await expect
       .element(browserPage.getByText("A device wants to access your Nocturne data."))
       .toBeVisible();
@@ -51,7 +51,7 @@ describe("device approval", () => {
   });
 
   it("discloses the deletion the API reports for read-write scopes", async () => {
-    render(DevicePage);
+    await render(DevicePage);
 
     await expect
       .element(
@@ -65,11 +65,11 @@ describe("device approval", () => {
 
   it("shows why the server refused the approval, and keeps Approve usable", async () => {
     approveDevice.mockRejectedValueOnce({ status: 400, body: { message: "The code has expired" } });
-    render(DevicePage);
+    await render(DevicePage);
 
     await browserPage.getByRole("button", { name: "Approve" }).click();
 
-    await expect.element(browserPage.getByRole("alert")).toHaveTextContent("The code has expired");
+    await expect.element(browserPage.getByRole("alert")).toMatchTextContent("The code has expired");
     await expect.element(browserPage.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 });

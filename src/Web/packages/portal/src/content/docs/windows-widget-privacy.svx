@@ -8,7 +8,7 @@ title: Windows Widget Privacy Policy
 
 # Nocturne Windows Widget: Privacy Policy
 
-_Last updated: 21 June 2026_
+_Last updated: 23 December 2026_
 
 This policy describes how the **Nocturne Windows 11 Widget** ("the widget") handles
 your data. The widget is free, open-source software published by the Nightscout
@@ -33,6 +33,7 @@ access to the data it displays:
 - Treatments, including insulin-on-board and carbs-on-board (`treatments.read`)
 - Device and pump status (`devices.read`)
 - Therapy settings used for display (`therapy.read`)
+- Alerts that are active now, with the name of the alert rule (`alerts.read`)
 
 The widget never requests write access and cannot modify, add, or delete any data
 on your server.
@@ -41,9 +42,11 @@ on your server.
 
 The widget communicates **directly** between your PC and the Nocturne server you
 enter during setup. There are no intermediary servers. Your diabetes data is
-fetched over the network solely to render the widget and is held only transiently
-in memory for display. It is not written to disk and is not transmitted anywhere
-else.
+fetched over the network solely to render the widget and Nocturne's taskbar display.
+The widget keeps the latest summary in one file on your PC, `glucose.json` in the
+`Nocturne` folder of your Windows user account's local app data, so that the taskbar
+display can read it. Each update replaces the file. Your data is not transmitted
+anywhere else.
 
 The Nightscout Foundation operates no servers in this flow and receives no data.
 If you connect to a self-hosted Nocturne instance, your data never leaves

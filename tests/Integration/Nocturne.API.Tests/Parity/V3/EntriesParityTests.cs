@@ -326,6 +326,25 @@ public class EntriesParityTests : ParityTestBase
     #region UPDATE - PUT /api/v3/entries/{id}
 
     [Fact]
+    public async Task Create_Repeated_ReturnsSameShape()
+    {
+        foreach (var amount in new[] { 100, 101 })
+        {
+            await AssertPostParityAsync("/api/v3/entries", new
+            {
+                type = "sgv",
+                device = "test-device",
+                sgv = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+                utcOffset = 0,
+                app = "test",
+            });
+        }
+
+        await AssertGetParityAsync("/api/v3/entries");
+    }
+
+    [Fact]
     public async Task Update_NotFound_ReturnsSameShape()
     {
         var entry = new
@@ -333,7 +352,9 @@ public class EntriesParityTests : ParityTestBase
             type = "sgv",
             sgv = 130,
             direction = "Flat",
-            date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds()
+            date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+            utcOffset = 0,
+            app = "test"
         };
 
         await AssertPutParityAsync("/api/v3/entries/nonexistent123456789012", entry);

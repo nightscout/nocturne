@@ -104,6 +104,13 @@ describe("dayCount", () => {
 });
 
 describe("resolveDayRange", () => {
+  it.each([Infinity, 1e15, NaN, -5, 2.5])("answers at once for a count of %s days", (days) => {
+    const { from, to } = resolveDayRange({ days }, 14, "UTC");
+
+    expect(from <= to).toBe(true);
+    expect(dayCount(from, to)).toBeLessThanOrEqual(36_525);
+  });
+
   it("passes explicit from/to through", () => {
     expect(resolveDayRange({ from: "2026-07-01", to: "2026-07-10" }, 14)).toEqual({
       from: "2026-07-01",

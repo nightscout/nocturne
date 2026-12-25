@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Models.Relay;
@@ -32,7 +31,6 @@ public class RelayAlertStatusController(
 {
     [HttpGet]
     [RequireScope(Scope.AlertsRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(RelayAlertStatusResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<RelayAlertStatusResponse>> GetRelayAlertStatus(CancellationToken ct)
     {

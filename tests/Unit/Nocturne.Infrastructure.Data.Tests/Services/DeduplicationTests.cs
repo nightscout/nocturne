@@ -468,6 +468,7 @@ public class DeduplicationTests : IDisposable
         // Assert
         result.Processed.Should().Be(501);
         result.RecordsLinked.Should().Be(501, "every record links even when the batch spans multiple chunks");
+        result.Joined.Should().BeEmpty("the batch started every group, also the one a later chunk added to");
 
         var linkedRecords = await context.LinkedRecords.ToListAsync();
         linkedRecords.Should().HaveCount(501);
@@ -572,7 +573,7 @@ public class DeduplicationTests : IDisposable
         await context.SaveChangesAsync();
 
         var inputsA = new List<DeduplicationInput> { ToDeduplicationInput(tbA) };
-        await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsA);
+        (await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsA)).Joined.Should().BeEmpty();
 
         // Second record — within 30s of A, same rate, should match A's canonical group
         var tbB = CreateTestTempBasalEntity(startTimestamp: baseTime.AddSeconds(10), rate: 1.5, origin: "Scheduled", dataSource: "mylife-connector");
@@ -582,9 +583,10 @@ public class DeduplicationTests : IDisposable
         var inputsB = new List<DeduplicationInput> { ToDeduplicationInput(tbB) };
 
         // Act
-        await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsB);
+        var result = await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsB);
 
         // Assert
+        result.Joined.Should().Equal(tbB.Id);
         var linkedRecords = await context.LinkedRecords.ToListAsync();
         linkedRecords.Should().HaveCount(2);
         linkedRecords.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1,
@@ -756,6 +758,27 @@ public class DeduplicationTests : IDisposable
         links.Should().HaveCount(2);
         links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1);
         links.Count(lr => lr.IsPrimary).Should().Be(1);
+    }
+
+    /// <summary>No client holds a held food log, so the first carbs beside it start the group clients hold.</summary>
+    [Fact]
+    public async Task DeduplicateBatchAsync_CarbsBesideAHeldFoodLog_JoinNoGroupClientsHold()
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var log = CreateCarbIntake(WideBase, 45, DataSources.GoogleHealthConnector);
+        log.SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7());
+        var pump = CreateCarbIntake(WideBase, 45, DataSources.MyLifeConnector);
+        var second = CreateCarbIntake(WideBase, 45, DataSources.GlookoConnector);
+        context.CarbIntakes.AddRange(log, pump, second);
+        await context.SaveChangesAsync();
+        await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(log)]);
+
+        (await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(pump)])).Joined.Should().BeEmpty();
+        (await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(second)])).Joined.Should().Equal(second.Id);
+
+        (await context.LinkedRecords.AsNoTracking().Select(lr => lr.CanonicalId).Distinct().CountAsync()).Should().Be(1);
     }
 
     [Theory]
@@ -1596,26 +1619,48 @@ public class DeduplicationTests : IDisposable
             "the group already holds a mylife record, so the second one stays separate");
     }
 
+    /// <summary>One event of each type that two connectors' clocks can split, as one of them writes it.</summary>
+    private static readonly Dictionary<RecordType, Func<long, string, IDuplicateFlagged>> SplitByDrift = new()
+    {
+        [RecordType.Bolus] = (at, source) => CreateBolus(at, 2.0, source),
+        [RecordType.CarbIntake] = (at, source) => CreateCarbIntake(at, 45, source),
+        [RecordType.DeviceEvent] = (at, source) => CreateDeviceEvent(at, "SiteChange", source),
+        [RecordType.BGCheck] = (at, source) => new BGCheckEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = ToUtc(at), Glucose = 104, DataSource = source,
+        },
+        [RecordType.TempBasal] = (at, source) =>
+            CreateTestTempBasalEntity(ToUtc(at), 1.2, "Algorithm", source, duration: TimeSpan.FromMinutes(30)),
+        [RecordType.BolusCalculation] = (at, source) => CreateBolusCalculation(at, 45, source),
+    };
+
+    public static TheoryData<RecordType> TypesSplitByDrift => [.. SplitByDrift.Keys];
+
     [Fact]
-    public async Task AFullRun_HealsPreExistingCrossSourceGroups()
+    public void EveryWideMatchableType_IsOneAFullRunIsShownToHeal() =>
+        DuplicateMatching.WideMatchableTypes.Should().BeEquivalentTo(SplitByDrift.Keys);
+
+    [Theory]
+    [MemberData(nameof(TypesSplitByDrift))]
+    public async Task AFullRun_HealsPreExistingCrossSourceGroups(RecordType recordType)
     {
         await using var context = NewContext();
         var service = CreateService(context);
 
-        // History ingested while the connectors' clocks were drifting: the same dose landed in two
+        // History ingested while the connectors' clocks were drifting: the same event landed in two
         // canonical groups. Both records are already linked, so a re-run creates no links at all
         // and only the job's merge pass can collapse them.
-        var mylife = CreateBolus(WideBase, 2.0, "mylife-connector");
-        var glooko = CreateBolus(WideBase + 64_000, 2.0, "glooko-connector");
-        context.Boluses.AddRange(mylife, glooko);
-        AddPrimaryLink(context, RecordType.Bolus, mylife.Id, WideBase, "mylife-connector");
-        AddPrimaryLink(context, RecordType.Bolus, glooko.Id, WideBase + 64_000, "glooko-connector");
+        var mylife = SplitByDrift[recordType](WideBase, "mylife-connector");
+        var glooko = SplitByDrift[recordType](WideBase + 64_000, "glooko-connector");
+        context.AddRange(mylife, glooko);
+        AddPrimaryLink(context, recordType, mylife.Id, WideBase, "mylife-connector");
+        AddPrimaryLink(context, recordType, glooko.Id, WideBase + 64_000, "glooko-connector");
         await context.SaveChangesAsync();
 
         var result = await service.RunFullAsync();
 
         result.Success.Should().BeTrue();
-        var links = await context.LinkedRecords.AsNoTracking().Where(lr => lr.RecordType == "bolus").ToListAsync();
+        var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
         links.Should().HaveCount(2, "the full run links nothing new");
         links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1,
             "a full re-dedup run heals groups split by clock drift");

@@ -34,9 +34,9 @@ beforeEach(() => {
 
 describe("SetupStrip", () => {
   it("offers the hub with how far setup has got", async () => {
-    render(SetupStrip);
+    await render(SetupStrip);
 
-    await expect.element(strip()).toHaveTextContent(/3 of 6 set up/);
+    await expect.element(strip()).toMatchTextContent(/3 of 6 set up/);
     await expect
       .element(strip().getByRole("link", { name: "Continue" }))
       .toHaveAttribute("href", "/setup");
@@ -44,14 +44,14 @@ describe("SetupStrip", () => {
 
   it("stays away when the server says not to offer it", async () => {
     hub.status = status(false);
-    render(SetupStrip);
+    await render(SetupStrip);
 
     await expect.poll(() => hub.asked).toBe(1);
     await expect.element(strip()).not.toBeInTheDocument();
   });
 
   it("hides at once on dismissal and tells the server the revision it showed", async () => {
-    render(SetupStrip);
+    await render(SetupStrip);
 
     await strip().getByRole("button", { name: "Dismiss setup reminder" }).click();
 
@@ -60,20 +60,20 @@ describe("SetupStrip", () => {
   });
 
   it("comes back when the hub has moved on from the dismissed revision", async () => {
-    const view = render(SetupStrip);
+    const view = await render(SetupStrip);
     await strip().getByRole("button", { name: "Dismiss setup reminder" }).click();
     await expect.element(strip()).not.toBeInTheDocument();
 
     hub.status = status(true, "r4");
     view.unmount();
-    render(SetupStrip);
+    await render(SetupStrip);
 
     await expect.element(strip()).toBeVisible();
   });
 
   it("never asks for the hub of a member who is not an owner", async () => {
     appPage.data.effectivePermissions = ["glucose.read"];
-    render(SetupStrip);
+    await render(SetupStrip);
 
     await expect.element(strip()).not.toBeInTheDocument();
     expect(hub.asked).toBe(0);

@@ -16,6 +16,10 @@ description: "Use when writing, editing, or reviewing frontend tests in the Noct
 - Start tests with "Foundation First" approach using `.skip` blocks for planning
 - Never click SvelteKit form submit buttons in browser tests - test state directly
 - Use `await expect.element()` for all locator assertions in browser tests
+- After a dialog or menu opens, wait for its focus before `fill` or a key: `renderDialog` and
+  `overlayFocused` in `src/lib/test-utils/overlay-focus.ts`
+- Wait for a dialog, sheet or option list to go with `await expect.element(...).not.toBeInTheDocument()`:
+  its closing animation runs first, and `vi.waitFor` allows one second in all
 - Never mock the API client - use remote functions as the testing boundary
 
 ## Test Architecture
@@ -60,8 +64,9 @@ scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # node unit te
 cd src/Web/packages/app && pnpm lint
 ```
 
-The full browser suite (`scripts/test-gate.sh full-web`) and e2e run in CI, beside the hostile
-review: leave them to CI. Do not call `pnpm test:browser` or `vitest` directly.
+The full browser suite (`scripts/test-gate.sh full-web`) and e2e run in CI once the pull
+request is ready, not on a draft. On a shared machine leave them to CI. Do not call
+`pnpm test:browser` or `vitest` directly.
 
 ## Browser Component Tests (`.svelte.test.ts`)
 
@@ -69,20 +74,20 @@ review: leave them to CI. Do not call `pnpm test:browser` or `vitest` directly.
 
 ```typescript
 import { render } from "vitest-browser-svelte";
-import { page } from "@vitest/browser/context";
+import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import MyComponent from "./my-component.svelte";
 
 describe("MyComponent", () => {
   it("renders the title", async () => {
-    render(MyComponent, { props: { title: "Hello" } });
+    await render(MyComponent, { props: { title: "Hello" } });
 
     // Always use page.getBy* locators, never container queries
     await expect.element(page.getByText("Hello")).toBeVisible();
   });
 
   it("handles multiple matching elements", async () => {
-    render(MyComponent, { props: { items: ["a", "b", "c"] } });
+    await render(MyComponent, { props: { items: ["a", "b", "c"] } });
 
     // Use .first()/.nth()/.last() to avoid strict mode violations
     await expect.element(page.getByRole("listitem").first()).toBeVisible();
@@ -104,7 +109,7 @@ import { untrack } from "svelte";
 import { flushSync } from "svelte";
 
 it("updates derived value", async () => {
-  const result = render(MyComponent, { props: { count: 0 } });
+  const result = await render(MyComponent, { props: { count: 0 } });
 
   // Always use untrack() when reading $derived values in tests
   const value = untrack(() => result.component.derivedValue);
@@ -119,7 +124,7 @@ it("updates derived value", async () => {
 
 ```typescript
 // BAD: Using container queries
-const { container } = render(MyComponent);
+const { container } = await render(MyComponent);
 container.querySelector(".my-class"); // Never do this
 
 // GOOD: Use locators

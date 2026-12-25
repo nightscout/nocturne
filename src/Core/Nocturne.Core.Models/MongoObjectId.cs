@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -15,21 +16,58 @@ namespace Nocturne.Core.Models;
 /// </summary>
 public static class MongoObjectId
 {
-    /// <summary>The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts.</summary>
-    public static bool IsObjectId(string? value)
+    /// <summary>
+    /// The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts. For an id Nocturne
+    /// puts on the wire or sends upstream; an upstream id of another case is matched with
+    /// <see cref="IsObjectIdAnyCase"/>.
+    /// </summary>
+    public static bool IsObjectId(string? value) => IsHex24(value, lowerOnly: true);
+
+    /// <summary>
+    /// The 24-character hex shape in either case, for matching an id an upstream Nightscout or an
+    /// imported document holds, which may be upper or mixed case. An id sent to AAPS is held to
+    /// <see cref="IsObjectId"/>.
+    /// </summary>
+    public static bool IsObjectIdAnyCase(string? value) => IsHex24(value, lowerOnly: false);
+
+    private static bool IsHex24(string? value, bool lowerOnly)
     {
         if (value is null || value.Length != 24)
             return false;
 
         foreach (var c in value)
         {
-            var isHex = c is >= '0' and <= '9' or >= 'a' and <= 'f';
+            var isHex = c is >= '0' and <= '9' or >= 'a' and <= 'f' || (!lowerOnly && c is >= 'A' and <= 'F');
             if (!isHex)
                 return false;
         }
 
         return true;
     }
+
+    /// <summary>
+    /// Whether the document <paramref name="id"/> names was stored before the one <paramref name="than"/> names. False
+    /// when either is no ObjectId a MongoDB driver made, so that the order is not known.
+    /// </summary>
+    /// <remarks>
+    /// Such an id begins with the second it was made in and ends with a counter. The other ids of its shape
+    /// (<see cref="FromGuid"/>, <see cref="NewObjectId"/>, <see cref="Derive"/>) begin with something else, which mostly
+    /// reads as a time before MongoDB existed or after <paramref name="now"/>.
+    /// </remarks>
+    public static bool IsOlder(string? id, string? than, DateTimeOffset now) =>
+        IsMade(id, now) && IsMade(than, now) && string.Compare(id, than, StringComparison.OrdinalIgnoreCase) < 0;
+
+    private static bool IsMade(string? id, DateTimeOffset now)
+    {
+        if (!IsObjectIdAnyCase(id))
+            return false;
+
+        var made = uint.Parse(id.AsSpan(0, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+        return made >= FirstMongoDbRelease && made <= (now + TimeSpan.FromDays(1)).ToUnixTimeSeconds();
+    }
+
+    /// <summary>1 January 2009, in Unix seconds.</summary>
+    private const uint FirstMongoDbRelease = 1_230_768_000;
 
     /// <summary>
     /// The first 24 hex chars of a UUID's canonical (dashless) form. Reversible to a uuid range

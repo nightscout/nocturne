@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -56,7 +57,7 @@ public class DeviceEventMapperTests
     [Trait("Category", "Unit")]
     public void ToEntity_AllEventTypeValues_MapCorrectly()
     {
-        foreach (var eventType in Enum.GetValues<DeviceEventType>())
+        foreach (var eventType in Enum.GetValues<DeviceEventType>().Where(t => t != DeviceEventType.Unknown))
         {
             var model = new DeviceEvent { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime, EventType = eventType };
             var entity = DeviceEventMapper.ToEntity(model);
@@ -122,7 +123,7 @@ public class DeviceEventMapperTests
 
     [Fact]
     [Trait("Category", "Unit")]
-    public void ToDomainModel_InvalidEventType_FallsBackToSiteChange()
+    public void ToDomainModel_UnknownEventType_ReadsAsUnknownAndKeepsTheStoredText()
     {
         var entity = new DeviceEventEntity
         {
@@ -133,14 +134,109 @@ public class DeviceEventMapperTests
 
         var model = DeviceEventMapper.ToDomainModel(entity);
 
+        model.EventType.Should().Be(DeviceEventType.Unknown);
+        model.StoredEventType.Should().Be("InvalidType");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void ToDomainModel_AKnownKind_HasNoStoredText()
+    {
+        var entity = new DeviceEventEntity { Id = Guid.CreateVersion7(), EventType = "siteCHANGE" };
+
+        var model = DeviceEventMapper.ToDomainModel(entity);
+
         model.EventType.Should().Be(DeviceEventType.SiteChange);
+        model.StoredEventType.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void ASaveOfAnUnknownKindKeepsTheStoredText()
+    {
+        var read = DeviceEventMapper.ToDomainModel(new DeviceEventEntity { Id = Guid.CreateVersion7(), EventType = "FutureKind" });
+
+        DeviceEventMapper.ToEntity(read).EventType.Should().Be("FutureKind");
+        var target = new DeviceEventEntity { Id = Guid.CreateVersion7(), EventType = "FutureKind" };
+        DeviceEventMapper.UpdateEntity(target, read);
+        target.EventType.Should().Be("FutureKind");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void AnUnknownKindWithNoStoredText_IsNeverStored()
+    {
+        var model = new DeviceEvent { Timestamp = DateTime.UtcNow, EventType = DeviceEventType.Unknown };
+
+        var toEntity = () => DeviceEventMapper.ToEntity(model);
+        var update = () => DeviceEventMapper.UpdateEntity(new DeviceEventEntity { EventType = "SiteChange" }, model);
+
+        toEntity.Should().Throw<ArgumentException>();
+        update.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void AnUnknownKind_IsReportedOncePerKindWhateverTheRowCount()
+    {
+        var logs = new CollectingLoggerFactory();
+        UnknownDeviceEventKinds.LogTo(logs);
+        var kind = "Unseen" + Guid.NewGuid().ToString("N");
+
+        for (var i = 0; i < 5; i++)
+            DeviceEventMapper.ToDomainModel(new DeviceEventEntity { Id = Guid.CreateVersion7(), EventType = kind });
+        DeviceEventMapper.ToDomainModel(new DeviceEventEntity { Id = Guid.CreateVersion7(), EventType = kind.ToUpperInvariant() });
+        DeviceEventMapper.ToDomainModel(new DeviceEventEntity { Id = Guid.CreateVersion7(), EventType = kind + "Other" });
+
+        logs.Warnings.Where(w => w.Contains(kind, StringComparison.OrdinalIgnoreCase)).Should().HaveCount(2);
+        logs.Warnings.Should().Contain(w => w.Contains(kind + "Other"));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void AnUnknownKindIsFoldedBeforeItIsLogged()
+    {
+        var logs = new CollectingLoggerFactory();
+        UnknownDeviceEventKinds.LogTo(logs);
+        var token = Guid.NewGuid().ToString("N");
+
+        DeviceEventMapper.EventTypeOf($"{token}\r\nforged line{new string('x', 200)}");
+
+        var warning = logs.Warnings.Should().ContainSingle(w => w.Contains(token)).Subject;
+        warning.Should().NotContain("\n").And.NotContain("\r");
+        warning.Should().NotContain(new string('x', 100));
+    }
+
+    private sealed class CollectingLoggerFactory : ILoggerFactory
+    {
+        public List<string> Warnings { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => new Collector(Warnings);
+
+        public void AddProvider(ILoggerProvider provider) { }
+
+        public void Dispose() { }
+
+        private sealed class Collector(List<string> sink) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (logLevel == LogLevel.Warning)
+                    lock (sink)
+                        sink.Add(formatter(state, exception));
+            }
+        }
     }
 
     [Fact]
     [Trait("Category", "Unit")]
     public void ToDomainModel_AllEventTypeStrings_ParseCorrectly()
     {
-        foreach (var eventType in Enum.GetValues<DeviceEventType>())
+        foreach (var eventType in Enum.GetValues<DeviceEventType>().Where(t => t != DeviceEventType.Unknown))
         {
             var entity = new DeviceEventEntity
             {

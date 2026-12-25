@@ -18,7 +18,7 @@
   bind:ref
   bind:page
   role="navigation"
-  aria-label="pagination"
+  aria-label="Pagination"
   data-slot="pagination"
   class={cn("mx-auto flex w-full justify-center", className)}
   {count}

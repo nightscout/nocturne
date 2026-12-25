@@ -66,6 +66,7 @@ export interface ActogramPoint {
 export interface GlucosePoint extends ActogramPoint {
   sgv: number;
   color: string;
+  startsRun?: boolean;
 }
 
 /**

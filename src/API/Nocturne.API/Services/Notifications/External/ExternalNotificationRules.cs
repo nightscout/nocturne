@@ -34,8 +34,8 @@ public static partial class ExternalNotificationRules
 
     /// <summary>
     /// Checks the request's text, link and expiry, and gives the expiry the notice is stored with.
+    /// <paramref name="linkDomains"/> are the domains the sender may link to; empty allows no link.
     /// </summary>
-    /// <param name="linkDomains">The domains the sender may link to; empty allows no link.</param>
     /// <returns>The refusal, or null when the request may be sent.</returns>
     public static ExternalNotificationRefusal? Validate(
         ExternalNotificationRequest request,
@@ -52,27 +52,27 @@ public static partial class ExternalNotificationRules
                 $"The key must be 1 to {MaxKeyLength} letters, digits, '.', '_', ':' or '-'.");
         }
 
-        if (!IsPlainText(request.Title, MaxTitleLength, allowLineBreaks: false))
+        if (!IsValidText(request.Title, MaxTitleLength, allowLineBreaks: false))
         {
             return ExternalNotificationRefusal.BadRequest(
                 "invalid_title",
-                $"The title must be 1 to {MaxTitleLength} characters of text on one line.");
+                $"The title must be 1 to {MaxTitleLength} characters of text on one line{InEachLanguage}");
         }
 
-        if (!IsPlainText(request.Body, MaxBodyLength, allowLineBreaks: true))
+        if (!IsValidText(request.Body, MaxBodyLength, allowLineBreaks: true))
         {
             return ExternalNotificationRefusal.BadRequest(
                 "invalid_body",
-                $"The body must be 1 to {MaxBodyLength} characters of text.");
+                $"The body must be 1 to {MaxBodyLength} characters of text{InEachLanguage}");
         }
 
         if (request.Link is { } link)
         {
-            if (!IsPlainText(link.Label, MaxLinkLabelLength, allowLineBreaks: false))
+            if (!IsValidText(link.Label, MaxLinkLabelLength, allowLineBreaks: false))
             {
                 return ExternalNotificationRefusal.BadRequest(
                     "invalid_link",
-                    $"The link label must be 1 to {MaxLinkLabelLength} characters of text on one line.");
+                    $"The link label must be 1 to {MaxLinkLabelLength} characters of text on one line{InEachLanguage}");
             }
 
             if (ParseHttpsUrl(link.Url) is not { } url)
@@ -110,9 +110,9 @@ public static partial class ExternalNotificationRules
 
     /// <summary>
     /// Checks the urgency the sender asks for, and gives the urgency the notice is sent with:
-    /// information when the request names none.
+    /// information when the request names none. <paramref name="highest"/> is the most this sender may ask for
+    /// (<see cref="ExternalNotificationSender.HighestUrgency"/>).
     /// </summary>
-    /// <param name="highest">The most this sender may ask for (<see cref="ExternalNotificationSender.HighestUrgency"/>).</param>
     /// <returns>The refusal, or null when the notice may be sent with <paramref name="urgency"/>.</returns>
     public static ExternalNotificationRefusal? ValidateUrgency(
         ExternalNotificationUrgency? requested,
@@ -138,6 +138,23 @@ public static partial class ExternalNotificationRules
         return null;
     }
 
+    private const string InEachLanguage =
+        ", or an object with such a text for each language code, such as 'en' or 'de', each code once.";
+
+    [GeneratedRegex(@"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*\z")]
+    private static partial Regex LanguagePattern();
+
+    /// <summary>
+    /// Whether <paramref name="text"/> is a plain text, or has at least one language, each named once by a
+    /// language code, and every text in it obeys <see cref="IsPlainText"/>.
+    /// </summary>
+    private static bool IsValidText(LocalizedText? text, int maxLength, bool allowLineBreaks) =>
+        text is not null
+        && (text.Plain is not null || text.ByLanguage.Count > 0)
+        && text.ByLanguage.All(entry => LanguagePattern().IsMatch(entry.Key))
+        && text.ByLanguage.DistinctBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase).Count() == text.ByLanguage.Count
+        && text.Texts.All(t => IsPlainText(t, maxLength, allowLineBreaks));
+
     /// <summary>
     /// Whether <paramref name="text"/> has 1 to <paramref name="maxLength"/> characters, is not only
     /// white space, and holds no control character other than a line break where one is allowed.
@@ -153,17 +170,9 @@ public static partial class ExternalNotificationRules
                 or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
     }
 
-    /// <summary>The URL when it is an absolute https URL with a host and no user information.</summary>
-    public static Uri? ParseHttpsUrl(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxLinkUrlLength)
-            return null;
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var url))
-            return null;
-        if (url.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(url.Host) || url.UserInfo.Length > 0)
-            return null;
-        return url;
-    }
+    /// <summary><see cref="HttpsUrl.Parse"/>, for a value of at most <see cref="MaxLinkUrlLength"/> characters.</summary>
+    public static Uri? ParseHttpsUrl(string? value) =>
+        value is { Length: <= MaxLinkUrlLength } ? HttpsUrl.Parse(value) : null;
 
     /// <summary>
     /// Whether the URL's host is one of <paramref name="domains"/> or a subdomain of one. Hosts and

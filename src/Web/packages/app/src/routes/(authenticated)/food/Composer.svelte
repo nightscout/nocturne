@@ -109,9 +109,9 @@
       Tab through fields · Enter to save · {modifier.label}+Enter to save and add another · Esc to
       close
     </span>
-    <Button type="button" variant="ghost" size="icon-sm" class="ml-auto" onclick={onclose}
-      ><X class="h-3.5 w-3.5" /></Button
-    >
+    <Button type="button" variant="ghost" size="icon-sm" class="ml-auto" onclick={onclose}>
+      <X class="h-3.5 w-3.5" />
+    </Button>
   </div>
 
   <FoodFields
@@ -122,9 +122,9 @@
   >
     {#snippet actions()}
       <div class="flex items-center gap-2">
-        <PaintedMoment count={addedAnother} artwork="apple" class="text-xs text-muted-foreground"
-          >Added</PaintedMoment
-        >
+        <PaintedMoment count={addedAnother} artwork="apple" class="text-xs text-muted-foreground">
+          Added
+        </PaintedMoment>
         <Button type="submit" variant="outline" size="sm" disabled={!canSave}>Save</Button>
         <SubmitButton
           type="button"
@@ -132,9 +132,9 @@
           saved={addedAnother}
           disabled={!canSave}
           onclick={() => submit(true)}
-          >Save & add another <span class="ml-1 text-xs opacity-60">{modifier.label}+Enter</span
-          ></SubmitButton
         >
+          Save & add another <span class="ml-1 text-xs opacity-60">{modifier.label}+Enter</span>
+        </SubmitButton>
       </div>
     {/snippet}
   </FoodFields>

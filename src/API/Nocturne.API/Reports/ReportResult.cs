@@ -85,6 +85,10 @@ internal sealed record ReportPanelResult
     /// <summary>The resolved range, Unix milliseconds.</summary>
     public required ReportWindow Window { get; init; }
 
+    /// <summary>The separate periods the panel's figures cover, where <see cref="Window"/> also holds time between them; empty where none was read, null for one period.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReportWindow>? Periods { get; init; }
+
     /// <summary>A figures, table or comparison panel's dataset; null for a chart.</summary>
     public string? Dataset { get; init; }
 
@@ -148,11 +152,17 @@ internal sealed record ReportPanelResult
 }
 
 /// <summary>One track of a chart: its layers over its horizontal axis.</summary>
+/// <param name="Id">The track's id in the spec.</param>
+/// <param name="Title">
+/// The title the spec gives it. For a track without one, the names of the layers it draws on an axis when the chart has
+/// several tracks, else null.
+/// </param>
 /// <param name="Height">The track's share of the chart's height.</param>
 /// <param name="XKind">
 /// The axis every layer of the track is drawn along (<see cref="ReportAxes"/>); a layer along days on a track along time
 /// covers each day from its midnight.
 /// </param>
+/// <param name="Layers">The track's layers in the spec's order, one that could not be shown included.</param>
 internal sealed record ReportTrackResult(string Id, string? Title, double Height, ReportXKind XKind, IReadOnlyList<ReportLayerResult> Layers);
 
 /// <summary>Which vertical axis a layer is drawn on.</summary>

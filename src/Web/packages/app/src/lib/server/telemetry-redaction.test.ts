@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { CREDENTIAL_ROUTES } from "@nocturne/api-client/credential-routes";
+import { describe, expect, it, vi } from "vitest";
 import {
   clientSpanAttributes,
   incomingSpanAttributes,
   redactCapabilityPath,
   redactCapabilityTarget,
+  redactCapabilityText,
   redactCapabilityUrl,
-  tokenRedactingInstrumentations,
+  redactShareHosts,
+  capabilityRedactingInstrumentations,
 } from "./telemetry-redaction";
 
 const TOKEN = "0123456789abcdef";
@@ -189,6 +192,154 @@ describe("redactCapabilityPath on the API's credential routes", () => {
   });
 });
 
+describe("the route list of the API", () => {
+  it("is redacted whole, whatever routes it holds", () => {
+    expect(CREDENTIAL_ROUTES.length).toBeGreaterThan(10);
+    for (const { path } of CREDENTIAL_ROUTES) {
+      const requested = path.replaceAll("*", "any").replaceAll(/\{\w+\}/g, "secret-1");
+      expect(redactCapabilityPath(requested), path).toBe(path.replaceAll("*", "any"));
+      expect(redactCapabilityPath(`${requested}/below`), path).toBe(
+        `${path.replaceAll("*", "any")}/below`
+      );
+    }
+  });
+
+  it("needs no change here for a route, an exception or a parameter added to it", async () => {
+    vi.resetModules();
+    vi.doMock("@nocturne/api-client/credential-routes", () => ({
+      CREDENTIAL_ROUTES: [
+        { path: "/api/v9/*/new/{ticket}/{proof}", except: ["list"] },
+        { path: "/api/v9/*/new/{ticket}", except: ["Mine"] },
+      ],
+      CREDENTIAL_QUERY_PARAMETERS: ["brandNew"],
+      RETURN_ADDRESS_PARAMETERS: ["goTo"],
+    }));
+    try {
+      const { redactCapabilityTarget: redact } = await import("./telemetry-redaction");
+      expect(redact("/api/v9/a/new/s1")).toBe("/api/v9/a/new/{ticket}");
+      expect(redact("/api/v9/a/new/s1/s2/x")).toBe("/api/v9/a/new/{ticket}/{proof}/x");
+      expect(redact("/api/v9/a/new/s1/list")).toBe("/api/v9/a/new/{ticket}/list");
+      expect(redact("/api/v9/a/new/mine")).toBeUndefined();
+      expect(redact("/x?BRANDNEW=s1&goto=%2Fapi%2Fv9%2Fa%2Fnew%2Fs1")).toBe(
+        `/x?BRANDNEW={brandNew}&goto=${encodeURIComponent("/api/v9/a/new/{ticket}")}`
+      );
+    } finally {
+      vi.doUnmock("@nocturne/api-client/credential-routes");
+      vi.resetModules();
+    }
+  });
+});
+
+describe("an escaped route name", () => {
+  it("is the name, and the path is kept as written", () => {
+    expect(redactCapabilityPath("/%63lock/face-secret-1")).toBe("/%63lock/{id}");
+    expect(redactCapabilityPath("/clock/c%6Fnfig/face-secret-1")).toBe("/clock/c%6Fnfig/{id}");
+    expect(redactCapabilityPath("/clock/c%6Fnfig")).toBeUndefined();
+    expect(redactCapabilityPath("/api/v2/authorizatio%6E/request/s1")).toBe(
+      "/api/v2/authorizatio%6E/request/{accessToken}"
+    );
+    expect(redactCapabilityPath(`/%30${TOKEN.slice(1)}`)).toBe("/{token}");
+    expect(redactCapabilityPath("/clock/%E0secret-1")).toBe("/clock/{id}");
+    expect(redactCapabilityPath("/%E0/x")).toBeUndefined();
+    expect(redactCapabilityTarget("/_app/remot%65/abc/get?payload=s1")).toBe(
+      "/_app/remot%65/abc/get?payload={payload}"
+    );
+  });
+});
+
+describe("a public share's host", () => {
+  const SHARE = "secret-1.share.example.com";
+  const REDACTED = "{token}.share.example.com";
+
+  it("is redacted anywhere in a text, once", () => {
+    expect(redactShareHosts(`wss://${SHARE}:8443/x`)).toBe(`wss://${REDACTED}:8443/x`);
+    expect(redactShareHosts("SECRET-1.Share.example.com")).toBe("{token}.Share.example.com");
+    expect(redactShareHosts("https%3A%2F%2Fsecret-1.share.example.com")).toBe(
+      "https%3A%2F%2F{token}.share.example.com"
+    );
+    expect(redactShareHosts(redactShareHosts(SHARE))).toBe(REDACTED);
+    for (const host of ["share.example.com", "acme.example.com", "acme.shared.example.com"]) {
+      expect(redactShareHosts(host)).toBe(host);
+    }
+  });
+
+  it("is redacted in a URL with no other credential, and in a return address", () => {
+    expect(redactCapabilityUrl(`https://${SHARE}/reports?days=7`)).toBe(
+      `https://${REDACTED}/reports?days=7`
+    );
+    expect(redactCapabilityUrl(`https://${SHARE}/clock/s1`)).toBe(`https://${REDACTED}/clock/{id}`);
+    expect(
+      redactCapabilityTarget(`/x?next=${encodeURIComponent(`https://${SHARE}/clock/s1`)}`)
+    ).toBe(`/x?next=${encodeURIComponent(`https://${REDACTED}/clock/{id}`)}`);
+  });
+
+  it.each([
+    { host: SHARE },
+    { host: "web:5173", "x-forwarded-host": SHARE },
+    { host: "web:5173", "x-forwarded-host": [`${SHARE}:443`, "b"] },
+    { host: "web:5173", "x-forwarded-host": `${SHARE}, proxy.example.com` },
+    { host: "web:5173", forwarded: `for=192.0.2.1;host="${SHARE}:443";proto=https` },
+  ])("replaces the server address of an incoming span: %o", (headers) => {
+    expect(incomingSpanAttributes("/reports", headers)).toEqual({ "server.address": REDACTED });
+    const both = incomingSpanAttributes("/clock/s1", headers);
+    expect(both["server.address"]).toBe(REDACTED);
+    expect(both["http.target"]).toBe("/clock/{id}");
+    expect(JSON.stringify(both)).not.toContain("secret-1");
+  });
+
+  it("is redacted in every attribute of an outgoing call to it", () => {
+    expect(clientSpanAttributes(`https://${SHARE}:8443/`, "/api/v4/status?x=1")).toEqual({
+      "url.full": `https://${REDACTED}:8443/api/v4/status?x=1`,
+      "url.path": "/api/v4/status",
+      "url.query": "?x=1",
+      "http.url": `https://${REDACTED}:8443/api/v4/status?x=1`,
+      "http.target": "/api/v4/status?x=1",
+      "server.address": REDACTED,
+    });
+  });
+});
+
+describe("redactCapabilityText", () => {
+  it("keeps the line and column of a frame, and finds the credential before them", () => {
+    expect(redactCapabilityText(`at https://h.example/${TOKEN}:10:5`)).toBe(
+      "at https://h.example/{token}:10:5"
+    );
+    expect(redactCapabilityText("at (https://h.example/clock/s1:10:5)")).toBe(
+      "at (https://h.example/clock/{id}:10:5)"
+    );
+    expect(redactCapabilityText("at https://h.example/clock/config:10")).toBe(
+      "at https://h.example/clock/config:10"
+    );
+    expect(redactCapabilityText("wss://h.example:8443/clock/s1")).toBe(
+      "wss://h.example:8443/clock/{id}"
+    );
+  });
+
+  it("replaces the credentials of every address in a text and keeps the rest", () => {
+    expect(
+      redactCapabilityText(
+        "Not found: /clock/s1/typo\n at f (https://s1.share.example.com/_app/a.js:1:2), " +
+          "GET 'http://api:8080/api/v4/clockfaces/s1/data?token=s1' then src/lib/a.ts and s1.share.example.com"
+      )
+    ).toBe(
+      "Not found: /clock/{id}/typo\n at f (https://{token}.share.example.com/_app/a.js:1:2), " +
+        "GET 'http://api:8080/api/v4/clockfaces/{id}/data?token={token}' then src/lib/a.ts and {token}.share.example.com"
+    );
+  });
+});
+
+describe("return addresses nested in each other", () => {
+  it("are replaced whole past the limit", () => {
+    let address = "/join?token=secret-1";
+    for (let i = 0; i < 400; i++) {
+      address = `/a?next=${i < 6 ? encodeURIComponent(address) : address}`;
+    }
+    const redacted = redactCapabilityTarget(address);
+    expect(redacted).not.toContain("secret-1");
+    expect(redacted!.length).toBeLessThan(200);
+  });
+});
+
 describe("redactCapabilityTarget and redactCapabilityUrl", () => {
   it("keeps the query and the origin", () => {
     expect(redactCapabilityTarget(`/${TOKEN}?x-sveltekit-invalidated=01`)).toBe(
@@ -204,7 +355,9 @@ describe("redactCapabilityTarget and redactCapabilityUrl", () => {
 
 describe("span attributes", () => {
   it("replace every URL attribute of an incoming request to a public link", () => {
-    const attributes = incomingSpanAttributes(`/${TOKEN}/card.png`, "wrapped.nocturne.run");
+    const attributes = incomingSpanAttributes(`/${TOKEN}/card.png`, {
+      host: "wrapped.nocturne.run",
+    });
     expect(attributes).toEqual({
       "http.target": "/{token}/card.png",
       "http.url": "http://wrapped.nocturne.run/{token}/card.png",
@@ -228,13 +381,13 @@ describe("span attributes", () => {
   });
 
   it("replace every URL attribute of an incoming request for a clock face and a credential query", () => {
-    expect(incomingSpanAttributes("/clock/face-secret-1", "dev.nocturne.run")).toEqual({
+    expect(incomingSpanAttributes("/clock/face-secret-1", { host: "dev.nocturne.run" })).toEqual({
       "http.target": "/clock/{id}",
       "http.url": "http://dev.nocturne.run/clock/{id}",
       "url.path": "/clock/{id}",
     });
     expect(
-      incomingSpanAttributes("/guest/guest-secret-1?token=abc123", "dev.nocturne.run")
+      incomingSpanAttributes("/guest/guest-secret-1?token=abc123", { host: "dev.nocturne.run" })
     ).toEqual({
       "http.target": "/guest/{code}?token={token}",
       "http.url": "http://dev.nocturne.run/guest/{code}?token={token}",
@@ -259,15 +412,15 @@ describe("span attributes", () => {
   });
 
   it("change nothing for a request that holds no token", () => {
-    expect(incomingSpanAttributes("/dashboard?x=1", "dev.nocturne.run")).toEqual({});
-    expect(incomingSpanAttributes(undefined, undefined)).toEqual({});
+    expect(incomingSpanAttributes("/dashboard?x=1", { host: "dev.nocturne.run" })).toEqual({});
+    expect(incomingSpanAttributes(undefined, {})).toEqual({});
     expect(clientSpanAttributes("http://nocturne-api:8080", "/api/v4/entries")).toEqual({});
   });
 });
 
-describe("tokenRedactingInstrumentations", () => {
-  const http = tokenRedactingInstrumentations["@opentelemetry/instrumentation-http"];
-  const undici = tokenRedactingInstrumentations["@opentelemetry/instrumentation-undici"];
+describe("capabilityRedactingInstrumentations", () => {
+  const http = capabilityRedactingInstrumentations["@opentelemetry/instrumentation-http"];
+  const undici = capabilityRedactingInstrumentations["@opentelemetry/instrumentation-undici"];
 
   it("redacts a clock face request and a fetch of its API", () => {
     const spans = [

@@ -24,6 +24,9 @@ public class EventResponseCalculatorTests
         int n, EventAnchorKind anchor = EventAnchorKind.Meal, int? from = null, int? to = null, double? minGrams = null, double? maxGrams = null) =>
         new() { Cohort = n, Anchor = anchor, FromMinute = from, ToMinute = to, MinGrams = minGrams, MaxGrams = maxGrams };
 
+    private static DeviceEvent Event(long at, DeviceEventType type) =>
+        new() { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime, EventType = type };
+
     private static EventResponseRange Calculate(
         IEnumerable<EventCohortDefinition> cohorts,
         IEnumerable<GlucoseSample>? glucose = null,
@@ -62,8 +65,11 @@ public class EventResponseCalculatorTests
                 IobCob = [.. iobCob ?? []],
             },
             Sources = sources ?? new LoopAnalysisMaskSources(),
-            SensorStarts = sensorStarts ?? [],
-            SiteChanges = siteChanges ?? [],
+            DeviceEvents =
+            [
+                .. (sensorStarts ?? []).Select(at => Event(at, DeviceEventType.SensorStart)),
+                .. (siteChanges ?? []).Select(at => Event(at, DeviceEventType.SiteChange)),
+            ],
             SleepSessions = sleep ?? [],
             Now = now ?? long.MaxValue,
             MealFoods = mealFoods ?? new Dictionary<long, IReadOnlyList<MealFood>>(),
@@ -360,7 +366,7 @@ public class EventResponseCalculatorTests
         m.GramsPerUnit.Should().Be(7.5);
         m.NetInsulinFirst30.Should().Be(4.25, "the meal bolus at the anchor and 0.5 U/h above schedule");
         m.NetInsulinFirst60.Should().Be(5.5);
-        m.IobAtAnchor.Should().Be(4.5);
+        m.IobAtAnchor.Should().Be(0.5, "the 4 U of the meal are not in the insulin on board it started from");
         m.IobAtEnd.Should().BeNull("no IOB reached the window's end");
         range.Events.Single().Response.Should().Be(EventResponseKind.Rise);
         m.Drop.Should().BeNull("a meal is a rise, so it carries no fall figures");
@@ -603,7 +609,30 @@ public class EventResponseCalculatorTests
 
         EventAnchors.SensorStarts([change, change + 30 * Minute, change + 3 * Day])
             .Select(a => a.Mills).Should().Equal(change, change + 3 * Day);
+    }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 2)]
+    public void TwoSensorRecords_AreTwoSensorsOnceMoreThanTheMergeTimeApart(long pastTheLimitMs, int sensors)
+    {
+        var first = Local(2024, 6, 11, 9, 0);
+
+        EventAnchors.SensorStarts([first, first + EventAnchors.SensorSessionMergeMs + pastTheLimitMs])
+            .Should().HaveCount(sensors);
+    }
+
+    [Fact]
+    public void ARunOfSensorRecordsLongerThanTwoHours_IsOneEventAtItsFirstRecord()
+    {
+        var first = Local(2024, 6, 11, 9, 0);
+
+        var range = Calculate(
+            [Cohort(1, EventAnchorKind.SensorStart)],
+            glucose: Flat(120),
+            sensorStarts: [.. Enumerable.Range(0, 16).Select(i => first + i * 10 * Minute)]);
+
+        range.Events.Should().ContainSingle().Which.At.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(first).UtcDateTime);
     }
 
     [Fact]

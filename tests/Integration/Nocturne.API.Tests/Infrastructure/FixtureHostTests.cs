@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Constants;
@@ -31,6 +32,13 @@ public class FixtureHostTests : ApiIntegrationTestBase
     public void The_host_runs_no_sample_data_live_feed_to_write_while_a_cleanup_truncates()
     {
         Fixture.Services.GetServices<IHostedService>().Should().NotContain(s => s is SampleDataLiveFeedService);
+    }
+
+    /// <summary>See <see cref="ApiIntegrationTestFixture.RemoveConnectorRealtime"/>.</summary>
+    [Fact]
+    public void The_host_opens_no_realtime_connection_to_a_connectors_source()
+    {
+        Fixture.Services.GetServices<IHostedService>().Should().NotContain(s => s is ConnectorRealtimeSupervisor);
     }
 
     /// <summary>See <see cref="CleanupEvaluationGate"/>.</summary>

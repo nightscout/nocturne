@@ -13,18 +13,16 @@ public interface INotificationV1Service
     /// Acknowledges a notification alarm to silence it
     /// Implements the legacy notifications.ack() functionality
     /// </summary>
-    /// <param name="request">Acknowledgment request details</param>
-    /// <returns>Acknowledgment response</returns>
     Task<NotificationAckResponse> AckNotificationAsync(
         NotificationAckRequest request,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>
-    /// Gets all admin notifications with their counts and timestamps
-    /// Implements the legacy adminnotifies.getNotifies() functionality with admin permission check
+    /// Gets the count of the admin notifications for anyone, and the notifications themselves only when
+    /// <paramref name="subjectId"/> holds the admin permission, as the legacy adminnotifies.getNotifies() did. A
+    /// null <paramref name="subjectId"/> holds none.
     /// </summary>
-    /// <param name="subjectId">Subject ID for authorization check (implements legacy ctx.authorization.resolveWithRequest)</param>
     Task<AdminNotifiesResponse> GetAdminNotifiesAsync(
         string? subjectId,
         CancellationToken cancellationToken = default

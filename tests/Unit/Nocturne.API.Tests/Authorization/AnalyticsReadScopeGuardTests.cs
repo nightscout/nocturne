@@ -89,6 +89,18 @@ public partial class AnalyticsReadScopeGuardTests
         StepSeries = [new StepBubbleDto { Time = 1, Steps = 500 }],
     };
 
+    [Theory]
+    [InlineData(new[] { Scope.DevicesRead }, new[] { "pm" })]
+    [InlineData(new[] { Scope.TreatmentsRead }, new string[0])]
+    [InlineData(new[] { Scope.DevicesRead, Scope.TreatmentsRead }, new[] { "pm", "ls" })]
+    public void ChartData_ALoopSuspensionNeedsTheTreatmentsScopeBesideTheLanes(string[] scopes, string[] kept)
+    {
+        var data = OneRecordPerCategory();
+        data.PumpModeSpans.Add(new ChartStateSpanDto { Id = "ls", Category = StateSpanCategory.LoopSuspension });
+
+        ChartDataReadScopeGuard.Redact(data, Granted(scopes)).PumpModeSpans.Select(s => s.Id).Should().Equal(kept);
+    }
+
     [Fact]
     public void ChartData_GlucoseOnlyGrant_KeepsGlucoseAndItsBand()
     {
@@ -172,6 +184,20 @@ public partial class AnalyticsReadScopeGuardTests
         var sleep = ChartDataReadScopeGuard.Redact(
             OneRecordPerCategory(), Granted(Scope.SleepRead));
         sleep.ActivitySpans.Should().ContainSingle().Which.Id.Should().Be("sl");
+    }
+
+    [Theory]
+    [InlineData(null, false, 0)]
+    [InlineData(null, true, 1)]
+    [InlineData(0.8, false, 1)]
+    public void ChartData_ABasalSeriesWithNoKnownRate_NeedsTheDevicesScopeToo(double? rate, bool devices, int points)
+    {
+        var data = OneRecordPerCategory();
+        data.BasalSeries = [new BasalPoint { Timestamp = 1, Rate = rate }];
+
+        ChartDataReadScopeGuard.Redact(
+                data, devices ? Granted(Scope.TreatmentsRead, Scope.DevicesRead) : Granted(Scope.TreatmentsRead))
+            .BasalSeries.Should().HaveCount(points);
     }
 
     [Fact]
@@ -526,6 +552,7 @@ public partial class AnalyticsReadScopeGuardTests
         Iob = 2,
         Cob = 20,
         CarbsNotCounted = true,
+        IsEstimate = true,
         SensitivityRatio = 1.1,
         Predictions = new PredictionCurves { Default = [120, 125] },
     };
@@ -538,6 +565,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.CurrentBg.Should().Be(120);
         data.Delta.Should().Be(3);
         data.EventualBg.Should().Be(140);
+        data.IsEstimate.Should().BeTrue();
         data.Predictions.Default.Should().HaveCount(2);
         data.Iob.Should().BeNull();
         data.Cob.Should().BeNull();
@@ -553,6 +581,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.CurrentBg.Should().BeNull();
         data.Delta.Should().BeNull();
         data.EventualBg.Should().BeNull();
+        data.IsEstimate.Should().BeFalse("it says what the glucose was");
         data.Predictions.Default.Should().BeNull();
         data.Iob.Should().Be(2);
         data.CarbsNotCounted.Should().BeTrue();
@@ -684,6 +713,19 @@ public partial class AnalyticsReadScopeGuardTests
         Predictions = new V4Predictions(),
         Thresholds = new V4GlucoseThresholds { UrgentLow = 55, Low = 70, High = 180, UrgentHigh = 250 },
         BasalInjection = new V4BasalInjectionStatus { Units = 18, EstimatedRate = 0.75 },
+        IobDetail = new V4OnBoardDetail { Source = OnBoardSource.Algorithm, Algorithm = AidAlgorithm.Loop, BasalIob = 0.4, Device = "an-uploader" },
+        CobDetail = new V4OnBoardDetail { Source = OnBoardSource.Algorithm, Algorithm = AidAlgorithm.Loop, Device = "an-uploader" },
+        Basal = new V4BasalStatus { Rate = 1.4, Origin = BasalDeliveryOrigin.Algorithm, ScheduledRate = 0.9, ProfileName = "Weekday" },
+        Loop = new V4LoopStatus
+        {
+            Algorithm = AidAlgorithm.Loop,
+            FailureReason = "pump did not answer",
+            EventualBg = 110,
+            EventualBgIsEstimate = true,
+            Iob = 2,
+            Cob = 20,
+            Enacted = new V4LoopEnacted { Rate = 1.4, Duration = 30, BolusVolume = 0.3 },
+        },
         Trackers = [new V4TrackerStatus()],
     };
 
@@ -702,6 +744,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.CobKnown.Should().BeFalse();
         data.BasalInjection.Should().BeNull();
         data.Alarm.Should().BeNull();
+        data.AlarmKnown.Should().BeFalse();
     }
 
     [Fact]
@@ -710,6 +753,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.AlertsRead));
 
         data.Alarm.Should().NotBeNull();
+        data.AlarmKnown.Should().BeTrue();
         data.Current.Should().BeNull();
         data.History.Should().BeEmpty();
         data.Predictions.Should().BeNull();
@@ -756,6 +800,107 @@ public partial class AnalyticsReadScopeGuardTests
         data.BasalInjection!.EstimatedRate.Should().Be(0.75);
     }
 
+    [Fact]
+    public void WidgetSummary_GlucoseOnlyGrant_DropsTheSourcesTheBasalAndTheLoop()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.GlucoseRead));
+
+        data.IobDetail.Should().BeNull();
+        data.CobDetail.Should().BeNull();
+        data.Basal.Should().BeNull();
+        data.Loop.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsGrant_KeepsTheBasalWithoutTheScheduleAndDropsTheLoop()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.TreatmentsRead));
+
+        data.IobDetail.Should().NotBeNull();
+        data.CobDetail.Should().NotBeNull();
+        data.Basal!.Rate.Should().Be(1.4);
+        data.Basal.ScheduledRate.Should().BeNull();
+        data.Basal.ProfileName.Should().BeNull();
+        data.Loop.Should().BeNull("the loop and the reason it gives for a failure are device data");
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsGrant_DropsARateThatIsOnlyTheSchedules()
+    {
+        var summary = Summary();
+        summary.Basal!.Origin = BasalDeliveryOrigin.Inferred;
+
+        WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.TreatmentsRead)).Basal.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsAndTherapyGrant_KeepsARateThatIsOnlyTheSchedules()
+    {
+        var summary = Summary();
+        summary.Basal!.Origin = BasalDeliveryOrigin.Inferred;
+
+        WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.TreatmentsRead, Scope.TherapyRead))
+            .Basal!.Rate.Should().Be(1.4);
+    }
+
+    [Fact]
+    public void WidgetSummary_TreatmentsAndTherapyGrant_KeepsTheSchedule()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.TreatmentsRead, Scope.TherapyRead));
+
+        data.Basal!.ScheduledRate.Should().Be(0.9);
+        data.Basal.ProfileName.Should().Be("Weekday");
+    }
+
+    [Fact]
+    public void WidgetSummary_DevicesOnlyGrant_KeepsTheLoopAndItsCommandWithoutTheInsulinAndCarbsOnBoardAndTheGlucose()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.DevicesRead));
+
+        data.Loop!.FailureReason.Should().Be("pump did not answer");
+        data.Loop.Enacted!.Rate.Should().Be(1.4);
+        data.Loop.Enacted.BolusVolume.Should().BeNull("the automatic bolus is a treatment");
+        data.Loop.Iob.Should().BeNull();
+        data.Loop.Cob.Should().BeNull();
+        data.Loop.EventualBg.Should().BeNull();
+        data.Loop.EventualBgIsEstimate.Should().BeFalse("it says what the glucose was");
+        data.IobDetail.Should().BeNull();
+        data.CobDetail.Should().BeNull();
+        data.IobKnown.Should().BeFalse();
+        data.CobKnown.Should().BeFalse();
+        data.Basal.Should().BeNull();
+        data.BasalInjection.Should().BeNull();
+        data.Current.Should().BeNull();
+        data.History.Should().BeEmpty();
+        data.Thresholds.Should().BeNull();
+        data.Predictions.Should().BeNull();
+        data.Alarm.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_TherapyOnlyGrant_DropsTheBasalAndTheLoop()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.TherapyRead));
+
+        data.Basal.Should().BeNull();
+        data.Loop.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_GlucoseTreatmentsAndDevicesGrant_KeepsTheWholeLoop()
+    {
+        var data = WidgetSummaryReadScopeGuard.Redact(
+            Summary(), Granted(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead));
+
+        data.Loop!.Iob.Should().Be(2);
+        data.Loop.Cob.Should().Be(20);
+        data.Loop.EventualBg.Should().Be(110);
+        data.Loop.EventualBgIsEstimate.Should().BeTrue();
+        data.Loop.Enacted!.BolusVolume.Should().Be(0.3);
+        data.IobDetail!.Device.Should().Be("an-uploader");
+        data.CobDetail!.Device.Should().Be("an-uploader");
+    }
+
     /// <summary>
     /// Tracker statuses carry no share data category and are served by the fallback policy
     /// everywhere else, so they are not part of the redaction.
@@ -779,13 +924,53 @@ public partial class AnalyticsReadScopeGuardTests
         gate.RequiredScopes.Should().BeEquivalentTo(WidgetSummaryReadScopeGuard.AdmissionScopes);
     }
 
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.Guest)]
+    public async Task WidgetSummary_Handler_KeepsTheFiguresAndDropsTheDeviceNameWithoutTheDevices(AuthType caller)
+    {
+        var service = new Mock<IWidgetSummaryService>();
+        service
+            .Setup(s => s.GetSummaryAsync(
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Summary());
+
+        var context = ContextWith(Granted(Scope.TreatmentsRead));
+        context.HttpContext.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = caller,
+            SubjectId = caller == AuthType.Guest ? null : Guid.NewGuid(),
+            ActingAsSubjectId = caller == AuthType.Guest ? Guid.NewGuid() : null,
+        };
+
+        var controller = new SummaryController(service.Object, NullLogger<SummaryController>.Instance)
+        {
+            ControllerContext = context,
+        };
+
+        var result = await controller.GetSummary();
+
+        var data = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<V4SummaryResponse>().Subject;
+        data.Iob.Should().Be(2);
+        data.Cob.Should().Be(20);
+        data.Trackers.Should().BeEmpty();
+        foreach (var detail in new[] { data.IobDetail!, data.CobDetail! })
+        {
+            detail.Source.Should().Be(OnBoardSource.Algorithm);
+            detail.Algorithm.Should().Be(AidAlgorithm.Loop);
+            detail.Device.Should().BeNull();
+        }
+    }
+
     [Fact]
     public async Task WidgetSummary_Handler_RedactsTheCategoriesTheCallerLacks()
     {
         var service = new Mock<IWidgetSummaryService>();
         service
             .Setup(s => s.GetSummaryAsync(
-                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Summary());
 
         var context = ContextWith(Granted(Scope.GlucoseRead));
@@ -814,6 +999,9 @@ public partial class AnalyticsReadScopeGuardTests
     private static CurrentTherapyStateResponse TherapyState() => new()
     {
         CurrentPumpMode = PumpModeState.Manual,
+        PumpModeStartMills = 1_000,
+        PumpValuesMills = 3_000,
+        PumpLastReportedMills = 2_000,
         SensitivityPercent = 90,
         Reservoir = 42,
         PumpBatteryPercent = 80,
@@ -828,6 +1016,9 @@ public partial class AnalyticsReadScopeGuardTests
         var data = CurrentTherapyStateReadScopeGuard.Redact(TherapyState(), Granted(Scope.DevicesRead));
 
         data.CurrentPumpMode.Should().Be(PumpModeState.Manual);
+        data.PumpModeStartMills.Should().Be(1_000);
+        data.PumpValuesMills.Should().Be(3_000);
+        data.PumpLastReportedMills.Should().Be(2_000);
         data.Reservoir.Should().Be(42);
         data.PumpBatteryPercent.Should().Be(80);
         data.PumpBatteryVoltage.Should().Be(1.4);
@@ -842,6 +1033,9 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
+        data.PumpModeStartMills.Should().BeNull();
+        data.PumpValuesMills.Should().BeNull();
+        data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
@@ -953,6 +1147,9 @@ public partial class AnalyticsReadScopeGuardTests
             .Which.Value.Should().BeOfType<CurrentTherapyStateResponse>().Subject;
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
+        data.PumpModeStartMills.Should().BeNull();
+        data.PumpValuesMills.Should().BeNull();
+        data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         stateSpans.Verify(s => s.GetStateSpansAsync(
             It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
@@ -1074,6 +1271,7 @@ public partial class AnalyticsReadScopeGuardTests
         LastDay = PeriodWithTreatments(1),
         Last3Days = PeriodWithTreatments(3),
         LastWeek = PeriodWithTreatments(7),
+        Last14Days = PeriodWithTreatments(14),
         LastMonth = PeriodWithTreatments(30),
         Last90Days = PeriodWithTreatments(90),
     };
@@ -1083,9 +1281,9 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var cached = AllPeriodsWithTreatments();
 
-        var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead));
+        var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead), isShare: false);
 
-        var periods = new[] { redacted.LastDay, redacted.Last3Days, redacted.LastWeek, redacted.LastMonth, redacted.Last90Days };
+        var periods = new[] { redacted.LastDay, redacted.Last3Days, redacted.LastWeek, redacted.Last14Days, redacted.LastMonth, redacted.Last90Days };
         periods.Should().OnlyContain(p =>
             p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == null
             && p.Analytics != null && p.EntryCount == 12 && p.HasSufficientData);
@@ -1099,7 +1297,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var cached = AllPeriodsWithTreatments();
 
-        var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead, Scope.TreatmentsReadWrite));
+        var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead, Scope.TreatmentsReadWrite), isShare: false);
 
         result.LastDay.TreatmentSummary.Should().NotBeNull();
         result.LastDay.InsulinDelivery.Should().NotBeNull();
@@ -1113,7 +1311,7 @@ public partial class AnalyticsReadScopeGuardTests
         foreach (var period in Periods(cached))
             period.Analytics!.TimeZoneUnavailableReason = TimeZoneUnavailableReason.NotConfigured;
 
-        var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead));
+        var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead), isShare: false);
 
         Periods(redacted).Should().OnlyContain(p =>
             p.Analytics!.TimeZoneUnavailableReason == TimeZoneUnavailableReason.NotConfigured);
@@ -1124,7 +1322,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var cached = AllPeriodsWithTreatments();
 
-        var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.ReportsRead));
+        var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.ReportsRead), isShare: false);
 
         Periods(result).Should().OnlyContain(p =>
             p.TreatmentSummary != null && p.InsulinDelivery != null && p.TreatmentCount == 2);
@@ -1154,14 +1352,14 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     private static PeriodStatistics[] Periods(MultiPeriodStatistics data) =>
-        [data.LastDay, data.Last3Days, data.LastWeek, data.LastMonth, data.Last90Days];
+        [data.LastDay, data.Last3Days, data.LastWeek, data.Last14Days, data.LastMonth, data.Last90Days];
 
     [Fact]
     public void MultiPeriod_GlucoseOnlyGrant_NarrowsTreatmentsAndWarmupsTogetherFromACopy()
     {
         var cached = AllPeriodsWithTreatments();
 
-        var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead));
+        var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead), isShare: false);
 
         Periods(redacted).Should().OnlyContain(p =>
             p.Analytics!.DataQuality.SensorWarmups == null
@@ -1223,7 +1421,85 @@ public partial class AnalyticsReadScopeGuardTests
             nameof(PeriodStatistics.Reliability),
             nameof(PeriodStatistics.EntryCount),
             nameof(PeriodStatistics.TreatmentCount),
+            nameof(PeriodStatistics.WithheldParts),
         ]);
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseRead, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
+    [InlineData(Scope.ReportsRead, new[] { StatisticsPart.SensorWarmups })]
+    [InlineData(Scope.FullAccess, new StatisticsPart[0])]
+    public void MultiPeriod_AMembersPeriods_NameWhatTheirScopesLeaveOut(string scope, StatisticsPart[] withheld)
+    {
+        var cached = AllPeriodsWithTreatments();
+        var result = StatisticsReadScopeGuard.Redact(cached, Granted(scope), isShare: false);
+
+        Periods(result).Should().OnlyContain(p => p.WithheldParts.SequenceEqual(withheld));
+        Periods(cached).Should().OnlyContain(p => p.WithheldParts.Count == 0, "the cached instance is shared by every reader");
+    }
+
+    /// <summary>The periods of a tenant that has no rows in the categories named.</summary>
+    private static MultiPeriodStatistics WithoutRowsOf(bool glucose, bool treatments)
+    {
+        PeriodStatistics Period(int days)
+        {
+            var period = PeriodWithTreatments(days);
+            if (glucose)
+            {
+                period.Analytics = null;
+                period.HasSufficientData = false;
+                period.EntryCount = 0;
+            }
+            if (glucose || treatments)
+            {
+                period.TreatmentSummary = null;
+                period.InsulinDelivery = null;
+                period.TreatmentCount = 0;
+            }
+            return period;
+        }
+
+        return new MultiPeriodStatistics
+        {
+            LastDay = Period(1), Last3Days = Period(3), LastWeek = Period(7), Last14Days = Period(14), LastMonth = Period(30), Last90Days = Period(90),
+        };
+    }
+
+    [Theory]
+    [InlineData(new[] { Scope.GlucoseRead }, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.ReportsRead }, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
+    [InlineData(new[] { Scope.ReportsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
+    [InlineData(new[] { Scope.ReportsRead, Scope.TreatmentsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
+    [InlineData(new[] { Scope.ReportsRead, Scope.DevicesRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments })]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, new[] { StatisticsPart.SensorWarmups })]
+    public void MultiPeriod_ASharesPeriods_NameTheCategoriesItDoesNotShow(string[] scopes, StatisticsPart[] withheld)
+    {
+        var result = StatisticsReadScopeGuard.Redact(AllPeriodsWithTreatments(), Granted(scopes), isShare: true);
+
+        foreach (var period in Periods(result))
+        {
+            var glucose = !withheld.Contains(StatisticsPart.Glucose);
+            var treatments = !withheld.Contains(StatisticsPart.Treatments);
+
+            period.WithheldParts.Should().Equal(withheld);
+            period.EntryCount.HasValue.Should().Be(glucose);
+            (period.Analytics is not null).Should().Be(glucose);
+            period.HasSufficientData.Should().Be(glucose);
+            (period.InsulinDelivery is not null).Should().Be(treatments);
+            (period.TreatmentSummary is not null).Should().Be(treatments);
+            period.TreatmentCount.HasValue.Should().Be(treatments);
+        }
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseRead, false, true)]
+    [InlineData(Scope.ReportsRead, true, true)]
+    public void MultiPeriod_AShare_CannotTellACategoryWithRowsFromOneWithout(string scope, bool glucose, bool treatments)
+    {
+        var full = StatisticsReadScopeGuard.Redact(AllPeriodsWithTreatments(), Granted(scope), isShare: true);
+        var empty = StatisticsReadScopeGuard.Redact(WithoutRowsOf(glucose, treatments), Granted(scope), isShare: true);
+
+        full.Should().BeEquivalentTo(empty);
     }
 
     private static IEnumerable<string> PropertyNames<T>() => typeof(T).GetProperties().Select(p => p.Name);
@@ -1233,7 +1509,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var cached = AllPeriodsWithTreatments();
 
-        var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead, Scope.DevicesRead));
+        var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead, Scope.DevicesRead), isShare: false);
 
         Periods(result).Should().OnlyContain(p =>
             p.Analytics!.DataQuality.SensorWarmups == 3
@@ -1245,7 +1521,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var cached = AllPeriodsWithTreatments();
 
-        var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead, Scope.TreatmentsRead));
+        var result = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead, Scope.TreatmentsRead), isShare: false);
 
         Periods(result).Should().OnlyContain(p =>
             p.Analytics!.DataQuality.SensorWarmups == null
@@ -1258,7 +1534,7 @@ public partial class AnalyticsReadScopeGuardTests
         var cached = AllPeriodsWithTreatments();
 
         var result = StatisticsReadScopeGuard.Redact(
-            cached, Granted(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead));
+            cached, Granted(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead), isShare: false);
 
         result.Should().BeSameAs(cached);
     }
@@ -1271,11 +1547,12 @@ public partial class AnalyticsReadScopeGuardTests
             LastDay = new PeriodStatistics { PeriodDays = 1, Analytics = null },
             Last3Days = new PeriodStatistics { PeriodDays = 3 },
             LastWeek = new PeriodStatistics { PeriodDays = 7 },
+            Last14Days = new PeriodStatistics { PeriodDays = 14 },
             LastMonth = new PeriodStatistics { PeriodDays = 30 },
             Last90Days = new PeriodStatistics { PeriodDays = 90 },
         };
 
-        var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead));
+        var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead), isShare: false);
 
         redacted.LastDay.Analytics.Should().BeNull();
     }
@@ -1865,7 +2142,9 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = Ok(await controller.GetDailyProfile(new LoopAnalysisQuery
         {
-            StartDate = new DateOnly(2024, 1, 1), EndDate = new DateOnly(2024, 5, 31), Compare = LoopAnalysisComparison.Previous,
+            StartDate = new DateOnly(2024, 1, 1),
+            EndDate = new DateOnly(2024, 5, 31),
+            Compare = LoopAnalysisComparison.Previous,
         }));
 
         data.PrimaryRange!.Shortened.Should().BeTrue();
@@ -1887,7 +2166,9 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = Ok(await controller.GetDailyProfile(new LoopAnalysisQuery
         {
-            StartDate = new DateOnly(2024, 1, 1), EndDate = new DateOnly(2024, 1, 7), Compare = LoopAnalysisComparison.Previous,
+            StartDate = new DateOnly(2024, 1, 1),
+            EndDate = new DateOnly(2024, 1, 7),
+            Compare = LoopAnalysisComparison.Previous,
         }));
 
         data.HistoryClamped.Should().BeTrue();
@@ -2222,8 +2503,12 @@ public partial class AnalyticsReadScopeGuardTests
         Days = [new LoopHealthDay { Date = "2024-06-03" }],
         Activity = new LoopHealthActivity
         {
-            AidActivePercent = 90, PumpUsePercent = 95, CgmActivePercent = 98,
-            ClosedLoop = Share(90), Pump = Share(95), Cgm = Share(98),
+            AidActivePercent = 90,
+            PumpUsePercent = 95,
+            CgmActivePercent = 98,
+            ClosedLoop = Share(90),
+            Pump = Share(95),
+            Cgm = Share(98),
         },
         Cadence = new LoopHealthCadence { LoopGaps = new LoopHealthGaps { Count = 1 }, UnrecordedDelivery = new LoopHealthGaps() },
         ZeroDelivery = new LoopHealthZeroDelivery(),

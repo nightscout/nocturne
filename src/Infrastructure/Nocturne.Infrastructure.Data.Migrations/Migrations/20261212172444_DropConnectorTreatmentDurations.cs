@@ -21,6 +21,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// </para>
     /// </remarks>
     [NotOverlapSafe("Rewrites existing rows: drops the uploaded duration kept on the Nightscout connector's rows of temp_basals, state_spans and profile_activations. An older version still serving keeps the key on the connector rows it writes meanwhile, which this migration does not revisit, and they serve the uploaded fraction.")]
+    [WriteBackEffect(WriteBackEffect.ChangesSentDoseOrTimeLocally, "Drops the uploaded duration from additional_properties or metadata of the nightscout-connector rows of temp_basals, state_spans and profile_activations, so the row serves its duration rounded. A pulled row is not sent, but a person's edit of one is: an edit by id keeps the stored data_source (StoredDataSourceExtensions.EditKeepingSyncKey), so the edited row still reads as nightscout-connector, is written live, and was sent upstream as an edit. The migration does not filter on written_live, so it changes the duration of such a row here and upstream keeps the copy it was sent. No identity column is written.")]
     public partial class DropConnectorTreatmentDurations : Migration
     {
         internal const int PageSize = 20_000;

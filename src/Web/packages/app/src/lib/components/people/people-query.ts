@@ -18,6 +18,7 @@ import {
 } from "@nocturne/api-client";
 import {
   DEFAULT_COLUMNS,
+  GOAL_SORTS,
   columnsIn,
   decodeColumns,
   encodeColumns,
@@ -89,7 +90,10 @@ export const SORT_COLUMNS: Record<Lens, readonly PeopleSortColumn[]> = {
 /** A sort the Review lens's own figures decide, under which its rows take the review's order. */
 export function isReviewSort(sort: PeopleSort | null): boolean {
   return (
-    !!sort && sort.column !== PeopleSortColumn.Name && SORT_COLUMNS.review.includes(sort.column)
+    !!sort &&
+    sort.column !== PeopleSortColumn.Name &&
+    !GOAL_SORTS.includes(sort.column) &&
+    SORT_COLUMNS.review.includes(sort.column)
   );
 }
 
@@ -125,10 +129,6 @@ export function factFilterOf(
     comparison: request.comparison,
     value: request.value,
   };
-}
-
-export function hasFactFilter(query: QueryState): boolean {
-  return query.filters.some((filter) => filter.kind === PeopleFilterKind.Fact);
 }
 
 /**
@@ -329,6 +329,8 @@ const COMPARISON_WORDS: Record<FlagRuleComparison, string> = {
 const SIMPLE_FILTERS: Partial<Record<PeopleFilterKind, string>> = {
   [PeopleFilterKind.Flagged]: "flagged",
   [PeopleFilterKind.SourceDirect]: "direct",
+  [PeopleFilterKind.GoalNotMet]: "goal-not-met",
+  [PeopleFilterKind.NoGoals]: "no-goals",
 };
 
 function keyOf<T extends string>(

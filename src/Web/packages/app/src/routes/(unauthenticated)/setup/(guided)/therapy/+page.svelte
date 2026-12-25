@@ -5,10 +5,11 @@
   import Check from "@lucide/svelte/icons/check";
   import Info from "@lucide/svelte/icons/info";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { FormError } from "#lib/forms/index.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
   import {
@@ -35,6 +36,8 @@
 
   let mismatch = $state(false);
   let conflicted = $state(false);
+  let changed = $state(false);
+  let rereading = $state(false);
   let confirming = $state(false);
   let error = $state<string | undefined>(undefined);
 
@@ -43,14 +46,30 @@
     await goto(resolve("setup"));
   }
 
-  async function confirm() {
-    confirming = true;
+  async function reread() {
+    rereading = true;
     error = undefined;
     try {
-      await confirmTherapySettings();
+      await Promise.all([reviewQuery.refresh(), actionTimeQuery.refresh()]);
+    } catch (err) {
+      error = describeSubmitError(err, "We could not read the settings again.");
+    } finally {
+      rereading = false;
+    }
+  }
+
+  async function confirm(revision: string) {
+    confirming = true;
+    error = undefined;
+    changed = false;
+    try {
+      await confirmTherapySettings({ revision });
       await backToHub();
     } catch (err) {
-      error = describeSubmitError(err, "We could not save that.");
+      if (errorStatus(err) === 409) {
+        changed = true;
+        await reread();
+      } else error = describeSubmitError(err, "We could not save that.");
     } finally {
       confirming = false;
     }
@@ -74,6 +93,27 @@
     }}
     actionTime={actionTimeQuery.current}
   />
+{:else if review.source === TherapySource.Unresolved}
+  <Alert.Root variant="warning" data-testid="therapy-unresolved">
+    <TriangleAlert />
+    <Alert.Title>Nocturne cannot find the default profile</Alert.Title>
+    <Alert.Description>
+      <p>
+        There are therapy profiles in Nocturne, but Nocturne cannot find the settings of the one
+        that its calculations use. There are no values to check here. Read the settings again.
+      </p>
+      <div class="flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" disabled={rereading} onclick={reread}>
+          <RefreshCw class="h-4 w-4" />
+          Read again
+        </Button>
+        <Button variant="link" size="inline" href={profileHref}>
+          Open the full profile page
+          <ArrowRight class="h-4 w-4" />
+        </Button>
+      </div>
+    </Alert.Description>
+  </Alert.Root>
 {:else}
   <div
     class="@container flex flex-col gap-6"
@@ -86,6 +126,15 @@
         <Alert.Description>
           Therapy settings arrived while you were filling in the form, so what you typed was not
           saved. Here is what arrived.
+        </Alert.Description>
+      </Alert.Root>
+    {/if}
+    {#if changed}
+      <Alert.Root variant="warning" data-testid="therapy-changed">
+        <TriangleAlert />
+        <Alert.Description>
+          These settings changed after this page showed them, so nothing was confirmed. Check the
+          values below again.
         </Alert.Description>
       </Alert.Root>
     {/if}
@@ -126,6 +175,17 @@
       {:else}
         <p class="text-base font-medium">These are the settings you entered.</p>
       {/if}
+      {#if review.settings?.profileName}
+        <p data-testid="therapy-profile-name">
+          Default profile: <span class="font-medium">{review.settings.profileName}</span>
+        </p>
+      {/if}
+      {#if review.profileInUse}
+        <p data-testid="therapy-profile-in-use">
+          A profile switch is active, so the calculations use the profile “{review.profileInUse}”
+          now. The values below are those of the default profile.
+        </p>
+      {/if}
     </div>
 
     <ProfileSchedules
@@ -134,7 +194,6 @@
       carbRatio={review.carbRatio}
       sensitivity={review.sensitivity}
       targetRange={review.targetRange}
-      readOnly
     />
 
     {#if actionTimeQuery.current}
@@ -148,14 +207,14 @@
         <Alert.Description>
           <p>
             {#if review.source === TherapySource.Synced && app}
-              If something here does not match, change it in {app}. If {app} sends its settings again,
-              they replace these, so a change made here would not last.
+              If something here does not match, change it in {app}. You cannot change an uploaded
+              profile in Nocturne.
             {:else if review.source === TherapySource.Synced}
-              If something here does not match, change it in the app that sent these settings. If
-              that app sends its settings again, they replace these.
+              If something here does not match, change it in the app that sent these settings. You
+              cannot change an uploaded profile in Nocturne.
             {:else if voice.kind === "named"}
-              If something here does not match, change it in the app {voice.name} uses now. If that app
-              sends its settings to Nocturne, they replace these.
+              If something here does not match, change it in the app {voice.name} uses now. If that
+              app sends its settings to Nocturne, they replace these.
             {:else if voice.kind === "self"}
               If something here does not match, change it in the app you use now. If that app sends
               its settings to Nocturne, they replace these.
@@ -167,20 +226,17 @@
           {#if review.source === TherapySource.Imported || !app}
             <p>
               {#if voice.kind === "self"}
-                If no app sends your settings to Nocturne, you can find them on the
-                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and change
-                the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed
-                in Nocturne yet.
+                If no app sends your settings to Nocturne, copy the profile on the
+                <a class="underline underline-offset-2" href={profileHref}>profile page</a>. You can
+                change all values of the copy there.
               {:else if voice.kind === "named"}
-                If no app sends {voice.name}'s settings to Nocturne, you can find them on the
-                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and change
-                the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed
-                in Nocturne yet.
+                If no app sends {voice.name}'s settings to Nocturne, copy the profile on the
+                <a class="underline underline-offset-2" href={profileHref}>profile page</a>. You can
+                change all values of the copy there.
               {:else}
-                If no app sends these settings to Nocturne, you can find them on the
-                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and change
-                the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed
-                in Nocturne yet.
+                If no app sends these settings to Nocturne, copy the profile on the
+                <a class="underline underline-offset-2" href={profileHref}>profile page</a>. You can
+                change all values of the copy there.
               {/if}
             </p>
           {/if}
@@ -197,11 +253,14 @@
         <div class="flex flex-wrap items-center gap-3">
           <FormError issues={error} />
           {#if !mismatch}
-            <Button variant="outline" onclick={() => (mismatch = true)}
-              >Something does not match</Button
-            >
+            <Button variant="outline" onclick={() => (mismatch = true)}>
+              Something does not match
+            </Button>
           {/if}
-          <Button disabled={confirming} onclick={confirm}>
+          <Button
+            disabled={confirming || !review.revision}
+            onclick={() => review.revision && confirm(review.revision)}
+          >
             <Check class="h-4 w-4" />
             This matches my app
           </Button>

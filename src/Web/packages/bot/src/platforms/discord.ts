@@ -1,14 +1,14 @@
 import { AccentedDiscordAdapter } from "../adapters/accented-discord.js";
 import { RelayDiscordAdapter } from "../adapters/relay-discord.js";
+import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformModule } from "./platform.js";
 
 export const discord = {
   name: "discord",
-  displayName: "Discord",
+  displayName: PLATFORM_DISPLAY_NAMES.discord,
   commands: "slash",
   webhookMethods: ["POST"],
   channelTypes: { discord_dm: "direct", discord_channel: "channel" },
-  defaultLinkSetting: "set a default in Settings → Integrations → Discord",
   handleFormat: /^[a-z0-9_.]{2,32}$/,
   fromSettings: (fields) => ({
     enabled: true,

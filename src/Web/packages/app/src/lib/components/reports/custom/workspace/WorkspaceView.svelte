@@ -210,9 +210,9 @@
           <ToggleGroup.Item
             value={lens.id}
             disabled={lens.reason !== null}
-            aria-describedby={lens.reason
-              ? `lens-why-${lensReasons.indexOf(lens.reason)}`
-              : undefined}
+            aria-describedby={
+              lens.reason ? `lens-why-${lensReasons.indexOf(lens.reason)}` : undefined
+            }
           >
             <Icon aria-hidden="true" />
             {lensLabel(lens.id)}
@@ -259,7 +259,11 @@
               The earlier period was removed. This view shows the events of the range only.
             </p>
           {/if}
-          {#each shows.filter((o, i) => o.reason && shows.findIndex((x) => x.reason === o.reason) === i) as o (o.id)}
+          {#each
+            shows.filter(
+              (o, i) => o.reason && shows.findIndex((x) => x.reason === o.reason) === i
+            ) as o (o.id)
+          }
             <p class="text-xs text-muted-foreground">
               {formatList(
                 shows.filter((x) => x.reason === o.reason).map((x) => eventShowLabel(x.id)),

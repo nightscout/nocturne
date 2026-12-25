@@ -74,6 +74,12 @@ public enum DeviceEventType
 
     /// <summary>Active basal profile switched</summary>
     ProfileSwitch,
+
+    /// <summary>
+    /// A stored kind this build does not know. Only a read gives it, for a row a newer build or another
+    /// system wrote; no write stores it, and no reader that picks kinds matches it.
+    /// </summary>
+    Unknown,
 }
 
 /// <summary>

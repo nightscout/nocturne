@@ -15,5 +15,9 @@ public sealed class V3ParameterOutOfToleranceException(string parameterName)
 public sealed class V3SortConflictException()
     : V3ParameterException("Parameters sort and sort_desc cannot be combined");
 
+/// <summary>Thrown when a search filter names an operator Nightscout does not know.</summary>
+public sealed class V3UnsupportedFilterOperatorException(string filterOperator)
+    : V3ParameterException($"Unsupported filter operator {filterOperator}");
+
 /// <summary>Thrown when the controller's own parse of a request body refuses it. The message is the 400 body's.</summary>
 public sealed class V3InvalidRequestException(string message) : V3ParameterException(message);

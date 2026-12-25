@@ -30,7 +30,6 @@ public sealed class SubjectDeletion(
     IAccountLinkRoute linkRoute,
     GrantRevocationService grantRevocation,
     IOidcProviderGrantService providerGrants,
-    IAuthAuditService audit,
     TimeProvider time,
     TeamStaffAnnouncer teamStaff,
     SiteNotices sites,
@@ -76,7 +75,6 @@ public sealed class SubjectDeletion(
         {
             grantRevocation.EvictSessions(stopped);
             logger.LogInformation("Deleted subject {SubjectId}", subjectId);
-            await audit.LogAsync(AuthAuditEventType.SubjectDeleted, subjectId, success: true);
             await teamStaff.AnnounceAsync(staffNotices);
             await BroadcastRemovedAsync(changed.RemovedNotices);
             await providerGrants.RevokeAsync(heldGrants);

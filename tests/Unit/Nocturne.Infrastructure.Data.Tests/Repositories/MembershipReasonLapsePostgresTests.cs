@@ -345,7 +345,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
                 site.Factory, AccountLinkRoutes.Off, site.Tenant, member, [site.CaretakerRole], [], T0, Ct),
             Writer.RemoveMemberUnlessLastOwner => OwnerGuardedWrites.RemoveMemberUnlessLastOwnerAsync(
                 site.Factory, AccountLinkRoutes.Off, site.Tenant, member, MembershipEndHow.Removed, T0, Ct),
-            Writer.DeleteRole => site.Members.DeleteRoleAsync(site.Tenant, site.CaretakerRole, T0, Ct),
+            Writer.DeleteRole => site.Members.DeleteRoleAsync(site.Tenant, site.CaretakerRole, caller: null, T0, Ct),
             Writer.DeleteSubjectEvenLastOwner => SubjectDeletions.DeleteEvenLastOwnerAsync(site.Factory, AccountLinkRoutes.Off, subject, Ct),
             Writer.Recompute => MembershipReasons.RecomputeAsync(site.Factory, site.Tenant, subject, T0, Ct),
             Writer.DeleteSubject => SubjectDeletions.DeleteAsync(site.Factory, AccountLinkRoutes.Off, subject, Ct),

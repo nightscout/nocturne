@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -11,10 +12,11 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// </summary>
 /// <remarks>
 /// Rows come only from requests. A request made while a run holds the row brings the row due again
-/// when it finishes, so a device moved mid-walk is walked again. It pushes no realtime event. A daily
-/// walk page that finds this job due or held stamps in its place, so whichever walk reaches a bucket first
-/// delivers its newly canonical reading.
+/// when it finishes, so a device moved mid-walk is walked again. It pushes no realtime event. A
+/// <see cref="GlucoseStreamRepairRecomputeJob"/> page that finds this job due or held stamps in its place, so
+/// whichever walk reaches a bucket first delivers its newly canonical reading.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets the secondary stream flag of sensor glucose readings and moves the modified stamp of each reading it makes canonical (RecomputeStreamsAsync). The reading, its time and its identity columns are untouched.")]
 internal sealed class GlucoseStreamRequestedRecomputeJob : IScheduledJob
 {
     public string Name => ISensorGlucoseRepository.RecomputeStreamsRequestedJob;
@@ -25,7 +27,7 @@ internal sealed class GlucoseStreamRequestedRecomputeJob : IScheduledJob
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        await run.Services.GetRequiredService<ISensorGlucoseRepository>().RecomputeStreamsAsync(stampPromoted: true, ct);
+        await GlucoseStreamWalk.RunAsync(run, stampPromoted: true, ct);
         return JobOutcome.Done;
     }
 }

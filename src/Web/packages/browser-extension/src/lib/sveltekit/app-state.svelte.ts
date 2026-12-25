@@ -1,9 +1,8 @@
 import { SvelteURL } from "svelte/reactivity";
 
 /**
- * `$app/state` for the app components the extension renders. They read the viewer's granted
- * scopes from `page.data.effectivePermissions`, which the popup fills from
- * `GET /api/v4/me/permissions`.
+ * `$app/state` for the app components the extension renders. They read the viewer's granted scopes
+ * from `page.data.effectivePermissions`, which the popup fills from `GET /api/v4/me/permissions`.
  */
 interface PageData {
   effectivePermissions: string[];

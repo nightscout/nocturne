@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { setMode } from "mode-watcher";
 import { glucoseChartLookback } from "#lib/stores/appearance-store.svelte.js";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 
 const { goto, NOW } = vi.hoisted(() => ({
   NOW: Date.UTC(2026, 9, 25, 12, 0, 0),
@@ -12,7 +13,7 @@ const { goto, NOW } = vi.hoisted(() => ({
 
 // Reactive, so a live value changing while the palette is open reaches it.
 const store = $state({
-  pillsData: {} as { iob?: { display: string }; cob?: { display: string } },
+  pills: {} as { iob?: { display: string }; cob?: { display: string } },
   nowMinute: NOW,
   legacyFallbacks: [] as unknown[],
   legacyCoverage: [] as unknown[],
@@ -27,6 +28,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,
 }));
+
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({ statusPills: () => store.pills }));
 
 vi.mock("./command-palette-items.svelte.js", async (importOriginal) => {
   const items = await importOriginal<typeof import("./command-palette-items.svelte.js")>();
@@ -51,7 +54,7 @@ describe("CommandPalette", () => {
     pinnedItemIds.current = [];
     recentItemIds.current = [];
     pageState.data = { effectivePermissions: [], isPlatformAdmin: false };
-    store.pillsData = {};
+    store.pills = {};
     store.legacyFallbacks = [];
     store.legacyCoverage = [];
     store.trackerInstances = [];
@@ -68,7 +71,7 @@ describe("CommandPalette", () => {
   it("shows an uncovered kind's age from its legacy fallback", async () => {
     store.legacyFallbacks = [{ kind: "Site", latestEventAt: hoursAgo(50), ageHours: 1 }];
 
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(page.getByRole("option", { name: /^CAGE: 2d 2h/ })).toBeVisible();
   });
@@ -81,7 +84,7 @@ describe("CommandPalette", () => {
       { id: "c", definitionId: "appointment", startedAt: hoursAgo(1) },
     ];
 
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(page.getByRole("option", { name: /^SAGE: 5h/ })).toBeVisible();
   });
@@ -90,13 +93,13 @@ describe("CommandPalette", () => {
     store.legacyCoverage = [{ kind: "Sensor", definitionIds: ["dexcom"] }];
     store.trackerInstances = [{ id: "c", definitionId: "appointment", startedAt: hoursAgo(1) }];
 
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(page.getByRole("option", { name: /^SAGE(?!:)/ })).toBeVisible();
   });
 
   it("renders no button inside an option or link", async () => {
-    render(CommandPalette, { open: true, tenantless: true });
+    await render(CommandPalette, { open: true, tenantless: true });
 
     // The palette selects its first item a tick after mounting; unmounting before then
     // leaves bits-ui reading a detached ref.
@@ -115,7 +118,7 @@ describe("CommandPalette", () => {
       event.preventDefault();
     };
     window.addEventListener("click", recordClick, true);
-    render(CommandPalette, { open: true, tenantless: true });
+    await render(CommandPalette, { open: true, tenantless: true });
 
     await page.getByRole("button", { name: "Pin Appearance" }).click();
     window.removeEventListener("click", recordClick, true);
@@ -130,21 +133,21 @@ describe("CommandPalette", () => {
 
   it("offers Audit to a viewer holding audit.read", async () => {
     pageState.data = { effectivePermissions: ["audit.read"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("Audit")).toBeVisible();
   });
 
   it("offers Audit to a viewer holding audit.manage", async () => {
     pageState.data = { effectivePermissions: ["audit.manage"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("Audit")).toBeVisible();
   });
 
   it("withholds Audit from a viewer holding neither audit scope", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
     await expect.element(item("Audit")).not.toBeInTheDocument();
@@ -152,14 +155,14 @@ describe("CommandPalette", () => {
 
   it("offers Alerts to a viewer holding alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("Alerts")).toBeVisible();
   });
 
   it("withholds Alerts from a viewer holding neither alerts scope", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
     await expect.element(item("Alerts")).not.toBeInTheDocument();
@@ -167,14 +170,14 @@ describe("CommandPalette", () => {
 
   it("offers Grants to a viewer holding sharing.manage", async () => {
     pageState.data = { effectivePermissions: ["sharing.manage"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("Grants")).toBeVisible();
   });
 
   it("withholds Grants from a viewer without sharing.manage", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
     await expect.element(item("Grants")).not.toBeInTheDocument();
@@ -182,7 +185,7 @@ describe("CommandPalette", () => {
 
   it("offers the platform admin pages to a platform administrator", async () => {
     pageState.data = { effectivePermissions: [], isPlatformAdmin: true };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("All tenants")).toBeVisible();
     await expect.element(item("Access requests")).toBeVisible();
@@ -190,7 +193,7 @@ describe("CommandPalette", () => {
 
   it("withholds the platform admin pages from everyone else", async () => {
     pageState.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
     await expect.element(item("All tenants")).not.toBeInTheDocument();
@@ -199,14 +202,14 @@ describe("CommandPalette", () => {
 
   it("lists a report under the registry's title to a viewer holding its scopes", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(report("Day-by-day view")).toBeVisible();
   });
 
   it("withholds a report from a viewer without its scope", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect.element(report("Day-by-day view")).toBeVisible();
     await expect.element(report("Battery")).not.toBeInTheDocument();
@@ -214,10 +217,10 @@ describe("CommandPalette", () => {
 
   it("gives a quick setting one label for its text, its search value and its pin, and follows a toggle", async () => {
     setMode("dark");
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     const option = () => page.getByRole("option", { name: /^Dark mode: / });
-    await expect.element(option()).toHaveTextContent(/^Dark mode: On/);
+    await expect.element(option()).toMatchTextContent(/^Dark mode: On/);
     await expect.element(option()).toHaveAttribute("data-value", "Dark mode: On");
     await expect
       .element(page.getByRole("button", { name: "Pin Dark mode: On" }))
@@ -225,7 +228,7 @@ describe("CommandPalette", () => {
 
     await option().click();
 
-    await expect.element(option()).toHaveTextContent(/^Dark mode: Off/);
+    await expect.element(option()).toMatchTextContent(/^Dark mode: Off/);
     await expect.element(option()).toHaveAttribute("data-value", "Dark mode: Off");
     await expect
       .element(page.getByRole("button", { name: "Pin Dark mode: Off" }))
@@ -233,23 +236,23 @@ describe("CommandPalette", () => {
   });
 
   it("builds no items while closed, whatever the live values do", async () => {
-    render(CommandPalette, { open: false });
+    await render(CommandPalette, { open: false });
     await new Promise((settle) => setTimeout(settle, 50));
     vi.mocked(paletteItemsFor).mockClear();
 
     store.nowMinute += 60_000;
-    store.pillsData = { iob: { display: "1.3 U" } };
+    store.pills = { iob: { display: "1.3 U" } };
     await new Promise((settle) => setTimeout(settle, 50));
 
     expect(paletteItemsFor).not.toHaveBeenCalled();
   });
 
   it("gives a stat one label for its text, its search value and its pin, and finds it by its value", async () => {
-    store.pillsData = { iob: { display: "1.2 U" } };
-    render(CommandPalette, { open: true });
+    store.pills = { iob: { display: "1.2 U" } };
+    await render(CommandPalette, { open: true });
 
     const option = () => page.getByRole("option", { name: /^IOB/ });
-    await expect.element(option()).toHaveTextContent(/^IOB: 1\.2 U/);
+    await expect.element(option()).toMatchTextContent(/^IOB: 1\.2 U/);
     await expect.element(option()).toHaveAttribute("data-value", "IOB: 1.2 U");
     await expect.element(page.getByRole("button", { name: "Pin IOB: 1.2 U" })).toBeInTheDocument();
 
@@ -260,7 +263,7 @@ describe("CommandPalette", () => {
   });
 
   it("names a stat with no value by its name alone", async () => {
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     await expect
       .element(page.getByRole("option", { name: /^IOB(?!:)/ }))
@@ -269,49 +272,52 @@ describe("CommandPalette", () => {
   });
 
   it("keeps the keyboard highlight where it is when a stat's value changes", async () => {
-    store.pillsData = { iob: { display: "1.2 U" } };
+    store.pills = { iob: { display: "1.2 U" } };
     pinnedItemIds.current = ["stat-iob"];
     recentItemIds.current = ["qs-chart-lookback"];
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     const lookback = page.getByRole("option", { name: /^Chart lookback: / });
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
+    await overlayFocused();
+    await expect.element(page.getByPlaceholder("Search commands...")).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 
-    store.pillsData = { iob: { display: "1.3 U" } };
+    store.pills = { iob: { display: "1.3 U" } };
 
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
-      .toHaveTextContent(/^IOB: 1\.3 U/);
+      .toMatchTextContent(/^IOB: 1\.3 U/);
     await new Promise((settle) => setTimeout(settle, 150));
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
   });
 
   it("keeps the highlight on a stat whose own value changes", async () => {
-    store.pillsData = { iob: { display: "1.2 U" }, cob: { display: "5 g" } };
+    store.pills = { iob: { display: "1.2 U" }, cob: { display: "5 g" } };
     pinnedItemIds.current = ["stat-cob", "stat-iob"];
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     const iob = page.getByRole("option", { name: /^IOB/ });
     await expect
       .element(page.getByRole("option", { name: /^COB/ }))
       .toHaveAttribute("aria-selected", "true");
+    await overlayFocused();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(iob).toHaveAttribute("aria-selected", "true");
 
-    store.pillsData = { iob: { display: "1.3 U" }, cob: { display: "5 g" } };
+    store.pills = { iob: { display: "1.3 U" }, cob: { display: "5 g" } };
 
-    await expect.element(iob).toHaveTextContent(/^IOB: 1\.3 U/);
+    await expect.element(iob).toMatchTextContent(/^IOB: 1\.3 U/);
     await new Promise((settle) => setTimeout(settle, 150));
     await expect.element(iob).toHaveAttribute("aria-selected", "true");
   });
 
   it("moves the highlight to a rendered item when a stat's new value no longer matches the search", async () => {
-    store.pillsData = { iob: { display: "1.2 U" }, cob: { display: "25 g" } };
-    render(CommandPalette, { open: true });
+    store.pills = { iob: { display: "1.2 U" }, cob: { display: "25 g" } };
+    await render(CommandPalette, { open: true });
 
     const iob = page.getByRole("option", { name: /^IOB/ });
     await page.getByPlaceholder("Search commands...").fill("2");
@@ -319,7 +325,7 @@ describe("CommandPalette", () => {
     await userEvent.hover(iob);
     await expect.element(iob).toHaveAttribute("aria-selected", "true");
 
-    store.pillsData = { iob: { display: "1.3 U" }, cob: { display: "25 g" } };
+    store.pills = { iob: { display: "1.3 U" }, cob: { display: "25 g" } };
 
     await expect.element(iob).not.toBeInTheDocument();
     await new Promise((settle) => setTimeout(settle, 150));
@@ -331,21 +337,22 @@ describe("CommandPalette", () => {
     pinnedItemIds.current = ["stat-iob"];
     recentItemIds.current = ["qs-chart-lookback"];
     glucoseChartLookback.current = 12;
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     const lookback = page.getByRole("option", { name: /^Chart lookback: / });
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
+    await overlayFocused();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 
     await userEvent.keyboard("{Enter}");
-    await expect.element(lookback).toHaveTextContent(/^Chart lookback: 24h/);
+    await expect.element(lookback).toMatchTextContent(/^Chart lookback: 24h/);
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 
     await userEvent.keyboard("{Enter}");
-    await expect.element(lookback).toHaveTextContent(/^Chart lookback: 48h/);
+    await expect.element(lookback).toMatchTextContent(/^Chart lookback: 48h/);
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
     expect(glucoseChartLookback.current).toBe(48);
   });
@@ -354,15 +361,16 @@ describe("CommandPalette", () => {
     pinnedItemIds.current = ["stat-iob"];
     recentItemIds.current = ["qs-chart-lookback"];
     glucoseChartLookback.current = 12;
-    render(CommandPalette, { open: true });
+    await render(CommandPalette, { open: true });
 
     const lookback = page.getByRole("option", { name: /^Chart lookback: / });
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
+    await overlayFocused();
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard("{Enter}");
-    await expect.element(lookback).toHaveTextContent(/^Chart lookback: 24h/);
+    await expect.element(lookback).toMatchTextContent(/^Chart lookback: 24h/);
 
     await page.getByPlaceholder("Search commands...").fill("dark");
 

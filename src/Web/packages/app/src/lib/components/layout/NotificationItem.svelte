@@ -1,32 +1,47 @@
 <script lang="ts">
-  import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
-  import { formatLongDate, relativeAge } from "#lib/utils/formatting.js";
+  import { chartFormat, formatLongDate, relativeAge } from "#lib/utils/formatting.js";
   import {
     InAppNotificationType,
     type InAppNotificationDto,
     MissingTherapySetting,
-    NotificationActionId,
     NotificationLabel,
+    type NotificationActionDto,
   } from "@nocturne/api-client";
   import { loudLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
   import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
-  import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
+  import {
+    isExternalNotice,
+    notificationActionLabel,
+    notificationSubtitle,
+    notificationTitle,
+  } from "#lib/utils/notification-labels.svelte.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
+  import { notificationActionPlan } from "./notification-destinations.js";
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
+  import { metPointsOf } from "#lib/components/alerts/metByText.svelte.js";
   import { relayFallbackText, relayHoldText } from "#lib/components/alerts/relayText.svelte.js";
+  import type { ProfileManagerReader } from "#lib/utils/missing-therapy-setting.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
   import InstanceKeyChanged from "#lib/components/notifications/InstanceKeyChanged.svelte";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     notification: InAppNotificationDto;
-    onAction?: (actionId: string) => void;
+    /**
+     * A button that opens a page is a link to it, so a host that opens the page itself prevents the
+     * default of `event`.
+     */
+    onAction?: (action: NotificationActionDto, event: MouseEvent) => void;
+    /** For the notice that a forecast is off; the browser extension has none to give. */
+    profileManager?: ProfileManagerReader;
   }
 
-  let { notification, onAction }: Props = $props();
+  let { notification, onAction, profileManager }: Props = $props();
 
   // Get button variant based on action variant string
   function getButtonVariant(
@@ -53,10 +68,9 @@
   const channelNotice = $derived(
     notification.type === InAppNotificationType.AlertChannelNotSending
   );
-  const noticeRuleId = $derived(notification.metadata?.["alertRuleId"]?.toString());
   const subtitle = $derived(
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
-      resolveNotificationLabel(notification.subtitle)
+      notificationSubtitle(notification, chartFormat(), page.data.effectivePermissions)
   );
   const forecastOffSetting = $derived.by(() => {
     const setting = notification.metadata?.["missingSetting"]?.toString();
@@ -65,26 +79,12 @@
       ? setting
       : undefined;
   });
-  const releaseVersion = $derived(notification.metadata?.["Version"]?.toString());
-  const renamedFrom = $derived(notification.metadata?.["oldName"]?.toString());
-  const renamedTo = $derived(notification.metadata?.["newName"]?.toString());
   const staffWaiting = $derived(notification.type === InAppNotificationType.TeamStaffWaiting);
   const staffJoined = $derived(notification.type === InAppNotificationType.TeamStaffJoined);
   const staffTeam = $derived(notification.metadata?.["team"]?.toString());
-  const staffTeamId = $derived(notification.metadata?.["teamId"]?.toString());
   const staffCount = $derived(Number(notification.metadata?.["count"]) || 0);
-  // A notice from outside Nocturne: its title and body are the sender's own plain text, shown
-  // as written, under the sender's name.
-  const external = $derived(
-    notification.type === InAppNotificationType.ExternalOperator ||
-      notification.type === InAppNotificationType.ExternalApp
-  );
+  const external = $derived(isExternalNotice(notification));
   const senderName = $derived(notification.metadata?.["senderName"]?.toString());
-  const linkUrl = $derived.by(() => {
-    const url = notification.metadata?.["linkUrl"]?.toString();
-    return url?.startsWith("https://") ? url : undefined;
-  });
-  const linkLabel = $derived(notification.metadata?.["linkLabel"]?.toString());
   const relayStopsOn = $derived.by(() => {
     const until = notification.metadata?.["GraceUntil"]?.toString();
     return until ? formatLongDate(until) : undefined;
@@ -103,24 +103,16 @@
   <div class="shrink-0 mt-0.5 relative">
     <Icon class="h-4 w-4" />
     {#if !isRead}
-      <span class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary" aria-label="Unread"
+      <span
+        class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary"
+        aria-label="Unread"
       ></span>
     {/if}
   </div>
   <div class="flex-1 min-w-0">
     <div class="flex items-center justify-between gap-2">
       <span class={cn("text-sm truncate", isRead ? "font-normal" : "font-semibold")}>
-        {#if external}
-          {notification.title}
-        {:else if notification.type === InAppNotificationType.SystemUpdateAvailable && releaseVersion}
-          Nocturne {releaseVersion} is available
-        {:else if notification.type === InAppNotificationType.SystemReleaseInstalled && releaseVersion}
-          Nocturne is now on version {releaseVersion}
-        {:else if notification.type === InAppNotificationType.TeamRenamed && renamedFrom && renamedTo}
-          The team {renamedFrom} is now named {renamedTo}.
-        {:else}
-          {resolveNotificationLabel(notification.title) || "Notification"}
-        {/if}
+        {notificationTitle(notification, chartFormat())}
       </span>
       <span class="text-xs opacity-75 whitespace-nowrap">
         {relativeAge(notification.createdAt)}
@@ -154,7 +146,8 @@
         {#if relayEnded}
           The relay plan is not paid. Alerts that go through Nocturne Relay are not sent.
         {:else if relayStopsOn}
-          The relay plan is not paid. Stop date for alerts that go through Nocturne Relay: {relayStopsOn}.
+          The relay plan is not paid. Stop date for alerts that go through Nocturne Relay:
+          {relayStopsOn}.
         {:else}
           A payment for the relay plan failed. If the plan stays unpaid, alerts that go through
           Nocturne Relay stop.
@@ -187,7 +180,10 @@
           To link it again, run <code>/connect</code> in Discord.
         {/if}
       </p>
-    {:else if notification.type === InAppNotificationType.SystemInstanceKeyChanged || notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}
+    {:else if
+      notification.type === InAppNotificationType.SystemInstanceKeyChanged ||
+      notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform
+    }
       <div class="text-xs mt-0.5 opacity-75 space-y-0.5">
         <InstanceKeyChanged
           metadata={notification.metadata}
@@ -210,67 +206,36 @@
     {:else if forecastOffSetting}
       <div class="text-xs mt-0.5 opacity-75">
         <p>This rule uses the glucose forecast.</p>
-        <ForecastOffNote setting={forecastOffSetting} />
+        <ForecastOffNote setting={forecastOffSetting} {profileManager} />
       </div>
     {:else if notification.subtitle}
       <p class="text-xs mt-0.5 opacity-75">
         {subtitle}
       </p>
     {/if}
-    {#if (staffWaiting || staffJoined) && staffTeamId}
-      <Button
-        variant="outline"
-        size="sm"
-        class="mt-2"
-        href={resolve(`settings/members?team=${staffTeamId}`)}
-        onclick={() => onAction?.(NotificationActionId.OpenTeam)}
-      >
-        Open the team
-      </Button>
+    {#if notification.type === InAppNotificationType.AlertFiring}
+      <AlertMetBy
+        points={metPointsOf(notification.metadata?.["metBy"])}
+        class="mt-0.5 opacity-75"
+      />
     {/if}
-    {#if channelNotice && noticeRuleId}
-      <Button
-        variant="outline"
-        size="sm"
-        class="mt-2"
-        href={resolve(`alerts/${noticeRuleId}`)}
-        onclick={() => onAction?.(NotificationActionId.OpenRule)}
-      >
-        Edit this alert
-      </Button>
-    {/if}
-    {#if external}
-      <div class="flex items-center gap-2 mt-2 flex-wrap">
-        {#if linkUrl && linkLabel}
-          <Button
-            variant="default"
-            size="sm"
-            href={linkUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onclick={() => onAction?.(NotificationActionId.Navigate)}
-          >
-            {linkLabel}
-          </Button>
-        {/if}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => onAction?.(NotificationActionId.Dismiss)}
-        >
-          Dismiss
-        </Button>
-      </div>
-    {:else if notification.actions && notification.actions.length > 0}
+    {#if notification.actions && notification.actions.length > 0}
       <div class="flex items-center gap-2 mt-2 flex-wrap">
         {#each notification.actions as action (action.actionId)}
-          <Button
-            variant={getButtonVariant(action.variant)}
-            size="sm"
-            onclick={() => onAction?.(action.actionId!)}
-          >
-            {resolveNotificationLabel(action.label)}
-          </Button>
+          {@const { opens, then } = notificationActionPlan(notification, action)}
+          {@const href = opens && opens.kind !== "dialog" ? opens.href : undefined}
+          {#if href || then !== "archive"}
+            <Button
+              variant={getButtonVariant(action.variant)}
+              size="sm"
+              {href}
+              target={opens?.kind === "link" ? "_blank" : undefined}
+              rel={opens?.kind === "link" ? "noopener noreferrer" : undefined}
+              onclick={(event: MouseEvent) => onAction?.(action, event)}
+            >
+              {notificationActionLabel(notification, action)}
+            </Button>
+          {/if}
         {/each}
       </div>
     {/if}

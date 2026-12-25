@@ -34,7 +34,7 @@ public class EntryReadServiceFindFilterTests
             _sgRepo.Object,
             _mgRepo.Object,
             _calRepo.Object,
-            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(),
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
             Mock.Of<ILogger<EntryReadService>>());
 
         _sgRepo.Setup(r => r.GetForEntriesAsync(

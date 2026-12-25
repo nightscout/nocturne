@@ -29,26 +29,26 @@
 <h2>2. No Warranty - Provided "AS IS"</h2>
 
 <p>
-  Nocturne is provided <strong>"AS IS"</strong> without any warranties or guarantees of any kind, either
-  express or implied. This means:
+  Nocturne is provided <strong>"AS IS"</strong> without any warranties or guarantees of any kind,
+  either express or implied. This means:
 </p>
 
 <ul>
   <li>
-    <strong>No medical advice:</strong> Nocturne is not a medical device and does not provide medical
-    advice. Always consult with healthcare professionals for medical decisions.
+    <strong>No medical advice:</strong> Nocturne is not a medical device and does not provide
+    medical advice. Always consult with healthcare professionals for medical decisions.
   </li>
   <li>
-    <strong>No reliability guarantee:</strong> We do not guarantee the software will work perfectly, be
-    error-free, or be available at all times.
+    <strong>No reliability guarantee:</strong> We do not guarantee the software will work perfectly,
+    be error-free, or be available at all times.
   </li>
   <li>
-    <strong>No fitness guarantee:</strong> We do not warrant that Nocturne is suitable for any particular
-    purpose or meets your specific needs.
+    <strong>No fitness guarantee:</strong> We do not warrant that Nocturne is suitable for any
+    particular purpose or meets your specific needs.
   </li>
   <li>
-    <strong>Use at your own risk:</strong> You assume all risk when using Nocturne. We are not liable
-    for any harm, data loss, or issues that arise.
+    <strong>Use at your own risk:</strong> You assume all risk when using Nocturne. We are not
+    liable for any harm, data loss, or issues that arise.
   </li>
 </ul>
 
@@ -76,24 +76,28 @@
 
 <ul>
   <li>
-    <strong>We do not control these services:</strong> Third-party services have their own terms of service,
-    privacy policies, and data practices. You are responsible for reviewing and agreeing to their terms.
+    <strong>We do not control these services:</strong> Third-party services have their own terms of
+    service, privacy policies, and data practices. You are responsible for reviewing and agreeing to
+    their terms.
   </li>
   <li>
-    <strong>Data accuracy:</strong> The accuracy of your data in Nocturne depends on the accuracy of data
-    provided by these third-party sources. We cannot guarantee the accuracy of third-party data.
+    <strong>Data accuracy:</strong> The accuracy of your data in Nocturne depends on the accuracy of
+    data provided by these third-party sources. We cannot guarantee the accuracy of third-party
+    data.
   </li>
   <li>
-    <strong>Service availability:</strong> Third-party services can change their APIs, terms, or shut
-    down at any time. We are not responsible for service interruptions or changes to third-party integrations.
+    <strong>Service availability:</strong> Third-party services can change their APIs, terms, or
+    shut down at any time. We are not responsible for service interruptions or changes to
+    third-party integrations.
   </li>
   <li>
-    <strong>Your agreements:</strong> When you connect a third-party service to Nocturne, you agree to
-    two things. You have the right to access that data. You comply with the terms of that service.
+    <strong>Your agreements:</strong> When you connect a third-party service to Nocturne, you agree
+    to two things. You have the right to access that data. You comply with the terms of that
+    service.
   </li>
   <li>
-    <strong>No liability:</strong> We are not liable for any issues, data loss, or problems arising from
-    third-party services or connectors.
+    <strong>No liability:</strong> We are not liable for any issues, data loss, or problems arising
+    from third-party services or connectors.
   </li>
 </ul>
 
@@ -103,16 +107,16 @@
 
 <ul>
   <li>
-    <strong>Self-hosted:</strong> Your data lives in your own database on your own server. We do not have
-    access to it.
+    <strong>Self-hosted:</strong> Your data lives in your own database on your own server. We do not
+    have access to it.
   </li>
   <li>
-    <strong>No data collection:</strong> The Nocturne software does not send data to us without your explicit
-    consent.
+    <strong>No data collection:</strong> The Nocturne software does not send data to us without your
+    explicit consent.
   </li>
   <li>
-    <strong>You are in control:</strong> You decide where to host Nocturne, who has access, and how your
-    data is used.
+    <strong>You are in control:</strong> You decide where to host Nocturne, who has access, and how
+    your data is used.
   </li>
 </ul>
 
@@ -153,44 +157,16 @@
 
 <p>We will announce significant changes in the project's GitHub repository.</p>
 
-<h2>7. Open source license</h2>
-
-<p>
-  Nocturne is released under the <a
-    href="https://www.gnu.org/licenses/agpl-3.0.html"
-    target="_blank"
-    rel="noopener noreferrer">GNU Affero General Public License v3.0 (AGPL-3.0)</a
-  >. This means you are free to:
-</p>
-
-<ul>
-  <li>Use the software for any purpose</li>
-  <li>Study and modify the source code</li>
-  <li>Distribute copies, provided derivative works are also licensed under AGPL-3.0</li>
-  <li>Run the software as a network service, provided users can access the source code</li>
-</ul>
-
-<p>
-  Commercial licensing is available for organizations that need to use Nocturne without AGPL
-  obligations. Contact the maintainers for details.
-</p>
-
-<p>
-  The AGPL-3.0 provides the software "as is" without warranty. See the LICENSE file in the project
-  repository for full terms.
-</p>
-
-<h2>8. Contact</h2>
+<h2>7. Contact</h2>
 
 <p>Nocturne is an open-source project. For questions, issues, or contributions:</p>
 
 <ul>
   <li>
-    GitHub: <a
-      href="https://github.com/nightscout/nocturne"
-      target="_blank"
-      rel="noopener noreferrer">github.com/nightscout/nocturne</a
-    >
+    GitHub:
+    <a href="https://github.com/nightscout/nocturne" target="_blank" rel="noopener noreferrer">
+      github.com/nightscout/nocturne
+    </a>
   </li>
   <li>Issues: Use GitHub Issues for bug reports and feature requests</li>
   <li>Community: Join discussions in GitHub Discussions</li>
@@ -198,4 +174,4 @@
 
 <hr />
 
-<p class="text-sm text-muted-foreground">These terms are effective as of February 21, 2026.</p>
+<p class="text-sm text-muted-foreground">These terms are effective as of December 24, 2026.</p>

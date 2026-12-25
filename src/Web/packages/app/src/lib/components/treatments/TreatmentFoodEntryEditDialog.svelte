@@ -231,9 +231,7 @@
           <div>
             <div class="font-medium">{entry.foodName ?? "Other"}</div>
             {#if entry.foodId && carbsPerPortion > 0}
-              <div class="text-xs text-muted-foreground">
-                {carbsPerPortion}g carbs per portion
-              </div>
+              <div class="text-xs text-muted-foreground">{carbsPerPortion}g carbs per portion</div>
             {/if}
           </div>
           {#if entry.foodId}
@@ -261,7 +259,8 @@
                 min="0"
                 value={editPortions}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  handlePortionsChange(parseFloat(e.currentTarget.value) || 0)}
+                  handlePortionsChange(parseFloat(e.currentTarget.value) || 0)
+                }
               />
             </div>
           {/if}
@@ -274,7 +273,8 @@
               min="0"
               value={editCarbs}
               oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                handleCarbsChange(parseFloat(e.currentTarget.value) || 0)}
+                handleCarbsChange(parseFloat(e.currentTarget.value) || 0)
+              }
             />
           </div>
         </div>
@@ -283,7 +283,8 @@
         {#if !isOtherEntry && remainingCarbs > 0 && carbsPerPortion > 0}
           <Button type="button" variant="outline" size="sm" class="w-full" onclick={scaleToFit}>
             <Scale class="mr-2 h-4 w-4" />
-            {editCarbs > remainingCarbs ? "Scale down" : "Scale"} to fill remaining {remainingCarbs}g
+            {editCarbs > remainingCarbs ? "Scale down" : "Scale"} to fill remaining
+            {remainingCarbs}g
           </Button>
         {/if}
 

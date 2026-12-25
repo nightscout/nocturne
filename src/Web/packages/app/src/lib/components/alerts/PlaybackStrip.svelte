@@ -93,9 +93,7 @@
   </Button>
 
   <Select.Root type="single" value={String(speed)} onValueChange={handleSpeedChange}>
-    <Select.Trigger size="sm" class="w-20" aria-label="Playback speed">
-      {speed}x
-    </Select.Trigger>
+    <Select.Trigger size="sm" class="w-20" aria-label="Playback speed">{speed}x</Select.Trigger>
     <Select.Content>
       {#each SPEED_OPTIONS as opt (opt)}
         <Select.Item value={String(opt)} label={`${opt}x`} />

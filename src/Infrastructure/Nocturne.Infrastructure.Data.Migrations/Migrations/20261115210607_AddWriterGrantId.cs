@@ -11,6 +11,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// device-status batches are, so those rows stay without a writer, as does a row older than the
     /// log. A token id that is no grant (a session cookie's JWT id) is skipped.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Backfills writer_grant_id, the credential that inserted the row, from the mutation audit log on every record table. Provenance only: no insulin, carbs, time, duration or rate and no identity column.")]
     public partial class AddWriterGrantId : Migration
     {
         /// <inheritdoc />

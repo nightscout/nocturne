@@ -37,8 +37,8 @@ function draftFor(id: TemplateId) {
   return newDraft(TEMPLATES.find((t) => t.id === id)!);
 }
 
-function renderStep(draft: ReturnType<typeof draftFor>) {
-  render(SettingsStep, {
+async function renderStep(draft: ReturnType<typeof draftFor>) {
+  await render(SettingsStep, {
     props: { draft, editor: parseRule(null), availableRules: [] },
   });
 }
@@ -56,7 +56,7 @@ describe("SettingsStep rate input", () => {
   it("shows a rate of 1.5 mg/dL per minute as 1.5", async () => {
     const draft = draftFor("falling_fast");
     draft.leaf!.rate_of_change!.value = -1.5;
-    renderStep(draft);
+    await renderStep(draft);
 
     await expect.element(rateInput()).toHaveValue(1.5);
     await expect.element(rateInput()).toHaveAttribute("step", "0.1");
@@ -66,7 +66,7 @@ describe("SettingsStep rate input", () => {
     glucoseUnits.current = "mmol";
     const draft = draftFor("falling_fast");
     draft.leaf!.rate_of_change!.value = -1.5;
-    renderStep(draft);
+    await renderStep(draft);
 
     await expect.element(rateInput()).toHaveValue(0.08);
     await expect.element(rateInput()).toHaveAttribute("step", "0.01");
@@ -75,7 +75,7 @@ describe("SettingsStep rate input", () => {
   it("stores a typed 0.08 mmol/L per minute without losing the fraction", async () => {
     glucoseUnits.current = "mmol";
     const draft = draftFor("falling_fast");
-    renderStep(draft);
+    await renderStep(draft);
 
     await rateInput().fill("0.08");
 
@@ -86,7 +86,7 @@ describe("SettingsStep rate input", () => {
 
   it("shows a rise as it is stored, and a fall without its sign", async () => {
     const rising = draftFor("rising_fast");
-    renderStep(rising);
+    await renderStep(rising);
 
     const input = page.getByRole("spinbutton", {
       name: "Alert when glucose increases faster than this",
@@ -100,7 +100,7 @@ describe("SettingsStep rate input", () => {
 describe("SettingsStep age input", () => {
   it("edits a site age in days and stores whole minutes", async () => {
     const draft = draftFor("site_change_due");
-    renderStep(draft);
+    await renderStep(draft);
 
     const input = page.getByRole("spinbutton", {
       name: "Alert when the infusion site is this old, or older",
@@ -112,7 +112,7 @@ describe("SettingsStep age input", () => {
 
   it("edits a sensor age in days and stores whole minutes", async () => {
     const draft = draftFor("sensor_change_due");
-    renderStep(draft);
+    await renderStep(draft);
 
     const input = page.getByRole("spinbutton", {
       name: "Alert when the sensor is this old, or older",
@@ -134,7 +134,7 @@ describe("SettingsStep glucose input", () => {
     regionFormat.current = "de-DE";
     const draft = draftFor("low");
     draft.leaf!.threshold!.value = 72;
-    renderStep(draft);
+    await renderStep(draft);
 
     const input = page.getByRole("spinbutton", {
       name: "Alert when glucose is below",
@@ -150,7 +150,7 @@ describe("SettingsStep glucose input", () => {
     glucoseUnits.current = "mmol";
     const draft = draftFor("low");
     draft.leaf!.threshold!.value = 72;
-    renderStep(draft);
+    await renderStep(draft);
 
     const input = page.getByRole("spinbutton", {
       name: "Alert when glucose is below",
@@ -167,15 +167,15 @@ describe("SettingsStep with the forecast off", () => {
 
   it("names the setting the forecast lacks under the urgent-low-soon levels", async () => {
     forecast.missingSetting = "insulin_action_time";
-    renderStep(draftFor("urgent_low_soon"));
+    await renderStep(draftFor("urgent_low_soon"));
 
     await expect
       .element(page.getByTestId("forecast-off"))
-      .toHaveTextContent("Forecast off: no insulin action time set.");
+      .toMatchTextContent("Forecast off: no insulin action time set.");
   });
 
   it("shows no note while the forecast runs", async () => {
-    renderStep(draftFor("urgent_low_soon"));
+    await renderStep(draftFor("urgent_low_soon"));
 
     await expect.element(page.getByRole("spinbutton", { name: "In the next" })).toBeVisible();
     expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);

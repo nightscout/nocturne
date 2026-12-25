@@ -14,7 +14,8 @@
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const DEFAULT_SCOPES: &str = "glucose.read therapy.read devices.read device.notify device.actuate";
+const DEFAULT_SCOPES: &str =
+    "glucose.read therapy.read devices.read alerts.read device.notify device.actuate";
 const CLIENT_NAME: &str = "Nocturne Companion";
 const SOFTWARE_ID: &str = "nocturne-companion";
 const CLIENT_URI: &str = "https://github.com/nightscout/nocturne";

@@ -52,7 +52,7 @@ const approved: NotificationBellSetting = {
 
 let store: RealtimeStore;
 
-function show() {
+async function show() {
   return render(Harness, {
     Page: NotificationSettingsPage,
     onstore: (s: RealtimeStore) => {
@@ -86,7 +86,7 @@ describe("notification settings page", () => {
   });
 
   it("groups the types by category, with a switch for each type a member can turn off", async () => {
-    show();
+    await show();
 
     await expect.element(page.getByRole("heading", { name: "Alerts", exact: true })).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
@@ -106,7 +106,7 @@ describe("notification settings page", () => {
   });
 
   it("shows a type that always shows as always on, with the reason, and no switch", async () => {
-    show();
+    await show();
 
     const held = row(InAppNotificationType.AlertHeld);
     await expect.element(held.getByText("Always on")).toBeVisible();
@@ -130,7 +130,7 @@ describe("notification settings page", () => {
   });
 
   it("saves a switch for the type, and the bell follows without a reload", async () => {
-    show();
+    await show();
 
     await row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch").click();
 
@@ -150,7 +150,7 @@ describe("notification settings page", () => {
   it("says so, and leaves the bell as it was, when the save fails", async () => {
     const error = vi.spyOn(toast, "error");
     mocks.setBellSetting.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
-    show();
+    await show();
 
     await row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch").click();
 
@@ -164,7 +164,7 @@ describe("notification settings page", () => {
   it("disables the switches, and offers the sign-in, for a session opened from a sign-in link", async () => {
     pageState.data = { isHandedOffSession: true };
     const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
-    show();
+    await show();
 
     await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
     await expect
@@ -188,7 +188,7 @@ describe("notification settings page", () => {
       status: 403,
       body: { code: "sign_in_required", message: "Sign in again." },
     });
-    show();
+    await show();
 
     await row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch").click();
 
@@ -201,7 +201,7 @@ describe("notification settings page", () => {
 
   it("disables the switches, with the reason, for the demo visitor", async () => {
     pageState.data = { refusedAsDemoSubject: true };
-    show();
+    await show();
 
     await expect
       .element(page.getByText("You cannot change these settings in the demo."))

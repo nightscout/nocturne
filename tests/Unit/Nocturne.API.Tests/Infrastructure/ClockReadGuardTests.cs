@@ -22,7 +22,6 @@ public class ClockReadGuardTests
     private static readonly string[] Folders =
     [
         "src/API/Nocturne.API/Services/Seeding",
-        "src/API/Nocturne.API/Services/AppBuilds",
         "src/API/Nocturne.API/Services/Demo",
         "src/API/Nocturne.API/Services/Sleep",
         "src/API/Nocturne.API/Services/Treatments",
@@ -37,7 +36,6 @@ public class ClockReadGuardTests
         "src/API/Nocturne.API/Services/Health",
         "src/API/Nocturne.API/Services/Notifications",
         "src/API/Nocturne.API/Services/SetupHub",
-        "src/API/Nocturne.API/Services/Compatibility",
         "src/API/Nocturne.API/Services/Platform",
         "src/API/Nocturne.API/Services/Connectors",
         "src/API/Nocturne.API/Services/Identity",

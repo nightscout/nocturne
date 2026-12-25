@@ -55,6 +55,23 @@ export function isLastUsed(
 }
 
 /**
+ * Whether the hint names this one of the sign-in choices. The hint names a provider, so when that
+ * provider is several choices (Nocturne Relay, one for each upstream provider) it names none of
+ * them.
+ */
+export function isLastUsedChoice<T extends Identified>(
+  hint: LastSignIn | null | undefined,
+  choice: T | undefined,
+  choices: readonly T[]
+): boolean {
+  return (
+    choice !== undefined &&
+    isLastUsed(hint, "oidc", choice.id) &&
+    choices.filter((c) => isLastUsed(hint, "oidc", c.id)).length === 1
+  );
+}
+
+/**
  * The providers with the last-used one first. Their configured order is otherwise untouched, so the
  * list a visitor with no hint sees is the one the operator ordered.
  */
@@ -62,7 +79,7 @@ export function withLastUsedFirst<T extends Identified>(
   providers: readonly T[],
   hint: LastSignIn | null | undefined
 ): T[] {
-  const index = providers.findIndex((provider) => isLastUsed(hint, "oidc", provider.id));
+  const index = providers.findIndex((provider) => isLastUsedChoice(hint, provider, providers));
   if (index <= 0) return [...providers];
 
   const ordered = [...providers];

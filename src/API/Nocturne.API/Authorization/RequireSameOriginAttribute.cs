@@ -31,7 +31,8 @@ public sealed class RequireSameOriginAttribute : Attribute, IAuthorizationFilter
             context.Result = new ForbidResult();
     }
 
-    private static bool IsFromAnotherOrigin(HttpContext httpContext)
+    /// <summary>Whether the page of another host sent the request from a browser.</summary>
+    internal static bool IsFromAnotherOrigin(HttpContext httpContext)
     {
         var request = httpContext.Request;
         if (request.Headers[FetchSiteHeader].ToString() is { Length: > 0 } site

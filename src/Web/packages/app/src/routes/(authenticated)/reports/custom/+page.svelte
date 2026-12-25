@@ -109,13 +109,13 @@
           {#each reports as report (report.id)}
             <Table.Row>
               <Table.Cell class="font-medium">
-                <a href={resolve(`reports/custom/${report.id}`)} class="hover:underline"
-                  >{report.name}</a
-                >
+                <a href={resolve(`reports/custom/${report.id}`)} class="hover:underline">
+                  {report.name}
+                </a>
               </Table.Cell>
-              <Table.Cell class="whitespace-nowrap tabular-nums"
-                >{formatMediumDateTime(report.updatedAt)}</Table.Cell
-              >
+              <Table.Cell class="whitespace-nowrap tabular-nums">
+                {formatMediumDateTime(report.updatedAt)}
+              </Table.Cell>
               <Table.Cell class="tabular-nums">{formatNumber(report.panelCount ?? 0)}</Table.Cell>
               <Table.Cell class="text-right">
                 {#if report.canEdit && !handedOff}

@@ -66,24 +66,26 @@
           disabled={busy}
           onclick={() => {
             confirming = false;
-          }}>Cancel</Button
+          }}
         >
-        <Button variant="destructive" size="sm" disabled={busy} onclick={confirmDelete}
-          ><Trash2 class="h-3 w-3" /> Delete</Button
-        >
+          Cancel
+        </Button>
+        <Button variant="destructive" size="sm" disabled={busy} onclick={confirmDelete}>
+          <Trash2 class="h-3 w-3" /> Delete
+        </Button>
       </div>
     </div>
   {/if}
 
   <FoodFields bind:draft categories={foodState.categoryMap}>
     {#snippet actions()}
-      <Button variant="ghost-destructive" size="sm" disabled={busy} onclick={handleDeleteClick}
-        ><Trash2 class="h-3.5 w-3.5" /> Delete</Button
-      >
+      <Button variant="ghost-destructive" size="sm" disabled={busy} onclick={handleDeleteClick}>
+        <Trash2 class="h-3.5 w-3.5" /> Delete
+      </Button>
       <Button variant="outline" size="sm" onclick={oncancel}>Cancel</Button>
-      <Button type="submit" size="sm" disabled={busy}
-        ><Check class="h-3.5 w-3.5" /> Save changes</Button
-      >
+      <Button type="submit" size="sm" disabled={busy}>
+        <Check class="h-3.5 w-3.5" /> Save changes
+      </Button>
     {/snippet}
   </FoodFields>
 </form>

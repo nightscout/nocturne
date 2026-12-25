@@ -5,9 +5,8 @@
 import { getRequestEvent, query } from "$app/server";
 import { z } from "zod";
 import {
-  DeviceEventType,
   StateSpanCategory,
-  type DeviceEvent,
+  type DeviceRenewalEvent,
   type SleepSession,
   type StateSpan,
 } from "#lib/api/index.js";
@@ -18,20 +17,14 @@ const windowSchema = z.object({
   to: z.number(),
 });
 
-/** A stretch of time drawn in a context lane. */
+/** A stretch of time drawn in a context lane, whose label the page words from its state. */
 export interface LaneSpan {
   id: string;
-  label: string;
+  state: string;
+  category?: StateSpanCategory;
   startMills: number;
   endMills: number;
   color: string;
-}
-
-/** A device change drawn as a point in the device lane. */
-export interface LaneMarker {
-  id: string;
-  mills: number;
-  eventType: DeviceEventType;
 }
 
 const PUMP_MODE_COLORS: Record<string, string> = {
@@ -53,38 +46,29 @@ const ACTIVITY_COLORS: Partial<Record<StateSpanCategory, string>> = {
   [StateSpanCategory.Travel]: "var(--chart-3)",
 };
 
-/** The device changes that start a new sensor, site, reservoir, pod or battery. */
-const LIFECYCLE_EVENTS: ReadonlySet<DeviceEventType> = new Set([
-  DeviceEventType.SensorStart,
-  DeviceEventType.SensorChange,
-  DeviceEventType.SiteChange,
-  DeviceEventType.CannulaChange,
-  DeviceEventType.InsulinChange,
-  DeviceEventType.ReservoirChange,
-  DeviceEventType.PodChange,
-  DeviceEventType.PumpBatteryChange,
-  DeviceEventType.TransmitterSensorInsert,
-]);
-
 function clip(
   spans: StateSpan[] | null | undefined,
   from: number,
   to: number,
-  label: (span: StateSpan) => string,
-  color: (span: StateSpan) => string
+  color: (span: StateSpan) => string,
+  state: (span: StateSpan) => string | undefined = (span) => span.state
 ): LaneSpan[] {
   return (spans ?? [])
     .filter((s) => (s.endMills ?? to) > from && (s.startMills ?? 0) < to)
     .map((s, i) => ({
       id: s.id ?? `${s.category}-${s.startMills}-${i}`,
-      label: label(s),
+      state: state(s) ?? "",
+      category: s.category,
       startMills: Math.max(s.startMills ?? 0, from),
       endMills: Math.min(s.endMills ?? to, to),
       color: color(s),
     }));
 }
 
-/** The profile versions and changes of the range, and its glucose in 480 buckets. */
+/**
+ * The profile versions and changes of the range, and its glucose in 480 buckets with the shortest
+ * gap they show.
+ */
 export const getTimelineOverview = query(windowSchema, async ({ from, to }) => {
   const { apiClient } = getRequestEvent().locals;
   const [history, glucose] = await Promise.all([
@@ -109,7 +93,7 @@ export const getTimelineStage = query(windowSchema, async ({ from, to }) => {
       readable(() => apiClient.stateSpans.getOverrides(fromIso, toIso)),
       readable(() => apiClient.stateSpans.getActivities(fromIso, toIso)),
       readable(() => apiClient.sleep.getSessions(fromIso, toIso, undefined, undefined, 500)),
-      readable(() => apiClient.deviceEvent.getAll(fromIso, toIso, 1000)),
+      readable(() => apiClient.deviceEvent.getRenewals(fromIso, toIso, 1000)),
     ]);
 
   return {
@@ -121,7 +105,6 @@ export const getTimelineStage = query(windowSchema, async ({ from, to }) => {
           pumpModes.data,
           from,
           to,
-          (s) => s.state ?? "",
           (s) => PUMP_MODE_COLORS[s.state ?? ""] ?? "var(--muted-foreground)"
         )
       : null,
@@ -130,8 +113,8 @@ export const getTimelineStage = query(windowSchema, async ({ from, to }) => {
           overrides.data,
           from,
           to,
-          (s) => String(s.metadata?.reasonDisplay ?? s.metadata?.reason ?? s.state ?? ""),
-          () => "var(--chart-2)"
+          () => "var(--chart-2)",
+          (s) => s.givenName ?? s.state
         )
       : null,
     activities: activities
@@ -139,36 +122,28 @@ export const getTimelineStage = query(windowSchema, async ({ from, to }) => {
           activities.data,
           from,
           to,
-          (s) => s.state ?? "",
           (s) => (s.category && ACTIVITY_COLORS[s.category]) || "var(--muted-foreground)"
         )
       : null,
     sleep: sleep
       ? (sleep.data ?? [])
           .filter((s: SleepSession) => (s.endMills ?? to) > from && (s.startMills ?? 0) < to)
-          .map(
-            (s: SleepSession, i: number): LaneSpan => ({
-              id: s.id ?? `sleep-${s.startMills}-${i}`,
-              label: "",
-              startMills: Math.max(s.startMills ?? 0, from),
-              endMills: Math.min(s.endMills ?? to, to),
-              color: "var(--pump-mode-sleep)",
-            })
-          )
+          .map((s: SleepSession, i: number): LaneSpan => ({
+            id: s.id ?? `sleep-${s.startMills}-${i}`,
+            state: "",
+            startMills: Math.max(s.startMills ?? 0, from),
+            endMills: Math.min(s.endMills ?? to, to),
+            color: "var(--pump-mode-sleep)",
+          }))
       : null,
     deviceEvents: deviceEvents
-      ? (deviceEvents.data ?? [])
-          .filter(
-            (e: DeviceEvent) =>
-              e.eventType != null && LIFECYCLE_EVENTS.has(e.eventType) && e.mills != null
-          )
-          .map(
-            (e: DeviceEvent, i: number): LaneMarker => ({
-              id: e.id ?? `event-${e.mills}-${i}`,
-              mills: e.mills!,
-              eventType: e.eventType!,
-            })
-          )
+      ? deviceEvents
+          .filter((e: DeviceRenewalEvent) => e.renewal != null && e.mills != null)
+          .map((e: DeviceRenewalEvent, i: number) => ({
+            id: e.id ?? `event-${e.mills}-${i}`,
+            mills: e.mills!,
+            renewal: e.renewal!,
+          }))
       : null,
   };
 });

@@ -112,7 +112,9 @@ public class EmailedLinkThrottleIntegrationTests : ApiIntegrationTestBase
                     new AuthAuditActor(null, "test"), cancel.Token);
             });
             await PostgresLockWaits.UntilBlockedByAsync(
-                await GetPostgresConnectionStringAsync(), claimConn.ProcessID, mint);
+                await GetPostgresConnectionStringAsync()
+                    ?? throw new InvalidOperationException("The PostgreSQL resource has no connection string."),
+                claimConn.ProcessID, mint);
 
             session = WithTenantScopeAsync(async services =>
             {

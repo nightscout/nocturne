@@ -14,9 +14,11 @@
   interface Props {
     /** Edited in place. */
     editor: RuleEditorState;
+    /** Whether the reader can change the rule. Without it the section starts open, to be read. */
+    canEdit: boolean;
   }
 
-  let { editor = $bindable() }: Props = $props();
+  let { editor = $bindable(), canEdit }: Props = $props();
 
   const optionsQuery = getSettingOptions();
   const options = $derived(optionsQuery.current);
@@ -80,7 +82,7 @@
   }
 </script>
 
-<Collapsible.Root data-testid="alert-advanced">
+<Collapsible.Root open={!canEdit} data-testid="alert-advanced">
   <Collapsible.Trigger class="group flex items-center gap-2">
     <ChevronRight
       class="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
@@ -130,11 +132,18 @@
         <Alert.Root variant="warning" data-testid="alert-on-unknown-caution">
           <TriangleAlert class="size-4" aria-hidden="true" />
           <Alert.Description>
-            If your data source sends readings less often than every 5 minutes, set a bound for this
-            rule. Make it at least the time between two readings plus the time a reading can be
-            late. If you do not: with “Count the condition as true”, the rule can open an alert
-            between two readings that arrive on time. With “Count the condition as false”, it can
-            close an open alert between them.
+            {#if canEdit}
+              If your data source sends readings less often than every 5 minutes, set a bound for
+              this rule. Make it at least the time between two readings plus the time a reading can
+              be late. If you do not: with “Count the condition as true”, the rule can open an alert
+              between two readings that arrive on time. With “Count the condition as false”, it can
+              close an open alert between them.
+            {:else}
+              If the data source sends readings less often than every 5 minutes, this choice can
+              give a wrong result. With “Count the condition as true”, the rule can open an alert
+              between two readings that arrive on time. With “Count the condition as false”, it can
+              close an open alert between them.
+            {/if}
           </Alert.Description>
         </Alert.Root>
       {/if}
@@ -142,9 +151,9 @@
 
     <section class="space-y-3">
       <div class="space-y-1.5">
-        <Label for="alert-glucose-freshness"
-          >Minutes until a glucose reading counts as missing</Label
-        >
+        <Label for="alert-glucose-freshness">
+          Minutes until a glucose reading counts as missing
+        </Label>
         <p id="alert-glucose-freshness-help" class="text-sm text-muted-foreground">
           The rule counts a glucose reading as missing when Nocturne received it more than this
           number of minutes ago. This applies to conditions on the glucose value, rate of change,
@@ -152,7 +161,10 @@
           predicted glucose or Smart snooze conditions. In a time window, a gap in the readings that
           is longer than this can leave the condition unknown.
           {#if defaultBound !== undefined}
-            The default is {defaultBound} minutes. Leave the field empty to use the default.
+            The default is {defaultBound} minutes.
+            {#if canEdit}
+              Leave the field empty to use the default.
+            {/if}
           {/if}
         </p>
       </div>
@@ -165,13 +177,16 @@
           max={options?.maxGlucoseFreshnessMinutes}
           step="1"
           placeholder={defaultBound === undefined ? "" : String(defaultBound)}
-          aria-describedby={rangeIssue
-            ? "alert-glucose-freshness-help alert-glucose-freshness-error"
-            : "alert-glucose-freshness-help"}
+          aria-describedby={
+            rangeIssue
+              ? "alert-glucose-freshness-help alert-glucose-freshness-error"
+              : "alert-glucose-freshness-help"
+          }
           aria-invalid={rangeIssue ? true : undefined}
           value={editor.glucoseFreshnessMinutes ?? ""}
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-            setBound(e.currentTarget.value)}
+            setBound(e.currentTarget.value)
+          }
         />
         <Button
           type="button"

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -111,6 +112,28 @@ public class ConnectorEffectiveConfigurationTests : IDisposable
         effective!["url"].Should().Be(shown);
         effective["realtimeUrl"].Should().Be(shown);
         effective.Should().NotContainKey("apiSecret");
+    }
+
+    [Fact]
+    public async Task GetEffectiveConfiguration_OfTheInstancesVariables_ShowsTheAccountAndTheHostAndNoSecret()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CONNECT_GLOOKO_EMAIL"] = "connector-user@example.test",
+                ["CONNECT_GLOOKO_PASSWORD"] = "variable-secret",
+                ["CONNECT_NIGHTSCOUT_URL"] = "https://ns.example.com/path-secret/?token=query-secret",
+                ["CONNECT_NIGHTSCOUT_API_SECRET"] = "variable-secret",
+            })
+            .Build();
+        var service = CreateService(configuration);
+
+        var glooko = await service.GetEffectiveConfigurationAsync("Glooko");
+        var nightscout = await service.GetEffectiveConfigurationAsync("Nightscout");
+
+        glooko!["email"].Should().Be("connector-user@example.test");
+        nightscout!["url"].Should().Be("ns.example.com/…");
+        JsonSerializer.Serialize(new { glooko, nightscout }).Should().NotContain("-secret");
     }
 
     [Fact]

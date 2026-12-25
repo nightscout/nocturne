@@ -81,13 +81,14 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// A record's match criteria paired with its soft-deleted status, for a state span its
-    /// <see cref="SpanEnd"/>, the ids its source keys it by, and the <see cref="UpstreamFingerprint"/>
-    /// of the document it was written from, keyed by record id when returned from
+    /// <see cref="SpanEnd"/>, the ids its source keys it by, the <see cref="UpstreamFingerprint"/>
+    /// of the document it was written from, and whether v1 and v3 never serve it
+    /// (<see cref="DeduplicatedTable{T}.NeverServed"/>), keyed by record id when returned from
     /// <see cref="LinkedRecordTypes.LoadRecordInfoAsync"/>.
     /// </summary>
     internal sealed record RecordInfo(
         MatchCriteria Criteria, bool IsDeleted, SpanEnd Span = default, string? LegacyId = null,
-        string? SyncIdentifier = null, string? UpstreamFingerprint = null)
+        string? SyncIdentifier = null, string? UpstreamFingerprint = null, bool NeverServed = false)
     {
         /// <summary>
         /// Whether <paramref name="other"/> is this record written again: the two share a legacy id or a

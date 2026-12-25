@@ -96,7 +96,7 @@ async function open(
 
   let ctx: CoachMarkContext | undefined;
   const store = options.store ?? new Map<string, MarkState>();
-  const screen = render(Harness, {
+  const screen = await render(Harness, {
     report: (await PAGES[name]()).default,
     store,
     oncontext: (c: CoachMarkContext) => (ctx = c),

@@ -269,6 +269,8 @@ PUBLIC_IP=$(oci network public-ip get --public-ip-id "$PUBLIC_IP_ID" --query 'da
 
 # Before the instance exists, so the records can spread while it boots.
 setup_dns
+# The reserved address does not change, and any process on the instance can read its cloud-init data.
+DUCKDNS_TOKEN=
 
 # ── SSH key ──────────────────────────────────────────────────────────────────
 

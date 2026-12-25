@@ -29,6 +29,15 @@ public class BasicGlucoseStats
     public double Max { get; set; }
 
     /// <summary>
+    /// The side of the sensor's range the lowest reading was past, so <see cref="Min"/> is a stand-in. Null for a
+    /// measurement, and for values given without their readings.
+    /// </summary>
+    public SensorRangeSide? MinOutsideSensorRange { get; set; }
+
+    /// <summary>As <see cref="MinOutsideSensorRange"/>, for the highest reading.</summary>
+    public SensorRangeSide? MaxOutsideSensorRange { get; set; }
+
+    /// <summary>
     /// Standard deviation of glucose values, rounded to one decimal place
     /// </summary>
     public double StandardDeviation { get; set; }
@@ -98,7 +107,7 @@ public class GlycemicVariability
     public double MeanAmplitudeGlycemicExcursions { get; set; }
 
     /// <summary>
-    /// Standard deviation of summated difference between current observation and previous observation; Captures short-term, within-day variability
+    /// Standard deviation of the differences between readings two hours apart; Captures short-term, within-day variability
     /// </summary>
     public double ContinuousOverlappingNetGlycemicAction { get; set; }
 
@@ -251,7 +260,20 @@ public class TimeInRangeMetrics
     /// Episodes per covered day
     /// </summary>
     public AverageDailyEpisodes AverageDailyEpisodes { get; set; } = new();
+
+    /// <summary>
+    /// How much of the covered time glucose was past what the sensor can measure. Those readings count with a stand-in
+    /// number, so a mean, GMI, A1C or spread over them is only an estimate. Null when there was none.
+    /// </summary>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }
+
+/// <summary>
+/// The share of covered time with readings past the sensor's range (<see cref="V4.SensorRangeSide"/>).
+/// </summary>
+/// <param name="BelowPercent">Percent of the covered time the sensor showed LOW.</param>
+/// <param name="AbovePercent">Percent of the covered time the sensor showed HIGH.</param>
+public sealed record SensorRangeShare(double BelowPercent, double AbovePercent);
 
 /// <summary>
 /// Detailed statistics for each glucose range
@@ -686,7 +708,7 @@ public class DataQuality
 
     public int CalibrationEvents { get; set; }
 
-    /// <summary>Sensor sessions begun; null when the caller cannot read devices, or when no device events were counted.</summary>
+    /// <summary>New sensors, each with one warm-up; null when the caller cannot read devices, or when no device events were counted.</summary>
     public int? SensorWarmups { get; set; }
 }
 
@@ -799,6 +821,11 @@ public class MultiPeriodStatistics
     public PeriodStatistics LastWeek { get; set; } = new();
 
     /// <summary>
+    /// Statistics for the last 14 days
+    /// </summary>
+    public PeriodStatistics Last14Days { get; set; } = new();
+
+    /// <summary>
     /// Statistics for the last month (30 days)
     /// </summary>
     public PeriodStatistics LastMonth { get; set; } = new();
@@ -843,9 +870,31 @@ public class PeriodStatistics
     /// </summary>
     public StatisticReliability? Reliability { get; set; }
 
-    public int EntryCount { get; set; }
+    /// <summary>Glucose readings in the period; null when <see cref="StatisticsPart.Glucose"/> is withheld.</summary>
+    public int? EntryCount { get; set; }
 
     public int? TreatmentCount { get; set; }
+
+    /// <summary>
+    /// What the caller's access left out of this period. Only the access decides it, so it does not tell
+    /// whether a part that is not shared holds data. The insulin and carb figures can be absent without
+    /// being listed here, when the period has too few readings (<see cref="HasSufficientData"/>).
+    /// </summary>
+    public List<StatisticsPart> WithheldParts { get; set; } = [];
+}
+
+/// <summary>A part of <see cref="PeriodStatistics"/> that the caller's access can leave out.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<StatisticsPart>))]
+public enum StatisticsPart
+{
+    /// <summary>The readings and every figure computed from them.</summary>
+    Glucose,
+
+    /// <summary>The insulin and carbs, and the count of treatments.</summary>
+    Treatments,
+
+    /// <summary><see cref="DataQuality.SensorWarmups"/>.</summary>
+    SensorWarmups,
 }
 
 /// <summary>
@@ -1108,7 +1157,7 @@ public static class TargetGroups
 }
 
 /// <summary>
-/// Clinical targets based on international consensus (2019 TIR Consensus, 2023 GRI)
+/// Clinical targets based on international consensus (2019 TIR Consensus)
 /// </summary>
 public class ClinicalTargets
 {
@@ -1239,8 +1288,8 @@ public class GlucoseManagementIndicator
 }
 
 /// <summary>
-/// Glycemic Risk Index (GRI) - composite risk score from 0-100
-/// Based on 2023 International Consensus
+/// Glycemia Risk Index (GRI) - composite risk score from 0-100
+/// Based on: Klonoff DC, et al. J Diabetes Sci Technol. 2023;17(5):1226
 /// Hypo component = VLow% + (0.8 × Low%), Hyper component = VHigh% + (0.5 × High%)
 /// GRI = (3.0 × Hypo) + (1.6 × Hyper)
 /// </summary>
@@ -1470,7 +1519,7 @@ public class ExtendedGlucoseAnalytics : GlucoseAnalytics
     /// <summary>Glucose Management Indicator (modern replacement for eA1c)</summary>
     public GlucoseManagementIndicator GMI { get; set; } = new();
 
-    /// <summary>Glycemic Risk Index (composite risk score)</summary>
+    /// <summary>Glycemia Risk Index (composite risk score)</summary>
     public GlycemicRiskIndex GRI { get; set; } = new();
 
     public new ClinicalTargetAssessment ClinicalAssessment { get; set; } = new();
@@ -1845,11 +1894,19 @@ public class InsulinDeliveryStatistics
     public int BasalInjectionCount { get; set; }
 
     /// <summary>
-    /// True when <see cref="TotalBasal"/> may be less than the basal the pump delivered: some of the time
-    /// no delivery record covers has no basal schedule in force, or the reader did not read the schedule
-    /// because its caller may not read therapy settings.
+    /// True when <see cref="TotalBasal"/> is not exact. Some of the time has no known basal: no schedule is in force where
+    /// a pump reported nothing, the caller may not read therapy settings, the time is before a closed loop's first
+    /// record, or no record tells whether the person was on injections or a pump. Or the window holds both basal
+    /// injections and pump delivery, or time on injections with no dose given inside it.
     /// </summary>
     public bool IsBasalEstimated { get; set; }
+
+    /// <summary>
+    /// Hours whose basal could only come from the basal schedule, where no schedule is in force, to one decimal.
+    /// <see cref="TotalBasal"/> leaves them out. Zero when the caller may not read the schedule, or when neither a
+    /// pump record nor a schedule was found.
+    /// </summary>
+    public double BasalScheduleMissingHours { get; set; }
 
     /// <summary>
     /// The manual boluses that make up <see cref="ManualBolus"/>, one record per counted bolus.
@@ -1941,8 +1998,24 @@ public class DailyBasalBolusRatioResponse
     /// </summary>
     public int DaysWithData { get; set; }
 
+    /// <summary>
+    /// Average total daily dose in units over the <see cref="CompleteDays"/>. Null when there is none, and always for a
+    /// caller limited to the last 24 hours.
+    /// </summary>
+    public double? CompleteDayAverageTdd { get; set; }
+
+    /// <summary>
+    /// Local days that are over, lie wholly in the window, hold a bolus, have a basal that is exact
+    /// (<see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>), and have a record of insulin on the day before and the
+    /// day after.
+    /// </summary>
+    public int CompleteDays { get; set; }
+
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="DailyBasalBolusRatioData.Basal"/>.</summary>
     public bool IsBasalEstimated { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
 
     /// <summary>Why <see cref="DailyData"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
@@ -2073,6 +2146,9 @@ public class BasalAnalysisResponse
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for <see cref="BasalStats.TotalDelivered"/> and the rates.</summary>
     public bool IsBasalEstimated { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
 
     /// <summary>
     /// Why <see cref="HourlyPercentiles"/> is empty; null when the tenant's timezone resolved. The
@@ -2216,6 +2292,9 @@ public class HourlyInsulinDeliveryResponse
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for the basal of every hour.</summary>
     public bool IsBasalEstimated { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <summary>Why <see cref="Hours"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
 }
@@ -2278,7 +2357,7 @@ public class AidSystemMetrics
     /// <summary>Upper target bound in mg/dL</summary>
     public double? TargetHigh { get; set; }
 
-    /// <summary>Number of DeviceEvent SiteChange events in the period</summary>
+    /// <summary>Infusion site, cannula and pod changes in the period, one per change however many records it left</summary>
     public int? SiteChangeCount { get; set; }
 
     /// <summary>Per-device time segments with individual metrics</summary>

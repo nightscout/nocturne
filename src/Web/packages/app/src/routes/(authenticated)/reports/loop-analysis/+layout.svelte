@@ -102,8 +102,8 @@
       {#if shortened}
         <p class="flex items-start gap-2 text-sm text-muted-foreground">
           <Info class="mt-0.5 size-4 shrink-0" />
-          Loop Analysis uses a maximum of 90 days. For a longer range, it uses only the most recent 90
-          days.
+          Loop Analysis uses a maximum of 90 days. For a longer range, it uses only the most recent
+          90 days.
         </p>
       {/if}
       <AppliedFiltersSummary

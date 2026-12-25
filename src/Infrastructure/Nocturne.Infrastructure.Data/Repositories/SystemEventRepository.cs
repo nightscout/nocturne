@@ -207,10 +207,7 @@ public class SystemEventRepository : ISystemEventRepository
             written.Add((entity, systemEvent, hidden.Contains(entity)));
         }
 
-        if (hidden.Count == 0)
-            await db.SaveChangesAsync(cancellationToken);
-        else
-            await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), cancellationToken);
+        await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), cancellationToken);
 
         return written.Select(w => w.Hidden
             ? SystemEventMapper.ToDomainModel(w.Row, createdAt: w.Sent.CreatedAt)

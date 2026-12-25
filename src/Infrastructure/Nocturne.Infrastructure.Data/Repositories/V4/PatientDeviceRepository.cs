@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
@@ -29,6 +31,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     /// </summary>
     /// <param name="contextFactory">The tenant database context factory.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="time">The clock that stamps each write.</param>
     public PatientDeviceRepository(
         INocturneDbContextFactory contextFactory,
         ILogger<PatientDeviceRepository> logger,
@@ -63,11 +66,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         e => e.Rank,
         e => e.StartDate,
         e => e.SysCreatedAt,
-        e => e.SerialNumber,
-        e => e.CatalogId,
-        e => e.Model,
-        e => e.Id,
-        text => EF.Functions.Collate(text, "C"));
+        e => e.Id);
 
     /// <summary>The current devices of <paramref name="devices"/>, in priority order.</summary>
     internal static IQueryable<PatientDeviceEntity> InCurrentOrder(IQueryable<PatientDeviceEntity> devices) =>
@@ -146,6 +145,14 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         return entity is null ? null : PatientDeviceMapper.ToDomainModel(entity);
     }
 
+    /// <inheritdoc />
+    public async Task<bool> IsDeletedAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        return await ctx.PatientDevices.IncludingDeleted().AnyAsync(e => e.Id == id && e.DeletedAt != null, ct)
+            || (await ctx.HeldKeysAsync<PatientDeviceEntity>(RecreationBlockKind.Id, [id.ToString()], ct)).Count > 0;
+    }
+
     /// <summary>
     /// Creates a new patient device record.
     /// </summary>
@@ -157,6 +164,15 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         ctx.PatientDevices.Add(entity);
         await SaveAsync(ctx, IsCgm(entity.DeviceCategory), ct);
         return PatientDeviceMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<Guid> StoredIdAsync(Guid sourceId, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var held = await ctx.PatientDevices.IncludingDeleted().AnyAsync(e => e.Id == sourceId, ct)
+            || (await ctx.HeldKeysAsync<PatientDeviceEntity>(RecreationBlockKind.Id, [sourceId.ToString()], ct)).Count > 0;
+        return held ? sourceId : RecordIdKey.ParseIdToGuid($"patient-device:{ctx.TenantId}:{sourceId}");
     }
 
     /// <summary>

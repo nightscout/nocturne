@@ -152,9 +152,14 @@ the keys that read it.
 ## Updates
 
 Home Assistant shows when an update of the app is available. Install each update
-soon after it shows. Each release of Nocturne updates a database from the release
-before it, and the app store offers only the newest release.
+soon after it shows. The app store offers only the newest release.
 
-If the app does not start after an update, the log names the release that the
-database needs. Restore the backup that Home Assistant made before the update. Then
-open an [issue](https://github.com/nightscout/nocturne/issues) that includes the log.
+If you skip one release, the app first updates the database to the release that you
+skipped. Then it starts the new release. The log shows the two steps, and the start
+takes longer. Do not stop the app during this time.
+
+If you skip more than one release, the app possibly cannot update the database. Then
+Nocturne does not start, and the log names the release that the database needs. The
+app does not change the database. Restore the backup that Home Assistant made before
+the update. Then open an [issue](https://github.com/nightscout/nocturne/issues) that
+includes the log.

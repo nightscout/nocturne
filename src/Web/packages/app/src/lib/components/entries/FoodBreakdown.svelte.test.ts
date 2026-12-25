@@ -23,7 +23,7 @@ describe("FoodBreakdown", () => {
     breakdownImpl = () =>
       rejection(500, "The food database is being rebuilt. Try again in a minute.");
 
-    render(FoodBreakdown, {
+    await render(FoodBreakdown, {
       props: { carbIntakeId: "carb-1", totalCarbs: 40 },
     });
 
@@ -35,7 +35,7 @@ describe("FoodBreakdown", () => {
   it("keeps its own sentence when the client wrote the reason", async () => {
     breakdownImpl = () => rejection(500, "An unexpected server error occurred.");
 
-    render(FoodBreakdown, {
+    await render(FoodBreakdown, {
       props: { carbIntakeId: "carb-1", totalCarbs: 40 },
     });
 

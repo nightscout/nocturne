@@ -16,11 +16,11 @@
 <!-- The address dropped into the three places it is used, so the reader sees it there. -->
 {#snippet address()}
   <!-- Only the subdomain truncates: the domain is the part the previews exist to show. -->
-  <span class="flex min-w-0 font-mono text-xs"
-    ><span class="shrink-0">https://</span><span class="truncate font-semibold text-foreground"
-      >{slug}</span
-    ><span class="shrink-0">.{baseDomain}</span></span
-  >
+  <span class="flex min-w-0 font-mono text-xs">
+    <span class="shrink-0">https://</span><span class="truncate font-semibold text-foreground">
+      {slug}
+    </span><span class="shrink-0">.{baseDomain}</span>
+  </span>
 {/snippet}
 
 <div class="space-y-1">

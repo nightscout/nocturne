@@ -14,7 +14,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="IV4Record"/>
 /// <seealso cref="DeviceEvent"/>
 [JsonSchemaFlatten]
-public class Note : V4RecordBase
+public class Note : V4RecordBase, ISyncIdentified
 {
     public string Text { get; set; } = string.Empty;
 

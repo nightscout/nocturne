@@ -1,5 +1,4 @@
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Common;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -17,7 +16,7 @@ public static class BodyWeightMapper
         return new BodyWeightEntity
         {
             Id = RecordIdKey.ParseIdToGuid(bodyWeight.Id),
-            OriginalId = MongoIdUtils.IsValidMongoId(bodyWeight.Id) ? bodyWeight.Id : null,
+            OriginalId = MongoObjectId.IsObjectIdAnyCase(bodyWeight.Id) ? bodyWeight.Id : null,
             Mills = bodyWeight.Mills,
             WeightKg = bodyWeight.WeightKg,
             BodyFatPercent = bodyWeight.BodyFatPercent,

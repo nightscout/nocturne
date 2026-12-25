@@ -8,7 +8,6 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
-using Nocturne.Connectors.Glooko.Xt;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Connectors.Glooko.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -56,9 +55,6 @@ public class GlookoAuthTokenProvider(
     protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
         GlookoConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        if (config.IsXt)
-            return AcquireXtToken(config);
-
         var maxRetries = LoginAttempts(config);
         IReadOnlyDictionary<string, string>? metadata = null;
         var (region, regionGuessed) = await ResolveRegionAsync(config, cancellationToken);
@@ -89,35 +85,6 @@ public class GlookoAuthTokenProvider(
 
         _logger.LogInformation("Glooko authentication successful");
         return (sessionCookie, _timeProvider.GetUtcNow().UtcDateTime.Add(GlookoConstants.SessionLifetime), metadata);
-    }
-
-    /// <summary>
-    ///     Glooko XT: nothing is acquired. The service signs a patient in with a code it emails
-    ///     them, which no background job can read, so the connect flow stores the resulting JWT
-    ///     as <see cref="GlookoConnectorConfiguration.AccessToken"/> and this hands it out until
-    ///     it lapses; an absent or lapsed token is answered with null and the sync tells the
-    ///     tenant to reconnect.
-    /// </summary>
-    private (string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata) AcquireXtToken(GlookoConnectorConfiguration config)
-    {
-        var token = config.AccessToken?.Trim();
-        if (string.IsNullOrEmpty(token))
-        {
-            RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
-            _logger.LogInformation("Glooko XT has no stored access token for this tenant");
-            return (null, DateTime.MinValue, null);
-        }
-
-        var expiry = GlookoXtJwt.TryGetExpiry(token);
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        if (expiry is not null && expiry <= now.AddMinutes(GlookoXtConstants.TokenLifetimeBufferMinutes))
-        {
-            RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
-            _logger.LogInformation("Glooko XT access token expired at {ExpiresAt:O}", expiry);
-            return (null, DateTime.MinValue, null);
-        }
-
-        return (token, expiry ?? now + GlookoXtConstants.UnknownExpiryLifetime, null);
     }
 
     /// <summary>
@@ -184,6 +151,11 @@ public class GlookoAuthTokenProvider(
     ///     Performs one sign-in attempt on <paramref name="region"/>, returning the session cookie and
     ///     the metadata cached with it, or null plus whether the failure is worth another attempt.
     /// </summary>
+    /// <remarks>
+    ///     A user of the open-source client nightscout-connect (its issue 14) recorded 401 for wrong
+    ///     credentials and 422 for right ones on the same server, so a 422 is final and is not reported
+    ///     as refused credentials.
+    /// </remarks>
     /// <param name="regionGuessed">
     ///     Whether <paramref name="region"/> is the fallback for a lookup that named no region. A 401
     ///     there may be the wrong server rather than wrong credentials, so it is not reported as a
@@ -388,7 +360,14 @@ public class GlookoAuthTokenProvider(
         var json = await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken);
         var profile = JsonSerializer.Deserialize<GlookoV3UsersResponse>(json);
 
-        return (profile?.CurrentUser ?? profile?.CurrentPatient, false);
+        if (profile?.PatientIsAnotherPerson == true)
+        {
+            _logger.LogError("The signed-in Glooko user is not the current patient");
+            RecordLoginAnswer(ConnectorSyncReason.GlookoOtherPatient);
+            return (null, false);
+        }
+
+        return (profile?.Account, false);
     }
 }
 

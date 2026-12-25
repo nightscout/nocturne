@@ -55,7 +55,7 @@ public class ContentContributionsControllerValidationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_Contribution_The_Service_Rejects_Is_A_Bad_Request_Carrying_The_Reason(bool relayed)
+    public async Task A_Contribution_The_Service_Rejects_Reaches_The_Refusal_Filter_And_Is_No_Bad_Gateway(bool relayed)
     {
         var service = new Mock<IContentContributionService>();
         service.SetupGet(s => s.HasLocalPat).Returns(false);
@@ -67,15 +67,11 @@ public class ContentContributionsControllerValidationTests
             .ThrowsAsync(rejection);
         var controller = CreateController(service.Object);
 
-        var result = relayed
-            ? await controller.AcceptRelayedContribution(Request(), CancellationToken.None)
-            : await controller.SubmitContribution(Request(), CancellationToken.None);
+        var act = () => relayed
+            ? controller.AcceptRelayedContribution(Request(), CancellationToken.None)
+            : controller.SubmitContribution(Request(), CancellationToken.None);
 
-        var problem = result.Result.Should().BeOfType<ObjectResult>().Which;
-        problem.StatusCode.Should().Be(400);
-        var details = problem.Value.Should().BeOfType<ProblemDetails>().Which;
-        details.Status.Should().Be(400);
-        details.Detail.Should().Be(rejection.Message);
+        (await act.Should().ThrowAsync<ContributionRejectedException>()).Which.Should().BeSameAs(rejection);
     }
 
     [Fact]

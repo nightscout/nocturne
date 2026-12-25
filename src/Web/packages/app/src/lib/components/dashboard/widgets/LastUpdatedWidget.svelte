@@ -1,5 +1,6 @@
 <script lang="ts">
   import WidgetCard from "./WidgetCard.svelte";
+  import { NotAvailable } from "#lib/components/shared/index.js";
   import BatteryCharging from "@lucide/svelte/icons/battery-charging";
   import BatteryFull from "@lucide/svelte/icons/battery-full";
   import BatteryLow from "@lucide/svelte/icons/battery-low";
@@ -20,6 +21,8 @@
 
   const realtimeStore = getRealtimeStore();
   const displayLastUpdated = $derived(lastUpdated ?? realtimeStore.lastUpdated);
+
+  const refused = $derived(displayLastUpdated === null && realtimeStore.readRefused("glucose"));
 
   // `relativeAge` reads the clock once, so the age has to be re-derived on a tick
   // or it stays at whatever it said when the widget first rendered.
@@ -53,7 +56,11 @@
   }
 </script>
 
-{#if !batteryStatusPromise}
+{#if refused}
+  <WidgetCard title="Last updated">
+    <NotAvailable />
+  </WidgetCard>
+{:else if !batteryStatusPromise}
   <WidgetCard title="Last updated">
     <div class="text-2xl font-bold">
       {age}

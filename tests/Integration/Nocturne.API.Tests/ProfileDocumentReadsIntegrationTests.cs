@@ -654,7 +654,7 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         await CreateV4StoreAsync(client, "Night", now.AddHours(-3), isDefault: true, dia: 3);
         var newerNight = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
         await CreateV4StoreAsync(client, "Day", now.AddHours(-1));
-        // Last-Modified is sent once the second of the last write is over.
+        // Last-Modified is sent once the second of the last write is over; the commit margin is zero here.
         await Task.Delay(TimeSpan.FromMilliseconds(1100));
         // A follower that sends the time it fetched, the second after the one Last-Modified names.
         var fetchedAt = (await client.GetAsync("/api/v1/profile/current")).Content.Headers.LastModified!.Value.AddSeconds(1);
@@ -940,7 +940,7 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task V3History_AfterSeveralRowsAreWrittenAfterTheNewest_ReSendsTheDocumentThatWasNewest()
+    public async Task V3History_RowsWrittenAfterTheNewest_LeaveItsDefault_AndAnUploadAfterThemReSendsIt()
     {
         var client = CreateAuthenticatedClient();
         var now = DateTimeOffset.UtcNow;
@@ -955,7 +955,10 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         asNewest.GetProperty("defaultProfile").GetString().Should().Be("Night");
 
         await CreateV4StoreAsync(client, "A", now.AddHours(-2));
-        await CreateV4StoreAsync(client, "B", now.AddHours(-1));
+        WrittenAt(await HistorySinceAsync(client, 0), exercise).GetProperty("defaultProfile").GetString()
+            .Should().Be("Night", "a row that only adds its store does not change the time before it");
+
+        await PostAsync(client, "/api/v1/profile", Document("5f8d0c1e8a7b4c3d9e5f0fff", "Day", now.AddHours(-1), "Day"));
 
         var resent = WrittenAt(await HistorySinceAsync(client, cursor), exercise);
         StoresOf(resent).Should().BeEquivalentTo("Day", "Exercise");

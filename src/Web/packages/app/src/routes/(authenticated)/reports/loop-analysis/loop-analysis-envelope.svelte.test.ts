@@ -68,7 +68,7 @@ describe("the Loop Analysis envelope", () => {
     ) as typeof pageState.url;
     const daily: Component = (await import("./daily-profile/+page.svelte")).default;
     const health: Component = (await import("./loop-health/+page.svelte")).default;
-    const screen = render(Harness, { report: daily });
+    const screen = await render(Harness, { report: daily });
     await expect.element(page.getByRole("slider", { name: "Glucose", exact: true })).toBeVisible();
     expect(requests.envelope).toHaveLength(1);
     const pagesBefore = requests.page.length;

@@ -39,10 +39,17 @@ public class WireContractCompletenessTests
             // The host matches a reported sensor state to the reading's source before it sends
             // the state; the engine reads only the state.
             nameof(SensorContext.LatestSource),
+            // Only the texts of an alert say LOW or HIGH; the engine compares the stand-in as the value.
+            nameof(SensorContext.LatestOutsideSensorRange),
             // The host reports a pump-mode span or an override the engine was not sent; the engine
             // reads only the spans it is sent.
             nameof(SensorContext.PumpModesRead),
             nameof(SensorContext.OverridesRead),
+            // Computed from the unread marks, which cross; the host decides by it whether to evaluate again.
+            nameof(SensorContext.HasUnreadFacts),
+            // The host leaves out a tree that reads a deleted rule; the engine is not told why.
+            nameof(SensorContext.DeletedAlertRules),
+            nameof(SensorContext.DeletedAlertRulesUnread),
         ]),
         new(typeof(PredictedGlucosePoint), "WirePrediction", typeof(ScenarioPrediction), []),
         // AlertId travels as the wire record's extra field (it is the dictionary key on

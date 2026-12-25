@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Clinical.Treatments;
@@ -12,10 +13,16 @@ namespace Nocturne.Core.Clinical.Treatments;
 public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long IntervalMs)
 {
     /// <summary>
-    /// Where boluses and carb intakes are read from: <see cref="DailyProfileCalculator.ActingMs"/>
-    /// before the first tick, the look-back of insulin and carbs still acting on it.
+    /// Where boluses are read from: <see cref="IIobCobReader.InsulinLookbackHours"/> before the first tick. An
+    /// extended bolus still running then is read as well, however long before it started.
     /// </summary>
-    public long InsulinReadStart => FirstTick - DailyProfileCalculator.ActingMs;
+    public long InsulinReadStart => FirstTick - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
+
+    /// <summary>
+    /// Where carb intakes are read from: <see cref="DailyProfileCalculator.ActingMs"/> before the first tick, which
+    /// covers the time a carb entry is on board.
+    /// </summary>
+    public long CarbReadStart => FirstTick - DailyProfileCalculator.ActingMs;
 
     /// <summary>
     /// Where temp basals are read from: <see cref="StatisticsService.TempBasalReadStart"/> of
@@ -59,8 +66,14 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
     /// </summary>
     public long TherapyStart => InsulinReadStart;
 
-    /// <summary>Where the therapy timeline ends, exclusive: <see cref="IobCobSeries.Build"/> reads it at the last tick.</summary>
-    public long TimelineEnd => LastTick + 1;
+    /// <summary>
+    /// Where the therapy timeline ends, exclusive: past the last tick, since the carb delay reads the insulin activity
+    /// at the time the carbs will be absorbed, under the settings in force then.
+    /// </summary>
+    public long TimelineEnd => LastTick + 1 + DailyProfileCalculator.ActingMs;
+
+    /// <summary>Where the scheduled basal ends, exclusive: no insulin past the last tick is read.</summary>
+    public long ScheduleEnd => LastTick + 1;
 
     /// <summary>Where the overrides that scale the scheduled basal are read to, inclusive.</summary>
     public long OverrideEnd => LastTick;

@@ -20,5 +20,6 @@
   const figure = $derived(value == null ? null : percentFigure(value, digits));
 </script>
 
-{figure ? figure.text : placeholder}{#if figure?.sign}<span class={signClass}>{figure.sign}</span
-  >{/if}
+{figure ? figure.text : placeholder}{#if figure?.sign}
+  <span class={signClass}>{figure.sign}</span>
+{/if}

@@ -116,8 +116,8 @@
         {/snippet}
         {#snippet description()}
           {plural(otherSessionCount, ["Sign out # other session?", "Sign out # other sessions?"])}
-          This device stays signed in. The other devices will need to sign in again, and Nocturne stops
-          trusting them.
+          This device stays signed in. The other devices will need to sign in again, and Nocturne
+          stops trusting them.
         {/snippet}
       </ConfirmDialog>
     {/if}
@@ -189,9 +189,10 @@
               {#snippet description()}
                 {#if session.isCurrent}
                   This is the session you are using now. Signing it out logs you out here.
+                {:else if session.deviceDescription}
+                  Sign out {session.deviceDescription}? It will need to sign in again.
                 {:else}
-                  Sign out {session.deviceDescription ?? "this device"}? It will need to sign in
-                  again.
+                  Sign out this device? It will need to sign in again.
                 {/if}
               {/snippet}
             </ConfirmDialog>

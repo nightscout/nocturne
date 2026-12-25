@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Nocturne.Core.Models.LoopAnalysis;
 
 namespace Nocturne.Core.Models;
 
@@ -16,6 +17,16 @@ namespace Nocturne.Core.Models;
 /// </remarks>
 public static class StateSpanMetadataExtensions
 {
+    /// <summary>
+    /// The name a person or an app gave the span: the first of the metadata's <c>name</c> (a device status
+    /// override), <c>reason</c> (a treatment) and <c>reasonDisplay</c> that is not a default one
+    /// (<see cref="AdjustmentIdentity.PresetName"/>). Null when none is.
+    /// </summary>
+    public static string? GivenName(this IDictionary<string, object>? metadata) =>
+        ((string[])["name", "reason", "reasonDisplay"])
+            .Select(key => metadata.TryReadString(key))
+            .FirstOrDefault(value => AdjustmentIdentity.PresetName(value) is not null);
+
     /// <summary>
     /// Metadata key naming the Nightscout collection an <see cref="StateSpanCategory.Override"/>
     /// span was decomposed from: <see cref="TreatmentsCollection"/> or <see cref="DeviceStatusCollection"/>.
@@ -37,6 +48,9 @@ public static class StateSpanMetadataExtensions
     /// </summary>
     public const string UtcOffsetKey = "utcOffset";
 
+    /// <summary>The key a connector keeps the source of a span under when it writes the span as its own.</summary>
+    public const string OriginSourceKey = "originSource";
+
     /// <summary>Metadata key naming the profile a <see cref="StateSpanCategory.Profile"/> span switched to.</summary>
     public const string ProfileNameKey = "profileName";
 
@@ -49,6 +63,51 @@ public static class StateSpanMetadataExtensions
     public const string UploadedDurationKey = "duration";
 
     /// <summary>
+    /// Metadata key for the end, in Unix milliseconds, that a suspension of the pump got because more than a day passed
+    /// with no status that said suspended.
+    /// </summary>
+    /// <remarks>
+    /// Only what ends a suspension by the pump statuses writes it (<see cref="MarkExpired"/>), with the end: the folds, their
+    /// rebuild, and the delete or move of a suspend or resume. Two read it, through
+    /// <see cref="EndedByExpiry"/>. The readers of insulin delivery (<see cref="PumpSuspensions"/>) end such a suspension
+    /// at a delivery inside it, as they do an open one, so the end does not lower insulin on board. The fold takes the end for
+    /// its own, not a person's. Any other end does not match the value, so nothing has to clear it. A v4 write can
+    /// neither set nor remove it (<see cref="WithExpiredEndOf"/>), and a pump mode span is no Nightscout record, so
+    /// it is not sent there.
+    /// </remarks>
+    public const string ExpiredEndKey = "expiredEnd";
+
+    /// <summary>Records under <see cref="ExpiredEndKey"/> that <paramref name="span"/> expired at the end it has.</summary>
+    public static void MarkExpired(this StateSpan span)
+    {
+        if (span.EndMills is { } end)
+            (span.Metadata ??= [])[ExpiredEndKey] = end;
+    }
+
+    /// <summary>Whether <see cref="ExpiredEndKey"/> holds the end <paramref name="span"/> has.</summary>
+    public static bool EndedByExpiry(this StateSpan span) =>
+        span.EndMills is { } end && span.Metadata.TryReadDecimal(ExpiredEndKey) == end;
+
+    /// <summary>
+    /// <paramref name="sent"/>, the metadata a client sends for a span, with the <see cref="ExpiredEndKey"/> of
+    /// <paramref name="stored"/>, the metadata the span has, in place of its own.
+    /// </summary>
+    public static Dictionary<string, object>? WithExpiredEndOf(
+        this Dictionary<string, object>? sent, IReadOnlyDictionary<string, object>? stored)
+    {
+        object? held = null;
+        stored?.TryGetValue(ExpiredEndKey, out held);
+        if (held is null && sent?.ContainsKey(ExpiredEndKey) != true)
+            return sent;
+
+        var kept = sent is null ? [] : new Dictionary<string, object>(sent);
+        kept.Remove(ExpiredEndKey);
+        if (held is not null)
+            kept[ExpiredEndKey] = held;
+        return kept;
+    }
+
+    /// <summary>
     /// The duration a write sent for <paramref name="treatment"/>, now or when it was stored, or null when
     /// it holds one a read computed or that derives from insulin and rate: only a duration a write sent is
     /// kept as uploaded, since a computed one serves whole and must follow its span.
@@ -56,12 +115,9 @@ public static class StateSpanMetadataExtensions
     public static double? UploadedDurationOf(Treatment treatment) =>
         treatment.DurationIsSent || treatment.DurationIsUploaded ? treatment.Duration : null;
 
-    /// <summary>Writes <see cref="UploadedDurationOf"/> under <see cref="UploadedDurationKey"/>, when there is one.</summary>
-    public static void KeepUploadedDuration(this IDictionary<string, object> metadata, Treatment treatment)
-    {
-        if (UploadedDurationOf(treatment) is { } duration)
-            metadata[UploadedDurationKey] = duration;
-    }
+    /// <summary>Writes the length <see cref="UploadedLength.Keep"/> keeps.</summary>
+    public static void KeepUploadedLength(this IDictionary<string, object> metadata, Treatment treatment) =>
+        KeptField.CopyInto(metadata, UploadedLength.Keep(null, treatment));
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>
@@ -74,6 +130,13 @@ public static class StateSpanMetadataExtensions
         if (!metadata.TryGetValue(key, out var v) || v is null) return null;
         return CoerceDecimal(v);
     }
+
+    /// <summary>
+    /// Reads <paramref name="key"/> as a <see cref="double"/> with every digit it was stored with, by
+    /// <see cref="SourceNumber.Of"/>; returns <see langword="null"/> if missing or no number.
+    /// </summary>
+    public static double? TryReadDouble(this IDictionary<string, object>? metadata, string key) =>
+        metadata is not null && metadata.TryGetValue(key, out var value) ? SourceNumber.Of(value) : null;
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="string"/>; returns <see langword="null"/>
@@ -177,7 +240,7 @@ public static class StateSpanMetadataExtensions
         float f when float.IsFinite(f) => f.ToDecimal(),
         int i => i,
         long l => l,
-        string s when decimal.TryParse(s, CultureInfo.InvariantCulture, out var p) => p,
+        string s when decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) => p,
         JsonElement je => CoerceDecimal(je),
         _ => null,
     };
@@ -186,7 +249,7 @@ public static class StateSpanMetadataExtensions
     {
         JsonValueKind.Number when je.TryGetDecimal(out var dec) => dec,
         JsonValueKind.String when decimal.TryParse(
-            je.GetString(), CultureInfo.InvariantCulture, out var parsed) => parsed,
+            je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
         _ => null,
     };
 }

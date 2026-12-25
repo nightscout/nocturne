@@ -77,8 +77,10 @@ describe("a filter's sentence", () => {
     ).toBe("Therapy type: No insulin");
   });
 
-  it("states flagged only and followed directly", () => {
+  it("states each filter that takes no value", () => {
     expect(filterSentence({ kind: PeopleFilterKind.Flagged }, {})).toBe("Flagged only");
+    expect(filterSentence({ kind: PeopleFilterKind.GoalNotMet }, {})).toBe("A goal is not met");
+    expect(filterSentence({ kind: PeopleFilterKind.NoGoals }, {})).toBe("No goals set");
     expect(filterSentence({ kind: PeopleFilterKind.SourceDirect }, {})).toBe("Followed directly");
   });
 

@@ -3,7 +3,7 @@ Nocturne {{ default .Chart.AppVersion (default .Values.api.image.tag .Values.web
 {{- if .Values.bootstrap.enabled }}
 
 The pre-install bootstrap Job created/refreshed three PostgreSQL roles
-(nocturne_migrator, nocturne_app, nocturne_web) on:
+({{ include "nocturne.db.role" (dict "ctx" . "role" "migrator") }}, {{ include "nocturne.db.role" (dict "ctx" . "role" "app") }}, {{ include "nocturne.db.role" (dict "ctx" . "role" "web") }}) on:
   {{ .Values.externalDatabase.host }}:{{ .Values.externalDatabase.port }} / {{ .Values.externalDatabase.database }}
 
 To re-run the bootstrap manually:
@@ -12,12 +12,16 @@ To re-run the bootstrap manually:
 {{- else }}
 
 Bootstrap Job is DISABLED. The chart assumes the three Postgres roles
-(nocturne_migrator, nocturne_app, nocturne_web) already exist on:
+({{ include "nocturne.db.role" (dict "ctx" . "role" "migrator") }}, {{ include "nocturne.db.role" (dict "ctx" . "role" "app") }}, {{ include "nocturne.db.role" (dict "ctx" . "role" "web") }}) already exist on:
   {{ .Values.externalDatabase.host }}:{{ .Values.externalDatabase.port }} / {{ .Values.externalDatabase.database }}
 
 If they do not, see:
   https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql
 {{- end }}
+
+
+If the API cannot sign in to the database after an upgrade, its image may be older than this chart:
+pin api.image.tag or api.image.digest, or set image.pullPolicy to Always (README, "Database passwords").
 
 {{- if .Values.ingress.enabled }}
 

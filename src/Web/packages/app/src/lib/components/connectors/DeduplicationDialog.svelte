@@ -259,8 +259,8 @@
               </div>
               <div class="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
                 <div>
-                  Processed: {formatNumber(deduplicationStatus.progress.processedRecords)}
-                  / {formatNumber(deduplicationStatus.progress.totalRecords)}
+                  Processed: {formatNumber(deduplicationStatus.progress.processedRecords)} /
+                  {formatNumber(deduplicationStatus.progress.totalRecords)}
                 </div>
                 <div class="text-right">
                   Groups: {formatNumber(deduplicationStatus.progress.groupsFound)}
@@ -298,7 +298,12 @@
         <Button variant="destructive" disabled={cancelRequested} onclick={cancelDeduplication}>
           {cancelRequested ? "Canceling..." : "Cancel job"}
         </Button>
-      {:else if currentRunRead && (!deduplicationStatus || deduplicationStatus.state === DeduplicationJobState.Failed || deduplicationStatus.state === DeduplicationJobState.Cancelled)}
+      {:else if
+        currentRunRead &&
+        (!deduplicationStatus ||
+          deduplicationStatus.state === DeduplicationJobState.Failed ||
+          deduplicationStatus.state === DeduplicationJobState.Cancelled)
+      }
         <Button onclick={startDeduplication}>
           <Link2 class="h-4 w-4" />
           Start deduplication

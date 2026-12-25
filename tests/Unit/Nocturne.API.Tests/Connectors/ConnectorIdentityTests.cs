@@ -2,6 +2,7 @@ using System.Reflection;
 using FluentAssertions;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Constants;
 using Xunit;
 
 namespace Nocturne.API.Tests.Connectors;
@@ -43,6 +44,20 @@ public class ConnectorIdentityTests
             .ToDictionary(r => r.ConnectorName, r => (r.ConnectorId, r.DataSourceId));
 
         registered.Should().BeEquivalentTo(Expected);
+    }
+
+    /// <summary>A person's edits are kept only on a record <see cref="DataSources.IsConnector"/> knows as a connector's.</summary>
+    [Fact]
+    public void EveryDataSourceAConnectorStoresUnder_IsKnownAsAConnectors()
+    {
+        var registrations = ConnectorInstallers.Types()
+            .Select(t => t.GetCustomAttribute<ConnectorRegistrationAttribute>(inherit: false))
+            .OfType<ConnectorRegistrationAttribute>();
+
+        registrations.SelectMany(r => r.LegacyDataSourceIds.Append(r.DataSourceId))
+            .Should().NotBeEmpty().And.OnlyContain(id => DataSources.IsConnector(id));
+        new[] { null, "", DataSources.AndroidAps, DataSources.ManualEntry, DataSources.NightscoutApiImport, DataSources.TidepoolImport }
+            .Should().OnlyContain(id => !DataSources.IsConnector(id));
     }
 
     [Fact]

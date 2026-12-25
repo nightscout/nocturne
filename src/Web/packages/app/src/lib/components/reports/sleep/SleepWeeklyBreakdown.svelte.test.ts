@@ -47,10 +47,10 @@ describe("SleepWeeklyBreakdown", () => {
     ["en-GB", "2026-01-04", [0, 3], ["S", "M", "T", "W", "T", "F", "S"]],
   ])(
     "lays out a %s caller's bucket starting %s from the bucket's own first day",
-    (region, weekStart, positions, initials) => {
+    async (region, weekStart, positions, initials) => {
       regionFormat.current = region;
 
-      const { container } = render(SleepWeeklyBreakdown, {
+      const { container } = await render(SleepWeeklyBreakdown, {
         weeks: [weekStartingOn(weekStart)],
         nights,
       });

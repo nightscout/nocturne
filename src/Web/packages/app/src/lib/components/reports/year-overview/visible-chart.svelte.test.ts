@@ -48,20 +48,20 @@ describe("chart visibility", () => {
   });
 
   it("renders the newest chart without waiting for viewport observation", async () => {
-    render(Harness, { eager: true });
+    await render(Harness, { eager: true });
     await expect.element(page.getByTestId("chart")).toBeInTheDocument();
     const chart = page.getByTestId("chart").element();
     await page.getByRole("button", { name: "Update data" }).click();
-    await expect.element(page.getByTestId("chart")).toHaveTextContent("Updated data");
+    await expect.element(page.getByTestId("chart")).toMatchTextContent("Updated data");
     expect(page.getByTestId("chart").element()).toBe(chart);
   });
 
   it("defers creation and uses the latest data when entering the viewport", async () => {
-    render(Harness);
+    await render(Harness);
     await expect.element(page.getByTestId("chart")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Update data" }).click();
     intersect(true);
-    await expect.element(page.getByTestId("chart")).toHaveTextContent("Updated data");
+    await expect.element(page.getByTestId("chart")).toMatchTextContent("Updated data");
     expect(disconnect).toHaveBeenCalled();
     const chart = page.getByTestId("chart").element();
     intersect(false);
@@ -69,7 +69,7 @@ describe("chart visibility", () => {
   });
 
   it("renders offscreen content for prepared and native printing", async () => {
-    render(Harness);
+    await render(Harness);
     document.documentElement.classList.add(PRINT_LAYOUT_CLASS);
     await expect.element(page.getByTestId("chart")).toBeInTheDocument();
     document.documentElement.classList.remove(PRINT_LAYOUT_CLASS);
@@ -81,7 +81,7 @@ describe("chart visibility", () => {
   });
 
   it("lets keyboard users reach an offscreen chart without viewport observation", async () => {
-    render(Harness);
+    await render(Harness);
     await expect.element(page.getByTestId("chart")).not.toBeInTheDocument();
     page.getByRole("region", { name: "Year chart" }).element().focus();
     await expect.element(page.getByTestId("chart")).toBeInTheDocument();
@@ -89,14 +89,14 @@ describe("chart visibility", () => {
   });
 
   it("disconnects when disposed before becoming visible", async () => {
-    const component = render(Harness);
+    const component = await render(Harness);
     await component.unmount();
     expect(disconnect).toHaveBeenCalled();
   });
 
   it("renders immediately when viewport observation is unavailable", async () => {
     vi.stubGlobal("IntersectionObserver", undefined);
-    render(Harness);
+    await render(Harness);
     await expect.element(page.getByTestId("chart")).toBeInTheDocument();
   });
 });

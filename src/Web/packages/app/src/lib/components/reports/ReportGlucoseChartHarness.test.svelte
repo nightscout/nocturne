@@ -3,13 +3,18 @@
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import ReportGlucoseChart from "./ReportGlucoseChart.svelte";
 
-  let { from, to, insulin }: { from: Date; to: Date; insulin: boolean } = $props();
+  let {
+    from,
+    to,
+    insulin,
+    onSettled,
+  }: { from: Date; to: Date; insulin: boolean; onSettled?: () => void } = $props();
 
   createTestRealtimeStore();
 </script>
 
 <div class="w-[600px]">
-  <ReportGlucoseChart {from} {to} {insulin}>
+  <ReportGlucoseChart {from} {to} {insulin} {onSettled}>
     {#snippet under()}
       <rect data-testid="under" />
     {/snippet}

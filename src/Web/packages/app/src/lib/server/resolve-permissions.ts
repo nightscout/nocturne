@@ -1,5 +1,5 @@
 import type { MyPermissionsResponse } from "#lib/api/index.js";
-import { isApiOutage } from "#lib/server/api-outage.js";
+import { isApiOutage } from "#lib/api/api-outage.js";
 
 /**
  * Puts the grant a session read returned on locals, where {@link readPermissions} and the page

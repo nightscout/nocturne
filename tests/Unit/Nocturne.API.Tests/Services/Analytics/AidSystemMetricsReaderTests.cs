@@ -3,6 +3,7 @@ using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.AidDetection;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -109,6 +110,29 @@ public class AidSystemMetricsReaderTests
         var read = () => Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
 
         (await read.Should().ThrowAsync<Exception>()).Which.Should().BeOfType(failure);
+    }
+
+    [Fact]
+    public async Task Calculate_CountsSiteChangesAsTheSiteChangeReportDoes()
+    {
+        DeviceEvent Event(int hours, DeviceEventType type) => new() { Timestamp = WindowStart.AddHours(hours), EventType = type };
+        DeviceEvent[] events =
+        [
+            Event(0, DeviceEventType.PodChange),
+            Event(1, DeviceEventType.PodActivated),
+            Event(72, DeviceEventType.SiteChange),
+            Event(73, DeviceEventType.SiteChange),
+            Event(100, DeviceEventType.SensorStart),
+            Event(144, DeviceEventType.CannulaChange),
+        ];
+        var reader = Reader(Mock.Of<ITargetRangeResolver>());
+        var end = WindowStart.AddDays(7);
+        var (records, clock) = await reader.ReadRecordsAsync(WindowStart, end, aidUseOnly: false, CancellationToken.None);
+
+        var metrics = reader.Calculate(records with { DeviceEvents = events }, WindowStart, end, clock);
+
+        metrics.SiteChangeCount.Should().Be(3);
+        new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact([], events).SiteChangeCount.Should().Be(3);
     }
 
     private static AidSystemMetricsReader Reader(ITargetRangeResolver targets)

@@ -40,7 +40,7 @@ public class SensorGlucoseRepositoryDuplicateProbeTests : IDisposable
             new TestNocturneDbContextFactory(_context),
             dedup.Object,
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance);
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
     }
 
     public void Dispose()

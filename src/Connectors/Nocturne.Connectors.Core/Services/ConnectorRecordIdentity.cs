@@ -30,7 +30,7 @@ internal static class ConnectorRecordIdentity
                 v4.DataSource = source;
                 break;
             case PatientDevice device:
-                if (device.Id == Guid.Empty) device.Id = Guid.CreateVersion7();
+                if (device.Id == Guid.Empty) device.Id = PatientDeviceIds.Next();
                 if (device.CreatedAt == default) device.CreatedAt = now;
                 break;
             case SystemEvent systemEvent:

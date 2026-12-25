@@ -133,7 +133,7 @@
 <GlucoseMonthGrid {initialMonth} {maxValue} {locale} onGridLeave={onMouseLeave}>
   {#snippet status()}
     {#if pendingStart}
-      <span class="ml-2 text-xs text-muted-foreground font-normal"> Select end date </span>
+      <span class="ml-2 text-xs text-muted-foreground font-normal">Select end date</span>
     {/if}
   {/snippet}
   {#snippet day({ date, inMonth, disabled, entries, ceiling })}

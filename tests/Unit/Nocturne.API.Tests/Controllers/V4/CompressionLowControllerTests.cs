@@ -45,6 +45,10 @@ public class CompressionLowControllerTests
     public Task ReviewSuggestions_RefusesABatchOverTheCeiling() =>
         AssertRefusedUntouched(new() { Action = CompressionLowBatchAction.Dismiss, Items = Items(201) });
 
+    [Fact]
+    public Task ReviewSuggestions_RefusesANullItem() =>
+        AssertRefusedUntouched(new() { Action = CompressionLowBatchAction.Dismiss, Items = [.. Items(1), null!] });
+
     [Theory]
     [InlineData(null)]
     [InlineData(7)]

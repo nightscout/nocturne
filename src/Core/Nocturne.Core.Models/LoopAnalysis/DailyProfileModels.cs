@@ -92,7 +92,10 @@ public class DailyProfileSlot
 
     public IobCobSource? CobSource { get; set; }
 
-    /// <summary>U.</summary>
+    /// <summary>
+    /// U. An extended bolus delivered as a temp basal is one event at its start, and its insulin above the schedule is
+    /// spread over the slots it ran in.
+    /// </summary>
     public DailyProfileEventSeries? ManualBoluses { get; set; }
 
     /// <summary>g.</summary>

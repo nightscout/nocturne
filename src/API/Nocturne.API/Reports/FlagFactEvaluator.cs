@@ -46,16 +46,21 @@ internal enum FlagUncheckable
     MissingScope,
 }
 
-/// <summary>The person's own target range a figure was measured against, in mg/dL.</summary>
-/// <param name="VariesOverDay">The range changes over the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.</param>
+/// <summary>
+/// The person's own target range a figure was measured against, in mg/dL. With <paramref name="VariesOverDay"/> the range
+/// changes over the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.
+/// </summary>
 internal sealed record FlagBound(double Low, double High, bool VariesOverDay);
 
 /// <summary>One condition judged for one person.</summary>
+/// <param name="Outcome">What the condition found: a match or none, no or too little data, or that it cannot be checked.</param>
 /// <param name="Matches">Whether the figure met the comparison; true only for a match, or too little data that matched.</param>
 /// <param name="Value">The figure, in the fact's unit (mg/dL for glucose); null when there is none.</param>
 /// <param name="Window">The range a period fact was read over; null for a live fact and where nothing was read.</param>
 /// <param name="Bound">For an own-range fact, the range it was measured against.</param>
 /// <param name="Coverage">For a fact with a coverage field, the percent of the range the data covers.</param>
+/// <param name="Uncheckable">Why the caller cannot check the fact; null when they can.</param>
+/// <param name="MissingScope">The scope the caller lacks, when <paramref name="Uncheckable"/> is a missing scope.</param>
 internal sealed record FlagJudgement(
     FlagOutcome Outcome,
     bool Matches,
@@ -644,34 +649,25 @@ internal sealed class FlagFactEvaluator(
         var row = figures.Row;
         var window = condition.Fact.Kind == ReportFlagFactKind.Period ? figures.Window : null;
         var bound = condition.Fact.BoundFields is { } edges
-            && Number(row.GetValueOrDefault(edges.Low)) is { } low
-            && Number(row.GetValueOrDefault(edges.High)) is { } high
+            && SourceNumber.Of(row.GetValueOrDefault(edges.Low)) is { } low
+            && SourceNumber.Of(row.GetValueOrDefault(edges.High)) is { } high
                 ? new FlagBound(low, high, row.GetValueOrDefault(edges.Varies) is "yes")
                 : null;
         var consensus = condition.Fact.RangeFields is { } range
-            && Number(row.GetValueOrDefault(range.Low)) is { } rangeLow
-            && Number(row.GetValueOrDefault(range.High)) is { } rangeHigh
+            && SourceNumber.Of(row.GetValueOrDefault(range.Low)) is { } rangeLow
+            && SourceNumber.Of(row.GetValueOrDefault(range.High)) is { } rangeHigh
                 ? new FlagBound(rangeLow, rangeHigh, false)
                 : null;
-        if (Number(row.GetValueOrDefault(condition.Field.Name)) is not { } value)
+        if (SourceNumber.Of(row.GetValueOrDefault(condition.Field.Name)) is not { } value)
             return new FlagJudgement(FlagOutcome.NoData, false, null, window, bound, null, null, null) { ConsensusRange = consensus };
 
-        var coverage = condition.Fact.CoverageField is { } field ? Number(row.GetValueOrDefault(field)) : null;
+        var coverage = condition.Fact.CoverageField is { } field ? SourceNumber.Of(row.GetValueOrDefault(field)) : null;
         var matches = condition.Matches(value);
         var outcome = coverage < DataSufficiencyAssessment.MinimumCompleteness
             ? FlagOutcome.TooLittleData
             : matches ? FlagOutcome.Matched : FlagOutcome.NotMatched;
         return new FlagJudgement(outcome, matches, value, window, bound, coverage, null, null) { ConsensusRange = consensus };
     }
-
-    private static double? Number(object? value) => value switch
-    {
-        double d => d,
-        int i => i,
-        long l => l,
-        decimal m => (double)m,
-        _ => null,
-    };
 
     /// <summary>
     /// The person's read-audit row: what the figures the caller was judged on, and has no row for, took from the tenant,

@@ -70,8 +70,11 @@ public interface ITenantRepository
     /// <summary>Writes the share token's three columns together; false when there is no such tenant.</summary>
     Task<bool> SetShareTokenAsync(Guid id, ShareTokenState token, CancellationToken ct);
 
-    /// <summary>Stamps when the share link was last viewed, in one statement; false when there is no such tenant.</summary>
-    Task<bool> RecordShareAccessAsync(Guid id, DateTime at, CancellationToken ct);
+    /// <summary>
+    /// Stamps when the share link was last viewed, in one statement; false when the tenant does not hold
+    /// <paramref name="tokenHash"/>. It waits for a change of the token that is under way, and answers on its outcome.
+    /// </summary>
+    Task<bool> RecordShareAccessAsync(Guid id, string tokenHash, DateTime at, CancellationToken ct);
 
     /// <summary>
     /// Deletes the tenant. Every tenant-scoped row goes with it by the database's cascade from

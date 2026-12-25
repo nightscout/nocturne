@@ -12,6 +12,7 @@ using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.NocturneRemote.Tests.Services;
@@ -59,7 +60,7 @@ public class NocturneRemoteDeviceStatusPagerTests
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) =>
-                    state!.ToString()!.Contains("devicestatus") && state!.ToString()!.Contains($"{Crowded:o}")),
+                    LoggedState.Text(state).Contains("devicestatus") && LoggedState.Text(state).Contains($"{Crowded:o}")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once());

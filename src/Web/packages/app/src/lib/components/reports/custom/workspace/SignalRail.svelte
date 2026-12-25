@@ -67,9 +67,9 @@
           data-rail-signal={id}
         >
           <Swatch swatch={{ kind: "solid", color: ws.vocab.signalColor(id) }} />
-          <span class="min-w-0 flex-1 py-1 text-sm leading-snug text-pretty wrap-break-word"
-            >{signalLabel(id)}</span
-          >
+          <span class="min-w-0 flex-1 py-1 text-sm leading-snug text-pretty wrap-break-word">
+            {signalLabel(id)}
+          </span>
           <Button
             variant="ghost"
             size="icon-touch"

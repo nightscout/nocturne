@@ -420,9 +420,9 @@
   entry={editFoodEntry}
   carbIntakeId={editFoodEntryMeal?.carbIntakes?.[0]?.id}
   totalCarbs={editFoodEntryMeal?.totalCarbs ?? 0}
-  remainingCarbs={editFoodEntryMeal
-    ? getRemainingCarbsForEntry(editFoodEntryMeal, editFoodEntry?.id)
-    : 0}
+  remainingCarbs={
+    editFoodEntryMeal ? getRemainingCarbsForEntry(editFoodEntryMeal, editFoodEntry?.id) : 0
+  }
   onSave={handleFoodEntrySaved}
 />
 
@@ -458,7 +458,11 @@
   onConfirm={handleUnlinkFood}
 >
   {#snippet description()}
-    Remove "{unlinkTarget?.food.foodName ?? unlinkTarget?.food.note ?? "this food"}" from this meal?
-    The food will remain in your database.
+    {@const name = unlinkTarget?.food.foodName ?? unlinkTarget?.food.note}
+    {#if name}
+      Remove "{name}" from this meal? The food will remain in your database.
+    {:else}
+      Remove this food from this meal? The food will remain in your database.
+    {/if}
   {/snippet}
 </ConfirmDialog>

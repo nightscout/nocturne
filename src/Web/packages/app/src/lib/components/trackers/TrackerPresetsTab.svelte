@@ -18,7 +18,7 @@
     definitions: TrackerDefinitionDto[];
     presets: TrackerPresetDto[];
     openNewPreset: () => void;
-    applyPresetHandler: (id: string) => void;
+    applyPresetHandler: (preset: TrackerPresetDto) => void;
     openDeletePresetDialog: (id: string) => void;
   }
 
@@ -75,7 +75,7 @@
                   variant="default"
                   size="touch-sm"
                   class="flex-1 @md:flex-none"
-                  onclick={() => applyPresetHandler(preset.id!)}
+                  onclick={() => applyPresetHandler(preset)}
                 >
                   <Play class="h-4 w-4 mr-1" />
                   Apply

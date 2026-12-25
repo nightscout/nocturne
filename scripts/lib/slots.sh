@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# slots.sh v2
+# slots.sh v3
 #
 # Machine-wide slots: directories that the runs on one machine take in turn, so heavy work does not
 # all run at once. Two scripts source this file: nocturne's scripts/test-gate.sh (as
@@ -38,8 +38,14 @@
 # set, and sets INT and TERM traps that exit, unless the shell has its own. An EXIT trap set after
 # that replaces it, and should call slot_release_all itself.
 #
+# A run that holds a slot exports SLOT_HELD_BY as "<pid> <slot dir>", so a command it starts sees
+# that it already runs inside a slot. slot_take in such a child does not wait, since the holder would
+# never release for it: it says so and returns SLOT_NESTED_STATUS (75). The variable counts only
+# while the named slot's owner line still has that pid; a stale one is ignored, and release clears it.
+#
 # Use:
-#   slot_take <what> <command> <dir>...   waits until it holds one of the dirs (SLOT_TAKEN names it)
+#   slot_take <what> <command> <dir>...   waits until it holds one of the dirs (SLOT_TAKEN names it);
+#                                         returns SLOT_NESTED_STATUS inside another run's slot
 #   slot_release_all                      releases every slot this shell holds (also run on exit)
 #   slot_show <dir>...                    prints the holder of each taken dir
 #   slot_any_live <dir>...                succeeds when a live run holds one of the dirs
@@ -56,6 +62,7 @@ SLOT_WATCH_SEC=$((SLOT_HEARTBEAT_SEC + 15))
 SLOT_WATCH_GAP_SEC=30
 SLOT_POLL_SEC=5
 SLOT_REPORT_SEC=60
+SLOT_NESTED_STATUS=75
 
 SLOT_TAKEN=""
 SLOT_LINE=""
@@ -221,6 +228,7 @@ slot_hold() {
   SLOT_BEATS+=("$!")
   SLOT_MARKS+=("$mark")
   SLOT_TAKEN=$d
+  [ "${SLOT_HELD_BY:-}" ] && [ "${SLOT_HELD_BY%% *}" = "$BASHPID" ] || export SLOT_HELD_BY="$BASHPID $d"
   [ -n "$SLOT_TRAPPED" ] && return 0
   SLOT_TRAPPED=1
   previous=$(trap -p EXIT)
@@ -235,11 +243,26 @@ slot_hold() {
   [ -n "$(trap -p TERM)" ] || trap 'exit 143' TERM
 }
 
+# Succeeds when the SLOT_HELD_BY this shell inherited names a slot whose owner line has that pid, held
+# by another process than this one.
+slot_inside_holder() {
+  [ -n "${SLOT_HELD_BY:-}" ] || return 1
+  local pid=${SLOT_HELD_BY%% *} dir=${SLOT_HELD_BY#* }
+  [ "$pid" != "$BASHPID" ] || return 1
+  slot_read_owner "$dir"
+  slot_parse "$SLOT_OWNER"
+  [ "${SLOT_F[pid]:-}" = "$pid" ]
+}
+
 # Waits until it holds one of dirs $3.., for command $2; $1 says what it waits for.
 slot_take() {
   local what=$1 command=$2 d i held dead broke started=$SECONDS reported=-1 waited now last seen_m=() seen_at=()
   shift 2
   local dirs=("$@")
+  if slot_inside_holder; then
+    slot_say "already inside a heavy slot (${SLOT_HELD_BY#* }, held by pid ${SLOT_HELD_BY%% *}); run the command directly, not wrapped in another heavy command"
+    return "$SLOT_NESTED_STATUS"
+  fi
   for d in "${dirs[@]}"; do [ -d "${d%/*}" ] || mkdir -p "${d%/*}"; done
   printf -v last '%(%s)T' -1
   while :; do
@@ -314,6 +337,7 @@ slot_release_all() {
   SLOT_BEATS=()
   SLOT_MARKS=()
   SLOT_TAKEN=""
+  [ "${SLOT_HELD_BY:-}" ] && [ "${SLOT_HELD_BY%% *}" = "$BASHPID" ] && unset SLOT_HELD_BY
   return "$status"
 }
 

@@ -78,7 +78,7 @@ describe("AlarmOverlays", () => {
 
   async function raise(effective: EffectiveAlarm) {
     mocks.read.mockResolvedValue(effective);
-    render(AlarmOverlays);
+    await render(AlarmOverlays);
     await alarmState.trigger(urgentEvent);
   }
 
@@ -118,7 +118,7 @@ describe("AlarmOverlays", () => {
     await alarmState.trigger({ level: "warn", title: "High" });
 
     const banner = page.getByRole("status");
-    await expect.element(banner).toHaveTextContent("Other alarm: High");
+    await expect.element(banner).toMatchTextContent("Other alarm: High");
     await expect.element(page.getByRole("heading", { name: "Urgent low" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Dismiss alarm" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Emergency contacts" })).toBeVisible();

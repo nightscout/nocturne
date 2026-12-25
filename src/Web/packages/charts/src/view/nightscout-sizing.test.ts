@@ -99,6 +99,10 @@ describe("nightscoutTicks", () => {
     expect(nightscoutTicks("mmol", limits)).toEqual([36, 54, 70, 108, 180, 250, 396]);
   });
 
+  it("is the fixed ticks alone while the limits are not known", () => {
+    expect(nightscoutTicks("mg/dl", null)).toEqual([40, 120, 400]);
+  });
+
   it("leaves out a limit that is not set", () => {
     expect(nightscoutTicks("mg/dl", { ...limits, veryLow: Number.NaN })).toEqual([
       40, 70, 120, 180, 250, 400,

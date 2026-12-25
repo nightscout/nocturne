@@ -35,7 +35,7 @@ describe("layerchart tooltip background", () => {
     it.each(modes)("is opaque in %s mode", async (mode) => {
       root.classList.add(theme);
       root.classList.toggle("dark", mode === "dark");
-      const screen = render(TooltipHarness);
+      const screen = await render(TooltipHarness);
 
       let background = "";
       await vi.waitFor(() => {

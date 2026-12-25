@@ -19,12 +19,12 @@
             "state": "active",
             "excursion": 1
           },
-          "next_change_at": "2026-03-02T12:11:00Z"
+          "next_change_at": "2026-03-02T12:12:00Z"
         }
       ]
     },
     {
-      "at": "2026-03-02T12:12:00Z",
+      "at": "2026-03-02T12:13:00Z",
       "rules": [
         {
           "rule_id": "00000000-0000-0000-0000-000000000001",
@@ -47,9 +47,9 @@
           "tracker": {
             "state": "hysteresis",
             "excursion": 1,
-            "hysteresis_started_at": "2026-03-02T12:12:00Z"
+            "hysteresis_started_at": "2026-03-02T12:13:00Z"
           },
-          "next_change_at": "2026-03-02T12:12:00.000000100Z"
+          "next_change_at": "2026-03-02T12:13:00.000000100Z"
         }
       ]
     },

@@ -23,20 +23,11 @@ internal sealed class ActiveProfileResolver : IActiveProfileResolver
         _stores = stores;
     }
 
-    public async Task<string?> GetActiveProfileNameAsync(long timeMills, CancellationToken ct = default) =>
-        (await _activations.GetAtAsync(timeMills, ct))?.ProfileName;
-
     public async Task<string> GetProfileNameAsync(long timeMills, CancellationToken ct = default) =>
-        (await _stores.GetAsync(ct)).StoreFor(await GetActiveProfileNameAsync(timeMills, ct), timeMills);
+        (await GetActiveAtAsync([timeMills], ct))[0].ProfileName;
 
     public async Task<string> GetDefaultProfileNameAsync(long timeMills, CancellationToken ct = default) =>
         (await _stores.GetAsync(ct)).DefaultAt(timeMills);
-
-    public async Task<CircadianAdjustment?> GetCircadianAdjustmentAsync(long timeMills, CancellationToken ct = default) =>
-        (await _activations.GetAtAsync(timeMills, ct))?.Scaling;
-
-    public async Task<ProfileActivationSnapshot?> GetActiveSchedulesAsync(long timeMills, CancellationToken ct = default) =>
-        (await _activations.GetAtAsync(timeMills, ct))?.Schedules;
 
     public async Task<IReadOnlyList<ProfileSpan>> GetProfileSpansForRangeAsync(
         long fromMs, long toMs, CancellationToken ct = default)

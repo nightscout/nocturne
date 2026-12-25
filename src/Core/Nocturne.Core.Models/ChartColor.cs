@@ -42,9 +42,17 @@ public enum ChartColor
     [EnumMember(Value = "insulin-temp-basal"), JsonStringEnumMemberName("insulin-temp-basal")]
     InsulinTempBasal,
 
+    /// <summary>The part of an extended bolus delivered as a temp basal that lies above the schedule; bolus insulin, so no basal hue.</summary>
+    [EnumMember(Value = "insulin-extended-bolus"), JsonStringEnumMemberName("insulin-extended-bolus")]
+    InsulinExtendedBolus,
+
     /// <summary>The rate the basal schedule calls for: the basal hue, told apart from delivered and temp basal by lightness.</summary>
     [EnumMember(Value = "insulin-scheduled-basal"), JsonStringEnumMemberName("insulin-scheduled-basal")]
     InsulinScheduledBasal,
+
+    /// <summary>Time with no known basal rate; no basal hue, since it is not delivery.</summary>
+    [EnumMember(Value = "insulin-basal-unknown"), JsonStringEnumMemberName("insulin-basal-unknown")]
+    InsulinBasalUnknown,
 
     // Carbs
     [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")]

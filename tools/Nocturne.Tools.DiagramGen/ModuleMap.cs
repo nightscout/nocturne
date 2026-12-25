@@ -50,7 +50,6 @@ public static class ModuleMap
         ["system-connectors"] = [
             "SettingsEntity", "ClockFaceEntity", "CompressionLowSuggestionEntity",
             "InAppNotificationEntity", "StateSpanEntity", "SystemEventEntity",
-            "DiscrepancyAnalysisEntity", "DiscrepancyDetailEntity",
             "ConnectorConfigurationEntity", "MigrationSourceEntity", "MigrationRunEntity",
             "DataSourceMetadataEntity", "LinkedRecordEntity",
             "ApsSnapshotEntity", "PumpSnapshotEntity", "UploaderSnapshotEntity", "DeviceEntity",

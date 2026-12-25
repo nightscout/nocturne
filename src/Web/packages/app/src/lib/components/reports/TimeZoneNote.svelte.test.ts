@@ -25,7 +25,9 @@ describe("TimeZoneNote", () => {
   ])(
     "states why there is no zone for %s, then the page sentence",
     async (reason, cause, remedy) => {
-      const { container } = render(TimeZoneNote, { props: { reason, children: pageSentence } });
+      const { container } = await render(TimeZoneNote, {
+        props: { reason, children: pageSentence },
+      });
 
       await expect.element(page.getByText(cause)).toBeVisible();
       await expect.element(page.getByText("This page sentence stays.")).toBeVisible();

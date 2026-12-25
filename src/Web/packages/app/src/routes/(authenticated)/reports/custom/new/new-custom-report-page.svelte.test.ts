@@ -113,7 +113,7 @@ const layerIds = (spec: Spec) =>
   spec.panels.flatMap((p) => (p.tracks ?? []).flatMap((t) => t.layers.map((l) => l.id)));
 
 async function start(question: string) {
-  render(NewCustomReportPage, {});
+  await render(NewCustomReportPage, {});
   await page.getByText(question, { exact: true }).click();
   await expect.element(page.getByTestId("report-workspace")).toBeVisible();
   await vi.waitFor(() => expect(calls.runs.length).toBeGreaterThan(0));
@@ -154,7 +154,7 @@ describe("a new custom report", () => {
   });
 
   it("starts with the questions, grouped, and a blank report", async () => {
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
 
     await expect
       .element(page.getByRole("heading", { name: "Start with a question" }))
@@ -169,7 +169,9 @@ describe("a new custom report", () => {
     await start("Is there a dawn rise?");
 
     expect(layerIds(calls.runs[0].spec)).toEqual(["glucoseWide", "glucose", "target"]);
-    await expect.element(page.getByTestId("chart-caption")).toHaveTextContent("over a typical day");
+    await expect
+      .element(page.getByTestId("chart-caption"))
+      .toMatchTextContent("over a typical day");
     await expect
       .element(page.getByTestId("chart-preview").getByTestId("report-layered-chart"))
       .toBeVisible();
@@ -232,7 +234,7 @@ describe("a new custom report", () => {
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("The builder state is too large.");
+      .toMatchTextContent("The builder state is too large.");
     expect(calls.gotos).toEqual([]);
     await expect.element(page.getByTestId("report-workspace")).toBeVisible();
   });
@@ -245,7 +247,7 @@ describe("a new custom report", () => {
       .getByRole("button", { name: "Start again" });
     await restart.click();
     const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog).toHaveTextContent("This report is not saved.");
+    await expect.element(dialog).toMatchTextContent("This report is not saved.");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(page.getByTestId("report-workspace")).toBeVisible();
 
@@ -296,7 +298,7 @@ describe("a new custom report", () => {
             ? { kept: 4, total: 29, matching: 4, notMatching: 24, partial: 1, undecided: 0 }
             : { kept: 24, total: 29, matching: 4, notMatching: 24, partial: 1, undecided: 2 };
     };
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
     await page.getByText("Days with a low against all other days", { exact: true }).click();
 
     const counts = page.getByTestId("day-count");
@@ -327,10 +329,10 @@ describe("a new custom report", () => {
     const rows = page.getByTestId("moment-row");
     await expect
       .element(rows.nth(0).getByTestId("left-out"))
-      .toHaveTextContent("Not shown: your access does not include food.");
+      .toMatchTextContent("Not shown: your access does not include food.");
     await expect
       .element(rows.nth(1).getByTestId("left-out"))
-      .toHaveTextContent("Not shown: group A is not shown.");
+      .toMatchTextContent("Not shown: group A is not shown.");
   });
 
   it("puts a signal the reader's access cannot read under Not in your access, with the scope it needs", async () => {
@@ -345,7 +347,7 @@ describe("a new custom report", () => {
 
     await page.getByTestId("add-signal").click();
     const group = page.getByTestId("catalogue-no-access");
-    await expect.element(group).toHaveTextContent("Not in your access (1)");
+    await expect.element(group).toMatchTextContent("Not in your access (1)");
     await group.click();
     const item = page.getByRole("dialog").getByRole("button", { name: "Heart rate", exact: true });
     await expect.element(item).toBeDisabled();
@@ -440,7 +442,7 @@ describe("a new custom report", () => {
   });
 
   it("says once how many signals need a shorter range, and applies the range that fits", async () => {
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
     await page.getByText("Blank report", { exact: true }).click();
     await page.getByRole("radio", { name: "90 days" }).first().click();
     await page.getByTestId("add-signal").click();
@@ -448,7 +450,7 @@ describe("a new custom report", () => {
     const need = page.getByTestId("range-need").filter({ hasText: "14 days or less" });
     await expect
       .element(need)
-      .toHaveTextContent(/^\d+ signals need 14 days or less\. Use 14 days$/);
+      .toMatchTextContent(/^\d+ signals need 14 days or less\. Use 14 days$/);
     expect(document.body.textContent).not.toContain("Choose a shorter range first.");
     const boluses = await find("Boluses");
     await expect.element(boluses).toBeDisabled();
@@ -466,7 +468,7 @@ describe("a new custom report", () => {
 
     await page.getByTestId("add-signal").click();
     const group = page.getByTestId("catalogue-no-data");
-    await expect.element(group).toHaveTextContent("No data in this range (1)");
+    await expect.element(group).toMatchTextContent("No data in this range (1)");
     await group.click();
     await expect
       .element(
@@ -478,7 +480,7 @@ describe("a new custom report", () => {
   });
 
   it("lists the API's ready-made reports last, opens one in the workspace, and saves the spec it gave", async () => {
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
     const ready = page.getByTestId("ready-made-reports");
     await expect.element(ready.getByRole("heading", { name: "Ready-made reports" })).toBeVisible();
 
@@ -517,7 +519,7 @@ describe("a new custom report", () => {
     const typical = page.getByRole("radio", { name: "Typical day" });
     await expect.element(typical).toBeDisabled();
     const reason = page.getByTestId("lens-reason").first();
-    await expect.element(reason).toHaveTextContent("Typical day:");
+    await expect.element(reason).toMatchTextContent("Typical day:");
     expect(typical.element().getAttribute("aria-describedby")).toBe(reason.element().id);
   });
 
@@ -528,7 +530,7 @@ describe("a new custom report", () => {
 
     await expect
       .element(page.getByTestId("comparison-reason"))
-      .toHaveTextContent("show the events of the range only");
+      .toMatchTextContent("show the events of the range only");
     await page.getByTestId("event-options").click();
     expect(
       page.getByRole("menuitem", { name: "Compare with an earlier period" }).elements()
@@ -536,13 +538,13 @@ describe("a new custom report", () => {
   });
 
   it("disables Save while a block is unfinished, with the reason beside it", async () => {
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
     await page.getByText("Blank report", { exact: true }).click();
 
     await expect.element(page.getByTestId("save-trigger")).toBeDisabled();
     await expect
       .element(page.getByTestId("save-blocked"))
-      .toHaveTextContent("Add a signal or a block first.");
+      .toMatchTextContent("Add a signal or a block first.");
   });
 
   it("moves the focus to the chip before a removed signal", async () => {
@@ -559,7 +561,7 @@ describe("a new custom report", () => {
   });
 
   it("names the kind of an untitled block it removed", async () => {
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
     await page.getByText("Blank report", { exact: true }).click();
     await page.getByRole("button", { name: "Add a table" }).click();
     const remove = page.getByRole("button", { name: "Remove", exact: true });
@@ -574,14 +576,14 @@ describe("a new custom report", () => {
 
   it("names the kind of an untitled block whose settings the engine refused", async () => {
     previewErrors = [{ message: "The engine cannot run it." }];
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
     await page.getByText("Blank report", { exact: true }).click();
     await page.getByRole("button", { name: "Add a table" }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).first().click();
 
     await expect
       .element(page.getByTestId("save-blocked"))
-      .toHaveTextContent("Change the table first. The report engine cannot run its settings.");
+      .toMatchTextContent("Change the table first. The report engine cannot run its settings.");
   });
 
   it("moves the focus to Narrow when a group's only narrowing is removed", async () => {
@@ -601,7 +603,9 @@ describe("a new custom report", () => {
       .click();
     await page.getByRole("radio", { name: "Overnight" }).click();
 
-    await expect.element(page.getByTestId("time-of-day-window")).toHaveTextContent(/past midnight/);
+    await expect
+      .element(page.getByTestId("time-of-day-window"))
+      .toMatchTextContent(/past midnight/);
     await vi.waitFor(() => {
       const cohorts = JSON.stringify(calls.runs.at(-1)?.spec);
       expect(cohorts).toContain('"fromMinute":1320');
@@ -627,17 +631,17 @@ describe("a new custom report", () => {
 
   it("tells a member limited to the last 24 hours that it cannot create reports", async () => {
     pageState.data = { ...MEMBER, limitTo24Hours: true };
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
 
     await expect
       .element(page.getByTestId("clamped-note"))
-      .toHaveTextContent("Your access is limited to the last 24 hours. It cannot create reports.");
+      .toMatchTextContent("Your access is limited to the last 24 hours. It cannot create reports.");
     expect(page.getByTestId("report-starters").elements()).toHaveLength(0);
   });
 
   it("offers a handed-off session a sign-in in place of the starters", async () => {
     pageState.data = { ...MEMBER, isHandedOffSession: true };
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
 
     await expect.element(page.getByText("Sign in again to make a report.")).toBeVisible();
     expect(page.getByTestId("report-starters").elements()).toHaveLength(0);
@@ -668,7 +672,7 @@ describe("the safety net of a new report", () => {
     await vi.waitFor(() => expect(localStorage.length).toBe(1));
 
     document.body.innerHTML = "";
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
 
     await expect.element(page.getByText("Restored your unsaved changes.")).toBeVisible();
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Mornings, unsaved");
@@ -688,7 +692,7 @@ describe("the safety net of a new report", () => {
     await vi.waitFor(() => expect(navigate("leave", null)).toBe(true));
     expect(navigate("link", "/reports")).toBe(true);
     const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog).toHaveTextContent("Your changes are not saved.");
+    await expect.element(dialog).toMatchTextContent("Your changes are not saved.");
     await dialog.getByRole("button", { name: "Stay" }).click();
     expect(calls.gotos).toEqual([]);
 
@@ -725,7 +729,7 @@ describe("a ready-made report handed off to the new report page", () => {
 
   it("opens the report the link names over the link's days, and drops the link's parameters", async () => {
     pageState.url = new URL("http://localhost/reports/custom/new?template=glucose&days=14&tab=x");
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
 
     await expect.element(page.getByTestId("report-workspace")).toBeVisible();
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Glucose chart");
@@ -737,19 +741,19 @@ describe("a ready-made report handed off to the new report page", () => {
   });
 
   it("asks before it replaces an unsaved new report, and keeps the report until the member chooses", async () => {
-    const first = render(NewCustomReportPage, {});
+    const first = await render(NewCustomReportPage, {});
     await page.getByText("Is there a dawn rise?", { exact: true }).click();
     await page.getByLabelText("Report title").fill("Mornings, unsaved");
     await vi.waitFor(() => expect(localStorage.length).toBe(1));
     first.unmount();
 
     pageState.url = new URL("http://localhost/reports/custom/new?template=glucose&days=14");
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
 
     const question = page.getByTestId("draft-conflict");
     await expect
       .element(question)
-      .toHaveTextContent(
+      .toMatchTextContent(
         'You have unsaved changes to a new report. Opening "Glucose chart" replaces them.'
       );
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Mornings, unsaved");
@@ -761,14 +765,14 @@ describe("a ready-made report handed off to the new report page", () => {
   });
 
   it("keeps the unsaved report when the member keeps their changes", async () => {
-    const first = render(NewCustomReportPage, {});
+    const first = await render(NewCustomReportPage, {});
     await page.getByText("Is there a dawn rise?", { exact: true }).click();
     await page.getByLabelText("Report title").fill("Mornings, unsaved");
     await vi.waitFor(() => expect(localStorage.length).toBe(1));
     first.unmount();
 
     pageState.url = new URL("http://localhost/reports/custom/new?template=glucose&days=14");
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
 
     await page
       .getByTestId("draft-conflict")
@@ -782,11 +786,11 @@ describe("a ready-made report handed off to the new report page", () => {
 
   it("says so when the link names a report that cannot open, and shows the questions", async () => {
     pageState.url = new URL("http://localhost/reports/custom/new?template=no-such-report&days=14");
-    render(NewCustomReportPage, {});
+    await render(NewCustomReportPage, {});
 
     await expect
       .element(page.getByTestId("template-not-found"))
-      .toHaveTextContent('Nocturne could not open the ready-made report "no-such-report".');
+      .toMatchTextContent('Nocturne could not open the ready-made report "no-such-report".');
     await expect
       .element(page.getByRole("heading", { name: "Start with a question" }))
       .toBeVisible();

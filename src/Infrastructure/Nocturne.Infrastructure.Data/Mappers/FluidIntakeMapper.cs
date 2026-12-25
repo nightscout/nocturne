@@ -1,5 +1,4 @@
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Common;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -10,7 +9,7 @@ public static class FluidIntakeMapper
     public static FluidIntakeEntity ToEntity(FluidIntake intake) => new()
     {
         Id = RecordIdKey.ParseIdToGuid(intake.Id),
-        OriginalId = MongoIdUtils.IsValidMongoId(intake.Id) ? intake.Id : null,
+        OriginalId = MongoObjectId.IsObjectIdAnyCase(intake.Id) ? intake.Id : null,
         Timestamp = intake.Timestamp,
         VolumeMl = intake.VolumeMl,
         Device = intake.Device,

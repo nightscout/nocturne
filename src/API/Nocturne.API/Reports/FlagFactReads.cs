@@ -58,12 +58,12 @@ internal sealed class FlagFactReads
     internal FlagFactReadCounts Counts => new(
         Volatile.Read(ref _kept), Volatile.Read(ref _failed), Volatile.Read(ref _died), Size - _limit.CurrentCount, Volatile.Read(ref _waiting));
 
-    /// <summary>A read to keep for a person, and the reader and key it is kept under.</summary>
-    /// <param name="Current">
-    /// For a read of the condition's days before its days to now: the read of the days to now. The read is kept first,
-    /// and the days before are read back from the instant it was read, so the two periods meet. The keep of the days
-    /// before holds the figures it was read back from (<see cref="FlagFactKeep.ToNow"/>).
-    /// </param>
+    /// <summary>
+    /// A read to keep for a person, and the reader and key it is kept under. For a read of the condition's days before its
+    /// days to now, <paramref name="Current"/> is the read of the days to now. That read is kept first, and the days before
+    /// are read back from the instant it was read, so the two periods meet. The keep of the days before holds the figures it
+    /// was read back from (<see cref="FlagFactKeep.ToNow"/>).
+    /// </summary>
     internal sealed record Warm(
         Guid TenantId,
         TenantReader Reader,

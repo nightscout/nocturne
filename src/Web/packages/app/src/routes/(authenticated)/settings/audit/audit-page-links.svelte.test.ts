@@ -20,7 +20,7 @@ describe("audit page link to the member history", () => {
 
   it("links to the member history for a caller with members.manage", async () => {
     page.data.effectivePermissions = ["audit.read", "members.manage"];
-    render(AuditPage);
+    await render(AuditPage);
 
     await expect
       .element(browserPage.getByRole("link", { name: /Member history/ }))
@@ -29,7 +29,7 @@ describe("audit page link to the member history", () => {
 
   it("offers no link without members.manage", async () => {
     page.data.effectivePermissions = ["audit.read"];
-    render(AuditPage);
+    await render(AuditPage);
 
     await expect.element(browserPage.getByRole("heading", { name: "Audit log" })).toBeVisible();
     expect(browserPage.getByRole("link", { name: /Member history/ }).elements()).toHaveLength(0);

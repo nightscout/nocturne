@@ -1,10 +1,11 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
-import type { SuggestedMealMatch } from "#lib/api/index.js";
+import type { ConnectorFoodEntry, SuggestedMealMatch } from "#lib/api/index.js";
 import { updatedBy } from "#lib/test-stubs/remote-resource.js";
 
 const remote = vi.hoisted(() => ({
+  foodEntry: undefined as ConnectorFoodEntry | undefined,
   getSuggestions: Symbol("getSuggestions"),
   getMeals: Symbol("getMeals"),
 }));
@@ -12,7 +13,7 @@ const remote = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/mealMatchings.generated.remote.js", async () => {
   const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getFoodEntry: () => remoteQuery(() => undefined),
+    getFoodEntry: () => remoteQuery(() => remote.foodEntry),
     getSuggestions: remote.getSuggestions,
     acceptMatch: remoteCommand(() => undefined),
     dismissMatch: remoteCommand(() => undefined),
@@ -38,9 +39,9 @@ const match: SuggestedMealMatch = {
   consumedAt: new Date(1_700_000_000_000).toISOString(),
 };
 
-function open() {
+async function open() {
   const onComplete = vi.fn();
-  render(MealMatchReviewDialog, {
+  await render(MealMatchReviewDialog, {
     open: true,
     onOpenChange: vi.fn(),
     match,
@@ -50,8 +51,19 @@ function open() {
 }
 
 describe("MealMatchReviewDialog", () => {
+  it("shows the logged amount once, beside the portions of the food it holds", async () => {
+    remote.foodEntry = { carbs: 40, servings: 20, servingDescription: "1 loaf" };
+    try {
+      await open();
+
+      await expect.element(page.getByText("1 loaf · 20 portions")).toBeVisible();
+    } finally {
+      remote.foodEntry = undefined;
+    }
+  });
+
   it("has the server refresh the suggestions and the meals when a match is accepted", async () => {
-    const { onComplete } = open();
+    const { onComplete } = await open();
 
     await page.getByRole("button", { name: "Accept" }).click();
 
@@ -60,7 +72,7 @@ describe("MealMatchReviewDialog", () => {
   });
 
   it("has the server refresh the suggestions when a match is dismissed", async () => {
-    const { onComplete } = open();
+    const { onComplete } = await open();
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 

@@ -132,6 +132,19 @@ public class ExerciseAdjustmentServiceTests
     }
 
     [Fact]
+    public async Task ANullPresetInTheStoredList_IsPassedOver()
+    {
+        _therapy.Setup(t => t.GetNewestDocumentRowAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new TherapySettings
+        {
+            LoopSettings = new LoopProfileSettings { OverridePresets = [null!, new LoopOverridePreset { Name = "Swimming" }] },
+        });
+
+        var list = await Service().GetAsync();
+
+        list.Adjustments.Select(r => r.Identity.Name).Should().Equal("Swimming");
+    }
+
+    [Fact]
     public async Task TheSavedChoice_MarksItsRows_CountsThemByKind_AndKeepsAMarkWithNoUseLeft()
     {
         _targets.Add(Span(StateSpanCategory.TemporaryTarget, 0, Hour, new() { ["reason"] = "Activity", ["targetTop"] = 140.0 }));

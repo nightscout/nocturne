@@ -18,6 +18,8 @@ public record TenantPersonDetail(
     DateTime To);
 
 /// <summary>A bolus or a carb intake. The value field the kind does not use is null.</summary>
+/// <param name="Kind">Which of the two it is, and so which value is set.</param>
+/// <param name="Timestamp">The time of the bolus or the intake, UTC.</param>
 /// <param name="Units">Insulin units, for <see cref="TenantPersonEntryKind.Bolus"/>.</param>
 /// <param name="Grams">Carbohydrate grams, for <see cref="TenantPersonEntryKind.Carbs"/>.</param>
 public record TenantPersonEntry(

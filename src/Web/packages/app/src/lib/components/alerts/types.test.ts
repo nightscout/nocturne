@@ -14,8 +14,13 @@ import {
   applyChannelDestination,
   buildBody,
   buildCreateBody,
+  currentChannelState,
   freshnessIssue,
+  isDestinationWithheld,
+  isStoredChannel,
   renotifyIssue,
+  toChannelDef,
+  toChannelRequest,
   toReplayRule,
   parseChannelMetadata,
   validateChannels,
@@ -36,7 +41,12 @@ import {
   setWindowTally,
   type GlucoseCountCondition,
 } from "./types";
-import { AlertConditionType, AlertRuleSeverity, ChannelType } from "@nocturne/api-client";
+import {
+  AlertChannelState,
+  AlertConditionType,
+  AlertRuleSeverity,
+  ChannelType,
+} from "@nocturne/api-client";
 import type { AlertRuleResponse } from "@nocturne/api-client";
 
 describe("defaultClientConfig", () => {
@@ -129,6 +139,17 @@ describe("nodeFromApi / nodeToApi", () => {
     });
     expect(node?._uid).toBeDefined();
   });
+
+  it.each(["loop_stale", "loop_enaction_stale"] as const)(
+    "keeps the stored comparison of %s, so a save stores the condition that was there",
+    (kind) => {
+      for (const operator of ["<", "<=", ">", ">="]) {
+        const stored = { schema_version: 2, operator, minutes: 15 };
+        const node = nodeFromApi(kind, stored);
+        expect(node?.[kind]).toEqual({ operator, minutes: 15 });
+      }
+    }
+  );
 
   it("returns null when kind or params are missing", () => {
     expect(nodeFromApi(undefined, {})).toBeNull();
@@ -614,16 +635,20 @@ describe("parseRule", () => {
     expect(state.channels[1].destinationLabel).toBe("Family channel");
   });
 
-  it("falls back to a default channel list when the API returns none", () => {
+  it("shows and saves no channel for a stored rule that has none", () => {
     const state = parseRule({
       name: "Test",
       conditionType: AlertConditionType.Threshold,
       conditionParams: { operator: "<", value: 70 },
     });
 
-    expect(state.channels).toHaveLength(1);
-    expect(state.channels[0].channelType).toBe("in_app");
+    expect(state.channels).toEqual([]);
+    expect(buildBody(state).channels).toEqual([]);
     expect(state.allowThroughDnd).toBe(false);
+  });
+
+  it("starts a new rule with one in-app channel", () => {
+    expect(parseRule(null).channels.map((c) => c.channelType)).toEqual(["in_app"]);
   });
 
   it("uses defaults for missing client configuration", () => {
@@ -660,7 +685,7 @@ describe("applyChannelDestination", () => {
 
   it("keeps reporting a saved secret while the destination is unchanged", () => {
     const channel = webhookChannel({ hasSecret: true });
-    applyChannelDestination(channel, channel.destination);
+    applyChannelDestination(channel, channel.destination ?? "");
     expect(channel.hasSecret).toBe(true);
   });
 
@@ -675,6 +700,50 @@ describe("applyChannelDestination", () => {
     state.channels = [webhookChannel({ hasSecret: true })];
     applyChannelDestination(state.channels[0], "https://elsewhere.example.com/hook");
     expect(buildBody(state).channels[0].secret).toBe("");
+  });
+});
+
+describe("a stored channel", () => {
+  const STORED = "https://receiver.example.com/hook";
+  const stopped = () =>
+    toChannelDef({
+      id: "channel-1",
+      channelType: ChannelType.Webhook,
+      destination: STORED,
+      state: AlertChannelState.Stopped,
+    });
+
+  it("has its state only while its destination is the stored one", () => {
+    const channel = stopped();
+    expect(currentChannelState(channel).state).toBe(AlertChannelState.Stopped);
+
+    applyChannelDestination(channel, "https://elsewhere.example.com/hook");
+    expect(isStoredChannel(channel)).toBe(false);
+    expect(currentChannelState(channel).state).toBeUndefined();
+
+    applyChannelDestination(channel, STORED);
+    expect(isStoredChannel(channel)).toBe(true);
+    expect(currentChannelState(channel).state).toBe(AlertChannelState.Stopped);
+  });
+
+  it("keeps a destination that was not sent apart from an empty one", () => {
+    const notSent = toChannelDef({ channelType: ChannelType.InApp, goesToCaller: true });
+    expect(isDestinationWithheld(notSent)).toBe(true);
+    expect(notSent.goesToCaller).toBe(true);
+    expect(
+      isDestinationWithheld(toChannelDef({ channelType: ChannelType.InApp, destination: "" }))
+    ).toBe(false);
+  });
+
+  it("is one also when the API names no destination, and a new one is not", () => {
+    expect(isStoredChannel(toChannelDef({ channelType: ChannelType.InApp }))).toBe(true);
+    expect(isStoredChannel({ channelType: ChannelType.InApp, destination: "" })).toBe(false);
+  });
+
+  it("is sent without the stored destination", () => {
+    const channel = stopped();
+    applyChannelDestination(channel, "https://elsewhere.example.com/hook");
+    expect(JSON.stringify(toChannelRequest(channel))).not.toContain(STORED);
   });
 });
 
@@ -953,6 +1022,12 @@ describe("validateChannels", () => {
 
   it("accepts an empty channel list", () => {
     expect(validateChannels([])).toBeNull();
+  });
+
+  it("refuses to save a channel whose destination was not sent", () => {
+    expect(validateChannels([toChannelDef({ channelType: ChannelType.InApp })])).toBe(
+      "This page does not have the addresses of the channels. Load the page again, then make your change."
+    );
   });
 });
 

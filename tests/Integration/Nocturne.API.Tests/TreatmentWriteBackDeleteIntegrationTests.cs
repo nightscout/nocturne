@@ -467,8 +467,11 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         Identifiers(upstream).Should().BeEquivalentTo([bolusId, carbsId, AnotherClient]);
     }
 
-    [Fact]
-    public async Task ARecordASpanHoldsTheIdOf_DeletedByThatId_SendsNothingUpstream()
+    /// <summary>The delete takes the span and the record beside it, so nothing here stands for the copy any more.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARecordASpanHoldsTheIdOf_DeletedByThatId_RemovesTheCopyUpstreamAccepted(bool accepted)
     {
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
@@ -484,13 +487,14 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
                 Timestamp = slot.UtcDateTime, Insulin = 1, LegacyId = legacyId, DataSource = "careportal",
             }, WriteOrigin.Live);
         }
-        await UpstreamAcceptedAsync(legacyId);
+        if (accepted)
+            await UpstreamAcceptedAsync(legacyId);
         Hold(upstream, legacyId, slot);
 
         (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
 
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
+        Deletes(upstream).Should().Be(accepted ? 1 : 0);
+        Identifiers(upstream).Should().BeEquivalentTo(accepted ? [AnotherClient] : [legacyId, AnotherClient]);
     }
 
     /// <summary>Answers every find from <paramref name="upstream"/> and refuses every write.</summary>

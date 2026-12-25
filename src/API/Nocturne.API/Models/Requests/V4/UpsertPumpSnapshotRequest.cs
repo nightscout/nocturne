@@ -103,7 +103,9 @@ public class UpsertPumpSnapshotRequest : IBulkUpsertRequest
     public string? PumpMode { get; set; }
 
     /// <summary>
-    /// Pump internal clock time as a string (device-local time).
+    /// Pump internal clock time as a string. A suspension or mode change starts at this time when it is sent.
+    /// One with no zone is the device's local time, and is stored with <see cref="UtcOffset"/>, or with the
+    /// offset <see cref="Timestamp"/> implies when that is not sent.
     /// </summary>
     public string? Clock { get; set; }
 

@@ -94,7 +94,7 @@ public class AlertRulesControllerReviewReasonTests
         var rule = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeAssignableTo<List<AlertRuleResponse>>()
             .Which.Should().ContainSingle().Subject;
-        rule.ReviewReason.Should().Be(AlertRuleReviewReasons.LegacyConditionConverted);
+        rule.ReviewReasons.Should().Equal(AlertRuleReviewReasons.LegacyConditionConverted);
         rule.ConditionIssues.Should().Equal(Issue);
     }
 
@@ -115,11 +115,11 @@ public class AlertRulesControllerReviewReasonTests
     }
 
     [Fact]
-    public async Task A_toggle_keeps_the_review_reason()
+    public async Task Turning_a_rule_off_keeps_the_review_reason()
     {
         var (controller, db) = Create();
 
-        await controller.ToggleRule(RuleId, CancellationToken.None);
+        await controller.SetRuleEnabled(RuleId, new() { Enabled = false }, CancellationToken.None);
 
         (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == RuleId)).ReviewReason
             .Should().Be(AlertRuleReviewReasons.LegacyConditionConverted);

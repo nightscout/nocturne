@@ -69,6 +69,8 @@ public static class LegacyWireIdLookups
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync" />
     /// <param name="rows">The table's rows, live or deleted, untracked.</param>
+    /// <param name="ids">The ids a pulled copy names records by; any not shaped as a uuid prefix is skipped.</param>
+    /// <param name="ct">Stops the reads.</param>
     public static async Task<IEnumerable<WireLegacyId>> ResolveUuidLegacyIdsAsync<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified
@@ -143,6 +145,10 @@ public static class LegacyWireIdLookups
         return ranges;
     }
 
+    /// <summary>The ids among <paramref name="ranges"/> that name the row <paramref name="id"/>: its uuid and that uuid's prefix may both.</summary>
+    public static IEnumerable<string> NamesOf(Guid id, IEnumerable<(string Id, Guid Low, Guid High)> ranges) =>
+        ranges.Where(r => id >= r.Low && id <= r.High).Select(r => r.Id);
+
     /// <summary>Whether a row's own id falls in any of <paramref name="ranges"/>.</summary>
     public static Expression<Func<TEntity, bool>> IdInAnyRange<TEntity>(IEnumerable<(string Id, Guid Low, Guid High)> ranges)
         where TEntity : class, IIdentified
@@ -166,6 +172,8 @@ public static class LegacyWireIdLookups
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveKeyedOwnIdsAsync" />
     /// <param name="rows">The table's rows, live or deleted, untracked.</param>
+    /// <param name="ids">The ids a pulled copy names records by: a record's own uuid or its 24-hex prefix.</param>
+    /// <param name="ct">Stops the reads.</param>
     public static async Task<IEnumerable<WireLegacyId>> ResolveKeyedOwnIdsAsync<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified
@@ -183,7 +191,7 @@ public static class LegacyWireIdLookups
                 .Select(e => new { e.Id, LegacyId = e.LegacyId! })
                 .ToListAsync(ct);
             foreach (var row in found.OrderBy(r => r.Id))
-                resolved.Add(new WireLegacyId(chunk.First(r => row.Id >= r.Low && row.Id <= r.High).Id, row.LegacyId));
+                resolved.AddRange(NamesOf(row.Id, chunk).Select(name => new WireLegacyId(name, row.LegacyId)));
         }
 
         return resolved;

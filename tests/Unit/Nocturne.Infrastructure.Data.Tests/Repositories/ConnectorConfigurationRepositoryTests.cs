@@ -386,6 +386,37 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
         Row("glooko").VendorStateJson.Should().Be(vendorAfter);
     }
 
+    /// <summary>
+    /// The zones say how history was read. Without them a re-import would read all of it in today's zone.
+    /// </summary>
+    [Fact]
+    public async Task ClearingVendorStateKeepsTheProfileZones()
+    {
+        const string zones = "[{\"Zone\":\"Europe/London\",\"SeenAt\":\"2026-07-20T10:00:00Z\"}]";
+        Seed("glooko", syncCursors: "{\"cgm\":1,\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}");
+
+        await Configurations().ClearStateAsync("glooko", ConnectorStateSlots.Vendor, CancellationToken.None);
+
+        JsonNode.DeepEquals(
+                JsonNode.Parse(Row("glooko").VendorStateJson!),
+                JsonNode.Parse("{\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}"))
+            .Should().BeTrue();
+    }
+
+    /// <summary>The connector stores nothing while the list does not read, so a purge must be the way out.</summary>
+    [Theory]
+    [InlineData("5")]
+    [InlineData("[]")]
+    [InlineData("[{\"Zone\":\"No/Where\",\"SeenAt\":\"2026-07-20T10:00:00Z\"}]")]
+    public async Task ClearingVendorStateDropsProfileZonesThatDoNotRead(string zones)
+    {
+        Seed("glooko", syncCursors: "{\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}");
+
+        await Configurations().ClearStateAsync("glooko", ConnectorStateSlots.Vendor, CancellationToken.None);
+
+        Row("glooko").VendorStateJson.Should().BeNull();
+    }
+
     [Fact]
     public async Task ClearingStateForAConnectorWithNoConfigurationReportsIt()
     {

@@ -8,7 +8,6 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Monitoring;
-using Nocturne.API.Extensions;
 using Nocturne.API.Tests.Infrastructure;
 using Xunit;
 
@@ -105,7 +104,8 @@ public class AnonymousSurfaceRateLimitTests
     [Fact]
     public void TheAvailabilityProbes_AreLooserThanTheSetupCeremonies()
     {
-        PermitLimit("name-availability").Should().BeGreaterThan(PermitLimit("setup"));
+        FixedWindowPolicyLookup.PermitLimit("name-availability")
+            .Should().BeGreaterThan(FixedWindowPolicyLookup.PermitLimit("setup"));
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ public class AnonymousSurfaceRateLimitTests
 
     private static async Task AssertCeilingHolds(string policy, string url)
     {
-        var permitLimit = PermitLimit(policy);
+        var permitLimit = FixedWindowPolicyLookup.PermitLimit(policy);
 
         await using var factory = new AuthenticationTestFactory();
         using var client = factory.CreateClient();
@@ -148,14 +148,9 @@ public class AnonymousSurfaceRateLimitTests
         await rejected.ShouldBeTheRateLimitProblemAsync();
     }
 
-    private static int PermitLimit(string policy) =>
-        ServiceRegistrationExtensions.ClientAddressPolicies.Single(p => p.Policy == policy).PermitLimit;
-
     private static List<string> Uncovered(IEnumerable<MethodInfo> actions)
     {
-        var table = ServiceRegistrationExtensions.ClientAddressPolicies
-            .Select(p => p.Policy)
-            .ToHashSet();
+        var table = FixedWindowPolicyLookup.ClientAddressPolicyNames();
 
         return actions
             .Where(a => PolicyOn(a) is not { } policy || !table.Contains(policy))

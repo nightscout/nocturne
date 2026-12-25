@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,7 +32,7 @@ public class ConnectorHealthWriteBackPauseTests
 
         statuses.Single(s => s.Id == "nightscout").WriteBackPause.Should().Be(pause);
         statuses.Where(s => s.Id != "nightscout").Should().OnlyContain(s => s.WriteBackPause == null);
-        statuses.Single(s => s.Id == "nightscout").State.Should().Be("Configured");
+        statuses.Single(s => s.Id == "nightscout").Status.Should().Be(ConnectionStatus.Quiet);
     }
 
     [Fact]
@@ -51,9 +52,13 @@ public class ConnectorHealthWriteBackPauseTests
 
         var dataSources = new Mock<IDataSourceService>();
         dataSources
-            .Setup(s => s.GetDataSourceStatsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string dataSource, CancellationToken _) => new DataSourceStats(
-                dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []));
+            .Setup(s => s.GetDataSourceStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> asked, CancellationToken _) =>
+                asked.ToDictionary(dataSource => dataSource, DataSourceStats.Empty));
+
+        dataSources
+            .Setup(s => s.ConnectorsWithRecordsSinceAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
 
         var connectorConfig = new Mock<IConnectorConfigurationService>();
         connectorConfig

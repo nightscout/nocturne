@@ -1,5 +1,6 @@
 //! When a rule's evaluation can next differ if every context fact and all
-//! state stand still and only `now` advances (engine-semantics.md §5.3).
+//! state stand still and only `now` advances, but for the target range, whose
+//! next move the context names (engine-semantics.md §5.3).
 //!
 //! Each flip is found by searching the very comparison evaluation makes, so
 //! the double and decimal rounding of §1.3 moves the instant with it rather
@@ -181,8 +182,12 @@ impl Scan<'_> {
                     {
                         self.elapsed(e);
                     }
-                    if leaf_reads(payload).contains(&ContextFact::SensorState) {
+                    let reads = leaf_reads(payload);
+                    if reads.contains(&ContextFact::SensorState) {
                         self.candidate(self.ctx.sensor_state_lapses(self.now));
+                    }
+                    if reads.contains(&ContextFact::TargetRange) {
+                        self.candidate(self.ctx.target_range_holds_until);
                     }
                 }
             }

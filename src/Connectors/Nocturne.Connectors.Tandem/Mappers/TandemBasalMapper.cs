@@ -24,7 +24,8 @@ public readonly record struct TandemBasalSpans(List<TempBasal> Spans, DateTime? 
 /// spans. Each span runs from one delivery event to the next the pump logged, by its sequence rather
 /// than its wall clock, which a set of the pump clock moves back; the final span ends at the point the
 /// fetch is complete through. Mirrors <c>tconnectsync</c>'s <c>process_basal.py</c>,
-/// including the <c>IGNORE_ZERO_UNIT_BASAL</c> behaviour.
+/// including the <c>IGNORE_ZERO_UNIT_BASAL</c> behaviour, except that an event with no rate is a span of
+/// unknown rate, not a zero one.
 /// </summary>
 public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
@@ -53,7 +54,9 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
         {
             var (ev, (start, utcOffset)) = ordered[i];
 
-            var rate = TandemMapHelpers.MilliunitsToUnits(ev.Num("Commanded Rate") ?? 0);
+            double? rate = ReportedBasalRate.Known(ev.Num("Commanded Rate")) is { } milliunits and not NotSet
+                ? TandemMapHelpers.MilliunitsToUnits(milliunits)
+                : null;
             if (ignoreZeroUnitBasal && rate < 0.01)
                 continue;
 
@@ -63,6 +66,10 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
                 unclosedFrom = start;
                 continue;
             }
+
+            // It ran for no time, and stored with no end it would hide the span of the next event, which starts with it.
+            if (rate is null && i < ordered.Count - 1 && end == start)
+                continue;
 
             records.Add(new TempBasal
             {
@@ -82,6 +89,14 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
     }
 
     private const string Kind = "basal";
+
+    /// <summary>What the pump log holds in a 16-bit rate, in milliunits per hour, that is not set.</summary>
+    /// <remarks>
+    /// Captured <c>LID_BASAL_DELIVERY</c> events hold it in <c>tempRate</c> when no temp rate runs and in
+    /// <c>algorithmRate</c> when the algorithm does not. None holds it in <c>commandedRate</c>, a field of the same
+    /// type, but there it would read as 65.54 U/h, which no pump delivers.
+    /// </remarks>
+    private const double NotSet = ushort.MaxValue;
 
     /// <summary>The legacy id of the span <paramref name="ev"/> starts.</summary>
     public static string LegacyIdOf(TandemPumpKey pump, TandemPumpEvent ev) => LegacyIds.Of(Kind, TandemMapHelpers.EventKey(pump, ev));

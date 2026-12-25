@@ -3,10 +3,14 @@ import { formatDisplayGlucoseText } from "@nocturne/ui/glucose";
 import { glucoseUnitsOf, type ReportLayer } from "../types.js";
 
 /**
- * A BG check's amount as text: glucose in the unit of the marker layer's own field, to the places of
- * that unit. A layer that names no glucose unit keeps the amount's own decimals.
+ * A BG check's amount as text: glucose in the unit of the marker layer's own field, to the places
+ * of that unit. A layer that names no glucose unit keeps the amount's own decimals.
  */
-export function bgCheckText(amount: number, layer: Pick<ReportLayer, "fields" | "unit">, format: ChartFormat): string {
+export function bgCheckText(
+  amount: number,
+  layer: Pick<ReportLayer, "fields" | "unit">,
+  format: ChartFormat
+): string {
   const own = layer.fields.find((field) => field.marker === "bg_check");
   const units = glucoseUnitsOf(own ?? { unit: layer.unit });
   return units

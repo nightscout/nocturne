@@ -13,7 +13,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ApiClient } from "#lib/api/index.js";
 import { isTimeZone } from "#lib/utils/date-range.js";
-import { errorStatus } from "#lib/forms/submit-error.js";
+import { isRefusal } from "#lib/forms/submit-error.js";
 
 /**
  * Read `fetch`, treating a refusal as "not named here" and nothing else.
@@ -29,8 +29,7 @@ export async function readable<T>(fetch: () => Promise<T>): Promise<T | null> {
   try {
     return await fetch();
   } catch (err) {
-    const status = errorStatus(err);
-    if (status === 401 || status === 403) return null;
+    if (isRefusal(err)) return null;
     throw err;
   }
 }
@@ -55,4 +54,18 @@ export function resolvePatientTimeZone(locals: RequestEvent["locals"]): Promise<
   const pending = resolve(locals.apiClient);
   perRequest.set(locals, pending);
   return pending;
+}
+
+/**
+ * The zone a report's days are cut on, for the page's own range: UTC when no source names one, as
+ * `resolveReportRange` takes it. Null when the lookup fails, which must not take the shell down
+ * with it.
+ */
+export async function readReportTimeZone(locals: RequestEvent["locals"]): Promise<string | null> {
+  try {
+    return (await resolvePatientTimeZone(locals)) ?? "UTC";
+  } catch (err) {
+    console.error("Failed to read the patient's time zone:", err);
+    return null;
+  }
 }

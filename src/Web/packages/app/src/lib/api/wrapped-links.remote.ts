@@ -4,6 +4,17 @@ import { WrappedLinkProblem, WrappedSlideKind, type WrappedLinkDto } from "@noct
 import { getLinks } from "#lib/api/generated/wrappedLinks.generated.remote.js";
 import { isStringEnumMember } from "#lib/utils/type-guards.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
+import {
+  linkImageMissing,
+  linkKindInvalid,
+  linkNotMade,
+  linkYearInvalid,
+} from "#lib/api/remote-messages.svelte.js";
+import {
+  genericSubmitError,
+  missingItemError,
+  rateLimitedError,
+} from "#lib/forms/submit-messages.svelte.js";
 import { parseCode, parseErrorBody } from "./error-body";
 
 /**
@@ -22,7 +33,7 @@ type WrappedLinkFormInput = {
 
 /** Files arrive as SvelteKit's lazy proxies; undici's multipart encoder needs real ones. */
 async function materialise(file: File | undefined): Promise<File> {
-  if (!file || typeof file.arrayBuffer !== "function") throw error(400, "An image is missing.");
+  if (!file || typeof file.arrayBuffer !== "function") throw error(400, linkImageMissing());
   return new File([await file.arrayBuffer()], file.name || "card.png", { type: "image/png" });
 }
 
@@ -46,16 +57,16 @@ function refused(err: unknown): never {
   const coded = code ? { code } : {};
   const reason = field(err, "detail") ?? field(err, "title") ?? body?.detail ?? body?.title;
   if (status === 403) throw error(403, reason ?? "Forbidden", coded);
-  if (status === 404) throw error(404, "Not found", coded);
-  if (status === 429) throw error(429, "Too many requests", coded);
+  if (status === 404) throw error(404, missingItemError(), coded);
+  if (status === 429) throw error(429, rateLimitedError(), coded);
   // The server refuses a request over its size limit before the action reads it, with no code.
   if (status === 413)
-    throw error(413, reason ?? "Request rejected", {
+    throw error(413, reason ?? genericSubmitError(), {
       code: code ?? WrappedLinkProblem.InvalidImage,
     });
-  if (status === 400 || status === 409) throw error(status, reason ?? "Request rejected", coded);
+  if (status === 400 || status === 409) throw error(status, reason ?? genericSubmitError(), coded);
   console.error("Failed to make a year in review link:", status);
-  throw error(500, "Failed to make the link");
+  throw error(500, linkNotMade());
 }
 
 /**
@@ -70,7 +81,7 @@ export const createWrappedLink = form(
   "unchecked",
   async (data: WrappedLinkFormInput): Promise<WrappedLinkDto> => {
     const year = Number(data.year);
-    if (!Number.isInteger(year)) throw error(400, "The year is not valid.");
+    if (!Number.isInteger(year)) throw error(400, linkYearInvalid());
     const card = { data: await materialise(data.card), fileName: "card.png" };
     const preview = { data: await materialise(data.preview), fileName: "preview.png" };
     const { apiClient } = getRequestEvent().locals;
@@ -86,7 +97,7 @@ export const createWrappedLink = form(
       ) {
         link = await apiClient.wrappedLinks.createCardLink(year, data.slideKind, card, preview);
       } else {
-        throw error(400, "The link kind is not valid.");
+        throw error(400, linkKindInvalid());
       }
     } catch (err) {
       if (isHttpError(err)) throw err;

@@ -32,7 +32,8 @@
   >
     <Info class="mt-px size-3 shrink-0" />
     <span class="min-w-0">
-      Based on {daysText(daysOfData)} of data ({reliability.recommendedMinimumDays ?? 14} recommended)
+      Based on {daysText(daysOfData)} of data ({reliability.recommendedMinimumDays ?? 14}
+      recommended)
       {#if timeZoneUnavailableReason}
         {#if compact}
           {@const copy = timeZoneReasonCopy(timeZoneUnavailableReason)}
@@ -50,9 +51,9 @@
             </Tooltip.Content>
           </Tooltip.Root>
         {:else}
-          <TimeZoneNote reason={timeZoneUnavailableReason}
-            >Days of data are counted on UTC days.</TimeZoneNote
-          >
+          <TimeZoneNote reason={timeZoneUnavailableReason}>
+            Days of data are counted on UTC days.
+          </TimeZoneNote>
         {/if}
       {/if}
     </span>

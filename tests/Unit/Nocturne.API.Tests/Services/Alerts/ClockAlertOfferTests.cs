@@ -62,7 +62,7 @@ public class ClockAlertOfferTests
             StartedAt = Now.AddMinutes(-10),
             AcknowledgedAt = acknowledged ? Now.AddMinutes(-1) : null,
             AlertRule = severity is { } s
-                ? new AlertRuleEntity { Name = "Low", Severity = s, ClientConfiguration = clientConfiguration }
+                ? new AlertRuleEntity { Name = "Low", Severity = s, ClientConfiguration = clientConfiguration ?? "{}" }
                 : null,
         };
         foreach (var count in snoozeCounts.Length == 0 ? [0] : snoozeCounts)

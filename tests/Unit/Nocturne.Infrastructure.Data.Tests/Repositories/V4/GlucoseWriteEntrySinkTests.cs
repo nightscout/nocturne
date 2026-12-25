@@ -46,7 +46,7 @@ public class GlucoseWriteEntrySinkTests : IDisposable
             factory,
             new Mock<IDuplicateLinker>().Object,
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance,
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System,
             entrySink: _sink.Object);
         _meter = new MeterGlucoseRepository(
             factory,

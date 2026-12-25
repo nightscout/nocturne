@@ -35,14 +35,14 @@ describe("RecoveryEmailSection", () => {
 
   it("is hidden where the site cannot send the confirming email", async () => {
     current = { available: true, email: null };
-    const shown = render(RecoveryEmailSection);
+    const shown = await render(RecoveryEmailSection);
     await expect
       .element(page.getByText("Use an address that only you can read.", { exact: false }))
       .toBeVisible();
     shown.unmount();
 
     current = { available: false };
-    const { container } = render(RecoveryEmailSection);
+    const { container } = await render(RecoveryEmailSection);
     await Promise.resolve();
 
     expect(container.textContent?.trim()).toBe("");
@@ -50,7 +50,7 @@ describe("RecoveryEmailSection", () => {
 
   it("asks for an address when there is none", async () => {
     current = { available: true, email: null, confirmed: false };
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
 
     await page.getByLabelText("Recovery email").fill("a@example.test");
     await page.getByRole("button", { name: "Save and send confirmation" }).click();
@@ -60,7 +60,7 @@ describe("RecoveryEmailSection", () => {
 
   it("shows an unconfirmed address with resend, change and remove", async () => {
     current = { available: true, email: "a@example.test", confirmed: false };
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
 
     await expect.element(page.getByText("a@example.test")).toBeVisible();
     await expect.element(page.getByText("Not confirmed yet")).toBeVisible();
@@ -73,7 +73,7 @@ describe("RecoveryEmailSection", () => {
 
   it("shows a confirmed address without a resend", async () => {
     current = { available: true, email: "a@example.test", confirmed: true };
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
 
     await expect.element(page.getByText("Confirmed", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Change" })).toBeVisible();
@@ -87,7 +87,7 @@ describe("RecoveryEmailSection", () => {
       confirmed: true,
       accountPortalUrl: "https://example.test/account",
     };
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
 
     await expect
       .element(page.getByText(/use each address that you confirm here for your\s+subscription/))
@@ -104,7 +104,7 @@ describe("RecoveryEmailSection", () => {
       confirmed: false,
       accountPortalUrl: "https://example.test/account",
     };
-    const empty = render(RecoveryEmailSection);
+    const empty = await render(RecoveryEmailSection);
     await expect.element(page.getByLabelText("Recovery email")).toBeVisible();
     expect(page.getByText(/subscription/).elements()).toHaveLength(0);
     empty.unmount();
@@ -115,7 +115,7 @@ describe("RecoveryEmailSection", () => {
       confirmed: true,
       accountPortalUrl: "https://example.test/account",
     };
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
     await page.getByRole("button", { name: "Change" }).click();
     await expect.element(page.getByLabelText("Recovery email")).toBeVisible();
     expect(page.getByText(/subscription/).elements()).toHaveLength(0);
@@ -123,7 +123,7 @@ describe("RecoveryEmailSection", () => {
 
   it("says nothing about a subscription when there is no account page for this caller", async () => {
     current = { available: true, email: "a@example.test", confirmed: true, accountPortalUrl: null };
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
 
     await expect.element(page.getByText("a@example.test")).toBeVisible();
     expect(page.getByText(/subscription/).elements()).toHaveLength(0);
@@ -131,7 +131,7 @@ describe("RecoveryEmailSection", () => {
 
   it("removes the address", async () => {
     current = { available: true, email: "a@example.test", confirmed: true };
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
 
     await page.getByRole("button", { name: "Remove" }).click();
 
@@ -140,7 +140,7 @@ describe("RecoveryEmailSection", () => {
 
   it("changes the address through the same write", async () => {
     current = { available: true, email: "a@example.test", confirmed: true };
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
 
     await page.getByRole("button", { name: "Change" }).click();
     await page.getByLabelText("Recovery email").fill("b@example.test");
@@ -150,7 +150,7 @@ describe("RecoveryEmailSection", () => {
   });
 
   async function saveAddress() {
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
     await page.getByLabelText("Recovery email").fill("a@example.test");
     await page.getByRole("button", { name: "Save and send confirmation" }).click();
   }
@@ -191,7 +191,7 @@ describe("RecoveryEmailSection", () => {
   it("says nothing about a link when the same confirmed address is saved again", async () => {
     current = { available: true, email: "a@example.test", confirmed: true };
     setRecoveryEmail.mockResolvedValue({ email: "a@example.test", confirmed: true, sent: false });
-    render(RecoveryEmailSection);
+    await render(RecoveryEmailSection);
 
     await page.getByRole("button", { name: "Change" }).click();
     await page.getByRole("button", { name: "Save and send confirmation" }).click();

@@ -18,6 +18,14 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
     private Guid? _holder;
     private DateTimeOffset? _leaseUntil;
     private int _holdFailures;
+    private int _saveFailures;
+
+    /// <summary>How often a worker took or renewed the socket lease, or tried to: once in each tick with a registration.</summary>
+    public int LeaseRenewals { get; private set; }
+
+    /// <summary>Whether a holder gave the socket lease back.</summary>
+    public bool Released { get; private set; }
+
     private RelaySocketReport _report = RelaySocketReport.Closed;
     private int _sendFailures;
     private DateTimeOffset? _sendFailedAt;
@@ -77,6 +85,13 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
     {
         lock (_lock)
             _holdFailures = times;
+    }
+
+    /// <summary>Makes the next <paramref name="times"/> saves of an entitlement token throw, as on a database outage.</summary>
+    public void FailEntitlementSaves(int times)
+    {
+        lock (_lock)
+            _saveFailures = times;
     }
 
     private RelayRegistration Readable(RelayRegistration registration)
@@ -157,6 +172,12 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
     {
         lock (_lock)
         {
+            if (_saveFailures > 0)
+            {
+                _saveFailures--;
+                throw new InvalidOperationException("The database cannot be reached.");
+            }
+
             if (_registration.Key?.Thumbprint != keyThumbprint
                 || _registration.InstanceId != entitlement.InstanceId
                 || RelayEntitlement.IssuedAtOf(_registration.EntitlementToken) is { } storedAt && storedAt > entitlement.IssuedAt)
@@ -203,6 +224,7 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
     {
         lock (_lock)
         {
+            LeaseRenewals++;
             if (_holdFailures > 0)
             {
                 _holdFailures--;
@@ -227,6 +249,7 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
         {
             if (_holder == holder)
             {
+                Released = true;
                 _holder = null;
                 _leaseUntil = null;
                 _report = _report with { Open = false, ChangedAt = now };

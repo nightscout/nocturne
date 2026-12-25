@@ -1,5 +1,4 @@
 using System.Globalization;
-using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Connectors;
@@ -24,13 +23,14 @@ public class MealMatchingService : IMealMatchingService
     /// <summary>Cap on carb intake records pulled per matching window.</summary>
     private const int CandidateLimit = 1000;
 
+    /// <summary>The suggestion metadata key for the food entry's time, which says whether the entry moved since.</summary>
+    private const string ConsumedAtMillsKey = "consumedAtMills";
+
     private readonly IConnectorFoodEntryRepository _foodEntryRepository;
     private readonly ICarbIntakeRepository _carbIntakeRepository;
     private readonly IInAppNotificationService _notificationService;
     private readonly IInAppNotificationRepository _notificationRepository;
     private readonly IMyFitnessPalMatchingSettingsService _settingsService;
-    private readonly TenantClockResolver _tenantClock;
-    private readonly TimeProvider _time;
     private readonly ILogger<MealMatchingService> _logger;
 
     public MealMatchingService(
@@ -39,8 +39,6 @@ public class MealMatchingService : IMealMatchingService
         IInAppNotificationService notificationService,
         IInAppNotificationRepository notificationRepository,
         IMyFitnessPalMatchingSettingsService settingsService,
-        TenantClockResolver tenantClock,
-        TimeProvider timeProvider,
         ILogger<MealMatchingService> logger)
     {
         _foodEntryRepository = foodEntryRepository;
@@ -48,8 +46,6 @@ public class MealMatchingService : IMealMatchingService
         _notificationService = notificationService;
         _notificationRepository = notificationRepository;
         _settingsService = settingsService;
-        _tenantClock = tenantClock;
-        _time = timeProvider;
         _logger = logger;
     }
 
@@ -186,6 +182,30 @@ public class MealMatchingService : IMealMatchingService
         MyFitnessPalMatchingSettings settings,
         CancellationToken ct)
     {
+        // The notification store does not dedupe on source, and an entry reaches this more than once
+        // — re-imported with a corrected consumed time, or restored after a withdrawal — so without
+        // this check the same suggestion stacks up until the source's active-notification cap trips
+        // and starts throwing.
+        var active = await _notificationRepository.FindBySourceAsync(
+            userId,
+            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
+            entry.Id.ToString(),
+            ct);
+
+        if (active != null)
+        {
+            if (WasRaisedFor(active, entry.ConsumedAt))
+            {
+                _logger.LogDebug(
+                    "Match notification for food entry {FoodEntryId} is already active; not raising another",
+                    entry.Id);
+                return;
+            }
+
+            // It names the carb intake nearest to the old time, and to accept it would attribute the food there.
+            await WithdrawSuggestionAsync(userId, entry.Id, ct);
+        }
+
         var timeWindow = TimeSpan.FromMinutes(settings.MatchTimeWindowMinutes);
         var carbIntakes = await GetCarbIntakesInWindowAsync(
             entry.ConsumedAt - timeWindow,
@@ -198,6 +218,11 @@ public class MealMatchingService : IMealMatchingService
             await CreateMatchNotificationAsync(userId, entry, bestMatch, ct);
         }
     }
+
+    private static bool WasRaisedFor(InAppNotification suggestion, DateTimeOffset consumedAt) =>
+        suggestion.Metadata?.GetValueOrDefault(ConsumedAtMillsKey) is { } mills
+        && Convert.ToString(mills, CultureInfo.InvariantCulture)
+            == consumedAt.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
 
     private async Task<IReadOnlyList<CarbIntake>> GetCarbIntakesInWindowAsync(
         DateTimeOffset from,
@@ -291,31 +316,6 @@ public class MealMatchingService : IMealMatchingService
         CarbIntake carbIntake,
         CancellationToken ct)
     {
-        // The notification store does not dedupe on source, and an entry reaches this more than once
-        // — re-imported with a corrected consumed time, or restored after a withdrawal — so without
-        // this check the same suggestion stacks up until the source's active-notification cap trips
-        // and starts throwing.
-        var existing = await _notificationRepository.FindBySourceAsync(
-            userId,
-            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
-            entry.Id.ToString(),
-            ct);
-
-        if (existing != null)
-        {
-            _logger.LogDebug(
-                "Match notification for food entry {FoodEntryId} is already active; not raising another",
-                entry.Id);
-            return;
-        }
-
-        var foodName = entry.Food?.Name ?? entry.MealName;
-        var clock = await _tenantClock.ResolveAsync(ct);
-        var timeDisplay = FormatTimeDisplay(CarbIntakeTime(carbIntake), clock.Zone ?? TimeZoneInfo.Utc);
-
-        var title = $"Confirm you ate \"{foodName}\" {timeDisplay}";
-        var subtitle = $"{entry.MealName} · {entry.Carbs:0}g carbs · via MyFitnessPal";
-
         var actions = new List<NotificationActionDto>
         {
             new() { ActionId = NotificationActionId.Accept.ToWireString(), Label = NotificationLabel.Accept.ToWireString(), Variant = "default" },
@@ -327,16 +327,18 @@ public class MealMatchingService : IMealMatchingService
         {
             ["carbIntakeId"] = carbIntake.Id,
             ["carbIntakeCarbs"] = carbIntake.Carbs,
-            ["carbIntakeMills"] = carbIntake.Mills,
-            ["foodEntryCarbs"] = entry.Carbs,
-            ["consumedAtMills"] = entry.ConsumedAt.ToUnixTimeMilliseconds(),
+            [NotificationParameters.CarbIntakeMills] = carbIntake.Mills,
+            [NotificationParameters.FoodEntryCarbs] = entry.Carbs,
+            [NotificationParameters.FoodName] = entry.Food?.Name ?? entry.MealName,
+            [NotificationParameters.MealName] = entry.MealName,
+            [ConsumedAtMillsKey] = entry.ConsumedAt.ToUnixTimeMilliseconds(),
         };
 
         await _notificationService.CreateNotificationAsync(
             userId,
             InAppNotificationType.MealMatchingSuggestedMatch,
-            title,
-            subtitle: subtitle,
+            NotificationLabel.MealMatchSuggested.ToWireString(),
+            subtitle: NotificationLabel.MealMatchSuggestedSubtitle.ToWireString(),
             sourceId: entry.Id.ToString(),
             actions: actions,
             metadata: metadata,
@@ -346,24 +348,5 @@ public class MealMatchingService : IMealMatchingService
             "Created meal match notification for food entry {FoodEntryId} and carb intake {CarbIntakeId}",
             entry.Id,
             carbIntake.Id);
-    }
-
-    private string FormatTimeDisplay(DateTimeOffset time, TimeZoneInfo zone)
-    {
-        var localTime = TimeZoneInfo.ConvertTime(time, zone);
-        var today = TimeZoneInfo.ConvertTime(_time.GetUtcNow(), zone).Date;
-
-        if (localTime.Date == today)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"at {localTime:h:mmtt}").ToLowerInvariant();
-        }
-        else if (localTime.Date == today.AddDays(-1))
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"yesterday at {localTime:h:mmtt}").ToLowerInvariant();
-        }
-        else
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"on {localTime:MMM d} at {localTime:h:mmtt}").ToLowerInvariant();
-        }
     }
 }

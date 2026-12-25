@@ -62,6 +62,21 @@ public class TrackerScheduleTests
         TrackerInstanceDto.From(instance, Start).Schedule.Should().BeEmpty();
     }
 
+    [Fact]
+    public void Dto_CarriesWhenARunEnteredAfterTheFactWasRecorded()
+    {
+        var recordedAt = Start.AddHours(30);
+        var instance = Run(TrackerMode.Duration, lifespanHours: 240) with { RecordedAt = recordedAt };
+
+        TrackerInstanceDto.From(instance, recordedAt).RecordedAt.Should().Be(recordedAt);
+    }
+
+    [Fact]
+    public void Dto_OfARunWithNoStoredRecordingTime_LeavesItNull()
+    {
+        TrackerInstanceDto.From(Run(TrackerMode.Duration, lifespanHours: 240), Start).RecordedAt.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(240, 240, CompletionReason.Expired)]
     [InlineData(240, 100, CompletionReason.ReplacedEarly)]

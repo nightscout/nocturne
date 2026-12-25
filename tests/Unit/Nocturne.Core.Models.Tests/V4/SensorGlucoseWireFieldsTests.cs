@@ -98,8 +98,8 @@ public class SensorGlucoseWireFieldsTests
     {
         var kept = SensorGlucoseWireFields.Keep(new Entry { Quality = "bad", SensorStatus = new string('s', 70) }, null);
 
-        var afterFirst = SensorGlucoseWireFields.Settled(kept, SensorGlucoseQuality.Valid, "X");
-        var afterSecond = SensorGlucoseWireFields.Settled(afterFirst, null, new string('s', 64));
+        var afterFirst = SensorGlucoseWireFields.Settled(kept, SensorGlucoseQuality.Valid, "X", null);
+        var afterSecond = SensorGlucoseWireFields.Settled(afterFirst, null, new string('s', 64), null);
 
         afterFirst.Should().BeNull();
         var served = EntryProjection.FromSensorGlucose(new SensorGlucose
@@ -117,7 +117,7 @@ public class SensorGlucoseWireFieldsTests
     {
         var kept = SensorGlucoseWireFields.Keep(new Entry { Quality = "invalid" }, new() { ["units"] = "mg/dl" });
 
-        SensorGlucoseWireFields.Settled(kept, SensorGlucoseQuality.Invalid, null).Should().BeSameAs(kept);
+        SensorGlucoseWireFields.Settled(kept, SensorGlucoseQuality.Invalid, null, null).Should().BeSameAs(kept);
     }
 
     [Fact]
@@ -136,5 +136,30 @@ public class SensorGlucoseWireFieldsTests
             Quality = SensorGlucoseQuality.Uncertain,
             AdditionalProperties = reading.AdditionalProperties,
         }).Quality.Should().Be("Uncertain");
+    }
+
+    [Theory]
+    [InlineData("Above", SensorRangeSide.Above, "Above")]
+    [InlineData("BELOW", SensorRangeSide.Below, "BELOW")]
+    [InlineData("high", null, "high")]
+    public void TheSideOfTheSensorsRangeIsReadByNameAndServedAsSent(string sent, SensorRangeSide? read, string served)
+    {
+        var kept = SensorGlucoseWireFields.Keep(new Entry { OutsideSensorRange = sent }, null);
+        var side = SensorGlucoseWireFields.ParseRangeSide(sent);
+
+        side.Should().Be(read);
+        EntryProjection.FromSensorGlucose(new SensorGlucose { Mgdl = 401, OutsideSensorRange = side, AdditionalProperties = kept })
+            .OutsideSensorRange.Should().Be(served);
+        SensorGlucoseWireFields.Settled(kept, null, null, side).Should().BeSameAs(kept);
+    }
+
+    [Fact]
+    public void ASideALaterWriteChanged_WinsOverTheKeptUpload()
+    {
+        var kept = SensorGlucoseWireFields.Keep(new Entry { OutsideSensorRange = "above" }, null);
+
+        SensorGlucoseWireFields.Settled(kept, null, null, null).Should().BeNull();
+        EntryProjection.FromSensorGlucose(new SensorGlucose { Mgdl = 150, AdditionalProperties = kept })
+            .OutsideSensorRange.Should().BeNull();
     }
 }

@@ -62,11 +62,20 @@ public static class MyFitnessPalConstants
 
     public const string SyncFoodDiaryEntriesOperationName = "SyncFoodDiaryEntries";
 
+    /// <summary>The type of an entry the diary still has; one in any other state carries no fields but its id.</summary>
+    public const string ActiveEntryType = "ActiveFoodDiaryEntry";
+
     /// <summary>
     ///     Edges requested per page. The server caps this at 100; larger values are silently
     ///     clamped, so ask for the maximum to keep the initial history walk short.
     /// </summary>
     public const int PageSize = 100;
+
+    /// <summary>
+    ///     A start before any diary, for a read of the whole of it: a range that names no lower bound and
+    ///     a re-correction both begin here.
+    /// </summary>
+    public static readonly DateTime DiaryStart = DateTime.UnixEpoch;
 
     /// <summary>
     ///     Upper bound on pages fetched in a single sync, so a corrupt cursor cannot loop forever.
@@ -76,11 +85,11 @@ public static class MyFitnessPalConstants
     /// <summary>
     ///     How often the lookahead is set aside and the diary is read all the way back to its first
     ///     entry. Only such a read establishes that an entry was deleted rather than merely not
-    ///     seen; it costs one request per hundred entries of history.
+    ///     seen; it costs one request per hundred entries of history, and as many again to confirm one.
     /// </summary>
     public static readonly TimeSpan FullWalkInterval = TimeSpan.FromDays(1);
 
-    /// <summary>The resume-state key under which the last completed full walk is recorded.</summary>
+    /// <summary>The resume-state key under which the last full walk that withdrew deleted entries is recorded.</summary>
     public const string FullWalkStamp = "full-walk";
 
     /// <summary>

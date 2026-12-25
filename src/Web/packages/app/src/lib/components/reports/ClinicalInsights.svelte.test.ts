@@ -5,7 +5,7 @@ import ClinicalInsights from "./ClinicalInsights.svelte";
 
 describe("ClinicalInsights", () => {
   it("says in words what kind of insight each card is, not only by its icon and colour", async () => {
-    render(ClinicalInsights, {
+    await render(ClinicalInsights, {
       analysis: {
         clinicalAssessment: {
           strengths: [

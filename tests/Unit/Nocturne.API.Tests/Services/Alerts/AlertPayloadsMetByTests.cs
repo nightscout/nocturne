@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.V4;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Services.Alerts;
@@ -28,7 +29,7 @@ public class AlertPayloadsMetByTests
     };
 
     private static AlertPayload Build(IReadOnlyList<AlertMetPoint>? metBy) =>
-        AlertPayloads.Build(Rule, Sensor, Tenant, Guid.NewGuid(), Guid.NewGuid(), null, 1, Now, metBy);
+        AlertPayloads.Build(Rule, Sensor, Tenant, Guid.NewGuid(), Guid.NewGuid(), null, 1, Now) with { MetBy = metBy };
 
     [Fact]
     public void The_payload_names_the_curve_and_point_that_met_the_rule()
@@ -62,9 +63,33 @@ public class AlertPayloadsMetByTests
     [Fact]
     public void Nothing_met_leaves_the_member_out()
     {
-        JsonSerializer.SerializeToElement(Build([])).TryGetProperty("MetBy", out _).Should().BeFalse();
         JsonSerializer.SerializeToElement(Build(null)).TryGetProperty("MetBy", out _).Should().BeFalse();
     }
+
+    /// <summary>What is stored with the alert reads back as it was, and is what the web app reads in a notification.</summary>
+    [Fact]
+    public void Stored_points_read_back()
+    {
+        AlertMetPoint[] points =
+        [
+            new(0, AlertConditionType.Predicted, ForecastCurve.Cob, 20, 65m),
+            new(4, AlertConditionType.Threshold, null, null, 66m, 70m, AlertLimitFact.TargetLow, -10m),
+        ];
+
+        var stored = AlertMetPoints.ToJson(points)!.Value.GetRawText();
+
+        stored.Should().Contain("\"leafId\":0").And.Contain("\"curve\":\"cob\"").And.Contain("\"limitFact\":\"target_low\"");
+        AlertMetPoints.Read(stored).Should().Equal(points);
+        AlertMetPoints.ToJson([]).Should().BeNull();
+        AlertMetPoints.ToJson(null).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""[{"leafId":0,"kind":"a_newer_kind","value":65}]""")]
+    [InlineData("{}")]
+    public void Stored_points_this_build_cannot_read_are_none(string? stored) =>
+        AlertMetPoints.Read(stored).Should().BeEmpty();
 
     /// <summary>
     /// The engine's wire names map to the host's members; an entry of a kind, curve or limit fact this
@@ -81,12 +106,40 @@ public class AlertPayloadsMetByTests
             new RustMetPoint(3, "future_leaf", null, null, 1m),
             new RustMetPoint(4, "threshold", null, null, 66m, 70m, "target_low", -10m),
             new RustMetPoint(5, "threshold", null, null, 76m, 80m, "max_iob"),
-        ]);
+        ], latestOutside: null);
 
         points.Should().Equal(
             new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Zt, 25, 62.5m),
             new AlertMetPoint(1, AlertConditionType.EventualGlucose, null, null, 75m),
             new AlertMetPoint(4, AlertConditionType.Threshold, null, null, 66m, 70m, AlertLimitFact.TargetLow, -10m));
-        RustEnvelopeMapper.MetByFromWire(null).Should().BeEmpty();
+        RustEnvelopeMapper.MetByFromWire(null, null).Should().BeEmpty();
+    }
+
+    /// <summary>A flat rate between two stand-ins says nothing about glucose, so only a rate that draws a slope is sent.</summary>
+    [Theory]
+    [InlineData(SensorRangeSide.Above, 0.0, null)]
+    [InlineData(SensorRangeSide.Below, -1.0, null)]
+    [InlineData(SensorRangeSide.Above, 2.5, 2.5)]
+    [InlineData(null, 0.0, 0.0)]
+    public void The_payload_says_the_side_and_no_flat_rate_beside_it(SensorRangeSide? side, double rate, double? sent)
+    {
+        var payload = AlertPayloads.Build(
+            Rule, Sensor with { LatestValue = 401m, LatestOutsideSensorRange = side, TrendRate = (decimal)rate },
+            Tenant, Guid.NewGuid(), Guid.NewGuid(), null, 1, Now);
+
+        payload.GlucoseValue.Should().Be(401m, "a receiver of the payload still gets the number");
+        payload.OutsideSensorRange.Should().Be(side);
+        payload.TrendRate.Should().Be((decimal?)sent);
+    }
+
+    [Fact]
+    public void Every_glucose_point_takes_the_side_of_the_reading_and_carbs_do_not()
+    {
+        var points = RustEnvelopeMapper.MetByFromWire(
+            [new RustMetPoint(0, "threshold", null, null, 401m, 180m, "target_high"), new RustMetPoint(1, "predicted", "iob", 20, 390m), new RustMetPoint(2, "carbs_required", null, null, 12m)],
+            SensorRangeSide.Above);
+
+        points.Select(p => p.OutsideSensorRange).Should().Equal(SensorRangeSide.Above, SensorRangeSide.Above, null);
+        AlertMetPoints.Read(AlertMetPoints.ToJson(points)!.Value.GetRawText()).Should().Equal(points);
     }
 }

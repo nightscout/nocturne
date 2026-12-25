@@ -255,10 +255,11 @@
             onclick={() => (paused = !paused)}
             aria-label={paused ? "Play" : "Pause"}
           >
-            {#if paused}<Play size={18} aria-hidden="true" />{:else}<Pause
-                size={18}
-                aria-hidden="true"
-              />{/if}
+            {#if paused}
+              <Play size={18} aria-hidden="true" />
+            {:else}
+              <Pause size={18} aria-hidden="true" />
+            {/if}
           </Button>
           {#if closeHref}
             <Button

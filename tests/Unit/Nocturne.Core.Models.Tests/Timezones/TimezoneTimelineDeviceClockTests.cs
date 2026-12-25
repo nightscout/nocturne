@@ -65,6 +65,29 @@ public class TimezoneTimelineDeviceClockTests
     }
 
     [Fact]
+    public void AFallbackEntryAppliesOnlyBeforeTheFirstAssertedEntry()
+    {
+        var timeline = new TimezoneTimeline(
+            [Entry("Europe/Madrid", new DateTime(2026, 4, 9))],
+            fallbackEntries: [Origin("America/New_York"), Entry("Australia/Sydney", new DateTime(2026, 4, 20))]);
+
+        timeline.ToUtc(Utc(4, 8, 14)).Should().Be(Utc(4, 8, 18));
+        timeline.ToUtc(Utc(4, 10, 14)).Should().Be(Utc(4, 10, 12));
+        timeline.ToUtc(Utc(4, 21, 14)).Should().Be(Utc(4, 21, 12));
+    }
+
+    [Fact]
+    public void ASegmentOverridesAFallbackEntryWhateverItsStart()
+    {
+        var timeline = new TimezoneTimeline(
+            [], null, [AprilSegment],
+            [Origin("Europe/London"), Entry("America/New_York", new DateTime(2026, 4, 9))]);
+
+        timeline.ToUtc(Utc(4, 11, 14)).Should().Be(Utc(4, 11, 12));
+        timeline.ToUtc(Utc(4, 20, 14)).Should().Be(Utc(4, 20, 18));
+    }
+
+    [Fact]
     public void OpenEndedSegment_AppliesFromItsStartOnward()
     {
         var open = new DeviceClockSegment { FromUtc = Utc(4, 10, 0), ToUtc = null, OffsetMinutes = 120 };

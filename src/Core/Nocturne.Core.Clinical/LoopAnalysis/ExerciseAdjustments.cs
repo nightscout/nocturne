@@ -57,23 +57,24 @@ public static class ExerciseAdjustments
     /// <paramref name="openEnd"/>.
     /// </summary>
     /// <remarks>
-    /// The name is the first of the metadata's <c>name</c> (a device status override), <c>reason</c>
-    /// (a treatment) and <c>reasonDisplay</c>, else a state that is not one of the category's own
+    /// The name is <see cref="StateSpan.GivenName"/>, else a state that is not one of the category's own
     /// states. A temporary target's range is <c>targetBottom</c> to <c>targetTop</c> in the units
     /// <see cref="TemporaryTargetUnits"/> reads them in; an override's is its <c>correctionRange</c>,
     /// its device status <c>currentCorrectionRange</c>, else the same target fields, and its insulin
     /// percentage is <see cref="StateSpanMetadataExtensions.OverrideScaleFactor"/>.
     /// </remarks>
-    public static AdjustmentReading? Read(StateSpan span, long openEnd)
+    public static AdjustmentReading? Read(StateSpan span, long openEnd) =>
+        Read(span, new MillsInterval(span.StartMills, span.EndMills ?? openEnd));
+
+    private static AdjustmentReading? Read(StateSpan span, MillsInterval interval)
     {
-        var interval = new MillsInterval(span.StartMills, span.EndMills ?? openEnd);
         if (interval.End <= interval.Start)
             return null;
 
         var metadata = span.Metadata;
         switch (span.Category)
         {
-            case StateSpanCategory.TemporaryTarget when span.State != nameof(TemporaryTargetState.Cancelled):
+            case StateSpanCategory.TemporaryTarget when !TemporaryTargetStates.IsCancelled(span.State):
             {
                 var (low, high) = Mgdl(metadata.TryReadDecimal("targetBottom"), metadata.TryReadDecimal("targetTop"), metadata.TryReadString("units"));
                 return Reading(AdjustmentKind.TemporaryTarget, Name(span, Enum.GetNames<TemporaryTargetState>()), low, high, null, interval);
@@ -93,7 +94,7 @@ public static class ExerciseAdjustments
         }
     }
 
-    /// <summary>A Loop override preset as an identity, as <see cref="Read"/> would read a span it ran as.</summary>
+    /// <summary>A Loop override preset as an identity, as <see cref="Read(StateSpan, long)"/> would read a span it ran as.</summary>
     public static AdjustmentIdentity Preset(LoopOverridePreset preset, out AdjustmentIdentity values)
     {
         var (low, high) = Mgdl(
@@ -134,13 +135,14 @@ public static class ExerciseAdjustments
         marks.Marked.Contains(identity) || (NamedLikeExercise(identity) && !marks.NotExercise.Contains(identity));
 
     /// <summary>
-    /// <see cref="Read"/> of each of <paramref name="spans"/>, where a span still open ends at the start
-    /// of the next span of its category, else at <paramref name="openEnd"/>.
+    /// <see cref="Read(StateSpan, long)"/> of each of <paramref name="spans"/>. A temporary target ran as
+    /// <see cref="TemporaryTargetRuns"/> says, and an override still open ends at the start of the next one.
+    /// What nothing ended ends at <paramref name="openEnd"/>.
     /// </summary>
     /// <remarks>
-    /// The store ends an open span of these exclusive categories when a later one arrives, but an open
-    /// span from before that rule, or one whose successor came in out of order, can still be stored
-    /// open. Read without a range, every such span would run to now. Loop's two records of one
+    /// The store ends an open override when a later one arrives, but one from before that rule, or one
+    /// whose successor came in out of order, can still be stored open. Read without a range, every such
+    /// span would run to now. Loop's two records of one
     /// override (<see cref="StateSpanMetadataExtensions.IsSameOverrideAs"/>) do not end each other, as
     /// the store treats them.
     /// </remarks>
@@ -149,6 +151,14 @@ public static class ExerciseAdjustments
         var readings = new List<AdjustmentReading>();
         foreach (var category in spans.GroupBy(s => s.Category))
         {
+            if (category.Key == StateSpanCategory.TemporaryTarget)
+            {
+                readings.AddRange(TemporaryTargetRuns.Of(category)
+                    .Select(run => Read(run.Span, new MillsInterval(run.Span.StartMills, run.EndMills ?? openEnd)))
+                    .OfType<AdjustmentReading>());
+                continue;
+            }
+
             var ordered = category.OrderBy(s => s.StartMills).ToList();
             for (var i = 0; i < ordered.Count; i++)
             {
@@ -256,12 +266,8 @@ public static class ExerciseAdjustments
 
     private static string? Name(StateSpan span, string[] ownStates)
     {
-        var metadata = span.Metadata;
-        foreach (var key in (string[])["name", "reason", "reasonDisplay"])
-        {
-            if (metadata.TryReadString(key) is { } value && AdjustmentIdentity.PresetName(value) is not null)
-                return value;
-        }
+        if (span.GivenName is { } given)
+            return given;
         return span.State is { Length: > 0 } state && !ownStates.Contains(state, StringComparer.OrdinalIgnoreCase)
             ? state
             : null;

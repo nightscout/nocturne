@@ -365,6 +365,22 @@ public class NocturneRemoteHeartRateSleepTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_ASleepStageOutsideItsSessionOrEndingBeforeItStarts_IsCopiedAsTheRemoteHoldsIt()
+    {
+        var remote = new RemoteFake { StageMinutes = [(-10, 30), (60, 30), (470, 500)] }.WithSleep(2);
+        var fixture = new Fixture(remote);
+
+        var result = await fixture.SyncAsync(SyncDataType.Sleep);
+
+        result.Success.Should().BeTrue();
+        var stored = fixture.Publisher.Stored.Values.Cast<SleepSession>().ToList();
+        stored.Should().HaveCount(2);
+        foreach (var session in stored)
+            session.Stages!.Select(s => ((s.StartTime - session.StartTime).TotalMinutes, (s.EndTime - session.StartTime).TotalMinutes))
+                .Should().Equal((-10d, 30d), (60d, 30d), (470d, 500d));
+    }
+
+    [Fact]
     public async Task SyncDataAsync_ASecondSleepSyncOfTheSameRange_StoresNoDuplicates()
     {
         var remote = new RemoteFake().WithSleep(3);
@@ -510,6 +526,9 @@ public class NocturneRemoteHeartRateSleepTests
 
         internal HttpStatusCode? SleepStatus { get; set; }
 
+        /// <summary>The stages of every session, in minutes from its start.</summary>
+        internal (int From, int To)[] StageMinutes { get; init; } = [(0, 480)];
+
         internal static string HeartRateId(int index) => $"hr-{index}";
 
         internal static string SleepId(int index) => $"0199aaaa-bbbb-7ccc-8ddd-{index:D12}";
@@ -632,11 +651,13 @@ public class NocturneRemoteHeartRateSleepTests
             ], 0, 3);
         }
 
-        private static string SessionJson(string id, DateTime start, bool detail)
+        private string SessionJson(string id, DateTime start, bool detail)
         {
             var end = start.AddHours(8);
+            var stages = string.Join(",", StageMinutes.Select((s, i) =>
+                $$"""{"startTime":"{{Iso(start.AddMinutes(s.From))}}","endTime":"{{Iso(start.AddMinutes(s.To))}}","ordinal":{{i}}}"""));
             var children = detail
-                ? $$""","stages":[{"startTime":"{{Iso(start)}}","endTime":"{{Iso(end)}}","ordinal":0}],"biometricSamples":[{"timestamp":"{{Iso(start)}}","heartRate":55}]"""
+                ? $$""","stages":[{{stages}}],"biometricSamples":[{"timestamp":"{{Iso(start)}}","heartRate":55}]"""
                 : string.Empty;
             return $$"""{"id":"{{id}}","startTime":"{{Iso(start)}}","endTime":"{{Iso(end)}}","durationMs":28800000,"totalSleepMs":28800000{{children}}}""";
         }

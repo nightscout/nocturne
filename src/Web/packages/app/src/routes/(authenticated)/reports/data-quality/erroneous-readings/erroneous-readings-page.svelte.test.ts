@@ -137,7 +137,7 @@ describe("erroneous readings page", () => {
   it("says so when the sensor marked nothing as not reliable", async () => {
     show([]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     await expect.element(page.getByText(/did not mark a reading as not reliable/)).toBeVisible();
   });
@@ -145,7 +145,7 @@ describe("erroneous readings page", () => {
   it("shows no reading figures, and says why, to a caller whose access has no glucose", async () => {
     show([], false);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     await expect.element(page.getByText(/Trio did not report a sensor problem/)).toBeVisible();
     await expect.element(page.getByText("Episodes", { exact: true })).toBeVisible();
@@ -160,7 +160,7 @@ describe("erroneous readings page", () => {
   it("shows a day with only single invalid readings, which make no episode", async () => {
     show([day("2026-10-19", [], [monday, monday + 60 * minute, monday + 120 * minute])]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     await expect.element(page.getByText("3 on their own", { exact: true })).toBeVisible();
     await expect.element(page.getByText("3 invalid readings · 3 on their own")).toBeVisible();
@@ -173,11 +173,11 @@ describe("erroneous readings page", () => {
       day("2026-10-19", [episode(monday, 17, 45, 88)], [monday + 300 * minute]),
     ]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     const cards = page.getByText(/^(Monday|Thursday)/);
-    await expect.element(cards.first()).toHaveTextContent(/Thursday/);
-    await expect.element(cards.nth(1)).toHaveTextContent(/Monday/);
+    await expect.element(cards.first()).toMatchTextContent(/Thursday/);
+    await expect.element(cards.nth(1)).toMatchTextContent(/Monday/);
     await expect.element(page.getByText("1 episode · 8 invalid readings")).toBeVisible();
     await expect
       .element(page.getByText("1 episode · 18 invalid readings · 1 on its own"))
@@ -195,11 +195,11 @@ describe("erroneous readings page", () => {
       ]),
     ]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     await expect
       .element(page.getByTestId("chart-summary"))
-      .toHaveTextContent("Glucose chart for the day with 2 shaded sensor error episodes.");
+      .toMatchTextContent("Glucose chart for the day with 2 shaded sensor error episodes.");
   });
 
   it("draws one day's chart at a time, the newest first", async () => {
@@ -208,7 +208,7 @@ describe("erroneous readings page", () => {
       day("2026-10-19", [episode(monday, 17, 45, 88)]),
     ]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     const legend = page.getByText("Finger stick", { exact: true });
     const showChart = page.getByRole("button", { name: "Show chart" });
@@ -230,7 +230,7 @@ describe("erroneous readings page", () => {
     ]);
     document.documentElement.classList.add(PRINT_LAYOUT_CLASS);
     try {
-      render(ErroneousReadingsPage);
+      await render(ErroneousReadingsPage);
 
       const legend = page.getByText("Finger stick", { exact: true });
       await expect.element(legend.nth(1)).toBeVisible();
@@ -250,7 +250,7 @@ describe("erroneous readings page", () => {
       ]),
     ]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     await expect
       .element(page.getByText("Marked as not accurate", { exact: true }).first())
@@ -268,13 +268,13 @@ describe("erroneous readings page", () => {
     canWriteGlucose(true);
     show([day("2026-10-22", [episode(thursday, 8, 200, 260)])]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
     await page.getByRole("button", { name: "Mark a period" }).click();
 
     await expect.element(page.getByText("Period to mark", { exact: true })).toBeVisible();
     await expect
       .element(page.getByTestId("chart-summary"))
-      .toHaveTextContent("1 shaded sensor error episode.");
+      .toMatchTextContent("1 shaded sensor error episode.");
 
     await page.getByTestId("brush-two-to-three").click();
     const from = Date.parse("2026-10-22T00:00:00Z");
@@ -295,14 +295,14 @@ describe("erroneous readings page", () => {
     const start = thursday + 120 * minute;
     show([day("2026-10-22", [episode(thursday, 8, 200, 260), mark("mark-1", start, 30)])]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     await expect
       .element(page.getByText("1 episode · 1 marked period · 8 invalid readings"))
       .toBeVisible();
     await expect
       .element(page.getByTestId("chart-summary"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Glucose chart for the day with 1 shaded sensor error episode. 1 marked period is shaded."
       );
     await expect.element(page.getByText("30 min", { exact: true }).first()).toBeVisible();
@@ -341,7 +341,7 @@ describe("erroneous readings page", () => {
       ]),
     ]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
 
     await expect
       .element(page.getByRole("button", { name: "Remove the mark" }).nth(1))
@@ -360,7 +360,7 @@ describe("erroneous readings page", () => {
     const today = new Date().toISOString().slice(0, 10);
     show([day(today, [])]);
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
     await page.getByRole("button", { name: "Mark a period" }).click();
     await page.getByTestId("brush-to-day-end").click();
 
@@ -373,7 +373,7 @@ describe("erroneous readings page", () => {
     show([day("2026-10-22", [episode(thursday, 8, 200, 260)])]);
     marks.day.mockReturnValue(day("2026-10-20", []));
 
-    render(ErroneousReadingsPage);
+    await render(ErroneousReadingsPage);
     await page.getByLabelText("Day to mark").fill("2026-10-20");
 
     await vi.waitFor(() => expect(marks.day).toHaveBeenCalledWith({ date: "2026-10-20" }));

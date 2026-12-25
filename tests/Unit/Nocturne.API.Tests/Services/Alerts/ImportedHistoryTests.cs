@@ -56,6 +56,21 @@ public class ImportedHistoryTests
     }
 
     /// <summary>
+    /// A tenant whose one stream names no writer, source or device still has its first import told from
+    /// the readings that came live after it.
+    /// </summary>
+    [Fact]
+    public async Task A_reading_of_no_connection_is_imported_when_dated_before_the_tenants_earliest_arrival()
+    {
+        _streams = [new(null, null, null, T0)];
+        var imported = new GlucoseStreamReading(Guid.NewGuid(), T0.AddMinutes(-5), null, null, null);
+        var live = new GlucoseStreamReading(Guid.NewGuid(), T0.AddMinutes(5), null, null, null);
+        Window(imported, live);
+
+        (await Sut().InAsync(T0.AddDays(-1), T0.AddDays(1), default)).Should().BeEquivalentTo([imported.Id]);
+    }
+
+    /// <summary>
     /// A restore is announced as a creation of a row stored long before the write, and can move a
     /// first arrival earlier, so it drops the map; a reading stored by the write itself does not.
     /// </summary>

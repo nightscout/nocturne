@@ -126,14 +126,13 @@
     </dl>
 
     {#if subdomain?.canChange && !isDemo}
-      <Button variant="outline" onclick={openDialog} disabled={waitUntil !== null}
-        >Change address</Button
-      >
+      <Button variant="outline" onclick={openDialog} disabled={waitUntil !== null}>
+        Change address
+      </Button>
       {#if waitUntil}
         <p class="text-sm text-muted-foreground">
-          You can change the address one time each hour. You can change it again at {formatClock(
-            waitUntil
-          )}.
+          You can change the address one time each hour. You can change it again at
+          {formatClock(waitUntil)}.
         </p>
       {/if}
     {:else if subdomain}
@@ -154,8 +153,9 @@
 
     <Alert.Root variant="destructive">
       <AlertTriangle class="h-4 w-4" />
-      <Alert.Title>WARNING: Apps that use the old address stop sending and showing data</Alert.Title
-      >
+      <Alert.Title>
+        WARNING: Apps that use the old address stop sending and showing data
+      </Alert.Title>
       <Alert.Description>
         <p>After the change, put the new address into each of these:</p>
         <ul class="mt-2 list-disc space-y-1 pl-5">

@@ -186,6 +186,123 @@ async function loadPlayer() {
   return { ...player, vibrate, locks, gate, flush, stoppedVibration, setVisibility };
 }
 
+describe("a sound whose volume rises", () => {
+  const RISING = { ...WARNING, volume: 100, ascending: true, startVolume: 20, vibrate: false };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** How long a built-in sound plays, in ms. */
+  async function builtInLength(options: object): Promise<number> {
+    const p = await loadPlayer();
+    const from = performance.now();
+    let length = -1;
+    void p
+      .playAlarmSound("alarm-urgent", { ...RISING, ...options })
+      .then(() => (length = performance.now() - from));
+    await vi.advanceTimersByTimeAsync(120_000);
+    return length;
+  }
+
+  it("plays through the rise, then at its maximum for as long as it plays without one", async () => {
+    const steady = await builtInLength({ ascending: false });
+    const rising = await builtInLength({ ascendDurationSeconds: 30 });
+
+    expect(steady).toBeLessThan(4_000);
+    expect(rising).toBeGreaterThanOrEqual(30_000 + steady);
+    expect(rising).toBeLessThan(30_000 + 2 * steady);
+  });
+
+  it("takes 30 seconds for a rise that states no time", async () => {
+    expect(await builtInLength({})).toBeGreaterThan(30_000);
+  });
+
+  it("plays its usual length when the volume starts at its maximum or the rise takes no time", async () => {
+    const steady = await builtInLength({ ascending: false });
+
+    expect(await builtInLength({ startVolume: 100 })).toBe(steady);
+    expect(await builtInLength({ ascendDurationSeconds: 0 })).toBe(steady);
+  });
+
+  it("keeps a minimum duration that is longer than the rise", async () => {
+    expect(await builtInLength({ minDurationSeconds: 60 })).toBeGreaterThanOrEqual(59_000);
+  });
+
+  it("stops in the rise when it is stopped", async () => {
+    const p = await loadPlayer();
+    let done = false;
+    const playback = p.startAlarmSound("alarm-urgent", RISING)!;
+    void playback.done.then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(done).toBe(false);
+
+    playback.stop();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(done).toBe(true);
+  });
+
+  /** Plays the custom sound as one of `playMs`, and gives its element, whose `plays` counts. */
+  async function custom(options: object, playMs: number) {
+    const p = await loadPlayer();
+    const state = { plays: 0, done: false, audio: undefined as FakeAudio | undefined };
+    vi.stubGlobal(
+      "Audio",
+      class extends FakeAudio {
+        play = async () => {
+          state.audio = this;
+          state.plays++;
+          setTimeout(() => this.onended?.(), playMs);
+        };
+      }
+    );
+    const playback = p.startAlarmSound(CUSTOM_ID, { ...RISING, ...options })!;
+    void playback.done.then(() => (state.done = true));
+    await p.flush();
+    return { state, playback };
+  }
+
+  it("repeats a custom sound until it has played once at its maximum", async () => {
+    const { state } = await custom({ ascendDurationSeconds: 30 }, 2_000);
+    expect(state.audio!.volume).toBeCloseTo(0.2, 1);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(state.audio!.volume).toBeCloseTo(0.6, 1);
+    await vi.advanceTimersByTimeAsync(15_100);
+    expect(state.audio!.volume).toBe(1);
+    expect(state.done).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(state.done).toBe(true);
+    expect(state.plays).toBe(16);
+  });
+
+  it("does not repeat a custom sound that is long at its maximum already", async () => {
+    const { state } = await custom({ ascendDurationSeconds: 30 }, 180_000);
+    await vi.advanceTimersByTimeAsync(200_000);
+
+    expect(state).toMatchObject({ plays: 1, done: true });
+  });
+
+  it("plays a custom sound whose volume does not rise once", async () => {
+    const { state } = await custom({ ascending: false }, 2_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(state).toMatchObject({ plays: 1, done: true });
+    expect(state.audio!.volume).toBe(1);
+  });
+
+  it("does not play a custom sound again after it is stopped", async () => {
+    const { state, playback } = await custom({}, 2_000);
+    playback.stop();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(state).toMatchObject({ plays: 1, done: true });
+  });
+});
+
 describe("a vibration without a sound", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

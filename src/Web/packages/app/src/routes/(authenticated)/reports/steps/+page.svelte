@@ -56,16 +56,19 @@
       {
         label: "Total steps",
         value: stepSummary ? formatNumber(stepSummary.totalSteps ?? 0) : "--",
+        // @wc-include
         unit: "steps",
       },
       {
         label: "Daily average",
         value: stepSummary ? formatNumber(stepSummary.dailyAverage ?? 0) : "--",
+        // @wc-include
         unit: "steps/day",
       },
       {
         label: "Period",
         value: stepSummary ? String(stepSummary.dayCount ?? 0) : "--",
+        // @wc-include
         unit: "days",
       },
     ]}

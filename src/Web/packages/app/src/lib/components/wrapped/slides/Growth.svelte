@@ -61,13 +61,14 @@
     {#if focus}
       <div class="state">
         {#key later}
-          <span class="text-wrapped-fig font-bold tabular-nums state-fig wrapped-rise"
-            >{figureText(growth.figure, later ? to : from)}</span
-          >
+          <span class="text-wrapped-fig font-bold tabular-nums state-fig wrapped-rise">
+            {figureText(growth.figure, later ? to : from)}
+          </span>
           <span
             class="state-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
-            >{later ? "Last 90 days" : "First 90 days"}</span
           >
+            {later ? "Last 90 days" : "First 90 days"}
+          </span>
         {/key}
       </div>
       <p
@@ -78,7 +79,8 @@
         Each dot is 1% of your time.
         {growth.better === WrappedDirection.Up
           ? "More time where you want to be."
-          : "Less time out of range."} You did that.
+          : "Less time out of range."}
+        You did that.
       </p>
     {:else}
       <div
@@ -94,8 +96,8 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
         style:--d="2600ms"
       >
-        {per === 10 ? "Each dot is 0.1%." : "Each dot is 1%."} Lower is better, and you got it lower.
-        You did that.
+        {per === 10 ? "Each dot is 0.1%." : "Each dot is 1%."} Lower is better, and you got it
+        lower. You did that.
       </p>
     {/if}
   </SlideBody>
@@ -120,17 +122,19 @@
         style:--d="1500ms"
       >
         {#each [0, 30, 60, 90] as m (m)}
-          <span class="left-(--left)" style:--left="{backX(m) * 100}%"
-            >{minutesText(m, m === BACK.max)}</span
-          >
+          <span class="left-(--left)" style:--left="{backX(m) * 100}%">
+            {minutesText(m, m === BACK.max)}
+          </span>
         {/each}
       </div>
     </div>
     <div class="back-fig wrapped-rise" style:--d="2000ms">
       <span
         class="text-wrapped-fig font-bold tabular-nums"
-        use:countUp={{ to: median, ms: 1400, delay: 2000 }}>{numberText(median)}</span
+        use:countUp={{ to: median, ms: 1400, delay: 2000 }}
       >
+        {numberText(median)}
+      </span>
       <span class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82">
         minutes, typically, from the start of a low to back above {glucoseText(70, view.unit)}
         {view.unitLabel}. Each dot is one low, placed by the minutes it took.

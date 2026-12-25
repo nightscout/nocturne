@@ -1,9 +1,9 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -16,7 +16,7 @@ public class GlookoFoodEnergyTests
 {
     private readonly GlookoV4TreatmentMapper _mapper = new(
         "glooko-connector",
-        new GlookoTimeMapper(new GlookoConnectorConfiguration(), NullLogger.Instance),
+        OneZoneGlookoTime.Unzoned(),
         NullLogger.Instance);
 
     [Fact]

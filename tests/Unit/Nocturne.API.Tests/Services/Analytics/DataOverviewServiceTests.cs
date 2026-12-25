@@ -1,10 +1,10 @@
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Tests.Shared.Mocks;
-using System.Linq.Expressions;
+using System.Data.Common;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -43,7 +43,7 @@ public class DataOverviewServiceTests : IDisposable
     private readonly CategoryReadContext _readContext = new();
     private readonly Mock<INocturneDbContextFactory> _factory = new();
     private readonly ListLogger<DataOverviewService> _logger = new();
-    private IInterceptor[] _interceptors = [];
+    private SqliteTestDatabase? _sqlite;
     private readonly string _dbName = $"data_overview_{Guid.NewGuid()}";
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
@@ -73,7 +73,9 @@ public class DataOverviewServiceTests : IDisposable
             .ReturnsAsync(() =>
             {
                 Interlocked.Increment(ref _contextsOpened);
-                var ctx = TestDbContextFactory.CreateInMemoryContext(_dbName, _interceptors);
+                if (_sqlite is not null)
+                    return _sqlite.CreateContext();
+                var ctx = TestDbContextFactory.CreateInMemoryContext(_dbName);
                 ctx.TenantId = TenantId;
                 return ctx;
             });
@@ -109,6 +111,18 @@ public class DataOverviewServiceTests : IDisposable
     public void Dispose()
     {
         _dbContext.Dispose();
+        _sqlite?.Dispose();
+    }
+
+    /// <summary>
+    /// Moves the service to a SQLite database whose commands <paramref name="interceptors"/> see, and returns a
+    /// context to seed it through. The in-memory store runs no commands, and an interceptor of its queries costs
+    /// a service provider for each instance, of the few EF allows a process.
+    /// </summary>
+    private NocturneDbContext UseSqlite(params IInterceptor[] interceptors)
+    {
+        _sqlite = TestDbContextFactory.CreateSqliteWithTenant(TenantId, interceptors: interceptors);
+        return _sqlite.CreateContext();
     }
 
     [Theory]
@@ -120,20 +134,19 @@ public class DataOverviewServiceTests : IDisposable
     [InlineData(nameof(CarbIntakeEntity))]
     public async Task YearSummary_PreservesStandaloneResultsAndSourceFailures(string? failedSource)
     {
+        await using var seed = failedSource is null ? UseSqlite() : UseSqlite(new FailedReads(failedSource));
         var timestamp = new DateTime(2024, 2, 29, 12, 0, 0, DateTimeKind.Utc);
         for (var i = 0; i < 80; i++)
         {
-            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Mgdl = 81 + i });
-            _dbContext.MeterGlucose.Add(new MeterGlucoseEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Mgdl = 201 + i });
-            _dbContext.Boluses.AddRange(
+            seed.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Mgdl = 81 + i });
+            seed.MeterGlucose.Add(new MeterGlucoseEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Mgdl = 201 + i });
+            seed.Boluses.AddRange(
                 new BolusEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Insulin = 2.345, BolusKind = "Manual" },
                 new BolusEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Insulin = 0.117, BolusKind = "Algorithm" });
-            _dbContext.TempBasals.Add(new TempBasalEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Rate = 1.13, Origin = "Pump" });
-            _dbContext.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Carbs = 30.257 });
+            seed.TempBasals.Add(new TempBasalEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Rate = 1.13, Origin = "Pump" });
+            seed.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.NewGuid(), Timestamp = timestamp.AddMinutes(i), Carbs = 30.257 });
         }
-        await _dbContext.SaveChangesAsync();
-        if (failedSource is not null)
-            _interceptors = [EntityQueryFailure.For(failedSource)];
+        await seed.SaveChangesAsync();
 
         var daily = await _service.GetDailySummaryAsync(2024);
         var gri = await _service.GetGriTimelineAsync(2024);
@@ -177,15 +190,23 @@ public class DataOverviewServiceTests : IDisposable
         _dbContext.TempBasals.AddRange(
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Device = "pump-a",
-                Origin = "Pump", DataSource = "pump-a",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc),
+                Rate = 1,
+                Device = "pump-a",
+                Origin = "Pump",
+                DataSource = "pump-a",
             },
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Device = "pump-b",
-                Origin = "Pump", DataSource = "pump-b",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc),
+                Rate = 1,
+                Device = "pump-b",
+                Origin = "Pump",
+                DataSource = "pump-b",
             });
         await _dbContext.SaveChangesAsync();
 
@@ -209,17 +230,120 @@ public class DataOverviewServiceTests : IDisposable
         result.Periods.Should().ContainSingle().Which.TotalDailyDose.Should().BeNull();
     }
 
-    [Fact]
-    public async Task GetGriTimelineAsync_ScheduledDeliveryStopsAtNow()
+    [Theory]
+    [InlineData("2024-06-16T12:00:00Z", 0.07, 15 * 24 - 1)]
+    [InlineData("2024-06-15T12:30:00Z", null, 0)]
+    public async Task GetGriTimelineAsync_AveragesOverTheDaysThatAreOver(string now, double? expected, double missingHours)
     {
         SeedGriReadings(2024, 6);
         await _dbContext.SaveChangesAsync();
-        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
-            new DateTimeOffset(2024, 6, 15, 12, 30, 0, TimeSpan.Zero));
 
-        var result = await ServiceWithBasalSchedule(time: time).GetGriTimelineAsync(2024);
+        var result = await ServiceWithBasalSchedule(time: At(now)).GetGriTimelineAsync(2024);
 
-        result.Periods.Single().TotalDailyDose.Should().Be(0.02);
+        result.Periods.Single().TotalDailyDose.Should().Be(expected, "the 1 U of 15 June counts once that day is over");
+        result.Periods.Single().BasalScheduleMissingHours.Should().Be(missingHours, "one hour of the days that are over has a schedule");
+    }
+
+    [Fact]
+    public async Task GetDailySummaryAsync_ScheduledDeliveryStopsAtNow()
+    {
+        SeedManualBolus(new DateTime(2024, 6, 15, 10, 0, 0, DateTimeKind.Utc));
+        await _dbContext.SaveChangesAsync();
+
+        var result = await ServiceWithBasalSchedule(time: At("2024-06-15T12:30:00Z")).GetDailySummaryAsync(2024);
+
+        result.Days.Should().ContainSingle().Which.TotalBasalUnits.Should().Be(0.5);
+    }
+
+    [Fact]
+    public async Task GetDailySummaryAsync_SaysForEachDayWhetherItsBasalIsExact_AndGivesADayOfScheduleOnlyNoRow()
+    {
+        SeedManualBolus(new DateTime(2024, 6, 15, 10, 0, 0, DateTimeKind.Utc));
+        SeedManualBolus(new DateTime(2024, 6, 16, 10, 0, 0, DateTimeKind.Utc));
+        _dbContext.TempBasals.Add(new TempBasalEntity
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
+            EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc),
+            Rate = 2,
+            Origin = "Pump",
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await ServiceWithBasalSchedule(allYear: true).GetDailySummaryAsync(2024);
+
+        result.Days.Select(d => (d.Date, d.TotalBasalUnits, d.IsBasalEstimated)).Should().Equal(
+            ("2024-06-15", 13, true), ("2024-06-16", 24, false));
+    }
+
+    [Fact]
+    public async Task GetGriTimelineAsync_AveragesTheDaysTheDailySummaryTotals()
+    {
+        SeedGriReadings(2024, 6);
+        _dbContext.TempBasals.Add(new TempBasalEntity
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc),
+            EndTimestamp = new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc),
+            Rate = 2,
+            Origin = "Pump",
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await ServiceWithBasalSchedule(allYear: true, time: At("2024-06-20T12:00:00Z")).GetGriTimelineAsync(2024);
+
+        var period = result.Periods.Should().ContainSingle().Which;
+        period.TotalDailyDose.Should().Be(5.74, "13 U on the 15th and 24 U on each of the next four days, over 19 days");
+        period.IsBasalEstimated.Should().BeTrue("the days before the loop's first record have no known basal");
+    }
+
+    [Fact]
+    public async Task GetDailySummaryAsync_WhenTheBasalReadFails_LeavesTheBasalUnknown()
+    {
+        await using var seed = UseSqlite(new FailedReads(nameof(TempBasalEntity)));
+        var noon = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+        seed.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = noon, Insulin = 4 });
+        seed.TempBasals.Add(new TempBasalEntity
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = noon,
+            EndTimestamp = noon.AddHours(1),
+            Rate = 1,
+            Origin = "Pump",
+        });
+        await seed.SaveChangesAsync();
+
+        var day = (await _service.GetDailySummaryAsync(2024)).Days.Should().ContainSingle().Which;
+
+        (day.TotalBolusUnits, day.TotalBasalUnits, day.IsBasalEstimated).Should().Be(((double?)4, (double?)null, true));
+    }
+
+    [Fact]
+    public async Task TwoCgmsWornTogether_AreOneStreamInEveryYearFigure()
+    {
+        SeedGriReadings(2024, 6);
+        SeedGriReadings(2024, 6, mgdl: 240, source: "second-sensor", secondary: true);
+        await _dbContext.SaveChangesAsync();
+
+        (await _service.GetDailySummaryAsync(2024)).Days.Should().ContainSingle().Which.AverageGlucoseMgdl.Should().Be(120);
+        (await _service.GetGriTimelineAsync(2024)).Periods.Should().ContainSingle()
+            .Which.Should().Match<GriTimelinePeriod>(p => p.AverageGlucoseMgdl == 120 && p.ReadingCount == 72);
+        (await _service.GetEHbA1cTimelineAsync(2024)).Points.Should().NotBeEmpty()
+            .And.OnlyContain(p => p.WeightedAverageGlucoseMgdl == 120);
+    }
+
+    [Fact]
+    public async Task ACgmAskedForByName_IsReadThoughItIsTheSecondaryStream()
+    {
+        SeedGriReadings(2024, 6);
+        SeedGriReadings(2024, 6, mgdl: 240, source: "second-sensor", secondary: true);
+        await _dbContext.SaveChangesAsync();
+        string[] sources = ["second-sensor"];
+
+        (await _service.GetDailySummaryAsync(2024, sources)).Days.Should().ContainSingle().Which.AverageGlucoseMgdl.Should().Be(240);
+        (await _service.GetGriTimelineAsync(2024, sources)).Periods.Should().ContainSingle().Which.AverageGlucoseMgdl.Should().Be(240);
+        (await _service.GetEHbA1cTimelineAsync(2024, sources)).Points.Should().NotBeEmpty()
+            .And.OnlyContain(p => p.WeightedAverageGlucoseMgdl == 240);
     }
 
     [Fact]
@@ -231,17 +355,18 @@ public class DataOverviewServiceTests : IDisposable
         var result = await ServiceWithBasalSchedule().GetGriTimelineAsync(2024, ["sensor"]);
 
         result.Periods.Single().TotalDailyDose.Should().BeNull();
+        result.Periods.Single().IsBasalEstimated.Should().BeTrue();
     }
 
     [Fact]
-    public async Task GetGriTimelineAsync_BasalInjectionSuppressesScheduledFill()
+    public async Task GetGriTimelineAsync_ABasalInjectionCountsInsteadOfTheSchedule()
     {
         SeedGriReadings(2024, 6);
         await _dbContext.SaveChangesAsync();
 
         var result = await ServiceWithBasalSchedule(injection: true).GetGriTimelineAsync(2024);
 
-        result.Periods.Single().TotalDailyDose.Should().BeNull();
+        result.Periods.Single().TotalDailyDose.Should().Be(0.33, "the 10 U injected over 30 days");
     }
 
     [Fact]
@@ -257,30 +382,45 @@ public class DataOverviewServiceTests : IDisposable
         result.Periods.Select(p => p.TotalDailyDose).Should().Equal(0.03, 0.03);
     }
 
-    private void SeedGriReadings(int year, int month)
+    private static TimeProvider At(string now) =>
+        new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture));
+
+    private void SeedManualBolus(DateTime at) =>
+        _dbContext.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = at, Insulin = 1, BolusKind = "Manual" });
+
+    private void SeedGriReadings(int year, int month, double mgdl = 120, string source = "sensor", bool secondary = false)
     {
         var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
         for (var i = 0; i < 72; i++)
             _dbContext.SensorGlucose.Add(new SensorGlucoseEntity
             {
-                Id = Guid.NewGuid(), Timestamp = start.AddMinutes(i * 5), Mgdl = 120, DataSource = "sensor",
+                Id = Guid.NewGuid(),
+                Timestamp = start.AddMinutes(i * 5),
+                Mgdl = mgdl,
+                DataSource = source,
+                IsSecondaryStream = secondary,
             });
     }
 
-    private DataOverviewService ServiceWithBasalSchedule(bool spanOnlySuspension = false, TimeProvider? time = null, bool injection = false, bool acrossMonths = false)
+    private DataOverviewService ServiceWithBasalSchedule(bool spanOnlySuspension = false, TimeProvider? time = null, bool injection = false, bool acrossMonths = false, bool allYear = false, DateTime? injectedAt = null)
     {
         var segments = new Mock<IBasalSegmentService>();
         segments.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .Returns((long from, long to, CancellationToken _) => new[]
+            .Returns((long from, long to, CancellationToken _) => allYear ? new[] { new BasalSegment(from, to, 1, 1, "Default") }.ToAsyncEnumerable() : new[]
             {
                 new BasalSegment((acrossMonths ? new DateTime(2024, 6, 30, 23, 0, 0, DateTimeKind.Utc) : new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc)).ToMills(), (acrossMonths ? new DateTime(2024, 7, 1, 1, 0, 0, DateTimeKind.Utc) : new DateTime(2024, 6, 15, 13, 0, 0, DateTimeKind.Utc)).ToMills(), 1, 1, "Default"),
             }.ToAsyncEnumerable());
         var temps = new Mock<ITempBasalRepository>();
         var tempBasalRecords = _dbContext.TempBasals.Select(e => new Nocturne.Core.Models.V4.TempBasal
-            {
-                Id = e.Id, StartTimestamp = e.Timestamp, EndTimestamp = e.EndTimestamp,
-                Rate = e.Rate, Device = e.Device, DataSource = e.DataSource, Origin = Nocturne.Core.Models.V4.TempBasalOrigin.Manual,
-            }).ToArray();
+        {
+            Id = e.Id,
+            StartTimestamp = e.Timestamp,
+            EndTimestamp = e.EndTimestamp,
+            Rate = e.Rate,
+            Device = e.Device,
+            DataSource = e.DataSource,
+            Origin = Nocturne.Core.Models.V4.TempBasalOrigin.Manual,
+        }).ToArray();
         PumpDeliveryStores.HoldTempBasals(temps, tempBasalRecords);
         var spans = new Mock<IStateSpanRepository>();
         if (spanOnlySuspension)
@@ -296,7 +436,7 @@ public class DataOverviewServiceTests : IDisposable
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(injection ? [new Nocturne.Core.Models.V4.BasalInjection
             {
-                Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc), Units = 10,
+                Timestamp = injectedAt ?? new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc), Units = 10,
             }] : []);
         var reader = InsulinDeliveryReaders.Over(tempBasals: temps.Object, stateSpans: spans.Object,
             basalSegments: segments.Object, basalInjections: injections.Object, time: time);
@@ -316,6 +456,8 @@ public class DataOverviewServiceTests : IDisposable
     [InlineData(false)]
     public async Task YearSummary_PreservesTheOtherReportWhenOneContextFails(bool dailyFails)
     {
+        // Reads basal from its own stores, so each report takes one context of the sequence.
+        var service = ServiceWithBasalSchedule();
         var context = TestDbContextFactory.CreateInMemoryContext(_dbName);
         context.TenantId = TenantId;
         var sequence = _factory.SetupSequence(factory => factory.CreateAsync(It.IsAny<CancellationToken>()));
@@ -324,7 +466,7 @@ public class DataOverviewServiceTests : IDisposable
         else
             sequence.ReturnsAsync(context).ThrowsAsync(new TimeoutException("unavailable"));
 
-        var result = await _service.GetYearSummaryAsync(2024);
+        var result = await service.GetYearSummaryAsync(2024);
         (result.DailySummary is null).Should().Be(dailyFails);
         (result.GriTimeline is null).Should().Be(!dailyFails);
     }
@@ -361,7 +503,7 @@ public class DataOverviewServiceTests : IDisposable
                 new BolusEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Insulin = 2.34, BolusKind = "Manual" },
                 new BolusEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Insulin = 0.11, BolusKind = "Algorithm" });
             _dbContext.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Carbs = 30.25 });
-            _dbContext.TempBasals.Add(new TempBasalEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Rate = 1.2, EndTimestamp = null, Origin = "Pump" });
+            _dbContext.TempBasals.Add(new TempBasalEntity { Id = Guid.NewGuid(), Timestamp = timestamp, Rate = 6, EndTimestamp = timestamp.AddMinutes(1), Origin = "Pump" });
             _dbContext.BolusCalculations.Add(new BolusCalculationEntity { Id = Guid.NewGuid(), Timestamp = timestamp });
             _dbContext.Notes.Add(new NoteEntity { Id = Guid.NewGuid(), Timestamp = timestamp });
             _dbContext.DeviceEvents.Add(new DeviceEventEntity { Id = Guid.NewGuid(), Timestamp = timestamp, EventType = "SiteChange" });
@@ -1506,9 +1648,8 @@ public class DataOverviewServiceTests : IDisposable
 
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task GetDailySummaryAsync_TempBasalWithoutEndMills_UsesDefaultFiveMinuteDuration()
+    public async Task GetDailySummaryAsync_TempBasalWithoutAnEnd_RunsUntilTheNextOne()
     {
-        // TempBasal with no EndMills: 1.2 U/hr for default 5 min = 1.2 * (5*60*1000) / (1000*60*60) = 0.1U
         _dbContext.TempBasals.Add(new TempBasalEntity
         {
             Id = Guid.NewGuid(),
@@ -1518,13 +1659,22 @@ public class DataOverviewServiceTests : IDisposable
             Origin = "Algorithm",
             DataSource = "glooko"
         });
+        _dbContext.TempBasals.Add(new TempBasalEntity
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(June15_2024_Noon + 3600000).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(June15_2024_Noon + 7200000).UtcDateTime,
+            Rate = 0,
+            Origin = "Algorithm",
+            DataSource = "glooko"
+        });
         await _dbContext.SaveChangesAsync();
 
         var result = await _service.GetDailySummaryAsync(2024);
 
         result.Days.Should().ContainSingle();
         var day = result.Days[0];
-        day.TotalBasalUnits.Should().Be(0.1);
+        day.TotalBasalUnits.Should().Be(1.2);
     }
 
     [Fact]
@@ -1701,6 +1851,70 @@ public class DataOverviewServiceTests : IDisposable
         day.TotalBolusUnits.Should().Be(5.0);
         day.TotalBasalUnits.Should().Be(10.0);
         day.TotalDailyDose.Should().Be(15.0);
+    }
+
+    /// <summary>One hour at 3 U/h over a schedule of 1 U/h: 1 U of basal and 2 U of bolus, beside a bolus of 4 U.</summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task TheYear_AddsAnExtendedBolusGivenAsATempBasalToTheBolusesAndTheDose()
+    {
+        var noon = DateTimeOffset.FromUnixTimeMilliseconds(June15_2024_Noon).UtcDateTime;
+        SeedGriReadings(2024, 6);
+        _dbContext.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = noon, Insulin = 4 });
+        _dbContext.TempBasals.Add(new TempBasalEntity
+        {
+            Id = Guid.NewGuid(), Timestamp = noon, EndTimestamp = noon.AddHours(1), Rate = 3, ScheduledRate = 1, Origin = "ExtendedBolus",
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var day = (await _service.GetDailySummaryAsync(2024)).Days.Single(d => d.Date == "2024-06-15");
+        var june = (await _service.GetGriTimelineAsync(2024)).Periods.Single();
+
+        (day.TotalBolusUnits, day.TotalBasalUnits, day.TotalDailyDose).Should().Be((6, 1, 7));
+        june.TotalDailyDose.Should().Be(0.23, "7 U over the 30 days of June");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task ADayWithBasalOnly_HasNoBolusTotal()
+    {
+        var day = (await ServiceWithBasalSchedule(injection: true).GetDailySummaryAsync(2024)).Days.Single();
+
+        (day.TotalBasalUnits, day.TotalBolusUnits, day.TotalDailyDose).Should().Be((10, null, 10));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task ADoseAtTheNewYear_CountsInTheYearItBegins()
+    {
+        var service = ServiceWithBasalSchedule(injection: true, injectedAt: new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        (await service.GetDailySummaryAsync(2024)).Days.Should().BeEmpty();
+        (await service.GetDailySummaryAsync(2025)).Days.Single().TotalBasalUnits.Should().Be(10);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetGriTimelineAsync_UnknownBasalOfToday_LeavesTheDaysThatAreOverExact()
+    {
+        SeedGriReadings(2024, 6);
+        _dbContext.TempBasals.AddRange(
+            new TempBasalEntity
+            {
+                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 5, 31, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 5, 31, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Origin = "Manual",
+            },
+            new TempBasalEntity
+            {
+                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 20, 8, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 20, 9, 0, 0, DateTimeKind.Utc), Rate = null, Origin = "Manual",
+            });
+        await _dbContext.SaveChangesAsync();
+
+        var june = (await ServiceWithBasalSchedule(allYear: true, time: At("2024-06-20T12:00:00Z")).GetGriTimelineAsync(2024))
+            .Periods.Single(p => p.TotalDailyDose is not null);
+
+        (june.TotalDailyDose, june.IsBasalEstimated).Should().Be((24, false));
     }
 
     [Fact]
@@ -2038,8 +2252,8 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetEHbA1cTimelineAsync_MeterGlucoseQueryFails_ReturnsSensorPointsUncached()
     {
-        _interceptors = [EntityQueryFailure.For(nameof(MeterGlucoseEntity))];
-        await using var _ = await SeedGlucoseAsync(sensorMgdl: 154.0, meterMgdl: 400.0);
+        await using var seed = UseSqlite(new FailedReads(nameof(MeterGlucoseEntity)));
+        await SeedGlucoseAsync(seed, sensorMgdl: 154.0, meterMgdl: 400.0);
 
         var result = await _service.GetEHbA1cTimelineAsync(2025);
 
@@ -2054,8 +2268,8 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetEHbA1cTimelineAsync_SensorGlucoseQueryFails_ThrowsRatherThanUsingFingersticks()
     {
-        _interceptors = [EntityQueryFailure.For(nameof(SensorGlucoseEntity))];
-        await using var _ = await SeedGlucoseAsync(sensorMgdl: 154.0, meterMgdl: 400.0);
+        await using var seed = UseSqlite(new FailedReads(nameof(SensorGlucoseEntity)));
+        await SeedGlucoseAsync(seed, sensorMgdl: 154.0, meterMgdl: 400.0);
 
         var timeline = () => _service.GetEHbA1cTimelineAsync(2025);
 
@@ -2067,7 +2281,7 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetEHbA1cTimelineAsync_NoCgmData_EstimatesFromFingersticks()
     {
-        await using var _ = await SeedGlucoseAsync(sensorMgdl: null, meterMgdl: 154.0);
+        await SeedGlucoseAsync(_dbContext, sensorMgdl: null, meterMgdl: 154.0);
 
         var result = await _service.GetEHbA1cTimelineAsync(2025);
 
@@ -2096,8 +2310,8 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetDailySummaryAsync_SensorGlucoseQueryFails_WithholdsAveragesAndKeepsTheRest()
     {
-        _interceptors = [EntityQueryFailure.For(nameof(SensorGlucoseEntity))];
-        await using var seed = await SeedGlucoseAsync(sensorMgdl: 154.0, meterMgdl: 400.0);
+        await using var seed = UseSqlite(new FailedReads(nameof(SensorGlucoseEntity)));
+        await SeedGlucoseAsync(seed, sensorMgdl: 154.0, meterMgdl: 400.0);
         seed.Boluses.Add(new BolusEntity
         {
             Id = Guid.NewGuid(),
@@ -2119,8 +2333,8 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetDailySummaryAsync_MeterGlucoseQueryFails_KeepsSensorAveragesAndTimeInRange()
     {
-        _interceptors = [EntityQueryFailure.For(nameof(MeterGlucoseEntity))];
-        await using var _ = await SeedGlucoseAsync(sensorMgdl: 154.0, meterMgdl: 400.0);
+        await using var seed = UseSqlite(new FailedReads(nameof(MeterGlucoseEntity)));
+        await SeedGlucoseAsync(seed, sensorMgdl: 154.0, meterMgdl: 400.0);
 
         var result = await _service.GetDailySummaryAsync(2025);
 
@@ -2132,8 +2346,8 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetGriTimelineAsync_MeterGlucoseQueryFails_KeepsSensorPeriods()
     {
-        _interceptors = [EntityQueryFailure.For(nameof(MeterGlucoseEntity))];
-        await using var _ = await SeedGlucoseAsync(sensorMgdl: 154.0, meterMgdl: 400.0, readings: 72);
+        await using var seed = UseSqlite(new FailedReads(nameof(MeterGlucoseEntity)));
+        await SeedGlucoseAsync(seed, sensorMgdl: 154.0, meterMgdl: 400.0, readings: 72);
 
         var result = await _service.GetGriTimelineAsync(2025);
 
@@ -2145,8 +2359,8 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetGriTimelineAsync_SensorGlucoseQueryFails_WithholdsEveryPeriod()
     {
-        _interceptors = [EntityQueryFailure.For(nameof(SensorGlucoseEntity))];
-        await using var _ = await SeedGlucoseAsync(sensorMgdl: 154.0, meterMgdl: 400.0, readings: 72);
+        await using var seed = UseSqlite(new FailedReads(nameof(SensorGlucoseEntity)));
+        await SeedGlucoseAsync(seed, sensorMgdl: 154.0, meterMgdl: 400.0, readings: 72);
 
         var result = await _service.GetGriTimelineAsync(2025);
 
@@ -2157,7 +2371,7 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetGriTimelineAsync_NoCgmData_ScoresFromFingersticks()
     {
-        await using var _ = await SeedGlucoseAsync(sensorMgdl: null, meterMgdl: 154.0, readings: 72);
+        await SeedGlucoseAsync(_dbContext, sensorMgdl: null, meterMgdl: 154.0, readings: 72);
 
         var result = await _service.GetGriTimelineAsync(2025);
 
@@ -2170,12 +2384,11 @@ public class DataOverviewServiceTests : IDisposable
     [InlineData("years")]
     [InlineData("daily")]
     [InlineData("gri")]
-    public async Task RequestCancelled_StopsAtTheFirstQueryWithoutWarning(string method)
+    public async Task RequestCancelledDuringARead_ReadsNothingMoreAndDoesNotWarn(string method)
     {
-        var queries = new QueryCounter();
-        _interceptors = [queries];
         using var cts = new CancellationTokenSource();
-        await cts.CancelAsync();
+        var reads = new CancelsDuringTheFirstRead(cts);
+        await using var _ = UseSqlite(reads);
 
         Func<Task> call = method switch
         {
@@ -2185,19 +2398,14 @@ public class DataOverviewServiceTests : IDisposable
         };
 
         await call.Should().ThrowAsync<OperationCanceledException>();
-        queries.Count.Should().Be(1);
+        reads.Count.Should().Be(1);
         _logger.Warnings.Should().BeEmpty();
     }
 
-    /// <summary>
-    /// Seeds <paramref name="readings"/> hourly readings per non-null source. An interceptor gives the context its own
-    /// InMemory store, so seeding goes through one that shares <see cref="_interceptors"/>.
-    /// </summary>
-    private async Task<NocturneDbContext> SeedGlucoseAsync(
-        double? sensorMgdl, double? meterMgdl, int readings = 30)
+    /// <summary>Seeds <paramref name="readings"/> hourly readings per non-null source.</summary>
+    private static async Task SeedGlucoseAsync(
+        NocturneDbContext seed, double? sensorMgdl, double? meterMgdl, int readings = 30)
     {
-        var seed = TestDbContextFactory.CreateInMemoryContext(_dbName, _interceptors);
-        seed.TenantId = TenantId;
         var start = new DateTime(2025, 6, 1, 12, 0, 0, DateTimeKind.Utc);
         for (var i = 0; i < readings; i++)
         {
@@ -2223,7 +2431,6 @@ public class DataOverviewServiceTests : IDisposable
             }
         }
         await seed.SaveChangesAsync();
-        return seed;
     }
 
     private void VerifyTimelineNeverCached() =>
@@ -2235,30 +2442,35 @@ public class DataOverviewServiceTests : IDisposable
                 It.IsAny<CancellationToken>()),
             Times.Never);
 
-    private sealed class QueryCounter : IQueryExpressionInterceptor
+    /// <summary>Times out every read of the table <paramref name="entity"/> maps to.</summary>
+    private sealed class FailedReads(string entity) : DbCommandInterceptor
     {
-        public int Count { get; private set; }
-
-        public Expression QueryCompilationStarting(
-            Expression queryExpression, QueryExpressionEventData eventData)
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
         {
-            Count++;
-            return queryExpression;
+            var table = eventData.Context!.Model.GetEntityTypes().Single(t => t.ClrType.Name == entity).GetTableName();
+            return command.CommandText.Contains($"FROM \"{table}\"", StringComparison.Ordinal)
+                ? throw new TimeoutException("simulated query timeout")
+                : ValueTask.FromResult(result);
         }
     }
 
-    private sealed class EntityQueryFailure(string entityName) : IQueryExpressionInterceptor
+    /// <summary>Counts the reads that start, and cancels the request as the first one does.</summary>
+    private sealed class CancelsDuringTheFirstRead(CancellationTokenSource request) : DbCommandInterceptor
     {
-        // Query interceptors participate in EF''s internal service-provider identity.
-        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, EntityQueryFailure> Failures = new();
+        private int _count;
 
-        public static EntityQueryFailure For(string name) => Failures.GetOrAdd(name, key => new EntityQueryFailure(key));
+        public int Count => Volatile.Read(ref _count);
 
-        public Expression QueryCompilationStarting(
-            Expression queryExpression, QueryExpressionEventData eventData) =>
-            new ExpressionPrinter().PrintExpression(queryExpression).Contains(entityName)
-                ? throw new TimeoutException("simulated query timeout")
-                : queryExpression;
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            await request.CancelAsync();
+            return result;
+        }
     }
 
     #endregion

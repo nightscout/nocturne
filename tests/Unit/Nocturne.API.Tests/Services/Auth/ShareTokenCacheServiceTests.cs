@@ -6,6 +6,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Security;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -135,6 +136,30 @@ public sealed class ShareTokenCacheServiceTests : IDisposable
 
         (await service.ResolveByTokenAsync(Token)).Should().BeNull();
         (await service.ResolveByTokenAsync("newtoken0000"))!.TenantId.Should().Be(_tenantId);
+    }
+
+    /// <summary>The tenant store, except that stamping a view throws.</summary>
+    private sealed class StampFails(INocturneDbContextFactory contexts) : TenantRepository(contexts)
+    {
+        public override Task<bool> RecordShareAccessAsync(Guid id, string tokenHash, DateTime at, CancellationToken ct) =>
+            throw new InvalidOperationException("the stamp failed");
+    }
+
+    [Fact]
+    public async Task ResolveByTokenAsync_answers_but_does_not_cache_when_the_stamp_fails()
+    {
+        var failing = new ShareTokenCacheService(
+            _cache, new StampFails(_factory.AsNocturneFactory()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ShareTokenCacheService>.Instance);
+
+        (await failing.ResolveByTokenAsync(Token))!.TenantId.Should().Be(_tenantId);
+
+        using (var db = _factory.CreateDbContext())
+        {
+            db.Tenants.Single(t => t.Id == _tenantId).ShareToken = CredentialHash.ShareToken("newtoken0000");
+            db.SaveChanges();
+        }
+        (await failing.ResolveByTokenAsync(Token)).Should().BeNull("only the database can say the token is still held");
     }
 
     [Fact]

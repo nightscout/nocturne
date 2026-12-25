@@ -33,6 +33,22 @@ public static class AuditContextExtensions
         nameof(AuthType.Guest),
     ];
 
+    /// <summary>
+    /// True for a write a signed-in person makes: a session, or a platform admin's access to the tenant. A
+    /// credential with a grant behind it is an app or an uploader, whoever owns it.
+    /// </summary>
+    public static bool IsPerson(this IAuditContext? auditContext) =>
+        auditContext is { IsSystem: false, SubjectId: not null, WriterGrantId: null }
+        && Enum.TryParse<AuthType>(auditContext.AuthType, out var authType)
+        && (SessionCredentials.IsSession(authType) || authType == AuthType.PlatformAccess);
+
+    /// <summary>
+    /// True for a write a connector or another job of Nocturne's own makes. An uploader's batch, which is
+    /// system-attributed only to stay out of the audit log, keeps its <see cref="IAuditContext.WriterGrantId"/>.
+    /// </summary>
+    public static bool IsSystemWriter(this IAuditContext? auditContext) =>
+        auditContext.IsSystemMutation() && auditContext?.WriterGrantId is null;
+
     /// <summary>The grant the actor's credential authenticates under, or null when it has none.</summary>
     public static Guid? GrantId(this IAuditContext? auditContext) =>
         auditContext is { IsSystem: false, TokenId: { } tokenId, AuthType: { } authType }

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
@@ -8,6 +9,7 @@ using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Tests.Services.BackgroundServices;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -56,7 +58,8 @@ internal static class EngineTestHarness
     public static RustBackedAlertEngine BuildRustEngine(
         ManualTimeProvider time,
         IAlertTrackerRepository trackerRepo,
-        NotTrueRecordingFloor? notTrueFloor = null)
+        NotTrueRecordingFloor? notTrueFloor = null,
+        ICanonicalGlucoseService? canonicalGlucose = null)
     {
         return new RustBackedAlertEngine(
             trackerRepo,
@@ -64,6 +67,7 @@ internal static class EngineTestHarness
             new AlertEngineErrors(new TestMeterFactory(), time),
             new ConditionVersionLog(),
             notTrueFloor ?? new NotTrueRecordingFloor(time),
+            canonicalGlucose ?? new Mock<ICanonicalGlucoseService>(MockBehavior.Strict).Object,
             time,
             NullLogger<RustBackedAlertEngine>.Instance);
     }
@@ -125,19 +129,7 @@ internal static class EngineTestHarness
                 .OrderBy(kv => kv.Key)
                 .Select(kv => new ExpectedLeaf(kv.Key, kv.Value ?? false, kv.Value is null ? true : null))
                 .ToList(),
-            MetBy = evaluation.MetBy.Count > 0
-                ? evaluation.MetBy
-                    .Select(m => new ExpectedMetPoint(
-                        m.LeafId,
-                        AlertConditionTypeNames.ToWireString(m.Kind),
-                        m.Curve is { } curve ? System.Text.Json.JsonSerializer.Serialize(curve).Trim('"') : null,
-                        m.OffsetMinutes,
-                        m.Value,
-                        m.Limit,
-                        m.LimitFact is { } fact ? System.Text.Json.JsonSerializer.Serialize(fact).Trim('"') : null,
-                        m.LimitOffset))
-                    .ToList()
-                : null,
+            MetBy = ExpectedMetPoint.From(evaluation.MetBy),
             Transition = CorpusWire.TransitionWire(evaluation.Transition.Type),
             CloseReason = evaluation.Transition.CloseReason is { } reason ? CorpusWire.CloseReasonWire(reason) : null,
             Silent = evaluation.Transition.Type == ExcursionTransitionType.ExcursionOpened

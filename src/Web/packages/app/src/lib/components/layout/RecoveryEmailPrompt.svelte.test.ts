@@ -18,7 +18,7 @@ describe("RecoveryEmailPrompt", () => {
   });
 
   it("asks for an address and links to the settings section", async () => {
-    render(RecoveryEmailPrompt, { show: true });
+    await render(RecoveryEmailPrompt, { show: true });
 
     await expect.element(page.getByText("Add a recovery email")).toBeVisible();
     await expect
@@ -27,7 +27,7 @@ describe("RecoveryEmailPrompt", () => {
   });
 
   it("asks to confirm when an address is waiting for its link", async () => {
-    render(RecoveryEmailPrompt, { show: true, hasAddress: true });
+    await render(RecoveryEmailPrompt, { show: true, hasAddress: true });
 
     await expect.element(page.getByText("Confirm your recovery email")).toBeVisible();
     await expect
@@ -41,14 +41,14 @@ describe("RecoveryEmailPrompt", () => {
   });
 
   it("renders nothing when it is not to be shown", async () => {
-    render(PromptWithMarker, { show: false });
+    await render(PromptWithMarker, { show: false });
     await expect.element(page.getByText("marker")).toBeVisible();
 
     expect(page.getByText("Add a recovery email").elements()).toHaveLength(0);
   });
 
   it("stores the dismissal under the reminder's own key and leaves at once", async () => {
-    render(RecoveryEmailPrompt, { show: true });
+    await render(RecoveryEmailPrompt, { show: true });
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 
@@ -62,7 +62,7 @@ describe("RecoveryEmailPrompt", () => {
   it("comes back when the dismissal could not be saved", async () => {
     updateStatus.mockRejectedValue(new Error("offline"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    render(RecoveryEmailPrompt, { show: true });
+    await render(RecoveryEmailPrompt, { show: true });
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 

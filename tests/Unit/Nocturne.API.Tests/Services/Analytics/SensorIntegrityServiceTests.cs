@@ -129,6 +129,21 @@ public class SensorIntegrityServiceTests
     }
 
     [Fact]
+    public async Task The_trace_holds_the_readings_the_analysis_read_and_marks_the_one_after_a_gap()
+    {
+        SensorGlucose Reading(int minutes, double mgdl = 120) =>
+            new() { Timestamp = Base.AddMinutes(minutes), Mgdl = mgdl, DataSource = "dexcom-connector" };
+        var service = BuildService(
+            [Reading(65), Reading(0), Reading(5), Reading(10), Reading(30, mgdl: 0), Reading(60), Reading(70)], []);
+
+        var trace = await service.ReadTraceAsync(Base.AddHours(-1), Base.AddHours(8));
+
+        trace.Select(r => ((r.Mills - Base.ToMills()) / 60_000, r.StartsRun)).Should().Equal(
+            (0, false), (5, false), (10, false), (60, true), (65, false), (70, false));
+        trace.Should().OnlyContain(r => r.Mgdl == 120);
+    }
+
+    [Fact]
     public async Task Empty_data_yields_empty_report()
     {
         var report = await BuildService([], []).AnalyzeAsync(Base, Base.AddHours(8), hypoOptions: LowConf);

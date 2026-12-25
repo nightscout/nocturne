@@ -40,8 +40,8 @@ public class TreatmentsSaveTests
         };
 
         _service
-            .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) =>
+            .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, bool _, CancellationToken _) =>
                 new BulkWrite<Treatment>(t.ToList(), 0));
     }
 
@@ -72,7 +72,21 @@ public class TreatmentsSaveTests
         saved.Id.Should().Be(StoredLoopId);
         saved.Duration.Should().Be(30);
         _service.Verify(s => s.CreateV1TreatmentsAsync(
-            It.Is<IEnumerable<Treatment>>(t => t.Single().Id == StoredLoopId), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IEnumerable<Treatment>>(t => t.Single().Id == StoredLoopId), It.IsAny<WriteOrigin>(), false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>Loop resends after any other status, and the resend would store a second meal.</summary>
+    [Fact]
+    public async Task Put_OvertakenByAnotherEdit_AnswersThatNothingWasSaved()
+    {
+        _service
+            .Setup(s => s.UpdateV1TreatmentAsync(StoredLoopId, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(RecreationBlockedException.ForSyncKey("CarbIntake", "source", "key"));
+
+        var result = await _controller.SaveTreatments(Body(Override(duration: 30)));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(Array.Empty<Treatment>());
+        VerifyNothingCreated();
     }
 
     [Theory]
@@ -154,8 +168,8 @@ public class TreatmentsSaveTests
     public async Task Put_WhenTheStoreRefusesTheTreatment_Answers200WithTheRefusalOnItsEcho()
     {
         _service
-            .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Treatment> submitted, WriteOrigin _, CancellationToken _) => new BulkWrite<Treatment>([], 0)
+            .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Treatment> submitted, WriteOrigin _, bool _, CancellationToken _) => new BulkWrite<Treatment>([], 0)
             {
                 Rejected = [new BulkWriteRejection<Treatment>(0, submitted.Single(), "value too long")],
             });
@@ -242,7 +256,7 @@ public class TreatmentsSaveTests
         _service.Verify(s => s.UpdateV1TreatmentAsync(
             It.IsAny<string>(), It.IsAny<Treatment>(), It.IsAny<CancellationToken>()), Times.Never);
         _service.Verify(s => s.CreateV1TreatmentsAsync(
-            It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -296,8 +310,8 @@ public class TreatmentsSaveTests
     {
         UnknownIds();
         _service
-            .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) => new BulkWrite<Treatment>(t.ToList(), 1));
+            .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, bool _, CancellationToken _) => new BulkWrite<Treatment>(t.ToList(), 1));
 
         var result = await _controller.SaveTreatments(Body(Override(duration: 30)));
 
@@ -334,7 +348,7 @@ public class TreatmentsSaveTests
         .ReturnsAsync((Treatment?)null);
 
     private void VerifyNothingCreated() => _service.Verify(s => s.CreateV1TreatmentsAsync(
-        It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
 
     private static object Override(double duration) => new
     {

@@ -12,8 +12,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <c>ix_sensor_glucose_tenant_visible_timestamp_id</c> answers by reading n index entries. The
 /// latest-before read on a snapshot table walks <c>ix_pump_snapshots_tenant_timestamp_id</c> the same
 /// way, and so does a meter glucose or calibration list. The query the repository sends is captured and
-/// explained as <c>nocturne_app</c>. The read tenant is older than four others, so walking the
-/// cross-tenant timestamp index would skip their rows.
+/// explained as <c>nocturne_app</c>. The read tenant is older than four others, so an index on
+/// the timestamp alone would be walked past their rows.
 /// <para>
 /// These tables also carry <c>ix_&lt;table&gt;_tenant_timestamp_id_any</c>, the same columns without the
 /// <c>deleted_at</c> filter. While no row is deleted the two hold the same entries and cost the same,
@@ -42,7 +42,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
                     factory,
                     new Mock<IDuplicateLinker>().Object,
                     new TestAuditActor(),
-                    NullLogger<SensorGlucoseRepository>.Instance);
+                    NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
                 (await repository.GetAsync(null, null, null, null, Limit, 0, descending: true))
                     .Should().HaveCount(Limit);
             });

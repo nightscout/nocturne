@@ -47,14 +47,12 @@ public interface INotificationActionHandler
     /// </summary>
     string? RequiredScope(string actionId);
 
-    /// <param name="notificationId">The notification ID being acted on.</param>
-    /// <param name="actionId">The specific action to execute (e.g., "accept", "dismiss").</param>
-    /// <param name="userId">The user executing the action.</param>
-    /// <param name="caller">
-    /// The authority the orchestrator admitted the run with. A handler acts with it and reads no other.
-    /// </param>
-    /// <param name="sourceId">The source entity ID from the notification, if any.</param>
-    /// <param name="metadata">Notification-specific metadata, if any.</param>
+    /// <summary>
+    /// Runs <paramref name="actionId"/>, such as "accept" or "dismiss". The handler acts with
+    /// <paramref name="caller"/>, the authority the orchestrator admitted the run with, and reads no other.
+    /// <paramref name="sourceId"/> and <paramref name="metadata"/> are those of the notification, null when it has
+    /// none.
+    /// </summary>
     Task<NotificationActionResult> HandleAsync(
         Guid notificationId,
         string actionId,

@@ -176,7 +176,7 @@ public class AuthorizationController : ControllerBase
     [ErrorEnvelope]
     public async Task<ActionResult<Subject>> CreateSubject([FromBody] Subject subject)
     {
-        _logger.LogDebug("Create subject requested: {Name}", subject.Name);
+        _logger.LogDebug("Create subject requested");
 
         if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
         {

@@ -32,6 +32,20 @@ public class EventListDatasetTests
         layer.Unit.Should().Be("mg/dL");
     }
 
+    [Fact]
+    public void A_line_is_fitted_through_the_events_that_have_both_values()
+    {
+        var outcome = EventOutcomesDataset.Outcomes[0];
+        Dictionary<string, object?> Row(object? x, object? y) => new() { ["grams"] = x, [outcome.Name] = y };
+
+        var line = EventOutcomesDataset.Fit(
+            [Row(1, 3.0), Row(2.0, 5.0), Row(3, 7.0), Row(4, 9.0), Row(null, 50.0), Row(50, null), Row(null, null)],
+            "grams", outcome, out var pairs, out _);
+
+        pairs.Should().Be(4);
+        line!.At(10).Should().BeApproximately(21, 1e-9);
+    }
+
     [Theory]
     [InlineData("minutesSinceMeal", "drop", "dropFit", "value")]
     [InlineData("timeOfDay", "nadir", null, "time_of_day")]
@@ -73,7 +87,9 @@ public class EventListDatasetTests
     {
         var spread = Layer("""{ "name": "event_outcome_spread", "outcome": "nadir", "cohorts": [ { "anchor": "LowStart" } ] }""", "bars");
         spread.Errors.Should().BeEmpty();
-        spread.Spec!.Panels[0].Tracks![0].Layers[0].Bindings.Y.Should().Equal("events1", "events2", "events3", "events4", "events5", "events6");
+        var spreadBindings = spread.Spec!.Panels[0].Tracks![0].Layers[0].Bindings;
+        Assert.NotNull(spreadBindings);
+        spreadBindings.Y.Should().Equal("events1", "events2", "events3", "events4", "events5", "events6");
         spread.Spec.Panels[0].Tracks![0].Layers[0].XKind.Should().Be(ReportXKind.Category);
 
         var hours = Layer("""{ "name": "event_occurrence" }""", "bars");
@@ -294,7 +310,9 @@ public class EventListDatasetTests
             .Errors.Should().ContainSingle().Which.Message.Should().Be("'peakRiseFit' is the line of another figure. Send nadirFit, or remove the line.");
         var unnamed = Layer("""{ "name": "event_outcomes" }""", "points", """, "bindings": { "x": "startGlucose", "y": ["nadir"] }""");
         unnamed.Errors.Should().BeEmpty();
-        unnamed.Spec!.Panels[0].Tracks![0].Layers[0].Bindings.Fit.Should().BeNull("the default line is peak rise's, which these points do not draw");
+        var unnamedBindings = unnamed.Spec!.Panels[0].Tracks![0].Layers[0].Bindings;
+        Assert.NotNull(unnamedBindings);
+        unnamedBindings.Fit.Should().BeNull("the default line is peak rise's, which these points do not draw");
         Layer("""{ "name": "event_outcomes" }""", "points", """, "bindings": { "x": "timeOfDay", "y": ["peakRise"] }""")
             .Errors.Should().BeEmpty("the default line is along the glucose at the event, not along the time of day");
     }

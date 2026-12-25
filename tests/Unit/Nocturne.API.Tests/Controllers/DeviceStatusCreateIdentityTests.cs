@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -10,6 +11,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Queries;
 using Xunit;
 using V1DeviceStatusController = Nocturne.API.Controllers.V1.DeviceStatusController;
 using V3DeviceStatusController = Nocturne.API.Controllers.V3.DeviceStatusController;
@@ -35,6 +37,13 @@ public class DeviceStatusCreateIdentityTests
             .Callback<IReadOnlyList<DeviceStatus>, string?, WriteOrigin, CancellationToken>((statuses, _, _, _) => _created.AddRange(statuses))
             .ReturnsAsync((IReadOnlyList<DeviceStatus> statuses, string? _, WriteOrigin _, CancellationToken _) =>
                 new BulkWrite<DeviceStatus>(statuses, 0));
+        _deviceStatuses
+            .Setup(s => s.GetDeviceStatusesAsync(
+                It.IsAny<FindQuery>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+            .ReturnsAsync([]);
+        _deviceStatuses
+            .Setup(s => s.ReplaceDeviceStatusAsync(It.IsAny<string>(), It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, DeviceStatus status, CancellationToken _) => status);
     }
 
     private V1DeviceStatusController V1() => WithContext(new V1DeviceStatusController(
@@ -63,9 +72,9 @@ public class DeviceStatusCreateIdentityTests
     [Fact]
     public async Task V1_create_keeps_an_uploaded_id()
     {
-        await V1().CreateDeviceStatus(Json("""{"device":"loop://a","_id":"loop-status-7"}"""));
+        await V1().CreateDeviceStatus(Json("""{"device":"loop://a","_id":"65a1b2c3d4e5f60718293a4c"}"""));
 
-        _created.Should().ContainSingle().Which.Id.Should().Be("loop-status-7");
+        _created.Should().ContainSingle().Which.Id.Should().Be("65a1b2c3d4e5f60718293a4c");
     }
 
     [Fact]
@@ -87,7 +96,9 @@ public class DeviceStatusCreateIdentityTests
             .Setup(s => s.GetDeviceStatusByIdAsync("loop-status-7", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceStatus
             {
-                Id = "loop-status-7", Device = "loop://a", SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Id = "loop-status-7",
+                Device = "loop://a",
+                SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
 
         var result = await V3().CreateDeviceStatus(Json("""{"_id":"loop-status-7","device":"loop://a","app":"Loop"}"""));
@@ -102,11 +113,12 @@ public class DeviceStatusCreateIdentityTests
     }
 
     [Fact]
-    public async Task V1_create_with_a_markup_only_id_stores_the_status_under_a_fresh_object_id()
+    public async Task V1_create_with_a_markup_only_id_is_refused()
     {
-        await V1().CreateDeviceStatus(Json("""{"_id":"<script>x</script>","device":"loop://a"}"""));
+        var result = await V1().CreateDeviceStatus(Json("""{"_id":"<script>x</script>","device":"loop://a"}"""));
 
-        MongoObjectId.IsObjectId(_created.Should().ContainSingle().Subject.Id!).Should().BeTrue();
+        result.Result.Should().BeOfType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>();
+        _created.Should().BeEmpty();
     }
 
     [Fact]

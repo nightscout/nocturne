@@ -4,9 +4,16 @@ export type Reading = {
   sgvMgdl: number;
   deltaMgdl: number | null;
   direction: string | null;
+  /**
+   * The side of the sensor's range glucose was past, so `sgvMgdl` is a stand-in; null for a
+   * measurement.
+   */
+  outsideSensorRange: string | null;
   mills: number;
   /** The server's `GlucoseStatus`; see `glucoseTileVariant`. */
   status: string | null;
+  /** The age past which the server calls a reading stale; null from an older server. */
+  staleAfterMills: number | null;
 };
 
 // Mirrors the Rust `ClockFaceSummary` returned by `list_clock_faces` — one of the linked user's

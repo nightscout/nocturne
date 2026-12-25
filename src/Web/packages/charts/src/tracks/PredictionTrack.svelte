@@ -16,23 +16,23 @@
 </script>
 
 {#if ctx.predictions?.show}
-<ChartClipPath>
-  <PredictionVisualizations
-    showPredictions={ctx.forecast != null}
-    predictionData={ctx.view.predictionData}
-    predictionEnabled={ctx.predictions.enabled}
-    predictionDisplayMode={ctx.predictions.displayMode}
-    predictionError={ctx.view.predictionError}
-    glucoseScale={ctx.layout.glucose.scale}
-    glucoseTrackTop={ctx.layout.glucose.top}
-    chartXDomain={{
-      from: ctx.view.displayDateRange.from,
-      to: ctx.view.displayDateRangeWithPredictions.to,
-    }}
-    glucoseData={ctx.view.glucoseData}
-    labels={ctx.labels}
-    {markStyle}
-    {dotRadius}
-  />
-</ChartClipPath>
+  <ChartClipPath>
+    <PredictionVisualizations
+      showPredictions={ctx.forecast != null}
+      predictionData={ctx.view.predictionData}
+      predictionEnabled={ctx.predictions.enabled}
+      predictionDisplayMode={ctx.predictions.displayMode}
+      predictionError={ctx.view.predictionError}
+      glucoseScale={ctx.layout.glucose.scale}
+      glucoseTrackTop={ctx.layout.glucose.top}
+      chartXDomain={{
+        from: ctx.view.displayDateRange.from,
+        to: ctx.view.displayDateRangeWithPredictions.to,
+      }}
+      glucoseData={ctx.view.glucoseData}
+      labels={ctx.labels}
+      {markStyle}
+      {dotRadius}
+    />
+  </ChartClipPath>
 {/if}

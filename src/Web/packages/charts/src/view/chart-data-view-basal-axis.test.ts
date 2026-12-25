@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { MissingTherapySetting } from "../enums.js";
 import { transformChartData } from "../transform.js";
-import { createChartDataView, createStaticChartView, type ChartDataViewSource } from "./chart-data-view.svelte.js";
+import {
+  createChartDataView,
+  createStaticChartView,
+  type ChartDataViewSource,
+} from "./chart-data-view.svelte.js";
 
 const range = { from: new Date(0), to: new Date(6 * 3_600_000) };
 const limits = { maxBasalRate: 1.7, maxIob: 4.2, minIob: -0.6, maxCob: 80 };
 
 describe("the chart view's axis limits", () => {
   it.each([0, 1.7])("has the server's maximum basal rate, %s U/h", (maxBasalRate) => {
-    const view = createStaticChartView({ data: transformChartData({ ...limits, maxBasalRate }), range });
+    const view = createStaticChartView({
+      data: transformChartData({ ...limits, maxBasalRate }),
+      range,
+    });
 
     expect(view.maxBasalRate).toBe(maxBasalRate);
   });
@@ -22,7 +29,11 @@ describe("the chart view's axis limits", () => {
   it("has no limit before the server answers", () => {
     const view = createChartDataView({ serverChartData: null } as unknown as ChartDataViewSource);
 
-    expect([view.maxBasalRate, view.maxIOB, view.minIOB]).toEqual([undefined, undefined, undefined]);
+    expect([view.maxBasalRate, view.maxIOB, view.minIOB]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });
 

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
@@ -53,13 +54,13 @@ public class TreatmentStoragePurificationTests
         store
             .Setup(s => s.CreateAsync(
                 It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
-                It.IsAny<ICollection<StoredTreatment>?>()))
-            .Callback((IReadOnlyList<Treatment> batch, WriteOrigin _, CancellationToken _, ICollection<StoredTreatment>? _) =>
+                It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))
+            .Callback((IReadOnlyList<Treatment> batch, WriteOrigin _, CancellationToken _, ICollection<StoredTreatment>? _, TreatmentWriteMode _) =>
             {
                 written.AddRange(batch);
                 onWrite?.Invoke();
             })
-            .ReturnsAsync((IReadOnlyList<Treatment> batch, WriteOrigin _, CancellationToken _, ICollection<StoredTreatment>? _) =>
+            .ReturnsAsync((IReadOnlyList<Treatment> batch, WriteOrigin _, CancellationToken _, ICollection<StoredTreatment>? _, TreatmentWriteMode _) =>
                 new BulkWrite<Treatment>(batch, 0));
         decomposer = new Mock<ITreatmentDecomposer>();
         decomposer
@@ -89,7 +90,7 @@ public class TreatmentStoragePurificationTests
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
-            new TestAuditActor(),
+            new AuditContext(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Processing,
@@ -178,7 +179,7 @@ public class TreatmentStoragePurificationTests
                 return batch;
             });
         var service = new FoodService(
-            repository.Object, Processing, Mock.Of<IDataEventSink<Food>>(), new TestAuditActor(), NullLogger<FoodService>.Instance);
+            repository.Object, Processing, Mock.Of<IDataEventSink<Food>>(), new AuditContext(), NullLogger<FoodService>.Instance);
 
         await service.ImportFoodAsync([new Food { Id = "f1", Name = sent, Category = sent }]);
         (await PurifyingMetadataPublisher.Create(foods: service).PublishFoodAsync(

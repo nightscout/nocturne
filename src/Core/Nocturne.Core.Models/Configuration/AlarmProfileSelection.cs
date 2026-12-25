@@ -63,7 +63,7 @@ public static class AlarmProfileSelection
             MaxVolume = ScaledVolume((profile.Audio ?? new()).MaxVolume, config.GlobalVolume),
             StartVolume = ScaledVolume((profile.Audio ?? new()).StartVolume, config.GlobalVolume),
             EmergencyContacts = profile.Visual is { ShowEmergencyContacts: true }
-                ? (config.EmergencyContacts ?? []).Where(c => c.Enabled).ToList()
+                ? (config.EmergencyContacts ?? []).Where(c => c is { Enabled: true }).ToList()
                 : [],
         };
     }
@@ -134,7 +134,7 @@ public static class AlarmProfileSelection
         var local = TimeZoneInfo.ConvertTime(now, zone);
         var minute = local.Hour * 60 + local.Minute;
 
-        return schedule.ActiveRanges.Any(range => InRange(range, minute, local.DayOfWeek, schedule.ActiveDays));
+        return schedule.ActiveRanges.Any(range => range is not null && InRange(range, minute, local.DayOfWeek, schedule.ActiveDays));
     }
 
     /// <remarks>

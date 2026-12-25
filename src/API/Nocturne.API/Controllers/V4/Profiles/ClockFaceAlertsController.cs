@@ -49,7 +49,6 @@ public class ClockFaceAlertsController(
 {
     /// <summary>The alarms firing now, or none when the face does not show alerts.</summary>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(ClockAlertDto[]), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ClockAlertDto[]>> GetClockAlerts([CredentialRouteValue] Guid id)
@@ -108,7 +107,7 @@ public class ClockFaceAlertsController(
 
     /// <summary>
     /// The urgent sound for a critical rule, as the in-app alarm raises it urgent
-    /// (<see cref="EngineAlarmEvents.UrgentAlarm"/>); a rule that cannot be read is taken as critical.
+    /// (<see cref="HubEvent.EngineUrgentAlarm"/>); a rule that cannot be read is taken as critical.
     /// </summary>
     internal static ClockAlarmSound SoundOf(AlertExcursionEntity e) =>
         AlertRuleMapper.Readable(e.AlertRule?.Severity ?? AlertRuleSeverity.Critical) == AlertRuleSeverity.Critical
@@ -121,7 +120,7 @@ public class ClockFaceAlertsController(
     /// that the face saw it.
     /// </summary>
     [HttpPost("{excursionId:guid}/seen")]
-    [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> MarkClockAlertSeen([CredentialRouteValue] Guid id, Guid excursionId)
@@ -142,7 +141,7 @@ public class ClockFaceAlertsController(
     /// </summary>
     [HttpPost("{excursionId:guid}/acknowledge")]
     [EnableRateLimiting(ServiceRegistrationExtensions.ClockAlertActionsRateLimitPolicy)]
-    [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
+    [RemoteCommand]
     [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -164,7 +163,7 @@ public class ClockFaceAlertsController(
     /// </summary>
     [HttpPost("{excursionId:guid}/snooze")]
     [EnableRateLimiting(ServiceRegistrationExtensions.ClockAlertActionsRateLimitPolicy)]
-    [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
+    [RemoteCommand]
     [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

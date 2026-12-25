@@ -3,7 +3,7 @@ import {
   type AppliedExerciseAdjustments,
   type ExerciseAdjustmentRow,
 } from "#lib/api/index.js";
-import { bgLabel, bgRange, bgText, formatList, typedPercent } from "#lib/utils/formatting.js";
+import { bgLabel, bgRange, bgText, typedPercent } from "#lib/utils/formatting.js";
 import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 
@@ -43,21 +43,22 @@ export function nameReason(counts: boolean): string {
     : "Its name is like an exercise name, but it does not count.";
 }
 
-/** The exercise spans, whatever app, device or entry wrote them. */
-export function exerciseRecords(): string {
-  return "exercise records from connected apps and devices";
+function countedExercise(targetCount: number, overrideCount: number): string {
+  const targets = plural(targetCount, ["# marked temporary target", "# marked temporary targets"]);
+  const overrides = plural(overrideCount, ["# marked override", "# marked overrides"]);
+  if (targetCount > 0 && overrideCount > 0)
+    return `Exercise is the time of exercise records from connected apps and devices, overrides with an exercise word in the name, ${targets}, and ${overrides}.`;
+  if (targetCount > 0)
+    return `Exercise is the time of exercise records from connected apps and devices, overrides with an exercise word in the name, and ${targets}.`;
+  if (overrideCount > 0)
+    return `Exercise is the time of exercise records from connected apps and devices, overrides with an exercise word in the name, and ${overrides}.`;
+  return "Exercise is the time of exercise records from connected apps and devices and overrides with an exercise word in the name.";
 }
 
 /** What a Loop Analysis request counted as exercise, as one fact line. */
 export function exerciseDefinition(applied: AppliedExerciseAdjustments | null | undefined): string {
-  const targets = applied?.markedTemporaryTargets ?? 0;
-  const overrides = applied?.markedOverrides ?? 0;
-  const parts = [exerciseRecords(), "overrides with an exercise word in the name"];
-  if (targets > 0)
-    parts.push(plural(targets, ["# marked temporary target", "# marked temporary targets"]));
-  if (overrides > 0) parts.push(plural(overrides, ["# marked override", "# marked overrides"]));
   const cleared = applied?.clearedOverrides ?? 0;
-  const line = `Exercise is the time of ${formatList(parts)}.`;
+  const line = countedExercise(applied?.markedTemporaryTargets ?? 0, applied?.markedOverrides ?? 0);
   if (cleared === 0) return line;
   return `${line} ${plural(cleared, [
     "# override with an exercise word in the name is cleared and does not count.",

@@ -112,6 +112,19 @@ public class ProfileActivationLegacyFieldsTests
         activation.RequestedDurationMs.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("1772377200000")]
+    [InlineData("\"1772377200000\"")]
+    public void AnEffectiveSwitchReportsTheEndItWasUploadedWith(string originalEnd)
+    {
+        var activation = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
+            $$"""{"eventType":"Note","profileName":"Rhys","originalProfileName":"Rhys","originalPercentage":100,"originalTimeshift":0,"originalDuration":3600000,"originalEnd":{{originalEnd}}}"""),
+            Start);
+
+        ProfileActivationLegacyFields.ReportedEnd(activation).Should()
+            .Be(DateTimeOffset.FromUnixTimeMilliseconds(1772377200000).UtcDateTime);
+    }
+
     [Fact]
     public void AnEffectiveSpanKeepsOnlyWhatTheNoteIsReadBackWithBeyondItsColumns()
     {

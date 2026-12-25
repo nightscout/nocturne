@@ -379,7 +379,7 @@ public partial class TeamAccessEndPostgresTests
         await Deletion(deleted).DeleteAsync(deleted, false, Ct);
         (await ReadAsync($"SELECT count(*)::text FROM team_group_staff WHERE team_group_id = '{group}'")).Should().Equal("1");
 
-        (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct)).Should().BeTrue();
+        (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct)).Should().Be(OwnerDecision.Decided);
         var stopped = (await Teams(team.Manager).GetAsync(team.Id, team.Manager, Now, Ct))!;
         stopped.Groups.Single().People.Should().BeEmpty();
 

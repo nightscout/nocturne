@@ -133,10 +133,14 @@ public class ConnectorFoodEntry
     [JsonPropertyName("nutrients")]
     public List<FoodNutrient>? Nutrients { get; set; }
 
+    /// <summary>
+    /// How many portions of the catalog food were eaten. <see cref="ServingDescription"/> is in the serving the
+    /// person logged, which can be another size.
+    /// </summary>
     [JsonPropertyName("servings")]
     public decimal Servings { get; set; }
 
-    /// <summary>Human-readable description of the serving size (e.g., "1 cup", "100g")</summary>
+    /// <summary>Human-readable description of the whole amount logged (e.g., "1 cup", "2 x 100 g")</summary>
     [JsonPropertyName("servingDescription")]
     public string? ServingDescription { get; set; }
 
@@ -211,10 +215,11 @@ public class ConnectorFoodEntryImport
     [JsonPropertyName("nutrients")]
     public List<FoodNutrient>? Nutrients { get; set; }
 
+    /// <summary>How many portions of the catalog food were eaten (<see cref="ConnectorFoodEntry.Servings"/>)</summary>
     [JsonPropertyName("servings")]
     public decimal Servings { get; set; }
 
-    /// <summary>Human-readable description of the serving size (e.g., "1 cup")</summary>
+    /// <summary>Human-readable description of the whole amount logged (<see cref="ConnectorFoodEntry.ServingDescription"/>)</summary>
     [JsonPropertyName("servingDescription")]
     public string? ServingDescription { get; set; }
 
@@ -227,6 +232,21 @@ public class ConnectorFoodEntryImport
     /// </summary>
     [JsonPropertyName("isTimeInferred")]
     public bool IsTimeInferred { get; set; }
+
+    /// <summary>
+    /// The meal name stored for the entry, when <see cref="ConsumedAt"/> was inferred from it because the
+    /// source gave neither a time nor a meal name this time. The time then overwrites the stored one while the
+    /// entry still holds this name. The source did not send it, so it is never written as a <see cref="MealName"/>.
+    /// </summary>
+    [JsonIgnore]
+    public string? StoredMealName { get; set; }
+
+    /// <summary>
+    /// Whether the import corrects the time of an entry already stored, after a change to the time zone history. It
+    /// tells of no new meal, so it raises no match suggestion.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRecorrection { get; set; }
 
     /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.

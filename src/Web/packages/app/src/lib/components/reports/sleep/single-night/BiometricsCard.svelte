@@ -18,13 +18,28 @@
 
   const rows = $derived(
     [
-      { key: "avgHr", label: "Average heart rate", value: avgHeartRate, unit: "bpm", icon: Heart },
-      { key: "minHr", label: "Minimum heart rate", value: minHeartRate, unit: "bpm", icon: Heart },
+      {
+        key: "avgHr",
+        label: "Average heart rate",
+        value: avgHeartRate,
+        // @wc-include
+        unit: "bpm",
+        icon: Heart,
+      },
+      {
+        key: "minHr",
+        label: "Minimum heart rate",
+        value: minHeartRate,
+        // @wc-include
+        unit: "bpm",
+        icon: Heart,
+      },
       { key: "hrv", label: "Average HRV", value: avgHrv, unit: "ms", icon: Activity },
       {
         key: "breath",
         label: "Average breathing rate",
         value: avgBreathRate,
+        // @wc-include
         unit: "breaths/min",
         icon: Wind,
       },

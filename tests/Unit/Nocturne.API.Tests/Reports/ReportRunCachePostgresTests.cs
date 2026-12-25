@@ -111,7 +111,7 @@ public class ReportRunCachePostgresTests(ReportRunCachePostgresTests.Database da
 
         private IServiceProvider Services => _services ??= new ServiceCollection()
             .AddSingleton<ISensorGlucoseRepository>(new SensorGlucoseRepository(
-                _seed.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance))
+                _seed.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System))
             .BuildServiceProvider();
 
         public async Task<IReadOnlyList<SensorGlucose>> ReadAsync(DateTimeOffset from, DateTimeOffset to, bool shared = true) =>

@@ -145,31 +145,50 @@ export function upgradeStack(project: string, api: string, baseDomain: string) {
     if (connector.isActive !== false) throw new Error(`${slug}: the Nightscout connector was not saved disabled`);
     await call("PUT", "/api/v4/connectors/config/nightscout/secrets", { ...h, body: { apiSecret: "e2e-fake-nightscout-secret" } });
     const grant = await call<{ token: string }>("POST", "/api/auth/direct-grants", { ...h, body: { label: "upgrade", scopes: ["*"] } });
-    await rankCgms(slug, h);
+    tieCgms(slug, i);
+    await walkGlucoseStreams(slug);
     return { slug, accessToken: seeded.accessToken, apiToken: grant.token };
   }
 
   /**
-   * Ranks the tenant's CGMs by serial, as the sample seed does since #6076, and waits until the
-   * release that wrote them has walked the glucose stream again. A seed from before #6076 leaves its two
-   * CGMs unranked and created in one save, a tie that release broke on the random bits of the device
-   * id and a newer one breaks by serial (`PatientDevicePriority`), so without the ranks the newer
-   * release's walk would serve the other CGM in about half of the seeds.
+   * Ties the tenant's CGMs on every key of `PatientDevicePriority` but the id, as releases up to
+   * v0.4.1 seeded them, so the snapshot holds only while a newer release leaves the choice to the id.
+   * The id order agrees with the order of what describes the device in the even tenants and is the
+   * reverse of it in the odd ones, so a release that compares any of that before the id serves the
+   * other CGM in at least one tenant, whatever ids the seed drew.
    */
-  async function rankCgms(slug: string, h: { host: string; token: string }) {
-    const devices = await call<Array<{ id: string; deviceCategory: string; serialNumber?: string | null }>>("GET", "/api/v4/patient-record/devices", h);
-    const cgms = devices
-      .filter((d) => d.deviceCategory === "CGM")
-      .sort((a, b) => ((a.serialNumber ?? "") < (b.serialNumber ?? "") ? -1 : (a.serialNumber ?? "") > (b.serialNumber ?? "") ? 1 : 0));
-    if (cgms.length < 2) return;
-    await call("POST", "/api/v4/patient-record/devices/reorder", { ...h, body: cgms.map((d, rank) => ({ id: d.id, rank })) });
+  function tieCgms(slug: string, i: number) {
+    const labels = "serial_number, catalog_id, manufacturer, model";
+    const tied = Number(psql(`WITH cgm AS (
+        SELECT d.*, row_number() OVER (ORDER BY d.id) AS by_id,
+               row_number() OVER (ORDER BY d.serial_number ${i % 2 === 0 ? "ASC" : "DESC"}) AS by_label,
+               min(d.start_date) OVER () AS start, min(d.sys_created_at) OVER () AS created
+        FROM patient_devices d JOIN tenants t ON t.id = d.tenant_id
+        WHERE t.slug = '${slug}' AND d.device_category = 'CGM' AND d.deleted_at IS NULL),
+      tied AS (
+        UPDATE patient_devices d
+        SET rank = NULL, start_date = own.start, sys_created_at = own.created,
+            (${labels}) = (SELECT ${labels} FROM cgm WHERE cgm.by_label = own.by_id)
+        FROM cgm own WHERE own.id = d.id RETURNING 1)
+      SELECT count(*) FROM tied`));
+    if (tied < 2) throw new Error(`${slug}: the sample seed made ${tied} CGMs, and a tie needs two`);
+  }
 
+  /**
+   * Asks the serving release for its daily walk of the tenant's glucose streams now, and waits until
+   * no walk is due, held or failing. Without it a changed device order shows only when a walk happens
+   * to come due during the run.
+   */
+  async function walkGlucoseStreams(slug: string) {
+    psql(`INSERT INTO job_ledger (id, job, tenant_id, next_due_at, attempts)
+      SELECT gen_random_uuid(), 'glucose-stream-recompute', id, now(), 0 FROM tenants WHERE slug = '${slug}'
+      ON CONFLICT (job, tenant_id) DO UPDATE SET next_due_at = EXCLUDED.next_due_at`);
     const pending = `SELECT count(*) FROM job_ledger j JOIN tenants t ON t.id = j.tenant_id
       WHERE t.slug = '${slug}' AND j.job LIKE 'glucose-stream-recompute%'
         AND (j.lease_holder IS NOT NULL OR j.next_due_at <= now() OR j.attempts > 0)`;
     const deadline = Date.now() + 120_000;
     while (Number(psql(pending)) > 0) {
-      if (Date.now() > deadline) throw new Error(`${slug}: the glucose stream walk the CGM ranks requested did not finish in 120s`);
+      if (Date.now() > deadline) throw new Error(`${slug}: the walk of its glucose streams did not finish in 120s`);
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     }
   }
@@ -196,5 +215,5 @@ export function upgradeStack(project: string, api: string, baseDomain: string) {
     throw new Error(`${what} changed across the upgrade:\n${changed.join("\n")}`);
   }
 
-  return { call, optional, psql, host, snapshot, seedTenant, assertSame };
+  return { call, optional, psql, host, snapshot, seedTenant, walkGlucoseStreams, assertSame };
 }

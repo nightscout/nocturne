@@ -30,7 +30,6 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -251,7 +250,7 @@ public class TotalIobAgreementTests
             activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IPatientRecordRepository>(), new ProfileVersionCache(cache));
         _timeline = new TherapyTimelineResolver(
-            _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(),
+            _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(), Mock.Of<IPatientRecordRepository>(),
             Mock.Of<ISensitivityScheduleRepository>(), Mock.Of<ICarbRatioScheduleRepository>(),
             new ProfileVersionCache(cache), NullLogger<TherapyTimelineResolver>.Instance);
         _calculator = new IobCalculator(
@@ -299,31 +298,35 @@ public class TotalIobAgreementTests
         var basalRate = StoredScheduleWithoutTherapySettings();
         var entries = new Mock<IEntryService>();
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills }]);
+            .ReturnsAsync([
+                new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills },
+                new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills - 5 * Minute },
+            ]);
         var treatments = new Mock<ITreatmentService>();
         treatments
             .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
                 new Treatment { EventType = TreatmentTypes.CorrectionBolus, Insulin = 0.5, Mills = ReadingMills - 30 * Minute },
-                new Treatment { EventType = TreatmentTypes.TempBasal, Rate = 0, Duration = 30, Mills = ReadingMills - 30 * Minute },
             ]);
         var service = new PredictionServiceTests.TestablePredictionService(
-            entries.Object, treatments.Object, basalRate, _sensitivity.Object,
+            entries.Object, treatments.Object, Reader(ReadingMills), _calculator, basalRate, _sensitivity.Object,
             Mock.Of<ICarbRatioResolver>(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<double?>(10)),
             Mock.Of<ITargetRangeResolver>(), _therapy.Object, Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Reading), NullLogger<PredictionService>.Instance)
         {
             Version = "test",
-            Status = new Nocturne.Core.Oref.Models.GlucoseStatus { Glucose = 110 },
         };
 
         await Assert.ThrowsAsync<PredictionServiceTests.StopAtIob>(() => service.GetPredictionsAsync());
 
         service.Profile!.CurrentBasal.Should().Be(1.0);
-        service.Treatments!.Select(t => (t.EventType, t.Rate)).Should().Equal(
-            (TreatmentTypes.CorrectionBolus, (double?)null), (TreatmentTypes.TempBasal, 0));
+        service.Treatments!.Where(t => t.EventType != TreatmentTypes.TempBasal).Select(t => t.EventType)
+            .Should().Equal(TreatmentTypes.CorrectionBolus);
+        var suspend = service.Treatments!.Where(t => t.EventType == TreatmentTypes.TempBasal).ToList();
+        suspend.Should().OnlyContain(t => t.Rate == 0);
+        suspend.Sum(t => t.Duration).Should().Be(30);
     }
 
     // The device path: beside the same bolus and suspend, a recent device snapshot holds instead of
@@ -399,6 +402,18 @@ public class TotalIobAgreementTests
     }
 
     [Fact]
+    public async Task WithNoTreatmentAndNoDevice_TheAlertsReadNoTotalAsTheDisplaysDo()
+    {
+        _noTreatments = true;
+
+        var reading = await Reader(ReadingMills).ReadTotalAsync(ReadingMills, live: false);
+
+        reading.Iob.Iob.Should().Be(0, "the calculator counts nothing");
+        reading.HasIob.Should().BeFalse();
+        (await AlertsAsync()).Should().BeNull();
+    }
+
+    [Fact]
     public async Task APumpOnlyInstant_EveryReaderReportsThePumpTotal()
     {
         PumpReports(iob: 0.777, minutesBefore: 3);
@@ -442,7 +457,7 @@ public class TotalIobAgreementTests
             Mock.Of<IDeviceEventRepository>(),
             _pump.Object,
             _aps.Object,
-            TempBasals(ReadingMills),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(TempBasals(ReadingMills)), _aps.Object),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<IStateSpanService>(),
             Mock.Of<IAlertRepository>(),
@@ -479,13 +494,13 @@ public class TotalIobAgreementTests
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var service = new WidgetSummaryService(
-            entries.Object, Reader(now), InsulinDeliveryReaders.Over(),
-            _aps.Object, trackers.Object, Mock.Of<INotificationV1Service>(),
+            entries.Object, Mock.Of<ICanonicalGlucoseService>(), Reader(now), InsulinDeliveryReaders.Over(),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(),
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
@@ -499,9 +514,9 @@ public class TotalIobAgreementTests
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync("sgv", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Entry { Mills = now, Sgv = 120, Mgdl = 120, Type = "sgv" }]);
-        entries.Setup(e => e.GetEntriesAsync("cal", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "cal"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var controller = new PebbleController(
             entries.Object, Reader(now), Mock.Of<IUploaderSnapshotRepository>(),
@@ -572,7 +587,7 @@ public class TotalIobAgreementTests
         var service = new SummaryService(
             ddata.Object, properties.Object, Reader(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
             ActiveProfileResolverMock.WithDefault().Object, therapySettings.Object,
-            Mock.Of<IProfileProjectionService>(), TimeProvider.System, NullLogger<SummaryService>.Instance);
+            new ProfileVersionCache(TestTenantCache.Create()), Mock.Of<IProfileProjectionService>(), TimeProvider.System, NullLogger<SummaryService>.Instance);
 
         return (await service.GetSummaryAsync()).State.Iob;
     }

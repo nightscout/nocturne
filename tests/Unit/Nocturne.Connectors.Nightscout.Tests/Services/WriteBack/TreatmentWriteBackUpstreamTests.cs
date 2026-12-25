@@ -79,6 +79,62 @@ public class TreatmentWriteBackUpstreamTests
         DataSource = "aaps",
     };
 
+    /// <summary>
+    /// The edit replaces the document whole, so a field Nocturne never stored is taken from the document, but none
+    /// that says the dose again, and none the edit sends itself.
+    /// </summary>
+    [Theory]
+    [InlineData("15.0.8", true)]
+    [InlineData("15.0.8", false)]
+    [InlineData("15.0.6", true)]
+    public async Task AnEdit_KeepsTheFieldsOnlyTheUploaderOfItsDocumentSet(string version, bool heldUnderIdentifier)
+    {
+        const string key = "65a1b2c3d4e5f60718293a4b";
+        var upstream = new FakeNightscoutTreatments(version);
+        var held = new JsonObject
+        {
+            ["_id"] = key, ["eventType"] = "Correction Bolus", ["insulin"] = 1, ["created_at"] = At, ["madeUp"] = new JsonArray(1, "b"),
+            ["boluscalc"] = new JsonObject { ["cob"] = 4 },
+            ["changed"] = "old", ["insulinInjections"] = "[1]", ["icfg"] = new JsonObject { ["insulinEndTime"] = 1 }, ["isSMB"] = true,
+        };
+        if (heldUnderIdentifier)
+            held["identifier"] = key;
+        upstream.Seed(held, asObjectId: true);
+        var edited = Edited(key, insulin: 2);
+        edited.AdditionalProperties = new() { ["changed"] = "new" };
+
+        await Sink(upstream).OnUpdatedAsync(edited);
+
+        var document = upstream.Documents.Should().ContainSingle().Subject.Document;
+        ((double)document["insulin"]!).Should().Be(2);
+        document["madeUp"]!.ToJsonString().Should().Be("""[1,"b"]""");
+        document["boluscalc"]!.ToJsonString().Should().Be("""{"cob":4}""");
+        ((string?)document["changed"]).Should().Be("new");
+        document.Select(p => p.Key).Should().NotContain(["insulinInjections", "icfg", "isSMB"]);
+    }
+
+    /// <summary>
+    /// What <c>CareLinkTempBasalLegacyIds</c> did to a row a person had edited: stored with no legacy id, it went
+    /// upstream under its row's uuid, and then took the key its connector derives from the start.
+    /// </summary>
+    [Theory]
+    [InlineData("15.0.8", true)]
+    [InlineData("15.0.8", false)]
+    [InlineData("15.0.6", true)]
+    public async Task AnEditOfARowGivenALegacyIdAfterItWasSent_LandsOnItsCopy(string version, bool sentUnderPrefix)
+    {
+        var upstream = new FakeNightscoutTreatments(version);
+        await EarlierPostAsync(upstream, new JsonObject
+        {
+            ["_id"] = RecordPrefix, ["identifier"] = sentUnderPrefix ? RecordPrefix : RecordUuid,
+            ["eventType"] = "Temp Basal", ["duration"] = 30, ["absolute"] = 0.5, ["created_at"] = At,
+        });
+
+        await Sink(upstream).OnUpdatedAsync(TempBasal("carelink_autobasal_1788249600000", rate: 0.8));
+
+        Copies(upstream, "absolute").Should().ContainSingle().Which.Value.Should().Be(0.8);
+    }
+
     private static readonly string RecordPrefix = MongoObjectId.FromGuid(Guid.Parse(RecordUuid));
 
     /// <summary>Writes <paramref name="doc"/> upstream as an earlier write-back sent it, by POST.</summary>

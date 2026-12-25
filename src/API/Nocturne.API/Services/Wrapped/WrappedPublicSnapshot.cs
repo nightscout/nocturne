@@ -94,7 +94,6 @@ public static class WrappedPublicSnapshot
         return new WrappedStory
         {
             Year = story.Year,
-            Final = story.Final,
             From = story.From,
             To = story.To,
             TimeZone = null,

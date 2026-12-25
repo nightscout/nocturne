@@ -2,6 +2,7 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis;
 
@@ -411,18 +412,9 @@ public class DailyProfileCalculatorTests
     {
         var from = Local(Darwin, 2024, 6, 3, 0);
         var to = Local(Darwin, 2024, 6, 4, 0);
-        var culture = System.Globalization.CultureInfo.CurrentCulture;
-        try
-        {
-            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("th-TH");
-
-            Calculate(Darwin, from, to, glucose: EveryFiveMinutes(from, to, 100))
-                .Days.Single().Date.Should().Be("2024-06-03");
-        }
-        finally
-        {
-            System.Globalization.CultureInfo.CurrentCulture = culture;
-        }
+        using var _ = new CultureScope("th-TH");
+        Calculate(Darwin, from, to, glucose: EveryFiveMinutes(from, to, 100))
+            .Days.Single().Date.Should().Be("2024-06-03");
     }
 
     [Fact]
@@ -585,4 +577,16 @@ public class DailyProfileCalculatorTests
 
     private static bool Bit(string? base64, int slot) =>
         (Convert.FromBase64String(base64!)[slot / 8] & (1 << (slot % 8))) != 0;
+
+    [Fact]
+    public void ACalculatedIob_CountsWhereBasalIsKnownOrInferred_AndForEightHoursAfterADoseOrCarbs()
+    {
+        const long hour = LocalSlotBinning.HourMs;
+        var evidence = new BasalEvidence(
+            Recorded: IntervalSet.Of(0, 2 * hour), Unknown: IntervalSet.Of(5 * hour, 40 * hour), Inferable: IntervalSet.Of(2 * hour, 5 * hour));
+
+        var time = DailyProfileCalculator.CalculableIobCobTime(evidence, [20 * hour]);
+
+        new[] { 1, 3, 6, 19, 21, 27, 29 }.Where(h => time.Contains(h * hour)).Should().Equal(1, 3, 21, 27);
+    }
 }

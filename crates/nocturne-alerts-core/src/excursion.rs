@@ -10,7 +10,8 @@ use uuid::Uuid;
 
 use crate::clock_anomaly::ClockAnchor;
 use crate::eval::elapsed::{Elapsed, Measure};
-use crate::lifecycle::{self, ActOutcome, Action, Lifecycle, Open, Renotification};
+use crate::lifecycle::{self, ActOutcome, Action, GapOutcome, Lifecycle, Open, Renotification};
+use crate::long_gap::{Arrival, Judged};
 use crate::renotify::Renotify;
 use crate::supersession::Supersession;
 
@@ -545,6 +546,34 @@ impl ExcursionTracker {
         if let Some(state) = self.states.get_mut(&rule_id) {
             state.lifecycle.renotify_from = Some(now);
         }
+    }
+
+    /// Where the rule's hold began, unless it is one this engine cannot have
+    /// written ([`TrackerState::hold_is_stale`]).
+    pub(crate) fn hold_start(&self, rule_id: Uuid) -> Option<DateTime<Utc>> {
+        self.states
+            .get(&rule_id)
+            .filter(|s| !s.hold_is_stale())
+            .and_then(|s| s.held_since)
+    }
+
+    /// The gap check of an evaluation that knew its root
+    /// (engine-semantics.md §6.5.8); nothing without an excursion open.
+    pub(crate) fn judge(
+        &mut self,
+        rule_id: Uuid,
+        met: bool,
+        judged: Judged,
+        arrivals: &[Arrival],
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) -> GapOutcome {
+        self.states
+            .get_mut(&rule_id)
+            .filter(|s| s.open().is_some())
+            .map_or_else(GapOutcome::default, |s| {
+                s.lifecycle.judge(met, judged, arrivals, renotify, now)
+            })
     }
 
     /// The interval repeat of the rule's open excursion due at `now`, if one

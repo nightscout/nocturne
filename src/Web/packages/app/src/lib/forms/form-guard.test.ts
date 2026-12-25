@@ -1,11 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("$app/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$app/navigation")>()),
-  beforeNavigate: vi.fn(),
-}));
-
-import { beforeNavigate, type BeforeNavigate } from "$app/navigation";
 import { z } from "zod";
 import type { Mock } from "vitest";
 import { FormGuard, type GuardedForm } from "./form-guard.svelte";
@@ -251,75 +245,6 @@ describe("FormGuard", () => {
       });
 
       expect(guard.snapshot).toBeNull();
-    });
-  });
-
-  describe("navigation blocking", () => {
-    it("registers beforeNavigate when navBlockMessage is provided", () => {
-      new FormGuard({
-        form: createMockForm(),
-        schema,
-        el: () => null,
-        initial: () => ({ name: "Alice", age: 30 }),
-        values: () => ({ name: "Alice", age: 30 }),
-        navBlockMessage: "Unsaved changes will be lost",
-      });
-
-      expect(beforeNavigate).toHaveBeenCalledTimes(1);
-    });
-
-    it("does not register beforeNavigate when no navBlockMessage", () => {
-      new FormGuard({
-        form: createMockForm(),
-        schema,
-        el: () => null,
-        initial: () => ({ name: "Alice", age: 30 }),
-        values: () => ({ name: "Alice", age: 30 }),
-      });
-
-      expect(beforeNavigate).not.toHaveBeenCalled();
-    });
-
-    it("cancels navigation when dirty and touched", () => {
-      const cancelSpy = vi.fn();
-      vi.mocked(beforeNavigate).mockImplementation((cb) => {
-        // Simulate navigation event
-        const navigation: BeforeNavigate = {
-          type: "goto",
-          from: null,
-          to: null,
-          shallow: false,
-          willUnload: false,
-          complete: Promise.resolve(),
-          cancel: cancelSpy,
-        };
-        cb(navigation);
-      });
-
-      // Use confirm mock that returns false (user declines to leave)
-      vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
-
-      // Values differ from initial so dirty=true
-      // touched is set by $effect when dirty, but $effect doesn't run in
-      // Node vitest. We work around this by creating a guard that will be
-      // dirty, then manually triggering touched via reset-then-validate flow.
-      new FormGuard({
-        form: createMockForm(),
-        schema,
-        el: () => null,
-        initial: () => ({ name: "Alice", age: 30 }),
-        values: () => ({ name: "Bob", age: 30 }),
-        navBlockMessage: "Unsaved changes will be lost",
-      });
-
-      // In Node vitest, $effect doesn't fire so touched stays false.
-      // The beforeNavigate callback was already invoked by the mock above
-      // during construction, so dirty=true but touched=false means
-      // cancel is NOT called. This correctly tests that both conditions
-      // are required.
-      expect(cancelSpy).not.toHaveBeenCalled();
-
-      vi.restoreAllMocks();
     });
   });
 

@@ -7,15 +7,26 @@
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { copyToClipboard } from "#lib/utils/index.js";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import { registerCodesOnScreen } from "./unsaved-sign-in";
 
   interface Props {
     codes: string[];
     onContinue: () => void;
     continueLabel?: string;
+    /** Whether the codes stay on screen over a navigation in the app. */
+    survivesNavigation?: boolean;
+    /** The person chose to leave the page with the codes not saved. */
+    onAbandon?: () => void;
   }
 
-  let { codes, onContinue, continueLabel = "Continue" }: Props = $props();
+  let {
+    codes,
+    onContinue,
+    continueLabel = "Continue",
+    survivesNavigation = false,
+    onAbandon,
+  }: Props = $props();
 
   $effect(() => (codes.length > 0 ? registerCodesOnScreen() : undefined));
 
@@ -62,6 +73,14 @@
     }
   }
 </script>
+
+<UnsavedGuard
+  dirty={codes.length > 0 && !codesSaved}
+  title="Leave without saving your codes?"
+  message="You will not see them again."
+  {survivesNavigation}
+  onLeave={onAbandon}
+/>
 
 <div class="@container space-y-4">
   <div class="space-y-3">

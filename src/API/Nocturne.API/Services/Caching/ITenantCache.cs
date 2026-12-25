@@ -9,12 +9,19 @@ namespace Nocturne.API.Services.Caching;
 /// tenant or a partition, every read misses and every write is dropped.
 /// </summary>
 /// <remarks>
+/// No other cross-request cache holds such data, builds a tenant key or reads the history clamp. The exception is the
+/// system status (<see cref="Nocturne.API.Services.Platform.StatusService.SystemStatusCacheKey"/>), whose body varies
+/// by whether the caller is signed in and not by the rows it may read. A read that fans out in a scope of its own opens
+/// it with <see cref="Nocturne.Infrastructure.Data.Services.TenantJobScope.OpenFor(IServiceProvider, Nocturne.Infrastructure.Data.Services.TenantReader, string)"/>,
+/// so that its partition is the caller's.
+/// <para>
 /// Owners, members, guests and tokens all land in the same partition, whatever their scopes. A
 /// cached value must therefore be computed from data every reader of its partition may see, and
-/// any narrowing by the caller's scopes happens after the cache read, never inside the factory
-/// (see #2138), unless the key names the scopes the value was computed under, as
+/// any narrowing by the caller's scopes happens after the cache read, never inside the factory,
+/// unless the key names the scopes the value was computed under, as
 /// <see cref="Nocturne.API.Reports.FlagFactEvaluator"/>'s keep of figures does: a reader is then
 /// served only a value computed under the scopes it asks for.
+/// </para>
 /// <para>
 /// The distributed tier sits on <see cref="Nocturne.Infrastructure.Cache.Abstractions.ICacheService"/>
 /// and is what <see cref="RemoveFamilyAsync(string, CancellationToken)"/> clears. The local tier
@@ -56,11 +63,12 @@ public interface ITenantCache
 
     /// <summary>
     /// Removes every distributed-tier key of the current tenant that starts with
-    /// <paramref name="family"/> followed by <c>:</c>, in every partition and demo segment.
+    /// <paramref name="family"/> followed by <c>:</c>, in every partition and demo segment. A read
+    /// of one that is still running caches nothing, and no later reader joins it (<see cref="CacheFlights"/>).
     /// </summary>
     Task RemoveFamilyAsync(string family, CancellationToken ct = default);
 
-    /// <summary>Removes every distributed-tier key of <paramref name="tenantId"/>.</summary>
+    /// <summary>Removes every distributed-tier key of <paramref name="tenantId"/>, as <see cref="RemoveFamilyAsync"/> does.</summary>
     Task RemoveTenantAsync(Guid tenantId, CancellationToken ct = default);
 
     bool TryGetLocal<T>(string key, out T? value);

@@ -11,7 +11,7 @@ describe("GuestBanner", () => {
   it("counts the access down as the minutes pass, and not before a minute has passed", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const expiresAt = new Date(Date.now() + 2 * 60 * 60_000 + 15_000).toISOString();
-    render(GuestBanner, { props: { expiresAt } });
+    await render(GuestBanner, { props: { expiresAt } });
     await expect.element(page.getByText("2h remaining", { exact: true })).toBeVisible();
 
     await vi.advanceTimersByTimeAsync(59_000);
@@ -23,7 +23,9 @@ describe("GuestBanner", () => {
 
   it("says the access has expired once its time has passed", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    render(GuestBanner, { props: { expiresAt: new Date(Date.now() + 90_000).toISOString() } });
+    await render(GuestBanner, {
+      props: { expiresAt: new Date(Date.now() + 90_000).toISOString() },
+    });
     await expect.element(page.getByText("1m remaining")).toBeVisible();
 
     await vi.advanceTimersByTimeAsync(120_000);
@@ -33,7 +35,7 @@ describe("GuestBanner", () => {
 
   it("holds no timer once it is gone", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    const screen = render(GuestBanner, {
+    const screen = await render(GuestBanner, {
       props: { expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
     });
     await expect.element(page.getByText("1h remaining", { exact: true })).toBeVisible();

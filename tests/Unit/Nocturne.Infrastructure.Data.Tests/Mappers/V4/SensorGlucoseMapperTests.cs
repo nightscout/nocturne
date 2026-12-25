@@ -299,6 +299,7 @@ public class SensorGlucoseMapperTests
             Rssi = 55,
             Quality = SensorGlucoseQuality.Invalid,
             SensorStatus = "G7:Errors/info2",
+            OutsideSensorRange = SensorRangeSide.Below,
             Device = "dexcom",
             App = "xdrip",
             UtcOffset = -300,
@@ -324,11 +325,23 @@ public class SensorGlucoseMapperTests
         roundTripped.Rssi.Should().Be(original.Rssi);
         roundTripped.Quality.Should().Be(SensorGlucoseQuality.Invalid);
         roundTripped.SensorStatus.Should().Be("G7:Errors/info2");
+        roundTripped.OutsideSensorRange.Should().Be(SensorRangeSide.Below);
         roundTripped.Device.Should().Be(original.Device);
         roundTripped.App.Should().Be(original.App);
         roundTripped.UtcOffset.Should().Be(original.UtcOffset);
         roundTripped.DataSource.Should().Be(original.DataSource);
         roundTripped.CorrelationId.Should().Be(original.CorrelationId);
         roundTripped.LegacyId.Should().Be(original.LegacyId);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("Unsmoothed", GlucoseProcessing.Unsmoothed)]
+    [InlineData("5", null)]
+    [InlineData(null, null)]
+    public void ToDomainModel_ReadsAStoredProcessingThatNamesNoneAsUnknown(string? stored, GlucoseProcessing? expected)
+    {
+        SensorGlucoseMapper.ToDomainModel(new SensorGlucoseEntity { GlucoseProcessing = stored })
+            .GlucoseProcessing.Should().Be(expected);
     }
 }

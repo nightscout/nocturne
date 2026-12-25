@@ -152,7 +152,7 @@ describe("DeviceSetupItem", () => {
   it("presents each guess with the evidence behind it, in the patient's voice", async () => {
     remote.relationship = { relationship: PatientRelationship.Caregiver, patientName: "Sam" };
     remote.setup = guessed();
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await expect
       .element(
@@ -169,13 +169,13 @@ describe("DeviceSetupItem", () => {
     await expect.element(pump.getByTestId("brand-only")).not.toBeInTheDocument();
     await expect
       .element(pump.getByLabelText("Automated insulin delivery (AID) app"))
-      .toHaveTextContent("Loop");
+      .toMatchTextContent("Loop");
     await expect.element(pump.getByText("App status: Loop")).toBeVisible();
   });
 
   it("confirms a guessed pump with the app shown against it", async () => {
     remote.setup = guessed();
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await page
       .getByTestId("device-slot-pump")
@@ -192,13 +192,13 @@ describe("DeviceSetupItem", () => {
 
   it("drops the guessed app when the pump is swapped, until the owner picks one", async () => {
     remote.setup = guessed();
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await pick("Or pick another model", "Omnipod 5");
     const pump = page.getByTestId("device-slot-pump");
     await expect
       .element(pump.getByLabelText("Automated insulin delivery (AID) app"))
-      .toHaveTextContent("Not set");
+      .toMatchTextContent("Not set");
     await pump.getByRole("button", { name: "Use this one" }).click();
     await vi.waitFor(() =>
       expect(remote.confirmSetupDevice).toHaveBeenLastCalledWith({
@@ -219,7 +219,7 @@ describe("DeviceSetupItem", () => {
 
   it("swaps a sensor guess for another catalogue model before recording it", async () => {
     remote.setup = guessed();
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     const cgm = page.getByTestId("device-slot-cgm");
     await pick("Or pick another model", "Dexcom G6", cgm);
@@ -241,7 +241,7 @@ describe("DeviceSetupItem", () => {
       recorded: { id: "d1", model: "G7" },
     };
     remote.setup = setup;
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await expect.element(page.getByTestId("device-slot-pump")).toBeVisible();
     await expect.element(page.getByTestId("device-slot-cgm")).not.toBeInTheDocument();
@@ -261,7 +261,7 @@ describe("DeviceSetupItem", () => {
       ],
       insulins: [{ id: "i1" }, { id: "i2" }],
     });
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     const rapid = page.getByTestId(`insulin-group-${InsulinGroup.RapidActing}`);
     const long = page.getByTestId(`insulin-group-${InsulinGroup.LongActing}`);
@@ -279,7 +279,7 @@ describe("DeviceSetupItem", () => {
 
   it("adds an unpicked insulin", async () => {
     remote.setup = guessed();
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await page.getByRole("button", { name: "NovoRapid" }).click();
     await vi.waitFor(() =>
@@ -297,20 +297,20 @@ describe("DeviceSetupItem", () => {
       },
       insulins: [{ id: "i1" }],
     });
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     const note = page.getByTestId("action-time");
     await expect
       .element(note)
-      .toHaveTextContent(/action time of Fiasp \(Faster Aspart\), 3\.5 hours/);
-    await expect.element(note).toHaveTextContent(/in place of the value in Sam's profile/);
-    await expect.element(note).toHaveTextContent(/does not change Sam's pump or AID app/);
+      .toMatchTextContent(/action time of Fiasp \(Faster Aspart\), 3\.5 hours/);
+    await expect.element(note).toMatchTextContent(/in place of the value in Sam's profile/);
+    await expect.element(note).toMatchTextContent(/does not change Sam's pump or AID app/);
     await expect.element(note.getByRole("link", { name: "patient settings" })).toBeVisible();
   });
 
   it("takes none as an insulin answer, in the patient's voice", async () => {
     remote.setup = guessed();
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await page.getByRole("switch", { name: "You do not take insulin" }).click();
     await vi.waitFor(() =>
@@ -320,7 +320,7 @@ describe("DeviceSetupItem", () => {
 
   it("disables none while an insulin is on record", async () => {
     remote.setup = guessed({ insulins: [{ id: "i1", formulationId: "novorapid" }] });
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await expect
       .element(page.getByRole("switch", { name: "You do not take insulin" }))
@@ -355,7 +355,7 @@ describe("DeviceSetupItem", () => {
         },
       ],
     });
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await expect.element(page.getByText("Dexcom G7: typically worn for 10 days")).toBeVisible();
     await expect.element(page.getByText("t:slim X2: typically worn for 1 day")).toBeVisible();
@@ -397,7 +397,7 @@ describe("DeviceSetupItem", () => {
         },
       ],
     });
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await expect
       .element(
@@ -428,7 +428,7 @@ describe("DeviceSetupItem", () => {
         },
       ],
     });
-    render(DeviceSetupItem);
+    await render(DeviceSetupItem);
 
     await expect
       .element(

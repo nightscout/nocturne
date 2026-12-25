@@ -1,5 +1,5 @@
-using System.Globalization;
 using FluentAssertions;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests;
@@ -58,16 +58,8 @@ public class IsoTimestampTests
     [Fact]
     public void The_text_does_not_depend_on_the_current_culture()
     {
-        var previous = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = new CultureInfo("ar-SA");
-            IsoTimestamp.Format(new DateTime(2026, 12, 3, 4, 5, 6, DateTimeKind.Utc))
-                .Should().Be("2026-12-03T04:05:06.000Z");
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previous;
-        }
+        using var _ = new CultureScope("ar-SA");
+        IsoTimestamp.Format(new DateTime(2026, 12, 3, 4, 5, 6, DateTimeKind.Utc))
+            .Should().Be("2026-12-03T04:05:06.000Z");
     }
 }

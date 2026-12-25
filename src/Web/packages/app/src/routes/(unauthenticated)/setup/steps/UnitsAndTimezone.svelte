@@ -69,7 +69,8 @@
       {:else}
         Pick the unit the meter or sensor app shows.
       {/if}
-      The same reading looks very different in each, so check the example matches what you are used to.
+      The same reading looks very different in each, so check the example matches what you are used
+      to.
     </p>
   </div>
 
@@ -118,11 +119,8 @@
               <span class="text-base text-muted-foreground">{label}</span>
             </span>
             <span class="text-sm text-muted-foreground">
-              Example range: {formatGlucoseRange(
-                EXAMPLE_RANGE_MGDL[0],
-                EXAMPLE_RANGE_MGDL[1],
-                option.value
-              )}
+              Example range:
+              {formatGlucoseRange(EXAMPLE_RANGE_MGDL[0], EXAMPLE_RANGE_MGDL[1], option.value)}
             </span>
           </span>
         </span>
@@ -136,9 +134,9 @@
       <Alert.Title>Your Nightscout profile uses {getUnitLabel(profileUnits)}</Alert.Title>
       <Alert.Description>
         Its targets and insulin sensitivity were entered in {getUnitLabel(profileUnits)}, but you
-        have chosen {getUnitLabel(units)}. Nocturne will show them in
-        {getUnitLabel(units)}, so the numbers will look different from Nightscout. Nothing in
-        Nightscout, the pump or the loop app is changed.
+        have chosen {getUnitLabel(units)}. Nocturne will show them in {getUnitLabel(units)}, so the
+        numbers will look different from Nightscout. Nothing in Nightscout, the pump or the loop app
+        is changed.
       </Alert.Description>
     </Alert.Root>
   {/if}

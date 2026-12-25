@@ -8,6 +8,7 @@ import { error } from "@sveltejs/kit";
 import { getAll as getApsSnapshots } from "#lib/api/generated/apsSnapshots.generated.remote.js";
 import { getInsulinDeliveryStatistics } from "#lib/api/generated/statistics.generated.remote.js";
 import { getPatientTimeZone } from "#lib/api/report-range.js";
+import { invalidDate } from "#lib/api/remote-messages.svelte.js";
 import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
 
 /** Get day-in-review data for a specific date */
@@ -15,12 +16,12 @@ export const getDayInReviewData = query(
   z.string(), // date string in ISO format (YYYY-MM-DD)
   async (dateParam) => {
     if (!dateParam) {
-      throw error(400, "Date parameter is required");
+      throw error(400, invalidDate());
     }
 
     const date = new Date(dateParam);
     if (isNaN(date.getTime())) {
-      throw error(400, "Invalid date parameter");
+      throw error(400, invalidDate());
     }
 
     const { locals } = getRequestEvent();

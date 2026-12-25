@@ -82,7 +82,7 @@ describe("team layout", () => {
   });
 
   it("shows the tabs to a manager, with the tab in view marked", async () => {
-    render(TeamLayoutHarness);
+    await render(TeamLayoutHarness);
 
     const tabs = page.getByRole("navigation", { name: "Team" });
     await expect.element(tabs).toBeVisible();
@@ -97,7 +97,7 @@ describe("team layout", () => {
 
   it("marks the groups tab on a group's own page", async () => {
     pageState.route = { id: "/(authenticated)/people/teams/[teamId]/groups/[groupId]" };
-    render(TeamLayoutHarness, { tab: "groups" });
+    await render(TeamLayoutHarness, { tab: "groups" });
 
     await expect
       .element(page.getByRole("navigation", { name: "Team" }).getByRole("link", { name: /Groups/ }))
@@ -105,21 +105,21 @@ describe("team layout", () => {
   });
 
   it("leads back to People, or to the list of teams on a host with no tenant", async () => {
-    const first = render(TeamLayoutHarness);
+    const first = await render(TeamLayoutHarness);
     await expect
       .element(page.getByRole("link", { name: "People", exact: true }))
       .toHaveAttribute("href", "/people");
     await first.unmount();
 
     pageState.data = { user: { subjectId: me }, tenantless: true };
-    render(TeamLayoutHarness);
+    await render(TeamLayoutHarness);
     await expect
       .element(page.getByRole("link", { name: "Teams", exact: true }))
       .toHaveAttribute("href", "/settings/teams");
   });
 
   it("opens the invite on the choice of kind from the header", async () => {
-    render(TeamLayoutHarness);
+    await render(TeamLayoutHarness);
 
     await page.getByTestId("team-invite").click();
 
@@ -127,7 +127,7 @@ describe("team layout", () => {
   });
 
   it("opens a staff link straight away from the empty staff list", async () => {
-    render(TeamLayoutHarness);
+    await render(TeamLayoutHarness);
 
     await page.getByRole("button", { name: "Invite a staff member" }).click();
 
@@ -136,7 +136,7 @@ describe("team layout", () => {
 
   it("opens an access link straight away from the empty people list", async () => {
     pageState.route = { id: "/(authenticated)/people/teams/[teamId]/people" };
-    render(TeamLayoutHarness, { tab: "people" });
+    await render(TeamLayoutHarness, { tab: "people" });
 
     await page.getByRole("button", { name: "Make an access link" }).click();
 
@@ -145,7 +145,7 @@ describe("team layout", () => {
 
   it("shows staff their own access and the managers' names, with no tabs and no invite", async () => {
     mocks.team = staffTeam;
-    render(TeamLayoutHarness);
+    await render(TeamLayoutHarness);
 
     await expect.element(page.getByRole("heading", { name: "Your access" })).toBeVisible();
     await expect.element(page.getByText(/No more than the role Viewer/)).toBeVisible();
@@ -156,7 +156,7 @@ describe("team layout", () => {
 
   it("tells staff that a manager's tab is for managers only", async () => {
     mocks.team = staffTeam;
-    render(TeamLayoutHarness, { tab: "groups" });
+    await render(TeamLayoutHarness, { tab: "groups" });
 
     await expect
       .element(page.getByText(/Only a manager of the team can see this page\./))
@@ -168,7 +168,7 @@ describe("team layout", () => {
 
   it("shows one sentence, and asks the API for nothing, for the demo visitor", async () => {
     pageState.data = { refusedAsDemoSubject: true };
-    render(TeamLayoutHarness);
+    await render(TeamLayoutHarness);
 
     await expect.element(page.getByText("Teams are not available in the demo.")).toBeVisible();
     expect(mocks.getTeam).not.toHaveBeenCalled();

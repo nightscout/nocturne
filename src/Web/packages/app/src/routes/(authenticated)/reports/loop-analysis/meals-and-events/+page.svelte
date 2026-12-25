@@ -20,10 +20,10 @@
 
   const analysis = getLoopAnalysis();
   const events = $derived(readEventResponse(page.url.searchParams));
-  const resource = contextResource(
-    () => getEventResponse(eventResponseQuery(analysis.query, events)),
-    { errorTitle: "Cannot load the meals and events" }
-  );
+  const read = analysis.sent.over("getEventResponse", getEventResponse);
+  const resource = contextResource(() => read(eventResponseQuery(analysis.query, events)), {
+    errorTitle: "Cannot load the meals and events",
+  });
 
   let cleanedFilters = $state<string[]>([]);
 

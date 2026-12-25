@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Migration;
 
@@ -46,7 +47,7 @@ public class MigrationPagerBoundaryTests
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) =>
-                    state!.ToString()!.Contains("treatments") && state!.ToString()!.Contains($"{Crowded:o}")),
+                    LoggedState.Text(state).Contains("treatments") && LoggedState.Text(state).Contains($"{Crowded:o}")),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once());

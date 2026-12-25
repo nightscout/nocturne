@@ -21,8 +21,21 @@
 </script>
 
 {#each points as point (point.key)}
-  <Circle cx={point.cx} cy={point.cy} r={2.5} fill={paint(point.color)} fillOpacity={0.7} stroke="none" data-testid="report-layer-point" />
+  <Circle
+    cx={point.cx}
+    cy={point.cy}
+    r={2.5}
+    fill={paint(point.color)}
+    fillOpacity={0.7}
+    stroke="none"
+    data-testid="report-layer-point"
+  />
 {/each}
 {#if fit}
-  <Path pathData={linePath(layer.rows, layer.bindings.x ?? "", fit, x, y)} stroke={paint(fieldColor({ color: null }, fit))} strokeWidth={1.5} fill="none" />
+  <Path
+    pathData={linePath(layer.rows, layer.bindings.x ?? "", fit, x, y)}
+    stroke={paint(fieldColor({ color: null }, fit))}
+    strokeWidth={1.5}
+    fill="none"
+  />
 {/if}

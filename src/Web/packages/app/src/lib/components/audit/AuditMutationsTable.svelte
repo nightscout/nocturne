@@ -200,11 +200,12 @@
     },
     {
       id: "changedBy",
-      accessorFn: (row) => row.actorName ?? row.actorSubjectId ?? "system",
+      accessorFn: (row) => row.actorName ?? row.actorSubjectId ?? /* @wc-include */ "system",
       header: ({ column }) => renderSnippet(sortableHeaderSnippet, { column, label: "Changed by" }),
       cell: ({ row }) => {
         const r = row.original;
-        return r.actorName ?? truncateId(r.actorSubjectId ?? "system");
+        if (r.actorName != null) return r.actorName;
+        return r.actorSubjectId != null ? truncateId(r.actorSubjectId) : /* @wc-include */ "system";
       },
     },
     // Action column
@@ -527,7 +528,10 @@
                       <span class="ml-2 font-mono text-xs">{row.original.entityId}</span>
                     </div>
                   {/if}
-                  {#if row.original.action?.toLowerCase() === "bulk_delete" || row.original.action?.toLowerCase() === "allow_reimport"}
+                  {#if
+                    row.original.action?.toLowerCase() === "bulk_delete" ||
+                    row.original.action?.toLowerCase() === "allow_reimport"
+                  }
                     {@const summary = parseBulkDeleteSummary(row.original.changes)}
                     {#if summary}
                       <div>
@@ -567,8 +571,8 @@
                       <div>
                         <span class="font-medium text-muted-foreground">Changes (raw):</span>
                         <pre
-                          class="mt-1 whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs">{row
-                            .original.changes}</pre>
+                          class="mt-1 whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs"
+                          >{row.original.changes}</pre>
                       </div>
                     {/if}
                   {/if}

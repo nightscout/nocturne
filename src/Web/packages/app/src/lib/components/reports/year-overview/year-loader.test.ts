@@ -42,6 +42,29 @@ describe("year overview loading", () => {
     expect(events.gri).toHaveBeenCalledOnce();
   });
 
+  it("does not ask again for a year that is loaded again as soon as it is ready", async () => {
+    const summary = vi.fn(async (): Promise<YearSummaryResponse> => ({
+      dailySummary: { days: [] },
+      griTimeline: { periods: [] },
+    }));
+    let again: Promise<boolean> | undefined;
+    const loader = new YearLoader(
+      { summary },
+      {
+        daily: vi.fn(),
+        gri: vi.fn(),
+        loading: (year, loading) => {
+          if (!loading) again ??= loader.load(year);
+        },
+        error: vi.fn(),
+      }
+    );
+
+    expect(await loader.load(2025)).toBe(true);
+    expect(await again).toBe(true);
+    expect(summary).toHaveBeenCalledOnce();
+  });
+
   it("suppresses a superseded combined response and reports transport failures for both parts", async () => {
     const response = deferred<YearSummaryResponse>();
     const summary = vi.fn<(year: number, sources: string[]) => Promise<YearSummaryResponse>>(

@@ -1,373 +1,481 @@
-using Nocturne.Core.Models.Connectors;
-using Nocturne.Tests.Shared.Infrastructure;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
-using Nocturne.API.Multitenancy;
-using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Services;
-using Xunit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
 
 namespace Nocturne.API.Tests.Services.Connectors;
 
 /// <summary>
-/// Lifecycle and durability behaviour of <see cref="ConnectorCursorResetJobService"/>: it validates
-/// the tenant up front (404 for unknown), seeds per-connector progress before any work runs, drives
-/// the background fan-out to a terminal state while reflecting per-connector outcomes from the
-/// engine's <see cref="IConnectorResetProgress"/> callbacks, and persists job records so lookups
-/// survive the in-memory job map being lost (an API restart mid-run previously turned a running job
-/// into a bare 404). The engine itself is mocked so these tests are deterministic.
+/// A reset is its stored record: any process answers for it, cancels it and goes on with it. Each
+/// <see cref="Process"/> is a job service of its own over the one store, so it shares no memory with
+/// another; the ledger's lease, which keeps two of them apart, is pinned by the job scheduler's tests.
 /// </summary>
-public class ConnectorCursorResetJobServiceTests
+public sealed class ConnectorCursorResetJobServiceTests : IDisposable
 {
+    private static readonly DateTimeOffset Start = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+    private static readonly DateTime From = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
     private readonly Guid _tenantId = Guid.CreateVersion7();
+    private readonly TimerObservingClock _clock = new(Start);
+    private readonly SqliteTestDatabase _db;
+    private readonly ConnectorResetJobRepository _records;
+    private readonly ApplicationLifetime _host = new(NullLogger<ApplicationLifetime>.Instance);
+    private readonly FakeEngine _engine;
+    private readonly ServiceProvider _provider;
 
-    private static TenantConnectorsDto Connectors(Guid tenantId) => new(
-        tenantId, "erik",
-        [
-            new TenantConnectorSummary("nightscout", true, null, null, null),
-            new TenantConnectorSummary("dexcom", false, null, null, ConnectorSyncReason.Failed),
-        ]);
-
-    /// <summary>
-    /// Builds a job service whose background scope resolves the supplied engine mock, backed by an
-    /// InMemory NocturneDbContext for job record persistence. Pass an existing provider to model a
-    /// restarted process sharing the same database.
-    /// </summary>
-    private (ConnectorCursorResetJobService Service, IServiceProvider Provider) BuildService(
-        IConnectorCursorResetService engine,
-        IServiceProvider? existingProvider = null)
-        => BuildService(_ => engine, existingProvider);
-
-    /// <inheritdoc cref="BuildService(IConnectorCursorResetService, IServiceProvider?)"/>
-    private (ConnectorCursorResetJobService Service, IServiceProvider Provider) BuildService(
-        Func<IServiceProvider, IConnectorCursorResetService> engineFactory,
-        IServiceProvider? existingProvider = null)
+    public ConnectorCursorResetJobServiceTests()
     {
-        var dbName = $"reset-jobs-{Guid.NewGuid():N}";
-        var provider = existingProvider ?? new ServiceCollection()
-            .AddScoped(engineFactory)
-            // Mirrors the production registration: the job's background scope marks its own
-            // ambient audit context as system for the fan-out's duration.
-            .AddScoped<IAuditContext, AuditContext>()
-            .AddScoped<ITenantAccessor, HttpContextTenantAccessor>()
-            .AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(dbName))
-            .AddDataServices()
-            .AddSingleton(AccountLinkRoutes.Off)
+        _db = TestDbContextFactory.CreateSqliteWithTenant(_tenantId, "home");
+        var contexts = new SuppliedContextFactory(() => _db.CreateContext(_tenantId));
+        _records = new ConnectorResetJobRepository(contexts);
+        _engine = new FakeEngine(_tenantId);
+        _provider = new ServiceCollection()
+            .AddScoped<IConnectorCursorResetService>(_ => _engine)
+            .AddSingleton<ITenantRepository>(new TenantRepository(contexts))
             .BuildServiceProvider();
-
-        if (existingProvider is null)
-            SeedTenant(provider);
-
-        var service = new ConnectorCursorResetJobService(
-            TimeProvider.System,
-            NullLogger<ConnectorCursorResetJobService>.Instance, provider,
-            provider.GetRequiredService<IConnectorResetJobRepository>());
-        return (service, provider);
     }
 
-    private void SeedTenant(IServiceProvider provider)
+    public void Dispose()
     {
-        using var db = provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContext();
-        db.Tenants.Add(new TenantEntity { Id = _tenantId, Slug = "erik", DisplayName = "Erik", IsActive = true });
-        db.SaveChanges();
+        _provider.Dispose();
+        _db.Dispose();
     }
 
-    private static Task<ConnectorResetJobStatus> WaitForTerminalAsync(
-        ConnectorCursorResetJobService service, Guid jobId) =>
-        Eventually.ValueAsync(
-            "the reset job to reach a terminal state",
-            async () =>
-            {
-                var status = await service.GetStatusAsync(jobId);
-                return status.State is ConnectorResetJobState.Completed
-                    or ConnectorResetJobState.Failed
-                    or ConnectorResetJobState.Cancelled
-                    ? status
-                    : null;
-            },
-            step: TimeSpan.FromMilliseconds(20));
+    private TenantContext Tenant => new(_tenantId, "home", "Home", true, false);
+
+    private ConnectorCursorResetJobService Process() =>
+        new(_clock, NullLogger<ConnectorCursorResetJobService>.Instance, _provider, _records, _host);
+
+    private Task<DateTimeOffset?> RunAsync(ConnectorCursorResetJobService process, CancellationToken ct = default) =>
+        process.RunAsync(_provider, Tenant, ct);
+
+    private async Task<Guid> StartAsync(DateTime? from = null, List<SyncDataType>? types = null) =>
+        (await Process().StartResetAsync(_tenantId, from, types, CancellationToken.None))!.JobId;
+
+    private Task<ConnectorResetJobStatus> StatusAsync(Guid jobId) => Process().GetStatusAsync(jobId);
+
+    private async Task<ConnectorResetJobRecord> RecordAsync(Guid jobId) =>
+        (await _records.FindAsync(jobId, CancellationToken.None))!;
 
     [Fact]
-    public async Task StartResetAsync_UnknownTenant_ReturnsNull()
+    public async Task AStart_ForAnUnknownTenant_ReturnsNull()
     {
-        var engine = new Mock<IConnectorCursorResetService>();
-        engine.Setup(e => e.GetTenantConnectorsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((TenantConnectorsDto?)null);
-
-        var (service, _) = BuildService(engine.Object);
-
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-
-        info.Should().BeNull();
+        (await Process().StartResetAsync(Guid.CreateVersion7(), null, null, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
-    public async Task StartResetAsync_SeedsEveryConnectorAsPending()
+    public async Task AStart_StoresEveryConnectorAsPending_AndOnlyTheWindowAndTypesAskedFor()
     {
-        var engine = new Mock<IConnectorCursorResetService>();
-        engine.Setup(e => e.GetTenantConnectorsAsync(_tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Connectors(_tenantId));
-        // Never completes, so the status we read is the seeded one.
-        engine.Setup(e => e.ResetTenantCursorsAsync(
-                It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
-                It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()))
-            .Returns(new TaskCompletionSource<TenantCursorResetResult?>().Task);
+        var info = await Process().StartResetAsync(_tenantId, From, [SyncDataType.Boluses], CancellationToken.None);
 
-        var (service, _) = BuildService(engine.Object);
-
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-
-        info.Should().NotBeNull();
-        info!.TenantSlug.Should().Be("erik");
+        info!.State.Should().Be(ConnectorResetJobState.Pending);
         info.TotalConnectors.Should().Be(2);
-
-        var status = await service.GetStatusAsync(info.JobId);
-        status.TotalConnectors.Should().Be(2);
-        status.CompletedConnectors.Should().Be(0);
-        status.Connectors.Select(c => c.ConnectorName).Should().ContainInOrder("nightscout", "dexcom");
+        var status = await StatusAsync(info.JobId);
+        status.State.Should().Be(ConnectorResetJobState.Pending);
+        status.TenantSlug.Should().Be("home");
+        status.Connectors.Select(c => c.ConnectorName).Should().Equal("nightscout", "dexcom");
         status.Connectors.Should().OnlyContain(c => c.State == ConnectorResetConnectorState.Pending);
+
+        using var request = JsonDocument.Parse((await RecordAsync(info.JobId)).RequestJson!);
+        request.RootElement.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("From", "DataTypes");
+        request.RootElement.GetProperty("DataTypes")[0].GetString().Should().Be(nameof(SyncDataType.Boluses));
     }
 
     [Fact]
-    public async Task StartResetAsync_RunsToCompletion_ReflectingPerConnectorOutcomes()
+    public async Task ARun_ResetsEachConnectorWithTheStoredRequest_AndCompletes()
     {
-        var engine = new Mock<IConnectorCursorResetService>();
-        engine.Setup(e => e.GetTenantConnectorsAsync(_tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Connectors(_tenantId));
-        engine.Setup(e => e.ResetTenantCursorsAsync(
-                _tenantId, It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
-                It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()))
-            .Returns<Guid, DateTime?, List<SyncDataType>?, IConnectorResetProgress?, CancellationToken>(
-                (tenantId, _, _, progress, _) =>
-                {
-                    progress!.ConnectorStarted("nightscout");
-                    progress.ConnectorCompleted(new ConnectorCursorResetResult(
-                        "nightscout", new SyncResult { Success = true, Message = "ok" }));
-                    progress.ConnectorStarted("dexcom");
-                    progress.ConnectorCompleted(new ConnectorCursorResetResult(
-                        "dexcom", new SyncResult { Success = false, Message = "nope", Reason = ConnectorSyncReason.FetchFailed }));
-                    return Task.FromResult<TenantCursorResetResult?>(
-                        new TenantCursorResetResult(tenantId, "erik", []));
-                });
+        var jobId = await StartAsync(From, [SyncDataType.Boluses]);
 
-        var (service, _) = BuildService(engine.Object);
+        (await RunAsync(Process())).Should().BeNull();
 
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-        info.Should().NotBeNull();
-
-        var status = await WaitForTerminalAsync(service, info!.JobId);
-
-        status.State.Should().Be(ConnectorResetJobState.Failed);
-        status.ErrorMessage.Should().Be("connector_reset_failed");
+        _engine.Calls.Select(c => c.Connector).Should().Equal("nightscout", "dexcom");
+        _engine.Calls.Should().OnlyContain(c => c.From == From && c.Types!.Single() == SyncDataType.Boluses);
+        var status = await StatusAsync(jobId);
+        status.State.Should().Be(ConnectorResetJobState.Completed);
         status.CompletedConnectors.Should().Be(2);
-        status.Connectors.Should().Contain(c =>
-            c.ConnectorName == "nightscout" && c.State == ConnectorResetConnectorState.Succeeded);
-        status.Connectors.Should().Contain(c =>
-            c.ConnectorName == "dexcom" && c.State == ConnectorResetConnectorState.Failed
-            && c.Reason == ConnectorSyncReason.FetchFailed);
-    }
-
-    [Fact]
-    public async Task StartResetAsync_ADefectInTheRun_FailsTheJobWithTheFixedCodeAndNotItsMessage()
-    {
-        var engine = EngineThrowing(new NullReferenceException("secret-token-123"));
-
-        var (service, _) = BuildService(engine.Object);
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-        var status = await WaitForTerminalAsync(service, info!.JobId);
-
-        status.State.Should().Be(ConnectorResetJobState.Failed);
-        status.ErrorMessage.Should().Be("connector_reset_job_failed");
-    }
-
-    [Fact]
-    public async Task StartResetAsync_ATimeoutInTheRun_FailsTheJobAsItIsNotTheOperatorsCancellation()
-    {
-        var engine = EngineThrowing(new OperationCanceledException("timed out"));
-
-        var (service, _) = BuildService(engine.Object);
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-        var status = await WaitForTerminalAsync(service, info!.JobId);
-
-        status.State.Should().Be(ConnectorResetJobState.Failed);
-        status.ErrorMessage.Should().Be("connector_reset_job_failed");
-    }
-
-    [Fact]
-    public async Task CancelAsync_StopsARunningJobAsCancelled()
-    {
-        var started = new TaskCompletionSource();
-        var engine = new Mock<IConnectorCursorResetService>();
-        engine.Setup(e => e.GetTenantConnectorsAsync(_tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Connectors(_tenantId));
-        engine.Setup(e => e.ResetTenantCursorsAsync(
-                _tenantId, It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
-                It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()))
-            .Returns<Guid, DateTime?, List<SyncDataType>?, IConnectorResetProgress?, CancellationToken>(
-                async (_, _, _, _, ct) =>
-                {
-                    started.SetResult();
-                    await Task.Delay(Timeout.Infinite, ct);
-                    return null;
-                });
-
-        var (service, _) = BuildService(engine.Object);
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-        await started.Task;
-        await service.CancelAsync(info!.JobId);
-        var status = await WaitForTerminalAsync(service, info.JobId);
-
-        status.State.Should().Be(ConnectorResetJobState.Cancelled);
+        status.StartedAt.Should().Be(Start.UtcDateTime);
+        status.CompletedAt.Should().Be(Start.UtcDateTime);
         status.ErrorMessage.Should().BeNull();
     }
 
-    private Mock<IConnectorCursorResetService> EngineThrowing(Exception failure)
+    [Fact]
+    public async Task AConnectorThatFails_FailsTheReset_AndTheNextStillRuns()
     {
-        var engine = new Mock<IConnectorCursorResetService>();
-        engine.Setup(e => e.GetTenantConnectorsAsync(_tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Connectors(_tenantId));
-        engine.Setup(e => e.ResetTenantCursorsAsync(
-                _tenantId, It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
-                It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(failure);
-        return engine;
+        _engine.On("nightscout", new SyncResult { Success = false, Reason = ConnectorSyncReason.FetchFailed });
+        var jobId = await StartAsync();
+
+        await RunAsync(Process());
+
+        var status = await StatusAsync(jobId);
+        status.State.Should().Be(ConnectorResetJobState.Failed);
+        status.ErrorMessage.Should().Be("connector_reset_failed");
+        status.Connectors[0].State.Should().Be(ConnectorResetConnectorState.Failed);
+        status.Connectors[0].Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        status.Connectors[1].State.Should().Be(ConnectorResetConnectorState.Succeeded);
     }
 
     [Fact]
-    public async Task StartResetAsync_OpensTheBackgroundScopeOnTheTenant_AttributedToTheSystem()
+    public async Task ADefectInTheRun_FailsTheResetWithTheFixedCodeAndNotItsMessage()
     {
-        // The fan-out re-ingests connector data; none of it is a person editing records. Every
-        // context the scope creates reads the scope's audit context, so it must say "system" or
-        // the job's writes are attributed as a user's.
-        AttributionCapturingEngine? engine = null;
-        var (service, _) = BuildService(
-            sp => engine = new AttributionCapturingEngine(sp, Connectors(_tenantId)));
+        _engine.On("nightscout", _ => throw new NullReferenceException("synthetic-secret"));
+        var jobId = await StartAsync();
 
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-        await WaitForTerminalAsync(service, info!.JobId);
+        (await RunAsync(Process())).Should().BeNull("a failed reset is not tried again");
 
-        engine!.AmbientIsSystemMutation.Should().BeTrue();
-        engine.AmbientEndpoint.Should().Be("service:connector-cursor-reset");
-        engine.ScopeTenant.Should().Be(_tenantId);
+        var status = await StatusAsync(jobId);
+        status.State.Should().Be(ConnectorResetJobState.Failed);
+        status.ErrorMessage.Should().Be("connector_reset_job_failed");
     }
 
     [Fact]
-    public async Task StartResetAsync_TenantGoneBeforeTheJobRuns_FailsWithoutResetting()
+    public async Task ARunTheHostStops_LeavesTheResetLive_AndAnotherProcessGoesOnFromTheConnectorItWasIn()
     {
-        var engine = new Mock<IConnectorCursorResetService>();
-        engine.Setup(e => e.GetTenantConnectorsAsync(_tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Connectors(_tenantId));
-
-        var (service, provider) = BuildService(engine.Object);
-        using (var db = provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContext())
+        using var host = new CancellationTokenSource();
+        _engine.On("dexcom", async ct =>
         {
-            db.Tenants.RemoveRange(db.Tenants);
-            db.SaveChanges();
+            await host.CancelAsync();
+            ct.ThrowIfCancellationRequested();
+            return new SyncResult();
+        });
+        var jobId = await StartAsync(From);
+
+        await FluentActions.Awaiting(() => RunAsync(Process(), host.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        var stopped = await RecordAsync(jobId);
+        stopped.State.Should().Be(nameof(ConnectorResetJobState.Running));
+        stopped.Interruptions.Should().Be(0);
+        (await StatusAsync(jobId)).Connectors.Select(c => c.State).Should().Equal(
+            ConnectorResetConnectorState.Succeeded, ConnectorResetConnectorState.Pending);
+
+        _engine.Calls.Clear();
+        _engine.On("dexcom", new SyncResult { Success = true });
+        await RunAsync(Process());
+
+        _engine.Calls.Should().ContainSingle().Which.Should().Match<FakeEngine.Call>(
+            c => c.Connector == "dexcom" && c.From == From, "a finished connector is not reset again");
+        (await StatusAsync(jobId)).State.Should().Be(ConnectorResetJobState.Completed);
+    }
+
+    [Theory]
+    [InlineData(false, ConnectorResetConnectorState.Pending, 1)]
+    [InlineData(true, ConnectorResetConnectorState.Succeeded, 0)]
+    public async Task AResultReturnedAsTheRunIsStopped_IsStoredOnlyWhenItSucceeded(
+        bool success, ConnectorResetConnectorState stored, int resetsAgain)
+    {
+        using var stop = new CancellationTokenSource();
+        _engine.On("nightscout", async _ =>
+        {
+            await stop.CancelAsync();
+            return new SyncResult { Success = success };
+        });
+        var jobId = await StartAsync();
+
+        await FluentActions.Awaiting(() => RunAsync(Process(), stop.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        (await StatusAsync(jobId)).Connectors[0].State.Should().Be(stored);
+        _engine.Calls.Clear();
+        _engine.On("nightscout", new SyncResult { Success = true });
+        await RunAsync(Process());
+        _engine.Calls.Count(c => c.Connector == "nightscout").Should().Be(resetsAgain);
+        (await StatusAsync(jobId)).State.Should().Be(ConnectorResetJobState.Completed);
+    }
+
+    [Fact]
+    public async Task TheHostsStop_EndsTheRunWithoutAThrow_AndNoRunFollowsInThatProcess()
+    {
+        var entered = BlockUntilCancelled("nightscout");
+        var jobId = await StartAsync();
+        var process = Process();
+        var run = RunAsync(process);
+        await entered;
+
+        _host.StopApplication();
+
+        var later = Start + TimeSpan.FromSeconds(30);
+        (await run).Should().Be(later, "the scheduler is still running and would claim a row due at once");
+        var stopped = await RecordAsync(jobId);
+        stopped.State.Should().Be(nameof(ConnectorResetJobState.Running));
+        stopped.Interruptions.Should().Be(0);
+        (await StatusAsync(jobId)).Connectors.Should().OnlyContain(c => c.State == ConnectorResetConnectorState.Pending);
+
+        (await RunAsync(process)).Should().Be(later, "the reset stays due for the next process");
+        _engine.Calls.Should().ContainSingle();
+        (await RecordAsync(jobId)).Should().Be(stopped);
+    }
+
+    [Fact]
+    public async Task TheHostsStop_OfAResetCancelledInAnotherProcess_LeavesItCancelled()
+    {
+        var entered = BlockUntilCancelled("nightscout");
+        var jobId = await StartAsync();
+        var run = RunAsync(Process());
+        await entered;
+
+        await Process().CancelAsync(jobId);
+        _host.StopApplication();
+
+        (await run).Should().BeNull();
+        await ShouldBeCancelledAsync(jobId);
+    }
+
+    [Theory]
+    [InlineData(0, ConnectorResetJobState.Completed)]
+    [InlineData(1, ConnectorResetJobState.Completed)]
+    [InlineData(2, ConnectorResetJobState.Interrupted)]
+    public async Task AResetThatWasCutOff_RunsAgain_UntilTheThirdTimeInARow(int before, ConnectorResetJobState end)
+    {
+        var jobId = await StoreAsync(ConnectorResetConnectorState.Running, interruptions: before);
+
+        (await RunAsync(Process())).Should().BeNull();
+
+        var status = await StatusAsync(jobId);
+        status.State.Should().Be(end);
+        _engine.Calls.Count.Should().Be(end == ConnectorResetJobState.Completed ? 1 : 0);
+        if (end == ConnectorResetJobState.Interrupted)
+            status.ErrorMessage.Should().Be(ConnectorResetJobStates.InterruptedMessage);
+        else
+            (await RecordAsync(jobId)).Interruptions.Should().Be(0, "a connector finished since");
+    }
+
+    [Fact]
+    public async Task ABusyConnector_IsQueued_AndTheRunEndsUntilTheRetry()
+    {
+        _engine.On("nightscout", new SyncResult { Success = false, AlreadyRunning = true, Reason = ConnectorSyncReason.AlreadyRunning });
+        var jobId = await StartAsync();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            (await RunAsync(Process())).Should().Be(_clock.GetUtcNow() + TimeSpan.FromSeconds(30));
+
+            var waiting = await StatusAsync(jobId);
+            waiting.State.Should().Be(ConnectorResetJobState.Running);
+            waiting.CompletedConnectors.Should().Be(1);
+            waiting.Connectors[0].State.Should().Be(ConnectorResetConnectorState.Pending);
+            waiting.Connectors[0].Reason.Should().BeNull();
+            waiting.Connectors[1].State.Should().Be(ConnectorResetConnectorState.Succeeded, "the others go first");
+            _clock.Advance(TimeSpan.FromSeconds(30));
         }
 
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-        var status = await WaitForTerminalAsync(service, info!.JobId);
+        _engine.On("nightscout", new SyncResult { Success = true });
+        (await RunAsync(Process())).Should().BeNull();
+
+        (await StatusAsync(jobId)).State.Should().Be(ConnectorResetJobState.Completed);
+        _engine.Calls.Count(c => c.Connector == "dexcom").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ASecondResetOfTheTenant_WaitsForTheFirst_AndThenRuns()
+    {
+        var first = await StartAsync();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        var second = await StartAsync(From);
+
+        (await RunAsync(Process())).Should().Be(_clock.GetUtcNow(), "the second is due at once");
+
+        (await StatusAsync(first)).State.Should().Be(ConnectorResetJobState.Completed);
+        (await StatusAsync(second)).State.Should().Be(ConnectorResetJobState.Pending);
+
+        (await RunAsync(Process())).Should().BeNull();
+        (await StatusAsync(second)).State.Should().Be(ConnectorResetJobState.Completed);
+        _engine.Calls.Select(c => c.From).Should().Equal(null, null, From, From);
+    }
+
+    [Fact]
+    public async Task ACancelInTheRunningProcess_StopsItAtOnce()
+    {
+        var entered = BlockUntilCancelled("nightscout");
+        var jobId = await StartAsync();
+        var process = Process();
+        var run = RunAsync(process);
+        await entered;
+
+        await process.CancelAsync(jobId);
+
+        (await run).Should().BeNull();
+        await ShouldBeCancelledAsync(jobId);
+    }
+
+    [Fact]
+    public async Task ACancelInAnotherProcess_StopsTheRunAtItsNextRead()
+    {
+        var entered = BlockUntilCancelled("nightscout");
+        var jobId = await StartAsync();
+        var run = RunAsync(Process());
+        await entered;
+
+        await Process().CancelAsync(jobId);
+        run.IsCompleted.Should().BeFalse();
+        _clock.Advance(ConnectorResetRun.CancelPoll);
+
+        (await run).Should().BeNull();
+        await ShouldBeCancelledAsync(jobId);
+    }
+
+    [Fact]
+    public async Task ACancelOfAResetNoProcessRuns_EndsIt_AndNoRunFollows()
+    {
+        var jobId = await StartAsync();
+
+        await Process().CancelAsync(jobId);
+        (await RunAsync(Process())).Should().BeNull();
+
+        await ShouldBeCancelledAsync(jobId);
+        _engine.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ACancelOfAnEndedReset_LeavesItsEnd()
+    {
+        var jobId = await StartAsync();
+        await RunAsync(Process());
+
+        await Process().CancelAsync(jobId);
+
+        (await StatusAsync(jobId)).State.Should().Be(ConnectorResetJobState.Completed);
+    }
+
+    [Fact]
+    public async Task ARunThatLostItsPlaceToAnother_StoresNothingMore()
+    {
+        var firstEntered = new TaskCompletionSource();
+        var firstResult = new TaskCompletionSource<SyncResult>();
+        _engine.On("nightscout", async _ =>
+        {
+            firstEntered.SetResult();
+            return await firstResult.Task;
+        });
+        var jobId = await StartAsync();
+        var first = RunAsync(Process());
+        await firstEntered.Task;
+
+        var secondEntered = BlockUntilCancelled("nightscout");
+        var second = RunAsync(Process());
+        await secondEntered;
+        firstResult.SetResult(new SyncResult { Success = true });
+
+        await FluentActions.Awaiting(() => first).Should().ThrowAsync<InvalidOperationException>();
+        (await StatusAsync(jobId)).Connectors[0].State.Should().Be(
+            ConnectorResetConnectorState.Running, "the second run holds the record");
+        _engine.Calls.Should().NotContain(c => c.Connector == "dexcom");
+
+        await Process().CancelAsync(jobId);
+        _clock.Advance(ConnectorResetRun.CancelPoll);
+        await second;
+    }
+
+    [Theory]
+    [InlineData(5, ConnectorResetJobState.Running)]
+    [InlineData(6, ConnectorResetJobState.Interrupted)]
+    public async Task AnOlderVersionsLiveReset_ReadsAsInterruptedOnceItIsTooOldToStillRun(int hours, ConnectorResetJobState expected)
+    {
+        var jobId = await StoreAsync(ConnectorResetConnectorState.Running, request: null);
+        _clock.Advance(TimeSpan.FromHours(hours));
+
+        (await StatusAsync(jobId)).State.Should().Be(expected);
+        (await RunAsync(Process())).Should().BeNull("a reset without a request cannot be run");
+        _engine.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnOlderVersionsLiveReset_IsCancelledAtAnyAge()
+    {
+        var jobId = await StoreAsync(ConnectorResetConnectorState.Running, request: null);
+
+        await Process().CancelAsync(jobId);
+
+        await ShouldBeCancelledAsync(jobId);
+    }
+
+    [Fact]
+    public async Task ALiveResetWhoseTenantIsGone_ReadsAsFailed()
+    {
+        var jobId = await StartAsync();
+        await using (var db = _db.CreateContext(_tenantId))
+            await db.Tenants.ExecuteDeleteAsync();
+
+        var status = await StatusAsync(jobId);
 
         status.State.Should().Be(ConnectorResetJobState.Failed);
         status.ErrorMessage.Should().Be("connector_reset_tenant_missing");
-        engine.Verify(e => e.ResetTenantCursorsAsync(
-                It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
-                It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()),
-            Times.Never);
     }
 
-    /// <summary>
-    /// Stands in for the reset engine and records how the scope it was resolved from is
-    /// audit-attributed at the moment the fan-out runs.
-    /// </summary>
-    private sealed class AttributionCapturingEngine(
-        IServiceProvider scopeServices,
-        TenantConnectorsDto connectors) : IConnectorCursorResetService
+    [Fact]
+    public async Task AnUnknownJob_Throws()
     {
-        public bool? AmbientIsSystemMutation { get; private set; }
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => StatusAsync(Guid.CreateVersion7()));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => Process().CancelAsync(Guid.CreateVersion7()));
+    }
 
-        public string? AmbientEndpoint { get; private set; }
+    private async Task ShouldBeCancelledAsync(Guid jobId)
+    {
+        var status = await StatusAsync(jobId);
+        status.State.Should().Be(ConnectorResetJobState.Cancelled);
+        status.CompletedAt.Should().NotBeNull();
+        status.ErrorMessage.Should().BeNull();
+    }
 
-        public Guid? ScopeTenant { get; private set; }
-
-        public Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenantId, CancellationToken ct)
-            => Task.FromResult<TenantConnectorsDto?>(connectors);
-
-        public Task<TenantCursorResetResult?> ResetTenantCursorsAsync(
-            Guid tenantId,
-            DateTime? from,
-            List<SyncDataType>? dataTypes,
-            IConnectorResetProgress? progress,
-            CancellationToken ct)
+    /// <summary>Holds the next resets of the connector until their run is stopped; the task ends when one has begun.</summary>
+    private Task BlockUntilCancelled(string connector)
+    {
+        var entered = new TaskCompletionSource();
+        _engine.On(connector, async ct =>
         {
-            AmbientIsSystemMutation = scopeServices
-                .GetRequiredService<IAuditContext>().IsSystemMutation();
-            AmbientEndpoint = scopeServices.GetRequiredService<IAuditContext>().Endpoint;
-            ScopeTenant = scopeServices.GetRequiredService<ITenantAccessor>().TenantId;
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return new SyncResult();
+        });
+        return entered.Task;
+    }
 
-            return Task.FromResult<TenantCursorResetResult?>(
-                new TenantCursorResetResult(tenantId, connectors.TenantSlug, []));
+    /// <summary>A started reset of one connector, as a process that stopped without a word left it.</summary>
+    private async Task<Guid> StoreAsync(ConnectorResetConnectorState connector, int interruptions = 0, string? request = "{}")
+    {
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var connectors = new[] { new ConnectorResetConnectorProgress { ConnectorName = "nightscout", State = connector } };
+        var job = new ConnectorResetJobRecord(
+            Guid.CreateVersion7(), _tenantId, "home", nameof(ConnectorResetJobState.Running), now, now, null, null,
+            1, 0, JsonSerializer.Serialize(connectors), request, Interruptions: interruptions);
+        await _records.StartAsync(job, ConnectorCursorResetJobService.RunJobName, CancellationToken.None);
+        return job.Id;
+    }
+
+    private sealed class FakeEngine(Guid tenantId) : IConnectorCursorResetService
+    {
+        public sealed record Call(string Connector, DateTime? From, List<SyncDataType>? Types);
+
+        private readonly Dictionary<string, Func<CancellationToken, Task<SyncResult>>> _answers = [];
+
+        public List<Call> Calls { get; } = [];
+
+        public void On(string connector, SyncResult result) => _answers[connector] = _ => Task.FromResult(result);
+
+        public void On(string connector, Func<CancellationToken, Task<SyncResult>> answer) => _answers[connector] = answer;
+
+        public Task<SyncResult> ResetConnectorAsync(
+            string connectorName, DateTime? from, List<SyncDataType>? dataTypes, CancellationToken ct)
+        {
+            Calls.Add(new Call(connectorName, from, dataTypes));
+            return _answers.TryGetValue(connectorName, out var answer)
+                ? answer(ct)
+                : Task.FromResult(new SyncResult { Success = true });
         }
-    }
 
-    [Fact]
-    public async Task GetStatusAsync_UnknownJob_Throws()
-    {
-        var (service, _) = BuildService(Mock.Of<IConnectorCursorResetService>());
-        await Assert.ThrowsAsync<KeyNotFoundException>(
-            () => service.GetStatusAsync(Guid.CreateVersion7()));
-    }
+        public Task<TenantConnectorNames?> ListConnectorNamesAsync(Guid tenant, CancellationToken ct) =>
+            Task.FromResult(tenant == tenantId
+                ? new TenantConnectorNames(tenantId, "home", ["nightscout", "dexcom"])
+                : null);
 
-    [Fact]
-    public async Task CancelAsync_UnknownJob_Throws()
-    {
-        var (service, _) = BuildService(Mock.Of<IConnectorCursorResetService>());
-        await Assert.ThrowsAsync<KeyNotFoundException>(
-            () => service.CancelAsync(Guid.CreateVersion7()));
-    }
-
-    [Fact]
-    public async Task GetStatusAsync_ServesThePersistedRecord_WhenTheJobIsNotInMemory()
-    {
-        // Regression: reset jobs lived only in a ConcurrentDictionary, so an API restart mid-run
-        // made the job id answer 404 — indistinguishable from a job that never existed.
-        var engine = new Mock<IConnectorCursorResetService>();
-        engine.Setup(e => e.GetTenantConnectorsAsync(_tenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Connectors(_tenantId));
-        engine.Setup(e => e.ResetTenantCursorsAsync(
-                _tenantId, It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
-                It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TenantCursorResetResult(_tenantId, "erik", []));
-
-        var (service, provider) = BuildService(engine.Object);
-
-        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
-
-        // A fresh service over the same store models the post-restart process: empty job map,
-        // same database.
-        var (restarted, _) = BuildService(engine.Object, provider);
-
-        // Poll the persisted view, not the in-memory one: ExecuteAsync sets the terminal state on
-        // the snapshot and only writes it in the finally that follows, so waiting on the original
-        // service would let this read the record as it stood at start.
-        var status = await WaitForTerminalAsync(restarted, info!.JobId);
-        status.JobId.Should().Be(info.JobId);
-        status.TenantId.Should().Be(_tenantId);
-        status.TenantSlug.Should().Be("erik");
-        status.State.Should().Be(ConnectorResetJobState.Completed);
-
-        // Cancel on the persisted terminal record must not 404 and must not throw.
-        await restarted.CancelAsync(info.JobId);
+        public Task<TenantConnectorsDto?> GetTenantConnectorsAsync(Guid tenant, CancellationToken ct) =>
+            throw new NotSupportedException("A reset needs the names only.");
     }
 }

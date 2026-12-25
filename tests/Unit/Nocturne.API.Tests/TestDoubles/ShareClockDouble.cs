@@ -13,6 +13,8 @@ internal sealed class ShareClockDouble(ITherapySettingsResolver therapy, ITimezo
 {
     public Task<string?> ReadTimezoneAsync(CancellationToken ct) => therapy.GetTimezoneAsync(ct: ct);
 
+    public Task<string?> ReadCurrentTimezoneAsync(CancellationToken ct) => therapy.GetTimezoneAsync(ct: ct);
+
     public Task<TimezoneTimeline> ReadTimelineAsync(CancellationToken ct) =>
         timelines?.GetResolverAsync(fallbackOffsetHours: null, ct) ?? Task.FromResult(new TimezoneTimeline([]));
 }

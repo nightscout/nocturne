@@ -23,6 +23,7 @@
   import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { AmbulatoryGlucoseProfile } from "#lib/components/ambulatory-glucose-profile/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
@@ -247,6 +248,7 @@
                     </TimeZoneNote>
                   </p>
                 {/if}
+                <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
                 {#if analysis?.reliability?.meetsReliabilityCriteria === false}
                   <ReliabilityBadge reliability={analysis.reliability} />
                 {/if}
@@ -259,17 +261,17 @@
                   <dt class="text-sm text-muted-foreground">Average glucose</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
                     {stats?.mean ? bgText(stats.mean, units) : "–"}
-                    <span class="text-sm font-normal text-muted-foreground"
-                      >{glucoseFormatting.unitLabel}</span
-                    >
+                    <span class="text-sm font-normal text-muted-foreground">
+                      {glucoseFormatting.unitLabel}
+                    </span>
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">{a1cLabel(true)}</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {a1cShown.text}<span class="text-sm font-normal text-muted-foreground"
-                      >{a1cShown.unit}</span
-                    >
+                    {a1cShown.text}<span class="text-sm font-normal text-muted-foreground">
+                      {a1cShown.unit}
+                    </span>
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
@@ -368,7 +370,8 @@
   <footer class="space-y-1 text-sm text-muted-foreground">
     {#if lastUpdated}
       <p class="tabular-nums">
-        Last updated {new Date(lastUpdated).toLocaleTimeString(formatLocale(), {
+        Last updated
+        {new Date(lastUpdated).toLocaleTimeString(formatLocale(), {
           hour: "2-digit",
           minute: "2-digit",
         })}

@@ -16,10 +16,9 @@
 <h2>1. Introduction</h2>
 
 <p>
-  Nocturne is a self-hosted, open-source diabetes data management platform. This means <strong
-    >you control where your data lives</strong
-  >. Unlike cloud-based services, Nocturne runs on your own server or hosting provider, and your
-  data stays in your own database.
+  Nocturne is a self-hosted, open-source diabetes data management platform. This means
+  <strong>you control where your data lives</strong>. Unlike cloud-based services, Nocturne runs on
+  your own server or hosting provider, and your data stays in your own database.
 </p>
 
 <p>
@@ -36,19 +35,20 @@
 
 <ul>
   <li>
-    <strong>No analytics:</strong> Nocturne does not send usage analytics or telemetry to us by default.
+    <strong>No analytics:</strong> Nocturne does not send usage analytics or telemetry to us by
+    default.
   </li>
   <li><strong>No tracking:</strong> We do not track your usage, browsing, or behavior.</li>
   <li>
-    <strong>No data collection:</strong> Your glucose readings, treatments, meals, and health data never
-    leave your server unless you choose to share them.
+    <strong>No data collection:</strong> Your glucose readings, treatments, meals, and health data
+    never leave your server unless you choose to share them.
   </li>
   <li>
     <strong>No selling data:</strong> We do not sell your data because we do not have access to it.
   </li>
   <li>
-    <strong>No cloud storage:</strong> Nocturne does not store your data in our cloud or on our servers.
-    All of it stays on your infrastructure.
+    <strong>No cloud storage:</strong> Nocturne does not store your data in our cloud or on our
+    servers. All of it stays on your infrastructure.
   </li>
 </ul>
 
@@ -74,15 +74,16 @@
 
 <ul>
   <li>
-    <strong>Your database:</strong> All persistent data is stored in a PostgreSQL database that you control.
+    <strong>Your database:</strong> All persistent data is stored in a PostgreSQL database that you
+    control.
   </li>
   <li>
-    <strong>Your hosting provider:</strong> Your hosting provider's privacy policy and security practices
-    apply to your data. Choose a provider you trust.
+    <strong>Your hosting provider:</strong> Your hosting provider's privacy policy and security
+    practices apply to your data. Choose a provider you trust.
   </li>
   <li>
-    <strong>Browser local storage:</strong> Nocturne can store some temporary data (like UI preferences)
-    in your browser's local storage. This never leaves your device.
+    <strong>Browser local storage:</strong> Nocturne can store some temporary data (like UI
+    preferences) in your browser's local storage. This never leaves your device.
   </li>
 </ul>
 
@@ -95,22 +96,22 @@
 
 <ul>
   <li>
-    <strong>Third-party privacy policies apply:</strong> Services like Dexcom, FreeStyle Libre, Glooko,
-    and Tidepool have their own privacy policies. Review them before connecting.
+    <strong>Third-party privacy policies apply:</strong> Services like Dexcom, FreeStyle Libre,
+    Glooko, and Tidepool have their own privacy policies. Review them before connecting.
   </li>
   <li>
-    <strong>We do not control third parties:</strong> We cannot control what data these services collect
-    about you or how they use it.
+    <strong>We do not control third parties:</strong> We cannot control what data these services
+    collect about you or how they use it.
   </li>
   <li>
     <strong>Credentials storage:</strong> Your API keys and sign-in credentials for third-party
-    services are stored <strong>encrypted</strong> in your database. Only your Nocturne instance can decrypt
-    them.
+    services are stored <strong>encrypted</strong> in your database. Only your Nocturne instance can
+    decrypt them.
   </li>
   <li>
-    <strong>Data transfer:</strong> When you connect to a third-party service, data flows between that
-    service and your Nocturne instance. We (the Nocturne developers) do not see or have access to this
-    data.
+    <strong>Data transfer:</strong> When you connect to a third-party service, data flows between
+    that service and your Nocturne instance. We (the Nocturne developers) do not see or have access
+    to this data.
   </li>
 </ul>
 
@@ -149,8 +150,8 @@
 </ul>
 
 <p>
-  <strong>Current status:</strong> As of this writing, Nocturne does not include any analytics or error
-  reporting features.
+  <strong>Current status:</strong> As of this writing, Nocturne does not include any analytics or
+  error reporting features.
 </p>
 
 <h2>6. Your rights and data control</h2>
@@ -160,23 +161,23 @@
 <ul>
   <li><strong>You own your data:</strong> All data belongs to you. We make no claims to it.</li>
   <li>
-    <strong>Export anytime:</strong> You can export your data at any time. It is a PostgreSQL database,
-    and you have full access.
+    <strong>Export anytime:</strong> You can export your data at any time. It is a PostgreSQL
+    database, and you have full access.
   </li>
   <li>
     <strong>Delete anytime:</strong> You can delete any or all of your data whenever you want.
   </li>
   <li>
-    <strong>Control access:</strong> You decide who can access your Nocturne instance and what they can
-    see.
+    <strong>Control access:</strong> You decide who can access your Nocturne instance and what they
+    can see.
   </li>
   <li>
-    <strong>Move your data:</strong> You can migrate your database to a different server or hosting provider
-    at any time.
+    <strong>Move your data:</strong> You can migrate your database to a different server or hosting
+    provider at any time.
   </li>
   <li>
-    <strong>Backup your data:</strong> You are responsible for backing up your database. We recommend
-    regular backups.
+    <strong>Backup your data:</strong> You are responsible for backing up your database. We
+    recommend regular backups.
   </li>
 </ul>
 
@@ -186,11 +187,12 @@
 
 <ul>
   <li>
-    <strong>Encryption:</strong> API keys and sensitive credentials are stored encrypted in the database.
+    <strong>Encryption:</strong> API keys and sensitive credentials are stored encrypted in the
+    database.
   </li>
   <li>
-    <strong>HTTPS recommended:</strong> We strongly recommend running Nocturne behind HTTPS to encrypt
-    data in transit.
+    <strong>HTTPS recommended:</strong> We strongly recommend running Nocturne behind HTTPS to
+    encrypt data in transit.
   </li>
   <li>
     <strong>Authentication:</strong> User accounts are protected with password hashing (bcrypt).
@@ -198,9 +200,7 @@
   <li><strong>Open source:</strong> The code is open for security review by the community.</li>
 </ul>
 
-<p>
-  <strong>Your responsibility:</strong> As a self-hosted application, you are responsible for:
-</p>
+<p><strong>Your responsibility:</strong> As a self-hosted application, you are responsible for:</p>
 
 <ul>
   <li>Keeping your server and dependencies updated</li>
@@ -248,11 +248,10 @@
 
 <ul>
   <li>
-    GitHub: <a
-      href="https://github.com/nightscout/nocturne"
-      target="_blank"
-      rel="noopener noreferrer">github.com/nightscout/nocturne</a
-    >
+    GitHub:
+    <a href="https://github.com/nightscout/nocturne" target="_blank" rel="noopener noreferrer">
+      github.com/nightscout/nocturne
+    </a>
   </li>
   <li>Open an issue or discussion on GitHub</li>
 </ul>

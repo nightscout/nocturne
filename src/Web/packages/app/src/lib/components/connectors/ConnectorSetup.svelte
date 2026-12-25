@@ -43,7 +43,6 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import ConnectorConfigForm from "#lib/components/settings/ConnectorConfigForm.svelte";
   import CareLinkConnectPanel from "#lib/components/connectors/CareLinkConnectPanel.svelte";
-  import GlookoXtConnectPanel from "#lib/components/connectors/GlookoXtConnectPanel.svelte";
   import SettingsPageSkeleton from "#lib/components/settings/SettingsPageSkeleton.svelte";
   import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
 
@@ -219,19 +218,6 @@
     if (info.country && !configuration.countryCode) {
       configuration = { ...configuration, countryCode: info.country.toLowerCase() };
     }
-  }
-
-  // Glooko XT is the Glooko connector pointed at the XT region: it signs in with an emailed
-  // one-time code, so the token comes from its own panel instead of a stored password.
-  const isGlookoXt = $derived(
-    connectorInfo?.id?.toLowerCase() === "glooko" &&
-      String(configuration.server ?? effectiveConfig?.server ?? "").toUpperCase() === "XT"
-  );
-
-  function onGlookoXtConnected(info: { email: string; server?: string | null }) {
-    // The server already recorded the email and the region; mirror both so a save from the form
-    // keeps them.
-    configuration = { ...configuration, email: info.email, server: info.server ?? "XT" };
   }
 
   // --- UI state ---
@@ -415,18 +401,6 @@
 </script>
 
 <!-- SELECTION STEP -->
-<!-- Glooko XT emailed-code sign-in (Glooko connector, Server = XT), rendered inside the
-     credentials card so the token flow sits with the connector's other credentials. -->
-{#snippet glookoXtCredentials()}
-  <GlookoXtConnectPanel
-    bind:email={
-      () => (typeof configuration.email === "string" ? configuration.email : ""),
-      (v) => (configuration = { ...configuration, email: v })
-    }
-    onConnected={onGlookoXtConnected}
-  />
-{/snippet}
-
 {#if step === "selection"}
   <ConnectorSelectionGrid
     {servicesOverview}
@@ -456,9 +430,9 @@
       <div class="flex items-start justify-between gap-4">
         <div class="min-w-0">
           <h2
-            class={variant === "setup"
-              ? "text-lg font-semibold"
-              : "text-2xl font-bold tracking-tight"}
+            class={
+              variant === "setup" ? "text-lg font-semibold" : "text-2xl font-bold tracking-tight"
+            }
           >
             {displayName}
           </h2>
@@ -527,9 +501,7 @@
             data-testid="connector-secret-in-use"
           >
             <Clock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              This secret is already in use. It stops on {secretInUseStopsAt}.
-            </span>
+            <span>This secret is already in use. It stops on {secretInUseStopsAt}.</span>
           </p>
         {:else if savedSecretStopsAt}
           <p
@@ -537,9 +509,7 @@
             data-testid="connector-secret-stops"
           >
             <Clock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              Your access ends on {savedSecretStopsAt}. This credential stops then.
-            </span>
+            <span>Your access ends on {savedSecretStopsAt}. This credential stops then.</span>
           </p>
         {/if}
         {#if needsSignInForSecret}
@@ -548,6 +518,7 @@
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
+            connectorId={activeId}
             {schema}
             bind:configuration
             bind:secrets
@@ -555,7 +526,6 @@
             {hasSecrets}
             storedSecrets={connectorStatus?.storedSecrets ?? []}
             {showEnvVarHints}
-            credentials={isGlookoXt ? glookoXtCredentials : undefined}
             {saveLabel}
             lockedKeys={existingConfig?.lockedKeys ?? []}
             unreadableAddresses={existingConfig?.unreadableAddresses ?? []}
@@ -572,9 +542,11 @@
           art="plug"
           variant="card"
           title="No runtime configuration available"
-          body={connectorInfo?.documentationUrl
-            ? "This connector does not support runtime configuration. Check the documentation for environment variable configuration."
-            : "This connector does not support runtime configuration. Configure via environment variables on the server."}
+          body={
+            connectorInfo?.documentationUrl
+              ? "This connector does not support runtime configuration. Check the documentation for environment variable configuration."
+              : "This connector does not support runtime configuration. Configure via environment variables on the server."
+          }
         />
       {/if}
 
@@ -598,7 +570,10 @@
             <div class="flex items-center justify-between gap-4">
               <span class="shrink-0 text-sm text-muted-foreground">Supported data types</span>
               <div class="flex flex-wrap gap-1 justify-end">
-                {#if connectorCapabilities.supportedDataTypes && connectorCapabilities.supportedDataTypes.length > 0}
+                {#if
+                  connectorCapabilities.supportedDataTypes &&
+                  connectorCapabilities.supportedDataTypes.length > 0
+                }
                   {#each connectorCapabilities.supportedDataTypes as dataType (dataType)}
                     <Badge variant="outline">
                       {dataType}

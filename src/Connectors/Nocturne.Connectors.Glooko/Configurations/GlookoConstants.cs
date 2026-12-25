@@ -23,21 +23,9 @@ public static class GlookoConstants
     public const string RegionAuto = "Auto";
 
     /// <summary>
-    ///     Glooko XT, the former Diabnext service Glooko runs for French patients. Not a Glooko
-    ///     data centre but a separate product with its own accounts, sign-in (a code emailed to
-    ///     the patient) and transport (Socket.IO); everything under <c>Xt/</c> serves it.
-    /// </summary>
-    public const string RegionXT = "XT";
-
-    /// <summary>
     ///     All supported region codes (runtime list for validation).
     /// </summary>
-    public static readonly string[] AllowedRegions = [RegionCA, RegionDEFR, RegionEU, RegionUS, RegionXT];
-
-    /// <summary>The regions served by the Glooko web API; <see cref="RegionXT"/> is not one of them.</summary>
-    public static readonly string[] ClassicRegions = [RegionCA, RegionDEFR, RegionEU, RegionUS];
-
-    public static bool IsXt(string? server) => string.Equals(server?.Trim(), RegionXT, StringComparison.OrdinalIgnoreCase);
+    public static readonly string[] AllowedRegions = [RegionCA, RegionDEFR, RegionEU, RegionUS];
 
     /// <summary>
     ///     The server a sign-in uses when the region is <see cref="RegionAuto"/> and the lookup gives
@@ -306,6 +294,8 @@ public static class GlookoConstants
     /// <summary>
     ///     Pump mode series requested from the v3 graph/data endpoint.
     ///     Device-family-prefixed series covering CamAPS FX, Control-IQ, Omnipod 5, Basal-iQ, and generic pumps.
+    ///     <c>pumpCamapsNoCgmMode</c> is left out: it is a lost sensor, not a state of the pump, and the gap in the
+    ///     readings shows it.
     /// </summary>
     public static readonly string[] V3PumpModeSeries =
     [
@@ -313,7 +303,7 @@ public static class GlookoConstants
         "pumpCamapsAutomaticMode", "pumpCamapsManualMode", "pumpCamapsBoostMode",
         "pumpCamapsEaseOffMode", "pumpCamapsLibertyMode",
         "pumpCamapsPumpDeliverySuspendedMode",
-        "pumpCamapsNoPumpConnectivityMode", "pumpCamapsBluetoothTurnedOffMode", "pumpCamapsNoCgmMode",
+        "pumpCamapsNoPumpConnectivityMode", "pumpCamapsBluetoothTurnedOffMode",
         // Control-IQ
         "pumpControliqAutomaticMode", "pumpControliqManualMode",
         "pumpControliqSleepMode", "pumpControliqExerciseMode",
@@ -406,6 +396,54 @@ public static class GlookoConstants
     ///     the walk runs so a walk that never finishes still counts against the retry interval.
     /// </summary>
     public const string FullWalkAttemptStamp = "full-walk-attempt";
+
+    /// <summary>
+    ///     As <see cref="LookbackReadStamp"/>, <see cref="FullWalkStamp"/> and <see cref="FullWalkAttemptStamp"/>, for the
+    ///     pump modes of the SSV2 route. They have no cursor there, so they alone are read by window, and a stamp of the
+    ///     other routes says nothing about them.
+    /// </summary>
+    public const string PumpModeLookbackReadStamp = "pump-mode-lookback-read";
+
+    /// <inheritdoc cref="PumpModeLookbackReadStamp"/>
+    public const string PumpModeFullWalkStamp = "pump-mode-full-walk";
+
+    /// <inheritdoc cref="PumpModeLookbackReadStamp"/>
+    public const string PumpModeFullWalkAttemptStamp = "pump-mode-full-walk-attempt";
+
+    /// <summary>
+    ///     The vendor-state key for the profile zones (<see cref="Nocturne.Core.Contracts.Connectors.ConnectorProfileZone"/>) of the last full
+    ///     walk that read CGM readings in them. Until it is stored, a run may move stored readings.
+    /// </summary>
+    public const string GlucoseWalkZonesKey = "glucose-walk-zones";
+
+    /// <summary>
+    ///     As <see cref="GlucoseWalkZonesKey"/>, for the last full walk that read every type the tenant syncs.
+    ///     Until it is stored, a run moves the stored rows its publishes would skip.
+    /// </summary>
+    public const string RecordWalkZonesKey = "record-walk-zones";
+
+    /// <summary>
+    ///     As <see cref="RecordWalkZonesKey"/>, for an SSV2 run that read <see cref="Ssv2ZoneReread"/> again.
+    /// </summary>
+    public const string Ssv2ReadZonesKey = "ssv2-read-zones";
+
+    /// <summary>
+    ///     How far back an SSV2 run reads again when it first uses a profile zone. Its cursors read on from the
+    ///     last run, so without this the newest stored readings would stay at the hour they had before.
+    /// </summary>
+    public static readonly TimeSpan Ssv2ZoneReread = TimeSpan.FromHours(48);
+
+    /// <summary>
+    ///     How recent the stored insulin is that a run moves first, all types together: more than IOB reads back.
+    /// </summary>
+    public static readonly TimeSpan RecentInsulin = TimeSpan.FromHours(48);
+
+    /// <summary>
+    ///     How long after the first profile zone was seen an insulin feed Glooko does not answer for can keep a run
+    ///     from storing insulin. By then the feed's stored rows are older than IOB reads back, and insulin that
+    ///     never arrives does more harm than old rows at the hour they had.
+    /// </summary>
+    public static readonly TimeSpan UnreadInsulinHold = TimeSpan.FromHours(24);
 
     // -- Device information (sent during sign-in) -----------------------------
 

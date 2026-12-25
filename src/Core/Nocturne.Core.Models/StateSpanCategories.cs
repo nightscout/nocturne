@@ -24,5 +24,6 @@ public static class StateSpanCategories
         StateSpanCategory.Override,
         StateSpanCategory.Exercise,
         StateSpanCategory.TemporaryTarget,
+        StateSpanCategory.LoopSuspension,
     ];
 }

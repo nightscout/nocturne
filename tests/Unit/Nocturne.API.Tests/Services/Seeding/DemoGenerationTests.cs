@@ -612,7 +612,7 @@ public class DemoGenerationTests
         notifications.Should().NotContain(n => n.CreatedAt == silentNever.StartUtc);
         notifications.Should().Contain(n => n.CreatedAt == silentReleased.FirstReleaseUtc);
         notifications.Where(n => n.ReadAt.HasValue).Should().OnlyContain(n => n.ReadAt > n.CreatedAt);
-        notifications.Should().OnlyContain(n => n.Icon == "bell" && n.Subtitle == "Resolved after 40 minutes");
+        notifications.Should().OnlyContain(n => n.Icon == "bell" && n.Subtitle == "alert_resolved_after_subtitle" && n.Metadata!["resolvedAfterMinutes"].Equals(40));
     }
 
     [Fact]

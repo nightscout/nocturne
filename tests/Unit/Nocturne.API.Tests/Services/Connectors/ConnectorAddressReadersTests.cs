@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Migration;
@@ -59,7 +60,7 @@ public class ConnectorAddressReadersTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
-            new TestAuditActor(),
+            new AuditContext(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],
@@ -87,7 +88,7 @@ public class ConnectorAddressReadersTests : IDisposable
     }
 
     [Fact]
-    public async Task The_loader_reads_a_row_stored_before_the_encrypted_store_from_its_configuration()
+    public async Task The_loader_stops_for_a_row_with_missing_ciphertext()
     {
         _dbContext.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
         {
@@ -100,8 +101,30 @@ public class ConnectorAddressReadersTests : IDisposable
 
         var config = await Loader().LoadForTenantAsync(CancellationToken.None);
 
+        config.Url.Should().BeEmpty();
+        config.Enabled.Should().BeFalse();
+        var stored = await _service.GetStoredAsync(Nightscout);
+        stored!.Response.UnreadableAddresses.Should().BeEquivalentTo("url", "realtimeUrl");
+        stored.Unreadable.Should().BeEmpty();
+        (await StoredConfigurationAsync()).Should().Be(Configuration);
+    }
+
+    [Fact]
+    public async Task A_missing_realtime_ciphertext_keeps_the_Nightscout_fallback_to_its_readable_url()
+    {
+        await _service.SaveConfigurationAsync(Nightscout, JsonDocument.Parse(Configuration));
+        var row = await _dbContext.ConnectorConfigurations.SingleAsync();
+        row.EncryptedAddressesJson = JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["url"] = MarkingSecrets.Mark + Url,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var config = await Loader().LoadForTenantAsync(CancellationToken.None);
+
         config.Url.Should().Be(Url);
-        config.RealtimeUrl.Should().Be(RealtimeUrl);
+        config.RealtimeUrl.Should().BeEmpty();
+        config.Enabled.Should().BeTrue();
     }
 
     [Fact]

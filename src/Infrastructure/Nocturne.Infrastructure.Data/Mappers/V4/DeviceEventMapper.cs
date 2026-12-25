@@ -18,9 +18,10 @@ public static class DeviceEventMapper
     {
         return new DeviceEventEntity
         {
+            EditedFields = model.EditedFields,
             DeviceId = model.DeviceId,
             PatientDeviceId = model.PatientDeviceId,
-            EventType = model.EventType.ToString(),
+            EventType = StoredName(model),
             Notes = model.Notes,
             SyncIdentifier = model.SyncIdentifier,
             IsInferred = model.IsInferred,
@@ -35,11 +36,14 @@ public static class DeviceEventMapper
     /// <returns>A new instance of DeviceEvent domain model.</returns>
     public static DeviceEvent ToDomainModel(DeviceEventEntity entity)
     {
+        var eventType = EventTypeOf(entity.EventType);
         return new DeviceEvent
         {
+            EditedFields = entity.EditedFields,
             DeviceId = entity.DeviceId,
             PatientDeviceId = entity.PatientDeviceId,
-            EventType = EventTypeOf(entity.EventType),
+            EventType = eventType,
+            StoredEventType = eventType == DeviceEventType.Unknown ? entity.EventType : null,
             Notes = entity.Notes,
             SyncIdentifier = entity.SyncIdentifier,
             IsInferred = DeviceEventPrecedence.IsInferred(entity.IsInferred, entity.DataSource),
@@ -47,9 +51,35 @@ public static class DeviceEventMapper
         }.WithHeaderFrom(entity);
     }
 
-    /// <summary>The kind a stored event type names, whatever its case; a kind no longer known reads as a site change.</summary>
-    internal static DeviceEventType EventTypeOf(string eventType) =>
-        Enum.TryParse<DeviceEventType>(eventType, ignoreCase: true, out var parsed) ? parsed : DeviceEventType.SiteChange;
+    /// <summary>
+    /// The kind a stored event type names, whatever its case; a kind this build does not know reads as
+    /// <see cref="DeviceEventType.Unknown"/>, and is reported once (<see cref="UnknownDeviceEventKinds"/>).
+    /// </summary>
+    internal static DeviceEventType EventTypeOf(string eventType)
+    {
+        if (IsKnown(eventType, out var parsed))
+            return parsed;
+
+        UnknownDeviceEventKinds.Seen(eventType);
+        return DeviceEventType.Unknown;
+    }
+
+    private static bool IsKnown(string eventType, out DeviceEventType parsed) =>
+        EnumNames.TryParseDefined(eventType, out parsed) && parsed != DeviceEventType.Unknown;
+
+    /// <summary>
+    /// The text stored for <paramref name="model"/>'s kind: its name, or for an event read as
+    /// <see cref="DeviceEventType.Unknown"/> the kind it was stored with, so a save of it keeps the row's kind.
+    /// An event of unknown kind that did not come from a stored row has none to keep and is refused.
+    /// </summary>
+    private static string StoredName(DeviceEvent model)
+    {
+        if (model.EventType != DeviceEventType.Unknown)
+            return model.EventType.ToString();
+
+        // Stryker disable once String : the wording of the refusal is not behaviour
+        return model.StoredEventType ?? throw new ArgumentException("A device event of unknown kind cannot be stored.", nameof(model));
+    }
 
     /// <summary>
     /// Update existing entity with data from domain model. <see cref="DeviceEventEntity.IsInferred"/>
@@ -63,7 +93,7 @@ public static class DeviceEventMapper
         V4RecordHeaderMapper.UpdateHeader(entity, model);
         entity.DeviceId = model.DeviceId;
         entity.PatientDeviceId = model.PatientDeviceId;
-        entity.EventType = model.EventType.ToString();
+        entity.EventType = StoredName(model);
         entity.Notes = model.Notes;
         entity.SyncIdentifier = model.SyncIdentifier;
     }

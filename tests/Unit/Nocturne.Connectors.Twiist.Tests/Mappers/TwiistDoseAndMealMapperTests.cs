@@ -1,0 +1,64 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Twiist.Mappers;
+using Nocturne.Connectors.Twiist.Models;
+using Nocturne.Core.Models.V4;
+using Xunit;
+
+namespace Nocturne.Connectors.Twiist.Tests.Mappers;
+
+public class TwiistDoseAndMealMapperTests
+{
+    private static readonly DateTime At = new(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void MapBoluses_TakesTheWholeDoseAtItsStart()
+    {
+        var bolus = Boluses(new TwiistInsulinDose
+        {
+            DoseType = "Bolus", StartDate = At, EndDate = At.AddMinutes(3), Value = 0.35m,
+        }).Should().ContainSingle().Subject;
+
+        bolus.Timestamp.Should().Be(At);
+        bolus.Insulin.Should().Be(0.35);
+        bolus.Programmed.Should().Be(0.35);
+        bolus.Delivered.Should().Be(0.35);
+        bolus.BolusType.Should().Be(BolusType.Normal);
+        bolus.Kind.Should().Be(BolusKind.Manual);
+    }
+
+    [Theory]
+    [InlineData("Basal", 2)]
+    [InlineData("TempBasal", 2)]
+    [InlineData("Suspend", 0)]
+    [InlineData("Resume", 0)]
+    [InlineData(null, 2)]
+    [InlineData("Bolus", null)]
+    public void MapBoluses_ADoseThatIsNoBolusOrHasNoAmount_IsLeftOut(string? doseType, int? value) =>
+        Boluses(new TwiistInsulinDose { DoseType = doseType, StartDate = At, Value = value }).Should().BeEmpty();
+
+    [Theory]
+    [InlineData(10800, 180)]
+    [InlineData(null, null)]
+    public void MapMeals_ReadsTheAbsorptionTimeInMinutes(int? seconds, int? minutes) =>
+        Meals(new TwiistMeal { StartDate = At, Grams = 12.5m, AbsorptionTimeSeconds = seconds })
+            .Should().ContainSingle().Which.AbsorptionTime.Should().Be(minutes);
+
+    [Fact]
+    public void MapMeals_AMealStandsWhenItWasEaten_OrWhenItWasEnteredIfThatIsAllThereIs() =>
+        Meals(
+                new TwiistMeal { StartDate = At, AddedDate = At.AddMinutes(40), Grams = 12.5m },
+                new TwiistMeal { AddedDate = At.AddHours(2), Grams = 20m })
+            .Select(c => (c.Timestamp, c.Carbs))
+            .Should().Equal((At, 12.5), (At.AddHours(2), 20));
+
+    [Fact]
+    public void MapMeals_AMealWithoutCarbs_IsLeftOut() =>
+        Meals(new TwiistMeal { StartDate = At, Grams = 0m }, new TwiistMeal { StartDate = At }).Should().BeEmpty();
+
+    private static List<Bolus> Boluses(params TwiistInsulinDose[] doses) =>
+        [.. new TwiistInsulinMapper(NullLogger.Instance).MapBoluses([.. doses])];
+
+    private static List<CarbIntake> Meals(params TwiistMeal[] meals) =>
+        [.. new TwiistMealMapper(NullLogger.Instance).MapMeals([.. meals])];
+}

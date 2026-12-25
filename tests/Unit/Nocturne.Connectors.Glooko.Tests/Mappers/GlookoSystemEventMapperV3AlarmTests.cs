@@ -1,10 +1,10 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -24,7 +24,7 @@ public class GlookoSystemEventMapperV3AlarmTests
     public GlookoSystemEventMapperV3AlarmTests()
     {
         var logger = Mock.Of<ILogger>();
-        var timeMapper = new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger);
+        var timeMapper = OneZoneGlookoTime.Unzoned(logger: logger);
         _mapper = new GlookoSystemEventMapper("glooko-connector", timeMapper, logger);
     }
 
@@ -80,6 +80,17 @@ public class GlookoSystemEventMapperV3AlarmTests
         events.Should().HaveCount(2);
         events.Single(e => e.Code == "Occlusion").EventType.Should().Be(SystemEventType.Alarm);
         events.Single(e => e.Code == "Low Battery").EventType.Should().Be(SystemEventType.Warning);
+    }
+
+    [Theory]
+    [InlineData("Cartridge Empty", SystemEventType.Alarm)]
+    [InlineData("Low Reservoir", SystemEventType.Warning)]
+    [InlineData("Pump paired", SystemEventType.Info)]
+    public void Transform_WithoutSeverity_AnEmptyOrLowPumpIsNotJustInformation(string name, SystemEventType expected)
+    {
+        var events = _mapper.TransformV3ToSystemEvents(Response(Alarm(name, severity: null)));
+
+        events.Should().ContainSingle().Which.EventType.Should().Be(expected);
     }
 
     [Fact]

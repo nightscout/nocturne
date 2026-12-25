@@ -9,7 +9,9 @@ namespace Nocturne.API.Services.Alerts;
 /// (ADR 0004). A silenced instance still keeps its row, so Replay can show "would have fired but
 /// you were in DND", and records the suppressing scope on it (<c>dnd:lows</c>/<c>highs</c>/<c>all</c>).
 /// Critical rules, and rules that allow it, pierce every scope (<see cref="DndSuppressionGate"/>).
-/// Nothing re-sends a silenced instance once the scope lapses.
+/// A silenced instance is sent once the scope ends (<see cref="IMutedAlertCheck"/>), or by a
+/// re-notification that comes first (<see cref="AlertRenotifier"/>); either clears the recorded scope. A
+/// silenced notice about a rule is not sent later, except one that stays owed (<see cref="RuleNoticeDispatch"/>).
 /// </summary>
 internal static class DndGatedDispatch
 {
@@ -49,10 +51,10 @@ internal static class DndGatedDispatch
             return null;
         }
 
-        await repository.MarkInstanceSuppressedAsync(instanceId, DndSuppressionGate.SuppressionReason(scope), ct);
-        logger.LogInformation(
-            "Alert instance {InstanceId} for rule {RuleName} suppressed by DND (scope {Scope})",
-            instanceId, ruleName, scope);
+        if (await repository.MarkInstanceSuppressedAsync(instanceId, DndSuppressionGate.SuppressionReason(scope), ct))
+            logger.LogInformation(
+                "Alert instance {InstanceId} for rule {RuleName} suppressed by DND (scope {Scope})",
+                instanceId, ruleName, scope);
         return scope;
     }
 }

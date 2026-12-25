@@ -27,7 +27,7 @@ function slices(container: HTMLElement) {
 
 describe("InsulinDonutChart", () => {
   it("opens on basal against bolus with the backend total", async () => {
-    const { container } = render(InsulinDonutChart, { props });
+    const { container } = await render(InsulinDonutChart, { props });
 
     await expect.element(page.getByText("19.1U")).toBeVisible();
     await expect.element(page.getByText("Basal 6.3U")).toBeVisible();
@@ -36,7 +36,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("splits bolus into manual and automatic from the backend figures", async () => {
-    render(InsulinDonutChart, { props });
+    await render(InsulinDonutChart, { props });
 
     await clickArc("Bolus 12.8U");
 
@@ -46,7 +46,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("splits basal into scheduled and additional", async () => {
-    render(InsulinDonutChart, { props });
+    await render(InsulinDonutChart, { props });
 
     await clickArc("Basal 6.3U");
 
@@ -55,7 +55,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("does not drill into basal when the backend does not know its split", async () => {
-    const { container } = render(InsulinDonutChart, {
+    const { container } = await render(InsulinDonutChart, {
       props: { ...props, scheduledBasal: null, additionalBasal: null },
     });
 
@@ -67,7 +67,7 @@ describe("InsulinDonutChart", () => {
 
   it("draws one slice per manual bolus and opens the clicked bolus", async () => {
     const onBolusClick = vi.fn();
-    const { container } = render(InsulinDonutChart, { props: { ...props, onBolusClick } });
+    const { container } = await render(InsulinDonutChart, { props: { ...props, onBolusClick } });
 
     await clickArc("Bolus 12.8U");
     await clickArc("Manual bolus 9.8U");
@@ -80,7 +80,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("drills from the keyboard", async () => {
-    render(InsulinDonutChart, { props });
+    await render(InsulinDonutChart, { props });
 
     (page.getByRole("button", { name: "Bolus 12.8U" }).element() as SVGElement).dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
@@ -90,7 +90,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("steps back to any ancestor from the breadcrumb", async () => {
-    const { container } = render(InsulinDonutChart, { props });
+    const { container } = await render(InsulinDonutChart, { props });
 
     await clickArc("Bolus 12.8U");
     await clickArc("Manual bolus 9.8U");
@@ -107,7 +107,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("lists only manual bolus in the key at the manual level", async () => {
-    render(InsulinDonutChart, { props });
+    await render(InsulinDonutChart, { props });
 
     await clickArc("Bolus 12.8U");
     await clickArc("Manual bolus 9.8U");
@@ -118,7 +118,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("returns to All when the drilled level has nothing left to show", async () => {
-    const { rerender } = render(InsulinDonutChart, { props });
+    const { rerender } = await render(InsulinDonutChart, { props });
 
     await clickArc("Bolus 12.8U");
     await expect.element(page.getByText("Bolus:")).toBeVisible();
@@ -137,7 +137,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("alternates bolus shades across the slices it draws", async () => {
-    const { container } = render(InsulinDonutChart, {
+    const { container } = await render(InsulinDonutChart, {
       props: {
         ...props,
         boluses: [{ insulin: 1 }, { insulin: 0 }, { insulin: 2 }, { insulin: 3 }],
@@ -157,7 +157,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("does not drill into automatic boluses", async () => {
-    const { container } = render(InsulinDonutChart, { props });
+    const { container } = await render(InsulinDonutChart, { props });
 
     await clickArc("Bolus 12.8U");
     await expect.element(page.getByText("Automatic bolus 3.0U")).toBeVisible();
@@ -174,7 +174,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("draws the manual arc from the total when the backend sends no bolus records", async () => {
-    const { container } = render(InsulinDonutChart, { props: { ...props, boluses: [] } });
+    const { container } = await render(InsulinDonutChart, { props: { ...props, boluses: [] } });
 
     await clickArc("Bolus 12.8U");
     await clickArc("Manual bolus 9.8U");
@@ -186,7 +186,7 @@ describe("InsulinDonutChart", () => {
   });
 
   it("shows no total when the backend reports no insulin", async () => {
-    const { container } = render(InsulinDonutChart, {
+    const { container } = await render(InsulinDonutChart, {
       props: {
         boluses: [],
         totalBasal: 0,

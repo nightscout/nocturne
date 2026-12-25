@@ -20,7 +20,7 @@ public class ConnectorKeptOutPurgeClearsTests
     {
         ["carelink"] = ConnectorStateSlots.Resume,
         ["dexcom"] = ConnectorStateSlots.Resume,
-        ["eversense"] = ConnectorStateSlots.Resume,
+        ["eversense"] = ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor,
         ["glooko"] = ConnectorStateSlots.Resume,
         ["gluroo"] = ConnectorStateSlots.Resume,
         ["googlehealth"] = ConnectorStateSlots.None,

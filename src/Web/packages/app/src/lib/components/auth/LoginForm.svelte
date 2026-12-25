@@ -6,7 +6,6 @@
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import ExternalLink from "@lucide/svelte/icons/external-link";
   import Fingerprint from "@lucide/svelte/icons/fingerprint-pattern";
   import User from "@lucide/svelte/icons/user";
   import KeyRound from "@lucide/svelte/icons/key-round";
@@ -15,7 +14,7 @@
   import * as InputOTP from "#lib/components/ui/input-otp/index.js";
   import { FormError, FormField, useSubmission } from "#lib/forms/index.js";
   import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
-  import type { PasskeyLoginCompleteResponse } from "@nocturne/api-client";
+  import type { OidcProviderInfo, PasskeyLoginCompleteResponse } from "@nocturne/api-client";
   import { WebAuthnAbortService } from "@simplewebauthn/browser";
   import {
     getOidcProviders,
@@ -32,6 +31,7 @@
   import { goto, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
+  import SignInProviderLogo from "./SignInProviderLogo.svelte";
   import { describePasskeyError } from "./passkey-errors";
   import {
     offerPasskeyInAutofill,
@@ -41,8 +41,10 @@
   import { completePasskeySignIn, settleSignIn } from "./sign-in-result";
   import { lateSignIn } from "./late-sign-in.svelte";
   import { brandColors } from "./brand-colors";
-  import { isLastUsed, withLastUsedFirst } from "./last-sign-in";
-  import { signInMethodLabels } from "./labels";
+  import { isLastUsed, isLastUsedChoice, withLastUsedFirst } from "./last-sign-in";
+  import { choiceKey, choiceSignInAddress } from "./provider-choice";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
+  import { signInMethodLabels } from "./labels.svelte";
 
   interface Props {
     returnUrl?: string;
@@ -95,7 +97,9 @@
   const hasOidc = $derived((oidcQuery.current?.enabled ?? false) && providers.length > 0);
   const orderedProviders = $derived(withLastUsedFirst(providers, lastSignIn));
   /** Whether an identity provider leads the form, ahead of the passkey controls. */
-  const providerFirst = $derived(isLastUsed(lastSignIn, "oidc", orderedProviders[0]?.id));
+  const providerFirst = $derived(
+    isLastUsedChoice(lastSignIn, orderedProviders[0], orderedProviders)
+  );
   const passkeyLastUsed = $derived(isLastUsed(lastSignIn, "passkey"));
 
   /** How long the API trusts a device for. 0 when it does not offer to, so nothing is shown. */
@@ -149,8 +153,11 @@
   $effect(() => onBusyChange?.(busy));
   $effect(() => () => onBusyChange?.(false));
 
-  /** Set once the person saves the codes the form shows, so the teardown does not hand them on. */
-  let codesSaved = false;
+  /**
+   * Set once the person saves the codes the form shows, or leaves them behind when asked, so the
+   * teardown does not hand them on.
+   */
+  let codesSettled = false;
 
   /**
    * Set when the form unmounts. A sign-in that completes after that still has its session cookies,
@@ -161,7 +168,7 @@
   let destroyed = false;
   $effect(() => () => {
     destroyed = true;
-    if (mode === "recovery-codes" && !codesSaved) void lateSignIn.land(issuedRecoveryCodes);
+    if (mode === "recovery-codes" && !codesSettled) void lateSignIn.land(issuedRecoveryCodes);
   });
 
   async function finishAuthenticatorSignIn() {
@@ -187,7 +194,7 @@
   }
 
   function saveCodesAndFinish() {
-    codesSaved = true;
+    codesSettled = true;
     return finishSignIn();
   }
 
@@ -302,16 +309,13 @@
     return () => WebAuthnAbortService.cancelCeremony();
   });
 
-  function loginWithProvider(providerId: string) {
+  function loginWithProvider(provider: OidcProviderInfo) {
     isRedirecting = true;
-    selectedProvider = providerId;
+    selectedProvider = choiceKey(provider);
 
-    const params = new URLSearchParams({
-      provider: providerId,
-      ...(returnUrl && returnUrl !== "/" ? { returnUrl } : {}),
-    });
-
-    window.location.href = `/api/auth/oidc/login?${params.toString()}`;
+    hardNavigate(
+      choiceSignInAddress(provider, returnUrl && returnUrl !== "/" ? returnUrl : undefined)
+    );
   }
 
   function switchMode(newMode: LoginMode) {
@@ -327,32 +331,6 @@
     }
   }
 </script>
-
-{#snippet providerIcon(name: string | undefined)}
-  {#if name && name.toLowerCase().includes("google")}
-    <img
-      src="/logos/google.webp"
-      alt=""
-      class="mr-2 h-4 w-4 shrink-0 object-contain"
-      aria-hidden="true"
-    />
-  {:else if name && name.toLowerCase().includes("apple")}
-    <!-- A mask, so the logo takes the button's text color: Apple's button is black. -->
-    <span
-      class="mr-2 h-4 w-4 shrink-0 bg-current [mask:url(/logos/apple.svg)_center/contain_no-repeat]"
-      aria-hidden="true"
-    ></span>
-  {:else if name && name.toLowerCase().includes("github")}
-    <img
-      src="/logos/github.png"
-      alt=""
-      class="mr-2 h-4 w-4 shrink-0 object-contain"
-      aria-hidden="true"
-    />
-  {:else}
-    <ExternalLink class="mr-2 h-4 w-4" />
-  {/if}
-{/snippet}
 
 {#snippet lastUsedBadge()}
   <Badge variant="secondary" size="sm" class="ml-2">Last used</Badge>
@@ -385,7 +363,7 @@
         Waiting for passkey...
       {:else}
         <Fingerprint class="mr-2 h-5 w-5" />
-        {signInMethodLabels.passkey}
+        {signInMethodLabels().passkey}
         {#if passkeyLastUsed}{@render lastUsedBadge()}{/if}
       {/if}
     </Button>
@@ -399,13 +377,13 @@
     onclick={() => switchMode("username")}
   >
     <User class="mr-2 h-4 w-4" />
-    {signInMethodLabels.username}
+    {signInMethodLabels().username}
   </Button>
 {/snippet}
 
 {#snippet providerButtons()}
   <div class="space-y-3">
-    {#each orderedProviders as provider (provider.id)}
+    {#each orderedProviders as provider (choiceKey(provider))}
       {@const brand = brandColors(provider)}
       <Button
         variant={brand ? "brand" : "outline"}
@@ -413,15 +391,18 @@
         size="lg"
         class="w-full relative"
         disabled={isLoading || isRedirecting || !provider.id}
-        onclick={() => provider.id && loginWithProvider(provider.id)}
+        onclick={() => provider.id && loginWithProvider(provider)}
       >
-        {#if isRedirecting && selectedProvider === provider.id}
+        {#if isRedirecting && selectedProvider === choiceKey(provider)}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />
           Redirecting...
         {:else}
-          {@render providerIcon(provider.name)}
+          <SignInProviderLogo name={provider.name} />
           Sign in with {provider.name}
-          {#if isLastUsed(lastSignIn, "oidc", provider.id)}
+          {#if provider.besideDirect}
+            <span class="ml-1 font-normal opacity-80">via Nocturne Relay</span>
+          {/if}
+          {#if isLastUsedChoice(lastSignIn, provider, orderedProviders)}
             {@render lastUsedBadge()}
           {/if}
         {/if}
@@ -437,7 +418,7 @@
     onclick={() => switchMode("recovery")}
     disabled={isLoading}
   >
-    {signInMethodLabels.recoveryCode}
+    {signInMethodLabels().recoveryCode}
   </Button>
 {/snippet}
 
@@ -722,7 +703,11 @@
         {@render backToSignIn("Back to sign in")}
       </div>
     {:else if mode === "recovery-codes"}
-      <FirstRecoveryCodes codes={issuedRecoveryCodes} onContinue={saveCodesAndFinish} />
+      <FirstRecoveryCodes
+        codes={issuedRecoveryCodes}
+        onContinue={saveCodesAndFinish}
+        onAbandon={() => (codesSettled = true)}
+      />
     {/if}
   </div>
 {/if}

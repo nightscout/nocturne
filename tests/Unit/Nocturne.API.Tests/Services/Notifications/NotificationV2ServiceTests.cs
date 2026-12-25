@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Alerts;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Notifications;
@@ -26,8 +27,11 @@ public class NotificationV2ServiceTests
     private readonly Mock<IProfileProjectionService> _mockProfileProjection;
     private readonly NotificationV2Service _service;
 
+    private readonly Mock<IEngineAlarmRelay> _engineAlarms = new();
+
     public NotificationV2ServiceTests()
     {
+        _engineAlarms.Setup(e => e.SoundingAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _mockLogger = new Mock<ILogger<NotificationV2Service>>();
         _mockSignalRBroadcastService = new Mock<ISignalRBroadcastService>();
         _mockLoopService = new Mock<ILoopService>();
@@ -38,6 +42,7 @@ public class NotificationV2ServiceTests
             _mockSignalRBroadcastService.Object,
             _mockProfileProjection.Object,
             _mockLoopService.Object,
+            _engineAlarms.Object,
             TimeProvider.System
         );
     }
@@ -71,6 +76,7 @@ public class NotificationV2ServiceTests
             _mockSignalRBroadcastService.Object,
             _mockProfileProjection.Object,
             loopService,
+            _engineAlarms.Object,
             TimeProvider.System
         );
         return (service, apns);
@@ -212,6 +218,7 @@ public class NotificationV2ServiceTests
             _mockSignalRBroadcastService.Object,
             _mockProfileProjection.Object,
             _mockLoopService.Object,
+            _engineAlarms.Object,
             new FakeTimeProvider(now)
         );
 
@@ -459,6 +466,19 @@ public class NotificationV2ServiceTests
         );
     }
 
+    [Theory]
+    [InlineData(false, AlarmClearReach.Every)]
+    [InlineData(true, AlarmClearReach.WebOverlay)]
+    public async Task ProcessNotificationAsync_WithClearAlarm_DismissesNoSoundingEngineAlarm(bool sounding, AlarmClearReach reach)
+    {
+        _engineAlarms.Setup(e => e.SoundingAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sounding ? [new SoundingAlarm(Guid.NewGuid(), 2)] : []);
+
+        await _service.ProcessNotificationAsync(new NotificationBase { Title = "Clear", Message = "Cleared", Clear = true });
+
+        _mockSignalRBroadcastService.Verify(x => x.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>(), reach), Times.Once);
+    }
+
     [Fact]
     public async Task ProcessNotificationAsync_WithClearAlarm_CallsClearAlarmBroadcast()
     {
@@ -480,7 +500,7 @@ public class NotificationV2ServiceTests
 
         // Verify correct SignalR broadcast method was called
         _mockSignalRBroadcastService.Verify(
-            x => x.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>()),
+            x => x.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>(), It.IsAny<AlarmClearReach>()),
             Times.Once
         );
 
@@ -630,7 +650,7 @@ public class NotificationV2ServiceTests
 
         // Verify special broadcast methods were called
         _mockSignalRBroadcastService.Verify(
-            x => x.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>()),
+            x => x.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>(), It.IsAny<AlarmClearReach>()),
             Times.Once
         );
         _mockSignalRBroadcastService.Verify(

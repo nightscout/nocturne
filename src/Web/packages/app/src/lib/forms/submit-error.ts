@@ -40,6 +40,15 @@ export function errorStatus(err: unknown): number | undefined {
 }
 
 /**
+ * Whether a rejection is a refusal (401 or 403): the caller's scopes do not allow the read, which
+ * is an answer for a share or a member without the scope, not a failure.
+ */
+export function isRefusal(err: unknown): boolean {
+  const status = errorStatus(err);
+  return status === 401 || status === 403;
+}
+
+/**
  * The `App.Error` behind a rejection: the `body` of a thrown `HttpError`, or the error itself where
  * SvelteKit hands it over unwrapped, as a query's `error` does.
  */
@@ -122,10 +131,15 @@ export type ProblemCodeMessages = Readonly<Record<string, string>>;
  * one. The codegen's raw fetch path, used for a form-encoded operation, writes "Request failed
  * (NNN)" and carries it to `body.message` whenever the body names no reason of its own.
  *
+ * Any 4xx the codegen's arms do not name is forwarded the same way, so a refusal with no `detail`
+ * carries the status phrase ASP.NET titles it with, or that same "Request failed (NNN)" when the
+ * body holds no reason. ASP.NET has two phrases for a 413: its problem details say "Content Too
+ * Large" and its `ReasonPhrases` "Payload Too Large".
+ *
  * Recognising the synthesized side is the only check that can be complete: these strings are
- * constants of a pinned client, of SvelteKit and of our own codegen, whose 401 and 403 arms fall
- * back to the status phrase. What a server may write is unbounded and so cannot be matched
- * positively.
+ * constants of a pinned client, of SvelteKit, of ASP.NET and of our own codegen, whose 401 and 403
+ * arms fall back to the status phrase. What a server may write is unbounded and so cannot be
+ * matched positively.
  */
 const CLIENT_WRITTEN_REASONS: readonly RegExp[] = [
   /^an unexpected server error occurred\.$/i,
@@ -134,6 +148,7 @@ const CLIENT_WRITTEN_REASONS: readonly RegExp[] = [
   /^unauthorized$/i,
   /^failed to execute remote function$/i,
   /^request failed \(\d{3}\)$/i,
+  /^(method not allowed|request timeout|gone|payload too large|content too large|unsupported media type|unprocessable entity)$/i,
 ];
 
 /** The body, when the server rather than the client wrote it. */
@@ -170,8 +185,8 @@ function serverWrittenReason(err: unknown): string | undefined {
  *   rather than what was missing. A writer's fallback usually says which action failed, so it wins;
  *   a reader's is rendered where the data would have been, and a permission sentence there would
  *   tell someone who holds the permission that they lack it the moment they act on an id someone
- *   else deleted, so the reader answers with {@link missingItemError} instead. A caller that can say
- *   something better ("already removed") reads the status itself.
+ *   else deleted, so the reader answers with {@link missingItemError} instead. A caller that can
+ *   say something better ("already removed") reads the status itself.
  * - `forbiddenReason` (403). A writer's fallback ("You don't have permission to save this") beats the
  *   client's own boilerplate but loses to a refusal the server worded, so the writer takes a
  *   server-written body when there is one — see {@link CLIENT_WRITTEN_REASONS}. A reader's fallback
@@ -195,9 +210,9 @@ function serverWrittenReason(err: unknown): string | undefined {
  * A `guest_link_expired` 401 answers with {@link guestLinkExpiredError} ahead of every policy
  * answer: whatever the guest tried, the link is what ended.
  *
- * A `sign_in_required` 403 answers with {@link signInRequiredError} ahead of all of them except 429:
- * the session started from a sign-in link someone else issued, and the person's own sign-in is what
- * the action needs, so no caller's sentence fits. Describing it opens nothing: callers format
+ * A `sign_in_required` 403 answers with {@link signInRequiredError} ahead of all of them except
+ * 429: the session started from a sign-in link someone else issued, and the person's own sign-in is
+ * what the action needs, so no caller's sentence fits. Describing it opens nothing: callers format
  * inside `$derived`, where a state write throws. The write that was refused opens the prompt
  * (`confirmIdentity.askAfterRefusal`), and a surface that knows the session is handed off offers it
  * up front.

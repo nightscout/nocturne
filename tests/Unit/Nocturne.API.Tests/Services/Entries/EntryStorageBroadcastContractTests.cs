@@ -23,7 +23,7 @@ public class EntryStorageBroadcastContractTests
     private const string RecordGuid = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
 
     private static SignalREntryEventSink CreateEntrySink(StorageBroadcastCapture capture) =>
-        new(Mock.Of<ITenantCache>(), capture.Broadcast, NullLogger<SignalREntryEventSink>.Instance);
+        new(Mock.Of<ITenantCache>(), capture.Broadcast, TimeProvider.System, NullLogger<SignalREntryEventSink>.Instance);
 
     /// <summary>
     /// An <see cref="Entry"/> carries an <c>identifier</c> of its own, coerced to the ObjectId form.
@@ -125,5 +125,26 @@ public class EntryStorageBroadcastContractTests
 
         capture.Delete.GetProperty("colName").GetString().Should().Be("entries");
         capture.Delete.GetProperty("deletedCount").GetInt64().Should().Be(17);
+    }
+
+    [Fact]
+    public async Task EntrySink_CurrentReading_SendsNoBeyondClockSkewFieldOnTheWire()
+    {
+        var capture = new StorageBroadcastCapture();
+
+        await CreateEntrySink(capture).OnCreatedAsync([new Entry { Type = "sgv", Sgv = 120, Mills = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }]);
+
+        capture.Create.TryGetProperty("beyondClockSkew", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EntrySink_ReadingADayAhead_SendsBeyondClockSkewOnTheWire()
+    {
+        var capture = new StorageBroadcastCapture();
+
+        await CreateEntrySink(capture).OnCreatedAsync([new Entry { Type = "sgv", Sgv = 120, Mills = DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds() }]);
+
+        capture.Create.GetProperty("beyondClockSkew").GetBoolean().Should().BeTrue();
+        capture.Create.GetProperty("colName").GetString().Should().Be("entries");
     }
 }

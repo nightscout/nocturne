@@ -94,7 +94,7 @@ public enum InAppNotificationType
     [EnumMember(Value = "external.app"), JsonStringEnumMemberName("external.app")]
     ExternalApp,
 
-    /// <summary>Tells a member who can decide it that a request was filed. The title names the requester and the subtitle is the requester's message.</summary>
+    /// <summary>Tells a member who can decide it that a request was filed. The metadata names the requester and the subtitle is the requester's message.</summary>
     [EnumMember(Value = "membership.requested"), JsonStringEnumMemberName("membership.requested")]
     MembershipRequested,
 
@@ -120,13 +120,9 @@ public enum InAppNotificationType
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
 
-    /// <summary>A connector's sign-in no longer works and the owner must sign in again.</summary>
-    [EnumMember(Value = "connector.reconnect_required"), JsonStringEnumMemberName("connector.reconnect_required")]
-    ConnectorReconnectRequired,
-
-    /// <summary>A connector's sign-in stops working soon. Expires at that deadline.</summary>
-    [EnumMember(Value = "connector.reconnect_soon"), JsonStringEnumMemberName("connector.reconnect_soon")]
-    ConnectorReconnectSoon,
+    /// <summary>Tells an owner that a connector gets no data until a person acts on its sign-in.</summary>
+    [EnumMember(Value = "connector.sign_in_needed"), JsonStringEnumMemberName("connector.sign_in_needed")]
+    ConnectorSignInNeeded,
 }
 
 public static class InAppNotificationTypeExtensions

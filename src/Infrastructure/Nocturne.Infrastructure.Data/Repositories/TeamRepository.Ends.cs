@@ -15,27 +15,36 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// </summary>
 /// <remarks>
 /// <see cref="MembershipLock"/> gives the order of their locks and why it cannot cycle. A team reason
-/// never gives the owner role, so none of these takes a site's owners lock.
+/// never gives the owner role, so none of these ends an owner; only a stop takes a site's owners lock, to
+/// hold still the ownership of whoever stops it.
 /// </remarks>
 public partial class TeamRepository
 {
     /// <summary>
     /// Locks and reads what stopping the team's access to <paramref name="tenantId"/> ends, on
-    /// <paramref name="unit"/>, which must be pinned to the tenant. Null when the team has no access to it.
+    /// <paramref name="unit"/>, which must be pinned to the tenant. <see cref="OwnerDecision.NotFound"/>
+    /// when the team has no access to it, and the refusal of <see cref="DirectOwnerAsync"/>, the check that
+    /// guards giving it, when <paramref name="stoppedBy"/> is no owner of the site: all with no ending. A null
+    /// <paramref name="stoppedBy"/> is the platform, which needs no owner role.
     /// </summary>
-    public static async Task<TeamReasonChanges?> LockAccessStopAsync(
-        DbUnitOfWork unit, Guid tenantId, Guid teamId, CancellationToken ct)
+    public static async Task<(OwnerDecision Decision, TeamReasonChanges? Changes)> LockAccessStopAsync(
+        DbUnitOfWork unit, Guid tenantId, Guid teamId, Guid? stoppedBy, DateTime now, CancellationToken ct)
     {
         var db = unit.Context;
+        await db.LockTenantOwnersAsync(tenantId, ct);
         await db.LockTeamManagersAsync(teamId, ct);
         await db.LockTeamAccessAsync(tenantId, ct);
+
+        if (stoppedBy is { } subjectId
+            && (await DirectOwnerAsync(db, tenantId, subjectId, now, ct)).Outcome is var owner and not OwnerDecision.Decided)
+            return (owner, null);
 
         var access = await db.TeamTenantAccess
             .Include(a => a.AccessRoles).ThenInclude(r => r.TenantRole)
             .Include(a => a.Team)
             .FirstOrDefaultAsync(a => a.TenantId == tenantId && a.TeamId == teamId, ct);
         if (access is null)
-            return null;
+            return (OwnerDecision.NotFound, null);
 
         var changes = await TeamReasonChanges.ReadAsync(unit, [access.Id], subjectId: null, (context, _) =>
         {
@@ -44,7 +53,7 @@ public partial class TeamRepository
             context.TeamTenantAccess.Remove(access);
             return Task.CompletedTask;
         }, ct);
-        return changes.WithStaffNotices(teamId, [tenantId]);
+        return (OwnerDecision.Decided, changes.WithStaffNotices(teamId, [tenantId]));
     }
 
     /// <summary>

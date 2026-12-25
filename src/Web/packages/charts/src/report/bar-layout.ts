@@ -4,7 +4,10 @@ import { isChartColor } from "../enums.js";
 import type { GlucoseRange } from "../print/patterns.js";
 import { boundFields, type ReportField, type ReportLayer } from "./types.js";
 
-/** One drawn piece of a bar: its category, the field it shows, where it starts and ends, and its colour. */
+/**
+ * One drawn piece of a bar: its category, the field it shows, where it starts and ends, and its
+ * colour.
+ */
 export interface BarSegment {
   key: string;
   category: string;
@@ -42,9 +45,10 @@ export const GLUCOSE_PATTERNS: Partial<Record<string, GlucoseRange>> = {
 export const NEUTRAL_BAR = "var(--muted-foreground)";
 
 /**
- * A bars layer's segments over its categories. Every colour comes from the API: a category whose field names a colour
- * field (glucose bands) colours its one bar from that row's value; otherwise each y field's bar takes
- * the field's theme colour; with neither, or with a value that is not a theme colour, the bar is neutral.
+ * A bars layer's segments over its categories. Every colour comes from the API: a category whose
+ * field names a colour field (glucose bands) colours its one bar from that row's value; otherwise
+ * each y field's bar takes the field's theme colour; with neither, or with a value that is not a
+ * theme colour, the bar is neutral.
  */
 export function barLayout(panel: Pick<ReportLayer, "fields" | "rows" | "bindings">): BarLayout {
   const horizontal = panel.bindings.orientation === "horizontal";
@@ -68,21 +72,36 @@ export function barLayout(panel: Pick<ReportLayer, "fields" | "rows" | "bindings
       if (typeof value !== "number") return;
       const fromRow = rowColor ? row[rowColor] : null;
       // Only a theme colour the API names may reach a CSS variable; anything else is drawn neutral.
-      const theme = isChartColor(fromRow) ? fromRow : rowColor === null && isChartColor(field.color) ? field.color : null;
+      const theme = isChartColor(fromRow)
+        ? fromRow
+        : rowColor === null && isChartColor(field.color)
+          ? field.color
+          : null;
       const color = theme ? resolveChartColor(theme) : NEUTRAL_BAR;
       const start = stacked ? base : 0;
       const end = start + value;
       if (stacked) base = end;
       max = Math.max(max, end);
-      segments.push({ key: `${name}-${field.name}`, category: name, field, slot: stacked ? 0 : i, start, end, value, color,
-        pattern: theme ? (GLUCOSE_PATTERNS[theme] ?? null) : null });
+      segments.push({
+        key: `${name}-${field.name}`,
+        category: name,
+        field,
+        slot: stacked ? 0 : i,
+        start,
+        end,
+        value,
+        color,
+        pattern: theme ? (GLUCOSE_PATTERNS[theme] ?? null) : null,
+      });
     });
   }
   return { categories, fields, segments, stacked, horizontal, max: max > 0 ? max * 1.05 : 1 };
 }
 
 function isBandScale(scale: unknown): scale is ScaleBand<string> {
-  return typeof scale === "function" && "bandwidth" in scale && typeof scale.bandwidth === "function";
+  return (
+    typeof scale === "function" && "bandwidth" in scale && typeof scale.bandwidth === "function"
+  );
 }
 
 /** The band scale a bar chart was given, recovered from layerchart's context type. */

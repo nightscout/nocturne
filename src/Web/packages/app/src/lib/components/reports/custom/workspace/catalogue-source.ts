@@ -1,6 +1,6 @@
 import type { LensId, SignalId, Vocabulary } from "./catalogue-vocabulary.js";
 import type { ChartBlock, GivenBlock, Report } from "./report.svelte.js";
-import { accessReason } from "./vocabulary-words.svelte.js";
+import { accessReason, notOnThisChart } from "./vocabulary-words.svelte.js";
 import { bgLabel } from "#lib/utils/formatting.js";
 import type { CatalogueEntry, Reason, RangeNeed } from "./workspace.svelte.js";
 
@@ -104,7 +104,7 @@ export function givenSource(report: Report, block: GivenBlock): CatalogueSource 
     rangeNeeds: [],
     everyView: false,
     toggle: (id) => report.addGivenSignal(block, id),
-    placeIn: () => "This chart cannot show it.",
+    placeIn: () => notOnThisChart(),
     placeInRange: () => null,
     useRange: (hours) => report.setBlockRange(block, hours),
   };

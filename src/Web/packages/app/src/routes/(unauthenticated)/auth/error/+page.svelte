@@ -182,7 +182,8 @@
       <div class="text-center text-xs text-muted-foreground">
         {#if error || sessionRequired}
           <p>
-            Error code: <code class="bg-muted px-1 py-0.5 rounded break-all">
+            Error code:
+            <code class="bg-muted px-1 py-0.5 rounded break-all">
               {rawError}
             </code>
           </p>

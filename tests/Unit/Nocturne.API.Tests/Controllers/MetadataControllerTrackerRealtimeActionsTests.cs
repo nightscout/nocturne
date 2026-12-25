@@ -18,7 +18,7 @@ public class MetadataControllerTrackerRealtimeActionsTests
 
         metadata.AvailableActions
             .Select(action => JsonSerializer.Deserialize<string>(JsonSerializer.Serialize(action)))
-            .Should().Equal("create", "reopen", "delete", "complete", "ack");
+            .Should().Equal("create", "reopen", "delete", "complete", "ack", "update");
         metadata.Description.Should().NotBeNullOrWhiteSpace();
     }
 }

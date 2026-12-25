@@ -21,4 +21,10 @@ public interface IConnectorConfigurationGuard
     /// (<c>DelegatedConfigurationGuard.LockedKeys</c>). Empty for an unknown connector.
     /// </summary>
     IReadOnlyList<string> GetGuardedKeys(string connectorName, StoredConnectorConfiguration stored);
+
+    /// <summary>
+    /// Whether the instance's own settings hold a secret or send records for the connector, which
+    /// guards its destination whatever a tenant stores or deletes. False for an unknown connector.
+    /// </summary>
+    bool IsGuardedByTheInstance(string connectorName);
 }

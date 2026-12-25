@@ -158,7 +158,7 @@ public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTe
             .Should().BeEmpty("a controller needs a class <summary>, and a page needs a body");
 
         tags.Select(tag => tag.GetProperty("name").GetString())
-            .Where(tag => !grouped.Contains(tag))
+            .Where(tag => tag is null || !grouped.Contains(tag))
             .Should().BeEmpty();
     }
 

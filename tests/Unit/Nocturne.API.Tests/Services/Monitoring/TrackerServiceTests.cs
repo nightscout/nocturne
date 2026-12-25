@@ -110,7 +110,7 @@ public class TrackerServiceTests
         var definition = WithEvents();
         var started = GivenStartReturns(definition);
 
-        await _service.StartInstanceAsync(definition.Id, "owner", null, null, null, null, default);
+        await _service.StartInstanceAsync(definition.Id, "owner", null, null, null, null, null, default);
 
         _steps.Should().Equal($"device event {started.Id}:start", $"broadcast {TrackerRealtimeAction.Create}");
     }
@@ -128,12 +128,120 @@ public class TrackerServiceTests
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(replaced with { CompletedAt = Now });
 
-        await _service.StartInstanceAsync(definition.Id, "owner", null, null, null, null, default);
+        await _service.StartInstanceAsync(definition.Id, "owner", null, null, null, null, null, default);
 
         _steps.Should().Equal(
             $"device event {started.Id}:start",
             $"broadcast {TrackerRealtimeAction.Complete}",
             $"broadcast {TrackerRealtimeAction.Create}");
+    }
+
+    private TrackerInstance GivenReplaceable(TrackerDefinition definition, DateTime startedAt)
+    {
+        GivenStartReturns(definition);
+        var running = RunOf(definition) with { StartedAt = startedAt };
+        _repository.Setup(r => r.GetActiveInstancesForDefinitionAsync(definition.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([running]);
+        _repository.Setup(r => r.CompleteInstanceAsync(
+                running.Id, It.IsAny<CompletionReason>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, CompletionReason reason, string? _, string? _, DateTime? at, CancellationToken _) =>
+                running with { CompletedAt = at, CompletionReason = reason });
+        return running;
+    }
+
+    private Task<TrackerStartResult?> StartByAsync(TrackerDefinition definition, bool preset, ReplacedRunReason? replaced)
+    {
+        if (!preset)
+            return _service.StartInstanceAsync(definition.Id, "owner", null, null, null, null, replaced, default)!;
+
+        var stored = new TrackerPreset { Id = Guid.NewGuid(), DefinitionId = definition.Id, Definition = definition };
+        _repository.Setup(r => r.GetPresetByIdAsync(stored.Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        return _service.ApplyPresetAsync(stored.Id, "owner", null, replaced, default);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReplacement_StoresTheReasonGivenForTheRunItReplaces(bool preset)
+    {
+        var definition = WithEvents();
+        var running = GivenReplaceable(definition, Now.AddDays(-3));
+
+        var result = await StartByAsync(definition, preset, new ReplacedRunReason(running.Id, CompletionReason.Failed));
+
+        result!.Succession!.Completed.Should().ContainSingle().Which.CompletionReason.Should().Be(CompletionReason.Failed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReplacement_WithTheReasonOfAnotherRun_InfersTheReason(bool preset)
+    {
+        var definition = WithEvents();
+        GivenReplaceable(definition, Now.AddDays(-3));
+
+        var result = await StartByAsync(definition, preset, new ReplacedRunReason(Guid.NewGuid(), CompletionReason.Failed));
+
+        result!.Succession!.Completed.Should().ContainSingle()
+            .Which.CompletionReason.Should().Be(CompletionReason.ReplacedEarly);
+    }
+
+    [Theory]
+    [InlineData(-3, CompletionReason.ReplacedEarly)]
+    [InlineData(-10, CompletionReason.Expired)]
+    [InlineData(-11, CompletionReason.Expired)]
+    public async Task ThePreview_NamesTheRunAndTheReasonAStartWithNoneStores(int startedDaysAgo, CompletionReason reason)
+    {
+        var definition = WithEvents();
+        var running = GivenReplaceable(definition, Now.AddDays(startedDaysAgo));
+
+        var preview = await _service.PreviewReplacementAsync(definition.Id, null, default);
+        var started = await StartByAsync(definition, preset: false, replaced: null);
+
+        preview.Replaced!.Run.Id.Should().Be(running.Id);
+        preview.Replaced.Reason.Should().Be(reason);
+        started!.Succession!.Completed.Should().ContainSingle().Which.CompletionReason.Should().Be(reason);
+    }
+
+    [Fact]
+    public async Task ThePreview_InfersTheReasonAtTheStartTimeAsked()
+    {
+        var definition = WithEvents();
+        GivenReplaceable(definition, Now.AddDays(-11));
+
+        var preview = await _service.PreviewReplacementAsync(definition.Id, Now.AddDays(-2), default);
+
+        preview.Replaced!.Reason.Should().Be(CompletionReason.ReplacedEarly);
+    }
+
+    [Fact]
+    public async Task ThePreview_OfAStartNoLaterThanTheRunningOne_NamesNoRun()
+    {
+        var definition = WithEvents();
+        GivenReplaceable(definition, Now);
+
+        (await _service.PreviewReplacementAsync(definition.Id, Now.AddTicks(7), default)).Replaced.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ThePreview_WithNothingRunning_NamesNoRun()
+    {
+        var definition = WithEvents();
+        GivenStartReturns(definition);
+
+        var preview = await _service.PreviewReplacementAsync(definition.Id, null, default);
+
+        preview.Definition.Should().Be(definition);
+        preview.Replaced.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ThePreview_OfAnEventTracker_NamesNoRun()
+    {
+        var (definition, _) = GivenEventRunning();
+
+        (await _service.PreviewReplacementAsync(definition.Id, Now.AddDays(1), default)).Replaced.Should().BeNull();
     }
 
     private static readonly DateTime Booked = Now.AddDays(3);
@@ -155,7 +263,7 @@ public class TrackerServiceTests
         var (definition, running) = GivenEventRunning();
 
         var result = await _service.StartInstanceAsync(
-            definition.Id, "owner", null, "visit-1", running.StartedAt, Booked, default);
+            definition.Id, "owner", null, "visit-1", running.StartedAt, Booked, null, default);
 
         result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.AlreadyStarted);
         _repository.Verify(r => r.StartInstanceAsync(
@@ -169,7 +277,7 @@ public class TrackerServiceTests
         var (definition, running) = GivenEventRunning();
 
         var result = await _service.StartInstanceAsync(
-            definition.Id, "owner", null, "visit-1", running.StartedAt.AddTicks(7), Booked.AddTicks(7), default);
+            definition.Id, "owner", null, "visit-1", running.StartedAt.AddTicks(7), Booked.AddTicks(7), null, default);
 
         result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.AlreadyStarted);
     }
@@ -183,7 +291,7 @@ public class TrackerServiceTests
             .ReturnsAsync([other, running]);
 
         var result = await _service.StartInstanceAsync(
-            definition.Id, "owner", null, "visit-1", running.StartedAt, Booked, default);
+            definition.Id, "owner", null, "visit-1", running.StartedAt, Booked, null, default);
 
         result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.AlreadyStarted);
     }
@@ -200,7 +308,7 @@ public class TrackerServiceTests
 
         var result = await _service.StartInstanceAsync(
             definition.Id, "owner", null, treatment, running.StartedAt.AddMinutes(startedMinutesLater),
-            Booked.AddDays(bookedDaysLater), default);
+            Booked.AddDays(bookedDaysLater), null, default);
 
         result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.Started);
     }
@@ -215,7 +323,7 @@ public class TrackerServiceTests
             .ReturnsAsync([running]);
 
         var result = await _service.StartInstanceAsync(
-            definition.Id, "owner", null, "visit-1", running.StartedAt, null, default);
+            definition.Id, "owner", null, "visit-1", running.StartedAt, null, null, default);
 
         result.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.NewerRunning);
     }
@@ -228,7 +336,7 @@ public class TrackerServiceTests
         var preset = new TrackerPreset { Id = Guid.NewGuid(), DefinitionId = definition.Id, Definition = definition };
         _repository.Setup(r => r.GetPresetByIdAsync(preset.Id, It.IsAny<CancellationToken>())).ReturnsAsync(preset);
 
-        await _service.ApplyPresetAsync(preset.Id, "owner", null, default);
+        await _service.ApplyPresetAsync(preset.Id, "owner", null, null, default);
 
         _steps.Should().Equal($"device event {started.Id}:start", $"broadcast {TrackerRealtimeAction.Create}");
     }

@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using FluentAssertions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -159,7 +160,8 @@ public class JsonMergePatchTests
 
         Apply(target, "{}", "name", "count", "span", "free", "absent");
 
-        (target.Name, target.Count, target.SpanIsSent).Should().Be((null, 0, false));
+        target.Name.Should().BeNull();
+        (target.Count, target.SpanIsSent).Should().Be((0, false));
         target.Extra!.Keys.Should().Equal("kept");
     }
 
@@ -239,7 +241,8 @@ public class JsonMergePatchTests
         using var body = JsonDocument.Parse("{}");
         JsonMergePatch.ApplyInPlace(target, body.RootElement, unset: ["key", "kind", "limit"]);
 
-        (target.Key, target.HasKey, target.Label, target.Kind, target.Limit).Should().Be((null, false, "plain", "sgv", 5));
+        target.Key.Should().BeNull();
+        (target.HasKey, target.Label, target.Kind, target.Limit).Should().Be((false, "plain", "sgv", 5));
     }
 
     [Theory]
@@ -386,7 +389,7 @@ public class JsonMergePatchTests
     {
         var act = () => EnsureNames(patch);
 
-        act.Should().Throw<ArgumentException>().WithMessage($"{path} *");
+        act.Should().Throw<InputRefusedException>().WithMessage($"{path} is not a property of *");
     }
 
     [Theory]

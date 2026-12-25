@@ -19,7 +19,7 @@ async function layoutAt(path: string) {
   Object.assign(pageState.data, { user: { id: "member" } });
 
   let ctx: CoachMarkContext | undefined;
-  render(Harness, { oncontext: (c: CoachMarkContext) => (ctx = c) });
+  await render(Harness, { oncontext: (c: CoachMarkContext) => (ctx = c) });
   await vi.waitFor(() => expect(ctx).toBeDefined());
   await vi.waitFor(() => expect(document.querySelector("h1")).toBeTruthy());
   return ctx!;

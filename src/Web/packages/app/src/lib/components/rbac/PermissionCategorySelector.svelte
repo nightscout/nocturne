@@ -8,15 +8,15 @@
     readonly = false,
     grantedByRoles = [],
     refusedAtoms = [],
-    coveredAtoms,
+    lockedAtoms = [],
   }: {
     selected: string[];
     readonly?: boolean;
     grantedByRoles?: string[];
     /** A level holding any of these atoms cannot be chosen. */
     refusedAtoms?: string[];
-    /** When set, a level holding an atom outside this list cannot be chosen. */
-    coveredAtoms?: string[];
+    /** A level that would add or remove any of these atoms cannot be chosen. */
+    lockedAtoms?: string[];
   } = $props();
 
   const groups = $derived(permissionGroups());
@@ -45,12 +45,27 @@
     return level.atoms.every((a) => grantedByRoles.includes(a));
   }
 
-  function addsOutside(level: PermissionCategory["levels"][number]): boolean {
-    return (
-      level.atoms.some((a) => refusedAtoms.includes(a)) ||
-      (coveredAtoms !== undefined && level.atoms.some((a) => !coveredAtoms.includes(a)))
+  function holdsRefused(level: PermissionCategory["levels"][number]): boolean {
+    return level.atoms.some((a) => refusedAtoms.includes(a));
+  }
+
+  function changesLocked(
+    cat: PermissionCategory,
+    level: PermissionCategory["levels"][number]
+  ): boolean {
+    return allAtoms(cat).some(
+      (a) => lockedAtoms.includes(a) && selected.includes(a) !== level.atoms.includes(a)
     );
   }
+
+  /** Whether the category can be changed, but a lock keeps a level of it from being chosen. */
+  function showsLock(cat: PermissionCategory): boolean {
+    return !readonly && !isGrantedByRole(cat) && cat.levels.some((l) => changesLocked(cat, l));
+  }
+
+  const id = $props.id();
+  const lockReasonId = `${id}-lock`;
+  const lockShown = $derived(groups.some((g) => g.categories.some(showsLock)));
 
   /** Get the display label for the current level. */
   function getLevelLabel(cat: PermissionCategory): string {
@@ -68,6 +83,11 @@
 </script>
 
 <div class="space-y-1">
+  {#if lockShown}
+    <p id={lockReasonId} class="text-xs text-muted-foreground">
+      You cannot change a permission that you cannot give.
+    </p>
+  {/if}
   {#each groups as group (group.header)}
     <p class="text-sm font-medium pt-3 pb-1">{group.header}</p>
     {#each group.categories as cat (cat.name)}
@@ -96,12 +116,20 @@
           }}
           disabled={readonly || roleGranted}
         >
-          <Select.Trigger size="sm" class="w-40">
+          <Select.Trigger
+            size="sm"
+            class="w-40"
+            aria-describedby={showsLock(cat) ? lockReasonId : undefined}
+          >
             {getLevelLabel(cat)}
           </Select.Trigger>
           <Select.Content>
             {#each cat.levels as opt (opt.value)}
-              <Select.Item value={opt.value} label={opt.label} disabled={addsOutside(opt)} />
+              <Select.Item
+                value={opt.value}
+                label={opt.label}
+                disabled={holdsRefused(opt) || changesLocked(cat, opt)}
+              />
             {/each}
           </Select.Content>
         </Select.Root>

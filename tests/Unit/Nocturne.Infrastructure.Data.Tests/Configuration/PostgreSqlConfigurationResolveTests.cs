@@ -74,6 +74,20 @@ public class PostgreSqlConfigurationResolveTests
         config.EnableDetailedErrors.Should().BeFalse();
     }
 
+    /// <summary>Only development refuses a lock out of order, and no setting makes a deployment refuse one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALockOutOfOrder_IsRefusedInDevelopmentAndOnlyLoggedElsewhere_WhateverIsConfigured(bool isDevelopment)
+    {
+        var config = PostgreSqlConfiguration.ResolveForEnvironment(
+            PostgreSqlSection.AppConnectionString,
+            PostgreSqlSection.With(("LogLocksOutOfOrder", isDevelopment ? "true" : "false")),
+            isDevelopment);
+
+        config.LogLocksOutOfOrder.Should().Be(!isDevelopment);
+    }
+
     /// <summary>
     /// Migrating at startup stays the default, so an instance that sets nothing behaves as before.
     /// </summary>

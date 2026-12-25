@@ -1,3 +1,6 @@
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models.Connectors;
+
 namespace Nocturne.Connectors.Glooko.Services;
 
 /// <summary>
@@ -5,8 +8,10 @@ namespace Nocturne.Connectors.Glooko.Services;
 /// request unchanged cannot succeed. The sync invalidates the cached session, signs in again and
 /// retries the pass once.
 /// </summary>
-public abstract class GlookoSessionRejectedException : Exception
+public abstract class GlookoSessionRejectedException : Exception, INamesSyncReason
 {
+    public ConnectorSyncReason Reason => ConnectorSyncReason.AccessRefused;
+
     protected GlookoSessionRejectedException(string message) : base(message) { }
 }
 

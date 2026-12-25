@@ -145,7 +145,8 @@ public class UploadedPumpFieldsTests
 
         fromSpan.PumpType.Should().BeEmpty();
         fromSpan.PumpSerial.Should().BeEmpty();
-        (fromSpan.PumpType, fromSpan.PumpSerial).Should().Be((fromRecord.PumpType, fromRecord.PumpSerial));
+        fromSpan.PumpType.Should().Be(fromRecord.PumpType);
+        fromSpan.PumpSerial.Should().Be(fromRecord.PumpSerial);
     }
 
     [Fact]

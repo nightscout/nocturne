@@ -30,7 +30,8 @@ public class V4SummaryResponse
 
     /// <summary>
     /// Whether <see cref="Iob"/> is a calculated value. False when no insulin stood in the window,
-    /// the calculation failed, or the caller may not read treatments, so a 0 there is not a real zero.
+    /// the calculation failed, or the caller may not read treatments, so a 0 there is not a real zero. On a
+    /// public share only a value a device reported is known.
     /// </summary>
     [JsonPropertyName("iobKnown")]
     public bool IobKnown { get; set; }
@@ -51,7 +52,7 @@ public class V4SummaryResponse
     /// <summary>
     /// Whether <see cref="Cob"/> is a calculated value. False when no carbs stood in the window and no
     /// device reported a total, the calculation failed, or the caller may not read treatments, so a 0
-    /// there is not a real zero.
+    /// there is not a real zero. On a public share only a value a device reported is known.
     /// </summary>
     [JsonPropertyName("cobKnown")]
     public bool CobKnown { get; set; }
@@ -62,6 +63,33 @@ public class V4SummaryResponse
     /// </summary>
     [JsonPropertyName("cobMissingSettings")]
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
+
+    /// <summary>
+    /// Where <see cref="Iob"/> came from and how long it holds. Null when <see cref="IobKnown"/> is false.
+    /// </summary>
+    [JsonPropertyName("iobDetail")]
+    public V4OnBoardDetail? IobDetail { get; set; }
+
+    /// <summary>
+    /// Where <see cref="Cob"/> came from and how long it holds. Null when <see cref="CobKnown"/> is false.
+    /// </summary>
+    [JsonPropertyName("cobDetail")]
+    public V4OnBoardDetail? CobDetail { get; set; }
+
+    /// <summary>
+    /// The basal rate now, from the pump's records or the schedule. Null when neither gives one, the
+    /// read failed, or the caller may not read treatments: that is unknown, not zero. On a public share it is a
+    /// pump's temp basal record that covers now, else null.
+    /// </summary>
+    [JsonPropertyName("basal")]
+    public V4BasalStatus? Basal { get; set; }
+
+    /// <summary>
+    /// The newest cycle of the automated insulin delivery system. Null when there was none in the last
+    /// 6 hours, the read failed, or the caller may not read devices.
+    /// </summary>
+    [JsonPropertyName("loop")]
+    public V4LoopStatus? Loop { get; set; }
 
     /// <summary>
     /// The last long-acting dose, present when the tenant records basal injections and no temp
@@ -78,11 +106,20 @@ public class V4SummaryResponse
     public List<V4TrackerStatus> Trackers { get; set; } = [];
 
     /// <summary>
-    /// Current alarm state.
-    /// Null if no alarm is active.
+    /// The open alert of a warning or critical rule to show: one that sounds now before one that is
+    /// silenced, then the most severe, then the newest. Null when there is none, and when
+    /// <see cref="AlarmKnown"/> is false.
     /// </summary>
     [JsonPropertyName("alarm")]
     public V4AlarmState? Alarm { get; set; }
+
+    /// <summary>
+    /// Whether the alerts were read. False when the read failed or the caller may not read alerts, so a
+    /// null <see cref="Alarm"/> then does not mean that no alarm is active. True when the field is
+    /// absent: a server that does not send it is taken at its word.
+    /// </summary>
+    [JsonPropertyName("alarmKnown")]
+    public bool AlarmKnown { get; set; } = true;
 
     /// <summary>
     /// Predicted glucose values.

@@ -59,7 +59,7 @@ public sealed class WrappedService(
         var zone = (await tenantClock.ResolveAsync(ct)).Zone;
         var opening = Opening(zone);
         WrappedAvailability Result(WrappedUnavailableReason? reason) =>
-            new(reason is null, opening.Year, opening.Final, opening.From, opening.To, opening.OpensOn, opening.ClosesOn, reason);
+            new(reason is null, opening.Year, opening.From, opening.To, opening.OpensOn, opening.ClosesOn, reason);
 
         if (Refusal(caller) is { } refused)
             return Result(refused);
@@ -73,7 +73,7 @@ public sealed class WrappedService(
             key,
             async () =>
             {
-                var (fromUtc, toUtc) = opening.Instants(zone, calendar.UtcNow);
+                var (fromUtc, toUtc) = opening.Instants(zone);
                 var window = new WrappedWindow(opening.From, opening.To);
                 return new WrappedDataCheck(await reader.HasEnoughDataAsync(fromUtc, toUtc, window, zone, ct));
             },
@@ -167,7 +167,7 @@ public sealed class WrappedService(
         int seed,
         CancellationToken ct)
     {
-        var (fromUtc, toUtc) = opening.Instants(zone, calendar.UtcNow);
+        var (fromUtc, toUtc) = opening.Instants(zone);
         var window = new WrappedWindow(opening.From, opening.To);
         var sources = await reader.ReadAsync(new WrappedReadRequest(fromUtc, toUtc, window, zone, access, viewer), ct);
         return Compose(new WrappedComputation(opening, window, zone, unit, hour12, region, seed, fromUtc, toUtc, sources));

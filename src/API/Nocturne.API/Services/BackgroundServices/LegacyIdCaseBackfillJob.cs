@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.BackgroundServices;
@@ -16,6 +17,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <see cref="LegacyIdCaseBackfill"/>, so the cursor of a run saved before the second job existed resumes where it stopped.
 /// A second run finds nothing to change.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesIdentityKeepingUpstreamResolvable, "Lower-cases the uuid-shaped legacy ids of every record table and retires the row of a pair that held one id in two cases, as a system soft-delete that stays local. Write-back resolves the upstream copy through LegacyIdCase.NamesUpstream and UpstreamForms, which compare and list the id in every case, so the upstream copy under the old case is still found.")]
 internal sealed class LegacyIdCaseBackfillJob(ILogger<LegacyIdCaseBackfillJob> logger, int stepsPerRun = LegacyIdCaseBackfillJobBase.StepsPerRun)
     : LegacyIdCaseBackfillJobBase(logger, LegacyIdCaseScope.Records, stepsPerRun)
 {
@@ -29,6 +31,7 @@ internal sealed class LegacyIdCaseBackfillJob(ILogger<LegacyIdCaseBackfillJob> l
 /// (<see cref="LegacyIdCaseScope.ProfileDocuments"/>), a job of its own because a finished
 /// <see cref="LegacyIdCaseBackfillJob"/> never comes due again and its tables are not walked a second time.
 /// </summary>
+[WriteBackEffect(WriteBackEffect.ChangesIdentityKeepingUpstreamResolvable, "Lower-cases the document id of the legacy keys of the five profile tables and retires the rows of a document held in two cases as a system soft-delete that stays local. A profile goes upstream under the ObjectId UpstreamObjectId.Of derives from the uuid, which is the same for both cases, so an edit after the job replaces the document sent before it.")]
 internal sealed class LegacyIdCaseProfileBackfillJob(
     ILogger<LegacyIdCaseProfileBackfillJob> logger, int stepsPerRun = LegacyIdCaseBackfillJobBase.StepsPerRun)
     : LegacyIdCaseBackfillJobBase(logger, LegacyIdCaseScope.ProfileDocuments, stepsPerRun)
@@ -82,6 +85,6 @@ internal abstract class LegacyIdCaseBackfillJobBase(ILogger logger, LegacyIdCase
 
         logger.LogInformation(
             "Lower-cased {Lowered} uuid legacy ids, soft-deleted {Retired} rows another row held the id of in another case and merged {Merged} recreation blocks for tenant {TenantId}",
-            lowered, retired, merged, run.Tenant!.TenantId);
+            lowered, retired, merged, run.RequiredTenant.TenantId);
     }
 }

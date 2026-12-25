@@ -42,6 +42,13 @@ public interface IOidcProviderRepository
     /// <summary>Enables or disables the provider; false when there is none.</summary>
     Task<bool> SetEnabledAsync(Guid providerId, bool enabled, CancellationToken ct);
 
+    /// <summary>
+    /// Replaces the stored client secret <paramref name="stored"/> with <paramref name="secret"/>, which
+    /// may be the same bytes, and records whether it is unreadable. False, and nothing is written, when
+    /// the provider holds another secret by now.
+    /// </summary>
+    Task<bool> ReplaceSecretAsync(Guid providerId, byte[] stored, byte[] secret, bool unreadable, CancellationToken ct);
+
     /// <summary>Keeps the discovery document fetched at <paramref name="cachedAt"/>; false when there is no such provider.</summary>
     Task<bool> CacheDiscoveryDocumentAsync(Guid providerId, string documentJson, DateTime cachedAt, CancellationToken ct);
 

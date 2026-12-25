@@ -7,7 +7,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// names what is being serialised, the second is the id folded to an int. Transactions on any
 /// connection serialise on the id, and the lock goes with the commit or rollback. Other providers
 /// take nothing, so tests on the in-memory and SQLite providers do not exercise the lock. Two ids
-/// whose keys collide only wait for each other, or turn each other's try away.
+/// whose keys collide only wait for each other, or turn each other's try away. A lock with a
+/// <see cref="LockRank"/> is taken through its own helper, which checks its place in the order.
 /// </summary>
 public static class AdvisoryLockExtensions
 {
@@ -52,36 +53,20 @@ public static class AdvisoryLockExtensions
     /// may not exist yet.
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    public static Task LockForTransactionAsync(
+    public static async Task LockForTransactionAsync(
         this DbContext context,
         int lockClass,
         Guid first,
         Guid second,
-        CancellationToken ct) =>
-        LockKeysAsync(context, lockClass, [LockKey(first, second)], ct);
-
-    /// <summary>
-    /// The locks on several pairs of ids, as <see cref="LockForTransactionAsync(DbContext, int, Guid, Guid, CancellationToken)"/>
-    /// takes one, in ascending key order, so two transactions that each take several cannot each hold
-    /// what the other waits for.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    public static Task LockAllForTransactionAsync(
-        this DbContext context,
-        int lockClass,
-        IEnumerable<(Guid First, Guid Second)> pairs,
-        CancellationToken ct) =>
-        LockKeysAsync(context, lockClass, pairs.Select(p => LockKey(p.First, p.Second)).Distinct().Order().ToList(), ct);
-
-    private static async Task LockKeysAsync(DbContext context, int lockClass, IReadOnlyList<int> keys, CancellationToken ct)
+        CancellationToken ct)
     {
         if (!context.Database.IsNpgsql())
             return;
         if (context.Database.CurrentTransaction is null)
             throw new InvalidOperationException("An advisory lock is taken inside a transaction");
 
-        foreach (var key in keys)
-            await context.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({lockClass}, {key})", ct);
+        await context.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock({lockClass}, {LockKey(first, second)})", ct);
     }
 
     /// <summary>
@@ -131,7 +116,8 @@ public static class AdvisoryLockExtensions
             .SingleAsync(ct);
     }
 
-    private static int LockKey(Guid first, Guid second) => LockKey(first) ^ int.RotateLeft(LockKey(second), 16);
+    /// <summary>The second key of the lock on a pair of ids.</summary>
+    internal static int LockKey(Guid first, Guid second) => LockKey(first) ^ int.RotateLeft(LockKey(second), 16);
 
     private static int LockKey(Guid id)
     {

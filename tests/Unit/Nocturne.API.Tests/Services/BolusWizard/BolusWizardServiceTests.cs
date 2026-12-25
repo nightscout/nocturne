@@ -291,6 +291,7 @@ public class BolusWizardServiceTests
 
         var result = _service.Calculate(sandbox.Object);
 
+        Assert.NotNull(result.Errors);
         Assert.Contains("Missing IOB property", result.Errors);
         Assert.Equal(0, result.BolusEstimate);
     }

@@ -159,6 +159,7 @@ Defined in `packages/ui/src/styles/nocturne-theme.css`. Each token family has ex
 - **Glucose range:** `--glucose-very-low`, `--glucose-low`, `--glucose-in-range`, `--glucose-tight-range`, `--glucose-high`, and `--glucose-very-high`. `--glucose-high` is violet, not orange, so low and high are never confused.
 - **Therapy:** `--insulin` (bolus and IOB), `--basal` (scheduled and temp basal are told apart by lightness, not hue), and `--carbs`.
 - **Record-kind text grade:** `--entry-bolus`, `--entry-basal`, `--entry-carbs`, `--entry-bg-check`, and `--entry-device-event` are the same hues as the chart tokens, held at 4.5:1 on the page and on their own 10–20% tints. Use them for text, icons, and chip labels. The chart tokens are for fills and strokes only.
+- **Glucose text grade:** `--glucose-very-low-text`, `--glucose-low-text`, `--glucose-in-range-text`, `--glucose-high-text`, and `--glucose-very-high-text` are the same hues as the range fills, held at 4.5:1 on the page, a card, and a popover in every theme. Use them for a reading, a range name, or an icon in a range's colour. Text on a range's fill takes `--glucose-*-foreground`.
 - **Severity:** `--severity-urgent`, `--severity-hazard`, `--severity-warn`, and `--severity-info` cover notification and tracker urgency, as text and tints. Each scheme sets its own lightness. `--severity-info` is blue, never green.
 - **System events and status:** `--system-event-*` and `--status-*` (critical, warning, normal, info).
 - **Pump modes, predictions, GRI zones, eHbA1c bands, heatmap, sleep lanes, weekdays:** each family is its own set: `--pump-mode-*`, `--pred-*`, `--gri-zone-*`, `--ehba1c-*`, `--glucose-heatmap-*`, `[data-lane]`, and `--weekday-*`. The weekday series is derived from Okabe-Ito so it stays distinguishable for colour-blind viewers.
@@ -323,7 +324,7 @@ Charts are drawn with layerchart. The main glucose chart stacks lanes over a sha
 ### Do:
 - **Do** reference every colour through its token (`bg-glucose-low`, `text-entry-carbs`, `var(--insulin)`) so the Trio, AAPS, and Classic packs and print overrides apply.
 - **Do** pair every clinical colour with a second channel (value, label, icon, position, dash, or texture), per the Colour-Plus-One Rule.
-- **Do** use the `entry-*` text grades for any text or icon in a record kind's colour, and the chart tokens only for fills and strokes.
+- **Do** use the `entry-*` text grades for any text or icon in a record kind's colour, the `glucose-*-text` grades for one in a glucose range's colour, and the chart tokens only for fills and strokes.
 - **Do** show every glucose value with its unit and age, and drop a stale reading to the muted treatment rather than leaving it in its range colour.
 - **Do** add a named `tv()` variant with a one-line use-case comment when a component needs a new look, instead of overriding classes at the call site.
 - **Do** keep printed reports faithful: clinical colours at `print-color-adjust: exact`, no shadows, cards unbroken across pages.

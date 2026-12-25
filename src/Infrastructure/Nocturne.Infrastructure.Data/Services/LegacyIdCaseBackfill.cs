@@ -26,8 +26,8 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// <para>
 /// A live row retired because another holds its id in another case goes through
 /// <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> as the system's delete: re-creatable,
-/// stamped for v3 history, and its duplicate group moved onto a live copy. The system writes no audit row,
-/// as every system sweep does.
+/// stamped for v3 history, and its duplicate group moved onto a live copy. Each such delete writes its
+/// one summary row, as every system soft delete does.
 /// </para>
 /// <para>
 /// A profile table's key is <c>"{documentId}:{store}"</c>, and only its document id is lower-cased. Two live
@@ -110,7 +110,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
     internal static List<Table> Tables(NocturneDbContext db, LegacyIdCaseScope scope) =>
         [.. Tables(db).Where(t => t.Documents == (scope == LegacyIdCaseScope.ProfileDocuments))];
 
-    /// <summary>The <c>lower</c> of <paramref name="column"/> the backfill writes, which keeps a document key's store name.</summary>
+    /// <summary>The <c>lower</c> of <paramref name="table"/>'s column the backfill writes, which keeps a document key's store name.</summary>
     internal static string LoweredIn(Table table) =>
         table.Documents ? DocumentKeyLowered(table.Column) : "lower(" + table.Column + ")";
 
@@ -130,7 +130,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                 entity.FindProperty(nameof(ILegacyIdentified.LegacyId))!.GetColumnName(),
                 entity.FindProperty(nameof(ISystemCreated.SysCreatedAt))!.GetColumnName(),
                 entity.ClrType == typeof(StateSpanEntity)
-                    ? LegacyIdCase.UuidShapedPatternAfter(PumpSuspensionSpanKeys.TreatmentPrefix)
+                    ? LegacyIdCase.UuidShapedPatternAfter(PumpSuspensionSpanKeys.DeviceEventPrefix)
                     : LegacyKeyCase.IsProfileTable(entity.ClrType)
                         ? LegacyIdCase.DocumentKeyPattern
                         : LegacyIdCase.UuidShapedPattern,

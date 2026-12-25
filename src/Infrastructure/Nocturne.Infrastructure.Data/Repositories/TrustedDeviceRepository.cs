@@ -2,14 +2,15 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
 
 /// <summary>
 /// <see cref="ITrustedDeviceRepository"/> over <see cref="NocturneDbContext"/>, one context per
-/// call. Writes are tracked saves: the InMemory provider its consumers' tests run on has no
-/// <c>ExecuteUpdate</c> or <c>ExecuteDelete</c>, and a subject holds a handful of rows at most.
+/// call. A change to a stored device is one statement: a tracked save fails when another request
+/// deletes the row between its read and its write.
 /// </summary>
 public class TrustedDeviceRepository : ITrustedDeviceRepository
 {
@@ -21,21 +22,41 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<Guid> CreateAsync(NewTrustedDevice device, CancellationToken ct)
+    /// <remarks>
+    /// Holds the subject's row shared, so the removal of the authenticator and the end of the other sessions,
+    /// which each remove devices too, either commit before the basis is read or wait and remove this device
+    /// (<see cref="MembershipLock"/>).
+    /// </remarks>
+    public virtual async Task<Guid?> CreateAsync(NewTrustedDevice device, DeviceTrustBasis basis, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var entity = new TrustedDeviceEntity
-        {
-            Id = Guid.CreateVersion7(),
-            SubjectId = device.SubjectId,
-            TokenHash = device.TokenHash,
-            DeviceDescription = device.DeviceDescription,
-            CreatedAt = device.CreatedAt,
-            ExpiresAt = device.ExpiresAt,
-        };
-        db.TrustedDevices.Add(entity);
-        await db.SaveChangesAsync(ct);
-        return entity.Id;
+        var id = Guid.CreateVersion7();
+        return await db.ExecuteInTransactionAsync<Guid?>(
+            async token =>
+            {
+                await db.LockSubjectRowSharedAsync(device.SubjectId, token);
+                if (!await db.TotpCredentials.AnyAsync(
+                        c => c.Id == basis.AuthenticatorId && c.SubjectId == device.SubjectId, token)
+                    || !await db.RefreshTokens.AnyAsync(
+                        t => t.TokenHash == basis.SessionTokenHash && t.SubjectId == device.SubjectId && t.RevokedAt == null,
+                        token))
+                    return null;
+
+                db.TrustedDevices.Add(new TrustedDeviceEntity
+                {
+                    Id = id,
+                    SubjectId = device.SubjectId,
+                    TokenHash = device.TokenHash,
+                    DeviceDescription = device.DeviceDescription,
+                    CreatedAt = device.CreatedAt,
+                    ExpiresAt = device.ExpiresAt,
+                });
+                await db.SaveChangesAsync(token);
+                return id;
+            },
+            verifySucceeded: async (stored, token) =>
+                stored is not null && await db.TrustedDevices.AnyAsync(d => d.Id == id, token),
+            ct: ct);
     }
 
     /// <inheritdoc/>
@@ -48,15 +69,12 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct)
+    public virtual async Task<bool> MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var entity = await db.TrustedDevices.FirstOrDefaultAsync(d => d.Id == deviceId, ct);
-        if (entity is null)
-            return;
-
-        entity.LastUsedAt = now;
-        await db.SaveChangesAsync(ct);
+        return await db.TrustedDevices
+            .Where(d => d.Id == deviceId)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.LastUsedAt, now), ct) == 1;
     }
 
     /// <inheritdoc/>
@@ -74,29 +92,26 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     public virtual async Task<bool> RemoveAsync(Guid deviceId, Guid subjectId, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var entity = await db.TrustedDevices
-            .FirstOrDefaultAsync(d => d.Id == deviceId && d.SubjectId == subjectId, ct);
-        if (entity is null)
-            return false;
-
-        db.TrustedDevices.Remove(entity);
-        await db.SaveChangesAsync(ct);
-        return true;
+        return await db.TrustedDevices
+            .Where(d => d.Id == deviceId && d.SubjectId == subjectId)
+            .ExecuteDeleteAsync(ct) == 1;
     }
 
     /// <inheritdoc/>
-    public virtual async Task<int> RemoveAllAsync(Guid subjectId, string? keepTokenHash, CancellationToken ct)
+    /// <remarks>Holds the subject's row <c>FOR UPDATE</c>, so a device being trusted is stored first and removed too.</remarks>
+    public virtual async Task<int> RemoveAllAsync(Guid subjectId, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var entities = await db.TrustedDevices
-            .Where(d => d.SubjectId == subjectId && (keepTokenHash == null || d.TokenHash != keepTokenHash))
-            .ToListAsync(ct);
-        if (entities.Count == 0)
-            return 0;
-
-        db.TrustedDevices.RemoveRange(entities);
-        await db.SaveChangesAsync(ct);
-        return entities.Count;
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await db.LockSubjectRowAsync(subjectId, token);
+                return await db.TrustedDevices
+                    .Where(d => d.SubjectId == subjectId)
+                    .ExecuteDeleteAsync(token);
+            },
+            standsWithoutCheck: removed => removed == 0,
+            ct: ct);
     }
 
     private static TrustedDeviceRecord ToRecord(TrustedDeviceEntity entity) => new(

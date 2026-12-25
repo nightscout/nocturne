@@ -5,6 +5,12 @@
   import TrackerExpirationMarker from "./TrackerExpirationMarker.svelte";
   import { markerKey } from "../keys.js";
 
+  interface Props {
+    showTime?: boolean;
+  }
+
+  let { showTime = true }: Props = $props();
+
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
 
@@ -25,6 +31,7 @@
         time={marker.time}
         category={marker.category}
         color={marker.color}
+        {showTime}
       />
     {/each}
   </ChartClipPath>

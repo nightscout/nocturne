@@ -18,6 +18,7 @@ public interface IPatientDeviceStamper
     /// <param name="records">Records to stamp; already-stamped records are skipped.</param>
     /// <param name="categories">Device categories eligible to receive the records.</param>
     /// <param name="batchSource">Data source of the batch, used when a record carries no DataSource.</param>
+    /// <param name="ct">Stops the stamping.</param>
     Task StampAsync(
         IReadOnlyList<IDeviceAttributed> records,
         IReadOnlyList<DeviceCategory> categories,

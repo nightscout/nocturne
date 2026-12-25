@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { getSingleNightByDate } from "#lib/api/generated/sleepReports.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -26,7 +27,10 @@
 
   const date = $derived(page.params.date ?? "");
 
-  const nightResource = contextResource(() => getSingleNightByDate(date), {
+  const readNight = documentAnswers().over("getSingleNightByDate", ({ date }: { date: string }) =>
+    getSingleNightByDate(date)
+  );
+  const nightResource = contextResource(() => readNight({ date }), {
     errorTitle: "Error loading night report",
   });
 
@@ -125,7 +129,7 @@
       {#if timeSpan}
         <!-- The printed header's period already carries the time span. -->
         <p class="text-muted-foreground tabular-nums">
-          <span class="print:hidden">{timeSpan} · </span>{subtitleDetail}
+          <span class="print:hidden">{timeSpan} ·</span>{subtitleDetail}
         </p>
       {/if}
     </div>

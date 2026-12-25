@@ -11,7 +11,7 @@ describe("rendersServerHtml and pastHydration", () => {
   });
 
   it("render what the server did until the root layout marks hydration over, then follow the device", async () => {
-    render(Probe);
+    await render(Probe);
 
     await expect.element(probe()).toHaveAttribute("data-server", "true");
     await expect.element(probe()).toHaveAttribute("data-first", "false");
@@ -21,7 +21,7 @@ describe("rendersServerHtml and pastHydration", () => {
   it("follow the device from the start for a component created after hydration", async () => {
     document.documentElement.dataset.hydrated = "";
 
-    render(Probe);
+    await render(Probe);
 
     await expect.element(probe()).toHaveAttribute("data-server", "false");
     await expect.element(probe()).toHaveAttribute("data-first", "true");

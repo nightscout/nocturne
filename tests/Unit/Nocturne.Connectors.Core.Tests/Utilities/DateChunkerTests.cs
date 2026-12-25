@@ -93,6 +93,23 @@ public class DateChunkerTests
             chunks[i].From.Should().Be(chunks[i - 1].To);
     }
 
+    [Theory]
+    [InlineData(0, new[] { 0 })]
+    [InlineData(5, new[] { 5 })]
+    [InlineData(28, new[] { 14, 14 })]
+    [InlineData(31, new[] { 14, 14, 3 })]
+    public void ChunkNewestFirst_StartsWithAWholeChunkOfTheNewestDays_AndLeavesNoGap(int days, int[] lengths)
+    {
+        var from = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var chunks = DateChunker.ChunkNewestFirst(from, from.AddDays(days), TimeSpan.FromDays(14)).ToList();
+
+        chunks.Select(chunk => (chunk.To - chunk.From).Days).Should().Equal(lengths);
+        chunks[0].To.Should().Be(from.AddDays(days));
+        chunks[^1].From.Should().Be(from);
+        chunks.Skip(1).Select(chunk => chunk.To).Should().Equal(chunks.SkipLast(1).Select(chunk => chunk.From));
+    }
+
     [Fact]
     public void Chunk_SixMonthRange_ReturnsExpectedChunkCount()
     {

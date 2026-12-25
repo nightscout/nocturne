@@ -26,7 +26,7 @@ function makeStats(hours: number[]): AveragedStats[] {
 
 describe("AmbulatoryGlucoseProfile", () => {
   it("shows empty state when no data provided", async () => {
-    render(AmbulatoryGlucoseProfile);
+    await render(AmbulatoryGlucoseProfile);
 
     await expect.element(page.getByText("No pattern data")).toBeVisible();
     await expect
@@ -35,13 +35,13 @@ describe("AmbulatoryGlucoseProfile", () => {
   });
 
   it("shows empty state with undefined averagedStats", async () => {
-    render(AmbulatoryGlucoseProfile, { averagedStats: undefined });
+    await render(AmbulatoryGlucoseProfile, { averagedStats: undefined });
 
     await expect.element(page.getByText("No pattern data")).toBeVisible();
   });
 
   it("shows empty state with empty array", async () => {
-    render(AmbulatoryGlucoseProfile, { averagedStats: [] });
+    await render(AmbulatoryGlucoseProfile, { averagedStats: [] });
 
     await expect.element(page.getByText("No pattern data")).toBeVisible();
     await expect
@@ -52,7 +52,7 @@ describe("AmbulatoryGlucoseProfile", () => {
   it("renders chart when data is provided", async () => {
     const stats = makeStats([0, 6, 12, 18]);
 
-    render(AmbulatoryGlucoseProfile, {
+    await render(AmbulatoryGlucoseProfile, {
       averagedStats: stats,
       thresholds: { targetBottom: 70, targetTop: 180 },
     });
@@ -63,7 +63,7 @@ describe("AmbulatoryGlucoseProfile", () => {
 
   describe("thresholds", () => {
     it("draws the chart on the standard's fixed axis with no therapy state in the store", async () => {
-      render(AmbulatoryGlucoseProfile, {
+      await render(AmbulatoryGlucoseProfile, {
         averagedStats: makeStats([0, 6, 12, 18]),
       });
 
@@ -71,7 +71,7 @@ describe("AmbulatoryGlucoseProfile", () => {
     });
 
     it("draws no target range when none is served", async () => {
-      render(AmbulatoryGlucoseProfile, {
+      await render(AmbulatoryGlucoseProfile, {
         averagedStats: makeStats([0, 6, 12, 18]),
       });
 
@@ -81,7 +81,7 @@ describe("AmbulatoryGlucoseProfile", () => {
     });
 
     it("draws the served range on the same fixed axis", async () => {
-      render(AmbulatoryGlucoseProfile, {
+      await render(AmbulatoryGlucoseProfile, {
         averagedStats: makeStats([0, 6, 12, 18]),
         thresholds: { targetBottom: 63, targetTop: 140 },
       });
@@ -99,7 +99,7 @@ describe("AmbulatoryGlucoseProfile", () => {
         { startSeconds: 22 * 3600, low: 100, high: 140 },
       ];
 
-      render(AmbulatoryGlucoseProfile, {
+      await render(AmbulatoryGlucoseProfile, {
         averagedStats: makeStats(Array.from({ length: 24 }, (_, h) => h)),
         thresholds: { targetBottom: 70, targetTop: 180 },
         personalTarget,
@@ -133,7 +133,7 @@ describe("AmbulatoryGlucoseProfile", () => {
     });
 
     it("draws no personal target when the API serves none", async () => {
-      render(AmbulatoryGlucoseProfile, {
+      await render(AmbulatoryGlucoseProfile, {
         averagedStats: makeStats([0, 6, 12, 18]),
         thresholds: { targetBottom: 70, targetTop: 180 },
         personalTarget: [],

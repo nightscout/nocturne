@@ -172,7 +172,7 @@ public class SyncUpsertTombstoneTests : IDisposable
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance,
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System,
             broadcaster);
 
         var result = await repo.BulkCreateAsync(

@@ -7,7 +7,7 @@ const underlineCanvas = (tab: Element) => tab.querySelector("span[aria-hidden='t
 
 describe("Tabs.Trigger painted underline", () => {
   it("paints under the selected tab only", async () => {
-    render(TabsHarness);
+    await render(TabsHarness);
 
     const first = page.getByRole("tab", { name: "First" });
     const second = page.getByRole("tab", { name: "Second" });
@@ -18,7 +18,7 @@ describe("Tabs.Trigger painted underline", () => {
   });
 
   it("moves to the tab that becomes selected", async () => {
-    render(TabsHarness);
+    await render(TabsHarness);
 
     const first = page.getByRole("tab", { name: "First" });
     const second = page.getByRole("tab", { name: "Second" });

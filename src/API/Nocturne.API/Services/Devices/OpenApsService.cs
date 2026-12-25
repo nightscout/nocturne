@@ -16,15 +16,15 @@ public class OpenApsService : IOpenApsService
         if (treatments == null)
             return null;
 
+        var now = currentTime.ToMills();
         return treatments
             .Where(treatment => treatment.EventType == TreatmentTypes.OpenApsOffline)
             .Where(treatment =>
             {
-                var eventTime = DateTimeOffset.FromUnixTimeMilliseconds(treatment.Mills).DateTime;
-                var eventEnd = treatment.Duration.HasValue
-                    ? eventTime.AddMinutes(treatment.Duration.Value)
-                    : eventTime;
-                return eventTime <= currentTime && eventEnd >= currentTime;
+                // In milliseconds: AAPS sends a length with no end that is past the last DateTime.
+                var start = (double)treatment.Mills;
+                var end = start + treatment.LengthInMilliseconds;
+                return start <= now && end >= now;
             })
             .OrderByDescending(treatment => treatment.Mills)
             .FirstOrDefault();

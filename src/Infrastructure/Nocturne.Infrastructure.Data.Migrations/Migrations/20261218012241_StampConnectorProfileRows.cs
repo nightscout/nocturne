@@ -22,6 +22,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// changes nothing.
     /// </remarks>
     [NotOverlapSafe("Rewrites data_source on existing rows of five tables. A v0.3 build still serving stores a connector's profile rows with no source, and this migration does not revisit the rows it writes meanwhile.")]
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Writes only data_source of the MyLife and Glooko connector rows of therapy_settings and the four schedule tables. A connector publishes its profiles as live writes, so write-back may have sent them as Nightscout profile documents; the document carries no data_source, so upstream holds the same document. It is provenance, none of insulin, carbs, time, duration or rate, and no identity column is written. Every other table is untouched.")]
     public partial class StampConnectorProfileRows : Migration
     {
         internal const string StampSql = """

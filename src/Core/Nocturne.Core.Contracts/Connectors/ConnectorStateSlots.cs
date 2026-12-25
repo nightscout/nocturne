@@ -16,7 +16,8 @@ public enum ConnectorStateSlots
     /// <summary>
     /// Opaque state the base does not interpret, such as a vendor's scan cursors or a fingerprint of
     /// what was last published. Kept on a cursor reset unless the connector declares otherwise, and
-    /// cleared by a purge that allows re-import.
+    /// cleared by a purge that allows re-import. A clear keeps
+    /// <see cref="ConnectorVendorStateKeys.ProfileZones"/>.
     /// </summary>
     Vendor = 2,
 }

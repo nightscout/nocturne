@@ -9,13 +9,13 @@ const since = "2026-12-14T14:05:00Z";
 
 describe("RelayDownBanner", () => {
   it("stays hidden while the relay sends alerts", async () => {
-    render(RelayDownBanner, { status: { show: false } });
+    await render(RelayDownBanner, { status: { show: false } });
 
     await expect.element(page.getByTestId("relay-down-banner")).not.toBeInTheDocument();
   });
 
   it("says since when the relay is not reachable and where alerts go", async () => {
-    render(RelayDownBanner, {
+    await render(RelayDownBanner, {
       status: {
         show: true,
         hold: RelayHold.NotReachable,
@@ -35,7 +35,7 @@ describe("RelayDownBanner", () => {
   });
 
   it("says when no other channel gets the alerts", async () => {
-    render(RelayDownBanner, {
+    await render(RelayDownBanner, {
       status: { show: true, hold: RelayHold.PlanEnded, fallbackChannels: [] },
     });
 

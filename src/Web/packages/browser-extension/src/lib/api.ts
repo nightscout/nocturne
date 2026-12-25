@@ -17,10 +17,10 @@ function withDeadline(init?: RequestInit): RequestInit {
 }
 
 /**
- * `fetch` for the generated clients on the linked server. A 401 means the access token was
- * refused before it expired (revoked, or the server's keys changed), so it refreshes once and
- * sends the request again. A data read that gets no answer in `REQUEST_TIMEOUT_MS` is aborted, so
- * it cannot hold a background pass. The token requests in `session.ts` carry no deadline.
+ * `fetch` for the generated clients on the linked server. A 401 means the access token was refused
+ * before it expired (revoked, or the server's keys changed), so it refreshes once and sends the
+ * request again. A data read that gets no answer in `REQUEST_TIMEOUT_MS` is aborted, so it cannot
+ * hold a background pass.
  */
 export function authedHttp(server: string) {
   return {

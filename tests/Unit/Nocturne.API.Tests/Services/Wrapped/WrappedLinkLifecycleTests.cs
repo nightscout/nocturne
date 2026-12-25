@@ -128,7 +128,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     private WrappedCaller Caller() => new(_subject, new HashSet<string> { Scope.ReportsRead, Scope.GlucoseRead }, true, false);
 
     private Task<WrappedLinkResult> CreateStoryAsync(byte[]? card = null) => Service().CreateAsync(
-        WrappedLinkKind.Story, 2026, null, new WrappedLinkUploads(card ?? CardPng, PreviewPng), Caller(), CancellationToken.None);
+        WrappedLinkKind.Story, 2026, null, new WrappedLinkUploads(card ?? CardPng, PreviewPng), Caller(), maker: null, CancellationToken.None);
 
     private static string TokenOf(WrappedLinkDto link) => link.Url!.Split('/')[^1];
 
@@ -330,7 +330,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     {
         var result = await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.BestDay, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None);
+            maker: null, CancellationToken.None);
 
         result.Refusal.Should().Be(WrappedLinkProblemCodes.SlideNotInStory);
     }
@@ -340,7 +340,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     {
         var result = await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None);
+            maker: null, CancellationToken.None);
 
         var served = await Reader().ReadAsync(TokenOf(result.Link!), CancellationToken.None);
         served!.Story.Should().BeNull();
@@ -440,7 +440,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         var link = (await CreateStoryAsync()).Link!;
         var deleted = (await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None)).Link!;
+            maker: null, CancellationToken.None)).Link!;
         await Service().DeleteAsync(deleted.Id, _subject, CancellationToken.None);
 
         var misses = new (string Token, bool WrappedHost)[]

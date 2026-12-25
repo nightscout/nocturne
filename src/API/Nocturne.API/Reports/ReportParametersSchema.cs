@@ -126,8 +126,8 @@ internal static partial class ReportParametersSchema
             schema["description"] = description.Description;
         if (property.GetCustomAttribute<RangeAttribute>() is { } range)
         {
-            schema["minimum"] = JsonValue.Create(Convert.ToDouble(range.Minimum, System.Globalization.CultureInfo.InvariantCulture));
-            schema["maximum"] = JsonValue.Create(Convert.ToDouble(range.Maximum, System.Globalization.CultureInfo.InvariantCulture));
+            schema["minimum"] = JsonValue.Create(SourceNumber.Of(range.Minimum));
+            schema["maximum"] = JsonValue.Create(SourceNumber.Of(range.Maximum));
         }
         if (property.GetCustomAttribute<StringLengthAttribute>() is { } length)
         {

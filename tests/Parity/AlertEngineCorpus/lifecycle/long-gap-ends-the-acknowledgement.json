@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-ends-the-acknowledgement",
+  "description": "an acknowledged low, five hours held without a reading, then a reading still low: the acknowledgement ends and the alert is sent once more on the same excursion; it can then be acknowledged again, and stays so while readings come",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:20:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T17:05:00Z",
+        "last_reading_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:10:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T17:10:00Z",
+        "last_reading_at": "2026-01-05T17:10:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T17:11:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:15:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T17:15:00Z",
+        "last_reading_at": "2026-01-05T17:15:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:45:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T17:45:00Z",
+        "last_reading_at": "2026-01-05T17:45:00Z"
+      }
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "scenario": "long-gap-short-hysteresis-keeps-the-acknowledgement",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:01:00Z",
+          "watched_until": "2026-01-05T12:05:00Z"
+        },
+        "next_change_at": "2026-01-05T12:17:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "watched_until": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "hysteresis_started",
+        "tracker": {
+          "state": "hysteresis",
+          "excursion": 1,
+          "hysteresis_started_at": "2026-01-05T12:25:00Z",
+          "acknowledged_at": "2026-01-05T12:01:00Z",
+          "watched_until": "2026-01-05T12:25:00Z"
+        },
+        "next_change_at": "2026-01-05T12:25:00.000000100Z"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "watched_until": "2026-01-05T12:25:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "hysteresis_resumed",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:01:00Z",
+          "watched_until": "2026-01-05T12:45:00Z"
+        },
+        "next_change_at": "2026-01-05T12:57:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "watched_until": "2026-01-05T12:45:00Z"
+      }
+    }
+  ]
+}

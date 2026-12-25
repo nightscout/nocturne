@@ -116,7 +116,7 @@ public class TenantControllerProvisionTests
     public async Task Provision_WithARelayIdentity_Returns400AndProvisionsNothing(string issuer)
     {
         var oidcIdentity = new ProvisionOidcIdentityData(
-            Provider: "Nocturne Relay", OidcSubjectId: "pairwise-sub", Issuer: issuer, Email: null, SubjectId: null);
+            Provider: "Nocturne Relay", OidcSubjectId: "pairwise-sub", Issuer: issuer, Email: string.Empty, SubjectId: null);
         var request = new ProvisionRequest("test-slug", "Test", "owner", "owner@test.com", OidcIdentity: oidcIdentity);
 
         var result = await _controller.Provision(request, RelaySignIn, CancellationToken.None);

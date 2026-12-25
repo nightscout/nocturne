@@ -77,8 +77,9 @@ public class MetadataController : ControllerBase
     public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
 
     /// <summary>
-    /// Exists solely so NSwag generates the TypeScript enums of the constrained display preferences
-    /// (units, formats, themes, palettes and regions), which the web reads instead of a list of its own.
+    /// The energy unit of every region format, for a person who follows their region. Also carries the
+    /// constrained display preferences (units, formats, themes, palettes and regions), so NSwag generates
+    /// the TypeScript enums that the web reads instead of a list of its own.
     /// </summary>
     [HttpGet("display-preference-options")]
     [ApiExplorerSettings(IgnoreApi = false)]
@@ -100,7 +101,6 @@ public class MetadataController : ControllerBase
     /// through a controller signature.
     /// </summary>
     [HttpGet("alert-condition-types")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(AlertConditionTypesMetadata), 200)]
     public ActionResult<AlertConditionTypesMetadata> GetAlertConditionTypes()
@@ -121,7 +121,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Auth error codes metadata</returns>
     [HttpGet("auth-error-codes")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(AuthErrorCodesMetadata), 200)]
     public ActionResult<AuthErrorCodesMetadata> GetAuthErrorCodes()
@@ -136,13 +135,36 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
+    /// Exists solely so NSwag generates the enums an OAuth client compares with: the token endpoint's
+    /// error codes, its grant types and the token type hints.
+    /// </summary>
+    [HttpGet("oauth-vocabulary")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(OAuthVocabularyMetadata), 200)]
+    public ActionResult<OAuthVocabularyMetadata> GetOAuthVocabulary() => Ok(new OAuthVocabularyMetadata());
+
+    /// <summary>Exists solely so NSwag generates <see cref="HubEvent"/>, which every SignalR client listens by.</summary>
+    [HttpGet("hub-events")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(HubEventsMetadata), 200)]
+    public ActionResult<HubEventsMetadata> GetHubEvents() => Ok(new HubEventsMetadata());
+
+    /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the <c>reason</c> parameter, which the
+    /// login and setup pages compare it to.
+    /// </summary>
+    [HttpGet("sign-in-refusals")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(SignInRefusalsMetadata), 200)]
+    public ActionResult<SignInRefusalsMetadata> GetSignInRefusals() => Ok(new SignInRefusalsMetadata());
+
+    /// <summary>
     /// Get tracker realtime actions metadata
     /// This endpoint ensures NSwag generates TypeScript types for TrackerRealtimeAction, the
     /// <c>action</c> of every <c>trackerUpdate</c> event, which the web app validates against
     /// </summary>
     /// <returns>Tracker realtime actions metadata</returns>
     [HttpGet("tracker-realtime-actions")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(TrackerRealtimeActionsMetadata), 200)]
     public ActionResult<TrackerRealtimeActionsMetadata> GetTrackerRealtimeActions()
@@ -175,7 +197,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Sync phase metadata</returns>
     [HttpGet("sync-phases")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(SyncPhasesMetadata), 200)]
     public ActionResult<SyncPhasesMetadata> GetSyncPhases()
@@ -223,7 +244,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>TOTP setup failure codes metadata</returns>
     [HttpGet("totp-setup-failures")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(TotpSetupFailuresMetadata), 200)]
     public ActionResult<TotpSetupFailuresMetadata> GetTotpSetupFailures()
@@ -261,7 +281,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Permission atoms metadata</returns>
     [HttpGet("permission-atoms")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(PermissionAtomsMetadata), 200)]
     public ActionResult<PermissionAtomsMetadata> GetPermissionAtoms()
@@ -283,7 +302,6 @@ public class MetadataController : ControllerBase
     /// </summary>
     /// <returns>Notification labels metadata</returns>
     [HttpGet("notification-labels")]
-    [RemoteQuery]
     [ApiExplorerSettings(IgnoreApi = false)]
     [ProducesResponseType(typeof(NotificationLabelsMetadata), 200)]
     public ActionResult<NotificationLabelsMetadata> GetNotificationLabels()
@@ -368,6 +386,31 @@ public class AuthErrorCodesMetadata
     /// Description of the auth error codes
     /// </summary>
     public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>The names an OAuth client sends to the token endpoint and reads from its errors.</summary>
+public class OAuthVocabularyMetadata
+{
+    public OAuthErrorCode[] ErrorCodes { get; set; } = Enum.GetValues<OAuthErrorCode>();
+
+    public OAuthTokenGrantType[] GrantTypes { get; set; } = Enum.GetValues<OAuthTokenGrantType>();
+
+    public OAuthTokenTypeHint[] TokenTypeHints { get; set; } = Enum.GetValues<OAuthTokenTypeHint>();
+}
+
+/// <summary>The client method names the SignalR hubs send.</summary>
+public class HubEventsMetadata
+{
+    public HubEvent[] Events { get; set; } = Enum.GetValues<HubEvent>();
+}
+
+/// <summary>The names the <c>reason</c> parameter of a refused sign-in's redirect can hold.</summary>
+public class SignInRefusalsMetadata
+{
+    public SignInRefusal[] Refusals { get; set; } = Enum.GetValues<SignInRefusal>();
+
+    /// <summary>The names only setup's page is sent, beside <see cref="Refusals"/>.</summary>
+    public SetupSignInFailure[] SetupFailures { get; set; } = Enum.GetValues<SetupSignInFailure>();
 }
 
 /// <summary>

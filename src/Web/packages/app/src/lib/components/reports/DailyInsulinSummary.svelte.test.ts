@@ -12,39 +12,39 @@ describe("DailyInsulinSummary", () => {
   };
 
   it("renders the Daily Summary heading", async () => {
-    render(DailyInsulinSummary, { treatmentSummary: full_summary });
+    await render(DailyInsulinSummary, { treatmentSummary: full_summary });
 
     await expect.element(page.getByText("Daily summary")).toBeVisible();
   });
 
   it("displays bolus insulin", async () => {
-    render(DailyInsulinSummary, { treatmentSummary: full_summary });
+    await render(DailyInsulinSummary, { treatmentSummary: full_summary });
 
     await expect.element(page.getByText("Bolus insulin:")).toBeVisible();
     await expect.element(page.getByText(/15\.50/)).toBeVisible();
   });
 
   it("displays carb totals", async () => {
-    render(DailyInsulinSummary, { treatmentSummary: full_summary });
+    await render(DailyInsulinSummary, { treatmentSummary: full_summary });
 
     await expect.element(page.getByText("Total carbs:")).toBeVisible();
     await expect.element(page.getByText(/180/)).toBeVisible();
   });
 
   it("displays protein totals", async () => {
-    render(DailyInsulinSummary, { treatmentSummary: full_summary });
+    await render(DailyInsulinSummary, { treatmentSummary: full_summary });
 
     await expect.element(page.getByText("Total protein:")).toBeVisible();
   });
 
   it("displays fat totals", async () => {
-    render(DailyInsulinSummary, { treatmentSummary: full_summary });
+    await render(DailyInsulinSummary, { treatmentSummary: full_summary });
 
     await expect.element(page.getByText("Total fat:")).toBeVisible();
   });
 
   it("handles missing totals gracefully", async () => {
-    render(DailyInsulinSummary, {
+    await render(DailyInsulinSummary, {
       treatmentSummary: {},
     });
 

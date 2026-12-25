@@ -18,13 +18,23 @@
     layer: Pick<ReportLayer, "fields" | "rows" | "bindings">;
     format: ChartFormat;
     heightClass?: string;
-    /** Drawn on a canvas in the theme's colours, with no tooltip, for an image, under this title and range line. */
+    /**
+     * Drawn on a canvas in the theme's colours, with no tooltip, for an image, under this title and
+     * range line.
+     */
     static?: StaticRender;
     title?: string;
     context?: string | null;
   }
 
-  let { layer, format, heightClass = "h-[280px]", static: still, title = "", context = null }: Props = $props();
+  let {
+    layer,
+    format,
+    heightClass = "h-[280px]",
+    static: still,
+    title = "",
+    context = null,
+  }: Props = $props();
 
   const layout = $derived(barLayout(layer));
   const data = $derived(layout.categories.map((category) => ({ category })));
@@ -34,7 +44,8 @@
     return layout.segments.filter((s) => s.category === category);
   }
 
-  const withUnit = (value: number, field: ReportField) => formatReportValueWithUnit(value, field, format);
+  const withUnit = (value: number, field: ReportField) =>
+    formatReportValueWithUnit(value, field, format);
   const valueText = (s: BarSegment) => withUnit(s.value, s.field);
   /** The whole a single bar's parts are out of: 100 for percents, else their sum. */
   const whole = $derived(layout.fields.every((f) => f.unit === "%") ? 100 : 0);
@@ -46,8 +57,16 @@
   {@const slots = layout.stacked ? 1 : Math.max(layout.fields.length, 1)}
   {@const width = band.bandwidth() / slots}
   <Svg>
-    <Axis placement={layout.horizontal ? "bottom" : "left"} ticks={5} tickLabelProps={{ class: "text-xs fill-muted-foreground" }} />
-    <Axis placement={layout.horizontal ? "left" : "bottom"} tickOcclusion tickLabelProps={{ class: "text-xs fill-muted-foreground", fontSize: 12 }} />
+    <Axis
+      placement={layout.horizontal ? "bottom" : "left"}
+      ticks={5}
+      tickLabelProps={{ class: "text-xs fill-muted-foreground" }}
+    />
+    <Axis
+      placement={layout.horizontal ? "left" : "bottom"}
+      tickOcclusion
+      tickLabelProps={{ class: "text-xs fill-muted-foreground", fontSize: 12 }}
+    />
     {#each layout.segments as segment (segment.key)}
       {@const across = (band(segment.category) ?? 0) + segment.slot * width}
       {@const low = value(segment.start)}
@@ -67,10 +86,17 @@
 
   <Tooltip.Root class="z-50 rounded-lg border border-border text-xs shadow-md">
     {#snippet children({ data: hovered })}
-      <Tooltip.Header value={hovered?.category} class="mb-1 border-b border-border pb-1 font-semibold" />
+      <Tooltip.Header
+        value={hovered?.category}
+        class="mb-1 border-b border-border pb-1 font-semibold"
+      />
       <Tooltip.List>
         {#each segmentsOf(hovered?.category) as segment (segment.key)}
-          <Tooltip.Item label={segment.field.label} value={valueText(segment)} color={segment.color} />
+          <Tooltip.Item
+            label={segment.field.label}
+            value={valueText(segment)}
+            color={segment.color}
+          />
         {/each}
       </Tooltip.List>
     {/snippet}
@@ -78,14 +104,31 @@
 {/snippet}
 
 {#if still}
-  <StaticBars locale={format.locale} {still} {layout} {single} {whole} {withUnit} {title} {context} />
+  <StaticBars
+    locale={format.locale}
+    {still}
+    {layout}
+    {single}
+    {whole}
+    {withUnit}
+    {title}
+    {context}
+  />
 {:else if layout.segments.length === 0}
-  <p class="flex {heightClass} items-center justify-center text-sm text-muted-foreground">No data in this range.</p>
+  <p class="flex {heightClass} items-center justify-center text-sm text-muted-foreground">
+    No data in this range.
+  </p>
 {:else if single}
   <div class="w-full py-2" data-testid="report-bar" data-orientation="horizontal">
     <StackedBar
       locale={format.locale}
-      segments={layout.segments.map((s) => ({ key: s.field.name, label: s.field.label, value: s.value, color: s.color, pattern: s.pattern }))}
+      segments={layout.segments.map((s) => ({
+        key: s.field.name,
+        label: s.field.label,
+        value: s.value,
+        color: s.color,
+        pattern: s.pattern,
+      }))}
       orientation="horizontal"
       max={whole}
       formatValue={(value) => withUnit(value, layout.fields[0])}
@@ -93,7 +136,11 @@
     />
   </div>
 {:else}
-  <div class="{heightClass} w-full" data-testid="report-bar" data-orientation={layout.horizontal ? "horizontal" : "vertical"}>
+  <div
+    class="{heightClass} w-full"
+    data-testid="report-bar"
+    data-orientation={layout.horizontal ? "horizontal" : "vertical"}
+  >
     {#if layout.horizontal}
       <Chart
         {data}

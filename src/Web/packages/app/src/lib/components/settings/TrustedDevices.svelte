@@ -158,8 +158,13 @@
                 </Button>
               {/snippet}
               {#snippet description()}
-                The next sign-in on {device.deviceDescription ?? "this device"}
-                will need an authenticator code. The device stays signed in.
+                {#if device.deviceDescription}
+                  The next sign-in on {device.deviceDescription} will need an authenticator code.
+                  The device stays signed in.
+                {:else}
+                  The next sign-in on this device will need an authenticator code. The device stays
+                  signed in.
+                {/if}
               {/snippet}
             </ConfirmDialog>
           </div>

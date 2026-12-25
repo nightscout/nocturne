@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.V4;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -9,7 +10,6 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.API.Services.Realtime;
 
@@ -38,7 +38,7 @@ public class FoodServiceTests
             _mockFoodRepository.Object,
             _mockDocumentProcessingService.Object,
             Mock.Of<IDataEventSink<Food>>(),
-            new TestAuditActor(),
+            new AuditContext(),
             _mockLogger.Object
         );
     }
@@ -55,7 +55,7 @@ public class FoodServiceTests
             _mockFoodRepository.Object,
             _mockDocumentProcessingService.Object,
             Mock.Of<IDataEventSink<Food>>(),
-            new TestAuditActor(),
+            new AuditContext(),
             _mockLogger.Object
         );
 
@@ -74,7 +74,7 @@ public class FoodServiceTests
                 null!,
                 _mockDocumentProcessingService.Object,
                     Mock.Of<IDataEventSink<Food>>(),
-                new TestAuditActor(),
+                new AuditContext(),
                 _mockLogger.Object
             )
         );
@@ -91,7 +91,7 @@ public class FoodServiceTests
                 _mockFoodRepository.Object,
                 null!,
                     Mock.Of<IDataEventSink<Food>>(),
-                new TestAuditActor(),
+                new AuditContext(),
                 _mockLogger.Object
             )
         );
@@ -108,7 +108,7 @@ public class FoodServiceTests
                 _mockFoodRepository.Object,
                 _mockDocumentProcessingService.Object,
                     Mock.Of<IDataEventSink<Food>>(),
-                new TestAuditActor(),
+                new AuditContext(),
                 null!
             )
         );
@@ -523,7 +523,7 @@ public class FoodServiceTests
             _mockFoodRepository.Object,
             _mockDocumentProcessingService.Object,
             events.Object,
-            new TestAuditActor(),
+            new AuditContext(),
             _mockLogger.Object
         );
 

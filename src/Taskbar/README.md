@@ -51,7 +51,8 @@ fails if they drift from it or if it drifts from the server's own constants.
   Supports `%ENV%` and `~`.
 - **Poll interval (seconds)** — how often the mod re-reads the file.
 - **Stale after (seconds)** — when the latest reading (`current.mills`) is older
-  than this, the card dims.
+  than this, the card dims. `0` (default) uses the age that the server sends, or
+  12 minutes when the server sends none.
 - **Display unit** — `mmol/L` or `mg/dL`. The summary's glucose values are always
   canonical mg/dL; the mod converts to this unit for display (mmol/L rounds to
   1 dp, mg/dL to a whole number).
@@ -114,7 +115,9 @@ Notes on how the mod reads the shape:
   `startMills + i * intervalMills` with value `values[i]`.
 - The IOB/COB line comes from `iob` (units) and `cob` (grams).
 - The alert pulse is driven by `alarm` (active when `level > 0` and not
-  `isSilenced`).
+  `isSilenced`). The server sends `alarm` only to a client with alerts access. A
+  companion or widget that was connected before it asked for that access must be
+  connected again.
 
 ## Note on data flow
 

@@ -76,7 +76,7 @@
         <Input
           id="totp-label"
           type="text"
-          placeholder="e.g. Google Authenticator"
+          placeholder="For example, Google Authenticator"
           bind:value={label}
         />
       </div>

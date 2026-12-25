@@ -261,6 +261,25 @@ public class SoftDeleteRestoreQuadrantTests : IDisposable
     }
 
     [Fact]
+    public async Task RestoreAsync_BringsTheRecordBack_AndLeavesACopyDeletedWithItWhoseKeyIsLiveAgain()
+    {
+        var record = await _tempBasalsA.CreateAsync(NewTempBasal(Base), WriteOrigin.Live);
+        var copy = await _tempBasalsA.CreateAsync(NewTempBasal(Base), WriteOrigin.Live);
+        var again = await _tempBasalsA.CreateAsync(NewTempBasal(Base), WriteOrigin.Live);
+        await DuplicateGroups.LinkAsync(_contextA, RecordType.TempBasal, record.Id, copy.Id);
+        _contextA.ChangeTracker.Clear();
+        Stamp<TempBasalEntity>(_contextA, record.Id, e => e.DeletedAt = Base.AddHours(1));
+        Stamp<TempBasalEntity>(_contextA, copy.Id, e => { e.LegacyId = "copy-1"; e.DeletedAt = Base.AddHours(1); });
+        Stamp<TempBasalEntity>(_contextA, again.Id, e => e.LegacyId = "copy-1");
+
+        (await _tempBasalsA.RestoreAsync(record.Id, WriteOrigin.Live)).Id.Should().Be(record.Id);
+
+        IsDeleted<TempBasalEntity>(record.Id).Should().BeFalse();
+        IsDeleted<TempBasalEntity>(copy.Id).Should().BeTrue();
+        IsDeleted<TempBasalEntity>(again.Id).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RestoreAsync_ClearsDeletedAt_AndTheRecordIsReadableAgain()
     {
         var created = await _tempBasalsA.CreateAsync(NewTempBasal(Base), WriteOrigin.Live);

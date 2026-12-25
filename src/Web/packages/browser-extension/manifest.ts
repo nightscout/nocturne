@@ -27,7 +27,8 @@ export function manifest(target: Target, version: string): Manifest {
   const common = {
     manifest_version: 3,
     name: "Nocturne",
-    description: "Your current glucose on the toolbar, with your Nocturne alerts and notifications.",
+    description:
+      "Your current glucose on the toolbar, with your Nocturne alerts and notifications.",
     version,
     homepage_url: "https://getnocturne.dev/docs/browser-extension",
     icons,

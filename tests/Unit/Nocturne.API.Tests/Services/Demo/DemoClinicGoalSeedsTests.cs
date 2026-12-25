@@ -7,6 +7,7 @@ using Nocturne.API.Tests.Reports;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.Goals;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Demo;
 
@@ -410,7 +411,7 @@ public class DemoClinicGoalSeedsTests
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(text)),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(text)),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);

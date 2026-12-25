@@ -31,8 +31,8 @@ const START_RETRY_MAX_MS = 60_000;
  */
 const MISSING_PLATFORM_RETRY_MAX_MS = 15 * 60_000;
 /**
- * Longer than a command's usual run and a background delivery's {@link BOT_WAIT_MS} wait plus a slow
- * send, so work that holds a replaced bot finishes.
+ * Longer than a command's usual run and a background delivery's {@link BOT_WAIT_MS} wait plus a
+ * slow send, so work that holds a replaced bot finishes.
  */
 const REPLACED_BOT_GRACE_MS = 60_000;
 const HEARTBEAT_MS = 60_000;
@@ -267,10 +267,10 @@ function startHeartbeat(): void {
  * flight until then, which is what `drainDeliveries` waits for when the web app stops.
  */
 export function handleBotDispatch(event: ChatAlertDispatch, api: BotApiClient): Promise<void> {
-  return trackDelivery(event.deliveryId, api, async () => {
+  return trackDelivery(event.deliveryId, api, async (onOutcome) => {
     try {
       const bot = await getBot();
-      await new AlertDeliveryHandler(bot, api).deliver(event);
+      await new AlertDeliveryHandler(bot, api).deliver(event, onOutcome);
     } catch (err) {
       console.error(`[bot] alert delivery ${event.deliveryId} failed before it was sent:`, err);
       try {

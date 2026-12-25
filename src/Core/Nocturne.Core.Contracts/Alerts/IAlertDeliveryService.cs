@@ -33,9 +33,9 @@ public interface IAlertDeliveryService
     /// again, which covers a row of a channel above the level the call sends at and a row whose place
     /// another row of the same type and destination already answered. A <c>pending</c> row of a channel
     /// no longer among the rule's channels is settled <c>failed</c> too, with the reason that the
-    /// channel was removed from the rule. A rule save replaces every channel with a new id, so a
-    /// channel is known across saves by its type and destination
-    /// (<see cref="ChannelDestinations.Key"/>): a row of a replaced channel is a row of every channel
+    /// channel was removed from the rule. A channel removed by one save and added again by another has
+    /// a new id, so a channel is also known by its type and destination
+    /// (<see cref="ChannelDestinations.Key"/>): a row of a deleted channel is a row of every channel
     /// of the rule now holding its type and destination. It counts for each of them: a <c>delivered</c>
     /// or <c>failed</c> one means none is owed, and a <c>pending</c> one is reused by the first of
     /// them in sort order while the others are not owed, since channels of one type and destination
@@ -51,6 +51,7 @@ public interface IAlertDeliveryService
     /// <param name="alertInstanceId">The alert instance the deliveries belong to.</param>
     /// <param name="channels">The rule's channel list (typically empty when the rule was created with no opt-in delivery surface).</param>
     /// <param name="payload">The <see cref="AlertPayload"/> rendered into each delivery.</param>
+    /// <param name="ct">Stops the dispatch.</param>
     Task DispatchAsync(
         Guid alertInstanceId,
         IReadOnlyList<AlertRuleChannelSnapshot> channels,
@@ -142,7 +143,8 @@ public interface IAlertDeliveryService
     /// <summary>
     /// Sends a fallback delivery that is still <c>pending</c> and was never handed to its channel: one
     /// whose process stopped after it was written and before it was sent. Sends it once, however many
-    /// callers ask.
+    /// callers ask. One whose alert is by then resolved, acknowledged, snoozed or silenced is not sent
+    /// and settles as <c>expired</c>.
     /// </summary>
     Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct);
 }

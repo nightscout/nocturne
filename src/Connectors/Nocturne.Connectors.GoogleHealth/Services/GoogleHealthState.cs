@@ -1,3 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Nocturne.Core.Models.Connectors;
+
 namespace Nocturne.Connectors.GoogleHealth.Services;
 
 /// <summary>
@@ -36,6 +40,9 @@ public static class GoogleHealthState
     /// <summary>Vendor: the data scan of the current session (<c>GoogleHealthInventoryItem[]</c>).</summary>
     public const string Inventory = "inventory";
 
+    /// <summary>Vendor: the data types the stored failure names (<see cref="GoogleHealthFailedTypes"/>).</summary>
+    public const string FailedTypes = "failedTypes";
+
     /// <summary>The floor of a range stored without one, and the earliest an import may start.</summary>
     public static readonly DateTime EarliestSupportedDate = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -45,4 +52,37 @@ public static class GoogleHealthState
     /// </summary>
     public static bool BackfillComplete(DateTime? cursor, DateTime? floor) =>
         cursor is { } reached && reached <= (floor ?? EarliestSupportedDate);
+}
+
+/// <summary>
+///     The data types a failure names, kept beside the connector's stored
+///     <see cref="ConnectorSyncReason"/>, which cannot carry them.
+/// </summary>
+/// <param name="Reason">
+///     The reason the failure was stored under. The types say nothing about any other one, which a writer
+///     that names no types can store later.
+/// </param>
+public sealed record GoogleHealthFailedTypes(ConnectorSyncReason Reason, string[] DataTypes)
+{
+    /// <summary>What to keep for a failure, or null when it names no supported data type.</summary>
+    public static JsonNode? Of(ConnectorSyncReason reason, IEnumerable<string>? dataTypes)
+    {
+        var types = GoogleHealthErrorCode.Supported(dataTypes);
+        return types.Length == 0 ? null : JsonSerializer.SerializeToNode(new GoogleHealthFailedTypes(reason, types));
+    }
+
+    /// <summary>The types <paramref name="stored"/> names for <paramref name="reason"/>; empty when it holds none.</summary>
+    public static string[] Read(JsonNode? stored, ConnectorSyncReason? reason)
+    {
+        try
+        {
+            return stored?.Deserialize<GoogleHealthFailedTypes>() is { } failed && failed.Reason == reason
+                ? GoogleHealthErrorCode.Supported(failed.DataTypes)
+                : [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 }

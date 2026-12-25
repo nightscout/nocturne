@@ -160,6 +160,20 @@ public class AlertRepositoryRelayBackstopQueryTests
     }
 
     [Fact]
+    public async Task A_send_is_found_though_another_alert_fell_back_after_it()
+    {
+        var send = await AddDeliveryAsync(await SeedAlertAsync(), FailedRelaySend);
+        await AddDeliveryAsync(await SeedAlertAsync(), d =>
+        {
+            d.ChannelType = ChannelType.InApp;
+            d.FallbackForDeliveryId = Guid.CreateVersion7();
+            d.CreatedAt = send.CreatedAt.AddMinutes(1);
+        });
+
+        (await OwingAsync()).Select(o => o.DeliveryId).Should().Equal(send.Id);
+    }
+
+    [Fact]
     public async Task A_send_whose_alert_fell_back_only_before_it_is_found()
     {
         var instance = await SeedAlertAsync();

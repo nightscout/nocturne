@@ -7,8 +7,12 @@
  * Focus starts on the heading the dialog's `aria-labelledby` names, which needs `tabindex="-1"`,
  * and not on a button: an Enter or Space already in flight when the dialog opens then presses
  * nothing.
+ *
+ * An open sheet, dialog or menu turns pointer events off on the body, which the dialog would
+ * inherit: its buttons would then take no press.
  */
 export function heldModal(dialog: HTMLDialogElement) {
+  dialog.style.pointerEvents = "auto";
   const keepOpen = () => {
     if (dialog.open) return;
     dialog.showModal();

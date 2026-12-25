@@ -22,9 +22,9 @@ describe("lineHeightAt", () => {
 
     expect(lineHeightAt(before, 22.5 * MINUTE)).toBeCloseTo(353.125);
     expect(lineHeightAt(after, 22.5 * MINUTE)).toBeCloseTo(296.875);
-    expect(
-      lineHeightAt([reading(15, 400, true), ...after.slice(1)], 22.5 * MINUTE)
-    ).toBeCloseTo(296.875);
+    expect(lineHeightAt([reading(15, 400, true), ...after.slice(1)], 22.5 * MINUTE)).toBeCloseTo(
+      296.875
+    );
   });
 
   it("is straight in a run of two readings, whatever the runs beside it hold", () => {
@@ -36,7 +36,9 @@ describe("lineHeightAt", () => {
   });
 
   it("is a reading's own value at its time", () => {
-    expect(lineHeightAt([reading(0, 100), reading(5, 180), reading(10, 90)], 5 * MINUTE)).toBeCloseTo(180);
+    expect(
+      lineHeightAt([reading(0, 100), reading(5, 180), reading(10, 90)], 5 * MINUTE)
+    ).toBeCloseTo(180);
   });
 
   it("reads the curve between its own two readings when a third repeats the second's time", () => {

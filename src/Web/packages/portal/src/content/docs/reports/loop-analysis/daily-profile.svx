@@ -49,6 +49,11 @@ The charts are under the tiles. From top to bottom:
 - **Manual boluses** and **carbs**: how frequently and how much at each time of
   day.
 
+Some pumps give an extended bolus as a temp basal. The insulin above the
+scheduled basal is then manual bolus insulin. The report counts one manual bolus
+at the start, and shows the insulin at the times when the pump gave it. If there
+is no basal schedule, all of it is basal.
+
 <Screenshot id="loop-analysis-daily-glucose" />
 
 To list the days for a time, select the time or press Enter on it. Each day

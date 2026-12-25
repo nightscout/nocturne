@@ -117,4 +117,22 @@ public class CareLinkSystemEventMapperTests
     {
         CareLinkSystemEventMapper.MapNotifications(null, 0).Should().BeEmpty();
     }
+
+    [Fact]
+    public void MapNotifications_DatesAClearedNotification_WhenItWasTriggered()
+    {
+        var history = new CareLinkNotificationHistory
+        {
+            ClearedNotifications =
+            [
+                new CareLinkNotification
+                {
+                    ReferenceGUID = "a", Type = "ALERT", TriggeredDateTime = "2026-06-10T11:00:00", DateTime = "2026-06-10T11:45:00",
+                },
+            ],
+        };
+
+        CareLinkSystemEventMapper.MapNotifications(history, 0).Should().ContainSingle()
+            .Which.Mills.Should().Be(new DateTimeOffset(2026, 6, 10, 11, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
+    }
 }

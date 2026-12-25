@@ -25,7 +25,7 @@ public class ClockFaceAuthorityAllowlistTests
             [Actions + ": ClockAlertActions.AcknowledgeAsync"] =
                 "after the face's AllowAcknowledge, ShowAlerts and its owner's alerts.readwrite, for an alarm the face shows",
         },
-        source => SourceMentions.Reading(source, nameof(AlertAcknowledgementAuthority), nameof(AlertAcknowledgementAuthority.ForClock)));
+        AllowlistFence.Using(typeof(AlertAcknowledgementAuthority), nameof(AlertAcknowledgementAuthority.ForClock)));
 
     private static readonly AllowlistFence ClockActors = new(
         "a clock actor is recorded on an alarm's timeline as a face's screen",
@@ -36,38 +36,47 @@ public class ClockFaceAuthorityAllowlistTests
             ["src/Core/Nocturne.Core.Contracts/Alerts/AlertAcknowledgementAuthority.cs: AlertAcknowledgementAuthority.ForClock"] =
                 "the authority above, whose callers are pinned",
         },
-        source => SourceMentions.Reading(source, nameof(AlertActorKind), nameof(AlertActorKind.Clock)));
+        AllowlistFence.Using(typeof(AlertActorKind), nameof(AlertActorKind.Clock)));
 
     [Fact]
     public void OnlyTheAllowlistNamesAClock()
     {
-        ClockAuthorities.Unlisted(RepoSources.Src).Should().BeEmpty($"{ClockAuthorities.Rule}; allowlist a new caller here deliberately");
-        ClockActors.Unlisted(RepoSources.Src).Should().BeEmpty($"{ClockActors.Rule}; allowlist a new caller here deliberately");
+        ClockAuthorities.ShouldAdmitOnlyTheListed();
+        ClockActors.ShouldAdmitOnlyTheListed();
     }
 
     [Fact]
     public void EveryAllowlistEntryStillNamesIt()
     {
-        ClockAuthorities.Stale(RepoSources.Src).Should().BeEmpty("a stale entry would silently cover a future call in that member");
-        ClockActors.Stale(RepoSources.Src).Should().BeEmpty("a stale entry would silently cover a future call in that member");
+        ClockAuthorities.ShouldHaveNoStaleEntry();
+        ClockActors.ShouldHaveNoStaleEntry();
     }
 
-    [Fact]
-    public void AnUnlistedClockIsReported()
+    [Theory]
+    [InlineData("using Nocturne.Core.Contracts.Alerts;\nusing Nocturne.Core.Models.Alerts;", "AlertAcknowledgementAuthority.", "AlertActorKind.")]
+    [InlineData("using A = Nocturne.Core.Contracts.Alerts.AlertAcknowledgementAuthority;\nusing K = Nocturne.Core.Models.Alerts.AlertActorKind;", "A.", "K.")]
+    [InlineData("using static Nocturne.Core.Contracts.Alerts.AlertAcknowledgementAuthority;\nusing static Nocturne.Core.Models.Alerts.AlertActorKind;", "", "")]
+    public void AnUnlistedClockIsReported(string usings, string authority, string kind)
     {
         var elsewhere = new SourceFile(
             "src/API/Nocturne.API/Services/Elsewhere.cs",
-            """
+            $$"""
+            {{usings}}
             class Elsewhere
             {
-                object M(Guid id) => AlertAcknowledgementAuthority.ForClock(id, "Kitchen");
-                object N(Guid id) => new AlertActor(AlertActorKind.Clock, id, "Kitchen");
+                object M(Guid id) => {{authority}}ForClock(id, "Kitchen");
+                object N() => {{kind}}Clock;
             }
             """);
 
-        ClockAuthorities.Unlisted([elsewhere]).Should().Equal("src/API/Nocturne.API/Services/Elsewhere.cs: Elsewhere.M");
-        ClockActors.Unlisted([elsewhere]).Should().Equal("src/API/Nocturne.API/Services/Elsewhere.cs: Elsewhere.N");
+        ClockAuthorities.Unlisted(elsewhere).Should().Equal("src/API/Nocturne.API/Services/Elsewhere.cs: Elsewhere.M");
+        ClockActors.Unlisted(elsewhere).Should().Equal("src/API/Nocturne.API/Services/Elsewhere.cs: Elsewhere.N");
     }
+
+    [Fact]
+    public void AClockOfAnotherTypeIsNotOne() =>
+        ClockActors.FoundIn(new SourceFile("src/X.cs", "enum Other { Clock } class C { object M() => Other.Clock; }"))
+            .Should().BeEquivalentTo(MemberUses.None);
 
     [Fact]
     public void NoOtherCallerCanNameTheActorOfAnAuthority()

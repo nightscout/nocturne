@@ -9,6 +9,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Services;
@@ -37,7 +38,7 @@ public class ServicesControllerSiteOriginTests
         http.Request.Host = new HostString(host);
         http.SetTenantContext(new TenantContext(Guid.NewGuid(), slug, slug, true, false));
 
-        _dataSources.Setup(d => d.GetUploaderApps()).Returns([new UploaderApp { Id = "xdrip" }]);
+        _dataSources.Setup(d => d.GetUploaderApps()).Returns([new UploaderApp { Id = "xdrip" }, new UploaderApp { Id = DataSources.Rockit }]);
 
         return new ServicesController(
             _dataSources.Object,
@@ -60,6 +61,17 @@ public class ServicesControllerSiteOriginTests
 
         setup.BaseUrl.Should().Be(origin);
         setup.ConnectUrl.Should().Be($"xdrip://connect/nocturne?url={Uri.EscapeDataString(origin)}");
+    }
+
+    [Theory]
+    [InlineData("nocturne.test", "default", "https://nocturne.test")]
+    [InlineData("rhys.nocturne.test", "rhys", "https://rhys.nocturne.test")]
+    public void RockitIsGivenTheConnectPageOfTheSiteTheRequestReached(string host, string slug, string origin)
+    {
+        var setup = ((OkObjectResult)Controller(host, slug).GetUploaderSetup(DataSources.Rockit).Result!)
+            .Value.Should().BeOfType<UploaderSetupResponse>().Subject;
+
+        setup.ConnectUrl.Should().Be($"{origin}/connect/rockit");
     }
 
     [Theory]

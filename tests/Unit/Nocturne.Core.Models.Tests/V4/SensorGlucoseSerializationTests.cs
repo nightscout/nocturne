@@ -76,4 +76,13 @@ public class SensorGlucoseSerializationTests
         root.GetProperty("quality").GetString().Should().Be("Invalid");
         root.GetProperty("sensorStatus").GetString().Should().Be("G7:Errors/info2");
     }
+
+    [Fact]
+    public void OutsideSensorRange_IsWrittenByNameWhenSetAndOmittedWhenNot()
+    {
+        JsonSerializer.SerializeToElement(new SensorGlucose { Mgdl = 401, OutsideSensorRange = SensorRangeSide.Above }, Options)
+            .GetProperty("outsideSensorRange").GetString().Should().Be("Above");
+        JsonSerializer.SerializeToElement(new SensorGlucose { Mgdl = 401 }, Options)
+            .TryGetProperty("outsideSensorRange", out _).Should().BeFalse();
+    }
 }

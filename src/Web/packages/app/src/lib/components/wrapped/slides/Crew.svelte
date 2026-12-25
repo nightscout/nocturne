@@ -1,9 +1,10 @@
 <!-- The crew who followed along, and the setup that did the work. -->
 <script lang="ts">
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
-  import { AvatarWash } from "water-ui";
+  import { CREW_WASHES } from "../engine/paintings.js";
   import type { SlideEntry } from "../engine/story.js";
   import { plural } from "#lib/utils/plural.js";
+  import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
   import SlideBody from "./SlideBody.svelte";
   import { crewCount } from "./headlines.svelte.js";
   import { deviceKindLabel } from "./names.svelte.js";
@@ -22,6 +23,7 @@
 
   let { entry, story }: Props = $props();
 
+  const art = incidentalWatercolour();
   const slide = $derived(entry.slide);
   const view = $derived(storyView(story));
 </script>
@@ -39,14 +41,14 @@
         {#each people as person, i (i)}
           <li class="wrapped-bloom" style:--d="{400 + i * 200}ms">
             <span class="face" aria-hidden="true">
-              <span class="disc"
-                ><AvatarWash
-                  name={person.name ?? ""}
-                  size={72}
-                  palette="ember"
-                  surface="dark"
-                /></span
-              >
+              {#if art.shown}
+                <img
+                  class="disc"
+                  src={CREW_WASHES[i % CREW_WASHES.length]}
+                  alt=""
+                  decoding="async"
+                />
+              {/if}
               <span class="initial">{(person.name ?? "").slice(0, 1)}</span>
             </span>
             <span class="who">{person.name}</span>
@@ -59,8 +61,8 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
         style:--d="1800ms"
       >
-        <strong>{crew.hero.name}</strong> answered {numberText(crew.hero.times ?? 0)} of your alerts,
-        typically in {plural(crew.hero.medianSeconds ?? 0, ["# second", "# seconds"])}.
+        <strong>{crew.hero.name}</strong> answered {numberText(crew.hero.times ?? 0)} of your
+        alerts, typically in {plural(crew.hero.medianSeconds ?? 0, ["# second", "# seconds"])}.
       </p>
     {/if}
     {#if (crew.alerts ?? 0) > 0}
@@ -101,9 +103,9 @@
       {#each devices.slice(1) as device, i (i)}
         <li class="wrapped-rise" style:--d="{900 + i * 180}ms">
           <span>{device.name}</span>
-          <span class="text-wrapped-caption font-medium text-(--story-ink)/64"
-            >{deviceKindLabel(device.kind)}</span
-          >
+          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">
+            {deviceKindLabel(device.kind)}
+          </span>
         </li>
       {/each}
     </ul>
@@ -114,9 +116,9 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise since"
         style:--d="1900ms"
       >
-        With Nocturne since {since.getFullYear() === view.year
-          ? dayMonthText(since)
-          : dayMonthYearText(since)}. Every reading and every dose in one place.
+        With Nocturne since
+        {since.getFullYear() === view.year ? dayMonthText(since) : dayMonthYearText(since)}. Every
+        reading and every dose in one place.
       </p>
     {/if}
   </SlideBody>
@@ -158,6 +160,8 @@
   .disc {
     position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
   }
   .initial {
     position: relative;

@@ -21,7 +21,7 @@ import BasalAnalysisPage from "./+page.svelte";
 
 describe("basal analysis report", () => {
   it("hands the content the picked days, leaving the instants to the server's reading of the patient's zone", async () => {
-    render(BasalAnalysisPage);
+    await render(BasalAnalysisPage);
 
     await expect
       .element(page.getByTestId("basal-analysis"))

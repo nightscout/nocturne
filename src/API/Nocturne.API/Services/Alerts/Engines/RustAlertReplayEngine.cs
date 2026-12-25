@@ -40,7 +40,7 @@ internal sealed class RustAlertReplayEngine(AlertEngineErrors errors) : IAlertRe
         try
         {
             var response = errors.Track("replay", () => RustAlertEngine.Replay(request));
-            return Task.FromResult(ToRun(response));
+            return Task.FromResult(ToRun(response, input.Ticks));
         }
         catch (RustAlertEngineException ex) when (
             ex.ReplayStepLimitRule is { } ruleId && input.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule)
@@ -63,11 +63,14 @@ internal sealed class RustAlertReplayEngine(AlertEngineErrors errors) : IAlertRe
         OnUnknown = rule.OnUnknown,
         GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
         Supersedes = rule.Supersedes is { Count: > 0 } supersedes ? [.. supersedes] : null,
+        Severity = rule.Severity,
     };
 
-    private static AlertReplayRun ToRun(RustReplayResponse response) => new(
+    private static AlertReplayRun ToRun(RustReplayResponse response, IReadOnlyList<AlertReplayTick> ticks) => new(
         response.Order!,
-        response.Events!.Select(e => new AlertReplayRunEvent(Utc(e.At), e.RuleId, Transition(e.Kind))).ToList(),
+        response.Events!.Select(e => new AlertReplayRunEvent(
+            Utc(e.At), e.RuleId, Transition(e.Kind), RustEnvelopeMapper.MetByFromWire(
+                e.MetBy, ticks.LastOrDefault(t => Utc(t.At) <= Utc(e.At))?.Context.LatestOutsideSensorRange))).ToList(),
         response.LeafTransitions!.Select(log => new AlertReplayRuleLeafLog(
             log.RuleId,
             log.Leaves.Select(leaf => new LeafTransitionLog(

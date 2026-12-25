@@ -1,3 +1,5 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
@@ -7,6 +9,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -206,19 +209,9 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
         await using var source = TestContexts.RuntimePool(db.AppConnectionString);
         await using var conn = await source.OpenPinnedAsync(tenant);
-        var start = DateTime.UtcNow.Date;
+        await SeedSpanGroupsAsync(conn, tenant, groups);
         await using (var seed = TestContexts.ContextOver(conn, tenant))
         {
-            for (var i = 0; i < groups; i++)
-            {
-                var primary = Illness($"primary-{i}", "source-a", start.AddHours(-i));
-                var copy = Illness($"copy-{i}", "source-b", start.AddHours(-i));
-                var canonical = Guid.CreateVersion7();
-                seed.StateSpans.AddRange(primary, copy);
-                seed.LinkedRecords.AddRange(SpanLink(canonical, primary, true), SpanLink(canonical, copy, false));
-            }
-
-            await seed.SaveChangesAsync();
             await seed.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true WHERE original_id LIKE 'copy-%'");
         }
 
@@ -231,6 +224,407 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
             .Should().Be(groups);
 
         PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
+    }
+
+    [Fact]
+    public async Task ServingALongPageRepeatedOnOneConnection_PlansEveryLookupForItsArray()
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, ArrayFilterPlans.PlannedLookupLength);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var page = await PrimariesAsync(conn, tenant);
+        var plans = Plans(conn);
+
+        for (var run = 0; run < Runs; run++)
+        {
+            await using var ctx = TestContexts.ContextOver(conn, tenant);
+            await ServeAsync(ctx, page);
+        }
+
+        var lookups = (await PreparedAsync(conn)).Where(p => p.Statement.Contains("= ANY (")).ToList();
+        lookups.Should().HaveCount(3, "the groups, their links and their members are each read by an array")
+            .And.OnlyContain(p => p.Custom > 5 && p.Generic == 0, "each ran past PostgreSQL's five custom plans and was planned for its array");
+        foreach (var column in new[] { "record_id", "canonical_id" })
+        {
+            var plan = PlanOf(plans.Last(p => p.Contains($"l.{column} = ANY", StringComparison.Ordinal)));
+            plan.Should().Contain($"{column} = ANY ('{{", "the last lookup was given its ids as a value: " + plan)
+                .And.NotMatchRegex(@"= ANY \(\$\d", "no array is a parameter: " + plan);
+        }
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength, 1)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength / 2, 1)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength / 2 - 1, 0)]
+    public async Task ServingAPage_PlansOnceWhenItsIdsOrTheirMembersAreALongList(int groups, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var page = await PrimariesAsync(conn, tenant);
+        var recorder = new StatementRecorder();
+        var transactions = new TransactionCounter();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder, transactions);
+
+        await ServeAsync(ctx, page);
+
+        var statements = recorder.All.ToList();
+        statements.Count(IsPlanSetting).Should().Be(planned, $"the page has {groups} ids and their groups {2 * groups} members");
+        transactions.Started.Should().Be(planned);
+        if (planned > 0)
+            statements.FindIndex(IsPlanSetting).Should().BeLessThan(
+                statements.FindIndex(s => IsArrayFilter(s) && s.Contains("FROM sensor_glucose", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength, 1)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength - 1, 0)]
+    public async Task ReadingTheLinksOfALongList_PlansBeforeReadingTheirGroups(int groups, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        Guid[] ids = [.. (await PrimariesAsync(conn, tenant)).Select(r => r.Id)];
+        var recorder = new StatementRecorder();
+        var transactions = new TransactionCounter();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder, transactions);
+
+        (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.SensorGlucose, ids, default)).Should().HaveCount(2 * groups);
+
+        PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
+        transactions.Started.Should().Be(planned);
+    }
+
+    [Fact]
+    public async Task ServingALongPageInAnOpenTransaction_LeavesItsPlanSettingAlone()
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, ArrayFilterPlans.PlannedLookupLength);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var page = await PrimariesAsync(conn, tenant);
+        var recorder = new StatementRecorder();
+        var transactions = new TransactionCounter();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder, transactions);
+        await using var transaction = await ctx.Database.BeginTransactionAsync();
+
+        await ServeAsync(ctx, page);
+
+        recorder.All.Should().NotContain(s => IsPlanSetting(s));
+        transactions.Started.Should().Be(1, "the lookups join the transaction that is open");
+        ctx.Database.CurrentTransaction.Should().BeSameAs(transaction);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true, false)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength / 2 + 1, true, false)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength / 2 + 1, true, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength / 2, false, false)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength / 2, false, true)]
+    public async Task DeletingEveryCopyOfAHashedArray_PlansBeforeReadingTheirGroups(int groups, bool planned, bool withIds)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var transactions = new TransactionCounter();
+        var plans = new PlanWatch(transactions);
+        await using var ctx = TestContexts.ContextOver(conn, tenant, transactions, plans);
+        var rows = ctx.SensorGlucose.Where(g => g.DataSource == "source-a");
+        var audit = SystemAuditContext.ForService("test");
+
+        var deleted = withIds
+            ? (await ctx.AuditedSoftDeleteWithIdsAsync(rows, audit, "test", DuplicateDelete.EveryCopy)).Count
+            : await ctx.AuditedSoftDeleteAsync(rows, audit, "test", DuplicateDelete.EveryCopy);
+
+        deleted.Should().Be(2 * groups);
+        PlannedFrom(plans, groups, planned, ArrayFilterPlans.HashedArrayLength);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, 1, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength / 2 + 1, 2, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 1, false)]
+    public async Task APersonsDeleteOfAHashedArrayOfChanges_PlansItsOpenTransactionOnceBeforeReadingTheirGroups(
+        int changes, int copiesOfEach, bool planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            for (var i = 0; i < changes; i++)
+            {
+                var canonical = Guid.CreateVersion7();
+                for (var member = 0; member <= copiesOfEach; member++)
+                {
+                    var change = new DeviceEventEntity
+                    {
+                        Id = Guid.CreateVersion7(),
+                        Timestamp = DateTime.UtcNow.AddDays(-i),
+                        EventType = nameof(DeviceEventType.ReservoirChange),
+                        LegacyId = $"change-{i}-{member}",
+                        DataSource = $"source-{member}",
+                    };
+                    seed.DeviceEvents.Add(change);
+                    seed.LinkedRecords.Add(new LinkedRecordEntity
+                    {
+                        Id = Guid.CreateVersion7(),
+                        CanonicalId = canonical,
+                        RecordType = RecordTypeKeys.Key(RecordType.DeviceEvent),
+                        RecordId = change.Id,
+                        SourceTimestamp = change.Timestamp.ToMills(),
+                        DataSource = change.DataSource!,
+                        IsPrimary = member == 0,
+                    });
+                }
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        var transactions = new TransactionCounter();
+        var plans = new PlanWatch(transactions);
+        await using var ctx = TestContexts.ContextOver(conn, tenant, transactions, plans);
+        await using var transaction = await ctx.Database.BeginTransactionAsync();
+
+        (await DeviceEventRepository.PersonsDeletesOfAsync(ctx, ctx.DeviceEvents.Where(e => e.DataSource == "source-0"), default))
+            .Should().ContainSingle().Which.Duplicates.Should().Be(DuplicateDelete.EveryCopy);
+
+        plans.Settings.Should().Be(planned ? 1 : 0);
+        transactions.Started.Should().Be(1, "the read joins the transaction of the delete");
+        PlannedFrom(plans, changes, planned, ArrayFilterPlans.HashedArrayLength);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength, true)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength / 2, true)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength / 2 - 1, false)]
+    public async Task ServingAPageOfDeletedSpans_PlansTheReadOfTheGroupsTheyWereIn(int groups, bool planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await SeedSpanGroupsAsync(conn, tenant, groups);
+        List<StateSpanEntity> page;
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            await seed.Database.ExecuteSqlAsync($"UPDATE state_spans SET deleted_at = now()");
+            page = await seed.StateSpans.IncludingDeleted().AsNoTracking().Where(s => s.Source == "source-a").ToListAsync();
+        }
+
+        page.Should().HaveCount(groups);
+        var transactions = new TransactionCounter();
+        var plans = new PlanWatch(transactions);
+        await using var ctx = TestContexts.ContextOver(conn, tenant, transactions, plans);
+
+        (await DuplicateGroupServing.ServeRowsAsync(ctx, page, default)).Should().HaveCount(groups).And.NotContainNulls();
+
+        PlannedFrom(plans, groups, planned, ArrayFilterPlans.PlannedLookupLength);
+        transactions.Started.Should().Be(planned ? 2 : 0, "the live members and the deleted ones are each looked up");
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength, 0, 1)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength / 2, 0, 2)]
+    [InlineData(ArrayFilterPlans.PlannedLookupLength / 2 - 1, 0, 0)]
+    [InlineData(0, ArrayFilterPlans.PlannedLookupLength, 1)]
+    [InlineData(0, ArrayFilterPlans.PlannedLookupLength - 1, 0)]
+    public async Task ReachingALongListOfSpans_PlansEveryReadOfThem(int groups, int unlinked, int lookups)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await SeedSpanGroupsAsync(conn, tenant, groups);
+        Guid[] named;
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            seed.StateSpans.AddRange(Enumerable.Range(0, unlinked)
+                .Select(i => Illness($"unlinked-{i}", "source-a", DateTime.UtcNow.Date.AddHours(-i))));
+            await seed.SaveChangesAsync();
+            named = await seed.StateSpans.Where(s => s.Source == "source-a").Select(s => s.Id).ToArrayAsync();
+        }
+
+        named.Should().HaveCount(groups + unlinked);
+        var transactions = new TransactionCounter();
+        var plans = new PlanWatch(transactions);
+        await using var ctx = TestContexts.ContextOver(conn, tenant, transactions, plans);
+
+        (await DuplicateGroupServing.ReachedSpansAsync(ctx, named, ctx.StateSpans.AsNoTracking(), default))
+            .Keys.Should().BeEquivalentTo(named);
+
+        PlannedFrom(plans, named.Length, lookups > 0, ArrayFilterPlans.PlannedLookupLength);
+        transactions.Started.Should().Be(lookups);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, 1)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 0)]
+    public async Task AuditingAPageOfFlags_PlansTheReadOfItsIds(int spans, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            seed.StateSpans.AddRange(Enumerable.Range(0, spans)
+                .Select(i => Illness($"flagged-{i}", "source-a", DateTime.UtcNow.Date.AddHours(-i))));
+            await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true");
+        }
+
+        var transactions = new TransactionCounter();
+        var plans = new PlanWatch(transactions);
+        await using var ctx = TestContexts.ContextOver(conn, tenant, transactions, plans);
+        var disagreeing = 0;
+        await foreach (var page in DuplicateGroupPrimaries.DisagreeingPagesAsync(
+            ctx, RecordType.StateSpan, DuplicateGroupPrimaries.AuditPageSize, default))
+        {
+            disagreeing += page.Length;
+            ctx.Database.CurrentTransaction.Should().BeNull("the caller repairs the page on this context");
+        }
+
+        disagreeing.Should().Be(spans, "a flagged span with no link disagrees");
+        PlannedFrom(plans, spans, planned > 0, ArrayFilterPlans.HashedArrayLength);
+        transactions.Started.Should().Be(planned);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength / 2, false)]
+    public async Task AReconcileBatch_PlansBeforeReadingThePrimariesOfItsCandidates(int groups, bool planned)
+    {
+        var statements = await StatementsOverAgedLinksAsync(
+            groups, reconciled: false, reconciler => reconciler.ReconcileNewLinksAsync(1000, 1, null));
+
+        PlannedFirst(statements, planned);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, false)]
+    public async Task APrunedPageOfLinks_PlansBeforeDeletingByItsIds(int groups, bool planned)
+    {
+        var statements = await StatementsOverAgedLinksAsync(
+            groups, reconciled: true, reconciler => reconciler.PruneSingletonLinksAsync(1000, 1));
+
+        PlannedFirst(statements, planned);
+    }
+
+    private static void PlannedFirst(List<string> statements, bool planned)
+    {
+        var firstArrayFilter = statements.FindIndex(IsArrayFilter);
+        firstArrayFilter.Should().BeGreaterThan(-1, "the job filters by the ids it read");
+        if (planned)
+            statements.FindIndex(IsPlanSetting).Should().BeGreaterThan(-1).And.BeLessThan(firstArrayFilter);
+        else
+            statements.Should().NotContain(s => IsPlanSetting(s));
+    }
+
+    /// <summary>
+    /// What <paramref name="run"/> sends over groups whose links are two days old, which the reconcile cursor has
+    /// passed when <paramref name="reconciled"/>, as the prune needs.
+    /// </summary>
+    private async Task<List<string>> StatementsOverAgedLinksAsync(
+        int groups, bool reconciled, Func<DuplicateReconciler, Task> run)
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            var old = DateTime.UtcNow.AddDays(-2);
+            await seed.LinkedRecords.ExecuteUpdateAsync(s => s.SetProperty(l => l.SysCreatedAt, old));
+            if (reconciled)
+                await DuplicateReconciler.SetCursorAsync(seed, new ReconcileCursor(old.AddMinutes(1), Guid.Empty), default);
+        }
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+        await run(DeduplicationModules.Reconciler(ctx.AsFactory()));
+        return recorder.All.ToList();
+    }
+
+    /// <summary>
+    /// That every read by an array was planned for it from the first list of <paramref name="longList"/>: the
+    /// <paramref name="ids"/> themselves, or the members of their groups, read once the links are.
+    /// </summary>
+    private static void PlannedFrom(PlanWatch plans, int ids, bool planned, int longList)
+    {
+        if (!planned)
+        {
+            plans.Settings.Should().Be(0);
+            return;
+        }
+
+        plans.Unplanned.Where(s => ids >= longList || !s.Contains("FROM linked_records", StringComparison.Ordinal))
+            .Should().BeEmpty();
+        plans.Settings.Should().BePositive();
+    }
+
+    /// <summary>The plan settings sent, and the reads by an array that ran outside a transaction holding one.</summary>
+    private sealed class PlanWatch(TransactionCounter transactions) : DbCommandInterceptor
+    {
+        private int _plannedTransaction;
+
+        public int Settings { get; private set; }
+
+        public List<string> Unplanned { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (IsPlanSetting(command.CommandText))
+            {
+                Settings++;
+                _plannedTransaction = transactions.Started;
+            }
+
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (IsArrayFilter(command.CommandText)
+                && (command.Transaction is null || _plannedTransaction != transactions.Started))
+                Unplanned.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    /// <summary>The primaries of the seeded groups, as a page of readings holds them.</summary>
+    private static async Task<List<SensorGlucose>> PrimariesAsync(NpgsqlConnection conn, Guid tenant)
+    {
+        await using var ctx = TestContexts.ContextOver(conn, tenant);
+        var rows = await ctx.SensorGlucose.AsNoTracking().Where(g => g.DataSource == "source-a").ToListAsync();
+        return [.. rows.Select(SensorGlucoseMapper.ToDomainModel)];
+    }
+
+    private static async Task ServeAsync(NocturneDbContext ctx, List<SensorGlucose> page) =>
+        (await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(
+            ctx, page, SensorGlucoseMapper.ToDomainModel, default, fresh: true))
+        .Should().HaveCount(page.Count).And.NotContainNulls();
+
+    private sealed class TransactionCounter : DbTransactionInterceptor
+    {
+        public int Started { get; private set; }
+
+        public override ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            Started++;
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Theory]
@@ -352,6 +746,23 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         statements.Count(IsPlanSetting).Should().Be(planned);
         if (planned > 0)
             statements.FindIndex(IsPlanSetting).Should().BeLessThan(groupRead);
+    }
+
+    /// <summary>Duplicate groups of two spans, <c>primary-</c> from <c>source-a</c> and <c>copy-</c> from <c>source-b</c>.</summary>
+    private static async Task SeedSpanGroupsAsync(NpgsqlConnection conn, Guid tenant, int groups)
+    {
+        var start = DateTime.UtcNow.Date;
+        await using var seed = TestContexts.ContextOver(conn, tenant);
+        for (var i = 0; i < groups; i++)
+        {
+            var primary = Illness($"primary-{i}", "source-a", start.AddHours(-i));
+            var copy = Illness($"copy-{i}", "source-b", start.AddHours(-i));
+            var canonical = Guid.CreateVersion7();
+            seed.StateSpans.AddRange(primary, copy);
+            seed.LinkedRecords.AddRange(SpanLink(canonical, primary, true), SpanLink(canonical, copy, false));
+        }
+
+        await seed.SaveChangesAsync();
     }
 
     private static StateSpanEntity Illness(string originalId, string source, DateTime start) =>

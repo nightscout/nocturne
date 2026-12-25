@@ -17,6 +17,9 @@ public interface ITimeQueryService
     /// <param name="storage">Storage type ("entries", "treatments", "devicestatus")</param>
     /// <param name="fieldName">Field to match patterns against (default "dateString")</param>
     /// <param name="find">The request query string. Its <c>find[...]</c> keys are ANDed with the pattern; every other key is ignored.</param>
+    /// <param name="sortField">The field the page is cut by.</param>
+    /// <param name="oldestFirst">Whether the least value of that field comes first, instead of the greatest.</param>
+    /// <param name="cancellationToken">Stops the query.</param>
     /// <returns>Entries matching the time patterns</returns>
     /// <exception cref="ArgumentException">Thrown when the storage type is not supported.</exception>
     Task<IEnumerable<Entry>> ExecuteTimeQueryAsync(
@@ -25,6 +28,8 @@ public interface ITimeQueryService
         string storage = "entries",
         string fieldName = "dateString",
         string? find = null,
+        ReadSortField sortField = ReadSortField.Time,
+        bool oldestFirst = false,
         CancellationToken cancellationToken = default
     );
 
@@ -38,6 +43,9 @@ public interface ITimeQueryService
     /// <param name="prefix">Pattern prefix</param>
     /// <param name="regex">Pattern regex</param>
     /// <param name="find">The request query string. Its <c>find[...]</c> keys are ANDed with the pattern; every other key is ignored.</param>
+    /// <param name="sortField">The field the page is cut by.</param>
+    /// <param name="oldestFirst">Whether the least value of that field comes first, instead of the greatest.</param>
+    /// <param name="cancellationToken">Stops the query.</param>
     /// <returns>Entries matching the slice criteria</returns>
     /// <exception cref="ArgumentException">Thrown when the storage type is not supported.</exception>
     Task<IEnumerable<Entry>> ExecuteSliceQueryAsync(
@@ -47,17 +55,16 @@ public interface ITimeQueryService
         string? prefix,
         string? regex,
         string? find = null,
+        ReadSortField sortField = ReadSortField.Time,
+        bool oldestFirst = false,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>
     /// Generate debug information for time pattern queries
-    /// Implements /api/v1/times/echo/:prefix/:regex functionality
+    /// Implements /api/v1/times/echo/:prefix/:regex functionality. <paramref name="queryString"/> is the request
+    /// query string without changes.
     /// </summary>
-    /// <param name="prefix">Time prefix pattern</param>
-    /// <param name="regex">Time regex pattern</param>
-    /// <param name="queryString">The request query string without changes.</param>
-    /// <returns>Debug information about the generated patterns and query</returns>
     TimeQueryEcho GenerateTimeQueryEcho(
         string? prefix,
         string? regex,

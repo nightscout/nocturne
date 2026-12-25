@@ -13,7 +13,11 @@ describe("a time axis's words", () => {
   });
 
   it("gives the pointer's heading the day with the clock time", () => {
-    expect(formatPointerValue("time", new Date("2026-11-03T09:30:00+11:00"), format)).toBe("Nov 3, 9:30 AM");
-    expect(formatPointerValue("time_of_day", 570, format)).toBe(formatAxisValue("time_of_day", 570, format));
+    expect(formatPointerValue("time", new Date("2026-11-03T09:30:00+11:00"), format)).toBe(
+      "Nov 3, 9:30 AM"
+    );
+    expect(formatPointerValue("time_of_day", 570, format)).toBe(
+      formatAxisValue("time_of_day", 570, format)
+    );
   });
 });

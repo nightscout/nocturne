@@ -1,4 +1,5 @@
 import { getActogramRange } from "#lib/api/actogram.remote.js";
+import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
 import { requireDateParamsContext } from "./date-params.svelte";
 import { contextResource } from "./resource-context.svelte";
 
@@ -12,10 +13,12 @@ import { contextResource } from "./resource-context.svelte";
 export function useActogramReport(errorTitle: string, defaultDays = 14) {
   const params = requireDateParamsContext(defaultDays);
 
-  const resource = contextResource(
-    () => getActogramRange({ from: params.fromDay, to: params.toDay }),
-    { errorTitle }
-  );
+  const sent = documentAnswers();
+  const readActogram = sent.over("getActogramRange", getActogramRange);
+
+  const resource = contextResource(() => readActogram({ from: params.fromDay, to: params.toDay }), {
+    errorTitle,
+  });
 
   const days = $derived(
     (resource.current?.days ?? []).filter((day) => day.date <= params.toDay).reverse()
@@ -24,6 +27,8 @@ export function useActogramReport(errorTitle: string, defaultDays = 14) {
   return {
     params,
     resource,
+    /** The rest of what the document brought, for the page that asks for more than the actogram. */
+    sent,
     get days() {
       return days;
     },

@@ -2,6 +2,7 @@
   import { ClockScreenState, type ClockScreenStatus } from "#lib/api/index.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { relativeAge } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import Monitor from "@lucide/svelte/icons/monitor";
   import MonitorCheck from "@lucide/svelte/icons/monitor-check";
   import MonitorOff from "@lucide/svelte/icons/monitor-off";
@@ -16,6 +17,7 @@
   let { screen, class: className }: Props = $props();
   const now = new Now();
   const state = $derived(screen?.state);
+  const screensOn = $derived(screen?.screensOn ?? 0);
 </script>
 
 {#if state}
@@ -25,7 +27,11 @@
   >
     {#if state === ClockScreenState.On}
       <MonitorCheck class="size-4 text-primary" aria-hidden="true" />
-      On now
+      {#if screensOn > 1}
+        {plural(screensOn, ["On now on # screen", "On now on # screens"])}
+      {:else}
+        On now
+      {/if}
     {:else if state === ClockScreenState.Asleep}
       <Moon class="size-4" aria-hidden="true" />
       Screen asleep

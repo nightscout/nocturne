@@ -194,8 +194,13 @@ export const NAME_SORT = sortOf(PeopleSortColumn.Name);
 
 const BELOW_SORTS = [PeopleSortColumn.TimeBelow, PeopleSortColumn.TimeVeryLow];
 const ABOVE_SORTS = [PeopleSortColumn.TimeAbove, PeopleSortColumn.TimeVeryHigh];
+/** The sorts of the Goals column, which the overview's figures decide, not the review's. */
+export const GOAL_SORTS: readonly PeopleSortColumn[] = [
+  PeopleSortColumn.GoalsNotMet,
+  PeopleSortColumn.GoalsMet,
+];
 
-/** The sort of each column with a sortable heading. The chart, tracker and goal columns have none. */
+/** The sort of each column with a sortable heading. The chart and tracker columns have none. */
 const COLUMN_SORTS: Partial<Record<PeopleColumn, ColumnSort>> = {
   [PeopleColumn.Glucose]: sortOf(PeopleSortColumn.Glucose),
   [PeopleColumn.ReadingAge]: sortOf(PeopleSortColumn.ReadingAge),
@@ -207,6 +212,7 @@ const COLUMN_SORTS: Partial<Record<PeopleColumn, ColumnSort>> = {
   [PeopleColumn.TimeBelow]: sortOf(PeopleSortColumn.TimeBelow, DESCENDING, BELOW_SORTS),
   [PeopleColumn.TimeAbove]: sortOf(PeopleSortColumn.TimeAbove, DESCENDING, ABOVE_SORTS),
   [PeopleColumn.TimeInRangeChange]: sortOf(PeopleSortColumn.TimeInRangeChange),
+  [PeopleColumn.Goals]: sortOf(PeopleSortColumn.GoalsNotMet, DESCENDING, GOAL_SORTS),
   [PeopleColumn.Gmi]: sortOf(PeopleSortColumn.Gmi),
   [PeopleColumn.Cv]: sortOf(PeopleSortColumn.Cv),
   [PeopleColumn.Gri]: sortOf(PeopleSortColumn.Gri, DESCENDING),

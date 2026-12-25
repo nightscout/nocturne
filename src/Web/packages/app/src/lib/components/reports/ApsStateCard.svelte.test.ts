@@ -16,14 +16,14 @@ const snapshot = {
 describe("ApsStateCard", () => {
   it("shows the algorithm's reason for the decision", async () => {
     const reason = "COB: 12, Dev: 5, BGI: -2; Eventual BG 95 < 100, temp 0.58 for 30m";
-    render(ApsStateCard, { props: { snapshot: { ...snapshot, reason } as ApsSnapshot } });
+    await render(ApsStateCard, { props: { snapshot: { ...snapshot, reason } as ApsSnapshot } });
 
     await expect.element(page.getByText("Reason", { exact: true })).toBeVisible();
     await expect.element(page.getByText(reason)).toBeVisible();
   });
 
   it("has no reason row when the snapshot carries none", async () => {
-    render(ApsStateCard, { props: { snapshot } });
+    await render(ApsStateCard, { props: { snapshot } });
 
     await expect.element(page.getByText("0.42U")).toBeVisible();
     await expect.element(page.getByText("Reason", { exact: true })).not.toBeInTheDocument();

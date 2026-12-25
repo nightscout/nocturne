@@ -23,7 +23,7 @@
       max="1000"
       step="0.5"
       bind:value={draft.lowReservoirUnits}
-      placeholder="e.g., 20"
+      placeholder="For example, 20"
     />
     <p class="text-xs text-muted-foreground">
       Alerts when the estimated reservoir level falls below this many units. Leave empty for no

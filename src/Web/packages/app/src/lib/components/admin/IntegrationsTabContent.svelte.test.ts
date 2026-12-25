@@ -12,25 +12,27 @@ vi.mock("svelte-sonner", () => ({
 }));
 
 const callback = "https://nocturne.example/api/v4/google-health/oauth/callback";
+const clientId = "test.apps.googleusercontent.com";
 const platform: PlatformSettingsSummary = {
   category: "google-health",
   enabled: true,
   configuredFields: ["clientId", "clientSecret", "redirectUri"],
   fields: [
-    { name: "clientId", label: "Client ID", required: true },
-    { name: "clientSecret", label: "Client secret", required: true },
+    { name: "clientId", label: "Client ID", required: true, plain: true, value: clientId },
+    { name: "clientSecret", label: "Client secret", required: true, plain: false },
     {
       name: "redirectUri",
       label: "Callback URL",
       required: true,
-      defaultValue: callback,
+      plain: true,
+      value: callback,
     },
   ],
 };
 
 describe("Google Health instance settings", () => {
   it("shows the exact public callback and a masked secret within the integrations card", async () => {
-    render(IntegrationsTabContent, {
+    await render(IntegrationsTabContent, {
       platforms: [platform],
       onSave: vi.fn(),
       onDelete: vi.fn(),
@@ -45,7 +47,7 @@ describe("Google Health instance settings", () => {
 
   it("saves through the admin callback, clears the typed secret and preserves the callback URL", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    render(IntegrationsTabContent, {
+    await render(IntegrationsTabContent, {
       platforms: [platform],
       onSave,
       onDelete: vi.fn(),
@@ -59,27 +61,27 @@ describe("Google Health instance settings", () => {
 
   it("sends the callback only when it was edited", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    render(IntegrationsTabContent, { platforms: [platform], onSave, onDelete: vi.fn() });
+    await render(IntegrationsTabContent, { platforms: [platform], onSave, onDelete: vi.fn() });
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => onSave.mock.calls.length).toBe(1);
-    expect(onSave.mock.calls[0][2]).toMatchObject({ redirectUri: "" });
+    expect(onSave.mock.calls[0][2]).toEqual({});
 
     const edited = "https://other.example/api/v4/google-health/oauth/callback";
     await page.getByRole("textbox", { name: "Callback URL" }).fill(edited);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => onSave.mock.calls.length).toBe(2);
-    expect(onSave.mock.calls[1][2]).toMatchObject({ redirectUri: edited });
+    expect(onSave.mock.calls[1][2]).toEqual({ redirectUri: edited });
   });
 
   it("shows the callback from the refreshed summary after a save", async () => {
     const stored = "https://stored.example/api/v4/google-health/oauth/callback";
-    render(IntegrationsTabContent, {
+    await render(IntegrationsTabContent, {
       platforms: [platform],
       refreshed: [
         {
           ...platform,
           fields: platform.fields!.map((field) =>
-            field.name === "redirectUri" ? { ...field, defaultValue: stored } : field
+            field.name === "redirectUri" ? { ...field, value: stored } : field
           ),
         },
       ],
@@ -92,6 +94,99 @@ describe("Google Health instance settings", () => {
   });
 });
 
+describe("plain and secret fields", () => {
+  const whatsapp: PlatformSettingsSummary = {
+    category: "whatsapp",
+    enabled: true,
+    configuredFields: ["accessToken", "alertTemplateName"],
+    fields: [
+      { name: "accessToken", label: "Access Token", required: true, plain: false },
+      {
+        name: "alertTemplateName",
+        label: "Alert Template Name",
+        required: false,
+        plain: true,
+        value: "glucose_alert",
+      },
+      { name: "alertTemplateLanguage", label: "Alert Template Language", plain: true },
+    ],
+  };
+
+  it("shows a stored plain value and only says that a secret is set", async () => {
+    await render(IntegrationsTabContent, {
+      platforms: [whatsapp],
+      onSave: vi.fn(),
+      onDelete: vi.fn(),
+    });
+
+    const name = page.getByLabelText("Alert Template Name");
+    await expect.element(name).toHaveValue("glucose_alert");
+    await expect.element(name).toHaveAttribute("type", "text");
+    const token = page.getByLabelText("Access Token");
+    await expect.element(token).toHaveValue("");
+    await expect.element(token).toHaveAttribute("type", "password");
+    await expect.element(token).toHaveAttribute("placeholder", "Leave blank to keep current value");
+  });
+
+  it("removes the credentials of a platform only once the person confirms", async () => {
+    const onDelete = vi.fn().mockResolvedValue(undefined);
+    await render(IntegrationsTabContent, { platforms: [whatsapp], onSave: vi.fn(), onDelete });
+    const question = page.getByRole("alertdialog");
+
+    await page.getByRole("button", { name: "Remove" }).click();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(question).not.toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    await page.getByRole("button", { name: "Remove" }).click();
+    await question.getByRole("button", { name: "Remove" }).click();
+    await expect.poll(() => onDelete.mock.calls).toEqual([["whatsapp"]]);
+  });
+
+  it("asks for a plain value again when the stored one cannot be read", async () => {
+    await render(IntegrationsTabContent, {
+      platforms: [{ ...whatsapp, fields: whatsapp.fields!.map(({ value: _, ...field }) => field) }],
+      onSave: vi.fn(),
+      onDelete: vi.fn(),
+    });
+
+    await expect
+      .element(page.getByLabelText("Alert Template Name"))
+      .toHaveAttribute("placeholder", "The saved value cannot be read. Enter it again.");
+    await expect
+      .element(page.getByLabelText("Alert Template Language"))
+      .toHaveAttribute("placeholder", "Not set");
+  });
+
+  it("sends an emptied plain field blank, leaves the untouched ones out, and shows what is stored", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    await render(IntegrationsTabContent, {
+      platforms: [whatsapp],
+      refreshed: [
+        {
+          ...whatsapp,
+          configuredFields: ["accessToken"],
+          fields: whatsapp.fields!.map(({ value: _, ...field }) => field),
+        },
+      ],
+      onSave,
+      onDelete: vi.fn(),
+    });
+
+    await page.getByLabelText("Alert Template Name").fill("");
+    await expect
+      .element(page.getByLabelText("Alert Template Name"))
+      .toHaveAttribute("placeholder", "Not set");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect.poll(() => onSave.mock.calls.length).toBe(1);
+    expect(onSave.mock.calls[0][2]).toEqual({ alertTemplateName: "" });
+    const name = page.getByLabelText("Alert Template Name");
+    await expect.element(name).toHaveValue("");
+    await expect.element(name).toHaveAttribute("placeholder", "Not set");
+  });
+});
+
 describe("a refused save", () => {
   it("describes a missing_scope refusal in the app's sentence, never the scope", async () => {
     const onSave = vi.fn().mockRejectedValue({
@@ -101,7 +196,7 @@ describe("a refused save", () => {
         code: "missing_scope",
       },
     });
-    render(IntegrationsTabContent, { platforms: [platform], onSave, onDelete: vi.fn() });
+    await render(IntegrationsTabContent, { platforms: [platform], onSave, onDelete: vi.fn() });
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     await expect.poll(() => toastError.mock.calls.length).toBe(1);

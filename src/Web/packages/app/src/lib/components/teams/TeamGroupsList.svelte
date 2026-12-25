@@ -160,10 +160,8 @@
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{group.name}</span>
                 <span class="block text-sm text-muted-foreground">
-                  {plural(people, ["# person", "# people"])} · {plural(staff, [
-                    "# staff member",
-                    "# staff members",
-                  ])}
+                  {plural(people, ["# person", "# people"])} ·
+                  {plural(staff, ["# staff member", "# staff members"])}
                   {#if group.hasNobodyCurrent && (people > 0 || staff > 0)}
                     · No one in it has current access
                   {/if}

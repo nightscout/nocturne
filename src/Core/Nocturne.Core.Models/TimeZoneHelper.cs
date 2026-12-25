@@ -213,6 +213,38 @@ public static class TimeZoneHelper
             : TimeZoneInfo.ConvertTimeToUtc(wall, timeZone);
     }
 
+    /// <summary>The UTC offset of <paramref name="zone"/> at <paramref name="mills"/>, in milliseconds.</summary>
+    public static long OffsetMills(TimeZoneInfo zone, long mills) =>
+        (long)zone.GetUtcOffset(DateTimeOffset.FromUnixTimeMilliseconds(mills)).TotalMilliseconds;
+
+    /// <summary>The first millisecond after <paramref name="fromMills"/> at another UTC offset, or <paramref name="untilMills"/>.</summary>
+    public static long OffsetHoldsUntil(TimeZoneInfo zone, long fromMills, long untilMills)
+    {
+        var offset = OffsetMills(zone, fromMills);
+        var same = fromMills;
+        while (same < untilMills)
+        {
+            var probe = Math.Min(same + TimeSpan.MillisecondsPerHour, untilMills);
+            if (OffsetMills(zone, probe) == offset)
+            {
+                same = probe;
+                continue;
+            }
+
+            while (probe - same > 1)
+            {
+                var middle = same + (probe - same) / 2;
+                if (OffsetMills(zone, middle) == offset)
+                    same = middle;
+                else
+                    probe = middle;
+            }
+            return probe;
+        }
+
+        return untilMills;
+    }
+
     private static DateTime GapEnd(DateTime wall, TimeZoneInfo timeZone)
     {
         var before = timeZone.GetUtcOffset(wall.AddDays(-1));

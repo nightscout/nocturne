@@ -174,7 +174,7 @@ public class IobCobSeriesTests
         };
         var tick = TickAtNow([bolus], [], Flat(1.0));
 
-        var single = Calculator.CalcBolus(bolus, Timeline().SnapshotAt(Now), Now).IobContrib;
+        var single = Calculator.CalcBolus(bolus, Timeline().SnapshotAt(Now), Now).Value().IobContrib;
         Assert.True(single > 0);
         Assert.Equal(single, tick.BolusIob!.Value, 3);
     }
@@ -197,7 +197,7 @@ public class IobCobSeriesTests
 
         Assert.Contains(ticks, tick => tick.Mills == Now - 60 * Minute && tick.BolusIob > 0);
         Assert.All(ticks, tick => Assert.Equal(
-            Math.Round(Calculator.CalcBolus(bolus, timeline.SnapshotAt(tick.Mills), tick.Mills).IobContrib, 3),
+            Math.Round(Calculator.CalcBolus(bolus, timeline.SnapshotAt(tick.Mills), tick.Mills).Value().IobContrib, 3),
             tick.BolusIob!.Value,
             9));
     }
@@ -299,7 +299,7 @@ public class IobCobSeriesTests
             timeline, Flat(1.0), null, Now - 4 * 60 * Minute, Now, Now, 60 * Minute);
 
         var first = ticks[0];
-        var expected = Calculator.CalcBolus(bolus, timeline.SnapshotAt(first.Mills), first.Mills).IobContrib;
+        var expected = Calculator.CalcBolus(bolus, timeline.SnapshotAt(first.Mills), first.Mills).Value().IobContrib;
         Assert.True(expected > 0);
         Assert.Equal(Math.Round(expected, 3), first.Iob!.Value, 9);
         Assert.Equal(0.0, ticks[^1].Iob);
@@ -328,7 +328,7 @@ public class IobCobSeriesTests
                 timeline, Flat(1.0), null, Now, Now, Now, 5 * Minute)
             .Single();
 
-        var expected = Calculator.CalcBolus(bolus, timeline.SnapshotAt(Now), Now).IobContrib;
+        var expected = Calculator.CalcBolus(bolus, timeline.SnapshotAt(Now), Now).Value().IobContrib;
         Assert.True(expected > 0);
         Assert.Equal(Math.Round(expected, 3), tick.Iob!.Value, 9);
     }
@@ -392,10 +392,10 @@ public class IobCobSeriesTests
         var cob = new Mock<ICobCalculator>();
         cob.Setup(c => c.FromCarbIntakes(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
-                It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(),
+                It.IsAny<TherapyTimeline>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(),
                 It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>()))
             .Returns((CobResult?)null)
-            .Callback((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, TherapySnapshot _,
+            .Callback((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, TherapyTimeline _,
                 Func<TempBasal, long, double?> _, long _, Action<IReadOnlyList<MissingTherapySetting>>? onUnknown) =>
                 onUnknown!([MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]));
         var carbs = new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 30 * Minute).UtcDateTime, Carbs = 40 };

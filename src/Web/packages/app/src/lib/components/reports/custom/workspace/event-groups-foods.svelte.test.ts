@@ -14,13 +14,13 @@ function foodsGroup(names: string[]): Workspace {
 
 describe("the foods a group is narrowed to", () => {
   it("reads as a list with the last word set apart", async () => {
-    render(EventGroups, { ws: foodsGroup(["Apple", "Banana", "Cherry"]), report: null });
+    await render(EventGroups, { ws: foodsGroup(["Apple", "Banana", "Cherry"]), report: null });
 
     await expect.element(page.getByText("Apple, Banana, or Cherry").first()).toBeInTheDocument();
   });
 
   it("reads as two foods without a comma", async () => {
-    render(EventGroups, { ws: foodsGroup(["Apple", "Banana"]), report: null });
+    await render(EventGroups, { ws: foodsGroup(["Apple", "Banana"]), report: null });
 
     await expect.element(page.getByText("Apple or Banana").first()).toBeInTheDocument();
   });

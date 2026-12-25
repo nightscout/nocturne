@@ -8,12 +8,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.DevOnly;
 using Nocturne.API.Models.DevOnly;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Shared.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.DevOnly;
@@ -91,13 +93,13 @@ public sealed class DevAdminSnapshotSecretsTests : IDisposable
 
         _logger.Verify(l => l.Log(
             LogLevel.Warning, It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("connector config")),
+            It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("connector config")),
             It.IsAny<JsonException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     private int WarningsWith(string text) => _logger.Invocations.Count(i =>
-        i.Method.Name == nameof(ILogger.Log) && (LogLevel)i.Arguments[0] == LogLevel.Warning
-        && i.Arguments[2].ToString()!.Contains(text));
+        i.Method.Name == nameof(ILogger.Log) && Assert.IsType<LogLevel>(i.Arguments[0]) == LogLevel.Warning
+        && LoggedState.Text(i.Arguments[2]).Contains(text));
 
     private DevAdminController NewController(NocturneDbContext context) =>
         new(

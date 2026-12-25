@@ -2,19 +2,15 @@
   import { Calendar as CalendarPrimitive } from "bits-ui";
   import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
   import { buttonVariants } from "../button/index.js";
-  import { cn } from "../../../utils";
+  import { cn, type WithoutChild } from "../../../utils";
 
   let {
     ref = $bindable(null),
     class: className,
     children,
     ...restProps
-  }: CalendarPrimitive.PrevButtonProps = $props();
+  }: WithoutChild<CalendarPrimitive.PrevButtonProps> = $props();
 </script>
-
-{#snippet Fallback()}
-  <ChevronLeftIcon class="size-4" />
-{/snippet}
 
 <CalendarPrimitive.PrevButton
   bind:ref
@@ -23,6 +19,15 @@
     "size-7 bg-transparent p-0 opacity-50 hover:opacity-100",
     className
   )}
-  children={children || Fallback}
   {...restProps}
-/>
+>
+  {#snippet child({ props })}
+    <button {...props} aria-label="Previous">
+      {#if children}
+        {@render children()}
+      {:else}
+        <ChevronLeftIcon class="size-4" />
+      {/if}
+    </button>
+  {/snippet}
+</CalendarPrimitive.PrevButton>

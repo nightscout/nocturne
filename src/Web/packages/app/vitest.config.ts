@@ -40,6 +40,7 @@ export default defineConfig({
     },
     alias: {
       "@nocturne/bot/alert-text": join(botSource, "alert-text.ts"),
+      "@nocturne/bot/platform-names": join(botSource, "platforms/display-names.ts"),
       // mode-watcher only exports under "svelte" condition — stub for node tests
       "mode-watcher": fileURLToPath(
         new URL("./src/lib/test-stubs/mode-watcher.ts", import.meta.url)

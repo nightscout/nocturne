@@ -6,9 +6,11 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -68,37 +70,40 @@ public class AlertHistoryEndpointTests
         return controller;
     }
 
-    private async Task<Guid> SeedEndedExcursionAsync(DateTime endedAt, bool isTest = false)
+    private async Task<Guid> SeedEndedExcursionAsync(
+        DateTime? endedAt, bool isTest = false, AlertRuleEntity? ofRule = null, string? acknowledgedBy = null, bool raised = true,
+        DateTime? startedAt = null, string? metBy = null)
     {
         await using var db = new NocturneDbContext(_options);
         db.TenantId = _tenantId;
         // The history query Includes AlertRule over a required FK, so the rule row must exist.
-        var rule = new AlertRuleEntity
-        {
-            Id = Guid.NewGuid(),
-            TenantId = _tenantId,
-            Name = "Test rule",
-        };
+        var rule = ofRule ?? new AlertRuleEntity { Name = "Test rule" };
+        rule.Id = Guid.NewGuid();
+        rule.TenantId = _tenantId;
         db.AlertRules.Add(rule);
         var excursion = new AlertExcursionEntity
         {
             Id = Guid.NewGuid(),
             TenantId = _tenantId,
             AlertRuleId = rule.Id,
-            StartedAt = DateTime.UtcNow.AddMinutes(-5),
+            StartedAt = startedAt ?? DateTime.UtcNow.AddMinutes(-5),
             EndedAt = endedAt,
+            AcknowledgedAt = acknowledgedBy is null ? null : endedAt,
+            AcknowledgedBy = acknowledgedBy,
         };
         db.AlertExcursions.Add(excursion);
-        db.AlertInstances.Add(new AlertInstanceEntity
-        {
-            Id = Guid.NewGuid(),
-            TenantId = _tenantId,
-            AlertExcursionId = excursion.Id,
-            Status = isTest ? "test" : "resolved",
-            TriggeredAt = excursion.StartedAt,
-            ResolvedAt = excursion.StartedAt,
-            IsTest = isTest,
-        });
+        if (raised)
+            db.AlertInstances.Add(new AlertInstanceEntity
+            {
+                Id = Guid.NewGuid(),
+                TenantId = _tenantId,
+                AlertExcursionId = excursion.Id,
+                Status = isTest ? "test" : "resolved",
+                TriggeredAt = excursion.StartedAt,
+                ResolvedAt = excursion.StartedAt,
+                IsTest = isTest,
+                MetBy = metBy,
+            });
         await db.SaveChangesAsync();
         return excursion.Id;
     }
@@ -141,6 +146,139 @@ public class AlertHistoryEndpointTests
 
         var withoutTest = Body(await controller.GetAlertHistory(ct: CancellationToken.None));
         withoutTest.Items.Should().ContainSingle().Which.Id.Should().Be(realId);
+    }
+
+    /// <summary>
+    /// The range is of starts, its start included and its end not, and the count is of the whole range
+    /// whatever the page holds.
+    /// </summary>
+    [Fact]
+    public async Task GetAlertHistory_WithARange_CountsAndPagesTheAlertsThatStartedInIt()
+    {
+        var from = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var to = from.AddDays(7);
+        async Task<Guid> StartedAtAsync(DateTimeOffset at) =>
+            await SeedEndedExcursionAsync(to.UtcDateTime.AddHours(1), startedAt: at.UtcDateTime);
+        await StartedAtAsync(from.AddSeconds(-1));
+        var first = await StartedAtAsync(from);
+        var last = await StartedAtAsync(to.AddSeconds(-1));
+        var after = await StartedAtAsync(to);
+        var controller = CreateController();
+
+        var week = Body(await controller.GetAlertHistory(from: from, to: to, pageSize: 1, ct: CancellationToken.None));
+        week.TotalCount.Should().Be(2);
+        week.TotalPages.Should().Be(2);
+        week.StartedCount.Should().Be(2);
+        week.Items.Should().ContainSingle();
+
+        var whole = Body(await controller.GetAlertHistory(from: from, to: to, ct: CancellationToken.None));
+        whole.Items.Select(i => i.Id).Should().BeEquivalentTo([first, last]);
+
+        // The same instants written in another offset are the same range.
+        Body(await controller.GetAlertHistory(
+                from: from.ToOffset(TimeSpan.FromHours(11)), to: to.ToOffset(TimeSpan.FromHours(11)), ct: CancellationToken.None))
+            .TotalCount.Should().Be(2);
+        Body(await controller.GetAlertHistory(from: from, ct: CancellationToken.None)).TotalCount.Should().Be(3);
+        Body(await controller.GetAlertHistory(from: to, ct: CancellationToken.None)).Items.Select(i => i.Id).Should().Equal(after);
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_CountsAnAlertStillOpenAsStartedAndDoesNotListIt()
+    {
+        var ended = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await SeedEndedExcursionAsync(endedAt: null);
+
+        var body = Body(await CreateController().GetAlertHistory(from: DateTimeOffset.UtcNow.AddDays(-7), ct: CancellationToken.None));
+
+        body.StartedCount.Should().Be(2);
+        body.TotalCount.Should().Be(1);
+        body.Items.Should().ContainSingle().Which.Id.Should().Be(ended);
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_SaysWhatMetAnAlertToAReaderOfGlucoseOnly()
+    {
+        var point = new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62.5m);
+        await SeedEndedExcursionAsync(
+            DateTime.UtcNow.AddMinutes(-1), metBy: AlertMetPoints.ToJson([point])!.Value.GetRawText());
+        async Task<IReadOnlyList<AlertMetPoint>?> ShownToAsync(params string[] scopes)
+        {
+            var controller = CreateController();
+            controller.HttpContext.Items[AuthContextKeys.GrantedScopes] = scopes.ToHashSet();
+            return Body(await controller.GetAlertHistory(ct: CancellationToken.None)).Items.Single().MetBy;
+        }
+
+        (await ShownToAsync(Scope.AlertsRead, Scope.GlucoseRead)).Should().Equal(point);
+        (await ShownToAsync(Scope.AlertsRead)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_ASecondPageGoesOnFromTheFirst()
+    {
+        var oldest = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-30));
+        var middle = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-20));
+        var newest = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-10));
+
+        var first = Body(await CreateController().GetAlertHistory(page: 1, pageSize: 2, ct: CancellationToken.None));
+        var second = Body(await CreateController().GetAlertHistory(page: 2, pageSize: 2, ct: CancellationToken.None));
+
+        first.Items.Select(i => i.Id).Should().Equal(newest, middle);
+        second.Items.Select(i => i.Id).Should().Equal(oldest);
+        (second.TotalCount, second.TotalPages).Should().Be((3, 2));
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_ShowsAnAlertAsItsRulesWithWhoAcknowledgedIt()
+    {
+        await SeedEndedExcursionAsync(
+            DateTime.UtcNow.AddMinutes(-1),
+            ofRule: new AlertRuleEntity
+            {
+                Name = "Low soon", ConditionType = AlertConditionType.Predicted, Severity = AlertRuleSeverity.Critical,
+            },
+            acknowledgedBy: "Alex");
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        (item.RuleName, item.ConditionType, item.Severity, item.AcknowledgedBy)
+            .Should().Be(("Low soon", AlertConditionType.Predicted, AlertRuleSeverity.Critical, "Alex"));
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_AnAlertThatEndedBeforeItWasRaised_IsNotShownAsATest()
+    {
+        await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1), raised: false);
+
+        Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single().IsTest.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_Fallbacks_AreTheSendsMadeInPlaceOfARelayChannelAndNameIt()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            var instance = (await db.AlertInstances.SingleAsync(i => i.AlertExcursionId == excursionId)).Id;
+            AlertDeliveryEntity Delivery(ChannelType type, string status, int minute, AlertDeliveryEntity? inPlaceOf = null) => new()
+            {
+                Id = Guid.NewGuid(), TenantId = _tenantId, AlertInstanceId = instance, ChannelType = type,
+                Destination = "channel", Status = status, CreatedAt = T0.AddMinutes(minute), FallbackForDeliveryId = inPlaceOf?.Id,
+            };
+            var discord = Delivery(ChannelType.DiscordChannel, "failed", 0);
+            var slack = Delivery(ChannelType.SlackChannel, "failed", 0);
+            db.AlertDeliveries.AddRange(
+                discord, slack,
+                Delivery(ChannelType.Webhook, "delivered", 0),
+                Delivery(ChannelType.InApp, "delivered", 1, inPlaceOf: discord),
+                Delivery(ChannelType.ResendEmail, "failed", 2, inPlaceOf: slack));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Fallbacks.Select(f => (f.At, f.ChannelType, f.FromChannelType, f.Status)).Should().Equal(
+            (T0.AddMinutes(1), ChannelType.InApp, (ChannelType?)ChannelType.DiscordChannel, "delivered"),
+            (T0.AddMinutes(2), ChannelType.ResendEmail, ChannelType.SlackChannel, "failed"));
     }
 
     [Fact]
@@ -279,6 +417,27 @@ public class AlertHistoryEndpointTests
     }
 
     [Fact]
+    public async Task GetAlertHistory_Timeline_NamesTheRuleThatSilencedTheAlarm()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            var silenced = Event(_tenantId, excursionId, AlertExcursionEventKind.Superseded, T0, AlertActorKind.System, null);
+            silenced.SupersededBy = "Urgent low";
+            db.AlertExcursionEvents.AddRange(
+                silenced,
+                Event(_tenantId, excursionId, AlertExcursionEventKind.SupersessionEnded, T0.AddMinutes(9), AlertActorKind.System, null));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Select(e => (e.Kind, e.At, e.ActorKind, e.ActorName, e.SupersededBy)).Should().Equal(
+            (AlertTimelineEntryKind.Superseded, T0, AlertActorKind.System, (string?)null, "Urgent low"),
+            (AlertTimelineEntryKind.SupersessionEnded, T0.AddMinutes(9), AlertActorKind.System, null, null));
+    }
+
+    [Fact]
     public async Task GetAlertHistory_Timeline_ReadsEachExcursionsOwnEntries()
     {
         var first = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-2));
@@ -369,5 +528,66 @@ public class AlertHistoryEndpointTests
         var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
 
         item.Timeline.Select(e => e.Kind).Should().Equal(AlertTimelineEntryKind.Seen, AlertTimelineEntryKind.Acknowledged);
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_Timeline_KeepsTheReceiptOfAMemberWhoOnlySnoozed()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        var member = Guid.NewGuid();
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            db.Subjects.Add(new SubjectEntity { Id = member, Name = "Alex", IsActive = true });
+            db.AlertExcursionEvents.Add(Event(
+                _tenantId, excursionId, AlertExcursionEventKind.Snoozed, T0.AddSeconds(10), AlertActorKind.Member, member,
+                snoozedUntil: T0.AddMinutes(15)));
+            db.AlertExcursionReceipts.Add(Receipt(excursionId, AlertActorKind.Member, member, null, T0));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Select(e => e.Kind).Should().Equal(AlertTimelineEntryKind.Seen, AlertTimelineEntryKind.Snoozed);
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_OfOneRule_CountsAndListsOnlyThatRules()
+    {
+        var wanted = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-10));
+        await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-5));
+        await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
+        var rule = (await db.AlertExcursions.SingleAsync(e => e.Id == wanted)).AlertRuleId;
+
+        var body = Body(await CreateController().GetAlertHistory(alertRuleId: rule, ct: CancellationToken.None));
+
+        body.TotalCount.Should().Be(1);
+        body.Items.Should().ContainSingle().Which.Id.Should().Be(wanted);
+    }
+
+    /// <summary>A bot that polls gets what is still to be sent through its own channel types, oldest first.</summary>
+    [Fact]
+    public async Task GetPendingDeliveries_ReturnsWhatIsStillOwedOnTheAskedChannelTypes_OldestFirst()
+    {
+        var start = DateTime.UtcNow.AddMinutes(-10);
+        AlertDeliveryEntity Delivery(ChannelType type, string status, int minute) => new()
+        {
+            Id = Guid.NewGuid(), TenantId = _tenantId, AlertInstanceId = Guid.NewGuid(), ChannelType = type,
+            Destination = "channel", Payload = "{}", Status = status, CreatedAt = start.AddMinutes(minute),
+        };
+        var late = Delivery(ChannelType.DiscordChannel, "pending", 5);
+        var early = Delivery(ChannelType.DiscordChannel, "pending", 1);
+        var slack = Delivery(ChannelType.SlackChannel, "pending", 3);
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            db.AlertDeliveries.AddRange(late, early, slack, Delivery(ChannelType.DiscordChannel, "delivered", 0));
+            await db.SaveChangesAsync();
+        }
+        async Task<IEnumerable<Guid>> PendingAsync(params ChannelType[] types) =>
+            (await CreateController().GetPendingDeliveries(types, CancellationToken.None)).Result
+                .Should().BeOfType<OkObjectResult>().Which.Value
+                .Should().BeAssignableTo<IEnumerable<PendingDeliveryResponse>>().Subject.Select(d => d.Id);
+
+        (await PendingAsync(ChannelType.DiscordChannel)).Should().Equal(early.Id, late.Id);
+        (await PendingAsync()).Should().Equal(early.Id, slack.Id, late.Id);
     }
 }

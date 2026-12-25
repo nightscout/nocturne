@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Nocturne.Core.Clinical.Devices;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -44,12 +45,15 @@ public class DeviceService : IDeviceService
     /// <remarks>
     /// A device created here starts its window at its first sighting in <paramref name="sightings"/>,
     /// as a sequence of <see cref="ResolveAsync"/> calls would create it, and is then widened to the rest.
+    /// A type or serial longer than its column resolves to no device, as an empty one does: cut, two pumps could
+    /// become one.
     /// </remarks>
     public async Task<IReadOnlyList<Guid?>> ResolveManyAsync(IReadOnlyList<DeviceSighting> sightings, CancellationToken ct = default)
     {
         var tenantId = TenantCacheId;
         var keys = sightings
             .Select(s => string.IsNullOrEmpty(s.Type) || string.IsNullOrEmpty(s.Serial)
+                || s.Type.Length > ColumnLengths.Device.Type || s.Serial.Length > ColumnLengths.Device.Serial
                 ? ((string, string, string, string)?)null
                 : (tenantId, s.Category.ToString(), s.Type, s.Serial))
             .ToList();

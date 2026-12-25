@@ -5,17 +5,17 @@ import FormGuardHarness from "./FormGuard.test-harness.svelte";
 
 describe("FormGuard error display", () => {
   it("shows no error on an empty form while the form is still invalid", async () => {
-    render(FormGuardHarness);
+    await render(FormGuardHarness);
 
     await new Promise((resolve) => setTimeout(resolve, 400));
 
     await expect.element(page.getByText("Name is too short")).not.toBeInTheDocument();
     await expect.element(page.getByText("City is required")).not.toBeInTheDocument();
-    await expect.element(page.getByTestId("valid")).toHaveTextContent("false");
+    await expect.element(page.getByTestId("valid")).toMatchTextContent("false");
   });
 
   it("leaves a field alone that was left without an edit", async () => {
-    render(FormGuardHarness);
+    await render(FormGuardHarness);
 
     await userEvent.click(page.getByLabelText("Name"));
     await userEvent.click(page.getByLabelText("City"));
@@ -24,7 +24,7 @@ describe("FormGuard error display", () => {
   });
 
   it("shows a field's error once it was edited and left, and no other", async () => {
-    render(FormGuardHarness);
+    await render(FormGuardHarness);
 
     await userEvent.fill(page.getByLabelText("Name"), "A");
     await expect.element(page.getByText("Name is too short")).not.toBeInTheDocument();
@@ -36,7 +36,7 @@ describe("FormGuard error display", () => {
   });
 
   it("shows every error after a submit attempt and keeps them live", async () => {
-    render(FormGuardHarness);
+    await render(FormGuardHarness);
 
     await userEvent.click(page.getByRole("button", { name: "Save" }));
 
@@ -50,7 +50,7 @@ describe("FormGuard error display", () => {
   });
 
   it("moves focus to the first invalid field on a failed submit", async () => {
-    render(FormGuardHarness);
+    await render(FormGuardHarness);
 
     await userEvent.click(page.getByRole("button", { name: "Save" }));
 
@@ -58,7 +58,7 @@ describe("FormGuard error display", () => {
   });
 
   it("shows the error of a field edited, reverted and left", async () => {
-    render(FormGuardHarness);
+    await render(FormGuardHarness);
 
     await userEvent.fill(page.getByLabelText("Name"), "A");
     await userEvent.clear(page.getByLabelText("Name"));
@@ -68,7 +68,7 @@ describe("FormGuard error display", () => {
   });
 
   it("hides an error shown after a blur once the form is reset", async () => {
-    render(FormGuardHarness);
+    await render(FormGuardHarness);
 
     await userEvent.fill(page.getByLabelText("Name"), "A");
     await userEvent.click(page.getByLabelText("City"));
@@ -81,7 +81,7 @@ describe("FormGuard error display", () => {
   });
 
   it("hides an error shown after a blur once the form saves", async () => {
-    render(FormGuardHarness);
+    await render(FormGuardHarness);
 
     await userEvent.fill(page.getByLabelText("Name"), "A");
     await userEvent.click(page.getByLabelText("City"));

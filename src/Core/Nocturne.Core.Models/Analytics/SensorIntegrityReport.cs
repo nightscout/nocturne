@@ -72,3 +72,15 @@ public sealed record SensorIntegrityReport
     /// <summary>Per-source breakdown when requested; otherwise <c>null</c>.</summary>
     public IReadOnlyList<SensorIntegritySourceMetrics>? PerSource { get; init; }
 }
+
+/// <summary>One reading of the trace the clusters are drawn over.</summary>
+public sealed record SensorIntegrityReading
+{
+    /// <summary>Unix milliseconds.</summary>
+    public required long Mills { get; init; }
+
+    public required double Mgdl { get; init; }
+
+    /// <inheritdoc cref="GlucosePointDto.StartsRun"/>
+    public required bool StartsRun { get; init; }
+}

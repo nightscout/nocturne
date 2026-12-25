@@ -8,6 +8,7 @@ using Nocturne.Core.Models.Identity;
 namespace Nocturne.API.Reports.Goals;
 
 /// <summary>The person's goals for the reader, oldest first, and the writes the reader may make.</summary>
+/// <param name="Goals">The goals, each with the progress and record this reader may see.</param>
 /// <param name="CanSet">
 /// The reader is an owner holding <c>goals.write</c>, on a sign-in session or a credential that holds full access: they
 /// set, accept, decline and retire goals.
@@ -38,8 +39,13 @@ public enum GoalFigureData
 /// A fact's figure over the last days, for a reader who is writing a goal on it: what the goal would be compared with
 /// now, and how its pin draws. It states nothing about any goal.
 /// </summary>
+/// <param name="Dataset">The dataset of the reports engine that holds the fact.</param>
+/// <param name="Field">The field of <see cref="Dataset"/> that is the fact.</param>
+/// <param name="Days">How many of the last days the fact is read over.</param>
+/// <param name="Label">The fact's label; the field name for a fact the engine does not have.</param>
 /// <param name="Unit">The unit of <see cref="Value"/>: the fact's own, mg/dL for glucose; null for a fact without one.</param>
 /// <param name="Glucose">What <see cref="Value"/> measures in glucose, so a reader sees it in their own unit.</param>
+/// <param name="Color">The fact's color; null for a fact with none.</param>
 /// <param name="ScaleMax">The top of the pin's bar, in <see cref="Unit"/>.</param>
 /// <param name="Range">The glucose the fact counts, as <see cref="GoalView.Range"/> gives it.</param>
 /// <param name="Value">The figure over <see cref="Period"/>; null when there is none, or the reader cannot check the fact.</param>

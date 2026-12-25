@@ -100,14 +100,34 @@ public class TrackerTriggerService : IDeviceEventReactor
                 if (!MatchesNotesFilter(definition, deviceEvent))
                     continue;
 
-                await UndoAsync(copyIds, definition.Id, ct);
-                if (starting)
-                    await AdvanceAsync(definition, deviceEvent, replay, ct);
-                else
+                // What a person noted on a copy's run is about the change, so the run that takes its place keeps it.
+                var startNotes = await UndoAsync(copyIds, definition.Id, ct);
+                if (!starting)
+                {
                     await EndAsync(definition, deviceEvent, ct);
+                    continue;
+                }
+
+                for (var attempt = 1;
+                     await AdvanceAsync(definition, deviceEvent, startNotes, replay, ct) == TrackerSuccessionOutcome.CopyRunning
+                         && attempt < MaxAttempts;
+                     attempt++)
+                    startNotes = await UndoAsync(
+                        await CopiesOfAsync(_trackerRepository, deviceEvent, ct) ?? copyIds, definition.Id, ct) ?? startNotes;
             }
         }
     }
+
+    /// <summary>
+    /// How often a start is tried while copies of its change start runs beside it. Each copy starts one run, so this
+    /// is more than any change has copies written at once.
+    /// </summary>
+    private const int MaxAttempts = 5;
+
+    /// <summary>The other records of the change <paramref name="deviceEvent"/> stands for, or null when another record does.</summary>
+    private static async Task<IReadOnlySet<string>?> CopiesOfAsync(
+        ITrackerRepository trackers, DeviceEvent deviceEvent, CancellationToken ct) =>
+        (await trackers.GetDeviceEventCopiesAsync(deviceEvent.Id, ct))?.Select(id => id.ToString()).ToHashSet();
 
     /// <summary>
     /// Completes whatever is running for the definition at the event's timestamp and starts nothing.
@@ -169,10 +189,13 @@ public class TrackerTriggerService : IDeviceEventReactor
     /// Undoes what the events <paramref name="deletedIds"/> did to the trackers, as <see cref="OnDeletedAsync"/>
     /// describes: to every tracker, or to the tracker <paramref name="definitionId"/> alone.
     /// </summary>
-    private async Task UndoAsync(IReadOnlySet<string> deletedIds, Guid? definitionId, CancellationToken ct)
+    /// <returns>The start notes of the newest run undone that had any.</returns>
+    private async Task<string?> UndoAsync(IReadOnlySet<string> deletedIds, Guid? definitionId, CancellationToken ct)
     {
         if (deletedIds.Count == 0)
-            return;
+            return null;
+
+        string? startNotes = null;
 
         // Newest first, so of a chain of deleted changes each undo exposes the run the next one started.
         var pending = new Stack<TrackerInstance>(
@@ -184,11 +207,13 @@ public class TrackerTriggerService : IDeviceEventReactor
         {
             var revert = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
                 run.DefinitionId,
-                (tx, token) => tx.RevertStartAsync(run.DefinitionId, run.StartTreatmentId!, token),
+                (tx, token) => tx.RevertStartAsync(run.DefinitionId, run.StartTreatmentId!, cancellationToken: token),
                 standsWithoutCheck: attempt => attempt is null,
                 ct);
             if (revert is null)
                 continue;
+
+            startNotes ??= revert.Removed.StartNotes;
 
             _logger.LogInformation(
                 "Undid tracker instance {InstanceId} for {DefinitionName}: the change that started it was deleted or outranked",
@@ -207,6 +232,7 @@ public class TrackerTriggerService : IDeviceEventReactor
         }
 
         await ReopenEndedAsync(deletedIds, definitionId, ct);
+        return startNotes;
     }
 
     /// <summary>
@@ -244,25 +270,94 @@ public class TrackerTriggerService : IDeviceEventReactor
         => AdvanceAllAsync(events, replay: true, ct);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The run of a copy is one of two things. Still going, it is undone and the survivor advances the tracker, or
+    /// the run of the manual start the survivor records resumes. Ended by the survivor's own run, which started
+    /// while the two records were not yet known to be one change, it is taken back out of the history. Any other
+    /// ended run stays: the change after it ended it, or a person has moved it to a tracker the survivor started
+    /// no run of (<see cref="ITrackerRepository.CorrectInstanceAsync"/>).
+    /// </remarks>
+    public async Task OnRepickedAsync(IReadOnlyList<DeviceEvent> survivors, CancellationToken ct = default)
+    {
+        List<DeviceEvent> replayed = [];
+        foreach (var survivor in survivors)
+        {
+            if (await CopiesOfAsync(_trackerRepository, survivor, ct) is not { Count: > 0 } copies)
+                continue;
+
+            var manual = TrackerDeviceEventWriter.RunStartedBy(survivor) is { } runId
+                ? await _trackerRepository.GetInstanceByIdAsync(runId, ct)
+                : null;
+            var runs = await _trackerRepository.GetStartedByAsync(copies, ct);
+            var startedOn = manual is null
+                ? (await _trackerRepository.GetStartedByAsync([survivor.Id.ToString()], ct)).Select(run => run.DefinitionId).ToHashSet()
+                : [];
+            bool ReplacedBySurvivor(TrackerInstance run) =>
+                run.CompletedAt is not null
+                && (manual is null
+                    ? run.CompleteTreatmentId == survivor.Id.ToString() && startedOn.Contains(run.DefinitionId)
+                    : run.DefinitionId == manual.DefinitionId && run.CompletedAt == manual.StartedAt);
+
+            // A withdrawal ends the run before it at the survivor, and that one can be another copy's.
+            while (runs.FirstOrDefault(ReplacedBySurvivor) is { } run && await WithdrawAsync(run, ct))
+                runs = await _trackerRepository.GetStartedByAsync(copies, ct);
+
+            if (runs.All(run => run.CompletedAt is not null))
+                continue;
+            if (manual is not null)
+                await UndoAsync(copies, manual.DefinitionId, ct);
+            else
+                replayed.Add(survivor);
+        }
+
+        await OnReplayedAsync(replayed, ct);
+    }
+
+    private async Task<bool> WithdrawAsync(TrackerInstance run, CancellationToken ct)
+    {
+        if (await TrackerSuccession.WithdrawAsync(_trackerRepository, run, ct) is not { } endedInstead)
+            return false;
+
+        _logger.LogInformation(
+            "Withdrew tracker instance {InstanceId} for {DefinitionName}: the run after it stands for the same change",
+            run.Id,
+            run.Definition.Name);
+        await _broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Delete, TrackerInstanceDto.From(run, UtcNow));
+        foreach (var instance in endedInstead)
+            await _broadcast.BroadcastTrackerUpdateAsync(
+                TrackerRealtimeAction.Complete, TrackerInstanceDto.From(instance, UtcNow));
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetReactedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>
+        StartersOf(await _trackerRepository.GetStartedByAsync(eventIds.Select(id => id.ToString()).ToList(), ct));
+
+    private static HashSet<Guid> StartersOf(IEnumerable<TrackerInstance> runs) =>
+        runs.Select(i => Guid.TryParse(i.StartTreatmentId, out var id) ? id : (Guid?)null).OfType<Guid>().ToHashSet();
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<Guid>> GetFollowedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default)
     {
         if (eventIds.Count == 0)
             return new HashSet<Guid>();
 
-        var running = await _trackerRepository.GetRunningStartedByAsync(eventIds.Select(id => id.ToString()).ToList(), ct);
-        return running
-            .Select(i => Guid.TryParse(i.StartTreatmentId, out var id) ? id : (Guid?)null)
-            .OfType<Guid>()
-            .ToHashSet();
+        return StartersOf(await _trackerRepository.GetRunningStartedByAsync(eventIds.Select(id => id.ToString()).ToList(), ct));
     }
 
     /// <summary>
     /// Completes whatever is running for the definition and starts a fresh instance at the event's
     /// timestamp, unless a guard says this event does not represent a new change.
     /// </summary>
-    private async Task AdvanceAsync(
+    /// <remarks>
+    /// Two records of one change can be written at once, and each can read itself as the survivor before the other
+    /// is linked to it. So the group is read again under the definition's lock: whichever of the two starts comes
+    /// second sees the other, and leaves the change to it or takes its run back first.
+    /// </remarks>
+    private async Task<TrackerSuccessionOutcome> AdvanceAsync(
         TrackerDefinition definition,
         DeviceEvent deviceEvent,
+        string? startNotes,
         bool replay,
         CancellationToken ct
     )
@@ -285,14 +380,19 @@ public class TrackerTriggerService : IDeviceEventReactor
             (tx, token) => tx.StartInstanceAsync(
                 definition.Id,
                 definition.CreatedBy,
-                startNotes: null,
+                startNotes: startNotes,
                 startTreatmentId: startTreatmentId,
                 startedAt: deviceEvent.Timestamp,
                 cancellationToken: token
             ),
             ct,
             alreadyStarted: (running, _) => running.Any(i => i.StartTreatmentId == startTreatmentId),
-            replay
+            replay,
+            stop: async (tx, running, token) => await CopiesOfAsync(tx, deviceEvent, token) is not { } copies
+                ? TrackerSuccessionOutcome.Outranked
+                : running.Any(i => i.StartTreatmentId is { } startedBy && copies.Contains(startedBy))
+                    ? TrackerSuccessionOutcome.CopyRunning
+                    : null
         );
         if (succession.Started is not { } newInstance)
         {
@@ -302,7 +402,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                 deviceEvent.Timestamp,
                 succession.Outcome
             );
-            return;
+            return succession.Outcome;
         }
 
         _logger.LogInformation(
@@ -311,6 +411,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             definition.Name,
             deviceEvent.EventType
         );
+        return succession.Outcome;
     }
 
     /// <summary>

@@ -1,10 +1,14 @@
 <script lang="ts">
   import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { formatDayTime } from "#lib/utils/formatting.js";
+  import { toDayString } from "#lib/utils/date-range.js";
+  import { dayInReviewHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { page } from "$app/state";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import {
     getRule,
     getRules,
@@ -19,8 +23,19 @@
     conditionIssuesMessage,
     renotifyIntervalRefusal,
   } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import { partsToChangeMessage } from "#lib/components/alerts/reviewReason.svelte.js";
+  import {
+    partIsChanged,
+    partIsSetAgain,
+    partsToChange,
+    partValues,
+    reviewAllowsUnchangedSave,
+    ruleReviewMessage,
+    type RulePart,
+  } from "#lib/components/alerts/ruleReview.js";
   import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
   import { z } from "zod";
   import { AlertRuleSeverity } from "@nocturne/api-client";
@@ -66,7 +81,10 @@
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
+  import OpenStates from "#lib/components/alerts/OpenStates.svelte";
+  import { statesRead } from "#lib/components/alerts/ruleTree.js";
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
   import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.svelte.js";
@@ -85,9 +103,11 @@
     validateChannels,
     type RuleEditorState,
   } from "#lib/components/alerts/types.js";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
 
   // ---- Page state ------------------------------------------------------
   let ruleId = $derived(page.params.id ?? "");
+  const canChange = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   let saving = $state(false);
   let deleting = $state(false);
@@ -135,6 +155,43 @@
   // below has already read the loaded one (#1751).
   const loading = $derived(rulesQuery.current === undefined || seededId !== ruleId);
 
+  // The list holds the same rule, for when the template has the query that never starts.
+  const storedRule = $derived(
+    ruleQuery.current ?? rulesQuery.current?.find((r) => r.id === ruleId)
+  );
+  const review = $derived(ruleReviewMessage(storedRule, canChange, settingOptionsQuery.current));
+  /**
+   * The parts that must change before a save, as the rule was when it filled the form: a later
+   * answer can say that the rule is repaired while the form still holds a stand-in.
+   */
+  let toChange = $state.raw<RulePart[]>([]);
+  let loadedValues = $state.raw<ReturnType<typeof partValues> | null>(null);
+  /** The parts the person set since the form was filled, also when they hold the same again. */
+  const setAgain = new SvelteSet<RulePart>();
+  const values = $derived(toChange.length === 0 ? null : partValues(editor));
+  const unchangedParts = $derived.by(() => {
+    if (loadedValues === null || values === null) return [];
+    const [loaded, now] = [loadedValues, values];
+    return toChange.filter((part) => !setAgain.has(part) && !partIsChanged(part, loaded, now));
+  });
+  $effect(() => {
+    if (loadedValues === null || values === null) return;
+    for (const part of toChange) if (partIsSetAgain(part, loadedValues, values)) setAgain.add(part);
+  });
+  const saveBlocked = $derived(canChange && !loading && unchangedParts.length > 0);
+  const canSave = $derived(
+    unchangedParts.length === 0 &&
+      (isDirty || toChange.length > 0 || reviewAllowsUnchangedSave(storedRule))
+  );
+
+  const readStates = $derived(
+    statesRead([
+      editor.condition,
+      editor.autoResolveCondition,
+      ...editor.clientConfig.snooze.conditions,
+    ])
+  );
+
   // Replay dialog state — opened either by the "Test alert" button (no preset)
   // or by clicking a historic firing (preset to that day).
   let replayOpen = $state(false);
@@ -153,6 +210,9 @@
     untrack(() => {
       editor = parseRule(rule ?? null);
       savedBody = buildBody(editor);
+      toChange = partsToChange(rule ?? undefined);
+      loadedValues = partValues(editor);
+      setAgain.clear();
       savedEnabled = editor.isEnabled;
       seededId = ruleId;
       refusedInterval = null;
@@ -190,6 +250,7 @@
       markRenotifySaved(editor);
       savedBody = buildBody(editor);
       savedEnabled = editor.isEnabled;
+      toChange = [];
       toast.success("Alert saved");
     } catch (e) {
       const described = describeSubmitError(e, "Failed to save the alert rule. Try again.");
@@ -236,26 +297,13 @@
 
   function openReplay(initialDate?: string | Date | undefined): void {
     if (initialDate instanceof Date) {
-      replayInitialDate = ymd(initialDate);
+      replayInitialDate = toDayString(initialDate);
     } else if (typeof initialDate === "string") {
       replayInitialDate = initialDate.slice(0, 10);
     } else {
       replayInitialDate = undefined;
     }
     replayOpen = true;
-  }
-
-  function ymd(d: Date): string {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
-
-  // Link to the Day in Review report for the calendar day a firing occurred.
-  function dayInReviewHref(at: Date | string | undefined): string | undefined {
-    if (!at) return undefined;
-    const d = at instanceof Date ? at : new Date(at);
-    if (Number.isNaN(d.getTime())) return undefined;
-    return `/reports/day-in-review?date=${ymd(d)}`;
   }
 
   function formatHistoryRow(at: Date | string | undefined): string {
@@ -319,65 +367,80 @@
       body.clearGlucoseFreshness,
     ]);
   });
-
-  beforeNavigate((navigation) => {
-    if (loading || deleting || !isDirty || navigation.shallow) return;
-    // A reload or a closed tab cannot show a prompt of ours; cancelling shows the browser's.
-    if (navigation.willUnload || !confirm("Leave without saving your changes?")) {
-      navigation.cancel();
-    }
-  });
 </script>
 
 <svelte:head>
   <title>{editor.name || "Alert"} · Nocturne</title>
 </svelte:head>
 
-<div class="@container container mx-auto p-3 @md:p-6 max-w-7xl max-md:pb-24">
+{#snippet heading()}
+  <Button
+    type="button"
+    variant="ghost"
+    size="icon"
+    onclick={() => goto(resolve("alerts"))}
+    aria-label="Back to alerts"
+  >
+    <ArrowLeft class="h-4 w-4" />
+  </Button>
+  <div class="min-w-0">
+    <h1 class="text-2xl font-bold truncate">
+      {editor.name || "Alert"}
+    </h1>
+    <p class="text-sm text-muted-foreground">{canChange ? "Edit alert" : "View alert"}</p>
+  </div>
+{/snippet}
+
+<div class="@container container mx-auto p-3 @md:p-6 max-w-7xl {canChange ? 'max-md:pb-24' : ''}">
   <!-- Header -->
-  <EditorActionBar>
-    {#snippet leading()}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onclick={() => goto(resolve("alerts"))}
-        aria-label="Back to alerts"
-      >
-        <ArrowLeft class="h-4 w-4" />
-      </Button>
-      <div class="min-w-0">
-        <h1 class="text-2xl font-bold truncate">
-          {editor.name || "Alert"}
-        </h1>
-        <p class="text-sm text-muted-foreground">Edit alert</p>
-      </div>
-    {/snippet}
-    {#snippet actions()}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onclick={() => (confirmingDelete = true)}
-        disabled={deleting}
-      >
-        {#if deleting}
-          <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-        {:else}
-          <Trash2 class="h-4 w-4 mr-2" />
-        {/if}
-        Delete
-      </Button>
-      <Button type="button" onclick={requestSave} disabled={saving || loading || !isDirty}>
-        {#if saving}
-          <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-        {:else}
-          <Save class="h-4 w-4 mr-2" />
-        {/if}
-        Save
-      </Button>
-    {/snippet}
-  </EditorActionBar>
+  {#if canChange}
+    <EditorActionBar>
+      {#snippet leading()}
+        {@render heading()}
+      {/snippet}
+      {#snippet actions()}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onclick={() => (confirmingDelete = true)}
+          disabled={deleting}
+        >
+          {#if deleting}
+            <Loader2 class="h-4 w-4 mr-2 animate-spin" />
+          {:else}
+            <Trash2 class="h-4 w-4 mr-2" />
+          {/if}
+          Delete
+        </Button>
+        <Button
+          type="button"
+          onclick={requestSave}
+          disabled={saving || loading || !canSave}
+          aria-describedby={saveBlocked ? "rule-save-blocked" : undefined}
+        >
+          {#if saving}
+            <Loader2 class="h-4 w-4 mr-2 animate-spin" />
+          {:else}
+            <Save class="h-4 w-4 mr-2" />
+          {/if}
+          Save
+        </Button>
+      {/snippet}
+    </EditorActionBar>
+  {:else}
+    <div class="mb-6 flex min-w-0 items-center gap-2">
+      {@render heading()}
+    </div>
+    <p
+      id="rule-read-only"
+      class="mb-4 rounded-md border p-3 text-sm text-muted-foreground"
+      data-testid="rule-read-only"
+    >
+      You can see this alert but you cannot change it. Changing it needs the alerts.readwrite
+      permission.
+    </p>
+  {/if}
 
   {#if error}
     <div
@@ -386,6 +449,23 @@
     >
       {error}
     </div>
+  {/if}
+
+  {#if review || saveBlocked}
+    <section
+      class="mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 {severity('warning', 'strip')}"
+      aria-labelledby="rule-review-heading"
+      data-testid="rule-review"
+    >
+      <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div class="min-w-0 text-sm">
+        <h2 id="rule-review-heading" class="font-medium">Needs review</h2>
+        {#if review}<p>{review}</p>{/if}
+        {#if saveBlocked}
+          <p id="rule-save-blocked" class="mt-1">{partsToChangeMessage(unchangedParts)}</p>
+        {/if}
+      </div>
+    </section>
   {/if}
 
   {#if ruleQuery.current?.hold}
@@ -397,8 +477,8 @@
       <Hourglass class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div>
         <p>
-          {holdSinceText(hold)} This rule cannot open an alert until usable data comes back. After 24
-          hours with no usable data, Nocturne closes an open alert.
+          {holdSinceText(hold)} This rule cannot open an alert until usable data comes back. After
+          24 hours with no usable data, Nocturne closes an open alert.
         </p>
         {#each holdFactLines(hold) as line (line)}
           <p>{line}</p>
@@ -407,9 +487,20 @@
     </div>
   {/if}
 
+  {#if readStates.length > 0}
+    <OpenStates reads={readStates} />
+  {/if}
+
   <div class="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_320px] @3xl:items-start">
-    <!-- Main editor column -->
-    <div class="min-w-0 space-y-6">
+    <!-- Main editor column. The fieldset disables every control in it natively; a select, a menu and
+         a drag start on pointer events, which a disabled control can still get, so those are off too.
+         Links stay usable. -->
+    <fieldset
+      disabled={!canChange}
+      aria-describedby={canChange ? undefined : "rule-read-only"}
+      class="min-w-0 space-y-6 disabled:pointer-events-none disabled:[&_a]:pointer-events-auto"
+      data-testid="alert-rule-fields"
+    >
       {#if loading}
         <Card>
           <CardHeader>
@@ -475,9 +566,9 @@
                   if (parsed.success) editor.severity = parsed.data;
                 }}
               >
-                <Select.Trigger id="rule-severity" data-testid="alert-severity"
-                  >{severityLabel(editor.severity)}</Select.Trigger
-                >
+                <Select.Trigger id="rule-severity" data-testid="alert-severity">
+                  {severityLabel(editor.severity)}
+                </Select.Trigger>
                 <Select.Content>
                   {#each severityOptions as o (o.value)}
                     <Select.Item value={o.value} label={o.label} />
@@ -530,8 +621,9 @@
               severity={editor.severity}
               condition={editor.condition}
               {ruleId}
+              busy={saving}
             />
-            <OpenOnlyWarning channels={editor.channels} />
+            <OpenOnlyWarning channels={editor.channels} canEdit={canChange} />
           </CardContent>
         </Card>
 
@@ -549,6 +641,7 @@
               bind:channels={editor.channels}
               options={settingOptionsQuery.current}
               {intervalRefusal}
+              canEdit={canChange}
             />
           </CardContent>
         </Card>
@@ -558,7 +651,8 @@
             <CardTitle>Alerts this alert replaces</CardTitle>
             <CardDescription>
               While this alert is active, the alerts you select stay in the list but send nothing.
-              When this alert stops, an alert that is still active sends again.
+              When this alert stops, an alert that is still active sends again. If no channel of
+              this alert works, it does not silence the others.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -566,6 +660,7 @@
               bind:supersedes={editor.supersedes}
               rules={otherRules}
               channels={editor.channels}
+              severity={editor.severity}
               blocked={ruleQuery.current?.cannotSupersede ?? []}
             />
           </CardContent>
@@ -582,6 +677,7 @@
               bind:condition={editor.autoResolveCondition}
               firingCondition={editor.condition}
               {availableRules}
+              canEdit={canChange}
             />
           </CardContent>
         </Card>
@@ -589,7 +685,7 @@
         <!-- Advanced -->
         <Card data-testid="alert-advanced-card">
           <CardContent class="pt-6">
-            <AdvancedSection bind:editor />
+            <AdvancedSection bind:editor canEdit={canChange} />
           </CardContent>
         </Card>
 
@@ -654,7 +750,7 @@
           </CardContent>
         </Card>
       {/if}
-    </div>
+    </fieldset>
 
     <!-- Right rail: test alert + historic firings -->
     <aside
@@ -675,31 +771,33 @@
               onOpenReplay={openReplay}
             />
           {/if}
-          <Button
-            type="button"
-            variant="outline"
-            class="w-full justify-start"
-            onclick={fireSaved}
-            disabled={testingSaved || loading}
-          >
-            {#if testingSaved}
-              <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-            {:else}
-              <Send class="h-4 w-4 mr-2" />
+          {#if canChange}
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full justify-start"
+              onclick={fireSaved}
+              disabled={testingSaved || loading}
+            >
+              {#if testingSaved}
+                <Loader2 class="h-4 w-4 mr-2 animate-spin" />
+              {:else}
+                <Send class="h-4 w-4 mr-2" />
+              {/if}
+              Send a test alert
+            </Button>
+            {#if testSent && testNotSent.length > 0}
+              <ChannelsNotSent messages={testNotSent} />
+            {:else if testSent}
+              <p class="flex items-center gap-1.5 text-sm text-success" role="status">
+                <Check class="size-4" aria-hidden="true" />
+                Test alert sent. Make sure that it arrived.
+              </p>
+            {:else if isDirty && !loading}
+              <p class="text-sm text-muted-foreground">
+                The test uses the saved alert. Save your changes first to test them.
+              </p>
             {/if}
-            Send a test alert
-          </Button>
-          {#if testSent && testNotSent.length > 0}
-            <ChannelsNotSent messages={testNotSent} />
-          {:else if testSent}
-            <p class="flex items-center gap-1.5 text-sm text-success" role="status">
-              <Check class="size-4" aria-hidden="true" />
-              Test alert sent. Make sure that it arrived.
-            </p>
-          {:else if isDirty && !loading}
-            <p class="text-sm text-muted-foreground">
-              The test uses the saved alert. Save your changes first to test them.
-            </p>
           {/if}
           <Button
             type="button"
@@ -759,12 +857,12 @@
                         <span class="sr-only">Acknowledged</span>
                       {/if}
                     </Button>
-                    {#if dayInReviewHref(h.startedAt)}
+                    {#if h.startedAt}
                       <Button
                         variant="ghost-muted"
                         size="icon-xs"
                         class="shrink-0"
-                        href={dayInReviewHref(h.startedAt)}
+                        href={dayInReviewHref(new Date(h.startedAt))}
                         title="Open day in review"
                         aria-label="Open day in review"
                       >
@@ -772,6 +870,7 @@
                       </Button>
                     {/if}
                   </div>
+                  <AlertMetBy points={h.metBy} class="px-2 pb-1.5 text-muted-foreground" />
                   <AlertTimeline
                     timeline={h.timeline}
                     startedAt={h.startedAt}
@@ -818,8 +917,8 @@
     {#if lastLowCover}
       {lastLowCoverMessage()}
     {/if}
-    This rule will stop firing immediately. Existing alert history is preserved. This action cannot be
-    undone.
+    This rule will stop firing immediately. Existing alert history is preserved. This action cannot
+    be undone.
   {/snippet}
 </ConfirmDialog>
 
@@ -849,3 +948,5 @@
   </Dialog.Content>
   <!-- eslint-enable shadcn/no-restyle -->
 </Dialog.Root>
+
+<UnsavedGuard dirty={!loading && !deleting && isDirty} />

@@ -647,7 +647,7 @@ public class SubjectRepositoryTests : IDisposable
             db.SaveChanges();
         }
 
-        (await Subjects().DeleteAbandonedEnrolmentAsync(abandoned, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+        (await Subjects().DeleteAbandonedEnrolmentAsync(abandoned, new EnrolmentMatch.Invite("inv"), stored, "rollback", CancellationToken.None))
             .Should().BeTrue();
 
         using var after = _db.CreateContext();
@@ -695,7 +695,7 @@ public class SubjectRepositoryTests : IDisposable
 
         var stored = AddPasskey(subject);
 
-        (await Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+        (await Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite("inv"), stored, "rollback", CancellationToken.None))
             .Should().BeFalse();
 
         using var after = _db.CreateContext();
@@ -720,21 +720,25 @@ public class SubjectRepositoryTests : IDisposable
                 new NocturneDbContext(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)) { TenantId = _tenant }),
             AccountLinkRoutes.Off, time: TimeProvider.System);
 
-    [Fact]
-    public async Task ADeleteWhoseCommitIsReportedLostIsReportedAsDone()
+    [Theory]
+    [InlineData(TransactionFault.SaveChanges)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task ADeleteThatFailsOnceIsReportedAsDoneAndRecordedOnce(TransactionFault failure)
     {
         var bystander = await CreateAsync(new NewSubject("Other", Username: "other"));
         var abandoned = await CreateAsync(new NewSubject("Inv", Username: "inv"));
         var stored = AddPasskey(abandoned);
-        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var fault = new FirstTransactionFault(failure);
 
         (await SubjectsWith(fault).DeleteAbandonedEnrolmentAsync(
-                abandoned, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+                abandoned, new EnrolmentMatch.Invite("inv"), stored, "rollback", CancellationToken.None))
             .Should().BeTrue();
 
         fault.Fired.Should().BeTrue();
         using var after = _db.CreateContext();
         after.Subjects.Any(s => s.Id == abandoned).Should().BeFalse();
+        after.AuthAuditLog.Count(r => r.EventType == "subject_deleted" && r.TargetSubjectId == abandoned).Should().Be(1);
         after.Subjects.Any(s => s.Id == bystander).Should().BeTrue();
     }
 
@@ -751,7 +755,7 @@ public class SubjectRepositoryTests : IDisposable
         });
 
         (await SubjectsWith(fault).DeleteAbandonedEnrolmentAsync(
-                member, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+                member, new EnrolmentMatch.Invite("inv"), stored, "rollback", CancellationToken.None))
             .Should().BeFalse();
 
         fault.Fired.Should().BeTrue();

@@ -48,8 +48,8 @@ describe("PeoplePage live updates", () => {
     vi.useRealTimers();
   });
 
-  it("opens one socket on the overview namespace for the page, and closes it when the page goes", () => {
-    const view = render(PeoplePage);
+  it("opens one socket on the overview namespace for the page, and closes it when the page goes", async () => {
+    const view = await render(PeoplePage);
     flushSync();
 
     expect(clients).toHaveLength(1);
@@ -66,7 +66,7 @@ describe("PeoplePage live updates", () => {
 
   it("reads the overview once, a second after a ping", async () => {
     vi.useFakeTimers();
-    render(PeoplePage);
+    await render(PeoplePage);
     flushSync();
 
     ping();
@@ -79,7 +79,7 @@ describe("PeoplePage live updates", () => {
 
   it("reads the overview once for a burst of pings", async () => {
     vi.useFakeTimers();
-    render(PeoplePage);
+    await render(PeoplePage);
     flushSync();
 
     for (let i = 0; i < 6; i++) {
@@ -93,7 +93,7 @@ describe("PeoplePage live updates", () => {
 
   it("still reads within the ceiling while pings never stop", async () => {
     vi.useFakeTimers();
-    render(PeoplePage);
+    await render(PeoplePage);
     flushSync();
 
     for (
@@ -110,7 +110,7 @@ describe("PeoplePage live updates", () => {
 
   it("keeps reading the overview every minute without a ping", async () => {
     vi.useFakeTimers();
-    render(PeoplePage);
+    await render(PeoplePage);
     flushSync();
 
     await vi.advanceTimersByTimeAsync(60_000);
@@ -119,7 +119,7 @@ describe("PeoplePage live updates", () => {
   });
 
   it("says readings refresh every minute until the socket is connected, then that they update as they arrive", async () => {
-    render(PeoplePage);
+    await render(PeoplePage);
 
     await expect.element(page.getByText("1 person. Readings refresh every minute.")).toBeVisible();
 

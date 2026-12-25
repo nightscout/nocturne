@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -7,10 +8,15 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.Calibration
 /// </summary>
 [Table(TableName)]
-public class CalibrationEntity : V4TimeSeriesEntityBase, IWriteBackSent, IUpstreamFingerprinted
+public class CalibrationEntity : V4TimeSeriesEntityBase, IWriteBackSent, IUpstreamFingerprinted, IMovedRow
 {
     /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
     public const string TableName = "calibrations";
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("moved")]
+    public bool Moved { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

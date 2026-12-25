@@ -1,0 +1,297 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-filled-one-reading-at-a-time",
+  "description": "after five hours offline the stored readings arrive oldest first, one at a time: those taken more than 30 minutes before they were received move nothing, and the first that arrived in time ends the acknowledgement, once",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:10:00Z",
+        "last_reading_at": "2026-01-05T12:10:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:35:00Z",
+        "last_reading_at": "2026-01-05T12:35:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T13:00:00Z",
+        "last_reading_at": "2026-01-05T13:00:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T13:30:00Z",
+        "last_reading_at": "2026-01-05T13:30:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T14:00:00Z",
+        "last_reading_at": "2026-01-05T14:00:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T14:30:00Z",
+        "last_reading_at": "2026-01-05T14:30:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T15:00:00Z",
+        "last_reading_at": "2026-01-05T15:00:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T15:30:00Z",
+        "last_reading_at": "2026-01-05T15:30:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T16:00:00Z",
+        "last_reading_at": "2026-01-05T16:00:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T16:30:00Z",
+        "last_reading_at": "2026-01-05T16:30:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T16:35:00Z",
+        "last_reading_at": "2026-01-05T16:35:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T16:40:00Z",
+        "last_reading_at": "2026-01-05T16:40:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T17:05:00Z",
+        "last_reading_at": "2026-01-05T17:05:00Z",
+        "latest_received_at": "2026-01-05T17:05:00Z"
+      }
+    }
+  ]
+}

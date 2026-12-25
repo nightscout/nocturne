@@ -105,7 +105,7 @@ describe("alerts/in-app-alarm page", () => {
     ["Sound", { soundEnabled: false }],
     ["Vibration", { vibrationEnabled: false }],
   ])("saves the %s switch with the rest of the configuration kept", async (label, change) => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await page.getByRole("switch", { name: label, exact: true }).click();
 
@@ -114,7 +114,7 @@ describe("alerts/in-app-alarm page", () => {
   });
 
   it("names no effective alarm in a save and shows no error on the profiles card after it", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await toggle("Sound").click();
     await vi.waitFor(() => expect(configCalls).toHaveLength(1));
@@ -133,13 +133,13 @@ describe("alerts/in-app-alarm page", () => {
   it("says the in-app alarm does not show at all when it is off", async () => {
     config = { ...baseConfig(), enabled: false };
 
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText("The in-app alarm does not show at all.")).toBeVisible();
   });
 
   it("says vibration works with the sound off and that volume 0 is silent", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText("Vibration works when the sound is off.")).toBeVisible();
     await expect
@@ -151,7 +151,7 @@ describe("alerts/in-app-alarm page", () => {
   });
 
   it("saves the global volume when the field is committed", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await page.getByLabelText("Global volume").fill("40");
     await userEvent.tab();
@@ -163,7 +163,7 @@ describe("alerts/in-app-alarm page", () => {
   it.each(["101", "-1", "2.5", ""])(
     "refuses the global volume %j and saves nothing",
     async (value) => {
-      render(InAppAlarmPage, {});
+      await render(InAppAlarmPage, {});
 
       await page.getByLabelText("Global volume").fill(value);
       await userEvent.tab();
@@ -174,7 +174,7 @@ describe("alerts/in-app-alarm page", () => {
   );
 
   it("adds a contact and keeps the others", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await page.getByRole("button", { name: "Add contact" }).click();
     await page.getByLabelText("Name").fill("Sam");
@@ -191,7 +191,7 @@ describe("alerts/in-app-alarm page", () => {
   });
 
   it("asks for a name before it adds a contact", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await page.getByRole("button", { name: "Add contact" }).click();
     await page.getByRole("button", { name: "Save contact" }).click();
@@ -201,7 +201,7 @@ describe("alerts/in-app-alarm page", () => {
   });
 
   it("edits a contact in place", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await page.getByRole("button", { name: "Edit Jane" }).click();
     await page.getByLabelText("Name").fill("Janet");
@@ -221,7 +221,7 @@ describe("alerts/in-app-alarm page", () => {
         { id: "sam", name: "Sam", enabled: true },
       ],
     };
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await page.getByRole("button", { name: "Edit Sam" }).click();
     configQuery.withOverride((current) => ({
@@ -245,7 +245,7 @@ describe("alerts/in-app-alarm page", () => {
         { id: "sam", name: "Sam", enabled: true },
       ],
     };
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
     await expect.element(page.getByRole("button", { name: "Remove Jane" })).toBeEnabled();
 
     await page.getByRole("button", { name: "Edit Sam" }).click();
@@ -267,14 +267,14 @@ describe("alerts/in-app-alarm page", () => {
       emergencyContacts: [{ name: "Pat", enabled: true }],
     };
 
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText("Pat", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Edit Pat" })).not.toBeInTheDocument();
   });
 
   it("removes a contact", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await page.getByRole("button", { name: "Remove Jane" }).click();
 
@@ -283,7 +283,7 @@ describe("alerts/in-app-alarm page", () => {
   });
 
   it("turns a contact off without removing it", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await toggle("Offer Jane").click();
 
@@ -294,7 +294,7 @@ describe("alerts/in-app-alarm page", () => {
   });
 
   it("saves the two switches of a stored profile", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await toggle("Sound and vibration during Do not disturb, Night high").click();
     await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
@@ -317,9 +317,9 @@ describe("alerts/in-app-alarm page", () => {
       }));
       return arg;
     };
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
     const select = pattern("Night high");
-    await expect.element(select).toHaveTextContent("Same as the sound");
+    await expect.element(select).toMatchTextContent("Same as the sound");
 
     await select.click();
     expect(
@@ -332,7 +332,7 @@ describe("alerts/in-app-alarm page", () => {
 
     await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
     expect(profileCalls[0]).toEqual({ ...nightHigh, vibration: { pattern: "continuous" } });
-    await expect.element(select).toHaveTextContent("Continuous");
+    await expect.element(select).toMatchTextContent("Continuous");
   });
 
   it("keeps a profile's other vibration settings when it saves a pattern", async () => {
@@ -340,8 +340,8 @@ describe("alerts/in-app-alarm page", () => {
       ...baseConfig(),
       profiles: [{ ...nightHigh, vibration: { enabled: false, pattern: "sos" } }],
     };
-    render(InAppAlarmPage, {});
-    await expect.element(pattern("Night high")).toHaveTextContent("SOS");
+    await render(InAppAlarmPage, {});
+    await expect.element(pattern("Night high")).toMatchTextContent("SOS");
 
     await pattern("Night high").click();
     await page.getByRole("option", { name: "Long", exact: true }).click();
@@ -363,8 +363,8 @@ describe("alerts/in-app-alarm page", () => {
         },
       ],
     };
-    render(InAppAlarmPage, {});
-    await expect.element(pattern("Night high")).toHaveTextContent("SOS");
+    await render(InAppAlarmPage, {});
+    await expect.element(pattern("Night high")).toMatchTextContent("SOS");
 
     await pattern("Night high").click();
     await page.getByRole("option", { name: "Long", exact: true }).click();
@@ -377,7 +377,7 @@ describe("alerts/in-app-alarm page", () => {
 
   it("lists the built-in sounds and this browser's custom sounds and saves the one chosen", async () => {
     const custom = await storeCustomSound(`Ding ${crypto.randomUUID()}`);
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await sound("Night high").click();
     const options = page
@@ -394,7 +394,7 @@ describe("alerts/in-app-alarm page", () => {
   });
 
   it("saves the served default as a stored profile with the sound chosen for an urgency without one", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await sound("Urgent Low").click();
     await page.getByRole("option", { name: "Bell", exact: true }).click();
@@ -408,10 +408,10 @@ describe("alerts/in-app-alarm page", () => {
       ...baseConfig(),
       profiles: [{ ...nightHigh, audio: { soundId: `custom-${crypto.randomUUID()}` } }],
     };
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText(missingNotice)).toBeVisible();
-    await expect.element(sound("Night high")).toHaveTextContent("Not on this browser");
+    await expect.element(sound("Night high")).toMatchTextContent("Not on this browser");
   });
 
   it("says a built-in sound id the player does not hold is not on this browser", async () => {
@@ -419,7 +419,7 @@ describe("alerts/in-app-alarm page", () => {
       ...baseConfig(),
       profiles: [{ ...nightHigh, audio: { soundId: "alarm-renamed" } }],
     };
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText(missingNotice)).toBeVisible();
   });
@@ -435,16 +435,16 @@ describe("alerts/in-app-alarm page", () => {
         { ...nightHigh, id: "gone", name: "Gone", audio: { soundId: "custom-gone-away" } },
       ],
     };
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText(missingNotice)).toBeVisible();
     expect(page.getByText(missingNotice).elements()).toHaveLength(1);
-    await expect.element(sound("Night high")).toHaveTextContent(custom.name);
-    await expect.element(sound("Gone")).toHaveTextContent("Not on this browser");
+    await expect.element(sound("Night high")).toMatchTextContent(custom.name);
+    await expect.element(sound("Gone")).toMatchTextContent("Not on this browser");
   });
 
   it("saves the served default with the pattern chosen for an urgency without a stored profile", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await pattern("Urgent Low").click();
     await page.getByRole("option", { name: "Short", exact: true }).click();
@@ -456,13 +456,13 @@ describe("alerts/in-app-alarm page", () => {
   it("shows a pattern name the page does not offer as the sound's pattern, as the server plays it", async () => {
     config = { ...baseConfig(), profiles: [{ ...nightHigh, vibration: { pattern: "wave" } }] };
 
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
-    await expect.element(pattern("Night high")).toHaveTextContent("Same as the sound");
+    await expect.element(pattern("Night high")).toMatchTextContent("Same as the sound");
   });
 
   it("shows a row for each urgency without a stored profile and saves the served default with the change", async () => {
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText("Urgent Low")).toBeVisible();
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
@@ -494,7 +494,7 @@ describe("alerts/in-app-alarm page", () => {
       return arg;
     };
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await toggle("Sound and vibration during Do not disturb, Urgent Low").click();
 
@@ -521,7 +521,7 @@ describe("alerts/in-app-alarm page", () => {
       hasStoredProfile: true,
     };
 
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText("Night urgent")).toBeVisible();
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
@@ -533,7 +533,7 @@ describe("alerts/in-app-alarm page", () => {
   it("shows the values without a way to change them for a reader without alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.read"] };
 
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect
       .element(
@@ -565,7 +565,7 @@ describe("alerts/in-app-alarm page", () => {
         body: { message: "The volume is out of range." },
       });
 
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
     await toggle("Sound").click();
 
     await expect.element(page.getByText("The volume is out of range.")).toBeVisible();
@@ -577,7 +577,7 @@ describe("alerts/in-app-alarm page", () => {
       body: { message: "Failed to retrieve alarm configuration" },
     });
 
-    render(InAppAlarmPage, {});
+    await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText("The alarm settings did not load")).toBeVisible();
     await expect.element(page.getByText("Failed to retrieve alarm configuration")).toBeVisible();

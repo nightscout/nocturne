@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Middleware;
@@ -308,23 +307,6 @@ public class AuthAuditServiceTests : IDisposable
             new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
             new AuditContext(),
             new Mock<ILogger<AuthAuditService>>().Object);
-
-    private sealed class AuditRowRejector : SaveChangesInterceptor
-    {
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData,
-            InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (eventData.Context!.ChangeTracker.Entries<AuthAuditLogEntity>()
-                .Any(e => e.State == EntityState.Added))
-            {
-                throw new DbUpdateException("Audit storage is unavailable.");
-            }
-
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
-    }
 
     /// <summary>
     /// Writes one event through the real service on a context pinned to

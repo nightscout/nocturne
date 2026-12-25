@@ -289,10 +289,7 @@ public sealed class OuraExportArchive : IDisposable
             : null;
 
     private static double? Number(string? value) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) &&
-        double.IsFinite(number)
-            ? number
-            : null;
+        SourceNumber.TryParseInvariant(value, out var number) ? number : null;
 
     private static double? JsonNumber(string? json, string property)
     {

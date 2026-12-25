@@ -1,4 +1,7 @@
-/** What deduplication does, as quoted here, is the app's own explanation in its Deduplicate Records dialog. */
+/**
+ * What deduplication does, as quoted here, is the app's own explanation in its Deduplicate Records
+ * dialog.
+ */
 export default {
   intro: { title: "Data quality", line: "Two apps upload the same thing. You see it once." },
   scenes: [

@@ -1,14 +1,16 @@
 import type { TenantOverviewPoint, TenantOverviewThresholds } from "@nocturne/api-client";
+import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
 
-export interface TracePoint {
-  mills: number;
-  mgdl: number;
-}
-
-export function tracePoints(points: TenantOverviewPoint[] | undefined): TracePoint[] {
+export function tracePoints(points: TenantOverviewPoint[] | undefined): SparklineEntry[] {
   return (points ?? []).flatMap((point) =>
     point.timestamp && point.mgdl != null
-      ? [{ mills: new Date(point.timestamp).getTime(), mgdl: point.mgdl }]
+      ? [
+          {
+            mills: new Date(point.timestamp).getTime(),
+            mgdl: point.mgdl,
+            startsRun: point.startsRun,
+          },
+        ]
       : []
   );
 }

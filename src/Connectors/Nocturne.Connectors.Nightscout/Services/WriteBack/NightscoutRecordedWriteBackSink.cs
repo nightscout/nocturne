@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
@@ -36,8 +38,24 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     private readonly Dictionary<T, List<List<string>>> _replaced = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<T, List<string>> _stillHeld = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<T> _edits = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Whether <paramref name="item"/> goes as an edit, whose document may take fields from the one it replaces.</summary>
+    protected bool IsEdit(T item) => _edits.Contains(item);
+
     /// <summary>The stored records <paramref name="item"/> goes upstream as, each with its documents.</summary>
     protected abstract IEnumerable<WriteBackSentRecord> SentRecords(T item);
+
+    /// <summary>
+    /// Gives <paramref name="payload"/> the fields <paramref name="uploaded"/> holds, those of the document it takes
+    /// the place of that its record does not keep, so one only its uploader set is not lost. A value the edit sends
+    /// wins; the payload writes a field the record has none of as null, which does not.
+    /// </summary>
+    protected static void KeepUploaderFields(JsonObject payload, IEnumerable<KeyValuePair<string, object>>? uploaded)
+    {
+        foreach (var (name, value) in uploaded ?? [])
+            payload[name] ??= JsonSerializer.SerializeToNode(value);
+    }
 
     /// <summary>Writes an edited record onto the copy upstream holds of it.</summary>
     /// <returns>Whether upstream accepted it.</returns>
@@ -98,6 +116,7 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     protected sealed override async Task<bool> SendUpdatedAsync(
         NightscoutConnectorConfiguration config, T item, CancellationToken ct)
     {
+        _edits.Add(item);
         await sends.RecordSendingAsync([.. SentRecords(item)], ct);
         if (await SendEditAsync(config, item, ct))
             return true;

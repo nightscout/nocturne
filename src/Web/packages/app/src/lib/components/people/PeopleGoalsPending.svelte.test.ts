@@ -79,7 +79,7 @@ const goalCells = () => page.getByTestId("goals-count");
 async function openReviewThenShowGoals() {
   pageState.url = new URL("http://localhost/?lens=review");
   nav.address = new URL(pageState.url.href);
-  render(PeoplePage);
+  await render(PeoplePage);
   await expect.element(page.getByTestId("review-row").first()).toBeVisible();
   expect(goalCells().elements()).toHaveLength(0);
 
@@ -140,7 +140,7 @@ describe("the Goals column of the Review lens", () => {
     nav.address = new URL(pageState.url.href);
     reads.overviews[overviewAt(false)] = { tenants: crowd() };
     reads.reviews[""] = reviewOf(crowd());
-    render(PeoplePage);
+    await render(PeoplePage);
     await expect.element(page.getByTestId("review-row").first()).toBeVisible();
 
     reads.overviews[overviewAt(true, "am")] = { tenants: crowd(judged) };
@@ -172,5 +172,42 @@ describe("the Goals column of the Review lens", () => {
         .elements()
         .map((cell) => cell.getAttribute("data-kind"))
     ).toEqual(SLUGS.map(() => "absent"));
+  });
+
+  it("keeps the overview's order under a sort by goals, whatever order the review answers in", async () => {
+    const order = ["dan", "amy", "eve", "ben", "cat"];
+    reads.overviews[overviewAt(true)] = {
+      tenants: order.map((slug) => makePerson({ slug, goals: judged })),
+    };
+    pageState.url = new URL(
+      "http://localhost/?lens=review&cols=time-in-ranges.goals&sort=goals-not-met.desc"
+    );
+    nav.address = new URL(pageState.url.href);
+    await render(PeoplePage);
+
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "counted");
+    expect(
+      page
+        .getByTestId("review-row")
+        .elements()
+        .map((each) => each.querySelector("[data-person]")?.getAttribute("data-person"))
+    ).toEqual(order);
+  });
+
+  it("says how many people a filter by a goal not met is still being checked for", async () => {
+    const response = { tenants: [makePerson({ slug: "amy", goals: judged })] };
+    reads.overviews[overviewAt(false)] = {
+      ...response,
+      peopleWithRulesPending: 9,
+      peopleLeftOutPending: 2,
+    };
+    pageState.url = new URL("http://localhost/?filters=goal-not-met");
+    nav.address = new URL(pageState.url.href);
+    await render(PeoplePage);
+
+    await expect
+      .element(page.getByTestId("people-still-checking"))
+      .toMatchTextContent("Still checking 2 people. The list may grow.");
+    await expect.element(page.getByTestId("people-filter")).toMatchTextContent("A goal is not met");
   });
 });

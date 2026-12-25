@@ -1,6 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -17,61 +14,35 @@ public class ProvisionedTeamRemovalAllowlistTests
 {
     private const string Method = nameof(TeamRepository.LockProvisionedRemovalAsync);
 
-    private static readonly string[] ScannedTrees = ["src"];
-
     private static readonly string[] Allowed =
     [
         // The world reset removes the demo clinic's team, read from the demo host's own config, under the clinic lock.
         "src/API/Nocturne.API/Services/Demo/DemoTenantService.cs: DemoTenantService.RemoveClinicTeamAsync",
     ];
 
-    private static readonly IReadOnlyList<string> Callers = Scan();
+    private static readonly AllowlistFence Callers = new(
+        $"{Method} removes any team with no manager's say", Allowed, AllowlistFence.Using(typeof(TeamRepository), Method));
 
     [Fact]
-    public void OnlyTheAllowlistRemovesAProvisionedTeam()
-    {
-        Callers.Except(Allowed).Should().BeEmpty(
-            $"{Method} removes any team with no manager's say; allowlist a new caller here deliberately");
-    }
+    public void OnlyTheAllowlistRemovesAProvisionedTeam() => Callers.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void EveryAllowlistEntryStillCallsIt()
-    {
-        Allowed.Except(Callers).Should().BeEmpty("a stale entry would silently cover a future call in that member");
-    }
+    public void EveryAllowlistEntryStillCallsIt() => Callers.ShouldHaveNoStaleEntry();
 
     [Theory]
-    [InlineData("class C { Task M(DbUnitOfWork u) => TeamRepository.LockProvisionedRemovalAsync(u, id, ct); }", "C.M")]
-    [InlineData("class C { Task M() => Run(async (u, t) => await TeamRepository.LockProvisionedRemovalAsync(u, id, t)); }", "C.M")]
-    [InlineData("class C { void M() => Use(LockProvisionedRemovalAsync); }", "C.M")]
-    [InlineData("class C { Task M(DbUnitOfWork u) => TeamRepository.LockTeamDeletionAsync(u, id, caller, ct); }", null)]
+    [InlineData("class C { Task M(DbUnitOfWork u) => TeamRepository.LockProvisionedRemovalAsync(u, default, default); }", "C.M")]
+    [InlineData("class C { object M() => (Func<DbUnitOfWork, CancellationToken, Task>)(async (u, t) => await TeamRepository.LockProvisionedRemovalAsync(u, default, t)); }", "C.M")]
+    [InlineData("using static Nocturne.Infrastructure.Data.Repositories.TeamRepository;\nclass C { object M() => (Func<DbUnitOfWork, Guid, CancellationToken, object>)LockProvisionedRemovalAsync; }", "C.M")]
+    [InlineData("using T = Nocturne.Infrastructure.Data.Repositories.TeamRepository;\nclass C { Task M(DbUnitOfWork u) => T.LockProvisionedRemovalAsync(u, default, default); }", "C.M")]
+    [InlineData("class C { Task M(DbUnitOfWork u) => TeamRepository.LockTeamDeletionAsync(u); }", null)]
+    [InlineData("class Other { public void LockProvisionedRemovalAsync() { } } class C { void M(Other o) => o.LockProvisionedRemovalAsync(); }", null)]
     public void FindsTheCallingMember(string source, string? expected)
     {
-        var members = CallingMembers(CSharpSyntaxTree.ParseText(source));
+        var found = Callers.FoundIn(new SourceFile("src/X.cs", source), Support);
 
-        if (expected is null)
-            members.Should().BeEmpty();
-        else
-            members.Should().Equal(expected);
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
     }
 
-    /// <summary>The member around every mention of <see cref="Method"/> by name, a lambda counting as the member it is written in.</summary>
-    private static List<string> CallingMembers(SyntaxTree syntax) =>
-        syntax.GetRoot()
-            .DescendantNodes()
-            .Where(node => node switch
-            {
-                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == Method,
-                IdentifierNameSyntax name => name.Identifier.ValueText == Method && name.Parent is not MemberAccessExpressionSyntax,
-                _ => false,
-            })
-            .Select(EnclosingMember.Of)
-            .Distinct()
-            .ToList();
-
-    private static List<string> Scan() =>
-        ScannedTrees.SelectMany(RepoSources.Under)
-            .Where(source => source.Text.Contains(Method, StringComparison.Ordinal))
-            .SelectMany(source => CallingMembers(source.Tree).Select(member => $"{source.Path}: {member}"))
-            .ToList();
+    private const string Support = "global using Nocturne.Infrastructure.Data; global using Nocturne.Infrastructure.Data.Repositories;";
 }

@@ -25,7 +25,7 @@ function barsIn(color: string): { plain: Element[]; hatched: Element[] } {
 
 describe("two series of one colour and one mark in a lane", () => {
   it("differ by texture in the chart: time in range against the in-range part of the ranges stack", async () => {
-    render(ReportView, { report, format, labels: customReportLabels() });
+    await render(ReportView, { report, format, labels: customReportLabels() });
     await expect
       .poll(() => document.querySelectorAll('[data-testid="report-layer-bar"]').length)
       .toBeGreaterThan(0);
@@ -40,7 +40,7 @@ describe("two series of one colour and one mark in a lane", () => {
   });
 
   it("total insulin and total bolus are two layers, which the engine gives two hues, so neither is hatched", async () => {
-    render(ReportView, { report, format, labels: customReportLabels() });
+    await render(ReportView, { report, format, labels: customReportLabels() });
     await expect
       .poll(() => document.querySelectorAll('[data-testid="report-layer-bar"]').length)
       .toBeGreaterThan(0);
@@ -59,7 +59,7 @@ describe("two series of one colour and one mark in a lane", () => {
     });
     expect(plain).toMatchObject({ kind: "solid", color: "var(--glucose-in-range)", texture: null });
 
-    const screen = render(Swatch, { swatch: hatched });
+    const screen = await render(Swatch, { swatch: hatched });
     const el = screen.container.querySelector('[data-texture="cat-1"]');
     expect(el).not.toBeNull();
     expect(getComputedStyle(el!).backgroundImage).toContain("gradient");

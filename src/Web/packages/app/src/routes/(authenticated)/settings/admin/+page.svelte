@@ -5,6 +5,11 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Tabs from "#lib/components/ui/tabs/index.js";
+  import {
+    ConfirmRequest,
+    ConfirmRequestDialog,
+    type ConfirmQuestion,
+  } from "#lib/components/ui/confirm-dialog/index.js";
   import Shield from "@lucide/svelte/icons/shield";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
@@ -19,7 +24,7 @@
   import OidcProvidersTabContent from "#lib/components/admin/OidcProvidersTabContent.svelte";
   import JobsTabContent from "#lib/components/admin/JobsTabContent.svelte";
   import OidcProviderDialog from "#lib/components/admin/OidcProviderDialog.svelte";
-  import { withLockoutOverride } from "#lib/components/admin/lockout-override.js";
+  import { withLockoutOverride } from "#lib/components/admin/lockout-override.svelte.js";
   import { runProviderAction } from "#lib/components/admin/provider-action.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import type {
@@ -59,6 +64,11 @@
   let isProviderDialogOpen = $state(false);
   let editingProvider = $state<OidcProviderResponse | null>(null);
 
+  const deletion = new ConfirmRequest();
+  // Apart from the deletion: a refusal can arrive while the person answers about another provider.
+  const lockout = new ConfirmRequest();
+  const askLockout = (question: ConfirmQuestion) => lockout.ask(question);
+
   function openCreateProviderDialog() {
     editingProvider = null;
     isProviderDialogOpen = true;
@@ -96,8 +106,10 @@
     try {
       const id = editingProvider?.id;
       if (id) {
-        const saved = await withLockoutOverride(editingProvider?.name, (force) =>
-          oidcRemote.update({ id, request: providerData, force })
+        const saved = await withLockoutOverride(
+          editingProvider?.name,
+          (force) => oidcRemote.update({ id, request: providerData, force }),
+          askLockout
         );
         if (!saved) return false;
       } else {
@@ -114,9 +126,14 @@
   async function deleteProvider(p: OidcProviderResponse) {
     const id = p.id;
     if (!id) return;
-    if (!confirm(`Delete provider "${p.name}"?`)) return;
+    const confirmed = await deletion.ask({
+      title: `Delete provider "${p.name}"?`,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return;
     await providerAction(
-      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force })),
+      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force }), askLockout),
       "Failed to delete provider."
     );
   }
@@ -129,7 +146,7 @@
         await oidcRemote.enable(id);
         return true;
       }
-      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }));
+      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }), askLockout);
     }, "Failed to change whether this provider is enabled.");
   }
 
@@ -342,3 +359,6 @@
     onCancel={() => {}}
   />
 </div>
+
+<ConfirmRequestDialog request={deletion} />
+<ConfirmRequestDialog request={lockout} />

@@ -14,8 +14,7 @@ A connection carries several independent streams — glucose, treatments (boluse
 - On a normal background sync each enabled type fetches from `latest_stored_record − 5min` (a small overlap absorbs clock drift).
 - When a type has **no** data yet, it performs an initial backfill over a bounded window (currently 6 months) so a new connection fills in recent history.
 - Profiles and food are small and fetched in full on every sync rather than windowed.
-- Glooko XT (the former Diabnext service, reached by setting the Glooko connector's server to `XT`) exposes one read call over its whole logbook rather than per-type feeds, so a sync reads a single window — from the older of the glucose and treatment resume points to now, a week at a time — and fans every record out into the enabled types. Pump-mode spans (closed loop, attempting, boost, ease-off, and manual inferred between them), safety alerts, consumable changes and the pump-settings profile exist only in its CSV export, which the same sync reads a fortnight at a time when those types are enabled. Its sign-in is a code emailed to the patient, completed once in the connector settings; the resulting year-long token is what every sync presents.
-- Glooko has no per-type resume point, because Glooko itself receives pump data in batches days after the fact. A scheduled sync reads the last day. Every three hours it re-reads a fixed lookback (`lookbackDays`, default 10), and once a day it walks the full 6-month window so anything that arrived late still lands; a walk that fails is retried after an hour, not on the next cycle. A manual sync (range or no range) and the SSV2 cursor mode are unaffected.
+- Glooko has no per-type resume point, because Glooko itself receives pump data in batches days after the fact. A scheduled sync reads the last day. Every three hours it re-reads a fixed lookback (`lookbackDays`, default 10), and once a day it walks the full 6-month window so anything that arrived late still lands; a walk that fails is retried after an hour, not on the next cycle. A manual sync (range or no range) is unaffected, and so is the SSV2 cursor mode, except for its pump modes, which have no cursor and follow the same schedule.
 
 ## Resilient ingestion
 
@@ -27,7 +26,7 @@ Two endpoints force data in on demand, both reusing the stored connector credent
 
 - **Manual sync** — `POST /api/v4/services/connectors/{id}/sync` with a `SyncRequest`. Supplying `to` switches the connector into *explicit-range* mode: it fetches exactly `from`…`to` for the requested `dataTypes`, bypassing the catch-up cursors. With no `from` it reads from the connector's beginning, as far back as the source serves, as a cursor reset with no `from` does. Use this to backfill a specific window of a specific type (e.g. treatments only) without re-pulling everything.
 - **Cursor reset (single tenant)** — `POST /api/v4/services/connectors/{id}/reset-cursor`. Re-pulls history (all types, or a subset) from the beginning, or from an optional `from`. Use this after fixing a connector bug to push corrected data to a tenant. This runs **synchronously**: a full-history re-pull (glucose can be tens of thousands of records) is a multi-minute request, so it may approach or exceed reverse-proxy / browser timeouts on data-heavy tenants — scope it with `from` / `dataTypes` when you can.
-- **Cursor reset (cross-tenant, platform admin)** — `POST /api/v4/admin/connectors/{tenantId}/reset-cursors`. Resets *every* connector configured on a target tenant. Because the fan-out can run for minutes, this is **asynchronous**: it returns `202 Accepted` with a job id immediately, then you poll `GET /api/v4/admin/connectors/jobs/{jobId}` for per-connector progress (and `POST …/jobs/{jobId}/cancel` to stop it). The job outlives the request that started it, so it is not affected by proxy timeouts.
+- **Cursor reset (cross-tenant, platform admin)** — `POST /api/v4/admin/connectors/{tenantId}/reset-cursors`. Resets *every* connector configured on a target tenant. Because the fan-out can run for minutes, this is **asynchronous**: it returns `202 Accepted` with a job id immediately, then you poll `GET /api/v4/admin/connectors/jobs/{jobId}` for per-connector progress (and `POST …/jobs/{jobId}/cancel` to stop it). The job outlives the request that started it, so it is not affected by proxy timeouts, and it continues after a restart of the API. A second reset of the same tenant waits for the first.
 
 All are safe to re-run because of idempotency, below.
 
@@ -51,6 +50,13 @@ A given record normally carries **one** of these keys, not both.
 Clients that integrate over the REST API supply their own stable identifier on each write, scoped by `dataSource`. On create, if a record with the same `(dataSource, syncIdentifier)` already exists, the endpoint updates that record in place — an idempotent upsert — instead of inserting a duplicate. Enforced by a unique index on `(tenant_id, data_source, sync_identifier)`.
 
 Use this when **you** control the writer and can guarantee a stable ID that survives retries.
+
+A pump and an app can both report the same bolus or carbs. Nocturne links the two records and lists one. To delete by key:
+
+- `DELETE .../by-sync-id` deletes the dose: your record and every copy of it from other sources.
+- `DELETE .../by-sync-id/own` withdraws only your record. A copy from another source stays and counts. Boluses and carb intakes have this operation. Basal injections have it too, but two reports of one basal injection are not linked: both are listed until you withdraw yours. Use it when your app replaces its own provisional record with the one from the pump.
+
+After either one, a create with the same key does not bring the record back.
 
 #### `legacyId` — content-derived
 

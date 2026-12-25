@@ -148,7 +148,8 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
 
     /// <summary>
     /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream entry, <c>isValid</c> included. The raw
-    /// quality and sensor status are hashed only when one is present, so an unflagged entry keeps its stored hash.
+    /// quality and sensor status, and the side of the sensor's range, are hashed only when present, so an
+    /// unflagged entry keeps its stored hash.
     /// </summary>
     internal static string UpstreamFingerprint(Entry e)
     {
@@ -159,6 +160,8 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         ];
         if (e.Quality is not null || e.SensorStatus is not null)
             fields = [.. fields, "quality", e.Quality, e.SensorStatus];
+        if (e.OutsideSensorRange is not null)
+            fields = [.. fields, "outsideSensorRange", e.OutsideSensorRange];
 
         return DecomposerBase.Fingerprint(fields);
     }

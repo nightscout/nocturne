@@ -43,10 +43,10 @@ public class ConnectorAdminController : ControllerBase
     }
 
     /// <summary>
-    /// List the connectors a target tenant has configured, with their last-sync and health state.
+    /// List the connectors a target tenant has configured, with their last sync and status.
     /// </summary>
     /// <remarks>
-    /// Lets an admin inspect the data gap (last successful sync, health, last error) before deciding
+    /// Lets an admin inspect the data gap (last successful sync, status, last error) before deciding
     /// to reset cursors.
     /// </remarks>
     /// <param name="tenantId">The target tenant.</param>

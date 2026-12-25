@@ -1,7 +1,8 @@
 name: Publish Helm chart
 
 # Publishes deploy/helm/nocturne to oci://ghcr.io/nightscout/charts on:
-#   - any branch push touching chart files or this workflow
+#   - any branch push touching chart files or this workflow, except the merge queue's temporary
+#     branches, whose commits may never reach main
 #   - tags `v*` (note: tag pushes are also filtered by `paths:` — if a tag's
 #     commit didn't touch chart files, use `workflow_dispatch` to publish)
 #   - manual dispatch
@@ -16,7 +17,7 @@ name: Publish Helm chart
 # anonymous `helm pull` and ArgoCD reads.
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!gh-readonly-queue/**']
     tags: ['v*']
     paths:
       - 'deploy/helm/**'

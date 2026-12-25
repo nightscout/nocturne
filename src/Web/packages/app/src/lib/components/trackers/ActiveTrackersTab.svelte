@@ -11,6 +11,7 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import Plus from "@lucide/svelte/icons/plus";
   import Check from "@lucide/svelte/icons/check";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Droplet from "@lucide/svelte/icons/droplet";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -29,6 +30,7 @@
     openStartDialog: (def: TrackerDefinitionDto) => void;
     openCompleteDialog: (id: string) => void;
     openReservoirReportDialog: () => void;
+    openEditRunDialog: (run: TrackerInstanceDto) => void;
     openDeleteInstanceDialog: (id: string) => void;
     getInstanceLevel: (instance: TrackerInstanceDto) => NotificationUrgency | null;
     getTimeRemaining: (instance: TrackerInstanceDto) => number | undefined;
@@ -42,6 +44,7 @@
     openStartDialog,
     openCompleteDialog,
     openReservoirReportDialog,
+    openEditRunDialog,
     openDeleteInstanceDialog,
     getInstanceLevel,
     getTimeRemaining,
@@ -115,9 +118,8 @@
                 <div class="min-w-0">
                   <div class="font-medium break-words">{instance.definitionName}</div>
                   <div class="text-sm text-muted-foreground break-words">
-                    {formatAge(instance.ageHours ?? 0)} old · Started {formatDate(
-                      instance.startedAt
-                    )}
+                    {formatAge(instance.ageHours ?? 0)} old · Started
+                    {formatDate(instance.startedAt)}
                     {#if instance.startNotes}
                       · {instance.startNotes}
                     {/if}
@@ -125,7 +127,10 @@
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2 @md:shrink-0 @md:flex-nowrap">
-                {#if definitions.find((d: TrackerDefinitionDto) => d.id === instance.definitionId)?.category === TrackerCategory.Reservoir}
+                {#if
+                  definitions.find((d: TrackerDefinitionDto) => d.id === instance.definitionId)
+                    ?.category === TrackerCategory.Reservoir
+                }
                   <Button
                     variant="outline"
                     size="touch-sm"
@@ -149,7 +154,16 @@
                 <Button
                   variant="ghost"
                   size="icon-touch"
+                  onclick={() => openEditRunDialog(instance)}
+                  aria-label="Edit {instance.definitionName}"
+                >
+                  <Pencil class="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-touch"
                   onclick={() => openDeleteInstanceDialog(instance.id!)}
+                  aria-label="Delete {instance.definitionName}"
                 >
                   <Trash2 class="h-4 w-4" />
                 </Button>

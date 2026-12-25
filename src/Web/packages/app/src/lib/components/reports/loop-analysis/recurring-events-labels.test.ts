@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  LowAfterDoseCause,
   RecurringEventBreakdownKind,
   RecurringEventKind,
+  RecurringEventMealSlot,
   RecurringEventNotCheckedReason,
+  RecurringEventTimeOfDay,
   type RecurringEventResult,
 } from "#lib/api/index.js";
 import {
-  bolusTiming,
   breakdownLines,
   comparedText,
   countAxisEnd,
@@ -146,26 +148,63 @@ describe("breakdownLines", () => {
     ]);
   });
 
+  it("states each cause in the words the occurrence has for it", () => {
+    for (const cause of Object.values(LowAfterDoseCause)) {
+      const [figure] = occurrenceFigures({ cause });
+      expect(
+        breakdownLines(
+          { kind: RecurringEventBreakdownKind.Cause, of: 3, buckets: [{ count: 2, cause }] },
+          3,
+          rules
+        )
+      ).toEqual([`2 of 3 came ${figure.replace("After", "after")}.`]);
+    }
+  });
+
+  it.each(Object.values(RecurringEventTimeOfDay))("states the hours of the %s", (timeOfDay) => {
+    const lines = breakdownLines(
+      { kind: RecurringEventBreakdownKind.TimeOfDay, of: 3, buckets: [{ count: 2, timeOfDay }] },
+      3,
+      rules
+    );
+    expect(lines).toEqual([expect.stringMatching(/^2 of 3 occurred from .+ to .+\.$/)]);
+  });
+
+  it.each([
+    [RecurringEventMealSlot.Breakfast, /^2 of 3 occurred at breakfast time, from .+ to .+\.$/],
+    [RecurringEventMealSlot.Lunch, /^2 of 3 occurred at lunch time, from .+ to .+\.$/],
+    [RecurringEventMealSlot.Dinner, /^2 of 3 occurred at dinner time, from .+ to .+\.$/],
+    [RecurringEventMealSlot.Other, /^2 of 3 occurred outside meal times\.$/],
+    [undefined, /^2 of 3 occurred outside meal times\.$/],
+  ])("states the meal time %s", (mealSlot, sentence) => {
+    const lines = breakdownLines(
+      { kind: RecurringEventBreakdownKind.MealSlot, of: 3, buckets: [{ count: 2, mealSlot }] },
+      3,
+      rules
+    );
+    expect(lines).toEqual([expect.stringMatching(sentence)]);
+  });
+
   it("shows nothing without a breakdown", () => {
     expect(breakdownLines(undefined, 0, rules)).toEqual([]);
   });
 });
 
-describe("bolusTiming", () => {
+describe("occurrenceFigures", () => {
   it.each([
     [-30, "30 minutes before the rise started"],
     [-1, "1 minute before the rise started"],
     [0, "when the rise started"],
     [1, "1 minute after the rise started"],
     [10, "10 minutes after the rise started"],
-  ])("reads %d minutes from the rise as %s", (minutes, text) => {
-    expect(bolusTiming(minutes)).toBe(text);
+  ])("states a bolus %d minutes from the rise as %s", (manualBolusMinutesFromRise, text) => {
+    expect(occurrenceFigures({ manualBolusUnits: 2, manualBolusMinutesFromRise })).toEqual([
+      `Manual bolus 2.00 U, ${text}`,
+    ]);
   });
 
-  it("is how an occurrence states its bolus", () => {
-    expect(occurrenceFigures({ manualBolusUnits: 2, manualBolusMinutesFromRise: 10 })).toContain(
-      "Manual bolus 2.00 U, 10 minutes after the rise started"
-    );
+  it.each(Object.values(LowAfterDoseCause))("names the cause %s as a line of its own", (cause) => {
+    expect(occurrenceFigures({ cause })).toEqual([expect.stringMatching(/^After /)]);
   });
 });
 
@@ -185,6 +224,12 @@ describe("comparedText", () => {
     );
     expect(comparedText(result({ count: 0, perWeek: 0 }))).toBe(
       "Compared range: 0 times, 0.00 each week."
+    );
+  });
+
+  it("says that a range with no rate has none", () => {
+    expect(comparedText(result({ count: 2, perWeek: undefined }))).toBe(
+      "Compared range: 2 times, no rate for each week."
     );
   });
 

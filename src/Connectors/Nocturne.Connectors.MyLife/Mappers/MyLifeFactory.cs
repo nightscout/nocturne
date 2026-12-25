@@ -16,6 +16,15 @@ internal static class MyLifeFactory
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<MyLifeConnectorConfiguration>();
 
+    /// <summary>The legacy id of the records of the event with <paramref name="eventKey"/>, but for a glucose reading, a basal and an implied site change.</summary>
+    internal static string TreatmentId(string eventKey) => LegacyIds.Of("treatment", eventKey);
+
+    /// <summary>The legacy id of the site change that the needle priming with <paramref name="eventKey"/> implies.</summary>
+    internal static string SiteChangeId(string eventKey) => $"{TreatmentId(eventKey)}-sitechange";
+
+    /// <summary>The legacy id of the glucose reading of the event with <paramref name="eventKey"/>.</summary>
+    internal static string ReadingId(string eventKey) => LegacyIds.Of("entry", eventKey);
+
     internal static T CreateBase<T>(MyLifeEvent ev)
         where T : IV4Record, new()
     {
@@ -24,7 +33,7 @@ internal static class MyLifeFactory
         return new T
         {
             Timestamp = timestamp.UtcDateTime,
-            LegacyId = LegacyIds.Of("treatment", MyLifeMapperHelpers.BuildEventKey(ev)),
+            LegacyId = TreatmentId(MyLifeMapperHelpers.BuildEventKey(ev)),
         };
     }
 
@@ -35,7 +44,7 @@ internal static class MyLifeFactory
         return new SensorGlucose
         {
             Timestamp = timestamp.UtcDateTime,
-            LegacyId = LegacyIds.Of("entry", MyLifeMapperHelpers.BuildEventKey(ev)),
+            LegacyId = ReadingId(MyLifeMapperHelpers.BuildEventKey(ev)),
             Mgdl = mgdl,
         };
     }

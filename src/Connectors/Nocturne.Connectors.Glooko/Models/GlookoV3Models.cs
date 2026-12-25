@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
 
@@ -103,7 +104,6 @@ public class GlookoV3Series
     [JsonPropertyName("pumpCamapsPumpDeliverySuspendedMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsPumpDeliverySuspendedMode { get; set; }
     [JsonPropertyName("pumpCamapsNoPumpConnectivityMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsNoPumpConnectivityMode { get; set; }
     [JsonPropertyName("pumpCamapsBluetoothTurnedOffMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsBluetoothTurnedOffMode { get; set; }
-    [JsonPropertyName("pumpCamapsNoCgmMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsNoCgmMode { get; set; }
 
     // Pump mode series — Control-IQ
     [JsonPropertyName("pumpControliqAutomaticMode")] public GlookoV3PumpModeDataPoint[]? PumpControliqAutomaticMode { get; set; }
@@ -192,10 +192,10 @@ public class GlookoV3GlucoseDataPoint : GlookoV3DataPointBase
 public class GlookoV3BolusDataPoint : GlookoV3DataPointBase
 {
     /// <summary>
-    ///     Insulin units delivered
+    ///     The value Glooko draws for the bolus. No captured answer shows if it is the delivered amount.
     /// </summary>
     [JsonPropertyName("y")]
-    public double Y { get; set; }
+    public double? Y { get; set; }
 
     /// <summary>
     ///     Bolus type label
@@ -270,9 +270,9 @@ public class GlookoV3InsulinDataPoint : GlookoV3DataPointBase
     public bool? Delivered { get; set; }
 
     /// <summary>
-    ///     Gets the insulin dose, preferring Value, then Y.
+    ///     Gets the insulin dose, preferring Value, then Y. Null when Glooko sent neither.
     /// </summary>
-    public double ActualUnits => Value ?? Y ?? 0;
+    public double? ActualUnits => Value ?? Y;
 
     /// <summary>
     ///     Gets the insulin name, preferring Name, then Label.
@@ -289,6 +289,7 @@ public class GlookoV3BasalDataPoint : GlookoV3DataPointBase
     ///     Basal rate (U/hr)
     /// </summary>
     [JsonPropertyName("y")]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
     public double? Y { get; set; }
 
     /// <summary>

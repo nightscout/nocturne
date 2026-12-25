@@ -54,9 +54,7 @@
   });
 
   const lastUpdateText = $derived(
-    realtimeStore.timeSinceUpdate
-      ? relativeAge(realtimeStore.lastUpdated, { now: realtimeStore.now })
-      : "Never"
+    relativeAge(realtimeStore.lastUpdated, { now: realtimeStore.now, fallback: "Unknown" })
   );
 </script>
 

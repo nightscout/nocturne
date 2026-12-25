@@ -46,6 +46,9 @@ describe("the sort names", () => {
     expect(sortChoiceLabel(ascending(PeopleSortColumn.Glucose), true)).toBe(
       "Glucose, lowest first"
     );
+    expect(sortChoiceLabel(descending(PeopleSortColumn.GoalsNotMet), true)).toBe(
+      "Goals not met, highest first"
+    );
     expect(sortChoiceLabel(descending(PeopleSortColumn.TimeBelow), true, { low: 70 })).toBe(
       "Below 70, highest first"
     );

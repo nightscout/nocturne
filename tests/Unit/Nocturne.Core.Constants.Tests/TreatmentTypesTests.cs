@@ -13,6 +13,18 @@ public class TreatmentTypesTests
     }
 
     [Theory]
+    [InlineData("Temp Basal", true)]
+    [InlineData(" temp basal start ", true)]
+    [InlineData("TEMPBASAL", true)]
+    [InlineData("Correction Bolus", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsTempBasal_ReadsEverySpellingInAnyCase(string? eventType, bool tempBasal)
+    {
+        TreatmentTypes.IsTempBasal(eventType).Should().Be(tempBasal);
+    }
+
+    [Theory]
     [InlineData(TreatmentTypes.TemporaryOverride, "Temporary Override")]
     [InlineData(TreatmentTypes.TemporaryOverrideCancel, "Temporary Override Cancel")]
     [InlineData(TreatmentTypes.TemporaryTarget, "Temporary Target")]

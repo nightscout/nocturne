@@ -45,7 +45,7 @@ internal static class FlexibleNumberReader
                 )
                     return result;
 
-                return TryParseDouble(stringValue, out var parsed) ? RoundToInt(parsed) : null;
+                return SourceNumber.TryParseInvariant(stringValue, out var parsed) ? RoundToInt(parsed) : null;
 
             case JsonTokenType.StartObject:
             case JsonTokenType.StartArray:
@@ -83,7 +83,7 @@ internal static class FlexibleNumberReader
                 )
                     return result;
 
-                return TryParseDouble(stringValue, out var parsed) ? RoundToLong(parsed) : null;
+                return SourceNumber.TryParseInvariant(stringValue, out var parsed) ? RoundToLong(parsed) : null;
 
             case JsonTokenType.StartObject:
             case JsonTokenType.StartArray:
@@ -109,9 +109,7 @@ internal static class FlexibleNumberReader
                 if (string.IsNullOrWhiteSpace(stringValue))
                     return null;
 
-                return TryParseDouble(stringValue, out var parsed) && double.IsFinite(parsed)
-                    ? parsed
-                    : null;
+                return SourceNumber.TryParseInvariant(stringValue, out var parsed) ? parsed : null;
 
             case JsonTokenType.StartObject:
             case JsonTokenType.StartArray:
@@ -153,9 +151,6 @@ internal static class FlexibleNumberReader
                 return null;
         }
     }
-
-    private static bool TryParseDouble(string value, out double result) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
 
     private static int? RoundToInt(double value)
     {
@@ -323,6 +318,25 @@ public class FlexibleNullableDoubleConverter : JsonConverter<double?>
         {
             writer.WriteNullValue();
         }
+    }
+}
+
+/// <summary>
+/// <see cref="FlexibleNullableDoubleConverter"/> for a field where a value that is there and is not a finite
+/// number must be told from one that is not there: the first reads as <see cref="double.NaN"/>, and null and
+/// blank text as null. The setter of the property takes the NaN and never holds it.
+/// </summary>
+public sealed class UnreadableAsNaNConverter : FlexibleNullableDoubleConverter
+{
+    public override double? Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options
+    )
+    {
+        var absent = reader.TokenType == JsonTokenType.Null
+            || (reader.TokenType == JsonTokenType.String && string.IsNullOrWhiteSpace(reader.GetString()));
+        return FlexibleNumberReader.ReadDouble(ref reader) ?? (absent ? null : double.NaN);
     }
 }
 

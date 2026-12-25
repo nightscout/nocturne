@@ -409,7 +409,7 @@ public class TenantIsolationTests
     {
         var (service, _, alarmClients, _, _, _, _) = CreateBroadcastService(TenantA);
 
-        await service.BroadcastClearAlarmAsync(new NotificationBase { Title = "Clear" });
+        await service.BroadcastClearAlarmAsync(new NotificationBase { Title = "Clear" }, AlarmClearReach.Every);
 
         alarmClients.Verify(c => c.Group($"{TenantAId}:alarm-subscribers"), Times.Once);
     }

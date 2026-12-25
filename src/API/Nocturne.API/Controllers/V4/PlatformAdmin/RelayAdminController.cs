@@ -91,7 +91,7 @@ public class RelayAdminController(
     public async Task<IActionResult> SetRelaySignIn([FromBody] RelaySignInSwitchRequest request, CancellationToken ct)
     {
         await signInSwitch.SetAsync(request.On, ct);
-        await signIn.ReconcileProviderAsync(await store.ReadAsync(ct), ct);
+        await signIn.ReconcileProviderAsync(await store.ReadAsync(ct), ct, refreshDiscovery: false);
         return NoContent();
     }
 

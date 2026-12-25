@@ -40,18 +40,6 @@ public record DevicePollResult
 }
 
 /// <summary>
-/// Result of a token refresh operation
-/// </summary>
-public record TokenRefreshResult
-{
-    /// <summary>Whether the refresh was successful</summary>
-    public required bool Success { get; init; }
-
-    /// <summary>Error message if not successful</summary>
-    public string? Error { get; init; }
-}
-
-/// <summary>
 /// Service for handling OAuth authentication flows for the widget
 /// </summary>
 public interface IOAuthService
@@ -75,18 +63,11 @@ public interface IOAuthService
     /// <returns>The poll result indicating success, pending, or failure</returns>
     Task<DevicePollResult> PollForAuthorizationAsync();
 
-    /// <summary>
-    /// Refreshes the access token using the stored refresh token.
-    /// Should be called before the access token expires.
-    /// </summary>
-    /// <returns>The refresh result</returns>
-    Task<TokenRefreshResult> RefreshTokenAsync();
+    /// <inheritdoc cref="OAuthTokens.GetValidAsync"/>
+    Task<NocturneCredentials?> GetValidCredentialsAsync(CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Ensures we have a valid access token, refreshing if necessary.
-    /// </summary>
-    /// <returns>True if we have valid credentials, false otherwise</returns>
-    Task<bool> EnsureValidTokenAsync();
+    /// <inheritdoc cref="OAuthTokens.GetAsync(string, CancellationToken)"/>
+    Task<HttpResponseMessage> GetAsync(string path, CancellationToken cancellationToken);
 
     /// <summary>
     /// Signs out by revoking the tokens and clearing credentials.

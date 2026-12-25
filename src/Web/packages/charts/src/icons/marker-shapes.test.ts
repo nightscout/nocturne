@@ -10,15 +10,15 @@ import {
 } from "./marker-shapes";
 
 /**
- * Line box of an 8px label, the tallest the markers draw: measured at 8.8px
- * rendered, rounded up. Two rows closer than this touch.
+ * Line box of an 8px label, the tallest the markers draw: measured at 8.8px rendered, rounded up.
+ * Two rows closer than this touch.
  */
 const LABEL_LINE_HEIGHT = 9;
 
 /**
- * How far above the baseline a label may sit. The rows clear the chart's own
- * IOB/COB track and hang over the glucose track above it, which is intended and
- * unclipped; this only pins them to the marker rather than the chart.
+ * How far above the baseline a label may sit. The rows clear the chart's own IOB/COB track and hang
+ * over the glucose track above it, which is intended and unclipped; this only pins them to the
+ * marker rather than the chart.
  */
 const LABEL_MAX_RISE = 40;
 
@@ -94,9 +94,7 @@ describe("marker shapes", () => {
     expect(BOLUS_LABEL_Y).toBeLessThan(-MARKER_HEIGHT);
 
     // The bolus row sits a full line clear of the carb row beneath it.
-    expect(CARB_LABEL_Y - BOLUS_LABEL_Y).toBeGreaterThanOrEqual(
-      LABEL_LINE_HEIGHT
-    );
+    expect(CARB_LABEL_Y - BOLUS_LABEL_Y).toBeGreaterThanOrEqual(LABEL_LINE_HEIGHT);
 
     for (const row of [CARB_LABEL_Y, BOLUS_LABEL_Y]) {
       expect(row).toBeGreaterThan(-LABEL_MAX_RISE);

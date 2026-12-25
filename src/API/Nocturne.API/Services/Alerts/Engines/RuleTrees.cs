@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Alerts.Engines;
 /// <summary>One leaf of a rule's condition tree as the engine reads it.</summary>
 /// <param name="Kind">The leaf's kind, or null for one this host does not know.</param>
 /// <param name="Params">The operands the engine decoded, or JSON null when there are none.</param>
-internal readonly record struct ConditionLeaf(AlertConditionType? Kind, JsonElement Params)
+/// <param name="Path">The leaf's condition path (docs/alerts/engine-semantics.md §2.3).</param>
+internal readonly record struct ConditionLeaf(AlertConditionType? Kind, JsonElement Params, string Path = "")
 {
     /// <summary>The operand <paramref name="name"/> as a GUID, or null when absent or not one.</summary>
     public Guid? GuidParam(string name) =>
@@ -79,6 +80,8 @@ internal static class RuleTrees
 
     private static readonly ConcurrentDictionary<NextChangeKey, bool> NextChangeVerdicts = new();
 
+    private static readonly ConcurrentDictionary<NextChangeKey, bool> FollowsRangeVerdicts = new();
+
     private static readonly ConcurrentDictionary<DescriptionKey, IReadOnlyList<string>> FactsRead = new();
 
     /// <summary>
@@ -98,14 +101,34 @@ internal static class RuleTrees
     public static IReadOnlyList<ConditionLeaf> Leaves(AlertConditionType type, string conditionParams) =>
         Describe(type, conditionParams, null).Body;
 
+    /// <summary>The leaves of the auto-resolve tree <paramref name="autoResolveParams"/>, null for none.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<ConditionLeaf> AutoResolveLeaves(string? autoResolveParams) =>
+        string.IsNullOrWhiteSpace(autoResolveParams)
+            ? []
+            : Describe(AlertConditionType.Composite, "{}", autoResolveParams).All;
+
+    /// <summary>The leaves of the smart-snooze list <paramref name="conditions"/>, under its reserved root.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<ConditionLeaf> SnoozeLeaves(JsonElement conditions)
+    {
+        var root = AlertConditionTypeNames.ToWireString(AlertConditionType.Composite);
+        return [.. Leaves(AlertConditionType.Composite, SmartSnoozeConditions.AndBody(conditions))
+            .Select(leaf => leaf with { Path = AlertConditionTypeNames.SnoozePathRoot + leaf.Path[root.Length..] })];
+    }
+
     /// <summary>
     /// Whether the body stored as <paramref name="conditionParams"/> cannot be true while every leaf of
     /// <paramref name="kind"/> is unknown.
     /// </summary>
     /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
     public static bool BodyNeeds(AlertConditionType type, string conditionParams, AlertConditionType kind) =>
-        Describe(type, conditionParams, null).Tree is { } tree
-        && Needs(tree, AlertConditionTypeNames.ToWireString(kind)).True;
+        BodyNeeds(type, conditionParams, leaf => leaf.Kind == kind);
+
+    /// <summary>As <see cref="BodyNeeds(AlertConditionType, string, AlertConditionType)"/>, for the leaves <paramref name="unknown"/> picks.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static bool BodyNeeds(AlertConditionType type, string conditionParams, Func<ConditionLeaf, bool> unknown) =>
+        Describe(type, conditionParams, null).Tree is { } tree && Needs(tree, unknown).True;
 
     /// <summary>The rule ids the <c>alert_state</c> leaves among <paramref name="leaves"/> name.</summary>
     public static IEnumerable<Guid> AlertStateTargets(IEnumerable<ConditionLeaf> leaves) =>
@@ -163,6 +186,30 @@ internal static class RuleTrees
         return waits;
     }
 
+    /// <summary>
+    /// Whether the rule reads the target range and is not evaluated on the wall clock, so the sweep
+    /// evaluates it only where the range can have moved (docs/alerts/engine-semantics.md §5.1). Kept per condition, as descriptions are.
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static bool FollowsTargetRange(AlertRuleSnapshot rule)
+    {
+        if (!Reads(rule).Contains(ContextFactWrites.TargetRange))
+            return false;
+
+        var key = new NextChangeKey(
+            new DescriptionKey(
+                rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled ? rule.AutoResolveParams : null),
+            rule.OnUnknown);
+        if (FollowsRangeVerdicts.TryGetValue(key, out var kept))
+            return kept;
+
+        var follows = !ReferencesWallClock(rule);
+        if (FollowsRangeVerdicts.Count >= CacheLimit)
+            FollowsRangeVerdicts.Clear();
+        FollowsRangeVerdicts[key] = follows;
+        return follows;
+    }
+
     private static RustRuleConditionsRequest ConditionsRequest(AlertRuleSnapshot rule) => new()
     {
         ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),
@@ -208,6 +255,7 @@ internal static class RuleTrees
     {
         Descriptions.Clear();
         NextChangeVerdicts.Clear();
+        FollowsRangeVerdicts.Clear();
         FactsRead.Clear();
     }
 
@@ -249,13 +297,9 @@ internal static class RuleTrees
         if (node.ValueKind != JsonValueKind.Object)
             return;
 
-        if (node.TryGetProperty("leaf_id", out _))
+        if (LeafOf(node) is { } leaf)
         {
-            var kind = node.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
-                ? AlertConditionTypeNames.FromWireString(k.GetString()!)
-                : null;
-            var operands = node.TryGetProperty("params", out var p) ? p.Clone() : default;
-            leaves.Add(new ConditionLeaf(kind, operands));
+            leaves.Add(leaf);
             return;
         }
 
@@ -268,19 +312,32 @@ internal static class RuleTrees
             Collect(only, leaves);
     }
 
+    /// <summary>The leaf <paramref name="node"/> is, or null for a container.</summary>
+    private static ConditionLeaf? LeafOf(JsonElement node)
+    {
+        if (!node.TryGetProperty("leaf_id", out _))
+            return null;
+        var kind = node.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
+            ? AlertConditionTypeNames.FromWireString(k.GetString()!)
+            : null;
+        var operands = node.TryGetProperty("params", out var p) ? p.Clone() : default;
+        var path = node.TryGetProperty("path", out var at) && at.ValueKind == JsonValueKind.String ? at.GetString()! : "";
+        return new ConditionLeaf(kind, operands, path);
+    }
+
     /// <summary>
     /// Whether <paramref name="node"/> cannot be true (<c>True</c>), and whether it cannot be false
-    /// (<c>False</c>), while every leaf of <paramref name="kind"/> is unknown. The engine evaluates in three
+    /// (<c>False</c>), while every leaf <paramref name="unknown"/> picks is unknown. The engine evaluates in three
     /// values, so an unknown leaf leaves a node unknown unless the other conditions decide it, and a "not"
     /// swaps the two.
     /// </summary>
     /// <param name="node">A node of a <c>describe</c> tree.</param>
-    /// <param name="kind">The leaf kind's wire name.</param>
-    private static (bool True, bool False) Needs(JsonElement node, string kind)
+    /// <param name="unknown">Whether a leaf is unknown.</param>
+    private static (bool True, bool False) Needs(JsonElement node, Func<ConditionLeaf, bool> unknown)
     {
-        if (node.TryGetProperty("leaf_id", out _))
+        if (LeafOf(node) is { } leaf)
         {
-            var needs = node.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String && k.GetString() == kind;
+            var needs = unknown(leaf);
             return (needs, needs);
         }
         var type = node.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
@@ -288,7 +345,7 @@ internal static class RuleTrees
         {
             if (only.ValueKind != JsonValueKind.Object)
                 return (false, false);
-            var child = Needs(only, kind);
+            var child = Needs(only, unknown);
             return type switch
             {
                 "not" => (child.False, child.True),
@@ -301,7 +358,7 @@ internal static class RuleTrees
             return (false, false);
         var conditions = children.EnumerateArray()
             .Where(c => c.ValueKind == JsonValueKind.Object)
-            .Select(c => Needs(c, kind))
+            .Select(c => Needs(c, unknown))
             .ToList();
         var op = node.TryGetProperty("operator", out var o) && o.ValueKind == JsonValueKind.String ? o.GetString() : null;
         return op switch

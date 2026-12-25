@@ -33,6 +33,7 @@ public static class DuplicateCopyFill
         (typeof(TempBasal), nameof(TempBasal.OriginEvidence)),
         (typeof(SensorGlucose), nameof(SensorGlucose.Quality)),
         (typeof(SensorGlucose), nameof(SensorGlucose.SensorStatus)),
+        (typeof(SensorGlucose), nameof(SensorGlucose.OutsideSensorRange)),
         (typeof(DeviceEvent), nameof(DeviceEvent.LatestPossibleMills)),
     ];
 

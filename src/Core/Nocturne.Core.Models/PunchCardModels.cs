@@ -31,6 +31,13 @@ public class PunchCardDay
     /// of it (<see cref="CoveragePercent"/>), so its figures rest on too little data.
     /// </summary>
     public bool IsLowCoverage { get; set; }
+
+    /// <summary>
+    /// Statistics leave out every reading of the day, as <see cref="StateSpanCategory.DataExclusion"/> spans cover
+    /// them: the day has no figures, but it is not a day without data. Always false for a reader without glucose access.
+    /// </summary>
+    public bool HasOnlyExcludedReadings { get; set; }
+
     public int InRangeCount { get; set; }
     public int VeryLowCount { get; set; }
     public int LowCount { get; set; }
@@ -54,14 +61,24 @@ public class PunchCardDay
     /// <summary>Mean of every reading that day, mg/dL.</summary>
     public double AverageGlucose { get; set; }
 
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     public double TotalCarbs { get; set; }
     public double TotalInsulin { get; set; }
     public double TotalBolus { get; set; }
     public double TotalBasal { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for this day's <see cref="TotalBasal"/>.</summary>
+    public bool IsBasalEstimated { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for this day.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <inheritdoc cref="TreatmentSummary.CarbToInsulinRatio"/>
     public double? CarbToInsulinRatio { get; set; }
 
-    /// <summary>Sorted glucose readings for the day (mills + mg/dL only) for the profile-line view.</summary>
+    /// <summary>Sorted glucose readings for the day for the profile-line view.</summary>
     public List<PunchCardEntry> Entries { get; set; } = new();
 }
 
@@ -70,6 +87,9 @@ public class PunchCardEntry
 {
     public long Mills { get; set; }
     public double Mgdl { get; set; }
+
+    /// <inheritdoc cref="GlucosePointDto.StartsRun"/>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>Month-level summary aggregated across the days that had data.</summary>
@@ -84,15 +104,22 @@ public class PunchCardMonthSummary
     public double VeryHighPercent { get; set; }
     public double AvgGlucose { get; set; }
 
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     /// <summary>
-    /// Total daily dose in units: the month's insulin over the calendar days the requested range
-    /// covers in it up to and including the tenant's today, whether or not the sensor read on those
-    /// days. Null when no insulin was recorded. Absent with the whole summary for a month with no readings.
+    /// Total daily dose in units: the insulin of the calendar days the requested range covers in the month and that
+    /// are over in the tenant's timezone, divided by those days, whether or not the sensor read on them. Today is in
+    /// neither. Null when none of those days is over, or no insulin was recorded on them. Absent with the whole
+    /// summary for a month with no readings.
     /// </summary>
     public double? Tdd { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, over the days of <see cref="Tdd"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <summary>
-    /// Carbs per calendar day over the same days as <see cref="Tdd"/>. Null when no carbs were recorded.
+    /// Carbs per calendar day over the same days as <see cref="Tdd"/>, and null as it is.
     /// </summary>
     public double? AvgDailyCarbs { get; set; }
 }
@@ -135,7 +162,7 @@ public class PunchCardResponse
     public double GlobalMaxInsulin { get; set; }
     public double GlobalMaxCarbInsulinDiff { get; set; }
 
-    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="PunchCardDay.TotalBasal"/>.</summary>
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for the basal of all the days; each says it for its own (<see cref="PunchCardDay.IsBasalEstimated"/>).</summary>
     public bool IsBasalEstimated { get; set; }
 
     /// <summary>Why <see cref="Months"/> is empty; null when the tenant's timezone resolved.</summary>

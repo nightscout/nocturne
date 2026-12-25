@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-without-glucose",
+  "description": "a rule that reads no glucose has a gap only where it was held: not when readings stop, not when it is not evaluated, and from the hold's start when its own fact goes",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "reservoir_units": 10,
+        "has_ever_pump_snapshot": true
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T15:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "reservoir_units": 10,
+        "has_ever_pump_snapshot": true
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T15:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T15:05:00Z",
+        "last_reading_at": "2026-01-05T15:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T15:35:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T15:35:00Z",
+        "last_reading_at": "2026-01-05T15:35:00Z",
+        "reservoir_units": 10,
+        "has_ever_pump_snapshot": true
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T15:40:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T15:40:00Z",
+        "last_reading_at": "2026-01-05T15:40:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T16:10:30Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T16:10:00Z",
+        "last_reading_at": "2026-01-05T16:10:00Z",
+        "reservoir_units": 10,
+        "has_ever_pump_snapshot": true
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T16:11:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T16:20:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T16:20:00Z",
+        "last_reading_at": "2026-01-05T16:20:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T17:00:00Z",
+        "last_reading_at": "2026-01-05T17:00:00Z",
+        "reservoir_units": 30,
+        "has_ever_pump_snapshot": true
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "reservoir",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 20
+        }
+      },
+      "context": {
+        "latest_value": 120,
+        "latest_timestamp": "2026-01-05T17:05:00Z",
+        "last_reading_at": "2026-01-05T17:05:00Z",
+        "reservoir_units": 10,
+        "has_ever_pump_snapshot": true
+      }
+    }
+  ]
+}

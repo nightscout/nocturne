@@ -51,6 +51,9 @@ internal sealed class PreBolusSplittingNightscout(bool v15_0_8 = true) : HttpMes
     /// <summary>When set, a DELETE is answered as done and removes nothing.</summary>
     public bool KeepOnDelete { get; set; }
 
+    /// <summary>A DELETE whose unescaped query this matches is answered 500 and removes nothing.</summary>
+    public Func<string, bool>? FailsDelete { get; set; }
+
     /// <summary>Every document as a read serves it.</summary>
     public string Served() => Serve(Documents);
 
@@ -60,6 +63,9 @@ internal sealed class PreBolusSplittingNightscout(bool v15_0_8 = true) : HttpMes
         var uri = request.RequestUri!;
         if (request.Method == HttpMethod.Get && uri.AbsolutePath == Path + ".json")
             return Json(Serve(Find(Uri.UnescapeDataString(uri.Query))));
+
+        if (request.Method == HttpMethod.Delete && FailsDelete?.Invoke(Uri.UnescapeDataString(uri.Query)) == true)
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
 
         if (request.Method == HttpMethod.Delete && uri.AbsolutePath.TrimEnd('/') == Path)
             return Removed(Find(Uri.UnescapeDataString(uri.Query)).ToList());

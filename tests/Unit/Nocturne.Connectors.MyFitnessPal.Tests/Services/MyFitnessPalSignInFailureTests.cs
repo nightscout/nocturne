@@ -1,6 +1,7 @@
 using System.Net;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -30,13 +31,24 @@ public class MyFitnessPalSignInFailureTests
         result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
-    /// <summary>A standard OAuth token endpoint answers a wrong password with 400 invalid_grant; 401 is also a refusal.</summary>
+    /// <summary>
+    ///     Unverified for a wrong password: MyFitnessPal documents 400 with an OAuth error for its token
+    ///     endpoint, but not for the password grant.
+    /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.Unauthorized)]
-    public async Task Sync_WhenMyFitnessPalRefusesTheSignIn_SendsTheTenantToTheirCredentials(HttpStatusCode status)
+    public async Task Sync_WhenMyFitnessPalRefusesTheSignIn_SignsInOnceAndSendsTheTenantToTheirCredentials_Unverified(
+        HttpStatusCode status)
     {
-        var result = await SyncAgainst(_ => Answer(status, "{\"error\":\"invalid_grant\"}"));
+        var requests = 0;
+        var result = await SyncAgainst(_ =>
+        {
+            requests++;
+            return Answer(status, "{\"error\":\"invalid_grant\"}");
+        });
+
+        requests.Should().Be(1);
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
@@ -66,6 +78,31 @@ public class MyFitnessPalSignInFailureTests
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    /// <summary>Unverified: no refusal from this host was seen, in a 200 answer or with a status.</summary>
+    [Theory]
+    [InlineData("""{"errors":[{"message":"Unauthorized"}],"data":null}""", true)]
+    [InlineData("""{"errors":[{"message":"unauthorized."}]}""", true)]
+    [InlineData("""{"errors":[{"message":"Sign in first","extensions":{"code":"UNAUTHENTICATED"}}],"data":{"batchSync":null}}""", true)]
+    [InlineData("""{"errors":[{"message":"Slow down"},{"message":null,"extensions":{"code":"UNAUTHENTICATED"}}]}""", true)]
+    [InlineData("""{"errors":[{"message":"Forbidden","extensions":{"code":"FORBIDDEN"}}],"data":null}""", false)]
+    [InlineData("""{"errors":[{"message":"Not authorized to read field sodium","extensions":null}],"data":null}""", false)]
+    [InlineData("""{"errors":[{"message":"Unknown argument","extensions":{"code":400}}],"data":null}""", false)]
+    [InlineData("""{"errors":[{"message":"Unauthorized"}],"data":{"batchSync":{"foodDiaryEntries":null}}}""", false)]
+    public async Task ASessionRefusedInA200Answer_IsReplacedByTheNextSync_AndNoOtherErrorCostsOne(string answer, bool refused)
+    {
+        var source = MyFitnessPalDiary.Answering(answer);
+        var fixture = new MyFitnessPalClockTests.Fixture(new FakeTimeProvider(DateTimeOffset.UtcNow), [], source: source);
+        var request = new SyncRequest { DataTypes = [SyncDataType.Food] };
+
+        var first = await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+        source.CallsTo("/oauth2/token").Should().Be(1, "one run signs in once");
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+
+        source.CallsTo("/oauth2/token").Should().Be(refused ? 2 : 1);
+        (first.Success, first.Reason).Should().Be(
+            (false, refused ? ConnectorSyncReason.AccessRefused : ConnectorSyncReason.FetchFailed));
     }
 
     private static async Task<SyncResult> SyncAgainst(

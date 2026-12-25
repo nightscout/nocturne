@@ -119,8 +119,8 @@
           {/if}
           {#if hub}
             <p class="text-sm text-muted-foreground" data-testid="hub-progress">
-              {hub.resolvedCount} of {hub.totalCount} set up. Each of these is optional: do what helps,
-              and mark the rest "not for me".
+              {hub.resolvedCount} of {hub.totalCount} set up. Each of these is optional: do what
+              helps, and mark the rest "not for me".
             </p>
           {:else}
             <Skeleton class="h-4 w-64 max-w-full" />

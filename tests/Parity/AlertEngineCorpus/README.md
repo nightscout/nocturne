@@ -26,12 +26,14 @@ fire/clear/auto-resolve events, the leaf log, and every rule's state on every ti
 `supersedes` is the relation its silent openings (`superseded` events) are read from.
 
 `lifecycle/` holds the open excursion's acknowledgement and snooze (engine-semantics.md §6.5).
-`<name>.json` is one rule's tracker driven by the tracker entry points in order: each step names
-its `call` (`tracker_process`, `tracker_force_close`, `tracker_close_elapsed_hysteresis` or
-`tracker_act`) and carries that call's request without `schema_version` and `tracker`, which the
-consumer threads from the previous response. `<name>.expected.json` is, per step, the transition,
+`<name>.json` is one rule's tracker driven by the tracker entry points and `evaluate` in order: each
+step names its `call` (`tracker_process`, `tracker_force_close`, `tracker_close_elapsed_hysteresis`,
+`tracker_act` or `evaluate`) and carries that call's request without `schema_version` and `tracker`,
+which the consumer threads from the previous response. An `evaluate` step also goes without `timers`
+and `not_true`, threaded from the `evaluate` step before it, and its `rule.id` is the tracker's.
+`<name>.expected.json` is, per step, the transition (the `result` for an `evaluate` step),
 `malformed_policy` when the response carries it, and the tracker's `state` and lifecycle fields
-(`acknowledged_at`, `snoozed_until`, `snooze_count`, `silenced_since`) after it. A host sends
+(`acknowledged_at`, `snoozed_until`, `snooze_count`, `silenced_since`, `watched_until`) after it. A host sends
 `client_configuration` as stored text where a step has an object; the engine reads both the same.
 A scenario that reads a supersession names the tracker's `rule_id` on every step. A step may
 carry `renotify`, the rule's repeat policy (engine-semantics.md §6.5.7), which `tracker_process`

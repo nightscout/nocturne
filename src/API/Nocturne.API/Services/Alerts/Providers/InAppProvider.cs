@@ -1,7 +1,13 @@
 using System.Diagnostics;
+using System.Globalization;
+using Nocturne.API.Authorization;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Alerts.Providers;
 
@@ -22,7 +28,8 @@ namespace Nocturne.API.Services.Alerts.Providers;
 /// </remarks>
 internal sealed class InAppProvider(
     IInAppNotificationService notificationService,
-    ILogger<InAppProvider> logger)
+    ILogger<InAppProvider> logger,
+    SubjectGlucoseUnits? glucoseUnits = null)
 {
     /// <summary>Every notification type an excursion or a notice can create.</summary>
     public static readonly IReadOnlyList<InAppNotificationType> AllNotificationTypes =
@@ -41,12 +48,21 @@ internal sealed class InAppProvider(
     private static InAppNotificationType NotificationTypeFor(AlertPayloadKind kind) => kind switch
     {
         AlertPayloadKind.Unevaluable or AlertPayloadKind.PartlyUnevaluable or AlertPayloadKind.RepeatUnevaluable
-            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable,
+            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff or AlertPayloadKind.OpenState => InAppNotificationType.AlertUnevaluable,
         AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld,
         _ => InAppNotificationType.AlertFiring,
     };
 
-    private static string? NoticeSubtitle(AlertPayloadKind kind) => kind switch
+    private static string? OpenStateSubtitle(AlertOpenState? state) => (state switch
+    {
+        { Category: StateSpanCategory.Exercise, RuleCannotAlert: true } => NotificationLabel.AlertOpenExerciseSilentSubtitle,
+        { Category: StateSpanCategory.Exercise } => NotificationLabel.AlertOpenExerciseSubtitle,
+        { Category: StateSpanCategory.PumpConnectivity, RuleCannotAlert: true } => NotificationLabel.AlertOpenPumpConnectionSilentSubtitle,
+        { Category: StateSpanCategory.PumpConnectivity } => NotificationLabel.AlertOpenPumpConnectionSubtitle,
+        _ => (NotificationLabel?)null,
+    })?.ToWireString();
+
+    private static string? NoticeSubtitle(AlertPayload payload) => payload.Kind switch
     {
         AlertPayloadKind.Unevaluable => NotificationLabel.AlertUnevaluableSubtitle.ToWireString(),
         AlertPayloadKind.PartlyUnevaluable => NotificationLabel.AlertPartlyUnevaluableSubtitle.ToWireString(),
@@ -54,6 +70,7 @@ internal sealed class InAppProvider(
         AlertPayloadKind.NoLevelZeroChannel => NotificationLabel.AlertNoLevelZeroChannelSubtitle.ToWireString(),
         AlertPayloadKind.Held => NotificationLabel.AlertHeldSubtitle.ToWireString(),
         AlertPayloadKind.HeldClosed => NotificationLabel.AlertHeldClosedSubtitle.ToWireString(),
+        AlertPayloadKind.OpenState => OpenStateSubtitle(payload.OpenState),
         AlertPayloadKind.ForecastOff => NotificationLabel.AlertForecastOffSubtitle.ToWireString(),
         _ => null,
     };
@@ -61,10 +78,25 @@ internal sealed class InAppProvider(
     /// <summary>The metadata key the web app reads to name the setting a <see cref="AlertPayloadKind.ForecastOff"/> notice is about.</summary>
     internal const string MissingSettingMetadata = "missingSetting";
 
+    /// <summary>The metadata key the web app reads to say what met an alert's conditions (<see cref="AlertMetPoints.ToJson"/>).</summary>
+    internal const string MetByMetadata = "metBy";
+
+    private static readonly HashSet<string> GlucoseOnly = [Scope.GlucoseRead];
+
     /// <summary>What a notice carries beyond its subtitle: the missing setting of a forecast notice, by its wire name.</summary>
     private static Dictionary<string, object>? NoticeMetadata(AlertPayload payload) =>
         payload.MissingSetting is { } missing
             ? new Dictionary<string, object> { [MissingSettingMetadata] = EnumWireNames<MissingTherapySetting>.Of(missing) }
+            : null;
+
+    /// <summary>
+    /// What an alert carries beyond its subtitle: what met its conditions, as far as a reader of glucose may
+    /// see it. A notification is read and broadcast with no check of a scope, and its subtitle shows
+    /// glucose already.
+    /// </summary>
+    private static Dictionary<string, object>? AlertMetadata(AlertPayload payload) =>
+        AlertMetPoints.ToJson(AlertMetByReadScopeGuard.Redact(payload.MetBy, GlucoseOnly)) is { } metBy
+            ? new Dictionary<string, object> { [MetByMetadata] = metBy }
             : null;
 
     private static readonly List<NotificationActionDto> AlertActions = new()
@@ -96,10 +128,10 @@ internal sealed class InAppProvider(
             title: payload.RuleName,
             category: NotificationCategory.Alert,
             urgency: urgency,
-            subtitle: notice ? NoticeSubtitle(payload.Kind) : BuildSubtitle(payload),
+            subtitle: notice ? NoticeSubtitle(payload) : await BuildSubtitleAsync(subjectId, payload, ct),
             sourceId: payload.ExcursionId.ToString(),
             actions: notice ? null : AlertActions,
-            metadata: notice ? NoticeMetadata(payload) : null,
+            metadata: notice ? NoticeMetadata(payload) : AlertMetadata(payload),
             cancellationToken: ct);
 
         logger.LogDebug(
@@ -108,13 +140,35 @@ internal sealed class InAppProvider(
         return true;
     }
 
-    private static string? BuildSubtitle(AlertPayload payload)
+    /// <summary>
+    /// The reading in the units its reader uses, rendered here because the web app and the phone show a
+    /// subtitle as it is stored.
+    /// </summary>
+    private async Task<string?> BuildSubtitleAsync(Guid subjectId, AlertPayload payload, CancellationToken ct)
     {
-        if (payload.GlucoseValue is null) return null;
-        var arrow = TrendArrow(payload.TrendRate);
-        return arrow is null
-            ? $"{payload.GlucoseValue:0}"
-            : $"{payload.GlucoseValue:0} {arrow}";
+        if (payload.GlucoseValue is not { } mgdl) return null;
+        var value = payload.OutsideSensorRange?.ToShownText() ?? await GlucoseTextAsync(subjectId, mgdl, ct);
+        return TrendArrow(payload.TrendRate) is { } arrow ? $"{value} {arrow}" : value;
+    }
+
+    /// <summary>
+    /// A value in mmol/L names its unit, and so does one in mg/dL whose reader's units could not be read:
+    /// the alert is sent all the same, and the number must not be taken for the other unit.
+    /// </summary>
+    private async Task<string> GlucoseTextAsync(Guid subjectId, decimal mgdl, CancellationToken ct)
+    {
+        var inMgdl = mgdl.ToString("0", CultureInfo.InvariantCulture);
+        try
+        {
+            return glucoseUnits is not null && await glucoseUnits.UsesMmolAsync(subjectId, ct)
+                ? $"{GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L"
+                : inMgdl;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "The glucose units of {UserId} could not be read; the alert is sent in mg/dL", subjectId);
+            return $"{inMgdl} mg/dL";
+        }
     }
 
     private static string? TrendArrow(decimal? trendRate) => trendRate is { } rate

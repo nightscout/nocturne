@@ -13,7 +13,7 @@ public enum LegacyIdCaseScope
 /// <summary>
 /// Lower-cases the uuid-shaped legacy ids the caller's tenant stored before they were stored under
 /// <c>LegacyIdCase.Stored</c>, and the state span keys a Pump Suspend treatment's id was prefixed into
-/// (<c>PumpSuspensionSpanKeys.TreatmentPrefix</c>), table by table in history order, one bounded window per call.
+/// (<c>PumpSuspensionSpanKeys.DeviceEventPrefix</c>), table by table in history order, one bounded window per call.
 /// A profile table's key is <c>"{documentId}:{store}"</c>, of which only the document id is lower-cased
 /// (<c>LegacyIdCase.StoredDocumentKey</c>).
 /// </summary>

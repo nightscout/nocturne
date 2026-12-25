@@ -5,8 +5,9 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import { FormField } from "#lib/forms/index.js";
   import { DiabetesType } from "#lib/api/index.js";
-  import { diabetesTypeLabels, biologicalSexLabels } from "./labels";
+  import { diabetesTypeLabels, biologicalSexLabels } from "./labels.svelte";
   import { ClinicalState } from "./state.svelte";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import TimezoneCombobox from "./TimezoneCombobox.svelte";
 
   interface Props {
@@ -63,12 +64,12 @@
             aria-describedby={field["aria-describedby"]}
           >
             {clinical.diabetesType
-              ? (labelFor(diabetesTypeLabels, clinical.diabetesType) ?? clinical.diabetesType)
+              ? (labelFor(diabetesTypeLabels(), clinical.diabetesType) ?? clinical.diabetesType)
               : "Select type"}
           </Select.Trigger>
           <Select.Content>
             <Select.Item value="" label="Not set" />
-            {#each Object.entries(diabetesTypeLabels) as [value, label] (value)}
+            {#each Object.entries(diabetesTypeLabels()) as [value, label] (value)}
               <Select.Item {value} {label} />
             {/each}
           </Select.Content>
@@ -83,7 +84,7 @@
             {...field}
             name={clinical.form.fields.diabetesTypeOther.as("text").name}
             bind:value={clinical.diabetesTypeOther}
-            placeholder="e.g. Type 3c"
+            placeholder="For example, type 3c"
           />
         {/snippet}
       </FormField>
@@ -126,12 +127,12 @@
         >
           <Select.Trigger {...field}>
             {clinical.sex
-              ? (labelFor(biologicalSexLabels, clinical.sex) ?? clinical.sex)
+              ? (labelFor(biologicalSexLabels(), clinical.sex) ?? clinical.sex)
               : "Select sex"}
           </Select.Trigger>
           <Select.Content>
             <Select.Item value="" label="Prefer not to say" />
-            {#each Object.entries(biologicalSexLabels) as [value, label] (value)}
+            {#each Object.entries(biologicalSexLabels()) as [value, label] (value)}
               <Select.Item {value} {label} />
             {/each}
           </Select.Content>
@@ -157,7 +158,7 @@
           {...field}
           name={clinical.form.fields.pronouns.as("text").name}
           bind:value={clinical.pronouns}
-          placeholder="e.g. she/her, he/him, they/them"
+          placeholder="For example, she/her, he/him, they/them"
         />
       {/snippet}
     </FormField>
@@ -208,10 +209,12 @@
             step="0.1"
             min="0"
             bind:value={clinical.weight.weightKg}
-            placeholder="e.g. 70"
+            placeholder="For example, 70"
           />
         </div>
       {/snippet}
     </FormField>
   </div>
 </form>
+
+<UnsavedGuard dirty={clinical.guard.dirty && clinical.guard.touched} />

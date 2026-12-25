@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -16,6 +17,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// which copy leads a group is applied to stored groups by a new <see cref="JobName"/>. One slice at a time
 /// per process: a slice walks a tenant's whole history of links.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Moves the primary of each stored duplicate group a relay connector's copy leads onto the device's own copy (RepickRelayPrimariesAsync): is_duplicate and the group's primary. It changes no id and no field a client was served; no insulin, carbs, time, duration, rate or identity column.")]
 internal sealed class RelayPrimaryRepickJob : IScheduledJob
 {
     internal const string JobName = "duplicate-relay-primary-repick-v2";

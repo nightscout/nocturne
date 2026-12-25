@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -100,19 +101,11 @@ internal sealed class DataFetchStage(
             descending: true,
             ct: cancellationToken);
 
-        var bolusTask = bolusRepository.GetAsync(
-            from: window.InsulinReadStart.ToUtcDateTime(),
-            to: window.ReadEnd.ToUtcDateTime(),
-            device: null,
-            source: null,
-            limit: treatmentLimit,
-            offset: 0,
-            descending: true,
-            ct: cancellationToken
-        );
+        var bolusTask = bolusRepository.ReadActingAsync(
+            window.InsulinReadStart.ToUtcDateTime(), window.ReadEnd.ToUtcDateTime(), treatmentLimit, descending: true, cancellationToken);
 
         var carbIntakeTask = carbIntakeRepository.GetAsync(
-            from: window.InsulinReadStart.ToUtcDateTime(),
+            from: window.CarbReadStart.ToUtcDateTime(),
             to: window.ReadEnd.ToUtcDateTime(),
             device: null,
             source: null,
@@ -183,7 +176,7 @@ internal sealed class DataFetchStage(
             ct: cancellationToken
         );
 
-        var latestPumpSnapshotTask = pumpSnapshotRepository.GetLatestAsync(
+        var latestPumpSnapshotTask = pumpSnapshotRepository.GetLatestFromPumpAsync(
             asOf: endTime.ToUtcDateTime(),
             ct: cancellationToken
         );
@@ -202,6 +195,7 @@ internal sealed class DataFetchStage(
                 StateSpanCategory.PumpMode,
                 StateSpanCategory.Override,
                 StateSpanCategory.TemporaryTarget,
+                StateSpanCategory.LoopSuspension,
                 StateSpanCategory.DataExclusion,
                 .. StateSpanCategories.DrawnActivities,
             ];

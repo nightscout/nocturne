@@ -86,7 +86,8 @@ public class AlertRuleRepository : IAlertRuleRepository
     /// <summary>
     /// Links <paramref name="created"/> with the tenant's rules of the presets its preset supersedes
     /// or is superseded by (<see cref="AlertPreset.Supersedes"/>), whichever was created first. A link
-    /// that would close a cycle with a relation the caller gave is left out.
+    /// that would close a cycle with a relation the caller gave, or let a rule supersede a more severe
+    /// one (<see cref="SupersedesSeverity"/>), is left out.
     /// </summary>
     private static async Task LinkPresetAsync(NocturneDbContext db, AlertRuleEntity created, CancellationToken ct)
     {
@@ -99,14 +100,24 @@ public class AlertRuleRepository : IAlertRuleRepository
             .Select(e => e.Entity);
         var others = stored.Concat(staged).ToList();
         var relation = others.Append(created).ToDictionary(r => r.Id, r => r.Supersedes ?? []);
+        var severities = others.Append(created).ToDictionary(r => r.Id, r => AlertRuleMapper.Readable(r.Severity));
+        var broken = Broken();
+        IReadOnlySet<(Guid, Guid)> Broken() =>
+            SupersedesSeverity.Broken(severities, id => relation.GetValueOrDefault(id) ?? []);
         void Link(AlertRuleEntity higher, AlertRuleEntity lower)
         {
             if (relation[higher.Id].Contains(lower.Id)
                 || RuleGraph.Reaches([lower.Id], higher.Id, id => relation.GetValueOrDefault(id) ?? []))
                 return;
-            List<Guid> linked = [.. relation[higher.Id], lower.Id];
-            higher.Supersedes = linked;
+            var before = relation[higher.Id];
+            List<Guid> linked = [.. before, lower.Id];
             relation[higher.Id] = linked;
+            if (!Broken().IsSubsetOf(broken))
+            {
+                relation[higher.Id] = before;
+                return;
+            }
+            higher.Supersedes = linked;
         }
 
         foreach (var other in others.Where(r => r.Preset is not null))
@@ -178,8 +189,9 @@ public class AlertRuleRepository : IAlertRuleRepository
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The replaced rows are deleted. The foreign key from deliveries to channels is SetNull, not
-    /// Cascade, so the deliveries a replaced channel made stay as the audit trail of what was sent.
+    /// A row that is written over keeps its id, which its deliveries, its invites and a resend name.
+    /// A row no given channel takes is deleted. The foreign key from deliveries to channels is SetNull,
+    /// not Cascade, so the deliveries of a deleted channel stay as the audit trail of what was sent.
     /// </remarks>
     public virtual async Task<bool> ReplaceChannelsAsync(
         Guid ruleId,
@@ -202,16 +214,23 @@ public class AlertRuleRepository : IAlertRuleRepository
             entity.Channels,
             channels.Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
                 .Concat(keptRows.Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))));
-        foreach (var replaced in entity.Channels.Except(keptRows).ToList())
+        var replaceable = entity.Channels.Except(keptRows).ToList();
+        var rows = RowsFor(channels, replaceable);
+        foreach (var dropped in replaceable.Except(rows.OfType<AlertRuleChannelEntity>()).ToList())
         {
-            entity.Channels.Remove(replaced);
-            db.AlertRuleChannels.Remove(replaced);
+            entity.Channels.Remove(dropped);
+            db.AlertRuleChannels.Remove(dropped);
         }
 
         var sortOrder = 0;
         var now = Now;
-        foreach (var channel in channels)
-            entity.Channels.Add(NewChannel(entity, channel, sortOrder++, retained, now));
+        foreach (var (channel, row) in channels.Zip(rows))
+        {
+            if (row is null)
+                entity.Channels.Add(NewChannel(entity, channel, sortOrder++, retained, now));
+            else
+                Apply(row, channel, sortOrder++, retained);
+        }
         foreach (var keptRow in keptRows)
             keptRow.SortOrder = sortOrder++;
 
@@ -274,7 +293,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool?> ToggleEnabledAsync(Guid ruleId, CancellationToken ct)
+    public virtual async Task<bool?> SetEnabledAsync(Guid ruleId, bool enabled, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -284,7 +303,10 @@ public class AlertRuleRepository : IAlertRuleRepository
             return null;
 
         var wasEnabled = entity.IsEnabled;
-        entity.IsEnabled = !wasEnabled;
+        if (wasEnabled == enabled)
+            return wasEnabled;
+
+        entity.IsEnabled = enabled;
         StampEnabled(entity, wasEnabled, Now);
         entity.UpdatedAt = Now;
         await SaveAsync(db, ct);
@@ -348,6 +370,14 @@ public class AlertRuleRepository : IAlertRuleRepository
         return channels
             .GroupBy(c => c.AlertRuleId)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<AlertRuleChannelSnapshot>)g.Select(AlertRuleMapper.ToSnapshot).ToList());
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<Guid>> GetRuleIdsAsync(CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+
+        return (await lease.Context.AlertRules.AsNoTracking().Select(r => r.Id).ToListAsync(ct)).ToHashSet();
     }
 
     /// <inheritdoc/>
@@ -602,32 +632,69 @@ public class AlertRuleRepository : IAlertRuleRepository
         Retained retained,
         DateTime now)
     {
-        var key = ChannelDestinations.Key(channel.ChannelType, channel.Destination);
-        var stamps = retained.Stamps.GetValueOrDefault(key);
-        return new AlertRuleChannelEntity
+        var entity = new AlertRuleChannelEntity
         {
             Id = Guid.CreateVersion7(),
             TenantId = rule.TenantId,
             AlertRuleId = rule.Id,
-            ChannelType = channel.ChannelType,
-            Destination = channel.Destination,
-            DestinationLabel = channel.DestinationLabel,
-            Metadata = channel.Metadata,
-            Secret = channel.KeepsStoredSecret ? retained.Secrets.GetValueOrDefault(key) : channel.Secret,
-            AddedBySubjectId = stamps is null ? channel.AddedBySubjectId : stamps.AddedBySubjectId,
-            StopsAt = stamps is null ? channel.StopsAt : stamps.StopsAt,
-            RecipientSubjectId = stamps is not null && ChannelDestinations.IsTypedIn(channel.ChannelType, stamps.RecipientSubjectId)
-                ? null
-                : channel.RecipientSubjectId ?? stamps?.RecipientSubjectId,
-            SortOrder = sortOrder,
-            FromLevel = channel.FromLevel,
             CreatedAt = now,
         };
+        Apply(entity, channel, sortOrder, retained);
+        return entity;
+    }
+
+    private static void Apply(AlertRuleChannelEntity entity, AlertRuleChannelWrite channel, int sortOrder, Retained retained)
+    {
+        var key = ChannelDestinations.Key(channel.ChannelType, channel.Destination);
+        var stamps = retained.Stamps.GetValueOrDefault(key);
+        entity.ChannelType = channel.ChannelType;
+        entity.Destination = channel.Destination;
+        entity.DestinationLabel = channel.DestinationLabel;
+        entity.Metadata = channel.Metadata;
+        entity.Secret = channel.KeepsStoredSecret ? retained.Secrets.GetValueOrDefault(key) : channel.Secret;
+        entity.AddedBySubjectId = stamps is null ? channel.AddedBySubjectId : stamps.AddedBySubjectId;
+        entity.StopsAt = stamps is null ? channel.StopsAt : stamps.StopsAt;
+        entity.RecipientSubjectId = stamps is not null && ChannelDestinations.IsTypedIn(channel.ChannelType, stamps.RecipientSubjectId)
+            ? null
+            : channel.RecipientSubjectId ?? stamps?.RecipientSubjectId;
+        entity.SortOrder = sortOrder;
+        entity.FromLevel = channel.FromLevel;
     }
 
     /// <summary>
-    /// What a replacement channel carries over from the stored channel of its type and destination:
-    /// a replacement mints new ids, so that pair is all a caller can still name after a read.
+    /// The stored row each of <paramref name="channels"/> is written over, one of its type and
+    /// destination, or null for a channel that gets a new row. Among several rows of one pair, a
+    /// channel takes the one with its metadata first, so a row's deliveries stay with what they were
+    /// sent as.
+    /// </summary>
+    private static IReadOnlyList<AlertRuleChannelEntity?> RowsFor(
+        IReadOnlyList<AlertRuleChannelWrite> channels, IReadOnlyList<AlertRuleChannelEntity> stored)
+    {
+        var free = stored.OrderBy(c => c.SortOrder).ToList();
+        var rows = new AlertRuleChannelEntity?[channels.Count];
+        void Take(Func<AlertRuleChannelWrite, AlertRuleChannelEntity, bool> alike)
+        {
+            for (var i = 0; i < rows.Length; i++)
+            {
+                if (rows[i] is not null)
+                    continue;
+                var channel = channels[i];
+                var key = ChannelDestinations.Key(channel.ChannelType, channel.Destination);
+                rows[i] = free.Find(c => ChannelDestinations.Key(c.ChannelType, c.Destination) == key && alike(channel, c));
+                if (rows[i] is { } taken)
+                    free.Remove(taken);
+            }
+        }
+
+        Take((channel, row) => JsonbStringComparer.Instance.Equals(channel.Metadata, row.Metadata));
+        Take((_, _) => true);
+        return rows;
+    }
+
+    /// <summary>
+    /// What a channel written by <see cref="ReplaceChannelsAsync"/> or <see cref="AddChannelAsync"/>
+    /// carries over from the stored channel of its type and destination, the pair a caller names a
+    /// stored channel by.
     /// </summary>
     private sealed record Retained(
         IReadOnlyDictionary<(ChannelType, string), string> Secrets,

@@ -5,7 +5,6 @@
 import { z } from "zod";
 import { getRequestEvent, query } from "$app/server";
 import { ClusterConfidence, SleepSource } from "#lib/api/index.js";
-import { fetchAllGlucose } from "./glucose-pagination";
 import {
   DateRangeSchema,
   reachesToday,
@@ -21,6 +20,7 @@ import {
   getHourlyInsulinDelivery,
   getInsulinDeliveryStatistics,
   getPunchCardData,
+  getSiteChangeImpact,
 } from "#lib/api/generated/statistics.generated.remote.js";
 
 export type { DateRangeInput } from "./report-range";
@@ -161,8 +161,8 @@ export const getSleepTrends = query(
 );
 
 /**
- * Sensor data-quality / integrity report for a date range: the raw glucose trace plus the
- * server-computed sensor-integrity analysis (noise clusters + cluster-linked hypo events). The
+ * Sensor data-quality / integrity report for a date range: the glucose trace the analysis read plus
+ * the server-computed sensor-integrity analysis (noise clusters + cluster-linked hypo events). The
  * frontend renders this verbatim — all detection and scoring happens backend-side.
  */
 export const getDataQualityReport = query(DateRangeSchema.optional(), async (input) => {
@@ -171,7 +171,7 @@ export const getDataQualityReport = query(DateRangeSchema.optional(), async (inp
   const { startDate, endDate, timeZone, days } = await resolveReportRange(input);
 
   const [entries, integrity] = await Promise.all([
-    fetchAllGlucose(apiClient, startDate, endDate),
+    apiClient.sensorIntegrity.getTrace(startDate, endDate),
     apiClient.sensorIntegrity.analyze(
       startDate,
       endDate,
@@ -207,63 +207,8 @@ export const getErroneousReadingsReport = query(DateRangeSchema.optional(), asyn
   return apiClient.erroneousReadings.getErroneousReadings(startDate, endDate);
 });
 
-/**
- * Input schema for site change impact analysis. Uses nullish() for date fields to match date-params
- * hook.
- */
-const SiteChangeImpactSchema = DateRangeSchema.extend({
-  hoursBeforeChange: z.number().optional().default(12),
-  hoursAfterChange: z.number().optional().default(24),
-  bucketSizeMinutes: z.number().optional().default(30),
-});
-
-export type SiteChangeImpactInput = z.infer<typeof SiteChangeImpactSchema>;
-
-/** Get site change impact analysis Analyzes glucose patterns around pump site changes */
-export const getSiteChangeImpact = query(SiteChangeImpactSchema.optional(), async (input) => {
-  const { locals } = getRequestEvent();
-  const { apiClient } = locals;
+/** Glucose patterns around pump site changes over the patient's days. */
+export const getSiteChangeImpactReport = query(DateRangeSchema, async (input) => {
   const { startDate, endDate } = await resolveReportRange(input);
-
-  // Fetch all sensor glucose readings
-  const entries = await fetchAllGlucose(apiClient, startDate, endDate);
-
-  // Paginate device events to get all site changes
-  const pageSize = 1000;
-  let allDeviceEvents: Awaited<ReturnType<typeof apiClient.deviceEvent.getAll>>["data"] = [];
-  let offset = 0;
-  let hasMore = true;
-
-  while (hasMore) {
-    const batch = await apiClient.deviceEvent.getAll(startDate, endDate, pageSize, offset);
-    allDeviceEvents = allDeviceEvents!.concat(batch.data ?? []);
-
-    if ((batch.data?.length ?? 0) < pageSize) {
-      hasMore = false;
-    } else {
-      offset += pageSize;
-    }
-
-    if (offset >= 50000) {
-      console.warn("DeviceEvent fetch reached safety limit of 50,000 records");
-      hasMore = false;
-    }
-  }
-
-  // Call the site change impact analysis endpoint
-  const analysis = await apiClient.statistics.calculateSiteChangeImpact({
-    entries,
-    deviceEvents: allDeviceEvents!,
-    hoursBeforeChange: input?.hoursBeforeChange ?? 12,
-    hoursAfterChange: input?.hoursAfterChange ?? 24,
-    bucketSizeMinutes: input?.bucketSizeMinutes ?? 30,
-  });
-
-  return {
-    analysis,
-    dateRange: {
-      from: startDate,
-      to: endDate,
-    },
-  };
+  return getSiteChangeImpact({ startDate, endDate });
 });

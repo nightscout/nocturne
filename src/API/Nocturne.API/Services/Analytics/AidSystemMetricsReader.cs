@@ -123,7 +123,7 @@ public sealed class AidSystemMetricsReader(
             })
             .ToList();
 
-        var siteChangeCount = records.DeviceEvents?.Count(e => e.EventType == DeviceEventType.SiteChange) ?? 0;
+        var siteChangeCount = DeviceChanges.Of(LegacyConsumableKind.Site, records.DeviceEvents ?? []).Count;
 
         var cgmDevices = records.Devices.Where(d => d.DeviceCategory == DeviceCategory.CGM).ToList();
         var cgmDeviceNames = cgmDevices.Count > 0

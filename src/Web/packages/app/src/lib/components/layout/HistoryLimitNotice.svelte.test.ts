@@ -8,7 +8,7 @@ describe("HistoryLimitNotice", () => {
   it("tells a viewer the API limited to 24 hours what they can see", async () => {
     pageState.data = { limitTo24Hours: true };
 
-    render(HistoryLimitNotice);
+    await render(HistoryLimitNotice);
 
     await expect.element(page.getByText("You can see the last 24 hours only")).toBeVisible();
   });
@@ -16,7 +16,7 @@ describe("HistoryLimitNotice", () => {
   it("stays out of the way for a viewer with full history", async () => {
     pageState.data = { limitTo24Hours: false };
 
-    render(HistoryLimitNotice);
+    await render(HistoryLimitNotice);
 
     expect(page.getByText("You can see the last 24 hours only").elements()).toHaveLength(0);
   });

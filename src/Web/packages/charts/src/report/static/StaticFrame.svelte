@@ -3,7 +3,10 @@
   plot, and a key under it. Sits inside the chart, so it reads the plot's padding from the context.
 -->
 <script lang="ts" module>
-  /** One entry of a static chart's key: a swatch in its colour (a dash for a line) and its words; no swatch without a colour. */
+  /**
+   * One entry of a static chart's key: a swatch in its colour (a dash for a line) and its words; no
+   * swatch without a colour.
+   */
   export interface StaticKeyItem {
     label: string;
     color: string | null;
@@ -11,10 +14,15 @@
   }
 
   /**
-   * The room the frame takes around the plot: above it for the title, below it for the axis and the key.
-   * `key` is whether there is a key, or how many rows it wraps to (staticKeyRows).
+   * The room the frame takes around the plot: above it for the title, below it for the axis and the
+   * key. `key` is whether there is a key, or how many rows it wraps to (staticKeyRows).
    */
-  export function staticPadding(options: { key: boolean | number; left?: number; right?: number; bottom?: number }) {
+  export function staticPadding(options: {
+    key: boolean | number;
+    left?: number;
+    right?: number;
+    bottom?: number;
+  }) {
     const rows = typeof options.key === "number" ? options.key : options.key ? 1 : 0;
     return {
       top: STATIC_HEADER,
@@ -31,8 +39,14 @@
   /** The image's margin each side of the key. */
   const KEY_MARGIN = 16;
 
-  /** Each key entry's place: rows of entries from an estimate of their words' width at 12px, wrapped at `width`. */
-  export function placeStaticKey(key: readonly StaticKeyItem[], width: number): (StaticKeyItem & { x: number; textX: number; row: number })[] {
+  /**
+   * Each key entry's place: rows of entries from an estimate of their words' width at 12px, wrapped
+   * at `width`.
+   */
+  export function placeStaticKey(
+    key: readonly StaticKeyItem[],
+    width: number
+  ): (StaticKeyItem & { x: number; textX: number; row: number })[] {
     let x = 0;
     let row = 0;
     return key.map((item) => {
@@ -73,19 +87,34 @@
   const top = $derived(-chart.padding.top);
   const width = $derived(chart.width + chart.padding.left + chart.padding.right);
   const placed = $derived(
-    placeStaticKey(key, width).map((p) => ({ ...p, x: left + p.x, textX: left + p.textX })),
+    placeStaticKey(key, width).map((p) => ({ ...p, x: left + p.x, textX: left + p.textX }))
   );
   const rows = $derived(placed.length === 0 ? 0 : Math.max(...placed.map((p) => p.row)) + 1);
   /** The baseline of each key row: the last row where a single row always sat, the others above it. */
-  const keyY = (row: number) => chart.height + chart.padding.bottom - 12 - STATIC_KEY_ROW * (rows - 1 - row);
+  const keyY = (row: number) =>
+    chart.height + chart.padding.bottom - 12 - STATIC_KEY_ROW * (rows - 1 - row);
 </script>
 
 {#if title}
-  <Text x={left} y={top + 24} value={title} fill={text.foreground} fontSize={15} style={text.strong} />
+  <Text
+    x={left}
+    y={top + 24}
+    value={title}
+    fill={text.foreground}
+    fontSize={15}
+    style={text.strong}
+  />
 {/if}
 {#if context}
   <!-- An untitled chart's range line takes the title's place. -->
-  <Text x={left} y={top + (title ? 44 : 24)} value={context} fill={text.muted} fontSize={12} style={text.font} />
+  <Text
+    x={left}
+    y={top + (title ? 44 : 24)}
+    value={context}
+    fill={text.muted}
+    fontSize={12}
+    style={text.font}
+  />
 {/if}
 
 {#each placed as item, i (i)}
@@ -105,5 +134,5 @@
   {:else}
     <Rect x={item.x} y={y - 10} width={10} height={10} fill={item.color} />
   {/if}
-  <Text x={item.textX} y={y} value={item.label} fill={text.muted} fontSize={12} style={text.font} />
+  <Text x={item.textX} {y} value={item.label} fill={text.muted} fontSize={12} style={text.font} />
 {/each}

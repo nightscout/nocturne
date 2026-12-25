@@ -9,7 +9,7 @@
 //! ownership is coordinated with the glucose poll via shared state so the two don't fight over the
 //! icon and the normal tile is restored when the last flashing excursion clears.
 
-use crate::glucose_poll::{CurrentBg, MGDL_PER_MMOL};
+use crate::glucose_poll::{past_range_text, CurrentBg, MGDL_PER_MMOL};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -92,6 +92,12 @@ fn to_display(sgv_mgdl: f64) -> String {
     }
 }
 
+/// The value as the icon shows it.
+fn shown_value(c: &CurrentBg) -> String {
+    past_range_text(c.outside_sensor_range.as_deref())
+        .map_or_else(|| to_display(c.sgv_mgdl), str::to_string)
+}
+
 /// Shown for a reading whose trend we cannot draw: an unknown trend must not read as a stable one.
 const UNKNOWN_DIRECTION_GLYPH: &str = "?";
 
@@ -100,6 +106,7 @@ const UNKNOWN_DIRECTION_GLYPH: &str = "?";
 /// gets [`UNKNOWN_DIRECTION_GLYPH`].
 fn direction_arrow(direction: Option<&str>) -> &'static str {
     match direction.unwrap_or("") {
+        "TripleUp" => "\u{290A}",
         "DoubleUp" => "\u{2191}\u{2191}",
         "SingleUp" => "\u{2191}",
         "FortyFiveUp" => "\u{2197}",
@@ -107,6 +114,7 @@ fn direction_arrow(direction: Option<&str>) -> &'static str {
         "FortyFiveDown" => "\u{2198}",
         "SingleDown" => "\u{2193}",
         "DoubleDown" => "\u{2193}\u{2193}",
+        "TripleDown" => "\u{290B}",
         "" => "",
         _ => UNKNOWN_DIRECTION_GLYPH,
     }
@@ -137,8 +145,17 @@ fn age_label(mills: i64) -> String {
 fn tooltip_text(current: Option<&CurrentBg>) -> String {
     match current {
         Some(c) => {
-            let mut s = format!("{} {}", to_display(c.sgv_mgdl), TRAY_UNIT);
-            let arrow = direction_arrow(c.direction.as_deref());
+            let past_range = past_range_text(c.outside_sensor_range.as_deref());
+            let mut s = shown_value(c);
+            if past_range.is_none() {
+                s.push(' ');
+                s.push_str(TRAY_UNIT);
+            }
+            // A flat arrow beside LOW or HIGH would say that glucose holds still, which the sensor cannot know.
+            let arrow = match c.direction.as_deref() {
+                Some("Flat") if past_range.is_some() => "",
+                direction => direction_arrow(direction),
+            };
             if !arrow.is_empty() {
                 s.push(' ');
                 s.push_str(arrow);
@@ -373,7 +390,7 @@ fn render_icon(app: &AppHandle, current: Option<&CurrentBg>, attention: bool) {
 }
 
 fn tile(current: Option<&CurrentBg>, attention: bool) -> (String, (u8, u8, u8)) {
-    let text = current.map_or_else(|| "--".to_string(), |c| to_display(c.sgv_mgdl));
+    let text = current.map_or_else(|| "--".to_string(), shown_value);
     let color = if attention {
         COLOR_ATTENTION
     } else {
@@ -534,6 +551,8 @@ mod tests {
     fn direction_maps_to_arrow() {
         assert_eq!(direction_arrow(Some("Flat")), "\u{2192}");
         assert_eq!(direction_arrow(Some("SingleUp")), "\u{2191}");
+        assert_eq!(direction_arrow(Some("TripleUp")), "\u{290A}");
+        assert_eq!(direction_arrow(Some("TripleDown")), "\u{290B}");
         assert_eq!(direction_arrow(None), "");
     }
 
@@ -624,12 +643,33 @@ mod tests {
             sgv_mgdl: 100.0,
             delta_mgdl: None,
             direction: Some("FortyFiveUp".to_string()),
+            outside_sensor_range: None,
             mills: 0,
             status: None,
+            stale_after_mills: None,
         };
         let t = tooltip_text(Some(&bg));
         assert!(t.starts_with("5.5 mmol/L"));
         assert!(t.contains('\u{2197}'));
+    }
+
+    fn past(side: &str, direction: &str) -> CurrentBg {
+        CurrentBg {
+            direction: Some(direction.to_string()),
+            outside_sensor_range: Some(side.to_string()),
+            ..reading(401.0)
+        }
+    }
+
+    #[test]
+    fn a_reading_past_the_sensors_range_shows_the_word_without_unit_or_flat_arrow() {
+        assert_eq!(tooltip_text(Some(&past("Above", "Flat"))), "HIGH");
+        assert_eq!(tooltip_text(Some(&past("Below", "Flat"))), "LOW");
+        assert_eq!(
+            tooltip_text(Some(&past("Above", "SingleUp"))),
+            "HIGH \u{2191}"
+        );
+        assert_eq!(tile(Some(&past("Above", "Flat")), false).0, "HIGH");
     }
 
     fn fresh_state() -> TrayState {
@@ -693,8 +733,10 @@ mod tests {
             sgv_mgdl,
             delta_mgdl: None,
             direction: None,
+            outside_sensor_range: None,
             mills: 0,
             status: None,
+            stale_after_mills: None,
         }
     }
 

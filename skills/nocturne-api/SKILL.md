@@ -67,7 +67,8 @@ Pick by who uses it:
      `code_challenge_method=S256`, `state`.
    - Token: `POST /api/oauth/token` (form encoded), `grant_type=authorization_code` with
      `code_verifier`.
-   - Refresh: `grant_type=refresh_token`. Refresh tokens rotate: store the new one each time. A
+   - Refresh: `grant_type=refresh_token`. Refresh tokens rotate: store the new one each time. If
+     the answer is lost, refresh again with the token you have. Once a replacement was used, a
      replayed old refresh token revokes the whole grant.
    - Revoke: `POST /api/oauth/revoke`.
    - Guide: <https://getnocturne.dev/docs/connecting-apps>

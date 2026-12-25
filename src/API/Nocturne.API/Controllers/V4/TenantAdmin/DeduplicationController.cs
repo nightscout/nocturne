@@ -104,9 +104,12 @@ public class DeduplicationController : ControllerBase
         {
             return await action();
         }
-        catch (UnauthorizedAccessException ex)
+        catch (DeduplicationHistoryLimitedException)
         {
-            return Problem(detail: ex.Message, statusCode: 403, title: "Forbidden");
+            return Problem(
+                detail: "Deduplication reads the tenant's whole history, which a history-limited caller cannot.",
+                statusCode: 403,
+                title: "Forbidden");
         }
     }
 
@@ -141,7 +144,6 @@ public class DeduplicationController : ControllerBase
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetLinkedRecordsAsync"/>
     [HttpGet("records/{recordType}/{recordId}/sources")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(LinkedRecordsResponse), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]

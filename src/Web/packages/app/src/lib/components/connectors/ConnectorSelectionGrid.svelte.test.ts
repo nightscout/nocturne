@@ -22,7 +22,7 @@ function makeOverview(connectors: AvailableConnector[]): ServicesOverview {
 
 describe("ConnectorSelectionGrid", () => {
   it("shows loading skeleton when isLoading is true", async () => {
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: null,
       isLoading: true,
       error: null,
@@ -35,7 +35,7 @@ describe("ConnectorSelectionGrid", () => {
   });
 
   it("shows error message when error is non-null", async () => {
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: null,
       isLoading: false,
       error: "Failed to load connectors",
@@ -52,7 +52,7 @@ describe("ConnectorSelectionGrid", () => {
       makeConnector({ id: "libre", name: "LibreLink", description: "FreeStyle Libre data" }),
     ];
 
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: makeOverview(connectors),
       isLoading: false,
       error: null,
@@ -73,7 +73,7 @@ describe("ConnectorSelectionGrid", () => {
       makeConnector({ id: "libre", name: "LibreLink", isConfigured: false }),
     ];
 
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: makeOverview(connectors),
       isLoading: false,
       error: null,
@@ -86,7 +86,7 @@ describe("ConnectorSelectionGrid", () => {
   it("does not show Configured badge for unconfigured connectors only", async () => {
     const connectors = [makeConnector({ id: "libre", name: "LibreLink", isConfigured: false })];
 
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: makeOverview(connectors),
       isLoading: false,
       error: null,
@@ -97,7 +97,7 @@ describe("ConnectorSelectionGrid", () => {
   });
 
   it("shows empty state when servicesOverview has no connectors", async () => {
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: { availableConnectors: undefined },
       isLoading: false,
       error: null,
@@ -111,7 +111,7 @@ describe("ConnectorSelectionGrid", () => {
   });
 
   it("shows empty state when servicesOverview is null", async () => {
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: null,
       isLoading: false,
       error: null,
@@ -122,7 +122,7 @@ describe("ConnectorSelectionGrid", () => {
   });
 
   it("shows cancel button when onCancel is provided", async () => {
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: null,
       isLoading: false,
       error: null,
@@ -134,7 +134,7 @@ describe("ConnectorSelectionGrid", () => {
   });
 
   it("does not show cancel button when onCancel is not provided", async () => {
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: null,
       isLoading: false,
       error: null,
@@ -147,7 +147,7 @@ describe("ConnectorSelectionGrid", () => {
   it("calls onCancel when cancel button is clicked", async () => {
     const on_cancel = vi.fn();
 
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: null,
       isLoading: false,
       error: null,
@@ -172,7 +172,7 @@ describe("ConnectorSelectionGrid", () => {
     });
     const on_select = vi.fn();
 
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: makeOverview([dexcom, libre]),
       isLoading: false,
       error: null,
@@ -192,7 +192,7 @@ describe("ConnectorSelectionGrid", () => {
     });
     const on_select = vi.fn();
 
-    render(ConnectorSelectionGrid, {
+    await render(ConnectorSelectionGrid, {
       servicesOverview: makeOverview([connector]),
       isLoading: false,
       error: null,

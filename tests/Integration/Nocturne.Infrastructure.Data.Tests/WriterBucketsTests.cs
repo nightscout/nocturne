@@ -1,7 +1,9 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -53,7 +55,7 @@ public class WriterBucketsTests(RlsCompletenessFixture fx)
             await db.SaveChangesAsync();
         }
 
-        var buckets = await new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"))
+        var buckets = await new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"), Mock.Of<IStatusOverrideKeeper>())
             .WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: false, CancellationToken.None);
 
         buckets.Should().HaveCount(5);
@@ -92,7 +94,7 @@ public class WriterBucketsTests(RlsCompletenessFixture fx)
             await db.Database.ExecuteSqlAsync($"UPDATE boluses SET is_duplicate = true WHERE id = {bolusCopy.Id}");
         }
 
-        var repository = new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"));
+        var repository = new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"), Mock.Of<IStatusOverrideKeeper>());
         var all = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: false, CancellationToken.None);
         var shown = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: true, CancellationToken.None);
 
@@ -122,7 +124,7 @@ public class WriterBucketsTests(RlsCompletenessFixture fx)
             await db.Database.ExecuteSqlAsync($"UPDATE sensor_glucose SET is_secondary_stream = true WHERE id = {secondary.Id}");
         }
 
-        var repository = new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"));
+        var repository = new SourceOwnedDataRepository(contexts, SystemAuditContext.ForService("test"), Mock.Of<IStatusOverrideKeeper>());
         var all = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: false, CancellationToken.None);
         var shown = await repository.WriterBucketsAsync(now.AddDays(-30), now.AddHours(-24), shownOnly: true, CancellationToken.None);
 

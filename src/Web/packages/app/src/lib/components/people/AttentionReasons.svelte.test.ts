@@ -23,7 +23,7 @@ async function renderReason(
   reason: TenantOverviewAttention,
   overrides: Partial<TenantOverviewItem> = {}
 ) {
-  render(AttentionReasons, {
+  await render(AttentionReasons, {
     props: { person: makePerson({ attention: [reason], ...overrides }) },
   });
   await expect.element(page.getByTestId("attention-reasons")).toBeVisible();
@@ -33,7 +33,7 @@ describe("AttentionReasons", () => {
   const ward = { id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" };
 
   it("states a team's rule as a short fact under a neutral flag, with no alarm colour and no level prefix", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [
@@ -63,7 +63,7 @@ describe("AttentionReasons", () => {
 
   it("keeps the full sentence, the details and the team as the description and the tooltip", async () => {
     const reason = makeRuleReason({ source: FlagRuleSource.Team, team: ward, coverage: 40 });
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: { person: makePerson({ attention: [ruleAttention(reason)] }) },
     });
 
@@ -77,7 +77,7 @@ describe("AttentionReasons", () => {
   });
 
   it("marks the viewer's own rule as theirs, and joins the facts with a middle dot", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [
@@ -112,7 +112,7 @@ describe("AttentionReasons", () => {
   });
 
   it("marks a fact judged on limited data with the limited-data icon, and a warning with no level word", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({ attention: [ruleAttention(makeRuleReason({ coverage: 40 }))] }),
       },
@@ -129,7 +129,7 @@ describe("AttentionReasons", () => {
   });
 
   it("shows no limited-data icon for a fact judged on enough data", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: { person: makePerson({ attention: [ruleAttention(makeRuleReason())] }) },
     });
 
@@ -138,7 +138,7 @@ describe("AttentionReasons", () => {
   });
 
   it("states one fact over two periods with each period, so the two figures do not read as one", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [
@@ -163,7 +163,7 @@ describe("AttentionReasons", () => {
   });
 
   it("states the no-data reason alone when a rule states the same fact", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [
@@ -191,7 +191,7 @@ describe("AttentionReasons", () => {
   });
 
   it("states the live reasons before the flags", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [
@@ -214,7 +214,7 @@ describe("AttentionReasons", () => {
       kind: TenantOverviewAttentionKind.ActiveAlert,
       level: NotificationUrgency.Warn,
     };
-    const both = render(AttentionReasons, {
+    const both = await render(AttentionReasons, {
       props: {
         person: makePerson({ attention: [ruled, alert], activeAlertCount: 1 }),
         compact: true,
@@ -225,7 +225,7 @@ describe("AttentionReasons", () => {
     expect(page.getByTestId("attention-flags").elements()).toHaveLength(0);
     await both.unmount();
 
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: { person: makePerson({ attention: [ruled] }), compact: true },
     });
     const summary = page
@@ -247,7 +247,7 @@ describe("AttentionReasons", () => {
       level: NotificationUrgency.Warn,
       alertNames: ["High"],
     };
-    const both = render(AttentionReasons, {
+    const both = await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [ruleAttention(makeRuleReason()), alert, tracker],
@@ -262,7 +262,7 @@ describe("AttentionReasons", () => {
     expect(page.getByTestId("attention-flags").elements()).toHaveLength(0);
     await both.unmount();
 
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [ruleAttention(makeRuleReason()), alert],
@@ -280,7 +280,7 @@ describe("AttentionReasons", () => {
       team: ward,
       bound: { low: 70, high: 180, variesOverDay: false },
     });
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({ attention: [ruleAttention(reason)] }),
         detailed: true,
@@ -291,17 +291,17 @@ describe("AttentionReasons", () => {
     const flag = page.getByTestId("attention-flag");
     await expect
       .element(flag)
-      .toHaveTextContent(/Time below consensus range: 6\.5% in the last 14 days\. Rule: above 4%/);
-    await expect.element(flag).toHaveTextContent(/Own range 70\D+180 mg\/dL/);
+      .toMatchTextContent(/Time below consensus range: 6\.5% in the last 14 days\. Rule: above 4%/);
+    await expect.element(flag).toMatchTextContent(/Own range 70\D+180 mg\/dL/);
     const team = page.getByTestId("attention-rule-team");
-    await expect.element(team).toHaveTextContent("Team: Ward 4");
+    await expect.element(team).toMatchTextContent("Team: Ward 4");
     expect(team.element().getAttribute("href")).toBe("/people/rules");
     expect(flag.element().querySelector("span.font-medium")).not.toBeNull();
     expect(flag.element().querySelector('[data-slot="badge"]')).toBeNull();
   });
 
   it("states a hazard rule's level word beside its sentence in full", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [ruleAttention(makeRuleReason(), NotificationUrgency.Hazard)],
@@ -316,7 +316,7 @@ describe("AttentionReasons", () => {
   });
 
   it("names the team as text in full where it may not link, and no team for the viewer's own rule", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [
@@ -334,7 +334,7 @@ describe("AttentionReasons", () => {
     });
 
     const team = page.getByTestId("attention-rule-team");
-    await expect.element(team).toHaveTextContent("Team: Ward 4");
+    await expect.element(team).toMatchTextContent("Team: Ward 4");
     expect(team.element().tagName).toBe("SPAN");
     expect(page.getByTestId("attention-rule-team").elements()).toHaveLength(1);
     await expect.element(page.getByText("Your rule: above 4%", { exact: false })).toBeVisible();
@@ -387,7 +387,7 @@ describe("AttentionReasons", () => {
 
     await expect
       .element(page.getByTestId("attention-reasons"))
-      .toHaveTextContent(/^Urgent:\s*Low$/);
+      .toMatchTextContent(/^Urgent:\s*Low$/);
   });
 
   it.each([
@@ -493,7 +493,7 @@ describe("AttentionReasons", () => {
   });
 
   it("renders nothing for a reason kind the web does not know", async () => {
-    render(AttentionReasons, {
+    await render(AttentionReasons, {
       props: {
         person: makePerson({
           attention: [

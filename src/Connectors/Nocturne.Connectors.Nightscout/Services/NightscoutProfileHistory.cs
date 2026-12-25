@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Nocturne.Connectors.Nightscout.Services;
 
 /// <summary>
@@ -42,15 +44,11 @@ public static class NightscoutProfileHistory
     ///     Reads one path relative to the site. Answers <c>null</c> when the site has no such route;
     ///     any other failure is the caller's to throw or to answer as no route.
     /// </param>
-    /// <param name="idOf">The document's <c>_id</c>.</param>
-    /// <param name="startDateOf">The document's <c>startDate</c> as the site sent it.</param>
-    public static async Task<IReadOnlyList<T>?> ReadAllAsync<T>(
-        Func<string, CancellationToken, Task<T[]?>> read,
-        Func<T, string?> idOf,
-        Func<T, string?> startDateOf,
+    public static async Task<IReadOnlyList<JsonElement>?> ReadAllAsync(
+        Func<string, CancellationToken, Task<JsonElement[]?>> read,
         CancellationToken cancellationToken)
     {
-        var documents = new List<T>();
+        var documents = new List<JsonElement>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var bound = Newest;
 
@@ -60,10 +58,10 @@ public static class NightscoutProfileHistory
             if (page is null)
                 return await read(UnpagedPath, cancellationToken);
 
-            var unseen = page.Where(document => idOf(document) is not { } id || seen.Add(id)).ToList();
+            var unseen = page.Where(document => UpstreamText.Of(document, "_id") is not { } id || seen.Add(id)).ToList();
             documents.AddRange(unseen);
 
-            if (page.Length < PageSize || unseen.Count == 0 || startDateOf(page[^1]) is not { } oldest)
+            if (page.Length < PageSize || unseen.Count == 0 || UpstreamText.Of(page[^1], "startDate") is not { } oldest)
                 break;
 
             bound = oldest;

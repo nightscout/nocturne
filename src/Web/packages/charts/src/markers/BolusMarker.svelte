@@ -23,8 +23,8 @@
     treatmentId: string;
     onMarkerClick: (treatmentId: string) => void;
     /**
-     * Whether to draw the units label. The track turns it off where the text
-     * would collide with a neighbour's; the glyph itself always draws.
+     * Whether to draw the units label. The track turns it off where the text would collide with a
+     * neighbour's; the glyph itself always draws.
      */
     showLabel?: boolean;
     /** Laid out for paper: the label prints larger and in ink. */
@@ -68,7 +68,7 @@
   const hover = $derived(markerHover(chartCtx, ctx, time));
 
   const isAutomatic = $derived(
-    bolusType === BolusType2.AutomaticBolus || bolusType === BolusType2.Smb,
+    bolusType === BolusType2.AutomaticBolus || bolusType === BolusType2.Smb
   );
 
   const height = $derived(isOverride ? MARKER_HEIGHT_OVERRIDE : MARKER_HEIGHT);
@@ -87,7 +87,12 @@
   {#if shape === "bubble" && bubble}
     {@const r = bubble.radius}
     {#if outlineCarbHalf}
-      <path d="M {-r} 0 A {r} {r} 0 0 1 {r} 0 Z" fill="none" class="stroke-carbs" stroke-width="1" />
+      <path
+        d="M {-r} 0 A {r} {r} 0 0 1 {r} 0 Z"
+        fill="none"
+        class="stroke-carbs"
+        stroke-width="1"
+      />
     {/if}
     <path d="M {r} 0 A {r} {r} 0 0 1 {-r} 0 Z" class="fill-insulin-bolus" />
     {#if showLabel}

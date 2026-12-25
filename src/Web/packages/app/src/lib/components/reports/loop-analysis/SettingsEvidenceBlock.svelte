@@ -8,11 +8,11 @@
   } from "#lib/api/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import { formatWeekdayDate, hourLabel, time } from "#lib/utils/formatting.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { plural } from "#lib/utils/plural.js";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Info from "@lucide/svelte/icons/info";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import ShieldHalf from "@lucide/svelte/icons/shield-half";
@@ -93,53 +93,54 @@
   </Badge>
 {/snippet}
 
-<details class="group border-b last:border-0" bind:open>
-  <summary
-    class="grid cursor-pointer list-none grid-cols-[1.25rem_minmax(5rem,auto)_1fr] items-center gap-x-3 gap-y-1 px-3 py-2 text-sm hover:bg-muted/50 [&::-webkit-details-marker]:hidden @lg:grid-cols-[1.25rem_7rem_1fr_auto]"
-  >
-    <ChevronRight
-      class="size-4 text-muted-foreground transition-transform group-open:rotate-90"
-      aria-hidden="true"
-    />
-    <span class="font-medium tabular-nums">{span}</span>
-    <span class="tabular-nums">
-      {#if figure.observed != null}
-        <span class={low ? "text-muted-foreground" : "font-semibold"} data-testid="observed-value"
-          >{format(figure.observed)}</span
-        >
-        <span class="text-muted-foreground"> {unit}, profile {value(figure.profile)}</span>
-        {#if comparing}
-          <span class="text-muted-foreground">
-            · compared {value(compared?.observed)}{#if compared?.observed != null}
-              (n = {compared.n ?? 0}, {confidenceLabel(compared.confidence)})
-            {/if}
-          </span>
-        {/if}
-        {#if figure.towardsMoreInsulin}
+<details class="border-b last:border-0" bind:open>
+  <DisclosureSummary variant="row">
+    <span
+      class="grid min-w-0 flex-1 grid-cols-[minmax(5rem,auto)_1fr] items-center gap-x-3 gap-y-1 @lg:grid-cols-[7rem_1fr_auto]"
+    >
+      <span class="font-medium tabular-nums">{span}</span>
+      <span class="tabular-nums">
+        {#if figure.observed != null}
           <span
-            class="ml-1 inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-foreground"
+            class={low ? "text-muted-foreground" : "font-semibold"}
+            data-testid="observed-value"
           >
-            <Stethoscope class="size-3.5 shrink-0 text-info" aria-hidden="true" />
-            More insulin than your profile
+            {format(figure.observed)}
           </span>
+          <span class="text-muted-foreground">{unit}, profile {value(figure.profile)}</span>
+          {#if comparing}
+            <span class="text-muted-foreground">
+              · compared {value(compared?.observed)}{#if compared?.observed != null}
+                (n = {compared.n ?? 0}, {confidenceLabel(compared.confidence)})
+              {/if}
+            </span>
+          {/if}
+          {#if figure.towardsMoreInsulin}
+            <span
+              class="ml-1 inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-foreground"
+            >
+              <Stethoscope class="size-3.5 shrink-0 text-info" aria-hidden="true" />
+              More insulin than your profile
+            </span>
+          {/if}
+        {:else}
+          <span class="text-muted-foreground">
+            {unavailableText(figure.unavailableReason, section)}
+          </span>
+          <span class="text-muted-foreground">· profile {value(figure.profile)}</span>
         {/if}
-      {:else}
-        <span class="text-muted-foreground"
-          >{unavailableText(figure.unavailableReason, section)}</span
-        >
-        <span class="text-muted-foreground"> · profile {value(figure.profile)}</span>
-      {/if}
+      </span>
+      <span class="col-start-2 flex flex-wrap items-center gap-2 @lg:col-start-auto">
+        <span class="text-xs text-muted-foreground tabular-nums">n = {figure.n ?? 0}</span>
+        {#if figure.observed != null}
+          {@render badge(figure.confidence)}
+        {/if}
+      </span>
     </span>
-    <span class="col-start-3 flex flex-wrap items-center gap-2 @lg:col-start-auto">
-      <span class="text-xs text-muted-foreground tabular-nums">n = {figure.n ?? 0}</span>
-      {#if figure.observed != null}
-        {@render badge(figure.confidence)}
-      {/if}
-    </span>
-  </summary>
+  </DisclosureSummary>
 
   {#if open}
-    <div class="space-y-3 px-3 pt-1 pb-4 text-sm @lg:pl-11">
+    <div class="space-y-3 px-3 pt-1 pb-4 text-sm @lg:pl-9.5">
       {#if figure.towardsMoreInsulin}
         <p class="flex items-start gap-2 rounded-md border border-info/40 bg-info/10 px-3 py-2">
           <Stethoscope class="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
@@ -201,9 +202,11 @@
           <h4 class="font-medium">{plural(episodes.length, ["# episode", "# episodes"])}</h4>
           <div class="overflow-x-auto rounded-md border">
             <table class="w-full text-xs tabular-nums">
-              <caption class="sr-only"
-                >Episodes for the {span} figure. Open an episode in Day in review.</caption
-              >
+              <caption class="sr-only">
+                Episodes for the
+                {span}
+                figure. Open an episode in Day in review.
+              </caption>
               <thead>
                 <tr class="border-b text-muted-foreground">
                   <th scope="col" class="px-2 py-1.5 text-left font-medium">When</th>
@@ -221,17 +224,18 @@
                             {column.label}
                             <Info class="size-3" aria-hidden="true" />
                           </Tooltip.Trigger>
-                          <Tooltip.Content class="max-w-64 text-left">{column.hint}</Tooltip.Content
-                          >
+                          <Tooltip.Content class="max-w-64 text-left">
+                            {column.hint}
+                          </Tooltip.Content>
                         </Tooltip.Root>
                       {:else}
                         {column.label}
                       {/if}
                     </th>
                   {/each}
-                  <th scope="col" class="px-2 py-1.5"
-                    ><span class="sr-only">Open in day in review</span></th
-                  >
+                  <th scope="col" class="px-2 py-1.5">
+                    <span class="sr-only">Open in day in review</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -245,8 +249,10 @@
                         class={[
                           "px-2 py-1 text-right whitespace-nowrap",
                           column.wide && "hidden @lg:table-cell",
-                        ]}>{column.value(episode)}</td
+                        ]}
                       >
+                        {column.value(episode)}
+                      </td>
                     {/each}
                     <td class="px-2 py-1 text-right">
                       <a

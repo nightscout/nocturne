@@ -4,11 +4,12 @@
    * {@link GlucoseSparkline}. Falls back to a "No data" label when `entries` is empty.
    */
   import GlucoseSparkline from "./GlucoseSparkline.svelte";
+  import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
-    /** Glucose entries for the day: { mills, mgdl } */
-    entries: Array<{ mills: number; mgdl: number }>;
+    /** Glucose entries for the day */
+    entries: SparklineEntry[];
     /** The calendar day in Unix milliseconds: its start and its exclusive end */
     day?: { startMills: number; endMills: number };
     /** The day as text, which names the report the button opens. */

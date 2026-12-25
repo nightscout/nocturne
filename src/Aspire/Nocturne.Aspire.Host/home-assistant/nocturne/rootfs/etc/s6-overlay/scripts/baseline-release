@@ -1,0 +1,83 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Brings a database from before the release this version upgrades from up to that release, with
+# the API of that release the image carries. "needed" says whether to, "migrate" does it.
+set -euo pipefail
+
+readonly CARRIED=/opt/nocturne/baseline
+# Holds the release while its migrate runs. The baseline is recorded before the release's data
+# passes run, so a run that was killed between the two would otherwise look finished.
+readonly UNFINISHED=/data/baseline-unfinished
+
+read -r BASELINE RELEASE < /usr/share/nocturne/baseline
+
+query() {
+  local settings=()
+  mapfile -t settings < /run/nocturne/postgres.env
+  # shellcheck disable=SC2016 # the inner shell expands them
+  s6-setuidgid postgres env "${settings[@]}" PGHOST=/run/postgresql bash -c '
+    PGPASSWORD="$POSTGRES_PASSWORD" exec psql -XAtq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"
+  ' _ "$1"
+}
+
+# As the API decides it (EnsureReachesBaselineAsync): a new database has no history, and one from a
+# newer release is not for this version to change.
+predates_baseline() {
+  newest_migration_is '<'
+}
+
+# True only on an answer, so a Postgres that is gone says neither this nor that it predates.
+reached_baseline() {
+  newest_migration_is '>='
+}
+
+newest_migration_is() {
+  [[ "$(query "SELECT to_regclass('\"__EFMigrationsHistory\"') IS NOT NULL")" == t ]] || return 1
+  [[ "$(query "SELECT max(\"MigrationId\" COLLATE \"C\") $1 '$BASELINE' FROM \"__EFMigrationsHistory\"")" == t ]]
+}
+
+needed() {
+  [[ -d "$CARRIED/api" ]] || return 1
+  [[ "$(cat "$UNFINISHED" 2>/dev/null)" == "$RELEASE" ]] || predates_baseline
+}
+
+migrate() {
+  echo "The database is from a release older than $RELEASE. Running the migrations of $RELEASE before this version starts."
+  printf '%s\n' "$RELEASE" > "$UNFINISHED"
+
+  local settings=() dotnet=/usr/share/dotnet child status=0
+  [[ ! -d "$CARRIED/dotnet" ]] || dotnet="$CARRIED/dotnet"
+  mapfile -t settings < /run/nocturne/baseline.env
+  cd "$CARRIED/api"
+  s6-setuidgid nocturne env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/var/lib/nocturne LANG=C.UTF-8 \
+    TZ="${TZ:-UTC}" DOTNET_ROOT="$dotnet" "${settings[@]}" "$dotnet/dotnet" Nocturne.API.dll migrate &
+  child=$!
+  # A stop of the app has to end the migration before Postgres stops.
+  trap 'kill -TERM "$child" 2>/dev/null || true' TERM
+  wait "$child" || status=$?
+  # The trap ends a wait before the child has.
+  while kill -0 "$child" 2>/dev/null; do
+    status=0
+    wait "$child" || status=$?
+  done
+
+  # A run that ended by itself at the baseline left only passes it could not finish. The API serves
+  # with those left, and would never start here if they were waited for.
+  if (( status != 0 && status < 128 )) && reached_baseline; then
+    rm -f "$UNFINISHED"
+    echo "The migrations of $RELEASE are applied, but some of its work did not finish. The lines above name it. This version starts."
+    exit 0
+  fi
+  if (( status != 0 )); then
+    echo "The migrations of $RELEASE did not finish. The lines above say why. Nocturne tries again."
+    exit "$status"
+  fi
+  rm -f "$UNFINISHED"
+  echo "The database is at $RELEASE."
+}
+
+case "${1:-}" in
+  needed) needed ;;
+  migrate) migrate ;;
+  *) echo "usage: baseline-release needed|migrate" >&2; exit 2 ;;
+esac

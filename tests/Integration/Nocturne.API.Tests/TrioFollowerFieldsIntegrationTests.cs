@@ -68,6 +68,23 @@ public class TrioFollowerFieldsIntegrationTests : ApiIntegrationTestBase
 
     private static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
 
+    [Theory]
+    [InlineData("/api/v1/profile.json")]
+    [InlineData("/api/v1/profiles.json")]
+    public async Task ProfileReads_KeepZeroDelayAndZeroBasalRate(string path)
+    {
+        var client = CreateAuthenticatedClient();
+        var profile = JsonNode.Parse(TrioProfile("5f8d0c1e8a7b4c3d9e5f7103"))!;
+        profile["store"]!["default"]!["basal"]![0]!["value"] = 0;
+        (await client.PostAsync("/api/v1/profile.json", Json(profile.ToJsonString())))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var profiles = JsonNode.Parse(await client.GetStringAsync($"{path}?count=1"))!;
+        var store = profiles[0]!["store"]!["default"]!;
+        (store["delay"]?.GetValue<int>()).Should().Be(0);
+        (store["basal"]![0]!["value"]?.GetValue<double>()).Should().Be(0);
+    }
+
     [Fact]
     public async Task ProfilesJson_ServesTheFieldsTrioUploadsForFollowers()
     {

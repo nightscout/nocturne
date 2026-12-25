@@ -80,7 +80,6 @@ public class BodyWeightController(IBodyWeightService bodyWeightService)
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("{id}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(BodyWeight), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
@@ -131,7 +130,6 @@ public class BodyWeightController(IBodyWeightService bodyWeightService)
     /// </summary>
     [HttpPut("{id}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetBodyWeights", "GetBodyWeight"])]
     [ProducesResponseType(typeof(BodyWeight), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
@@ -147,7 +145,7 @@ public class BodyWeightController(IBodyWeightService bodyWeightService)
     /// </summary>
     [HttpDelete("{id}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetBodyWeights", "GetBodyWeight"])]
+    [RemoteCommand(Invalidates = ["GetBodyWeights"])]
     [ProducesResponseType(200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]

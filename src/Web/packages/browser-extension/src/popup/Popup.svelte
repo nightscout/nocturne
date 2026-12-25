@@ -52,13 +52,14 @@
     try {
       const client = api ?? (await nocturne());
       api = client;
-      const [permissions, preferences, nextSummary, nextAlerts, nextNotifications] = await Promise.all([
-        allowed(client.permissions.getMyPermissions(), null),
-        allowed(client.preferences.getPreferences(), null),
-        allowed(client.summary.getSummary(0, false), null),
-        allowed(client.alerts.getActiveAlerts(), []),
-        client.notifications.getNotifications(),
-      ]);
+      const [permissions, preferences, nextSummary, nextAlerts, nextNotifications] =
+        await Promise.all([
+          allowed(client.permissions.getMyPermissions(), null),
+          allowed(client.preferences.getPreferences(), null),
+          allowed(client.summary.getSummary(0, false), null),
+          allowed(client.alerts.getActiveAlerts(), []),
+          client.notifications.getNotifications(),
+        ]);
       page.data.effectivePermissions = permissions?.scopes ?? [];
       if (preferences) {
         // The plain value, not the state proxy: Firefox cannot store a proxy.
@@ -95,7 +96,8 @@
     })();
     const timer = setInterval(() => void load(), REFRESH_MS);
     const stopListening = onLinkChanged((next) => {
-      if (next?.server !== link?.server || next?.needsRelink !== link?.needsRelink) location.reload();
+      if (next?.server !== link?.server || next?.needsRelink !== link?.needsRelink)
+        location.reload();
     });
     return () => {
       clearInterval(timer);
@@ -118,14 +120,21 @@
           <ExternalLink class="h-4 w-4" />
         </Button>
       {/if}
-      <Button variant="ghost" size="icon-sm" onclick={() => chrome.runtime.openOptionsPage()} aria-label="Settings">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onclick={() => chrome.runtime.openOptionsPage()}
+        aria-label="Settings"
+      >
         <Settings class="h-4 w-4" />
       </Button>
     </div>
   </header>
 
   {#if link === undefined}
-    <div class="flex justify-center py-8"><Loader2 class="h-5 w-5 animate-spin text-muted-foreground" /></div>
+    <div class="flex justify-center py-8">
+      <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
+    </div>
   {:else if !link || link.needsRelink}
     <div class="flex flex-col items-center gap-3 px-4 py-6 text-center">
       <p class="text-sm">
@@ -144,7 +153,9 @@
     {#if summary && display}
       <GlucoseReadout {summary} units={display.units} {now} />
     {:else if !loaded && !error}
-      <div class="flex justify-center py-8"><Loader2 class="h-5 w-5 animate-spin text-muted-foreground" /></div>
+      <div class="flex justify-center py-8">
+        <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
+      </div>
     {/if}
     {#if api && alerts}
       <ActiveAlerts {alerts} {api} {now} onChange={changed} />

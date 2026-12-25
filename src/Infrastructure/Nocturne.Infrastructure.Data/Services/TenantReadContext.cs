@@ -15,8 +15,9 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// <remarks>
 /// The query filter, ownership stamping and the GUCs all read these values off the context's
 /// properties, so they cannot diverge between commands. Within one open connection they can: the
-/// GUCs are written only when a connection opens, so a connection held open (a transaction) keeps
-/// the state it opened with while the properties move on.
+/// GUCs are written only when a connection opens, so a connection held open (a transaction,
+/// <see cref="Extensions.HeldConnectionExtensions.HoldConnectionOpenAsync"/>) keeps the state it
+/// opened with while the properties move on.
 /// <see cref="Extensions.RlsPinningExtensions.PinTenantAsync"/> exists for that case.
 /// <para>
 /// <see cref="FailClosed"/> is the state of a context with no scope: no tenant, not a share, no

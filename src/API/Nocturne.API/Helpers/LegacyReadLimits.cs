@@ -19,7 +19,7 @@ namespace Nocturne.API.Helpers;
 /// Not every v1 read needs a ceiling here. <c>times/</c> and <c>slice/</c> take a <c>count</c> but
 /// are already bounded by <c>TimeQueryService</c>, which fetches a fixed 1,000 rows per storage
 /// before the controller paginates, so their responses cannot exceed that regardless of
-/// <c>count</c>. <c>pebble</c> (10) and <c>profile</c> (1,000) carry their own tighter clamps, and
+/// <c>count</c>. <c>pebble</c> (288) and <c>profile</c> (1,000) carry their own tighter clamps, and
 /// every v3 read clamps in <c>BaseV3Controller.ParseV3QueryParameters</c> or inline on the
 /// <c>history/</c> routes.
 /// </para>
@@ -95,6 +95,9 @@ public static class LegacyReadLimits
     /// </returns>
     public static int ClampMergedPage(int count, int skip) =>
         Math.Min(count, MaxMergedCount - Math.Min(skip, MaxMergedCount));
+
+    /// <summary>The treatments a read returns when it names no count: more when it searches.</summary>
+    public static int DefaultTreatmentCount(string? find) => string.IsNullOrEmpty(find) ? 100 : 1000;
 
     /// <summary>
     /// Clamp a caller-supplied v1 <c>count</c> to <see cref="MaxCount"/>.

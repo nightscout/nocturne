@@ -21,21 +21,20 @@ function parts(write?: string, read?: string): ClockPartAccessDto[] {
 
 const cannotReadAlerts = () => parts("alerts.readwrite", "alerts.read");
 const alertSettings = [
-  "Show firing alerts",
+  "Show active alerts",
   "Let viewers mark alerts as seen",
   "Let viewers acknowledge alerts",
   "Let viewers snooze alerts",
 ];
 
-function show(props: {
+async function show(props: {
   settings?: ClockSettings;
   parts?: ClockPartAccessDto[];
   savedSettings?: ClockSettings;
 }) {
   const onSettingsChange = vi.fn();
-  render(DisplaySettings, {
+  await render(DisplaySettings, {
     settings: props.settings ?? settings,
-    hasBackgroundImage: false,
     open: true,
     onOpenChange: () => {},
     onSettingsChange,
@@ -48,7 +47,7 @@ function show(props: {
 
 describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   it("disables both and says why when the owner may not give alerts.readwrite", async () => {
-    show({ parts: parts("alerts.readwrite") });
+    await show({ parts: parts("alerts.readwrite") });
 
     await expect
       .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
@@ -61,7 +60,7 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   });
 
   it("disables both until the API says what the owner may give", async () => {
-    show({ parts: undefined });
+    await show({ parts: undefined });
 
     await expect
       .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
@@ -72,7 +71,7 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   });
 
   it("lets an owner who may give alerts.readwrite turn each on", async () => {
-    const onSettingsChange = show({ parts: parts() });
+    const onSettingsChange = await show({ parts: parts() });
 
     await page.getByRole("checkbox", { name: "Let viewers snooze alerts" }).click();
 
@@ -81,7 +80,7 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   });
 
   it("says a snooze from the clock can be made longer while glucose goes back to range", async () => {
-    show({ parts: parts() });
+    await show({ parts: parts() });
 
     await expect
       .element(
@@ -93,14 +92,14 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   });
 
   it("says a kept action is not offered now, and why, and lets the owner turn it off", async () => {
-    const onSettingsChange = show({
+    const onSettingsChange = await show({
       settings: { ...settings, allowAcknowledge: true },
       parts: parts("alerts.readwrite"),
     });
 
     await expect
       .element(page.getByTestId("clock-allowAcknowledge-not-offered"))
-      .toHaveTextContent("The clock does not offer this now.");
+      .toMatchTextContent("The clock does not offer this now.");
     await expect.element(page.getByTestId("clock-allowAcknowledge-missing")).toBeVisible();
     expect(page.getByTestId("clock-allowSnooze-not-offered").elements()).toHaveLength(0);
 
@@ -114,12 +113,12 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   });
 
   it("turns both off with the alerts they act on", async () => {
-    const onSettingsChange = show({
+    const onSettingsChange = await show({
       settings: { ...settings, allowAcknowledge: true, allowSnooze: true },
       parts: parts(),
     });
 
-    await page.getByRole("checkbox", { name: "Show firing alerts" }).click();
+    await page.getByRole("checkbox", { name: "Show active alerts" }).click();
 
     expect(onSettingsChange).toHaveBeenCalledWith(
       expect.objectContaining({ showAlerts: false, allowAcknowledge: false, allowSnooze: false })
@@ -129,7 +128,7 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
 
 describe("DisplaySettings: a member who may not give alerts.read", () => {
   it("shows every alert setting, turned off and disabled, with the reason", async () => {
-    show({
+    await show({
       settings: { ...settings, showAlerts: false },
       parts: cannotReadAlerts(),
     });
@@ -139,13 +138,13 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
     }
     await expect
       .element(page.getByTestId("clock-showAlerts-missing"))
-      .toHaveTextContent(/You need the ".+" permission\./);
+      .toMatchTextContent(/You need the ".+" permission\./);
     await expect.element(page.getByTestId("clock-allowMarkSeen-missing")).toBeVisible();
     expect(page.getByTestId("clock-showAlerts-not-offered").elements()).toHaveLength(0);
   });
 
   it("says alerts left on are not offered now, and lets the member turn them off", async () => {
-    const onSettingsChange = show({
+    const onSettingsChange = await show({
       settings: {
         ...settings,
         showAlerts: true,
@@ -157,7 +156,7 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
 
     await expect
       .element(page.getByTestId("clock-showAlerts-not-offered"))
-      .toHaveTextContent("The clock does not offer this now.");
+      .toMatchTextContent("The clock does not offer this now.");
     await expect.element(page.getByTestId("clock-allowMarkSeen-not-offered")).toBeVisible();
     await expect
       .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
@@ -173,7 +172,7 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
     );
 
     const showAlerts = page.getByRole("checkbox", {
-      name: "Show firing alerts",
+      name: "Show active alerts",
     });
     await expect.element(showAlerts).toBeEnabled();
     await showAlerts.click();
@@ -189,7 +188,7 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
 
   it("lets the member turn back on a setting the saved face has on, before saving", async () => {
     const saved = { ...settings, showAlerts: true, allowMarkSeen: true };
-    const onSettingsChange = show({
+    const onSettingsChange = await show({
       settings: { ...saved, allowMarkSeen: false },
       savedSettings: saved,
       parts: cannotReadAlerts(),
@@ -209,12 +208,12 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
   });
 
   it("lets a member who may give alerts.read turn alerts on", async () => {
-    const onSettingsChange = show({
+    const onSettingsChange = await show({
       settings: { ...settings, showAlerts: false },
       parts: parts(),
     });
 
-    await page.getByRole("checkbox", { name: "Show firing alerts" }).click();
+    await page.getByRole("checkbox", { name: "Show active alerts" }).click();
 
     expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ showAlerts: true }));
     expect(page.getByTestId("clock-showAlerts-missing").elements()).toHaveLength(0);
@@ -223,27 +222,27 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
 
 describe("DisplaySettings: the limits of a clock beside each alert setting", () => {
   it("says a clock that only shows alerts cannot stop one, and needs a press for sound", async () => {
-    show({ parts: parts() });
+    await show({ parts: parts() });
 
     const limits = page.getByTestId("clock-showAlerts-limits");
-    await expect.element(limits).toHaveTextContent(/It cannot stop an alert\./);
-    await expect.element(limits).toHaveTextContent(/Sound on this screen/);
+    await expect.element(limits).toMatchTextContent(/It cannot stop an alert\./);
+    await expect.element(limits).toMatchTextContent(/Sound on this screen/);
   });
 
   it("drops the claim that the clock cannot stop an alert once it can acknowledge one", async () => {
-    show({ settings: { ...settings, allowAcknowledge: true }, parts: parts() });
+    await show({ settings: { ...settings, allowAcknowledge: true }, parts: parts() });
 
     await expect
       .element(page.getByTestId("clock-showAlerts-limits"))
-      .not.toHaveTextContent(/It cannot stop an alert\./);
+      .not.toMatchTextContent(/It cannot stop an alert\./);
   });
 
   it("says marking an alert seen does not stop it", async () => {
-    show({ parts: parts() });
+    await show({ parts: parts() });
 
     await expect
       .element(page.getByTestId("clock-allowMarkSeen-limits"))
-      .toHaveTextContent(/It does not stop the alert\./);
+      .toMatchTextContent(/It does not stop the alert\./);
     await expect
       .element(page.getByRole("checkbox", { name: "Let viewers mark alerts as seen" }))
       .toBeEnabled();
@@ -252,7 +251,7 @@ describe("DisplaySettings: the limits of a clock beside each alert setting", () 
 
 describe("DisplaySettings: the snooze a press makes", () => {
   it("names the snooze length the API reports", async () => {
-    show({
+    await show({
       parts: [
         { type: "settings", feature: "allowAcknowledge" },
         { type: "settings", feature: "allowSnooze", snoozeMinutes: 12 },
@@ -263,10 +262,69 @@ describe("DisplaySettings: the snooze a press makes", () => {
   });
 
   it("names no length until the API answers", async () => {
-    show({ parts: undefined });
+    await show({ parts: undefined });
 
     await expect
       .element(page.getByText(/hold a button to snooze an alert\. This stops/))
       .toBeVisible();
+  });
+});
+
+describe("DisplaySettings: the controls and their limits", () => {
+  it("names each control by its label", async () => {
+    await show({
+      settings: {
+        ...settings,
+        staleMinutes: 13,
+        backgroundImage: "https://images.example/a.png",
+      },
+    });
+
+    await expect.element(page.getByRole("button", { name: "Display settings" })).toBeVisible();
+    for (const name of ["Glucose units", "Time format"]) {
+      await expect.element(page.getByLabelText(name, { exact: true })).toBeVisible();
+    }
+    for (const name of [
+      "Color the background by glucose",
+      "Always show time",
+      "Screensaver: the clock moves around the screen",
+    ]) {
+      await expect.element(page.getByRole("checkbox", { name })).toBeVisible();
+    }
+    await expect
+      .element(page.getByRole("textbox", { name: "Background image address" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("slider", { name: "Image opacity" })).toBeVisible();
+    await expect
+      .element(page.getByRole("slider", { name: "Minutes before a reading is marked as old" }))
+      .toBeVisible();
+  });
+
+  it("says the check for old readings is off at 0, and for how long a reading is new otherwise", async () => {
+    await show({ settings: { ...settings, staleMinutes: 0 } });
+
+    await expect.element(page.getByText("Old readings are not marked")).toBeVisible();
+    await expect.element(page.getByText(/^The check is off\./)).toBeVisible();
+    await expect
+      .element(page.getByRole("slider", { name: /marked as old/ }))
+      .toHaveAttribute("aria-valuetext", "Off");
+  });
+
+  it("shows the limit the clock has, without the warning", async () => {
+    await show({ settings: { ...settings, staleMinutes: 13 } });
+
+    await expect.element(page.getByText("Mark a reading as old after 13 minutes")).toBeVisible();
+    expect(page.getByText(/^The check is off\./).query()).toBeNull();
+  });
+
+  it("refuses an image address that is not https, and always says what the host sees", async () => {
+    await show({ settings: { ...settings, backgroundImage: "http://images.example/a.png" } });
+
+    const address = page.getByRole("textbox", { name: "Background image address" });
+    await expect.element(address).toHaveAttribute("aria-invalid", "true");
+    await expect
+      .element(address)
+      .toHaveAccessibleDescription(/IP address.*Enter an image address that starts with https/);
+    expect(page.getByRole("slider", { name: "Image opacity" }).query()).toBeNull();
   });
 });

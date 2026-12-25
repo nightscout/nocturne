@@ -80,6 +80,15 @@ describe("migration failure copy", () => {
     expect(migrationRunNoteIsFault(run)).toBe(true);
   });
 
+  it("gives a run that lost its starter that reason instead of the source details", () => {
+    const run = {
+      state: MigrationJobState.Failed,
+      collectionProgress: { subjects: { failureCause: MigrationFailureCause.StarterRemoved } },
+    };
+    expect(migrationRunNote(run)).toBe(collectionFailureText(MigrationFailureCause.StarterRemoved));
+    expect(migrationRunNoteIsFault(run)).toBe(true);
+  });
+
   it("tells a skip from a fault on a completed run", () => {
     const skipped = { state: MigrationJobState.Completed, hasUnimportedCollections: true };
     const failed = { ...skipped, hasFailures: true };

@@ -8,7 +8,7 @@
   import { cn } from "#lib/utils/index.js";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import type { DeviceCatalogEntry } from "#lib/api/index.js";
-  import { deviceCategoryLabels } from "./labels";
+  import { deviceCategoryLabels } from "./labels.svelte";
 
   interface Props {
     id: string;
@@ -92,7 +92,7 @@
           </Command.Group>
         {/if}
         {#each byCategory as [category, entries] (category)}
-          <Command.Group heading={labelFor(deviceCategoryLabels, category) ?? category}>
+          <Command.Group heading={labelFor(deviceCategoryLabels(), category) ?? category}>
             {#each entries as entry (entry.id)}
               <Command.Item
                 value={entry.id ?? ""}

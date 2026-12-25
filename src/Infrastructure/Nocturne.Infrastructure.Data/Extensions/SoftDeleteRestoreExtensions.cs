@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models;
@@ -27,13 +28,20 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The glucose readings the restore made canonical in a bucket, and stamped
 /// (<see cref="GlucoseStreamFlags"/>); empty for any other type.
 /// </param>
+/// <param name="Demoted">The live rows a restored one took the group back from, now hidden copies.</param>
+/// <param name="Settled">
+/// The state spans whose end the restore wrote (<see cref="StateSpanSupersessionExtensions.SupersedeByArrivedAsync"/>),
+/// the restored ones included, read back as <paramref name="Promoted"/> are; empty for any other type.
+/// </param>
 public sealed record GroupRestore<TEntity>(
     IReadOnlyList<TEntity> Restored,
     IReadOnlyList<Guid> Conflicts,
     IReadOnlyList<TEntity> Copies,
     IReadOnlyList<Guid> Promoted,
     IReadOnlyList<Guid> Reidentified,
-    IReadOnlyList<Guid> StreamPromoted);
+    IReadOnlyList<Guid> StreamPromoted,
+    IReadOnlyList<Guid> Demoted,
+    IReadOnlyList<Guid> Settled);
 
 /// <summary>
 /// Restore and trash-listing over <see cref="ISoftDeletable.DeletedAt"/>, for every tenant-scoped
@@ -203,10 +211,20 @@ public static class SoftDeleteRestoreExtensions
             await ctx.SaveRestoreAsync(recordType, token);
             List<Guid> restoredIds = [.. restoring.Concat(copies).Concat(hidden).Select(ctx.IdOf)];
             await ctx.RestoreHiddenAsync(hidden, recordType, token);
+            await ctx.ReleaseFoodLogKeysAsync(
+                [
+                    .. restoring.Concat(copies).Concat(hidden).OfType<CarbIntakeEntity>()
+                        .Where(e => e.DataSource is not null && e.SyncIdentifier is not null)
+                        .Select(e => (e.DataSource!, e.SyncIdentifier!)),
+                ],
+                token);
+            List<Guid> settled = [];
             if (typeof(TEntity) == typeof(StateSpanEntity))
-                ctx.AcceptWrittenEnds(
-                    await ctx.SupersedeByArrivedAsync(restoredIds, asGiven: false, token),
-                    restoring.Concat(copies).OfType<StateSpanEntity>());
+            {
+                var ends = await ctx.SupersedeByArrivedAsync(restoredIds, asGiven: false, token);
+                ctx.AcceptWrittenEnds(ends, restoring.Concat(copies).OfType<StateSpanEntity>());
+                settled = [.. ends.Keys];
+            }
 
             var repoint = dedup is { } restoredType && restoring.Count > 0
                 ? await DuplicateGroupPrimaries.RepointRestoredGroupsAsync(
@@ -218,7 +236,8 @@ public static class SoftDeleteRestoreExtensions
                 : [];
 
             return new GroupRestore<TEntity>(
-                restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, streamPromoted);
+                restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, [.. repoint.StreamPromoted.Union(streamPromoted)],
+                repoint.Demoted, settled);
         }, ct: ct);
 
     /// <summary>
@@ -309,7 +328,8 @@ public static class SoftDeleteRestoreExtensions
     /// <c>deleted_at IS NULL</c> enforce: the legacy id on
     /// <see cref="NocturneDbContext.LegacyIdKeyedEntities"/> and the sync key on
     /// <see cref="NocturneDbContext.SyncDedupedEntities"/>. A key is held
-    /// by a live row of this tenant, or by an earlier candidate that restores cleanly.
+    /// by a live row of this tenant, or by an earlier candidate that restores cleanly. A food log's sync
+    /// identifier is held in either of its forms (<see cref="FoodLogForms"/>).
     /// </summary>
     /// <remarks>
     /// The live rows are read with the history clamp lifted (<see cref="HistoryClampLiftExtensions"/>):
@@ -353,9 +373,12 @@ public static class SoftDeleteRestoreExtensions
         }
 
         var heldSyncKeys = new HashSet<(string DataSource, string SyncIdentifier)>();
-        var wantedSyncIdentifiers = keys.Select(k => k.SyncKey?.SyncIdentifier).OfType<string>().Distinct().ToList();
+        var wantedSyncIdentifiers = keys.Select(k => k.SyncKey?.SyncIdentifier).OfType<string>()
+            .SelectMany(FoodLogCarbs.FormsOf).Distinct().ToList();
         if (wantedSyncIdentifiers.Count > 0)
         {
+            if (wantedSyncIdentifiers.Any(FoodLogForms.Has))
+                await ctx.LockFoodLogsAsync(ct);
             var rows = await ctx.WriteWithHistoryClampLiftedAsync(token => live
                 .Where(e => EF.Property<string?>(e, DataSourceProperty) != null
                          && wantedSyncIdentifiers.Contains(EF.Property<string>(e, SyncIdentifierProperty)))
@@ -376,7 +399,8 @@ public static class SoftDeleteRestoreExtensions
             {
                 clashes[i] = RecreationBlockedException.LegacyIdIdentity(legacyId);
             }
-            else if (syncKey is { } held && heldSyncKeys.Contains(held))
+            else if (syncKey is { } held
+                     && FoodLogCarbs.FormsOf(held.SyncIdentifier).Any(form => heldSyncKeys.Contains((held.DataSource, form))))
             {
                 clashes[i] = RecreationBlockedException.SyncKeyIdentity(held.DataSource, held.SyncIdentifier);
             }

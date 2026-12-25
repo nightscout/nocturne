@@ -10,7 +10,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Represents a running or completed tracker with lifecycle timestamps
 /// </summary>
 [Table("tracker_instances")]
-public class TrackerInstanceEntity : ITenantScoped
+public class TrackerInstanceEntity : ITenantScoped, IAuditable
 {
     /// <summary>
     /// Identifier of the tenant this tracker instance belongs to.
@@ -81,6 +81,7 @@ public class TrackerInstanceEntity : ITenantScoped
     /// <summary>
     /// Notes when starting (e.g., "Left arm", "Lot #12345")
     /// </summary>
+    [AuditRedacted]
     [Column("start_notes")]
     [MaxLength(ColumnLengths.TrackerInstance.StartNotes)]
     public string? StartNotes { get; set; }
@@ -88,6 +89,7 @@ public class TrackerInstanceEntity : ITenantScoped
     /// <summary>
     /// Notes when completing (e.g., "Sensor error E2 on day 8")
     /// </summary>
+    [AuditRedacted]
     [Column("completion_notes")]
     [MaxLength(ColumnLengths.TrackerInstance.CompletionNotes)]
     public string? CompletionNotes { get; set; }
@@ -101,12 +103,14 @@ public class TrackerInstanceEntity : ITenantScoped
     /// <summary>
     /// When the notification was last acknowledged
     /// </summary>
+    [AuditIgnored]
     [Column("last_acked_at")]
     public DateTime? LastAckedAt { get; set; }
 
     /// <summary>
     /// Snooze duration in minutes (from last ack)
     /// </summary>
+    [AuditIgnored]
     [Column("ack_snooze_mins")]
     public int? AckSnoozeMins { get; set; }
 

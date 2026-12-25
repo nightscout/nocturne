@@ -1,9 +1,11 @@
+using Nocturne.Core.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -24,6 +26,7 @@ public class DeviceStatusPredictionServiceTests
             .ReturnsAsync(new[] { snapshot });
         return new DeviceStatusPredictionService(
             repository.Object,
+            Mock.Of<IEntryService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             NullLogger<DeviceStatusPredictionService>.Instance);
     }
@@ -77,16 +80,14 @@ public class DeviceStatusPredictionServiceTests
     }
 
     [Fact]
-    public async Task OpenApsEventualBg_FallsBackToCurrentBg_ThenUnknown()
+    public async Task OpenApsEventualBg_IsTheReportedOne_AndUnknownWhenTheLoopReportedNone()
     {
-        var withBg = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: 120, eventualBg: null)).GetPredictionsAsync();
-        var withNeither = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: null, eventualBg: null)).GetPredictionsAsync();
+        var reported = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: 120, eventualBg: 150)).GetPredictionsAsync();
+        var unreported = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: 120, eventualBg: null)).GetPredictionsAsync();
 
-        var withBoth = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: 120, eventualBg: 150)).GetPredictionsAsync();
-
-        withBoth.EventualBg.Should().Be(150);
-        withBg.EventualBg.Should().Be(120);
-        withNeither.EventualBg.Should().BeNull();
+        reported.EventualBg.Should().Be(150);
+        unreported.EventualBg.Should().BeNull("the current glucose is not a forecast");
+        unreported.CurrentBg.Should().Be(120);
     }
 
     [Fact]
@@ -100,11 +101,169 @@ public class DeviceStatusPredictionServiceTests
             .ReturnsAsync(Array.Empty<ApsSnapshot>());
         var service = new DeviceStatusPredictionService(
             repository.Object,
+            Mock.Of<IEntryService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             NullLogger<DeviceStatusPredictionService>.Instance);
 
         var refusal = await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
 
         refusal.Message.Should().Be("No device status data available for predictions");
+    }
+
+    private static (DeviceStatusPredictionService Service, Mock<IEntryService> Entries) ReadingBack(AidAlgorithm algorithm)
+    {
+        var repository = new Mock<IApsSnapshotRepository>();
+        repository
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Snapshot(algorithm, 1, 2, 400, 400)]);
+        var entries = new Mock<IEntryService>();
+        return (new DeviceStatusPredictionService(
+            repository.Object, entries.Object, new FakeTimeProvider(new DateTimeOffset(Now)),
+            NullLogger<DeviceStatusPredictionService>.Instance), entries);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.OpenAps)]
+    [InlineData(AidAlgorithm.Loop)]
+    public async Task ALoopsForecastFromAStandIn_IsKeptAndMarked(AidAlgorithm algorithm)
+    {
+        var (service, entries) = ReadingBack(algorithm);
+        EntryQuery? asked = null;
+        var at = new DateTimeOffset(Now).ToUnixTimeMilliseconds();
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .Callback((EntryQuery query, CancellationToken _) => asked = query)
+            .ReturnsAsync([new Entry { Mills = at, Mgdl = 401, OutsideSensorRange = "Above" }]);
+
+        var forecast = await service.GetPredictionsAsync();
+        await service.MarkEstimateAsync(forecast);
+
+        forecast.IsEstimate.Should().BeTrue();
+        forecast.Predictions.Default.Should().Equal(100, 105, 110);
+        asked!.Type.Should().Be("sgv");
+        asked.ToMills.Should().Be(at + 999, "a loop that writes whole seconds starts just before its reading, and a later one is not behind its forecast");
+        asked.FromMills.Should().BeLessThan(at);
+    }
+
+    [Fact]
+    public async Task AStoreThatCannotGiveTheReadings_DoesNotTakeTheForecast()
+    {
+        var (service, entries) = ReadingBack(AidAlgorithm.OpenAps);
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("down"));
+
+        var forecast = await service.GetPredictionsAsync();
+        await service.MarkEstimateAsync(forecast);
+
+        forecast.IsEstimate.Should().BeFalse();
+        forecast.Predictions.Default.Should().HaveCount(3);
+    }
+
+    /// <summary>An alert reads the forecast and not the mark, so it must neither wait for nor fail on that read.</summary>
+    [Fact]
+    public async Task TheForecastAlone_ReadsNoGlucose()
+    {
+        var (service, entries) = ReadingBack(AidAlgorithm.OpenAps);
+
+        await service.GetPredictionsAsync();
+
+        entries.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheForecast_IsTheNewestOfTheHalfHourBeforeTheAskedTime(bool replay)
+    {
+        var asked = replay ? Now.AddDays(-3) : Now;
+        var repository = new Mock<IApsSnapshotRepository>(MockBehavior.Strict);
+        repository
+            .Setup(r => r.GetAsync(asked.AddMinutes(-30), replay ? asked : null, null, null, 1, 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { Snapshot(AidAlgorithm.Loop, 1, 2, null, null) });
+        var service = new DeviceStatusPredictionService(
+            repository.Object, Mock.Of<IEntryService>(), new FakeTimeProvider(new DateTimeOffset(Now)), NullLogger<DeviceStatusPredictionService>.Instance);
+
+        var response = await service.GetPredictionsAsync(asOf: replay ? new DateTimeOffset(asked) : null);
+
+        response.Predictions.Default.Should().Equal(100, 105, 110);
+    }
+
+    [Fact]
+    public async Task ALoopForecast_RunsFromTheGlucoseItStartsAt_ToItsLastValue()
+    {
+        var snapshot = Snapshot(AidAlgorithm.Loop, 1, 2, bg: 90, eventualBg: 200);
+        snapshot.PredictedStartTimestamp = Now.AddMinutes(-4);
+
+        var response = await ServiceFor(snapshot).GetPredictionsAsync();
+
+        (response.CurrentBg, response.EventualBg).Should().Be((100, 110));
+        response.Timestamp.Should().Be(new DateTimeOffset(Now.AddMinutes(-4)));
+        response.IntervalMinutes.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task AnOrefForecast_StartsWhenItWasWorkedOut()
+    {
+        var snapshot = Snapshot(AidAlgorithm.AndroidAps, 1, 2, 100, 110);
+        snapshot.PredictedStartTimestamp = Now.AddMinutes(-4);
+
+        (await ServiceFor(snapshot).GetPredictionsAsync()).Timestamp.Should().Be(new DateTimeOffset(Now.AddMinutes(-4)));
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.OpenAps)]
+    [InlineData(AidAlgorithm.Loop)]
+    public async Task AForecastWithNoStartOfItsOwn_StartsAtItsSnapshot(AidAlgorithm algorithm)
+    {
+        var snapshot = Snapshot(algorithm, 1, 2, 100, 110);
+        snapshot.Timestamp = Now.AddMinutes(-7);
+
+        (await ServiceFor(snapshot).GetPredictionsAsync()).Timestamp.Should().Be(new DateTimeOffset(Now.AddMinutes(-7)));
+    }
+
+    [Fact]
+    public async Task EachOrefCurve_IsServedUnderItsOwnName()
+    {
+        var snapshot = Snapshot(AidAlgorithm.AndroidAps, 1, 2, 100, 110);
+        (snapshot.PredictedIobJson, snapshot.PredictedZtJson, snapshot.PredictedCobJson, snapshot.PredictedUamJson) = ("[1]", "[2]", "[3]", "[4]");
+
+        var curves = (await ServiceFor(snapshot).GetPredictionsAsync()).Predictions;
+
+        curves.Default.Should().Equal(100, 105, 110);
+        (curves.IobOnly!.Single(), curves.ZeroTemp!.Single(), curves.Cob!.Single(), curves.Uam!.Single()).Should().Be((1, 2, 3, 4));
+    }
+
+    /// <summary>Trio sends no default curve.</summary>
+    [Theory]
+    [InlineData("[1]", "[2]", "[3]", "[4]", 1)]
+    [InlineData(null, "[2]", "[3]", "[4]", 3)]
+    [InlineData(null, "[2]", null, "[4]", 2)]
+    [InlineData(null, null, null, "[4]", 4)]
+    [InlineData(null, null, null, null, null)]
+    public async Task WithNoDefaultCurve_TheMainOneIsTheIobThenTheCobThenTheZeroTempThenTheUamCurve(
+        string? iob, string? zeroTemp, string? cob, string? uam, int? expected)
+    {
+        var snapshot = Snapshot(AidAlgorithm.Trio, 1, 2, 100, 110);
+        snapshot.PredictedDefaultJson = null;
+        (snapshot.PredictedIobJson, snapshot.PredictedZtJson, snapshot.PredictedCobJson, snapshot.PredictedUamJson) = (iob, zeroTemp, cob, uam);
+        var service = ServiceFor(snapshot);
+
+        if (expected is { } value)
+            (await service.GetPredictionsAsync()).Predictions.Default.Should().Equal(value);
+        else
+            await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[]")]
+    [InlineData("{")]
+    public async Task ALoopSnapshotWithNoReadableCurve_IsNoForecastToGive(string? json)
+    {
+        var snapshot = Snapshot(AidAlgorithm.Loop, 1, 2, 100, 110);
+        snapshot.PredictedDefaultJson = json;
+
+        await Assert.ThrowsAsync<NoForecastToGiveException>(() => ServiceFor(snapshot).GetPredictionsAsync());
     }
 }

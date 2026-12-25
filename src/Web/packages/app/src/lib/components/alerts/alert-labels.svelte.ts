@@ -172,6 +172,8 @@ export function stateSpanCategoryLabel(category: StateSpanCategory): string {
       return "Temporary target";
     case StateSpanCategory.Motion:
       return "Motion";
+    case StateSpanCategory.LoopSuspension:
+      return "Loop suspension";
     default:
       return unknownValue(category);
   }

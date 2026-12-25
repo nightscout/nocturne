@@ -454,6 +454,9 @@ public class PropertiesParityTests : ParityTestBase
             OpenApsStatus(now.AddMinutes(-20), reservoir: 120, received: true, iob: 1.1, iobDated: false),
             OpenApsStatus(now.AddMinutes(-5), reservoir: 120, received: true, iob: 2.2));
 
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["iob"]?.GetValue<double>() == 2.2);
         await AssertGetParityAsync("/api/v2/properties/iob");
 
         var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/iob");
@@ -471,6 +474,9 @@ public class PropertiesParityTests : ParityTestBase
             LoopStatus(now.AddMinutes(-9), reservoir: 50, pumpBattery: 75, failed: false, cob: 22, cobDated: false),
             LoopStatus(now.AddMinutes(-3), reservoir: 50, pumpBattery: 75, failed: false, cob: 11));
 
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/cob",
+            body => body?["cob"]?["cob"]?.GetValue<double>() == 11);
         await AssertGetParityAsync("/api/v2/properties/cob");
 
         var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/cob");
@@ -577,6 +583,46 @@ public class PropertiesParityTests : ParityTestBase
             body => body?["cage"]?["found"]?.GetValue<bool>() == true);
 
         await AssertGetParityAsync("/api/v2/properties/cage");
+    }
+
+    [Fact]
+    public async Task GetMultipleProperties_CageAndIage_IgnoreAChangeDatedAhead()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedTreatmentsAsync(
+            TestDataFactory.CreateTreatment(eventType: "Site Change", timestamp: now.AddHours(-50)),
+            TestDataFactory.CreateTreatment(eventType: "Insulin Change", timestamp: now.AddHours(-51)),
+            TestDataFactory.CreateTreatment(eventType: "Site Change", timestamp: now.AddMinutes(30)),
+            TestDataFactory.CreateTreatment(eventType: "Insulin Change", timestamp: now.AddMinutes(31)));
+        await WaitForNightscoutBodyAsync("/api/v2/ddata/at", body => body?["treatments"]?.AsArray().Count == 4);
+
+        await AssertGetParityAsync("/api/v2/properties/cage,iage");
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Bage_ReturnsSameShape()
+    {
+        await SeedTreatmentsAsync(TestDataFactory.CreateTreatment(
+            eventType: "Pump Battery Change", timestamp: DateTimeOffset.UtcNow.AddHours(-75)));
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/bage",
+            body => body?["bage"]?["found"]?.GetValue<bool>() == true);
+
+        await AssertGetParityAsync("/api/v2/properties/bage");
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Ar2_WithAnUrgentForecast_ReturnsSameShape()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedEntriesAsync(
+            [.. Enumerable.Range(0, 4).Select(i => TestDataFactory.CreateEntry(
+                sgv: 70 + 12 * i, timestamp: now.AddMinutes(-1 - 5 * i)))]);
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/ar2",
+            body => body?["ar2"]?["level"]?.GetValue<int>() == 2);
+
+        await AssertGetParityAsync("/api/v2/properties/ar2");
     }
 
     [Fact]

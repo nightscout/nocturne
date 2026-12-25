@@ -202,6 +202,57 @@ public class StatisticsServiceHourlyDeliveryTests
         result.Hours.Should().OnlyContain(h => Math.Abs(h.Total) < 1e-9);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExtendedBolus_IsSpreadOverTheHoursItWasGivenIn(bool automatic)
+    {
+        var square = MakeBolus(4.0, Utc(2024, 1, 1, 10, 30));
+        square.BolusType = Nocturne.Core.Models.V4.BolusType.Square;
+        square.Duration = 120;
+        var dual = MakeBolus(5.0, Utc(2024, 1, 1, 18, 0));
+        dual.BolusType = Nocturne.Core.Models.V4.BolusType.Dual;
+        dual.ImmediateInsulin = 3.0;
+        dual.Duration = 120;
+        Bolus[] boluses = [square, dual];
+
+        var result = _sut.CalculateHourlyInsulinDelivery(
+            [], PumpSuspensions.None, automatic ? [] : boluses, automatic ? boluses : [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc);
+
+        double Bolus(int hour) => automatic ? result.Hours[hour].AutomaticBolus : result.Hours[hour].ManualBolus;
+        Enumerable.Range(0, 24).Where(h => Bolus(h) > 0).Should().Equal(10, 11, 12, 18, 19);
+        new[] { Bolus(10), Bolus(11), Bolus(12), Bolus(18), Bolus(19) }.Should().Equal(1.0, 2.0, 1.0, 4.0, 1.0);
+        result.Hours.Where(h => h.Count > 0).Select(h => (h.Hour, h.Count)).Should().Equal((10, 1), (18, 1));
+    }
+
+    [Fact]
+    public void ExtendedBolus_ThatCrossesMidnightOrTheWindowsEnd_CountsWholeOnTheDayItStarts()
+    {
+        var square = MakeBolus(4.0, EndDate.AddHours(-1));
+        square.BolusType = Nocturne.Core.Models.V4.BolusType.Square;
+        square.Duration = 240;
+
+        var result = _sut.CalculateHourlyInsulinDelivery(
+            [], PumpSuspensions.None, [square], [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc);
+
+        result.Hours.Where(h => h.ManualBolus > 0).Select(h => (h.Hour, h.ManualBolus)).Should()
+            .Equal((0, 1.0), (1, 1.0), (2, 1.0), (23, 1.0));
+        result.DaysWithData.Should().Be(1);
+        result.TotalDeliveryPeriods.DailyTotal.Should().Be(4.0);
+    }
+
+    [Fact]
+    public void ExtendedBolus_OfUnknownLength_CountsWhereItStarts()
+    {
+        var square = MakeBolus(4.0, Utc(2024, 1, 1, 10, 30));
+        square.BolusType = Nocturne.Core.Models.V4.BolusType.Square;
+
+        var result = _sut.CalculateHourlyInsulinDelivery(
+            [], PumpSuspensions.None, [square], [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc);
+
+        result.Hours[10].ManualBolus.Should().Be(4.0);
+    }
+
     [Fact]
     public void PeriodBlocks_OverADeliverySpanningMidnight_SumTheHourlyAveragesIntoTheirShares()
     {
@@ -232,6 +283,54 @@ public class StatisticsServiceHourlyDeliveryTests
         basal.EveningNight.Units.Should().Be(3.0);
         basal.DailyTotal.Should().Be(3.0);
         basal.EveningNight.Percent.Should().Be(100.0);
+    }
+
+    /// <summary>1 U/h on one day, and a bolus of 3 U on it and on each of the next two, for which no basal is known.</summary>
+    [Fact]
+    public void DaysWithNoKnownBasal_DoNotLowerTheAverageBasal()
+    {
+        var tempBasals = new[] { MakeTempBasal(rate: 1.0, startUtc: Utc(2024, 1, 1, 10, 0), endUtc: Utc(2024, 1, 1, 11, 0)) };
+        Bolus[] boluses = [.. Enumerable.Range(1, 3).Select(day => new Bolus { Timestamp = Utc(2024, 1, day, 10, 0), Insulin = 3 })];
+
+        var hour = _sut.CalculateHourlyInsulinDelivery(
+            tempBasals, PumpSuspensions.None, boluses, [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc).Hours[10];
+
+        (hour.Basal, hour.ManualBolus).Should().Be((1.0, 3.0));
+    }
+
+    [Fact]
+    public void ATempOfUnknownRate_MakesNoDayOfKnownBasal()
+    {
+        var unknown = MakeTempBasal(rate: 0, startUtc: Utc(2024, 1, 2, 10, 0), endUtc: Utc(2024, 1, 2, 11, 0));
+        unknown.Rate = null;
+        var tempBasals = new[] { MakeTempBasal(rate: 1.0, startUtc: Utc(2024, 1, 1, 10, 0), endUtc: Utc(2024, 1, 1, 11, 0)), unknown };
+
+        _sut.CalculateHourlyInsulinDelivery(
+            tempBasals, PumpSuspensions.None, [], [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc).Hours[10].Basal.Should().Be(1.0);
+    }
+
+    /// <summary>
+    /// Two days at 1 U/h from 10:00 to 11:00, a temp adjustment, with 0.4 U of automatic boluses on each and 3 U by hand on
+    /// the first. A third day has only a bolus of 0 U.
+    /// </summary>
+    [Fact]
+    public void AnHour_IsAveragedOverTheDaysThatHaveInsulin()
+    {
+        TempBasal On(int day)
+        {
+            var temp = MakeTempBasal(rate: 1.0, startUtc: Utc(2024, 1, day, 10, 0), endUtc: Utc(2024, 1, day, 11, 0));
+            temp.Origin = TempBasalOrigin.Algorithm;
+            return temp;
+        }
+        Bolus Bolus(int day, double units) => new() { Timestamp = Utc(2024, 1, day, 10, 30), Insulin = units };
+
+        var result = _sut.CalculateHourlyInsulinDelivery(
+            [On(1), On(2)], PumpSuspensions.None, [Bolus(1, 3), Bolus(3, 0)], [Bolus(1, 0.4), Bolus(2, 0.4), Bolus(3, 0)],
+            StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc);
+
+        var hour = result.Hours[10];
+        (hour.TempBasal, hour.ManualBolus, hour.AutomaticBolus, hour.Total, hour.Count).Should().Be((1.0, 1.5, 0.4, 2.9, 5));
+        (result.TotalDeliveryPeriods.DailyTotal, result.DaysWithData).Should().Be((2.9, 2));
     }
 
     [Fact]

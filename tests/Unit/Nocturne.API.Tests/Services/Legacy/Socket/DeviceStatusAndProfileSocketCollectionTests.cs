@@ -205,8 +205,9 @@ public class DeviceStatusAndProfileSocketCollectionTests
     [Fact]
     public async Task A_status_update_gives_a_status_with_no_device_an_empty_one_as_a_write_does()
     {
-        var stored = Status(At);
-        stored.Device = null;
+        var stored = JsonSerializer.Deserialize<DeviceStatus>($$"""{"_id":"{{StoredId}}","created_at":"{{At}}","device":null}""")
+            ?? throw new InvalidOperationException("the stored status did not deserialize");
+        stored.Device.Should().BeNull("the stored status has no device");
         var (collection, service, _) = DeviceStatuses();
         DeviceStatus? saved = null;
         service.Setup(s => s.GetDeviceStatusByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
@@ -231,6 +232,16 @@ public class DeviceStatusAndProfileSocketCollectionTests
         answer.Should().ContainSingle().Which.Should().Match<LegacySocketStored>(stored =>
             !stored.Written && stored.Document["NSCLIENT_ID"]!.GetValue<string>() == "n1");
         created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_status_sent_with_a_null_device_is_stored_with_an_empty_one()
+    {
+        var (collection, _, created) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"created_at":"{{At}}","device":null}"""), CancellationToken.None);
+
+        created.Should().ContainSingle().Which.Device.Should().BeEmpty();
     }
 
     [Fact]

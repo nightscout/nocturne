@@ -108,9 +108,10 @@ The change applies to new requests and sync jobs at once. You do not have to res
 The **Connect Google Health** button then appears for everyone on the server. Each person still
 authorizes their own Google account and controls consent in Google.
 
-To keep a stored value, leave its field blank when you save. Nocturne encrypts the client secret
-on the server and never sends it back to the browser. Only instance administrators can see or
-change this card. Site owners and administrators cannot.
+The card shows the saved client ID and callback URL. Leave the **Client secret** field blank to keep
+the saved secret. If you clear the callback URL, Nocturne fills it in from `BASE_DOMAIN` again.
+Nocturne encrypts the client secret on the server and never sends it back to the browser. Only
+instance administrators can see or change this card. Site owners and administrators cannot.
 
 If you turn Google Health off or remove the card's settings, connections and syncing stop.
 Imported data is kept.

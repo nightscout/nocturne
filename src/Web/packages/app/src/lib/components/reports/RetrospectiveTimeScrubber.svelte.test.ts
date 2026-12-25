@@ -9,7 +9,7 @@ const ZONE = "Pacific/Kiritimati";
 
 describe("RetrospectiveTimeScrubber", () => {
   it("places the scrubber on the day's own clock in the zone it is given", async () => {
-    render(RetrospectiveTimeScrubber, {
+    await render(RetrospectiveTimeScrubber, {
       props: {
         date: startOfDay("2026-10-13", ZONE),
         currentTime: timeOnDay("2026-10-13", "08:00", ZONE)!,
@@ -23,7 +23,7 @@ describe("RetrospectiveTimeScrubber", () => {
 
   it("turns a scrubbed minute back into that wall-clock time in the zone", async () => {
     const onTimeChange = vi.fn();
-    render(RetrospectiveTimeScrubber, {
+    await render(RetrospectiveTimeScrubber, {
       props: {
         date: startOfDay("2026-10-13", ZONE),
         currentTime: timeOnDay("2026-10-13", "08:00", ZONE)!,
@@ -41,7 +41,7 @@ describe("RetrospectiveTimeScrubber", () => {
 
   it("steps the time with the arrow keys and jumps to midnight with Home", async () => {
     const onTimeChange = vi.fn();
-    render(RetrospectiveTimeScrubber, {
+    await render(RetrospectiveTimeScrubber, {
       props: {
         date: startOfDay("2026-10-13", ZONE),
         currentTime: timeOnDay("2026-10-13", "08:00", ZONE)!,

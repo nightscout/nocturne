@@ -1087,6 +1087,19 @@ describe("alarm-state", () => {
     expect(alarmState.getActiveAlarm()).not.toBeNull();
   });
 
+  it("says whether there was an alarm to clear", async () => {
+    mocks.read.mockResolvedValue(profile());
+    expect(alarmState.clear()).toBe(false);
+
+    await alarmState.trigger(warnEvent);
+    expect(alarmState.clear()).toBe(true);
+    expect(alarmState.clear()).toBe(false);
+
+    await alarmState.trigger(urgentEvent);
+    alarmState.dismiss();
+    expect(alarmState.clear()).toBe(true);
+  });
+
   it("stops the sound it started when it clears", async () => {
     mocks.read.mockResolvedValue(profile());
     await alarmState.trigger(warnEvent);

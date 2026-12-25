@@ -1,0 +1,286 @@
+using FluentAssertions;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Xunit;
+using static Nocturne.Connectors.Glooko.Tests.Services.GlookoAccount;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
+
+namespace Nocturne.Connectors.Glooko.Tests.Services;
+
+/// <summary>What a V3 sync stores of an account: each amount in its unit, at the instant the local wall clock names.</summary>
+public class GlookoV3AccountSyncTests
+{
+    private static readonly string Series = $$$"""
+        {"series":{
+          "cgmHigh":[{"x":{{{X("08:00")}}},"y":13.9,"value":25045}],
+          "cgmNormal":[{"x":{{{X("08:05")}}},"y":6.7,"value":12072},{"x":{{{X("08:06")}}},"y":6.8,"value":12200,"calculated":true}],
+          "cgmLow":[{"x":{{{X("08:10")}}},"y":3.1,"value":5586}],
+          "bgHigh":[{"x":{{{X("07:00")}}},"y":13.9,"value":25045,"type":"meter"}],
+          "bgNormal":[{"x":{{{X("07:10")}}},"y":6.7,"value":12072},{"x":{{{X("07:15")}}},"y":0,"value":0}],
+          "bgLow":[{"x":{{{X("07:20")}}},"y":3.0,"value":5405}],
+          "deliveredBolus":[{"x":{{{X("08:00")}}},"y":6.5,"data":{"programmedUnits":6.5,"deliveredUnits":6.5,"carbsInput":45}}],
+          "automaticBolus":[{"x":{{{X("09:00")}}},"y":0.35,"data":{"programmedUnits":0.35,"deliveredUnits":0.35}}],
+          "injectionBolus":[{"x":{{{X("10:00")}}},"y":4,"data":{"deliveredUnits":4}}],
+          "gkInsulinBasal":[{"x":{{{X("22:00")}}},"y":18,"value":18,"label":"Tresiba®U100"}],
+          "gkInsulinBolus":[{"x":{{{X("12:30")}}},"y":5,"value":5,"name":"Admelog®"}],
+          "carbAll":[{"x":{{{X("12:00")}}},"y":50,"yOrig":60}],
+          "scheduledBasal":[{"x":{{{X("00:00")}}},"y":0.85,"duration":3600},{"x":{{{X("00:30")}}},"y":0.85,"duration":3600,"interpolated":true}],
+          "temporaryBasal":[{"x":{{{X("01:00")}}},"y":1.2,"duration":1800}],
+          "suspendBasal":[{"x":{{{X("02:00")}}},"duration":1800}],
+          "lgsPlgs":[{"x":{{{X("04:00")}}},"eventType":"LGS","duration":1200},{"x":{{{X("05:00")}}},"eventType":"PLGS","duration":1200},
+                     {"x":{{{X("06:00")}}},"eventType":"SUSPEND","duration":1200}],
+          "pumpAlarm":[{"x":{{{X("13:00")}}},"name":"Occlusion","alarmSeverity":"hazard"}],
+          "reservoirChange":[{"x":{{{X("14:00")}}}}],
+          "setSiteChange":[{"x":{{{X("14:10")}}}}],
+          "cgmSensorChange":[{"x":{{{X("14:20")}}}}],
+          "profileChange":[{"x":{{{X("18:00")}}},"label":"Profile change","profileName":"Weekend"},
+                           {"x":{{{X("06:00")}}},"label":"Profile change","profileName":"Weekday"}]
+        }}
+        """;
+
+    /// <summary>The lunch is in the carbAll series too, as Glooko draws it on the graph.</summary>
+    private const string Meals = """
+        {"histories":[
+          {"type":"meals","guid":"m1","item":{"guid":"m1","timestamp":"2026-07-20T12:00:00.000Z","type":"lunch","carbs":60,
+            "foods":[{"guid":"f1","name":"Rice","carbs":60,"protein":20,"fat":5,"servingQuantity":150,"servingUnit":"g","numberOfServings":1}]}},
+          {"type":"meals","guid":"m2","softDeleted":true,"item":{"guid":"m2","timestamp":"2026-07-20T13:00:00.000Z","carbs":70,
+            "foods":[{"guid":"f2","name":"Deleted","carbs":70}]}},
+          {"type":"meals","guid":"m3","item":{"guid":"m3","softDeleted":true,"timestamp":"2026-07-20T14:00:00.000Z","carbs":80,
+            "foods":[{"guid":"f3","name":"Deleted","carbs":80}]}}]}
+        """;
+
+    private static GlookoAccount Account(string zone) => new()
+    {
+        History = { From(zone, DateTime.MinValue) },
+        Answers =
+        {
+            [Users] = """{"currentUser":{"meterUnits":"mmoll"},"currentPatient":{"meterUnits":"mmoll"}}""",
+            [Graph] = Series,
+            [Histories] = Meals,
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(Zones), MemberType = typeof(GlookoAccount))]
+    public async Task The_insulin_is_stored_in_units_with_who_gave_it(string zone, int offset)
+    {
+        var account = Account(zone);
+
+        (await account.SyncAsync()).Success.Should().BeTrue();
+
+        account.Of<Bolus>().Select(b => (b.Timestamp, b.Insulin, b.BolusType, b.Automatic)).Should().BeEquivalentTo(new[]
+        {
+            (Utc("08:00", offset), 6.5, (BolusType?)BolusType.Normal, false),
+            (Utc("09:00", offset), 0.35, BolusType.Normal, true),
+            (Utc("10:00", offset), 4.0, BolusType.Normal, false),
+            (Utc("12:30", offset), 5.0, BolusType.Normal, false),
+        });
+        account.Of<Bolus>().Single(b => b.Insulin == 5).InsulinContext.Should()
+            .BeEquivalentTo(new { InsulinName = "Admelog (Insulin Lispro)", Dia = 4.0, Peak = 75 });
+
+        var pen = account.Of<BasalInjection>().Should().ContainSingle().Which;
+        (pen.Timestamp, pen.Units).Should().Be((Utc("22:00", offset), 18));
+        pen.InsulinContext.Should().BeEquivalentTo(new { InsulinName = "Tresiba (Insulin Degludec)", Dia = 42.0, Peak = 660 });
+    }
+
+    [Theory]
+    [MemberData(nameof(Zones), MemberType = typeof(GlookoAccount))]
+    public async Task The_basals_run_for_their_seconds_at_the_delivered_rate_and_claim_no_programmed_one(string zone, int offset)
+    {
+        var account = Account(zone);
+
+        await account.SyncAsync();
+
+        account.Of<TempBasal>().Select(b => (b.StartTimestamp, b.EndTimestamp, b.Rate, b.Origin)).Should().BeEquivalentTo(new[]
+        {
+            (Utc("00:00", offset), (DateTime?)Utc("01:00", offset), (double?)0.85, TempBasalOrigin.Scheduled),
+            (Utc("01:00", offset), Utc("01:30", offset), 1.2, TempBasalOrigin.Manual),
+            (Utc("02:00", offset), Utc("02:30", offset), 0, TempBasalOrigin.Suspended),
+            (Utc("04:00", offset), Utc("04:20", offset), 0, TempBasalOrigin.Algorithm),
+            (Utc("05:00", offset), Utc("05:20", offset), 0, TempBasalOrigin.Algorithm),
+            (Utc("06:00", offset), Utc("06:20", offset), 0, TempBasalOrigin.Suspended),
+        });
+        account.Of<TempBasal>().Should().OnlyContain(b => b.ScheduledRate == null);
+
+        account.Of<StateSpan>().Select(s => (s.Category, s.State, s.StartTimestamp, s.EndTimestamp)).Should().BeEquivalentTo(new[]
+        {
+            (StateSpanCategory.PumpMode, "Suspended", Utc("02:00", offset), (DateTime?)Utc("02:30", offset)),
+            (StateSpanCategory.PumpMode, "Limited", Utc("04:00", offset), Utc("04:20", offset)),
+            (StateSpanCategory.PumpMode, "Limited", Utc("05:00", offset), Utc("05:20", offset)),
+            (StateSpanCategory.PumpMode, "Suspended", Utc("06:00", offset), Utc("06:20", offset)),
+        });
+    }
+
+    /// <summary>It is the last event of the pump. Glooko gives no length, so the end is not known.</summary>
+    [Theory]
+    [InlineData("suspendBasal", TempBasalOrigin.Suspended, "Suspended")]
+    [InlineData("lgsPlgs", TempBasalOrigin.Algorithm, "Limited")]
+    public async Task A_suspend_without_a_length_has_no_end(string series, TempBasalOrigin origin, string state)
+    {
+        var account = Account("Asia/Kolkata");
+        account.Answers[Graph] = $$$"""{"series":{"{{{series}}}":[{"x":{{{X("23:00")}}}}]}}""";
+
+        await account.SyncAsync();
+
+        account.Of<TempBasal>().Select(b => (b.StartTimestamp, b.EndTimestamp, b.Rate, b.Origin)).Should().Equal(
+            (Utc("23:00", 330), null, 0, origin));
+        account.Of<StateSpan>().Select(s => (s.State, s.StartTimestamp, s.EndTimestamp)).Should().Equal(
+            (state, Utc("23:00", 330), null));
+    }
+
+    [Theory]
+    [MemberData(nameof(Zones), MemberType = typeof(GlookoAccount))]
+    public async Task The_glucose_is_stored_in_mg_dL_without_drawn_or_empty_points(string zone, int offset)
+    {
+        var account = Account(zone);
+
+        await account.SyncAsync();
+
+        account.Of<SensorGlucose>().Select(g => (g.Timestamp, Math.Round(g.Mgdl))).Should().BeEquivalentTo(new[]
+        {
+            (Utc("08:00", offset), 250.0), (Utc("08:05", offset), 121.0), (Utc("08:10", offset), 56.0),
+        });
+        account.Of<SensorGlucose>().Should().OnlyContain(g => g.Direction == null, "the graph sends no trend");
+        account.Of<BGCheck>().Select(g => (g.Timestamp, Math.Round(g.Mgdl))).Should().BeEquivalentTo(new[]
+        {
+            (Utc("07:00", offset), 250.0), (Utc("07:10", offset), 121.0), (Utc("07:20", offset), 54.0),
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(Zones), MemberType = typeof(GlookoAccount))]
+    public async Task The_carbs_are_stored_once_and_not_for_a_deleted_meal(string zone, int offset)
+    {
+        var account = Account(zone);
+
+        await account.SyncAsync();
+
+        account.Of<CarbIntake>().Select(c => (c.Timestamp, c.Carbs)).Should().BeEquivalentTo(new[]
+        {
+            (Utc("08:00", offset), 45.0), (Utc("12:00", offset), 60.0),
+        });
+        var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
+        food.ConsumedAt.UtcDateTime.Should().Be(Utc("12:00", offset));
+        (food.Carbs, food.Protein, food.Fat, food.Servings).Should().Be((60m, 20m, 5m, 1m));
+        food.Food.Should().BeEquivalentTo(new { Name = "Rice", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g" });
+    }
+
+    [Theory]
+    [InlineData("2", 2, "2 x 150 g")]
+    [InlineData("0.5", 0.5, "0.5 x 150 g")]
+    [InlineData("0", 1, "150 g")]
+    [InlineData("null", 1, "150 g")]
+    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions, string description)
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Histories] = Meals.Replace("\"numberOfServings\":1", $"\"numberOfServings\":{sent}");
+
+        await account.SyncAsync();
+
+        var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
+        food.Servings.Should().Be((decimal)portions);
+        food.ServingDescription.Should().Be(description);
+        food.Food!.Portion.Should().Be(150);
+    }
+
+    [Theory]
+    [MemberData(nameof(Zones), MemberType = typeof(GlookoAccount))]
+    public async Task The_events_and_profile_changes_are_stored_at_their_instant(string zone, int offset)
+    {
+        var account = Account(zone);
+
+        await account.SyncAsync();
+
+        account.Of<DeviceEvent>().Select(e => (e.Timestamp, e.EventType)).Should().BeEquivalentTo(new[]
+        {
+            (Utc("14:00", offset), DeviceEventType.ReservoirChange),
+            (Utc("14:10", offset), DeviceEventType.SiteChange),
+            (Utc("14:20", offset), DeviceEventType.SensorChange),
+        });
+        account.Of<SystemEvent>().Select(e => (e.Mills, e.EventType, e.Code)).Should().Equal(
+            (Utc("13:00", offset).ToMills(), SystemEventType.Hazard, "Occlusion"));
+        account.Of<ProfileActivation>().Select(a => (a.Timestamp, a.EndTimestamp, a.BaseProfileName)).Should().BeEquivalentTo(new[]
+        {
+            (Utc("06:00", offset), (DateTime?)Utc("18:00", offset), "Weekday"),
+            (Utc("18:00", offset), null, "Weekend"),
+        });
+    }
+
+    /// <summary>The y of a carb point is the height Glooko draws it at, the same 50 for each.</summary>
+    [Fact]
+    public async Task With_no_history_meals_the_carbs_come_from_the_grams_of_the_graph()
+    {
+        var account = new GlookoAccount
+        {
+            History = { From("Australia/Brisbane", DateTime.MinValue) },
+            Answers =
+            {
+                [Users] = """{"currentUser":{"meterUnits":"mgdl"},"currentPatient":{"meterUnits":"mgdl"}}""",
+                [Histories] = """{"histories":[]}""",
+                [Graph] = $$$"""
+                    {"series":{"carbAll":[
+                      {"x":{{{X("09:00")}}},"y":50,"yOrig":25},{"x":{{{X("10:00")}}},"y":50,"carbs":30},
+                      {"x":{{{X("11:00")}}},"y":50,"yOrig":0},{"x":{{{X("11:30")}}},"y":50}]}}
+                    """,
+            },
+        };
+
+        await account.SyncAsync(SyncDataType.CarbIntake);
+
+        account.Of<CarbIntake>().Select(c => (c.Timestamp, c.Carbs)).Should().Equal(
+            (Utc("09:00", 600), 25), (Utc("10:00", 600), 30));
+    }
+
+    public static TheoryData<string, string> Modes => new()
+    {
+        { "pumpCamapsAutomaticMode", "Automatic" }, { "pumpCamapsManualMode", "Manual" },
+        { "pumpCamapsBoostMode", "Boost" }, { "pumpCamapsEaseOffMode", "EaseOff" },
+        { "pumpCamapsLibertyMode", "Liberty" }, { "pumpCamapsPumpDeliverySuspendedMode", "Suspended" },
+        { "pumpControliqAutomaticMode", "Automatic" }, { "pumpControliqManualMode", "Manual" },
+        { "pumpControliqSleepMode", "Sleep" }, { "pumpControliqExerciseMode", "Exercise" },
+        { "pumpOp5AutomaticMode", "Automatic" }, { "pumpOp5ManualMode", "Manual" },
+        { "pumpOp5LimitedMode", "Limited" }, { "pumpOp5HypoprotectMode", "Limited" },
+        { "pumpBasaliqAutomaticMode", "Automatic" }, { "pumpBasaliqManualMode", "Manual" },
+        { "pumpGenericAutomaticMode", "Automatic" }, { "pumpGenericManualMode", "Manual" },
+        { "pumpCamapsNoPumpConnectivityMode", "Disconnected" }, { "pumpCamapsBluetoothTurnedOffMode", "BluetoothOff" },
+    };
+
+    /// <summary>An interpolated point is one Glooko draws, not a change of the pump.</summary>
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task Each_mode_and_connection_series_is_asked_for_and_stored_as_its_state_on_both_routes(string series, string state)
+    {
+        var category = state is "Disconnected" or "BluetoothOff"
+            ? StateSpanCategory.PumpConnectivity : StateSpanCategory.PumpMode;
+        foreach (var ssv2 in new[] { false, true })
+        {
+            var account = Account("Asia/Kolkata");
+            account.Answers[Graph] = $$$"""
+                {"series":{"{{{series}}}":[{"x":{{{X("08:00")}}},"duration":1800},{"x":{{{X("08:10")}}},"duration":1200,"interpolated":true}]}}
+                """;
+            account.Config.UseSsv2Sync = ssv2;
+
+            await account.SyncAsync(SyncDataType.StateSpans);
+
+            account.Of<StateSpan>().Select(s => (s.Category, s.State, s.StartTimestamp, s.EndTimestamp)).Should().Equal(
+                (category, state, Utc("08:00", 330), Utc("08:30", 330)));
+        }
+    }
+
+    [Fact]
+    public async Task A_pump_mode_that_starts_now_or_two_days_ago_is_in_the_window_of_a_cursor_run()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Config.UseSsv2Sync = true;
+        var local = new DateTimeOffset(Now.AddHours(10));
+        account.Answers[Graph] = $$$"""
+            {"series":{"pumpOp5AutomaticMode":[{"x":{{{local.ToUnixTimeSeconds()}}}}],
+                       "pumpOp5ManualMode":[{"x":{{{local.AddDays(-2).ToUnixTimeSeconds()}}},"duration":60}]}}
+            """;
+
+        await account.SyncAsync(SyncDataType.StateSpans);
+
+        account.Of<StateSpan>().Select(s => s.StartTimestamp).Should().BeEquivalentTo([Now, Now.AddDays(-2)]);
+    }
+}

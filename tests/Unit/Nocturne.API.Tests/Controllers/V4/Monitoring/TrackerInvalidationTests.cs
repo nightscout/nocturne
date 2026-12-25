@@ -43,11 +43,12 @@ public class TrackerInvalidationTests
         ]);
     }
 
-    /// <summary>A start replaces the running instance, which moves into history.</summary>
+    /// <summary>A start replaces the running instance, which moves into history; a correction changes either list.</summary>
     [Theory]
     [InlineData(nameof(TrackersController.StartInstance))]
     [InlineData(nameof(TrackersController.ApplyPreset))]
-    public void Starting_RefreshesTheActiveInstancesAndTheHistory(string write)
+    [InlineData(nameof(TrackersController.CorrectInstance))]
+    public void StartingOrCorrecting_RefreshesTheActiveInstancesAndTheHistory(string write)
     {
         RemoteAttributes.Command<TrackersController>(write).Invalidates.Should().Contain(
         [

@@ -377,39 +377,31 @@ public class FoodControllerTests
         result.Result.Should().BeOfType<NotFoundResult>();
     }
 
-    [Fact]
-    public async Task DeleteFood_WhenFoodExists_ShouldReturnNoContent()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteFood_AnswersAnEmptyObject_FoundOrNot(bool stored)
     {
-        // Arrange
         _mockFoodRepository
-            .Setup(x =>
-                x.DeleteFoodAsync("507f1f77bcf86cd799439011", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())
-            )
-            .ReturnsAsync(true);
+            .Setup(x => x.DeleteFoodAsync("507f1f77bcf86cd799439011", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
 
-        // Act
-        var result = await _controller.DeleteFood(
-            "507f1f77bcf86cd799439011",
-            CancellationToken.None
-        );
+        var result = await _controller.DeleteFood("507f1f77bcf86cd799439011", CancellationToken.None);
 
-        // Assert
-        result.Should().BeOfType<NoContentResult>();
+        var ok = result.Should().BeOfType<OkObjectResult>().Subject;
+        JsonSerializer.Serialize(ok.Value).Should().Be("{}");
+        _mockFoodRepository.Verify(
+            x => x.DeleteFoodAsync("507f1f77bcf86cd799439011", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task DeleteFood_WhenFoodNotFound_ShouldReturnNotFound()
+    public async Task DeleteFood_WithAMalformedId_IsRefusedWithoutDeleting()
     {
-        // Arrange
-        _mockFoodRepository
-            .Setup(x => x.DeleteFoodAsync("nonexistent", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        var result = await _controller.DeleteFood("bad", CancellationToken.None);
 
-        // Act
-        var result = await _controller.DeleteFood("nonexistent", CancellationToken.None);
-
-        // Assert
-        result.Should().BeOfType<NotFoundResult>();
+        result.Should().BeOfType<BadRequestObjectResult>();
+        _mockFoodRepository.Verify(
+            x => x.DeleteFoodAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

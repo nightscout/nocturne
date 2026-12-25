@@ -17,6 +17,7 @@ public static class CarbIntakeMapper
     {
         return new CarbIntakeEntity
         {
+            EditedFields = model.EditedFields,
             Carbs = model.Carbs,
             SyncIdentifier = model.SyncIdentifier,
             CarbTime = model.CarbTime,
@@ -35,6 +36,7 @@ public static class CarbIntakeMapper
     {
         return new CarbIntake
         {
+            EditedFields = entity.EditedFields,
             Carbs = entity.Carbs,
             SyncIdentifier = entity.SyncIdentifier,
             CarbTime = entity.CarbTime,

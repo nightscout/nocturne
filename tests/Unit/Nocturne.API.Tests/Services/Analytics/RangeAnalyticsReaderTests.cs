@@ -27,6 +27,7 @@ public class RangeAnalyticsReaderTests
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBasalInjectionRepository> _injections = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
+    private readonly Mock<IPumpSnapshotRepository> _pumpSnapshots = new();
     private readonly Mock<ITherapySettingsResolver> _therapy = new();
     private readonly Mock<IBasalSegmentService> _schedule = MockBasalSegments.None();
     private readonly Mock<ITargetRangeResolver> _targetRanges = new();
@@ -50,8 +51,10 @@ public class RangeAnalyticsReaderTests
             _tempBasals.Object,
             _injections.Object,
             _stateSpans.Object,
+            _pumpSnapshots.Object,
             _schedule.Object,
             statistics,
+            new CategoryReadContext(),
             TimeProvider.System);
         _reader = new RangeAnalyticsReader(
             _glucose.Object,
@@ -250,7 +253,7 @@ public class RangeAnalyticsReaderTests
     {
         _boluses
             .Setup(r => r.GetAsync(
-                Start, End, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), End, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
                 It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime? _, DateTime? _, string? _, string? _, int _, int _, bool _, BolusKind? kind, DateTime? _, Guid? _, CancellationToken _) =>
                 kind == BolusKind.Manual
@@ -279,7 +282,7 @@ public class RangeAnalyticsReaderTests
         _schedule.Invocations.Clear();
         _stateSpans.Invocations.Clear();
 
-        var unfilled = _insulinDelivery.Calculate(await _insulinDelivery.ReadDeliveryRecordsAsync(Start, End, CancellationToken.None), Start, End);
+        var unfilled = await FiguresWithoutTheScheduleAsync();
 
         _schedule.Verify(
             r => r.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -289,7 +292,10 @@ public class RangeAnalyticsReaderTests
         unfilled.Should().BeEquivalentTo(filled, options => options
             .Excluding(s => s.ScheduledBasal)
             .Excluding(s => s.AdditionalBasal)
-            .Excluding(s => s.ScheduledBasalPerDay));
+            .Excluding(s => s.ScheduledBasalPerDay)
+            .Excluding(s => s.BasalScheduleMissingHours));
+        filled.BasalScheduleMissingHours.Should().BePositive();
+        unfilled.BasalScheduleMissingHours.Should().Be(0, "a schedule that was not read is not known to be missing");
         unfilled.TotalBasal.Should().Be(2);
         unfilled.IsBasalEstimated.Should().BeTrue();
     }
@@ -304,7 +310,7 @@ public class RangeAnalyticsReaderTests
         _schedule.Invocations.Clear();
         _stateSpans.Invocations.Clear();
 
-        var unfilled = _insulinDelivery.Calculate(await _insulinDelivery.ReadDeliveryRecordsAsync(Start, End, CancellationToken.None), Start, End);
+        var unfilled = await FiguresWithoutTheScheduleAsync();
 
         _schedule.Invocations.Should().BeEmpty();
         _stateSpans.Verify(r => r.GetByCategories(
@@ -313,7 +319,15 @@ public class RangeAnalyticsReaderTests
         unfilled.TotalBasal.Should().Be(2);
         filled.TotalBasal.Should().Be(80.5);
         unfilled.IsBasalEstimated.Should().BeTrue();
-        filled.IsBasalEstimated.Should().BeFalse();
+        filled.IsBasalEstimated.Should().BeTrue("the loop's first record is ten hours into the window");
+    }
+
+    private async Task<InsulinDeliveryStatistics> FiguresWithoutTheScheduleAsync()
+    {
+        var records = await _insulinDelivery.ReadDeliveryRecordsAsync(Start, End, CancellationToken.None);
+        var basal = await _insulinDelivery.DeliverAsync(
+            records.Insulin.Basal, Start, End, BasalScheduleAccess.NotReadable, CancellationToken.None);
+        return _insulinDelivery.Calculate(records, basal, Start, End);
     }
 
     [Fact]
@@ -346,7 +360,7 @@ public class RangeAnalyticsReaderTests
         var statistics = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
 
         statistics.TotalBasal.Should().Be(22);
-        statistics.IsBasalEstimated.Should().BeFalse();
+        statistics.IsBasalEstimated.Should().BeTrue("one dose does not tell the basal of a week");
         _schedule.Invocations.Should().BeEmpty();
     }
 
@@ -373,7 +387,7 @@ public class RangeAnalyticsReaderTests
         statistics.ScheduledBasal.Should().Be(79, "the temp's hour and the 157 hours after it, at 0.5 U/h");
         statistics.AdditionalBasal.Should().Be(1.5);
         statistics.TotalBasal.Should().Be(80.5);
-        statistics.IsBasalEstimated.Should().BeFalse();
+        statistics.IsBasalEstimated.Should().BeTrue("the loop's first record is ten hours into the window");
     }
 
     private void SetupFlatSchedule(double rate) =>
@@ -420,6 +434,6 @@ public class RangeAnalyticsReaderTests
 
     private void VerifyBolusReads(BolusKind kind, Times times) =>
         _boluses.Verify(r => r.GetAsync(
-            Start, End, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            kind == BolusKind.Manual ? Start : Start.AddHours(-72), End, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             kind, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), times);
 }

@@ -23,6 +23,7 @@ import {
   MISSING_AFTER_MS,
   MISSING_POLL_INTERVAL_MS,
 } from "./clock-face-not-found.js";
+import { clockScreenId } from "./clock-screen-id.js";
 import { untrack } from "svelte";
 import {
   transformChartData,
@@ -34,10 +35,16 @@ import {
   faceReadsData,
   type ClockFaceDataSource,
 } from "#lib/components/clock/clock-face-data.svelte.js";
-import { glucoseDelta, type ClockGlucoseSource } from "./realtime-store.svelte";
+import type { ClockGlucoseSource } from "./realtime-store.svelte";
 
 /** Glucose only changes every ~5 min, so a 30s poll keeps a public clock current cheaply. */
 const POLL_INTERVAL_MS = 30_000;
+
+/**
+ * Each page's own interval, up to 5 s either side of {@link POLL_INTERVAL_MS}. The API writes one
+ * screen's heartbeat at a time, so screens that load together must drift apart.
+ */
+const ownPollInterval = () => POLL_INTERVAL_MS - 5_000 + Math.random() * 10_000;
 
 /** An alarm should reach the room within seconds of firing. */
 const ALERT_POLL_INTERVAL_MS = 10_000;
@@ -57,6 +64,7 @@ const STALE_AFTER_FAILED_POLLS = 3;
 
 export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource {
   private readonly clockId: string;
+  private readonly pollInterval = ownPollInterval();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private alertTimer: ReturnType<typeof setInterval> | null = null;
   private dataTimer: ReturnType<typeof setInterval> | null = null;
@@ -76,7 +84,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   /** Alarms firing now, for a face that shows alerts; empty otherwise. */
   alerts = $state.raw<ClockAlertDto[]>([]);
 
-  /** Most recent readings, newest first (the endpoint returns the latest two). */
+  /** Most recent readings, newest first (the endpoint returns the latest one). */
   private readings = $state.raw<ClockGlucoseDto[]>([]);
 
   /** True once the first poll has completed (success or failure), to gate the loading UI. */
@@ -95,21 +103,20 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   }
 
   currentBG = $derived(this.readings[0]?.mgdl ?? null);
+  outsideSensorRange = $derived(this.readings[0]?.outsideSensorRange);
   direction = $derived(this.readings[0]?.direction ?? "");
   lastUpdated = $derived(this.readings[0]?.mills ?? null);
   status = $derived(this.readings[0]?.status);
   demoMode = $derived(this.readings.some((r) => r.dataSource === "demo-service"));
 
-  bgDelta = $derived(
-    glucoseDelta(this.readings[0]?.delta, this.readings[0]?.mgdl, this.readings[1]?.mgdl)
-  );
+  bgDelta = $derived(this.readings[0]?.delta ?? null);
 
   /** Begin polling. No-op during SSR. */
   async start(): Promise<void> {
     if (typeof window === "undefined") return;
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     await this.poll();
-    this.pollEvery(POLL_INTERVAL_MS);
+    this.pollEvery(this.pollInterval);
   }
 
   private pollEvery(interval: number): void {
@@ -262,7 +269,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     this.notFoundSince = null;
     if (!this.missing) return;
     this.missing = false;
-    this.pollEvery(POLL_INTERVAL_MS);
+    this.pollEvery(this.pollInterval);
     this.watchAlerts(this.alertsWanted);
     this.watchFace(this.faceConfig);
   }
@@ -296,7 +303,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   private async poll(): Promise<void> {
     try {
       const visible = document.visibilityState === "visible";
-      const data = await clockFacesClient().getGlucose(this.clockId, visible);
+      const data = await clockFacesClient(clockScreenId()).getGlucose(this.clockId, visible);
       this.readings = data ?? [];
       this.found();
     } catch (err) {

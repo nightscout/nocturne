@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "scenario": "long-gap-is-what-signal-loss-watches",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        }
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:31:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:31:00Z"
+        }
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:31:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:31:00Z"
+        }
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:31:00Z"
+      }
+    }
+  ]
+}

@@ -135,5 +135,7 @@ public class PeopleViewRequestValidator : AbstractValidator<PeopleViewRequest>
 
     private static bool SortFits(PeopleSortColumn column, PeopleLens? lens) =>
         column == PeopleSortColumn.Name
-        || (lens == PeopleLens.Now ? PeopleSort.NowColumns : PeopleSort.ReviewColumns).Contains(column);
+        || (lens == PeopleLens.Now
+            ? PeopleSort.NowColumns.Contains(column)
+            : PeopleSort.ReviewColumns.Contains(column) || PeopleSort.GoalColumns.Contains(column));
 }

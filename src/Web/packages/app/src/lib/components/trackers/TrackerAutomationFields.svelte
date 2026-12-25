@@ -42,7 +42,8 @@
               draft.triggerEventTypes,
               eventType,
               checked === true
-            ))}
+            ))
+          }
         />
         <Label for="trigger-{eventType}" variant="option" class="cursor-pointer">
           {getNightscoutEventTypeLabel(eventType)}
@@ -66,7 +67,8 @@
           id="end-{eventType}"
           checked={draft.endEventTypes.includes(eventType)}
           onCheckedChange={(checked) =>
-            (draft.endEventTypes = toggled(draft.endEventTypes, eventType, checked === true))}
+            (draft.endEventTypes = toggled(draft.endEventTypes, eventType, checked === true))
+          }
         />
         <Label for="end-{eventType}" variant="option" class="cursor-pointer">
           {getNightscoutEventTypeLabel(eventType)}
@@ -82,7 +84,7 @@
       <Input
         id="triggerNotesContains"
         bind:value={draft.triggerNotesContains}
-        placeholder="e.g., left"
+        placeholder="For example, left"
       />
       <p class="text-xs text-muted-foreground">
         Use this to keep two trackers that listen for the same event apart, such as a left and a

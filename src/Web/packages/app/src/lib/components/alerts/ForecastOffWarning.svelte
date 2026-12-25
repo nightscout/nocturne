@@ -6,6 +6,7 @@
   import { getPredictionStatus } from "#lib/api/predictions.remote.js";
   import { classifyForecastUse } from "#lib/api/generated/alertRules.generated.remote.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { stripEditorFields, type ConditionNode, type RulePurpose } from "./types";
 
   type Props =
@@ -53,7 +54,11 @@
 
 {#if missing}
   {#if warning.inline}
-    <ForecastOffNote setting={missing} class="w-full text-xs text-severity-warn" />
+    <ForecastOffNote
+      setting={missing}
+      profileManager={activeProfileManager}
+      class="w-full text-xs text-severity-warn"
+    />
   {:else if use !== AlertForecastUse.None}
     <Alert.Root variant="warning" data-testid="rule-forecast-off" data-forecast-use={use}>
       <TriangleAlert />
@@ -68,7 +73,7 @@
             These conditions are not true while the forecast is off.
           {/if}
         </p>
-        <ForecastOffNote setting={missing} />
+        <ForecastOffNote setting={missing} profileManager={activeProfileManager} />
       </Alert.Description>
     </Alert.Root>
   {/if}

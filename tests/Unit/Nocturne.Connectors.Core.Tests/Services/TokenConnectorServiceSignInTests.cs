@@ -34,7 +34,6 @@ public class TokenConnectorServiceSignInTests
 
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Forbidden)]
     public async Task Sync_SourceRefusesTheCredentials_SendsTheTenantToThemAndSignsInOnce(HttpStatusCode status)
     {
         var handler = new FakeHttpHandler().On(LoginUrl, FakeHttpHandler.Status(status));
@@ -50,6 +49,7 @@ public class TokenConnectorServiceSignInTests
 
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.MethodNotAllowed)]
     public async Task Sync_SourceAnswersSomethingUnusable_SaysNothingAboutTheCredentials(HttpStatusCode status)

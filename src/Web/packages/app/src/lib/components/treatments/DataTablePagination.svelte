@@ -21,9 +21,7 @@
 <!-- Pagination -->
 <div class="@container">
   <div class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between px-2">
-    <div class="text-sm text-muted-foreground">
-      {selectedCount} of {totalCount} row(s) selected
-    </div>
+    <div class="text-sm text-muted-foreground">{selectedCount} of {totalCount} row(s) selected</div>
     <div class="flex flex-wrap items-center gap-x-6 gap-y-3 @3xl:gap-x-8">
       <div class="flex items-center gap-2">
         <p class="text-sm font-medium">Rows per page</p>

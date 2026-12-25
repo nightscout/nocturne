@@ -1,0 +1,121 @@
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const { getChartData } = vi.hoisted(() => ({
+  getChartData: vi.fn((_window: { startTime: number; endTime: number }) => null as unknown),
+}));
+
+vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData }));
+vi.mock("#lib/api/predictions.remote.js", () => ({
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
+}));
+
+import { transformChartData } from "@nocturne/charts/core";
+import type { AlertReplayResult } from "@nocturne/api-client";
+import Harness from "./ReplayViewHarness.test.svelte";
+
+function transformed() {
+  return transformChartData({
+    maxBasalRate: 1,
+    minIob: 0,
+    maxIob: 2,
+    maxCob: 20,
+    thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250 },
+  });
+}
+
+const HOUR = 60 * 60 * 1000;
+const start = Date.UTC(2026, 9, 19);
+
+function window(offsetHours: number): AlertReplayResult {
+  return {
+    windowStart: new Date(start + offsetHours * HOUR).toISOString(),
+    windowEnd: new Date(start + (offsetHours + 6) * HOUR).toISOString(),
+    events: [],
+  };
+}
+
+let consoleError: ReturnType<typeof vi.spyOn> | undefined;
+
+afterEach(() => {
+  consoleError?.mockRestore();
+  consoleError = undefined;
+});
+
+describe("ReplayView chart", () => {
+  it("starts playing once the chart has its data", async () => {
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+
+    await render(Harness, { props: { result: window(0) } });
+
+    await expect
+      .element(page.getByRole("button", { name: "Pause", exact: true }))
+      .toBeInTheDocument();
+  });
+
+  it("shows the chart's error and plays nothing when the read fails", async () => {
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    getChartData.mockReturnValue(remoteQueryError(new Error("offline")));
+
+    await render(Harness, { props: { result: window(0) } });
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toMatchTextContent("The chart data could not be loaded.");
+    await expect
+      .element(page.getByRole("button", { name: "Play", exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Pause", exact: true }))
+      .not.toBeInTheDocument();
+  });
+
+  it("reads the new window, with no error, when the window changes", async () => {
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    getChartData.mockReset();
+    getChartData.mockReturnValue(remoteQuery(() => transformed()));
+    const { rerender } = await render(Harness, { props: { result: window(0) } });
+    await expect
+      .element(page.getByRole("button", { name: "Pause", exact: true }))
+      .toBeInTheDocument();
+
+    await rerender({ result: window(12) });
+
+    await vi.waitFor(() =>
+      expect(getChartData.mock.calls.at(-1)?.[0].startTime).toBe(start + 12 * HOUR)
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Pause", exact: true }))
+      .toBeInTheDocument();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("rewinds to the start and shows the error when a later window fails after one played", async () => {
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    getChartData.mockReset();
+    getChartData.mockImplementation(({ startTime }: { startTime: number }) =>
+      startTime === start
+        ? remoteQuery(() => transformed())
+        : remoteQueryError(new Error("offline"))
+    );
+    const { rerender } = await render(Harness, { props: { result: window(0) } });
+    await expect
+      .element(page.getByRole("button", { name: "Pause", exact: true }))
+      .toBeInTheDocument();
+
+    await rerender({ result: window(12) });
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toMatchTextContent("The chart data could not be loaded.");
+    await expect
+      .element(page.getByRole("button", { name: "Play", exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Pause", exact: true }))
+      .not.toBeInTheDocument();
+  });
+});

@@ -56,7 +56,7 @@ function totalOf(row: HTMLElement): number {
 describe("steps report", () => {
   it("shows no figures while the API serves no step summary", async () => {
     respond();
-    render(StepsPage);
+    await render(StepsPage);
 
     await expect.element(page.getByText("Period", { exact: true })).toBeVisible();
     expect(page.getByText("--", { exact: true }).elements()).toHaveLength(3);
@@ -65,7 +65,7 @@ describe("steps report", () => {
   it("shows the total and daily average the API served", async () => {
     respond();
     hoisted.current.stepSummary = { totalSteps: 12345, dayCount: 3, dailyAverage: 4115 };
-    render(StepsPage);
+    await render(StepsPage);
 
     await expect.element(page.getByText("12,345")).toBeVisible();
     await expect.element(page.getByText("4,115")).toBeVisible();
@@ -73,10 +73,10 @@ describe("steps report", () => {
 
   it("shows the day total on each row when the time zone resolved", async () => {
     respond();
-    render(StepsPage);
+    await render(StepsPage);
 
     await expect.element(page.getByTestId("step-reading").first()).toBeInTheDocument();
-    await expect.element(page.getByTestId("day-total")).toHaveTextContent(/4,321\s*steps/);
+    await expect.element(page.getByTestId("day-total")).toMatchTextContent(/4,321\s*steps/);
     await expect.element(page.getByText(/use\s+UTC days/)).not.toBeInTheDocument();
   });
 
@@ -88,7 +88,7 @@ describe("steps report", () => {
     "keeps the bars and row totals and says the days are UTC days for %s",
     async (reason, sentence) => {
       respond(reason);
-      render(StepsPage);
+      await render(StepsPage);
 
       await expect.element(page.getByText(sentence)).toBeVisible();
       await expect
@@ -96,7 +96,7 @@ describe("steps report", () => {
         .toBeVisible();
       await expect.element(page.getByTestId("step-reading").first()).toBeInTheDocument();
       await expect.element(page.getByText("Total steps", { exact: true })).toBeVisible();
-      await expect.element(page.getByTestId("day-total")).toHaveTextContent(/4,321\s*steps/);
+      await expect.element(page.getByTestId("day-total")).toMatchTextContent(/4,321\s*steps/);
     }
   );
 
@@ -115,7 +115,7 @@ describe("steps report", () => {
         stepDayTotals: { [first.date]: 2000, [second.date]: 8000 },
         glucoseData: [],
       };
-      render(StepsPage);
+      await render(StepsPage);
 
       await expect.element(page.getByTestId("day-total").first()).toBeInTheDocument();
       const tallestInRange = rowOf(first.date).querySelector(
@@ -156,7 +156,7 @@ describe("steps report", () => {
 
     it("makes each row's total equal the bars in that row", async () => {
       respondInChatham();
-      render(StepsPage);
+      await render(StepsPage);
 
       await expect.element(page.getByTestId("day-total").first()).toBeInTheDocument();
       for (const day of days) {
@@ -168,7 +168,7 @@ describe("steps report", () => {
 
     it("puts the edge samples in the rows the served days put them in", async () => {
       respondInChatham();
-      render(StepsPage);
+      await render(StepsPage);
 
       await expect.element(page.getByTestId("day-total").first()).toBeInTheDocument();
       expect(barsIn(rowOf(first.date), false)).toEqual([100, 200, 300]);

@@ -11,6 +11,7 @@
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatDateTimeCompact, relativeAge, toDate } from "#lib/utils/formatting.js";
   import { focusHeading, heldModal } from "#lib/utils/held-modal.js";
+  import { plural } from "#lib/utils/plural.js";
   import { createAlertActions, SNOOZE_MINUTES } from "./alert-actions.svelte";
 
   /**
@@ -93,7 +94,7 @@
       </span>
       {#if critical.length > 1}
         <span class="text-sm opacity-90">
-          {critical.length - 1} more critical {critical.length === 2 ? "alert" : "alerts"}
+          {plural(critical.length - 1, ["# more critical alert", "# more critical alerts"])}
         </span>
       {/if}
     </div>

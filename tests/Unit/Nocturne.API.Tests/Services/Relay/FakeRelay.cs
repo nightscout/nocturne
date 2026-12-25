@@ -41,6 +41,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
 
     /// <summary>The relay's socket timings (<c>InstanceSocketSession</c>, <c>SocketTimings.Default</c>).</summary>
     public const int HeartbeatSeconds = 20;
+    public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(HeartbeatSeconds);
     public static readonly TimeSpan IdleCheckInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>A decision on the next code polled: the account approves it.</summary>
@@ -131,6 +132,9 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
     /// receive still waits, as when the connection resets under a send.
     /// </summary>
     public bool FailSends { get; set; }
+
+    /// <summary>When true, a frame the instance sends never goes out, and its send ignores its token.</summary>
+    public bool HangSends { get; set; }
 
     /// <summary>The <c>discord</c> block of the hello, as JSON; the hello has none when null.</summary>
     public string? DiscordHello { get; set; }
@@ -431,7 +435,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         return (null, null, instanceId, state);
     }
 
-    private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request)
+    private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync();
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
@@ -444,7 +448,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         if (path == RelayProtocol.JwksPath)
         {
             if (KeySetGate is { } gate)
-                await gate.Task;
+                await gate.Task.WaitAsync(ct);
             return KeySetUnavailable ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Json(HttpStatusCode.OK, KeySet());
         }
 
@@ -643,7 +647,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
     private sealed class Wire(FakeRelay relay) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            relay.AnswerAsync(request);
+            relay.AnswerAsync(request, ct);
     }
 
     /// <summary>The socket's side of the relay, hosted in a TestServer the instance connects to.</summary>
@@ -735,7 +739,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         }
     }
 
-    /// <summary>The instance's end of a socket, whose sends fail while <see cref="FailSends"/> is set.</summary>
+    /// <summary>The instance's end of a socket, whose sends fail while <see cref="FailSends"/> is set and hang while <see cref="HangSends"/> is.</summary>
     private sealed class SendFailingSocket(WebSocket inner, FakeRelay relay) : WebSocket
     {
         public override WebSocketCloseStatus? CloseStatus => inner.CloseStatus;
@@ -760,14 +764,14 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
             inner.ReceiveAsync(buffer, cancellationToken);
 
         public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
-            relay.FailSends
-                ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
-                : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+            SendAsync((ReadOnlyMemory<byte>)buffer, messageType, endOfMessage, cancellationToken).AsTask();
 
         public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
             relay.FailSends
                 ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
-                : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+                : relay.HangSends
+                    ? new ValueTask(new TaskCompletionSource().Task)
+                    : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
     }
 
     public async ValueTask DisposeAsync()
@@ -816,6 +820,9 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
             if (socket.State == WebSocketState.Open)
                 await socket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None);
         }
+        catch (Exception ex) when (InstanceIsGone(ex))
+        {
+        }
         finally
         {
             _send.Release();
@@ -845,7 +852,7 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
                 await socket.CloseOutputAsync((WebSocketCloseStatus)code, null, CancellationToken.None);
             }
         }
-        catch (WebSocketException)
+        catch (Exception ex) when (InstanceIsGone(ex))
         {
         }
         finally
@@ -853,6 +860,14 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
             _send.Release();
         }
     }
+
+    /// <summary>
+    /// Whether a send or a receive failed because the instance dropped the socket. Until the relay's receive
+    /// reports it the socket still reads as open, and the test host's socket then fails with an
+    /// <see cref="IOException"/>, or with an <see cref="ObjectDisposedException"/> once the request that
+    /// accepted it has ended.
+    /// </summary>
+    private static bool InstanceIsGone(Exception ex) => ex is WebSocketException or IOException or ObjectDisposedException;
 
     public void Abort()
     {
@@ -907,7 +922,7 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
                 }
             }
         }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException)
+        catch (Exception ex) when (InstanceIsGone(ex) || ex is OperationCanceledException)
         {
         }
         finally

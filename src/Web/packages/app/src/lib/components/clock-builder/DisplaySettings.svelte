@@ -20,9 +20,11 @@
     missingScopeReason,
   } from "#lib/components/clock/clock-face-data.svelte.js";
 
+  import { backgroundImageUrl } from "#lib/clock-builder/index.js";
+  import { backgroundImageRefused } from "#lib/clock-builder/labels.svelte.js";
+
   interface Props {
     settings: ClockSettings;
-    hasBackgroundImage: boolean;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onSettingsChange: (settings: ClockSettings) => void;
@@ -33,16 +35,20 @@
     savedSettings?: ClockSettings;
   }
 
-  let {
-    settings,
-    hasBackgroundImage,
-    open,
-    onOpenChange,
-    onSettingsChange,
-    onReset,
-    parts,
-    savedSettings,
-  }: Props = $props();
+  let { settings, open, onOpenChange, onSettingsChange, onReset, parts, savedSettings }: Props =
+    $props();
+
+  const uid = $props.id();
+
+  const staleLabel = (minutes: number) =>
+    minutes === 0
+      ? "Old readings are not marked"
+      : `Mark a reading as old after ${minutesText(minutes)}`;
+
+  const hasBackgroundImage = $derived(backgroundImageUrl(settings) !== undefined);
+  const imageRefused = $derived(!!settings.backgroundImage && !hasBackgroundImage);
+  const imageOpacity = $derived(settings.backgroundOpacity ?? 100);
+  const opacityLabel = $derived(`Image opacity: ${typedPercent(imageOpacity)}`);
 
   type AlertSetting = "showAlerts" | "allowMarkSeen" | "allowAcknowledge" | "allowSnooze";
 
@@ -105,12 +111,12 @@
 
 {#snippet showAlertsHelp()}
   <p class="text-xs text-muted-foreground" data-testid="clock-showAlerts-limits">
-    The clock shows the alerts that fire.
+    The clock shows each active alert.
     {#if !settings.allowAcknowledge && !settings.allowSnooze}
       It cannot stop an alert.
     {/if}
-    It makes a sound only after a person selects Sound on this screen on the device. Sound plays only
-    while the clock page is open and the screen is on.
+    It makes a sound only after a person selects Sound on this screen on the device. Sound plays
+    only while the clock page is open and the screen is on.
   </p>
 {/snippet}
 
@@ -134,9 +140,11 @@
 
 <Popover.Root {open} {onOpenChange}>
   <Popover.Trigger>
-    <Button variant="outline" size="icon">
-      <Settings class="size-4" />
-    </Button>
+    {#snippet child({ props }: { props: Record<string, unknown> })}
+      <Button {...props} variant="outline" size="icon" aria-label="Display settings">
+        <Settings class="size-4" />
+      </Button>
+    {/snippet}
   </Popover.Trigger>
   <Popover.Content
     class="max-h-(--bits-popover-content-available-height) w-72 overflow-y-auto"
@@ -146,13 +154,13 @@
     <div class="space-y-4">
       <h4 class="font-medium">Display settings</h4>
       <div class="flex items-center justify-between gap-2">
-        <Label>Glucose units</Label>
+        <Label for="{uid}-units">Glucose units</Label>
         <Select.Root
           type="single"
           value={settings.glucoseUnits ?? "mg/dl"}
           onValueChange={(v) => updateSetting("glucoseUnits", v)}
         >
-          <Select.Trigger class="w-32">
+          <Select.Trigger id="{uid}-units" class="w-32">
             {bgLabel(settings.glucoseUnits === "mmol" ? "mmol" : "mg/dl")}
           </Select.Trigger>
           <Select.Content>
@@ -162,13 +170,13 @@
         </Select.Root>
       </div>
       <div class="flex items-center justify-between gap-2">
-        <Label>Time format</Label>
+        <Label for="{uid}-time-format">Time format</Label>
         <Select.Root
           type="single"
           value={settings.timeFormat ?? "12"}
           onValueChange={(v) => updateSetting("timeFormat", v)}
         >
-          <Select.Trigger class="w-32">
+          <Select.Trigger id="{uid}-time-format" class="w-32">
             {settings.timeFormat === "24" ? "24-hour" : "12-hour"}
           </Select.Trigger>
           <Select.Content>
@@ -179,30 +187,41 @@
       </div>
       <Separator />
       <div class="flex items-center justify-between">
-        <Label>BG-colored background</Label>
+        <Label for="{uid}-bg-color">Color the background by glucose</Label>
         <Checkbox
+          id="{uid}-bg-color"
           checked={settings.bgColor ?? false}
           onCheckedChange={(v: boolean) => updateSetting("bgColor", !!v)}
           disabled={hasBackgroundImage}
         />
       </div>
       <div class="space-y-2">
-        <Label>Background image URL</Label>
+        <Label for="{uid}-image">Background image address</Label>
         <Input
+          id="{uid}-image"
           type="url"
+          aria-invalid={imageRefused ? true : undefined}
+          aria-describedby="{uid}-image-help{imageRefused ? ` ${uid}-image-error` : ''}"
           placeholder="https://..."
           value={settings.backgroundImage ?? ""}
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-            updateSetting("backgroundImage", e.currentTarget.value || undefined)}
+            updateSetting("backgroundImage", e.currentTarget.value || undefined)
+          }
         />
+        {#if imageRefused}
+          <p id="{uid}-image-error" class="text-xs text-destructive">{backgroundImageRefused()}</p>
+        {/if}
+        <p id="{uid}-image-help" class="text-xs text-muted-foreground">
+          Each screen loads the image from this address. The host of the image can see the IP
+          address of each person who opens the clock.
+        </p>
         {#if hasBackgroundImage}
           <div class="space-y-2">
-            <Label>
-              Image brightness: {typedPercent(settings.backgroundOpacity ?? 0)}
-            </Label>
+            <p class="text-sm font-medium" aria-hidden="true">{opacityLabel}</p>
             <Slider
               type="single"
-              value={settings.backgroundOpacity ?? 100}
+              thumbLabels={["Image opacity"]}
+              value={imageOpacity}
               onValueChange={(v: number) => updateSetting("backgroundOpacity", v)}
               min={10}
               max={100}
@@ -212,27 +231,36 @@
         {/if}
       </div>
       <Separator />
-      <div class="space-y-2">
-        <Label>
-          Stale threshold: {settings.staleMinutes ?? 13} min
-        </Label>
-        <Slider
-          type="single"
-          value={settings.staleMinutes ?? 13}
-          onValueChange={(v: number) => updateSetting("staleMinutes", v)}
-          min={0}
-          max={60}
-          step={1}
-        />
-      </div>
+      {#if settings.staleMinutes !== undefined}
+        {@const staleMinutes = settings.staleMinutes}
+        <div class="space-y-2">
+          <p class="text-sm font-medium" aria-hidden="true">{staleLabel(staleMinutes)}</p>
+          <Slider
+            type="single"
+            thumbLabels={["Minutes before a reading is marked as old"]}
+            thumbValueText={(minutes) => (minutes === 0 ? "Off" : minutesText(minutes))}
+            value={staleMinutes}
+            onValueChange={(v: number) => updateSetting("staleMinutes", v)}
+            min={0}
+            max={60}
+            step={1}
+          />
+          {#if staleMinutes === 0}
+            <p class="text-xs text-muted-foreground">
+              The check is off. An old reading stays on the clock as if it were new.
+            </p>
+          {/if}
+        </div>
+      {/if}
       <div class="flex items-center justify-between">
-        <Label>Always show time</Label>
+        <Label for="{uid}-time">Always show time</Label>
         <Checkbox
+          id="{uid}-time"
           checked={settings.alwaysShowTime ?? false}
           onCheckedChange={(v: boolean) => updateSetting("alwaysShowTime", !!v)}
         />
       </div>
-      {@render alertSetting("showAlerts", "Show firing alerts", showAlertsHelp, (on) =>
+      {@render alertSetting("showAlerts", "Show active alerts", showAlertsHelp, (on) =>
         onSettingsChange({
           ...settings,
           showAlerts: on,
@@ -257,8 +285,9 @@
         updateSetting("allowSnooze", on)
       )}
       <div class="flex items-center justify-between">
-        <Label>Screensaver mode (bouncing)</Label>
+        <Label for="{uid}-screensaver">Screensaver: the clock moves around the screen</Label>
         <Checkbox
+          id="{uid}-screensaver"
           checked={settings.screensaverMode ?? false}
           onCheckedChange={(v: boolean) => updateSetting("screensaverMode", !!v)}
         />

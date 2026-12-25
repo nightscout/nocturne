@@ -58,7 +58,7 @@ public static class WrappedInsulin
                 scheduled.Add(new RateSegment(gapStart, temp.StartMills, fill));
             }
 
-            var rate = temp.Origin == TempBasalOrigin.Suspended ? 0 : temp.Rate;
+            var rate = temp.DeliveredRate();
             if (rate is { } known)
                 delivered.Add(new DeliveredBasalSegment(temp.StartMills, end, known, temp.Origin.ToDeliveryOrigin()));
             if (temp.ScheduledRate is { } replaced)

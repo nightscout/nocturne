@@ -69,7 +69,10 @@ public class ProfileControllerSettingsDefaultTests
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<ILoopClosedLoopStamper>(),
             Mock.Of<IRawMmolProfileDetector>(),
-            Mock.Of<IProfileMoveStamper>()
+            Mock.Of<IProfileMoveStamper>(),
+            HandEnteredProfileTestDeps.NoOrigins(),
+            Mock.Of<IHandEnteredProfiles>(),
+            HandEnteredProfileTestDeps.App()
         );
     }
 

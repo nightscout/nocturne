@@ -44,6 +44,7 @@ describe("alert labels", () => {
   it("labels every state-span category", () => {
     expectStandaloneLabels(Object.values(StateSpanCategory), stateSpanCategoryLabel);
     expect(stateSpanCategoryLabel(StateSpanCategory.Motion)).toBe("Motion");
+    expect(stateSpanCategoryLabel(StateSpanCategory.LoopSuspension)).toBe("Loop suspension");
   });
 
   it("labels every alert state", () => {

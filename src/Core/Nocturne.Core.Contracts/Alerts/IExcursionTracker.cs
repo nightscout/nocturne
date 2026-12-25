@@ -39,11 +39,21 @@ public enum ExcursionTransitionType
 /// settles (<see cref="IAlertRepository.SettleTransitionAsync"/>). A close without one leaves its
 /// work owed for the sweep.
 /// </param>
+/// <param name="Renotify">The open alert to send again after this evaluation; null for none.</param>
 public record ExcursionTransition(
     ExcursionTransitionType Type,
     Guid? ExcursionId = null,
     ExcursionCloseReason? CloseReason = null,
-    DateTime? OwedAt = null);
+    DateTime? OwedAt = null,
+    OwedRenotification? Renotify = null);
+
+/// <summary>
+/// An alert to send again because a long gap ended its acknowledgement
+/// (docs/alerts/engine-semantics.md §6.5.8).
+/// </summary>
+/// <param name="InstanceId">The excursion's instance that is sent.</param>
+/// <param name="At">When the send was recorded as owed, which the caller sends it at and settles.</param>
+public sealed record OwedRenotification(Guid InstanceId, DateTime At);
 
 /// <summary>
 /// Tracks the state-machine lifecycle of glucose excursions for a single
@@ -52,7 +62,9 @@ public record ExcursionTransition(
 /// </summary>
 /// <remarks>
 /// Excursion state is persisted via <see cref="Nocturne.Core.Contracts.Repositories.IAlertTrackerRepository"/>
-/// so that excursions survive process restarts.
+/// so that excursions survive process restarts. Each method that writes throws
+/// <see cref="InvalidOperationException"/>, having written nothing, when another process moves the
+/// rule's stored state under every attempt.
 /// </remarks>
 /// <seealso cref="IAlertOrchestrator"/>
 public interface IExcursionTracker
@@ -70,6 +82,7 @@ public interface IExcursionTracker
     /// only while the rule is idle awaiting re-arm (docs/alerts/engine-semantics.md §6.3);
     /// <see langword="null"/> for a rule without one, which reads as false.
     /// </param>
+    /// <param name="ct">Stops the evaluation.</param>
     /// <returns>An <see cref="ExcursionTransition"/> describing the state change.</returns>
     Task<ExcursionTransition> ProcessEvaluationAsync(
         Nocturne.Core.Models.AlertRuleSnapshot rule,
@@ -78,12 +91,10 @@ public interface IExcursionTracker
         CancellationToken ct);
 
     /// <summary>
-    /// Closes any active excursion for the rule out-of-band from the per-reading
-    /// state machine. Used by auto-resolve, manual close actions, and
-    /// rule-disable cleanup. Resets tracker state to <c>idle</c>.
+    /// Closes any active excursion for the rule out-of-band from the per-reading state machine. Used by
+    /// auto-resolve, manual close actions, and rule-disable cleanup. Resets tracker state to <c>idle</c>.
+    /// <paramref name="reason"/> is stamped on the resolved instances.
     /// </summary>
-    /// <param name="alertRuleId">The rule whose active excursion should be closed.</param>
-    /// <param name="reason">Why the excursion is being closed. Stamped on resolved instances.</param>
     /// <returns>
     /// An <see cref="ExcursionTransition"/> of type <see cref="ExcursionTransitionType.ExcursionClosed"/>
     /// with the closed excursion id and <paramref name="reason"/>, or
@@ -92,13 +103,28 @@ public interface IExcursionTracker
     Task<ExcursionTransition> ForceCloseAsync(Guid alertRuleId, ExcursionCloseReason reason, CancellationToken ct);
 
     /// <summary>
+    /// Closes any active excursion of a rule that is off, with reason
+    /// <see cref="ExcursionCloseReason.RuleDisabled"/>. A rule turned on again before the close is
+    /// written keeps its excursion.
+    /// </summary>
+    /// <returns>As <see cref="ForceCloseAsync"/>; <see cref="ExcursionTransitionType.None"/> for a rule that is on.</returns>
+    Task<ExcursionTransition> CloseDisabledAsync(Guid alertRuleId, CancellationToken ct);
+
+    /// <summary>
+    /// Closes any active excursion of a rule whose stored row cannot be read, with reason
+    /// <see cref="ExcursionCloseReason.HoldBound"/>. A rule repaired before the close is written keeps
+    /// its excursion.
+    /// </summary>
+    /// <returns>As <see cref="ForceCloseAsync"/>; <see cref="ExcursionTransitionType.None"/> for a rule that can be read.</returns>
+    Task<ExcursionTransition> CloseUnreadableAsync(Guid alertRuleId, CancellationToken ct);
+
+    /// <summary>
     /// Closes the rule's excursion with reason <see cref="ExcursionCloseReason.Hysteresis"/> when
     /// it is in hysteresis and its start is not beyond the clock tolerance ahead, without
     /// evaluating the condition. The periodic counterpart of the expiry check
     /// <see cref="ProcessEvaluationAsync"/> makes on a false evaluation, so a window still
     /// expires when no evaluation arrives.
     /// </summary>
-    /// <param name="alertRuleId">The rule whose hysteresis window to check.</param>
     /// <returns>
     /// <see cref="ExcursionTransitionType.ExcursionClosed"/> when the window had elapsed; otherwise
     /// <see cref="ExcursionTransitionType.None"/>.
@@ -111,6 +137,5 @@ public interface IExcursionTracker
     /// states count as having an open excursion (the underlying record has
     /// <c>EndedAt IS NULL</c>).
     /// </summary>
-    /// <param name="alertRuleId">The rule to query.</param>
     Task<Guid?> GetActiveExcursionIdAsync(Guid alertRuleId, CancellationToken ct);
 }

@@ -1,8 +1,14 @@
-/** Names and roles quoted here come from src/fixtures/features/caregivers.json; re-capturing means re-reading them. */
+/**
+ * Names and roles quoted here come from src/fixtures/features/caregivers.json; re-capturing means
+ * re-reading them.
+ */
 const MEMBERS = '.space-y-4:has(> h2):has([data-slot="card"])';
 
 export default {
-  intro: { title: "Caregivers", line: "The people who help you get their own login, not your password." },
+  intro: {
+    title: "Caregivers",
+    line: "The people who help you get their own login, not your password.",
+  },
   scenes: [
     {
       selector: MEMBERS,

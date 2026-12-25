@@ -78,7 +78,7 @@ public class V3FoodRegexFilterTests
 
         var result = await controller.GetFood();
 
-        var body = JsonSerializer.SerializeToElement(result.Should().BeOfType<OkObjectResult>().Which.Value);
+        var body = JsonSerializer.SerializeToElement(result.Should().BeOfType<OkObjectResult>().Which.Value, JsonSerializerOptions.Web);
         return body.GetProperty("result").EnumerateArray()
             .Select(food => food.GetProperty("name").GetString()!)
             .ToArray();

@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
@@ -39,6 +41,7 @@ public class DoNotDisturbNowTests
         var state = await Service("Australia/Sydney", Overnight).ReadAsync(Utc(nowUtc));
 
         state.ScheduleActive.Should().Be(expected);
+        state.Active.Should().Be(expected);
         state.Resolution.Scopes.Contains(DndScope.All).Should().Be(expected);
         state.Resolution.ActiveDoNotDisturb.Should().Match<DoNotDisturbSnapshot?>(d => (d != null) == expected);
         state.ManualActive.Should().BeFalse();
@@ -157,6 +160,18 @@ public class DoNotDisturbNowTests
         state.ZoneId.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AZoneTheCallerCouldNotReadLeavesOnlyAnEnabledScheduleInDoubt(bool scheduleEnabled)
+    {
+        var service = Service("UTC", Overnight with { DndScheduleEnabled = scheduleEnabled });
+
+        var state = await service.ReadAsync(Utc("2026-03-10T23:30:00Z"), knownZone: new KnownZone(null, Unread: true));
+
+        state.ZoneUnread.Should().Be(scheduleEnabled);
+    }
+
     [Fact]
     public async Task AFailedZoneReadThrowsWhenAskedTo()
     {
@@ -194,7 +209,7 @@ public class DoNotDisturbNowTests
 
         logger.Verify(l => l.Log(
             LogLevel.Warning, It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((message, _) => message.ToString()!.Contains("timezone")),
+            It.Is<It.IsAnyType>((message, _) => LoggedState.Text(message).Contains("timezone")),
             It.IsAny<InvalidOperationException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 

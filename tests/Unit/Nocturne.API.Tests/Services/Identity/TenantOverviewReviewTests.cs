@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -207,16 +208,12 @@ public partial class TenantOverviewReviewTests : TenantOverviewDatabases
             harness.ReadDelays[people[i]] = TimeSpan.FromMilliseconds(5 + 4 * (Crowd - i) % 23);
         }
 
-        var given = (await new Harness(options).Service.GetReviewAsync(
-            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty)).People.Select(p => p.TenantId).ToArray();
-        given.Should().BeEquivalentTo(people);
-
         var review = await harness.Service.GetReviewAsync(
             subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         harness.MostAtOnce.Should().BeInRange(2, 8, "people are read several at a time, and never more than eight");
         review.People.Should().HaveCount(Crowd);
-        review.People.Select(p => p.TenantId).Should().Equal(given, "people keep the order they were given though their reads finish out of order");
+        review.People.Select(p => p.TenantId).Should().Equal(people, "people keep their membership order though their reads finish out of order");
         var byMean = review.People.OrderBy(p => meanOf[p.TenantId]).ToList();
         byMean.Select(p => p.Statistics!.Gmi).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems(
             "each person's figures come from their own readings");
@@ -713,6 +710,12 @@ public partial class TenantOverviewReviewTests : TenantOverviewDatabases
                         return (IEnumerable<SensorGlucose>)readings;
                     });
                 return glucose.Object;
+            });
+            services.AddScoped(_ =>
+            {
+                var goals = new Mock<IGoalRepository>();
+                goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+                return goals.Object;
             });
             AddUntouched<IBolusRepository>(services);
             AddUntouched<ICarbIntakeRepository>(services);

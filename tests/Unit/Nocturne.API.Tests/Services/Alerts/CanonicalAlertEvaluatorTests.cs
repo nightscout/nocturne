@@ -47,7 +47,7 @@ public class CanonicalAlertEvaluatorTests
         _watermark = new AlertEvaluationWatermark(_clock);
         _decisions = new AlertRuleDecisions(_clock);
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(AlertPassOutcome.Decided);
         RulesAre(Rule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}"""));
     }
@@ -85,7 +85,7 @@ public class CanonicalAlertEvaluatorTests
 
     private void VerifyPasses(int times) =>
         _orchestrator.Verify(
-            o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()),
+            o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Exactly(times));
 
     [Fact]
@@ -181,7 +181,7 @@ public class CanonicalAlertEvaluatorTests
     {
         LatestIs(Latest(Reading));
         _orchestrator
-            .SetupSequence(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .SetupSequence(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("engine unavailable"))
             .ReturnsAsync(AlertPassOutcome.Decided);
         var evaluator = Evaluator(Tenant);
@@ -268,6 +268,19 @@ public class CanonicalAlertEvaluatorTests
         _watermark.TryClaim(Guid.Empty, Latest(Reading)).Should().BeTrue("no claim is kept under no tenant");
     }
 
+    [Fact]
+    public void Release_OfAnOlderReadingLeavesTheClaimOnANewerOne()
+    {
+        var older = Latest(Reading);
+        var newer = Latest(Reading.AddMinutes(5));
+        _watermark.TryClaim(Tenant, older);
+        _watermark.TryClaim(Tenant, newer);
+
+        _watermark.Release(Tenant, older);
+
+        _watermark.TryClaim(Tenant, newer).Should().BeFalse("the pass that failed is not the one on the newer reading");
+    }
+
     /// <summary>
     /// A newest reading with no value is evaluated: it is the reading, the sensor's state says it
     /// has no value, and signal loss reads from the last reading with one
@@ -277,18 +290,16 @@ public class CanonicalAlertEvaluatorTests
     public async Task EvaluateAsync_EvaluatesAReadingWithNoValueAsTheNoValueState()
     {
         LatestIs(Latest(Reading, mgdl: 0));
-        _canonical
-            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
-                Latest(Reading.AddMinutes(-15), mgdl: 90),
-                Latest(Reading.AddMinutes(-10), mgdl: 0),
-                Latest(Reading.AddMinutes(-5), mgdl: 0),
-                Latest(Reading, mgdl: 0),
-            ]);
+        _canonical.LooksBackOver(() => [
+            Latest(Reading.AddMinutes(-15), mgdl: 90),
+            Latest(Reading.AddMinutes(-10), mgdl: 0),
+            Latest(Reading.AddMinutes(-5), mgdl: 0),
+            Latest(Reading, mgdl: 0),
+        ]);
         SensorContext? seen = null;
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, bool, CancellationToken>((_, _, c, _, _, _) => seen = c)
             .ReturnsAsync(AlertPassOutcome.Decided);
 
         await Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
@@ -311,18 +322,16 @@ public class CanonicalAlertEvaluatorTests
     {
         static SensorGlucose Invalid(DateTime at) => Latest(at, mgdl: 40, quality: SensorGlucoseQuality.Invalid);
         LatestIs(Invalid(Reading));
-        _canonical
-            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
-                Latest(Reading.AddMinutes(-15), mgdl: 90, quality: SensorGlucoseQuality.Uncertain),
-                Invalid(Reading.AddMinutes(-10)),
-                Invalid(Reading.AddMinutes(-5)),
-                Invalid(Reading),
-            ]);
+        _canonical.LooksBackOver(() => [
+            Latest(Reading.AddMinutes(-15), mgdl: 90, quality: SensorGlucoseQuality.Uncertain),
+            Invalid(Reading.AddMinutes(-10)),
+            Invalid(Reading.AddMinutes(-5)),
+            Invalid(Reading),
+        ]);
         SensorContext? seen = null;
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, bool, CancellationToken>((_, _, c, _, _, _) => seen = c)
             .ReturnsAsync(AlertPassOutcome.Decided);
 
         await Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
@@ -340,8 +349,8 @@ public class CanonicalAlertEvaluatorTests
         LatestIs(Latest(Reading, mgdl: 187, trendRate: -1.5));
         SensorContext? seen = null;
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, bool, CancellationToken>((_, _, c, _, _, _) => seen = c)
             .ReturnsAsync(AlertPassOutcome.Decided);
 
         await Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
@@ -359,7 +368,7 @@ public class CanonicalAlertEvaluatorTests
         // The pass runs off the write's request; a fault in it must not stop the next one.
         LatestIs(Latest(Reading));
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NullReferenceException());
 
         var act = () => Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
@@ -374,7 +383,7 @@ public class CanonicalAlertEvaluatorTests
     {
         LatestIs(Latest(Reading));
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
         var logger = new ListLogger<CanonicalAlertEvaluator>();
 
@@ -388,7 +397,7 @@ public class CanonicalAlertEvaluatorTests
     {
         LatestIs(Latest(Reading));
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TaskCanceledException("The store did not answer in time"));
         var logger = new ListLogger<CanonicalAlertEvaluator>();
 
@@ -419,8 +428,8 @@ public class CanonicalAlertEvaluatorTests
             });
         SensorContext? seen = null;
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, bool, CancellationToken>((_, _, c, _, _, _) => seen = c)
             .ReturnsAsync(AlertPassOutcome.Decided);
 
         await Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
@@ -460,8 +469,8 @@ public class CanonicalAlertEvaluatorTests
             .ReturnsAsync(real);
         SensorContext? seen = null;
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, bool, CancellationToken>((_, _, c, _, _, _) => seen = c)
             .ReturnsAsync(AlertPassOutcome.Decided);
 
         await Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
@@ -496,8 +505,8 @@ public class CanonicalAlertEvaluatorTests
         _clock.SetUtcNow(new DateTimeOffset(future.Timestamp - RustAlertEngine.ClockTolerance(), TimeSpan.Zero));
         SensorContext? seen = null;
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, bool, CancellationToken>((_, _, c, _, _, _) => seen = c)
             .ReturnsAsync(AlertPassOutcome.Decided);
 
         await Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
@@ -618,7 +627,8 @@ public class CanonicalAlertEvaluatorTests
 
     /// <summary>
     /// The context names the newest reading and its stream, which its recent readings are read from
-    /// leaving out the reading's own duplicate copies.
+    /// leaving out the reading's own duplicate copies. A reading with no value names them too: its
+    /// stream's report says what the sensor's state is.
     /// </summary>
     [Fact]
     public void ContextFor_NamesTheNewestReadingAndItsStream()
@@ -628,8 +638,10 @@ public class CanonicalAlertEvaluatorTests
         latest.Device = "CareLink MiniMed 780G";
         latest.PatientDeviceId = Guid.NewGuid();
 
-        CanonicalAlertEvaluator.ContextFor(latest, default).LatestSource.Should().Be(
-            new ReadingSource("carelink-connector", "CareLink MiniMed 780G", latest.PatientDeviceId, latest.Id));
+        var source = new ReadingSource("carelink-connector", "CareLink MiniMed 780G", latest.PatientDeviceId, latest.Id);
+        CanonicalAlertEvaluator.ContextFor(latest, default).LatestSource.Should().Be(source);
+        CanonicalAlertEvaluator.ContextForValueless(latest, new UsableLookBack(Usable: null, At: Reading, ValuelessSince: Reading))
+            .LatestSource.Should().Be(source);
     }
 
     [NativeFact]
@@ -647,9 +659,7 @@ public class CanonicalAlertEvaluatorTests
     public async Task EvaluateAsync_BehindAReadingWithNoValueAPumpWriteEvaluatesItsRules()
     {
         LatestIs(Latest(Reading, mgdl: 0));
-        _canonical
-            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Latest(Reading, mgdl: 0)]);
+        _canonical.LooksBackOver(() => [Latest(Reading, mgdl: 0)]);
         RulesAre(ReservoirRule);
 
         await Evaluator(Tenant).EvaluateAsync(Moved(ContextFactWrites.Pump));
@@ -663,7 +673,7 @@ public class CanonicalAlertEvaluatorTests
         LatestIs(Latest(Reading));
         var delivering = new TaskCompletionSource<AlertPassOutcome>();
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Returns(delivering.Task);
 
         var first = Evaluator(Tenant).EvaluateAsync(GlucoseMoved);
@@ -745,11 +755,13 @@ public class CanonicalAlertEvaluatorTests
     }
 
     [NativeFact]
-    public async Task EvaluateAsync_ASavedRuleWithNoReadingEvaluatesNothing()
+    public async Task EvaluateAsync_WithNoReadingASavedRuleAndAWriteEvaluateNothing()
     {
         LatestIs((SensorGlucose?)null);
+        RulesAre(LowRule, ReservoirRule);
 
-        await Evaluator(Tenant).EvaluateAsync(MovedFacts.Saved([LowRule.Id]));
+        (await Evaluator(Tenant).EvaluateAsync(MovedFacts.Saved([LowRule.Id]))).Should().BeFalse("no pass ran");
+        (await Evaluator(Tenant).EvaluateAsync(Moved(ContextFactWrites.Pump))).Should().BeFalse("no pass ran");
 
         VerifyPasses(0);
     }
@@ -767,8 +779,8 @@ public class CanonicalAlertEvaluatorTests
         LatestIs(Latest(Reading));
         long? readAt = null;
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, _, r, _) => readAt = r)
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, bool, CancellationToken>((_, _, _, r, _, _) => readAt = r)
             .ReturnsAsync(AlertPassOutcome.Decided);
         var before = _decisions.BeginRead().Sequence;
 
@@ -789,8 +801,8 @@ public class CanonicalAlertEvaluatorTests
     {
         SensorContext? seen = null;
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long?, CancellationToken>((_, _, c, _, _) => seen = c)
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, bool, CancellationToken>((_, _, c, _, _, _) => seen = c)
             .ReturnsAsync(AlertPassOutcome.Decided);
         await Evaluator(Tenant, decisions).EvaluateAsync(Moved(ContextFactWrites.Pump));
         return seen!;
@@ -835,7 +847,7 @@ public class CanonicalAlertEvaluatorTests
 
     private void PassEnds(AlertPassOutcome outcome) =>
         _orchestrator
-            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .Setup(o => o.EvaluateRulesAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(outcome);
 
     private void VerifyRecorded(int times) =>
@@ -941,4 +953,15 @@ public class CanonicalAlertEvaluatorTests
     }
 
     private sealed class StoreUnavailable() : System.Data.Common.DbException("The store is unavailable");
+
+    /// <summary>The rules still compare the stand-in, so a low or high rule fires on it.</summary>
+    [Fact]
+    public void AReadingPastTheSensorsRange_IsEvaluatedAsItsStandIn_AndSaysItsSide()
+    {
+        var context = CanonicalAlertEvaluator.ContextFor(
+            new SensorGlucose { Timestamp = Reading, Mgdl = 401, OutsideSensorRange = SensorRangeSide.Above }, default);
+
+        context.LatestValue.Should().Be(401m);
+        context.LatestOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+    }
 }

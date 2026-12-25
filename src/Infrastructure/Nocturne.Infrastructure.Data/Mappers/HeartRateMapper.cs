@@ -1,5 +1,4 @@
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Common;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -17,7 +16,7 @@ public static class HeartRateMapper
         return new HeartRateEntity
         {
             Id = RecordIdKey.ParseIdToGuid(heartRate.Id),
-            OriginalId = MongoIdUtils.IsValidMongoId(heartRate.Id) ? heartRate.Id : null,
+            OriginalId = MongoObjectId.IsObjectIdAnyCase(heartRate.Id) ? heartRate.Id : null,
             Timestamp = heartRate.Timestamp,
             Bpm = heartRate.Bpm,
             Accuracy = heartRate.Accuracy,

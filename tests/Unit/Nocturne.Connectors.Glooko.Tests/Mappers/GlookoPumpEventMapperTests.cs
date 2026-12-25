@@ -5,6 +5,7 @@ using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -21,7 +22,7 @@ public class GlookoPumpEventMapperTests
     private static GlookoPumpEventMapper Mapper(TimezoneTimeline? timeline = null, double offset = 0)
     {
         var config = new GlookoConnectorConfiguration { TimezoneOffset = offset };
-        var timeMapper = new GlookoTimeMapper(config, NullLogger.Instance);
+        var timeMapper = OneZoneGlookoTime.Unzoned(config);
         if (timeline is not null)
             timeMapper.UseTimeline(timeline);
         return new GlookoPumpEventMapper(ConnectorSource, timeMapper, NullLogger.Instance);
@@ -48,6 +49,10 @@ public class GlookoPumpEventMapperTests
     [InlineData("pod_change", DeviceEventType.PodChange)]
     [InlineData("rewind", DeviceEventType.Rewind)]
     [InlineData("pump_suspend", DeviceEventType.PumpSuspend)]
+    [InlineData("pump_resume", DeviceEventType.PumpResume)]
+    [InlineData("pod_activated", DeviceEventType.PodActivated)]
+    [InlineData("pod_deactivated", DeviceEventType.PodDeactivated)]
+    [InlineData("insulin_change", DeviceEventType.InsulinChange)]
     [InlineData("time_changed", DeviceEventType.TimeChanged)]
     public void MapsVariousKnownTypes(string type, DeviceEventType expected)
     {

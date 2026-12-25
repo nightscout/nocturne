@@ -87,12 +87,6 @@ export interface AlarmEvent {
   key?: string;
 }
 
-export interface StatusEvent {
-  status: string;
-  message?: string;
-  timestamp?: string;
-}
-
 export interface TrackerUpdateEvent {
   action: TrackerRealtimeAction;
   instance: TrackerInstanceDto;
@@ -154,7 +148,6 @@ export interface WebSocketEventHandlers {
   announcement: (event: AnnouncementEvent) => void;
   alarm: (event: AlarmEvent) => void;
   clear_alarm: () => void;
-  status: (event: StatusEvent) => void;
 
   // Tracker events
   trackerUpdate: (event: TrackerUpdateEvent) => void;

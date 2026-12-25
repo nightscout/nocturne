@@ -37,6 +37,60 @@ public class PumpSuspensionDeliveryTests
     private static List<TempBasal> Clip(IEnumerable<TempBasal> temps, params StateSpan[] spans) =>
         StatisticsService.ClipOverlappingTempBasals(temps, PumpSuspensions.Of(spans), Until);
 
+    private static TempBasal Open(double fromHours, double? rate) => new()
+    {
+        StartTimestamp = Start.AddHours(fromHours),
+        Rate = rate,
+        Origin = TempBasalOrigin.Manual,
+        Device = "pump",
+    };
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_EndsWhereThePumpSuspends()
+    {
+        Shape(Clip([Open(1, rate: null)], Span(3, 4)))
+            .Should().Equal((1, 3, null, TempBasalOrigin.Manual), (3, 4, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_RunsOnPastASuspensionThatEndsAtItsOwnStart()
+    {
+        Shape(Clip([Open(1, rate: null)], Span(3, 3))).Should().Equal((1, 24, null, TempBasalOrigin.Manual));
+        Shape(Clip([Open(1, rate: null)], Span(3, 3), Span(5, 6))).Should().Equal(
+            (1, 5, null, TempBasalOrigin.Manual), (5, 6, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRateSetDuringASuspension_LeavesItSuspendedAndEndsAtTheResume()
+    {
+        Shape(Clip([Open(3, rate: null)], Span(2, 5))).Should().Equal((2, 5, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRateSetDuringARunningSuspension_LeavesItSuspended()
+    {
+        Shape(Clip([Open(3, rate: null)], Span(2, null))).Should().Equal((2, 24, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_DoesNotHideTheKnownPieceOfAStreamItOutranks()
+    {
+        var mirrored = Temp(1, 2, 0.5, TempBasalOrigin.Manual);
+        mirrored.Device = "mirror";
+
+        Shape(Clip([Temp(0, 1, 0.7, TempBasalOrigin.Manual), Open(1, rate: null), mirrored])).Should().Equal(
+            (0, 1, 0.7, TempBasalOrigin.Manual),
+            (1, 2, 0.5, TempBasalOrigin.Manual),
+            (2, 24, null, TempBasalOrigin.Manual));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_EndsAtTheNextTemp()
+    {
+        Shape(Clip([Open(1, rate: null), Temp(2, 3, 0.5, TempBasalOrigin.Manual)]))
+            .Should().Equal((1, 2, null, TempBasalOrigin.Manual), (2, 3, 0.5, TempBasalOrigin.Manual));
+    }
+
     [Fact]
     public void WithNoSuspension_ThePiecesAreTheTempBasals()
     {
@@ -238,6 +292,43 @@ public class PumpSuspensionDeliveryTests
             Holding(Span(1, 2)).Object, temps.Object, boluses.Object, Start, Start.AddDays(1), CancellationToken.None);
 
         Shape(read.Until(Until)).Should().Equal((1, 2, 0, TempBasalOrigin.Suspended));
+    }
+
+    /// <summary>A suspension that expired reads its deliveries, twice, and one a status ended reads none.</summary>
+    [Fact]
+    public async Task ReadPumpSuspensions_ASuspensionThatExpired_EndsAtTheFirstDeliveryReadAfterItsStart()
+    {
+        var expired = Span(1, 25);
+        expired.MarkExpired();
+        var temps = TempsAfterHourOne(Temp(3, 4, 0.8, TempBasalOrigin.Algorithm));
+        var boluses = FirstBolusAfterHourOne(2.5);
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(expired, Span(30, 31)).Object, temps.Object, boluses.Object, Start, Start.AddDays(2), CancellationToken.None);
+
+        Shape(read.Until(T0 + 48 * Hour)).Should().Equal(
+            (1, 2.5, 0, TempBasalOrigin.Suspended), (30, 31, 0, TempBasalOrigin.Suspended));
+        temps.Invocations.Should().ContainSingle();
+        boluses.Invocations.Should().ContainSingle();
+    }
+
+    /// <summary>The pump was silent from hour 0 to hour 72: the first day has no basal, and the other two have all of it.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 24)]
+    [InlineData(2, 24)]
+    public void TheDailyDose_OfAThreeDayGap_WithholdsTheBasalOfTheFirstDayOnly(int day, double basal)
+    {
+        var expired = Span(0, 24);
+        expired.MarkExpired();
+        var from = Start.AddDays(day);
+
+        var delivered = StatisticsService.DeliveredWithin(
+            day == 0 ? [] : [Temp(day * 24, (day + 1) * 24, 1.0, TempBasalOrigin.Scheduled)],
+            PumpSuspensions.Of([expired]), from, T0 + (day + 1) * 24 * Hour);
+
+        delivered.Sum(p => (p.Rate ?? 0) * (p.EndMills!.Value - p.StartMills) / Hour).Should().Be(basal);
+        delivered.Any(p => p.Origin == TempBasalOrigin.Suspended).Should().Be(day == 0);
     }
 
     [Fact]

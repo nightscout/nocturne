@@ -56,6 +56,46 @@ public class MigrationFoodImportTests
             .Should().Be(blocked, "a food without an id is matched by name and type");
     }
 
+    /// <summary>A stored name as long as its column may be the cut of another name, so it holds no other food.</summary>
+    [Theory]
+    [InlineData(498, true)]
+    [InlineData(499, false)]
+    [InlineData(500, false)]
+    [InlineData(520, false)]
+    public async Task FoodImportBlocked_MatchesAFoodByNameOnlyWhenTheStoredNameIsWhole(int length, bool blocked)
+    {
+        var name = new string('a', length);
+        await using (var context = NewContext())
+        {
+            context.Foods.Add(new FoodEntity
+            {
+                Id = Guid.CreateVersion7(), OriginalId = OriginalId, Type = "food", Name = name, Carbs = 30,
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await using var readContext = NewContext();
+        (await MigrationJob.FoodImportBlockedAsync(readContext, null, name, "food", CancellationToken.None))
+            .Should().Be(blocked);
+        (await MigrationJob.FoodImportBlockedAsync(readContext, OriginalId, name, "food", CancellationToken.None))
+            .Should().BeTrue("its id holds it");
+    }
+
+    [Fact]
+    public async Task An_api_migration_stores_two_foods_whose_long_names_are_cut_to_the_same_text()
+    {
+        var start = new string('a', 500);
+        await using var provider = MigrationJobHarness.BuildProvider(MigrationJobHarness.Serving(
+            "/api/v1/food.json",
+            $$"""[{"_id":"65f0000000000000000000f1","name":"{{start}}-one","type":"food"},{"_id":"65f0000000000000000000f2","name":"{{start}}-two","type":"food"}]"""));
+
+        await MigrationJobHarness.RunAsync(provider, onCreated: null, ["food"], tenantId: _tenantId);
+        (await FoodsAsync(provider)).Should().Be((2, 0));
+
+        await MigrationJobHarness.RunAsync(provider, onCreated: null, ["food"], tenantId: _tenantId);
+        (await FoodsAsync(provider)).Should().Be((2, 0), "each is held under its id");
+    }
+
     [Theory]
     [InlineData(true, $$"""[{"_id":"{{OriginalId}}","name":"Renamed oats","type":"food"}]""", 0)]
     [InlineData(true, """[{"name":"Oats","type":"food"}]""", 0)]

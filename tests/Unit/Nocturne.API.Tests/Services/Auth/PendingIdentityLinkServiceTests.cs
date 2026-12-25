@@ -33,7 +33,6 @@ public class PendingIdentityLinkServiceTests
     private readonly Mock<ISubjectRepository> _subjects = new();
     private readonly Mock<ISubjectService> _subjectService = new();
     private readonly Mock<IOidcProviderService> _providers = new();
-    private readonly Mock<IAuthAuditService> _audit = new();
     private readonly Mock<IAccountLinkDelivery> _delivery = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero));
     private readonly InMemoryPendingIdentityLinks _links = new();
@@ -62,7 +61,7 @@ public class PendingIdentityLinkServiceTests
             .ReturnsAsync(true);
 
         _service = PendingIdentityLinks.Build(
-            _links, _subjects.Object, _subjectService.Object, _providers.Object, _audit.Object,
+            _links, _subjects.Object, _subjectService.Object, _providers.Object,
             new SignInMethodAddedNotifier(
                 _delivery.Object,
                 Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
@@ -79,7 +78,7 @@ public class PendingIdentityLinkServiceTests
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>()))
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((outcome, outcome is OidcLinkOutcome.AlreadyLinkedToOther ? null : Guid.NewGuid()));
 
     private async Task<(string Token, Guid OfferId)> OfferAsync(bool tenantless = false)
@@ -91,12 +90,12 @@ public class PendingIdentityLinkServiceTests
     }
 
     private Task<IdentityOfferAnswer> AddAsync(string token, Guid offerId, Guid? by = null, TenantContext? on = null) =>
-        _service.AddAsync(token, offerId, by ?? _memberId, on ?? _tenant, "203.0.113.9", "test");
+        _service.AddAsync(token, offerId, by ?? _memberId, on ?? _tenant);
 
     private void VerifyAttached(Times times) =>
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), It.IsAny<OidcAccountName?>()), times);
+            It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()), times);
 
     // --- A sign-in is not an answer ---
 
@@ -137,18 +136,15 @@ public class PendingIdentityLinkServiceTests
     // --- The answer ---
 
     [Fact]
-    public async Task The_accounts_answer_adds_the_identity_audits_it_and_tells_the_address()
+    public async Task The_accounts_answer_adds_the_identity_as_an_address_match_and_tells_the_address()
     {
         var (token, offerId) = await OfferAsync();
 
         (await AddAsync(token, offerId)).Should().Be(IdentityOfferAnswer.Added);
 
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
-            _memberId, _gitHub.Id, "github-42", _gitHub.IssuerUrl, Address, true, new OidcAccountName("octocat", null)), Times.Once);
-        _audit.Verify(a => a.LogAsync(
-            AuthAuditEventType.OidcIdentityLinked, _memberId, true, It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<string?>(), It.Is<string?>(d => d!.Contains("\"method\":\"email_match\"")),
-            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
+            _memberId, _gitHub.Id, "github-42", _gitHub.IssuerUrl, Address, true, new OidcAccountName("octocat", null), null,
+            new OidcLinkAudit(null, OidcIdentityAuditMethod.EmailMatch)), Times.Once);
         (await _delivered.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(new AccountLinkMessage(
             AccountLinkKind.SignInMethodAdded, Address, "https://erik.nocturne.example.com/settings/account",
             ExpiresAt: null, "erik", "Erik", "Member", "GitHub"));
@@ -209,7 +205,6 @@ public class PendingIdentityLinkServiceTests
 
         (await AddAsync(token, offerId)).Should().Be(IdentityOfferAnswer.HeldByAnother);
 
-        _audit.VerifyNoOtherCalls();
         _delivery.Verify(d => d.DeliverAsync(It.IsAny<AccountLinkMessage>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -295,7 +290,7 @@ public class PendingIdentityLinkServiceTests
     {
         var (token, offerId) = await OfferAsync(tenantless: true);
 
-        (await _service.AddAsync(token, offerId, _memberId, tenant: null, null, null)).Should().Be(IdentityOfferAnswer.Added);
+        (await _service.AddAsync(token, offerId, _memberId, tenant: null)).Should().Be(IdentityOfferAnswer.Added);
 
         VerifyAttached(Times.Once());
         _delivery.Verify(d => d.DeliverAsync(It.IsAny<AccountLinkMessage>(), It.IsAny<CancellationToken>()), Times.Never);

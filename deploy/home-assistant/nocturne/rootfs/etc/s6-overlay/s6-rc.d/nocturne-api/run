@@ -4,6 +4,10 @@
 # env -i keeps the Supervisor's token and the rest of the container's environment out of it.
 set -euo pipefail
 /etc/s6-overlay/scripts/wait-postgres
+# s6 starts this again once the older release's migrations have run.
+if /etc/s6-overlay/scripts/baseline-release needed; then
+  exec /etc/s6-overlay/scripts/baseline-release migrate
+fi
 settings=()
 mapfile -t settings < /run/nocturne/api.env
 if [[ -s /usr/share/nocturne/build.env ]]; then

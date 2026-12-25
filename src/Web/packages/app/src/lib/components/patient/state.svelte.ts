@@ -122,7 +122,6 @@ export class ClinicalState {
         pronouns: this.pronouns,
         timezone: this.timezone,
       }),
-      navBlockMessage: "You have unsaved changes. Leave anyway?",
       submitErrorMessage:
         "We could not save your patient record. Your changes are still here. Try again.",
       onreset: (snapshot) => {

@@ -1,10 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import {
-  formatCountdown,
-  formatElapsedDuration,
-  formatElapsedMs,
-  formatMinutesDuration,
-} from "./duration.svelte";
+import { formatCountdown, formatElapsedDuration, formatMinutesDuration } from "./duration.svelte";
 
 describe("formatMinutesDuration", () => {
   it("renders zero and negatives as 0m", () => {
@@ -112,23 +107,5 @@ describe("formatElapsedDuration", () => {
 
   it("clamps an end before the start", () => {
     expect(formatElapsedDuration(start, new Date("2025-03-05T13:00:00Z"))).toBe("< 1m");
-  });
-});
-
-describe("formatElapsedMs", () => {
-  it("yields the caller's placeholder when there is no measurement", () => {
-    expect(formatElapsedMs(undefined)).toBe("N/A");
-    expect(formatElapsedMs(null, "—")).toBe("—");
-  });
-
-  it("keeps milliseconds below a second", () => {
-    expect(formatElapsedMs(0)).toBe("0ms");
-    expect(formatElapsedMs(820)).toBe("820ms");
-    expect(formatElapsedMs(999)).toBe("999ms");
-  });
-
-  it("switches to seconds at a second", () => {
-    expect(formatElapsedMs(1000)).toBe("1.00s");
-    expect(formatElapsedMs(1204)).toBe("1.20s");
   });
 });

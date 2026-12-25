@@ -24,6 +24,12 @@ public interface IStatisticsService
     BasicGlucoseStats CalculateBasicStats(IEnumerable<double> glucoseValues);
 
     /// <summary>
+    /// <see cref="CalculateBasicStats(IEnumerable{double})"/> of <paramref name="readings"/>, saying also when the
+    /// lowest or highest of them is a stand-in (<see cref="SensorGlucose.OutsideSensorRange"/>).
+    /// </summary>
+    BasicGlucoseStats CalculateBasicStats(IReadOnlyCollection<SensorGlucose> readings);
+
+    /// <summary>
     /// Calculate the arithmetic mean of a collection of values.
     /// </summary>
     /// <param name="values">Numeric values to average.</param>
@@ -54,7 +60,7 @@ public interface IStatisticsService
     GlucoseManagementIndicator CalculateGMI(double meanGlucose);
 
     /// <summary>
-    /// Calculate Glycemic Risk Index (GRI) - composite risk score from 0-100
+    /// Calculate Glycemia Risk Index (GRI) - composite risk score from 0-100
     /// Formula: GRI = (3.0 × VLow%) + (2.4 × Low%) + (1.6 × VHigh%) + (0.8 × High%)
     /// </summary>
     GlycemicRiskIndex CalculateGRI(TimeInRangeMetrics timeInRange);
@@ -362,8 +368,9 @@ public interface IStatisticsService
     /// <param name="windowDays">Length of the requested window in days, which sets the reliability minimum. A caller with no window passes 14.</param>
     /// <param name="timeZone">Zone in which readings are counted into days of data. Without it, UTC.</param>
     /// <param name="deviceEvents">The period's device events, from which
-    /// <see cref="DataQuality.SensorWarmups"/> counts the sensor sessions begun, recorded or inferred,
-    /// one per change however many sources logged it. Without them it is null: not counted.</param>
+    /// <see cref="DataQuality.SensorWarmups"/> counts the new sensors, recorded or inferred,
+    /// one per change however many sources logged it; a transmitter and sensor insert is not one
+    /// (<see cref="DeviceRenewals"/>). Without them it is null: not counted.</param>
     /// <param name="entries">Glucose readings.</param>
     /// <param name="boluses">Manual boluses.</param>
     /// <param name="carbIntakes">Carb intakes.</param>
@@ -475,7 +482,8 @@ public interface IStatisticsService
     /// Calculate the average insulin delivered per hour of day, from temp basals (with any profile
     /// fallback the caller added), basal injections and boluses. Algorithm boluses are reported as
     /// automatic bolus, not basal. Basal insulin is duration-weighted across the
-    /// <paramref name="userTimeZone"/>-local hours each TempBasal overlaps; averages
+    /// <paramref name="userTimeZone"/>-local hours each TempBasal overlaps, and so is the extended part of a
+    /// square or dual bolus, which still counts whole on the day it starts; averages
     /// divide by the number of distinct local days that have delivery data, so a
     /// period that extends beyond the available data does not distort the pattern.
     /// Basal injections count as scheduled basal, each dose at a constant rate until the next

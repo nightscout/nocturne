@@ -58,25 +58,36 @@ device instead.
 
 | Piece | What it shows |
 | --- | --- |
-| Glucose, change, arrow, age | The latest reading, how much it changed, its trend and how old it is. |
-| Summary | The time in range over the last 1, 3, 6, 12 or 24 hours. |
+| Glucose, Change, Trend arrow, Reading age | The latest reading, how much it changed, its trend and how old it is. |
+| Time in range | The time in range over the last 1, 3, 6, 12 or 24 hours. |
 | Forecast | The glucose forecast 15, 30, 45 or 60 minutes ahead. |
-| IOB, COB | The insulin and carbs on board now. |
-| Basal | The basal rate now. |
-| Tracker, Trackers | One tracker, or all trackers in the categories you select, with the time left. |
-| Chart | A glucose chart over the last hours, with the tracks you select. |
+| Insulin on board, Carbs on board | The insulin and carbs on board now. |
+| Basal rate | The basal rate now. |
+| One tracker, All trackers | One tracker, or all trackers in the categories you select, with the time left. |
+| Glucose chart | A glucose chart over the last hours, with the tracks you select. |
 | Time, Text | The time of day, and a label you write. |
 
 The editor shows your real values while you build the clock. A piece with no value
-to show is empty on the clock. For example, IOB is empty when no insulin or pump
+to show is empty on the clock. For example, Insulin on board is empty when no insulin or pump
 data gives a value. If a screen cannot get new values three times in a row, the
 pieces other than glucose go empty until it gets new values again.
 
+To move a piece, drag it, or select it and use the arrow keys. To remove the selected
+piece, use the Delete key.
+
 To add a piece, you must have access to the data it shows. Every clock shows the
-latest glucose reading, so a clock needs access to glucose. IOB needs access to
+latest glucose reading, so a clock needs access to glucose. Insulin on board needs access to
 treatments, and trackers need access to alerts. The access must be given
 to you directly on this site. Access that you have only through a team does not
 count, because a clock shows the data to each person who has its link.
+
+### A background image
+
+In the display settings you can give the address of a background image. The address
+must start with `https://`. Each screen loads the image from that address, so the
+host of the image can see the IP address of each person who opens the clock.
+
+### Access
 
 A clock shows a piece only while you, its owner, have that access. If your access
 is removed, the piece goes empty on every screen that shows the clock.
@@ -85,7 +96,7 @@ is removed, the piece goes empty on every screen that shows the clock.
 
 Next to the latest reading, a clock shows its range as a word, for example **Low**,
 **In range** or **High**. A screen reader speaks the reading with its range. A piece
-with the color **Dynamic (by glucose)** and the **BG-colored background** use the
+with the color **Dynamic (by glucose)** and **Color the background by glucose** use the
 color of the same range. Nocturne decides the range. The screen does not.
 
 Nocturne uses the thresholds of the site's alert rules only for a clock that shows
@@ -102,7 +113,7 @@ which ranges are right for you.
 
 ## Alarms on a clock
 
-In the clock's display settings, **Show firing alerts** puts a band across the
+In the clock's display settings, **Show active alerts** puts a band across the
 top of the clock while an alarm is firing, with the rule's name and severity.
 **Let viewers mark alerts as seen** adds a **Seen** button to that band. Pressing
 it records that the alarm was seen at this clock, under the clock's name. It
@@ -143,8 +154,8 @@ the screens that have the clock open:
 
 | Status | What it means |
 | --- | --- |
-| On now | A screen shows the clock page now. |
-| Screen asleep | The clock page is open, but it is hidden. For example, a different tab is in front, or the browser app is in the background. |
+| On now | A screen shows the clock page now. If more than one does, the status gives the number of screens, 6 at most. |
+| Screen asleep | The clock page is open, but it is hidden on each screen that has it open. For example, a different tab is in front, or the browser app is in the background. |
 | Last seen ... | No screen has had the clock page open for a few minutes. The time is the last time that a screen had it open. |
 | Not opened yet | No screen has opened the clock. |
 
@@ -152,8 +163,6 @@ A locked phone or tablet usually stops the clock page. The status shows "Screen
 asleep", or sometimes "On now", for a few minutes. Then it shows "Last seen".
 
 The clock cannot detect a desktop monitor that turns off. The status stays "On now".
-
-If two screens have the clock open, the status shows the screen that sent its status last.
 
 The link gives access to the clock. Thus, a person who has the link can open the
 clock and make the status show "On now".

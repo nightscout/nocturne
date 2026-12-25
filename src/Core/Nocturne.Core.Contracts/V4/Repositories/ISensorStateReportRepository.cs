@@ -28,6 +28,13 @@ public interface ISensorStateReportRepository : IBulkCreateRepository<SensorStat
         string device, string dataSource, DateTime since, DateTime asOf, CancellationToken ct = default);
 
     /// <summary>
+    /// The live reports of every device <see cref="GetNewestAsync"/> can find for a <c>since</c> at or after
+    /// <paramref name="since"/> and an <c>asOf</c> at or before <paramref name="asOf"/>, in the order it picks by, so
+    /// for each such pair the first that matches it (<see cref="SensorStateReportWindow.NewestOf"/>) is what it returns.
+    /// </summary>
+    Task<IReadOnlyList<ArrivedSensorStateReport>> GetWindowAsync(DateTime since, DateTime asOf, CancellationToken ct = default);
+
+    /// <summary>
     /// The live reports of a sensor warming up, from any source, dated in
     /// [<paramref name="from"/>, <paramref name="to"/>), oldest first. A report names no patient
     /// device, so what it says of a device is judged by its source.

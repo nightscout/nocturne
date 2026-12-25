@@ -11,7 +11,7 @@ import ResourceGuard from "./ResourceGuard.svelte";
 
 describe("ResourceGuard", () => {
   it("shows loading skeleton when loading without data", async () => {
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: true,
       error: null,
       hasData: false,
@@ -26,7 +26,7 @@ describe("ResourceGuard", () => {
   });
 
   it("shows error message in compact mode", async () => {
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: false,
       error: "Something went wrong",
       compact: true,
@@ -39,7 +39,7 @@ describe("ResourceGuard", () => {
   });
 
   it("shows error message in full-page mode", async () => {
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: false,
       error: "Network error occurred",
       compact: false,
@@ -53,7 +53,7 @@ describe("ResourceGuard", () => {
   });
 
   it("shows custom error title", async () => {
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: false,
       error: "Failed to load",
       errorTitle: "Report Error",
@@ -69,7 +69,7 @@ describe("ResourceGuard", () => {
   it("shows retry button when onRetry is provided", async () => {
     const on_retry = vi.fn();
 
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: false,
       error: "Failed",
       compact: true,
@@ -83,7 +83,7 @@ describe("ResourceGuard", () => {
   });
 
   it("does not show retry button when onRetry is not provided", async () => {
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: false,
       error: "Failed",
       compact: true,
@@ -96,7 +96,7 @@ describe("ResourceGuard", () => {
   });
 
   it("extracts message from Error objects", async () => {
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: false,
       error: new Error("Custom error message"),
       compact: true,
@@ -111,7 +111,7 @@ describe("ResourceGuard", () => {
   it("shows the reason a remote query was rejected", async () => {
     // A rejected remote function is SvelteKit's `HttpError`: a plain
     // `{ status, body }` with no `Error` in its prototype chain.
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: false,
       error: { status: 400, body: { message: "That date range is too wide." } },
       compact: true,
@@ -124,7 +124,7 @@ describe("ResourceGuard", () => {
   });
 
   it("shows content when loaded successfully", async () => {
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: false,
       error: null,
       children: createRawSnippet(() => ({
@@ -136,7 +136,7 @@ describe("ResourceGuard", () => {
   });
 
   it("prevents skeleton flash when hasData is true during loading", async () => {
-    render(ResourceGuard, {
+    await render(ResourceGuard, {
       loading: true,
       error: null,
       hasData: true,

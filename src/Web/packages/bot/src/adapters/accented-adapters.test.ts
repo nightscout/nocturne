@@ -43,11 +43,12 @@ describe("AccentedDiscordAdapter", () => {
   };
 
   beforeEach(() => {
-    fetchMock = vi.fn(async () =>
-      new Response(JSON.stringify({ id: "discord-message-1" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
+    fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: "discord-message-1" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
     );
     vi.stubGlobal("fetch", fetchMock);
   });
@@ -56,7 +57,7 @@ describe("AccentedDiscordAdapter", () => {
 
   it("colours a critical alert with the critical status colour", async () => {
     await withAlertAccent("critical", () =>
-      adapter().postMessage("discord:guild-1:channel-1", card("critical")),
+      adapter().postMessage("discord:guild-1:channel-1", card("critical"))
     );
 
     expect(postedEmbed().color).toBe(CRITICAL_RGB);
@@ -64,7 +65,7 @@ describe("AccentedDiscordAdapter", () => {
 
   it("gives a warning a different colour from a critical", async () => {
     await withAlertAccent("warning", () =>
-      adapter().postMessage("discord:guild-1:channel-1", card("warning")),
+      adapter().postMessage("discord:guild-1:channel-1", card("warning"))
     );
 
     expect(postedEmbed().color).toBe(WARNING_RGB);
@@ -73,7 +74,7 @@ describe("AccentedDiscordAdapter", () => {
 
   it("leaves the adapter's own colour alone for an unrecognised severity", async () => {
     await withAlertAccent("meltdown", () =>
-      adapter().postMessage("discord:guild-1:channel-1", card("meltdown")),
+      adapter().postMessage("discord:guild-1:channel-1", card("meltdown"))
     );
 
     expect(postedEmbed().color).toBe(DISCORD_DEFAULT_RGB);
@@ -116,9 +117,7 @@ describe("AccentedSlackAdapter", () => {
   };
 
   it("wraps a critical alert in an attachment carrying the critical colour", async () => {
-    await withAlertAccent("critical", () =>
-      adapter().postMessage("slack:C123", card("critical")),
-    );
+    await withAlertAccent("critical", () => adapter().postMessage("slack:C123", card("critical")));
 
     expect(posted().attachments).toHaveLength(1);
     expect(posted().attachments?.[0].color).toBe("#e7000b");
@@ -126,17 +125,13 @@ describe("AccentedSlackAdapter", () => {
   });
 
   it("gives a warning a different colour from a critical", async () => {
-    await withAlertAccent("warning", () =>
-      adapter().postMessage("slack:C123", card("warning")),
-    );
+    await withAlertAccent("warning", () => adapter().postMessage("slack:C123", card("warning")));
 
     expect(posted().attachments?.[0].color).toBe("#f54900");
   });
 
   it("posts plain blocks for an unrecognised severity", async () => {
-    await withAlertAccent("meltdown", () =>
-      adapter().postMessage("slack:C123", card("meltdown")),
-    );
+    await withAlertAccent("meltdown", () => adapter().postMessage("slack:C123", card("meltdown")));
 
     expect(posted().attachments).toBeUndefined();
     expect(posted().blocks.length).toBeGreaterThan(0);
@@ -147,13 +142,13 @@ describe("AccentedSlackAdapter", () => {
       Object.assign(new Error("An API error occurred: ratelimited"), {
         code: "slack_webapi_platform_error",
         data: { error: "ratelimited" },
-      }),
+      })
     );
 
     // The adapter bundles its own error class, so this asserts on the type it
     // raises rather than on an identity imported from `chat`.
     const raised = await withAlertAccent("critical", () =>
-      adapter().postMessage("slack:C123", card("critical")),
+      adapter().postMessage("slack:C123", card("critical"))
     ).catch((error: Error) => error);
 
     expect(raised.constructor.name).toBe("AdapterRateLimitError");

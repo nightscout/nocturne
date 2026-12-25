@@ -24,6 +24,7 @@
     reviewSuggestions as reviewCompressionLows,
     triggerDetection as triggerCompressionLowDetection,
   } from "#lib/api/generated/compressionLows.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
@@ -55,7 +56,11 @@
     permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE);
 
   const suggestionsQuery = $derived(getCompressionLowSuggestions({}));
-  const suggestionsResource = contextResource(() => suggestionsQuery, {
+  const readSuggestions = documentAnswers().over(
+    "getCompressionLowSuggestions",
+    getCompressionLowSuggestions
+  );
+  const suggestionsResource = contextResource(() => readSuggestions({}), {
     errorTitle: "Error loading compression low history",
   });
 
@@ -382,8 +387,9 @@
               <Input id="start-date" type="date" bind:value={testStartDate} class="w-auto" />
             </div>
             <div class="flex flex-col gap-1">
-              <label for="end-date" class="text-sm text-muted-foreground">End date (optional)</label
-              >
+              <label for="end-date" class="text-sm text-muted-foreground">
+                End date (optional)
+              </label>
               <Input
                 id="end-date"
                 type="date"
@@ -403,7 +409,8 @@
           </div>
           {#if detectionResult}
             <p class="text-sm text-muted-foreground">
-              Found {detectionResult.totalSuggestionsCreated} compression low(s) across {detectionResult.nightsProcessed}
+              Found {detectionResult.totalSuggestionsCreated} compression low(s) across
+              {detectionResult.nightsProcessed}
               night(s)
             </p>
           {/if}
@@ -524,15 +531,17 @@
                 </div>
               </CardHeader>
               <CardContent>
-                {#if suggestionDetail?.entries && suggestionDetail.entries.length > 0 && chartDateRange}
+                {#if
+                  suggestionDetail?.entries && suggestionDetail.entries.length > 0 && chartDateRange
+                }
                   <ReportGlucoseChart
                     class="mb-6"
                     from={chartDateRange.from}
                     to={chartDateRange.to}
                     selectionDomain={brushDomain}
-                    onSelectionChange={isPending && canReviewSuggestions
-                      ? handleSelectionChange
-                      : undefined}
+                    onSelectionChange={
+                      isPending && canReviewSuggestions ? handleSelectionChange : undefined
+                    }
                   />
                 {/if}
 

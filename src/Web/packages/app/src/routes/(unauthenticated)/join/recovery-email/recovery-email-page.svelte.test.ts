@@ -33,7 +33,7 @@ describe("join recovery email step", () => {
   });
 
   it("explains what the address is for and offers save and skip alike", async () => {
-    render(Page, { data: { next } as PageData });
+    await render(Page, { data: { next } as PageData });
 
     await expect.element(page.getByText(/If you lose this device/)).toBeVisible();
     await expect
@@ -43,7 +43,7 @@ describe("join recovery email step", () => {
   });
 
   it("saves, sends and goes where joining went", async () => {
-    render(Page, { data: { next } as PageData });
+    await render(Page, { data: { next } as PageData });
 
     await page.getByLabelText("Recovery email").fill("a@example.test");
     await page.getByRole("button", { name: "Save and send confirmation" }).click();
@@ -54,7 +54,7 @@ describe("join recovery email step", () => {
   });
 
   it("skips to the same place and records the skip as a dismissal", async () => {
-    render(Page, { data: { next } as PageData });
+    await render(Page, { data: { next } as PageData });
 
     await page.getByRole("button", { name: "Skip for now" }).click();
 
@@ -69,7 +69,7 @@ describe("join recovery email step", () => {
   it("still skips when the dismissal cannot be recorded", async () => {
     updateStatus.mockRejectedValue(new Error("offline"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    render(Page, { data: { next } as PageData });
+    await render(Page, { data: { next } as PageData });
 
     await page.getByRole("button", { name: "Skip for now" }).click();
 
@@ -81,7 +81,7 @@ describe("join recovery email step", () => {
       status: 429,
       body: { message: "x", code: "email_link_throttled" },
     });
-    render(Page, { data: { next } as PageData });
+    await render(Page, { data: { next } as PageData });
 
     await page.getByLabelText("Recovery email").fill("a@example.test");
     await page.getByRole("button", { name: "Save and send confirmation" }).click();
@@ -98,7 +98,7 @@ describe("join recovery email step", () => {
       status: 502,
       body: { message: "x", code: "email_delivery_failed" },
     });
-    render(Page, { data: { next } as PageData });
+    await render(Page, { data: { next } as PageData });
 
     await page.getByLabelText("Recovery email").fill("a@example.test");
     await page.getByRole("button", { name: "Save and send confirmation" }).click();
@@ -112,7 +112,7 @@ describe("join recovery email step", () => {
       status: 400,
       body: { message: "Enter a valid address." },
     });
-    render(Page, { data: { next } as PageData });
+    await render(Page, { data: { next } as PageData });
 
     await page.getByLabelText("Recovery email").fill("a@example.test");
     await page.getByRole("button", { name: "Save and send confirmation" }).click();

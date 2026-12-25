@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -128,9 +129,11 @@ public class ImportedIdGuardTests
                     ? type.GetGenericArguments().LastOrDefault(IsModel)
                     : null;
 
+    /// <summary>Those an answer of the remote instance can set: one ignored by the serializer is never in it.</summary>
     private static IEnumerable<PropertyInfo> Properties(Type type) =>
         type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0);
+            .Where(p => p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0
+                && p.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition != JsonIgnoreCondition.Always);
 
     /// <summary>The path of every Guid property the type declares, through nested records.</summary>
     private static List<string> IdPaths(Type type, string prefix, HashSet<Type> visiting)

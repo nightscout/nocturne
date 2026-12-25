@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -40,7 +39,6 @@ public class TenantAppearanceController : ControllerBase
 
     /// <summary>Get the presentation preferences a share or guest viewer sees the tenant's data with.</summary>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(UserDisplayPreferences), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UserDisplayPreferences>> GetTenantAppearance(CancellationToken ct)

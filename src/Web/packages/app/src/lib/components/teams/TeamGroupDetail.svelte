@@ -191,9 +191,9 @@
         {group.name}
       </h2>
       <div class="flex gap-1">
-        <Button variant="ghost" size="touch-sm" disabled={busy !== null} onclick={startRename}
-          >Rename</Button
-        >
+        <Button variant="ghost" size="touch-sm" disabled={busy !== null} onclick={startRename}>
+          Rename
+        </Button>
         <ConfirmDialog
           title="Remove group"
           confirmLabel="Remove group"
@@ -202,9 +202,9 @@
           onConfirm={removeGroup}
         >
           {#snippet trigger(props)}
-            <Button {...props} variant="ghost-destructive" size="touch-sm" disabled={busy !== null}
-              >Remove group</Button
-            >
+            <Button {...props} variant="ghost-destructive" size="touch-sm" disabled={busy !== null}>
+              Remove group
+            </Button>
           {/snippet}
           {#snippet description()}
             {#if narrowsToGroups}
@@ -343,10 +343,12 @@
   candidates={peopleToAdd}
   searchLabel="Search people"
   submitLabel={(count) =>
-    count === 0 ? "Add people" : plural(count, ["Add # person", "Add # people"])}
+    count === 0 ? "Add people" : plural(count, ["Add # person", "Add # people"])
+  }
   failure="Could not add the people. No one was added. Try again."
   add={(tenantIds) =>
-    addGroupMembers({ teamId, groupId, request: { tenantIds, staffSubjectIds: [] } })}
+    addGroupMembers({ teamId, groupId, request: { tenantIds, staffSubjectIds: [] } })
+  }
 />
 
 <AddToGroupDialog
@@ -355,8 +357,10 @@
   candidates={staffToAdd}
   searchLabel="Search staff"
   submitLabel={(count) =>
-    count === 0 ? "Add staff" : plural(count, ["Add # staff member", "Add # staff members"])}
+    count === 0 ? "Add staff" : plural(count, ["Add # staff member", "Add # staff members"])
+  }
   failure="Could not add the staff. No one was added. Try again."
   add={(staffSubjectIds) =>
-    addGroupMembers({ teamId, groupId, request: { tenantIds: [], staffSubjectIds } })}
+    addGroupMembers({ teamId, groupId, request: { tenantIds: [], staffSubjectIds } })
+  }
 />

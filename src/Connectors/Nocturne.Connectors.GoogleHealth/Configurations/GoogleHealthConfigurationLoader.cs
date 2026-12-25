@@ -26,9 +26,12 @@ public sealed class GoogleHealthConfigurationLoader(
         if (!settings.IsConfigured)
             configuration.StopSyncing(
                 ConnectorSyncReason.GoogleHealthNoClient, "Not syncing: this server has no Google Health client.");
-        else if (string.IsNullOrWhiteSpace(configuration.RefreshToken) || configuration.IssuedToAnotherClient(settings))
+        else if (string.IsNullOrWhiteSpace(configuration.RefreshToken))
             configuration.StopSyncing(
                 ConnectorSyncReason.GoogleHealthNotConnected, "Not syncing: Google Health is not connected.");
+        else if (configuration.IssuedToAnotherClient(settings))
+            configuration.StopSyncing(
+                ConnectorSyncReason.GoogleHealthClientChanged, "Not syncing: Google Health was connected with another client.");
         else
             configuration.Enabled = true;
         return configuration;

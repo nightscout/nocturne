@@ -17,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// <see cref="TenantAlertSettingsRepository"/> over an InMemory store: that the settings write
 /// and the manual toggle commit as one save, announced together after it.
 /// </summary>
+[Trait("Category", "Unit")]
 public class TenantAlertSettingsRepositoryTests
 {
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -111,6 +112,44 @@ public class TenantAlertSettingsRepositoryTests
         changes.Changes.Should().BeEmpty("the read that lost the race created nothing");
         await using var db = Db();
         (await db.TenantAlertSettings.CountAsync()).Should().Be(1);
+    }
+
+    /// <summary>
+    /// Where an alert goes when the relay does not deliver is stored for a tenant with no settings row
+    /// yet, and later beside the Do Not Disturb schedule, in the one row a tenant has.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheRelayFallbackChannelsAreStoredInTheTenantsOneRow(bool hasSettings)
+    {
+        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db()), _clock);
+        if (hasSettings)
+            await repo.UpdateAsync(Settings, null, default);
+        RelayFallbackChannel[] first = [new(ChannelType.Webhook, "https://example.test/first")];
+        RelayFallbackChannel[] second = [new(ChannelType.Webhook, "https://example.test/second")];
+
+        await repo.SetRelayFallbackChannelsAsync(first, default);
+        (await repo.GetRelayFallbackChannelsAsync(default)).Should().Equal(first);
+        await repo.SetRelayFallbackChannelsAsync(second, default);
+        (await repo.GetRelayFallbackChannelsAsync(default)).Should().Equal(second);
+
+        await using var db = Db();
+        (await db.TenantAlertSettings.CountAsync()).Should().Be(1);
+        (await repo.GetAsync(default)).Should().Be(hasSettings ? Settings : TenantAlertSettingsSnapshot.Empty);
+    }
+
+    /// <summary>A tenant that chose no fallback channel has none, which leaves the alert to its owners.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATenantThatSetNoRelayFallbackChannelsHasNone(bool hasSettings)
+    {
+        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db()), _clock);
+        if (hasSettings)
+            await repo.UpdateAsync(Settings, null, default);
+
+        (await repo.GetRelayFallbackChannelsAsync(default)).Should().BeEmpty();
     }
 
     /// <summary>Stores a concurrent read's row, then refuses this save as the unique index would.</summary>

@@ -54,7 +54,7 @@ describe("calendar glucose view", () => {
 
   it("draws every day against the one ceiling of the month, with no therapy state in the store", async () => {
     localStorage.setItem("calendar-view-mode", "profile");
-    const { container } = render(CalendarPage, {});
+    const { container } = await render(CalendarPage, {});
 
     await expect.poll(() => container.querySelectorAll("svg path.lc-area-line").length).toBe(2);
     const [first, second] = [...container.querySelectorAll("svg path.lc-area-line")].map(

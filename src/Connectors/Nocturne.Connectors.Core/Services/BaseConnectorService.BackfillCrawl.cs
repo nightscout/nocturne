@@ -8,10 +8,7 @@ namespace Nocturne.Connectors.Core.Services;
 public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
 {
     /// <summary>Outcome of one crawled collection, spanning every page of the crawl.</summary>
-    /// <param name="Count">
-    ///     The records handed to a publish, a refused page included, as
-    ///     <see cref="RecordPublishOutcome"/> counts them.
-    /// </param>
+    /// <param name="Count">The records of the pages the store took, so none of a refused page.</param>
     /// <param name="Success">Whether the store took every page; a refused page ends the crawl.</param>
     /// <param name="Oldest">The oldest published record time, or null when none had one.</param>
     protected sealed record PagedCrawlOutcome(int Count, bool Success, DateTime? Oldest = null)
@@ -28,7 +25,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     /// <summary>When a background run's backfill crawls stop taking pages; null outside one.</summary>
     private DateTimeOffset? _backfillDeadline;
 
-    private bool BackfillBudgetSpent => _backfillDeadline is { } deadline && Clock.GetUtcNow() >= deadline;
+    /// <summary>Whether a background run has spent <see cref="BackfillBudget"/>; never so on a range.</summary>
+    protected bool BackfillBudgetSpent => _backfillDeadline is { } deadline && Clock.GetUtcNow() >= deadline;
 
     /// <summary>
     ///     Starts the backfill budget when <paramref name="armed"/>, for a run that crawls like the
@@ -60,17 +58,27 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     ///     a family resuming from the stored watermark alone would then crawl its whole history on
     ///     every run. Everything below the point is stored or owed, so a catch-up that starts at or
     ///     below it may record how far it reached (<see cref="CatchUpAsync{T}"/>).
+    ///     An <paramref name="estimated"/> stored point can be after what the source gave
+    ///     (<see cref="ResumePoints.IsEstimate"/>), so it counts only when the crawls recorded no reach.
     /// </remarks>
     protected async Task<DateTime?> ResumePointAsync(
-        string collection, DateTime? stored, CancellationToken cancellationToken)
+        string collection, DateTime? stored, CancellationToken cancellationToken, bool estimated = false)
     {
-        var point = TimeBounds.Later(stored, TryCalculateCatchUpSince(
+        var reached = TryCalculateCatchUpSince(
             ReachedThrough(await ResumeStateAsync(cancellationToken), collection),
-            collection));
+            collection);
+        var point = estimated && reached is not null ? reached : TimeBounds.Later(stored, reached);
         if (point is { } at)
             (_resumedFrom ??= [])[collection] = at;
         return point;
     }
+
+    /// <summary>
+    ///     Whether the crawls of <paramref name="collection"/> have recorded how far they reached, which
+    ///     <see cref="ResumePointAsync"/> reads. A family has none until a crawl of it publishes a page.
+    /// </summary>
+    protected async Task<bool> HasReachMarkAsync(string collection, CancellationToken cancellationToken) =>
+        ReachedThrough(await ResumeStateAsync(cancellationToken), collection) is not null;
 
     /// <summary>
     ///     The glucose family's lower bound: <see cref="ResumePointAsync"/> over its resume point on a
@@ -101,7 +109,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     ///         </item>
     ///         <item>
     ///             How far the crawls reached, read by <see cref="ResumePointAsync"/>. An open-ended
-    ///             full crawl sets it from its first page; an open-ended catch-up sets it, or moves it
+    ///             full crawl sets it from its first page with a time; an open-ended catch-up sets it, or moves it
     ///             on, only when it starts at or below what the crawls already covered.
     ///         </item>
     ///     </list>
@@ -160,28 +168,46 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     /// <summary>
     ///     A crawl with an open lower bound. It moves the mark down after every page, so a run that
     ///     ends anywhere leaves it on what it published, and on reaching the source's beginning clears
-    ///     the mark and <paramref name="gap"/>, both covered. With <paramref name="reachesNow"/> the crawl
+    ///     the mark and <paramref name="gap"/>, both covered. One that starts below the mark or the top of
+    ///     the gap skips records that one owes, and leaves it as it is. With <paramref name="reachesNow"/> the crawl
     ///     starts at the newest record, and so sets how far the crawls reached.
     /// </summary>
     private async Task<PagedCrawlOutcome> CrawlFullAsync<T>(
         string collection, DateTime? to, DateTime? mark, Gap? gap, PageCrawl<T> crawl, bool reachesNow)
     {
         var progress = new CrawlProgress();
-        await PublishPagesAsync(crawl, null, to, progress, budgeted: true,
-            afterPage: () =>
-            {
-                var changes = new Dictionary<string, DateTime?> { [collection] = progress.Lowest };
-                if (reachesNow && progress.Pages == 1 && progress.Newest is { } newest)
-                    changes[ThroughKey(collection)] = newest;
-                return progress.Lowest is null ? Task.CompletedTask : WriteResumeStateAsync(changes, CancellationToken.None);
-            });
+        var reached = false;
+        var coversMark = to is null || mark is null || to >= mark;
+        var coversGap = to is null || gap is null || to >= gap.To;
+        try
+        {
+            await PublishPagesAsync(crawl, null, to, progress, budgeted: true,
+                afterPage: () =>
+                {
+                    if (!coversMark)
+                        return Task.CompletedTask;
+
+                    var changes = new Dictionary<string, DateTime?> { [collection] = progress.Lowest };
+                    if (reachesNow && !reached && progress.Newest is { } newest)
+                    {
+                        changes[ThroughKey(collection)] = newest;
+                        reached = true;
+                    }
+                    return progress.Lowest is null ? Task.CompletedTask : WriteResumeStateAsync(changes, CancellationToken.None);
+                });
+        }
+        finally
+        {
+            if (progress.FirstUnpublished is { } top && (mark is null || top > mark))
+                await WriteResumeStateAsync(new() { [collection] = top }, CancellationToken.None);
+        }
 
         if (progress.Exhausted)
         {
             var changes = new Dictionary<string, DateTime?>();
-            if (mark is not null || progress.Lowest is not null)
+            if (coversMark && (mark is not null || progress.Lowest is not null))
                 changes[collection] = null;
-            if (gap is not null)
+            if (gap is not null && coversGap)
                 AddGap(changes, collection, null);
             await WriteResumeStateAsync(changes, CancellationToken.None);
         }
@@ -226,8 +252,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         }
 
         Task OweAsync() =>
-            progress.Lowest is { } lowest
-                ? WriteAsync(AddGap([], collection, new Gap(from, lowest).Hull(owed)))
+            (progress.Lowest ?? progress.FirstUnpublished) is { } top
+                ? WriteAsync(AddGap([], collection, new Gap(from, top).Hull(owed)))
                 : Task.CompletedTask;
 
         async Task WriteAheadAsync()
@@ -311,13 +337,17 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             if (progress.Pages > 0 && beforePage is not null)
                 await beforePage();
 
-            progress.Count += page.Length;
+            if (progress.Lowest is null)
+                progress.FirstUnpublished = page.Select(crawl.TimeOf).Max();
             if (!await crawl.PublishAsync(page))
             {
                 progress.Refused = true;
                 return;
             }
 
+            progress.FirstUnpublished = null;
+
+            progress.Count += page.Length;
             progress.Pages++;
             progress.LastPageLength = page.Length;
             var latestCredible = WatermarkCeiling();
@@ -353,6 +383,14 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         public DateTime? Lowest { get; set; }
         public DateTime? Newest { get; set; }
         public bool Refused { get; set; }
+
+        /// <summary>
+        ///     The newest time on a page being published, refused or stopped by an exception, that no published one
+        ///     came before, so the whole crawl from there down is owed. Its publish may have stored a part of the page,
+        ///     and the next catch-up resumes from the newest record stored.
+        /// </summary>
+        public DateTime? FirstUnpublished { get; set; }
+
         public bool Stopped { get; set; }
         public bool Exhausted => !Refused && !Stopped;
         public PagedCrawlOutcome Outcome => new(Count, !Refused, Lowest);

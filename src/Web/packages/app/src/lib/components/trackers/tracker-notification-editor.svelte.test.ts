@@ -11,14 +11,14 @@ describe("TrackerNotificationEditor", () => {
   });
 
   it("renders the section label and add button", async () => {
-    render(TrackerNotificationEditor, { notifications: [] });
+    await render(TrackerNotificationEditor, { notifications: [] });
 
     await expect.element(page.getByText("Notification thresholds", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: /Add/i })).toBeVisible();
   });
 
   it("shows empty state when no notifications", async () => {
-    render(TrackerNotificationEditor, { notifications: [] });
+    await render(TrackerNotificationEditor, { notifications: [] });
 
     await expect.element(page.getByText("No notification thresholds configured")).toBeVisible();
     await expect
@@ -27,40 +27,40 @@ describe("TrackerNotificationEditor", () => {
   });
 
   it("shows a threshold in days before the end, in words", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [{ urgency: NotificationUrgency.Warn, hours: -24, description: "Check soon" }],
       lifespanHours: 240,
     });
 
-    await expect.element(page.getByLabelText("Level")).toHaveTextContent("Warning");
+    await expect.element(page.getByLabelText("Level")).toMatchTextContent("Warning");
     await expect.element(page.getByLabelText("Time")).toHaveValue(1);
-    await expect.element(page.getByLabelText("Unit")).toHaveTextContent(/^day$/);
-    await expect.element(page.getByLabelText("When")).toHaveTextContent("before it ends");
+    await expect.element(page.getByLabelText("Unit")).toMatchTextContent(/^day$/);
+    await expect.element(page.getByLabelText("When")).toMatchTextContent("before it ends");
     await expect.element(page.getByLabelText("Message (optional)")).toHaveValue("Check soon");
   });
 
   it("shows hours that are not whole days as hours after the start", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [{ urgency: NotificationUrgency.Urgent, hours: 251, description: "" }],
       lifespanHours: 240,
     });
 
     await expect.element(page.getByLabelText("Time")).toHaveValue(251);
-    await expect.element(page.getByLabelText("Unit")).toHaveTextContent("hours");
-    await expect.element(page.getByLabelText("When")).toHaveTextContent("after it starts");
+    await expect.element(page.getByLabelText("Unit")).toMatchTextContent("hours");
+    await expect.element(page.getByLabelText("When")).toMatchTextContent("after it starts");
   });
 
   it("counts from the date in Event mode", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [{ urgency: NotificationUrgency.Info, hours: -24, description: "" }],
       mode: TrackerMode.Event,
     });
 
-    await expect.element(page.getByLabelText("When")).toHaveTextContent("before the date");
+    await expect.element(page.getByLabelText("When")).toMatchTextContent("before the date");
   });
 
   it("keeps the unit a person chose while they enter the time", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [{ urgency: NotificationUrgency.Info, hours: 24, description: "" }],
       lifespanHours: 240,
     });
@@ -69,12 +69,12 @@ describe("TrackerNotificationEditor", () => {
     await page.getByRole("option", { name: "hour" }).click();
     await page.getByLabelText("Time").fill("48");
 
-    await expect.element(page.getByLabelText("Unit")).toHaveTextContent("hours");
+    await expect.element(page.getByLabelText("Unit")).toMatchTextContent("hours");
     await expect.element(page.getByLabelText("Time")).toHaveValue(48);
   });
 
   it("does not offer a time before the end of a tracker with no lifespan", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [{ urgency: NotificationUrgency.Info, hours: 24, description: "" }],
     });
 
@@ -87,18 +87,18 @@ describe("TrackerNotificationEditor", () => {
   });
 
   it("says when a time before the end is longer than the tracker lasts", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [{ urgency: NotificationUrgency.Info, hours: -300, description: "" }],
       lifespanHours: 240,
     });
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("This time is before the tracker starts.");
+      .toMatchTextContent("This time is before the tracker starts.");
   });
 
   it("starts the rows again from what is stored when one is removed", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [
         { urgency: NotificationUrgency.Info, hours: 24, description: "First" },
         { urgency: NotificationUrgency.Warn, hours: 72, description: "Second" },
@@ -115,7 +115,7 @@ describe("TrackerNotificationEditor", () => {
   });
 
   it("disables add button when 4 notifications exist", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [
         { urgency: NotificationUrgency.Info, hours: 24, description: "" },
         { urgency: NotificationUrgency.Warn, hours: 48, description: "" },
@@ -128,7 +128,7 @@ describe("TrackerNotificationEditor", () => {
   });
 
   it("shows the managed-alert-rule helper text", async () => {
-    render(TrackerNotificationEditor, { notifications: [] });
+    await render(TrackerNotificationEditor, { notifications: [] });
 
     await expect
       .element(page.getByText(/Each threshold is delivered through a managed alert rule/))
@@ -136,7 +136,7 @@ describe("TrackerNotificationEditor", () => {
   });
 
   it("links each threshold to its own managed alert rule", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [
         {
           urgency: NotificationUrgency.Info,
@@ -164,7 +164,7 @@ describe("TrackerNotificationEditor", () => {
 
   it("omits the channels link from a viewer without alerts.read", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [
         {
           urgency: NotificationUrgency.Info,
@@ -180,7 +180,7 @@ describe("TrackerNotificationEditor", () => {
   });
 
   it("omits the channels link for a threshold with no managed rule yet", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [{ urgency: NotificationUrgency.Info, hours: 24, description: "Unsaved" }],
     });
 
@@ -188,7 +188,7 @@ describe("TrackerNotificationEditor", () => {
   });
 
   it("renders remove buttons for each notification", async () => {
-    render(TrackerNotificationEditor, {
+    await render(TrackerNotificationEditor, {
       notifications: [
         { urgency: NotificationUrgency.Info, hours: 24, description: "First" },
         { urgency: NotificationUrgency.Warn, hours: 48, description: "Second" },

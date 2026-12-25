@@ -15,9 +15,13 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 [Trait("Category", "Guard")]
 public class ShippedBundleTests
 {
-    public static TheoryData<string> Bundles => new(
+    private static readonly string[] BundlePaths =
+    [
         Path.Combine("deploy", "docker-compose", "docker-compose.yaml"),
-        Path.Combine("deploy", "portainer", "docker-compose.yaml"));
+        Path.Combine("deploy", "portainer", "docker-compose.yaml"),
+    ];
+
+    public static TheoryData<string> Bundles => new(BundlePaths);
 
     [Theory]
     [MemberData(nameof(Bundles))]
@@ -66,6 +70,28 @@ public class ShippedBundleTests
             .Where(line => line.StartsWith("Strict-Transport-Security", StringComparison.Ordinal));
 
         hsts.Should().ContainSingle().Which.Should().Be("Strict-Transport-Security \"max-age=31536000\"");
+    }
+
+    /// <summary>The reason is on <c>GatewayHost</c> in <c>src/Gateway</c>.</summary>
+    [Fact]
+    public void NoBundleGivesTheGatewayATraceExporter()
+    {
+        var gateways = RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, "deploy"), "docker-compose*.yaml")
+            .Select(file => (File: Path.GetRelativePath(RepoTree.Root, file), Services: (YamlMappingNode)Root(File.ReadAllText(file))["services"]))
+            .Where(bundle => bundle.Services.Children.ContainsKey("gateway"))
+            .ToDictionary(bundle => bundle.File, bundle => ((YamlMappingNode)bundle.Services["gateway"]).Children);
+
+        gateways.Keys.Should().Contain(BundlePaths);
+        foreach (var (file, gateway) in gateways)
+        {
+            gateway.Keys.Select(key => Text(key)).Should().NotContain("env_file", "{0} must list what the gateway gets", file);
+            if (gateway.TryGetValue("environment", out var environment))
+            {
+                environment.AllNodes.OfType<YamlScalarNode>().Select(node => node.Value).Should().NotContain(
+                    value => value!.Contains("OTEL_EXPORTER_OTLP_", StringComparison.OrdinalIgnoreCase),
+                    "{0} must not make the gateway export spans", file);
+            }
+        }
     }
 
     public static TheoryData<string, string> BundlesWithTheirEnvExample => new()

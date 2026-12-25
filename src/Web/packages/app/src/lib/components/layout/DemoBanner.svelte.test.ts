@@ -8,7 +8,7 @@ const IN_TWO_HOURS = new Date(Date.now() + 2 * 60 * 60_000 + 30_000).toISOString
 
 describe("DemoBanner", () => {
   it("names the personal persona and links to the clinic view through the session endpoint", async () => {
-    render(DemoBanner, {
+    await render(DemoBanner, {
       props: {
         persona: "personal",
         nextResetAt: IN_TWO_HOURS,
@@ -24,7 +24,7 @@ describe("DemoBanner", () => {
   });
 
   it("names the clinic persona and links to the personal view through the session endpoint", async () => {
-    render(DemoBanner, {
+    await render(DemoBanner, {
       props: {
         persona: "clinic",
         nextResetAt: IN_TWO_HOURS,
@@ -46,7 +46,7 @@ describe("DemoBanner", () => {
   });
 
   it("hides the clinic countdown when the visitor reset is not scheduled", async () => {
-    render(DemoBanner, {
+    await render(DemoBanner, {
       props: {
         persona: "clinic",
         nextResetAt: IN_TWO_HOURS,
@@ -61,7 +61,7 @@ describe("DemoBanner", () => {
   });
 
   it("offers no other persona on a site that cannot sign one in", async () => {
-    render(DemoBanner, {
+    await render(DemoBanner, {
       props: {
         persona: "clinic",
         nextResetAt: null,
@@ -91,7 +91,9 @@ describe("DemoBanner countdown", () => {
   it("counts down as the minutes pass, and not before a minute has passed", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const start = Date.now();
-    render(DemoBanner, { props: props(new Date(start + 20 * 60_000 + 15_000).toISOString()) });
+    await render(DemoBanner, {
+      props: props(new Date(start + 20 * 60_000 + 15_000).toISOString()),
+    });
     await expect.element(page.getByText("Resets in 20m")).toBeVisible();
 
     await vi.advanceTimersByTimeAsync(59_000);
@@ -103,7 +105,7 @@ describe("DemoBanner countdown", () => {
 
   it("says it is resetting once the reset time has passed", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    render(DemoBanner, { props: props(new Date(Date.now() + 30_000).toISOString()) });
+    await render(DemoBanner, { props: props(new Date(Date.now() + 30_000).toISOString()) });
     await expect.element(page.getByText("Resets in 0m")).toBeVisible();
 
     await vi.advanceTimersByTimeAsync(60_000);
@@ -113,7 +115,7 @@ describe("DemoBanner countdown", () => {
 
   it("holds no timer once it is gone", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    const screen = render(DemoBanner, {
+    const screen = await render(DemoBanner, {
       props: props(new Date(Date.now() + 3_600_000).toISOString()),
     });
     await expect.element(page.getByText("Resets in 1h", { exact: true })).toBeVisible();

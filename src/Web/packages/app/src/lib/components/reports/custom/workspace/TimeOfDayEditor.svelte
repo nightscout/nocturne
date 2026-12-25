@@ -80,7 +80,12 @@
   </ToggleGroup.Root>
 
   <div class="grid grid-cols-2 gap-2">
-    {#each [{ edge: "from" as const, label: "Start", value: from, other: end }, { edge: "to" as const, label: "End", value: end, other: from }] as field (field.edge)}
+    {#each
+      [
+        { edge: "from" as const, label: "Start", value: from, other: end },
+        { edge: "to" as const, label: "End", value: end, other: from },
+      ] as field (field.edge)
+    }
       <div class="space-y-1">
         <Label for="{id}-{field.edge}" variant="option">{field.label}</Label>
         <Select.Root
@@ -96,7 +101,7 @@
           >
             {minuteLabel(field.value)}
           </Select.Trigger>
-          <Select.Content class="max-h-72">
+          <Select.Content class="max-h-[min(18rem,var(--bits-select-content-available-height))]">
             {#each minutes as m (m)}
               <Select.Item value={String(m)} label={minuteLabel(m)} disabled={m === field.other}>
                 {minuteLabel(m)}
@@ -109,9 +114,10 @@
   </div>
 
   <p class="text-sm tabular-nums" aria-live="polite" data-testid="time-of-day-window">
-    {#if overnight}{pastMidnightText(minuteLabel(from), minuteLabel(end))}{:else}{windowLabel(
-        from,
-        to
-      )}{/if}
+    {#if overnight}
+      {pastMidnightText(minuteLabel(from), minuteLabel(end))}
+    {:else}
+      {windowLabel(from, to)}
+    {/if}
   </p>
 </div>

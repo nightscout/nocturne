@@ -19,6 +19,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <c>NocturneDbContext.SystemTimestampGroupSize</c> rows to a millisecond. <c>Down</c> restores
     /// nothing: the stretched shape was wrong.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentDoseOrTimeLocally, "Rewrites rate, end_timestamp (so the duration) and sys_updated_at of the carelink-connector auto-basal temp basals stretched past six minutes to their five-minute cycle. No identity column.")]
     public partial class BoundCareLinkAutoBasalsToTheirCycle : Migration
     {
         /// <inheritdoc />

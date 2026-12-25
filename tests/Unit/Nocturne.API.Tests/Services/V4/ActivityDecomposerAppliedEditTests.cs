@@ -16,14 +16,15 @@ public class ActivityDecomposerAppliedEditTests
 
     /// <summary>
     /// An upstream edit of an activity write-back sent is kept with whether upstream had accepted a send of the
-    /// activity, as its rows said when the pull pointed it at the stored activity: any row that holds an accepted
+    /// activity, as its rows said when the pull or the import pointed it at the stored activity: any row that holds an accepted
     /// send says so.
     /// </summary>
     [Theory]
-    [InlineData(true, new[] { true })]
-    [InlineData(false, new[] { false })]
-    [InlineData(true, new[] { false, true })]
-    public async Task AnAppliedUpstreamEdit_KeepsWhetherUpstreamAcceptedASendOfTheActivity(bool accepted, bool[] rowsAccepted)
+    [InlineData(true, new[] { true }, false)]
+    [InlineData(false, new[] { false }, false)]
+    [InlineData(true, new[] { false, true }, false)]
+    [InlineData(true, new[] { true }, true)]
+    public async Task AnAppliedUpstreamEdit_KeepsWhetherUpstreamAcceptedASendOfTheActivity(bool accepted, bool[] rowsAccepted, bool import)
     {
         var now = DateTimeOffset.UtcNow;
         string[] sent = [WriteBackFingerprint.Of(Activity(30))];
@@ -37,7 +38,7 @@ public class ActivityDecomposerAppliedEditTests
         var decomposer = ActivityDecomposerDoubles.Build(keys: keys.Object);
         var edited = Activity(60);
 
-        using (NightscoutPull.Begin())
+        using (import ? NightscoutImport.Begin() : NightscoutPull.Begin())
         {
             (await decomposer.PointAtStoredAsync([edited])).Should().ContainSingle()
                 .Which.Value.Should().Be(PulledCopy.UpstreamEdit);
@@ -51,6 +52,30 @@ public class ActivityDecomposerAppliedEditTests
                     && records.Single().RecordAccepted == accepted),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    /// <summary>An imported activity write-back sent unchanged is its echo, and one Nocturne never sent is not.</summary>
+    [Theory]
+    [InlineData(true, PulledCopy.Echo)]
+    [InlineData(false, PulledCopy.Unsent)]
+    public async Task AnImportedCopy_IsTheEchoOfASentActivityAlone(bool sent, PulledCopy copy)
+    {
+        WriteBackSendable[] sendable = sent
+            ? [new WriteBackSendable(LegacyId, "xdrip", WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.Of(Activity(30))], DateTimeOffset.UtcNow))]
+            : [];
+        var keys = new Mock<IDecomposedActivityKeys>();
+        keys.Setup(k => k.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { LegacyId }, new HashSet<string>()));
+        keys.Setup(k => k.GetLegacyIdsWriteBackMaySendAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(sendable);
+        var imported = Activity(30);
+
+        using (NightscoutImport.Begin())
+        {
+            (await ActivityDecomposerDoubles.Build(keys: keys.Object).PointAtStoredAsync([imported])).GetValueOrDefault(imported)
+                .Should().Be(copy);
+        }
     }
 
     private static Activity Activity(double minutes) => new()

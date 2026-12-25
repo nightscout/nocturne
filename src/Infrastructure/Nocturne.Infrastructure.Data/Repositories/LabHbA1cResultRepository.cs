@@ -18,6 +18,7 @@ public class LabHbA1cResultRepository : ILabHbA1cResultRepository
 
     /// <summary>Initializes a new instance of <see cref="LabHbA1cResultRepository"/>.</summary>
     /// <param name="factory">Tenant-scoped DbContext factory.</param>
+    /// <param name="time">The clock that stamps each write.</param>
     public LabHbA1cResultRepository(INocturneDbContextFactory factory, TimeProvider time)
     {
         _factory = factory;

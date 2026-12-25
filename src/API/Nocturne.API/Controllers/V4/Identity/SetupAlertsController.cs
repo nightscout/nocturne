@@ -42,6 +42,23 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
         [FromBody] SaveAlertSetupRequest request, CancellationToken ct) =>
         Run(caller => alerts.SaveAsync(caller, HttpContext.CallerAccessEndsAt(), request, ct));
 
+    /// <summary>
+    /// Keeps a channel that has stopped, on every starter rule where it has stopped. It then stops when
+    /// the caller's access ends, or never when that has no end. Only a channel whose destination was
+    /// typed in can be kept.
+    /// </summary>
+    [DenyDemoSubject]
+    [RequireScope(true, Scope.FullAccess, Scope.AlertsReadWrite)]
+    [HttpPost("channels/{channelId:guid}/keep")]
+    [RemoteCommand(Invalidates = ["GetAlertSetup"])]
+    [ProducesResponseType(typeof(AlertSetupStatus), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<ActionResult<AlertSetupStatus>> KeepSetupChannel(Guid channelId, CancellationToken ct) =>
+        Run(caller => alerts.KeepChannelAsync(caller, HttpContext.CallerAccessEndsAt(), channelId, ct));
+
     /// <summary>Sends a test alert where the starter rules send.</summary>
     [DenyDemoSubject]
     [RequireScope(true, Scope.FullAccess, Scope.AlertsReadWrite)]

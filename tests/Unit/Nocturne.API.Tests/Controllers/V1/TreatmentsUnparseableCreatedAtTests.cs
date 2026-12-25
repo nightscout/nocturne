@@ -23,8 +23,8 @@ public class TreatmentsUnparseableCreatedAtTests
     {
         var service = new Mock<ITreatmentService>();
         service
-            .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Treatment> sent, WriteOrigin _, CancellationToken _) =>
+            .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Treatment> sent, WriteOrigin _, bool _, CancellationToken _) =>
             {
                 var batch = sent.ToList();
                 _created.AddRange(batch);

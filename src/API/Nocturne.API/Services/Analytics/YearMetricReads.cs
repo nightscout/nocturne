@@ -8,7 +8,7 @@ internal enum YearMetricSource
     Meter,
     ManualBolus,
     AlgorithmBolus,
-    TempBasal,
+    Basal,
     Carbs,
 }
 
@@ -20,21 +20,21 @@ internal sealed class YearMetricReads
     private readonly Dictionary<(YearMetricSource Source, Type Projection), object> _rows = [];
     private readonly object _gate = new();
 
-    internal async Task<List<T>> ReadAsync<T>(
-        IQueryable<T> query,
+    internal async Task<T> ReadAsync<T>(
+        Func<Task<T>> read,
         YearMetricSource source,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var key = (source, typeof(T));
-        Task<List<T>> pending;
+        Task<T> pending;
         lock (_gate)
         {
             if (_rows.TryGetValue(key, out var rows))
-                pending = (Task<List<T>>)rows;
+                pending = (Task<T>)rows;
             else
             {
-                pending = query.ToListAsync(cancellationToken);
+                pending = read();
                 _rows.Add(key, pending);
             }
         }
@@ -61,5 +61,5 @@ internal static class YearMetricQueryExtensions
         YearMetricReads? reads,
         YearMetricSource source,
         CancellationToken cancellationToken) =>
-        reads is null ? query.ToListAsync(cancellationToken) : reads.ReadAsync(query, source, cancellationToken);
+        reads is null ? query.ToListAsync(cancellationToken) : reads.ReadAsync(() => query.ToListAsync(cancellationToken), source, cancellationToken);
 }

@@ -40,7 +40,7 @@ public class SensorGlucoseRepositoryLiveRelayFailureTests
     private sealed class Exposed(
         INocturneDbContextFactory contexts, ILogger<SensorGlucoseRepository> logger, IGlucoseReadingBroadcaster? broadcaster = null)
         : SensorGlucoseRepository(
-            contexts, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), logger, readingBroadcaster: broadcaster)
+            contexts, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), logger, TimeProvider.System, readingBroadcaster: broadcaster)
     {
         public Task<IReadOnlyList<SensorGlucose>> Gate(IReadOnlyList<SensorGlucose> readings, CancellationToken ct = default) =>
             FilterLegacyProjectionAsync(readings, ct);

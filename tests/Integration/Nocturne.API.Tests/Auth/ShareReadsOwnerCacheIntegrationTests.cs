@@ -117,6 +117,23 @@ public class ShareReadsOwnerCacheIntegrationTests(ApiIntegrationTestFixture fixt
         warm.Should().Be(cold, "the owner's cached treatment summary must not reach the share");
     }
 
+    [Theory]
+    [InlineData("/api/v1/profile")]
+    [InlineData("/api/v1/profile/current")]
+    [InlineData("/api/v3/profile")]
+    [InlineData("/api/v3/profile?if-modified-since=2100-01-01T00:00:00Z")]
+    public async Task Share_is_refused_a_conditional_profile_read_and_learns_no_last_modified(string path)
+    {
+        using var share = await CreateFullHistoryShareClientAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.IfModifiedSince = DateTimeOffset.UtcNow.AddYears(1);
+
+        var response = await share.SendAsync(request);
+
+        ((int)response.StatusCode).Should().BeOneOf([401, 403]);
+        response.Content.Headers.LastModified.Should().BeNull();
+    }
+
     private Task<HttpClient> CreateFullHistoryShareClientAsync() => CreateFullHistoryShareClientAsync(ShareScopes);
 
     private async Task<HttpClient> CreateFullHistoryShareClientAsync(string[] scopes)

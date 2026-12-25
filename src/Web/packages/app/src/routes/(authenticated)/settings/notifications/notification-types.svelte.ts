@@ -105,6 +105,10 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "The keys that protect secrets on this server are not encrypted in the database.",
     },
+    [InAppNotificationType.ConnectorSignInNeeded]: {
+      name: "Connector sign-in needed",
+      description: "A connector gets no data until you act on its sign-in.",
+    },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
       description: "An uploader sent a record that Nocturne could not store.",
@@ -166,14 +170,6 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     [InAppNotificationType.ConnectorDeclaredZoneChanged]: {
       name: "Timezone changed",
       description: "Your connected account sends a different timezone.",
-    },
-    [InAppNotificationType.ConnectorReconnectRequired]: {
-      name: "Connector sign-in needed",
-      description: "A connector cannot get data until you sign in to it again.",
-    },
-    [InAppNotificationType.ConnectorReconnectSoon]: {
-      name: "Connector sign-in expires soon",
-      description: "The sign-in of a connector expires soon. Sign in to it again to keep its data.",
     },
   };
 }

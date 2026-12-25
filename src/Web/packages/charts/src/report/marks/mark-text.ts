@@ -1,4 +1,7 @@
-/** The props a mark's words take, spread onto layerchart's Text: a class on the page, a fill and a font on a canvas. */
+/**
+ * The props a mark's words take, spread onto layerchart's Text: a class on the page, a fill and a
+ * font on a canvas.
+ */
 export interface TextProps {
   class?: string;
   fill?: string;

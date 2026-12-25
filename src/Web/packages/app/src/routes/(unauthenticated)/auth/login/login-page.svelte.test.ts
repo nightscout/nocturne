@@ -62,14 +62,14 @@ vi.mock("water-ui", async (importOriginal) => ({
 
 import LoginPage from "./+page.svelte";
 
-function loginWith(returnUrl: string) {
+async function loginWith(returnUrl: string) {
   state.url = new URL(`http://sam.localhost/auth/login?${new URLSearchParams({ returnUrl })}`);
   return render(LoginPage, { data: {} } as never);
 }
 
 const DRAFT_KEY = "nocturne.member.custom-report-draft.dev.s.new";
 
-function refusedWith(reason: string, returnUrl = "/calendar") {
+async function refusedWith(reason: string, returnUrl = "/calendar") {
   state.url = new URL(
     `http://sam.localhost/auth/login?${new URLSearchParams({ reason, returnUrl })}`
   );
@@ -88,7 +88,7 @@ beforeEach(() => {
 describe("Login page", () => {
   it("offers Cannot sign in? in the footer, outside the sign-in methods, when email recovery is offered", async () => {
     state.emailRecoveryOffered = true;
-    loginWith("/calendar");
+    await loginWith("/calendar");
 
     const link = page.getByTestId("cant-sign-in-link");
     await expect.element(link).toHaveAttribute("href", "/auth/recovery/email");
@@ -103,7 +103,7 @@ describe("Login page", () => {
   });
 
   it("keeps the help footer exactly as it was when email recovery is not offered", async () => {
-    loginWith("/calendar");
+    await loginWith("/calendar");
 
     await expect
       .element(page.getByRole("link", { name: "Get help" }))
@@ -112,7 +112,7 @@ describe("Login page", () => {
   });
 
   it("opens the membership request dialog in place, without leaving for sign-in", async () => {
-    loginWith("/calendar");
+    await loginWith("/calendar");
 
     await page.getByTestId("request-membership-link").click();
 
@@ -124,7 +124,7 @@ describe("Login page", () => {
   it("sends a visitor who is already signed in home rather than off-site", async () => {
     state.isAuthenticated = true;
 
-    loginWith("https://evil.test/x");
+    await loginWith("https://evil.test/x");
 
     await vi.waitFor(() => expect(state.goto).toHaveBeenCalledWith("/", { replace: true }));
   });
@@ -132,7 +132,7 @@ describe("Login page", () => {
   it("shows the sign-in form and clears what the browser kept for a member once the server says nobody is signed in", async () => {
     localStorage.setItem(DRAFT_KEY, "{}");
 
-    loginWith("/calendar");
+    await loginWith("/calendar");
 
     await expect.element(page.getByTestId("sign-in-card")).toBeInTheDocument();
     await vi.waitFor(() => expect(localStorage.getItem(DRAFT_KEY)).toBeNull());
@@ -143,7 +143,7 @@ describe("Login page", () => {
     state.isAuthenticated = true;
     localStorage.setItem(DRAFT_KEY, "{}");
 
-    loginWith("/calendar");
+    await loginWith("/calendar");
 
     await vi.waitFor(() => expect(state.goto).toHaveBeenCalled());
     expect(localStorage.getItem(DRAFT_KEY)).toBe("{}");
@@ -151,51 +151,55 @@ describe("Login page", () => {
 
   it("says Nocturne has no account for the sign-in when a provider sign-in is refused on a tenantless host", async () => {
     state.tenantless = true;
-    refusedWith("not_a_member");
+    await refusedWith("not_a_member");
 
     const notice = page.getByTestId("sign-in-refused");
     await expect
       .element(notice)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Nocturne has no account for that sign-in. To get an account, use an invite link."
       );
-    await expect.element(notice).not.toHaveTextContent("You are not a member of this site.");
+    await expect
+      .element(notice)
+      .not.toMatchTextContent("Nocturne has no member with this sign-in.");
   });
 
-  it("says the person is not a member when a provider sign-in is refused on a host with a tenant", async () => {
-    refusedWith("not_a_member");
+  it("says the site has no member with the sign-in, and how to add it, when a provider sign-in is refused on a host with a tenant", async () => {
+    await refusedWith("not_a_member");
 
     const notice = page.getByTestId("sign-in-refused");
     await expect
       .element(notice)
-      .toHaveTextContent("You are not a member of this site. Ask the site owner for access.");
-    await expect.element(notice).not.toHaveTextContent("Nocturne has no account for that sign-in");
+      .toMatchTextContent(
+        "Nocturne has no member with this sign-in. If this is your site, sign in another way and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site owner for an invite link."
+      );
+    await expect.element(notice).not.toMatchTextContent("Nocturne has no account for that sign-in");
     await expect.element(page.getByTestId("request-membership-link")).toBeInTheDocument();
   });
 
   it("tells a person whose provider email is an account's to sign in the usual way one time", async () => {
     state.url = new URL("http://sam.localhost/auth/login?returnUrl=%2Fcalendar");
-    render(LoginPage, { data: { identityOffer: { providerName: "GitHub" } } } as never);
+    await render(LoginPage, { data: { identityOffer: { providerName: "GitHub" } } } as never);
 
     const notice = page.getByTestId("sign-in-account-match");
-    await expect.element(notice).toHaveTextContent("You already have an account");
+    await expect.element(notice).toMatchTextContent("You already have an account");
     await expect
       .element(notice)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Sign in one time with your usual method. Then Nocturne asks if you want to add GitHub as a sign-in method."
       );
     await expect.element(page.getByTestId("sign-in-refused")).not.toBeInTheDocument();
   });
 
   it("shows no account notice from the address alone", async () => {
-    refusedWith("account_match");
+    await refusedWith("account_match");
 
     await expect.element(page.getByTestId("sign-in-card")).toBeVisible();
     await expect.element(page.getByTestId("sign-in-account-match")).not.toBeInTheDocument();
   });
 
   it("shows no refusal for a reason it does not know, and never prints the reason", async () => {
-    refusedWith("<b>boom</b>");
+    await refusedWith("<b>boom</b>");
 
     await expect.element(page.getByTestId("sign-in-card")).toBeInTheDocument();
     await expect.element(page.getByTestId("sign-in-refused")).not.toBeInTheDocument();
@@ -203,7 +207,7 @@ describe("Login page", () => {
   });
 
   it("shows no refusal on an ordinary visit", async () => {
-    loginWith("/calendar");
+    await loginWith("/calendar");
 
     await expect.element(page.getByTestId("sign-in-card")).toBeInTheDocument();
     await expect.element(page.getByTestId("sign-in-refused")).not.toBeInTheDocument();
@@ -213,7 +217,7 @@ describe("Login page", () => {
     state.unreadable = true;
     localStorage.setItem(DRAFT_KEY, "{}");
 
-    loginWith("/calendar");
+    await loginWith("/calendar");
 
     await expect.element(page.getByTestId("sign-in-card")).toBeInTheDocument();
     expect(localStorage.getItem(DRAFT_KEY)).toBe("{}");

@@ -68,10 +68,9 @@
 <div class="max-w-3xl">
   <h1 class="text-4xl font-bold tracking-tight mb-4">Installation guide</h1>
   <p class="text-lg text-muted-foreground mb-8">
-    These guides are for when you run Nocturne on your own server. If you have a
-    Linux server, use the install script. The other guides are for
-    a server that you do not have yet, or for a setup that you manage yourself. All
-    methods use the same Docker images and configuration.
+    These guides are for when you run Nocturne on your own server. If you have a Linux server, use
+    the install script. The other guides are for a server that you do not have yet, or for a setup
+    that you manage yourself. All methods use the same Docker images and configuration.
   </p>
 
   <HostingPicker current="self-host" />
@@ -83,15 +82,31 @@
   <ul class="not-prose m-0 p-0 list-none border-t border-border">
     {#each PLATFORMS as platform (platform.title)}
       <li class="border-b border-border">
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- platform.href is resolve()d in PLATFORMS -->
-        <a href={platform.href} onclick={() => track("Install Platform", { platform: platform.id })} class="group flex items-start gap-4 py-5 no-underline text-inherit">
-          <img src={platform.logo} alt="" class="size-8 rounded-md object-contain shrink-0 mt-0.5" />
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- platform.href is resolve()d in PLATFORMS -->
+        <a
+          href={platform.href}
+          onclick={() => track("Install Platform", { platform: platform.id })}
+          class="group flex items-start gap-4 py-5 no-underline text-inherit"
+        >
+          <img
+            src={platform.logo}
+            alt=""
+            class="size-8 rounded-md object-contain shrink-0 mt-0.5"
+          />
           <div class="flex-1">
-            <h3 class="text-lg font-semibold text-foreground m-0 mb-1 group-hover:underline underline-offset-4">{platform.title}</h3>
+            <h3
+              class="text-lg font-semibold text-foreground m-0 mb-1 group-hover:underline underline-offset-4"
+            >
+              {platform.title}
+            </h3>
             <p class="text-sm text-muted-foreground m-0">{platform.desc}</p>
           </div>
-          <ArrowRight class="size-5 mt-1 text-muted-foreground group-hover:text-foreground transition-colors" aria-hidden="true" />
+          <ArrowRight
+            class="size-5 mt-1 text-muted-foreground group-hover:text-foreground transition-colors"
+            aria-hidden="true"
+          />
         </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
       </li>
     {/each}
   </ul>
@@ -102,12 +117,14 @@
   <h2 class="text-2xl font-bold mt-12 mb-4">After the installation</h2>
   <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
     <li>
-      <a href={resolve("/docs/installation/lost-env-file")} class="text-primary hover:underline">Lost the .env file</a>:
-      make new keys and passwords, and set them in your database.
+      <a href={resolve("/docs/installation/lost-env-file")} class="text-primary hover:underline">
+        Lost the .env file
+      </a>: make new keys and passwords, and set them in your database.
     </li>
     <li>
-      <a href={resolve("/docs/installation/move-server")} class="text-primary hover:underline">Move to another server</a>:
-      move Nocturne to new hardware with all of its data.
+      <a href={resolve("/docs/installation/move-server")} class="text-primary hover:underline">
+        Move to another server
+      </a>: move Nocturne to new hardware with all of its data.
     </li>
   </ul>
 
@@ -115,19 +132,18 @@
 
   <h3 class="text-xl font-semibold mt-6 mb-3">Linux (Ubuntu/Debian)</h3>
   <p class="text-muted-foreground mb-4">
-    Install Docker using the official repository for the latest version. Both
-    x86_64 and ARM64 architectures are supported.
+    Install Docker using the official repository for the latest version. Both x86_64 and ARM64
+    architectures are supported.
   </p>
 
   <h3 class="text-xl font-semibold mt-6 mb-3">Raspberry Pi</h3>
   <p class="text-muted-foreground mb-4">
-    Nocturne supports ARM64 architecture. Use Raspberry Pi 4 or newer with
-    64-bit Raspberry Pi OS.
+    Nocturne supports ARM64 architecture. Use Raspberry Pi 4 or newer with 64-bit Raspberry Pi OS.
   </p>
 
   <h3 class="text-xl font-semibold mt-6 mb-3">Windows / macOS</h3>
   <p class="text-muted-foreground mb-4">
-    Use Docker Desktop with WSL2 backend (Windows) or the native Docker Desktop
-    (macOS). Both Intel and Apple Silicon Macs are supported.
+    Use Docker Desktop with WSL2 backend (Windows) or the native Docker Desktop (macOS). Both Intel
+    and Apple Silicon Macs are supported.
   </p>
 </div>

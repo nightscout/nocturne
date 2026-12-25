@@ -25,9 +25,14 @@
 
   interface Props {
     analysis: SiteChangeImpactAnalysis | null;
+    /**
+     * False when the reader's access leaves out device events, so the analysis counts no site
+     * change.
+     */
+    canReadSiteChanges?: boolean;
   }
 
-  let { analysis }: Props = $props();
+  let { analysis, canReadSiteChanges = true }: Props = $props();
 
   const targetRange = $derived(
     analysis?.thresholds?.targetBottom != null && analysis.thresholds.targetTop != null
@@ -277,13 +282,22 @@
         </div>
       </dl>
     {/if}
+  {:else if !canReadSiteChanges}
+    <div class="flex h-[400px] w-full items-center justify-center">
+      <EmptyState
+        art="report-pages"
+        size="compact"
+        title="Site changes hidden"
+        body="Your access does not include pump and device data, so this report cannot show site changes."
+      />
+    </div>
   {:else if analysis && !analysis.hasSufficientData}
     <div class="flex h-[400px] w-full items-center justify-center">
       <EmptyState art="report-pages" size="compact" title="Insufficient data">
         <p>
           {#if (analysis.siteChangeCount ?? 0) < 2}
-            At least 2 site changes are required for meaningful analysis. Currently found: {analysis.siteChangeCount ??
-              0} site change(s).
+            At least 2 site changes are required for meaningful analysis. Currently found:
+            {analysis.siteChangeCount ?? 0} site change(s).
           {:else}
             Not enough glucose readings around your site changes to generate a reliable analysis.
           {/if}

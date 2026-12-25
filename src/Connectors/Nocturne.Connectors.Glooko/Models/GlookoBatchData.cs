@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
 
@@ -26,10 +27,10 @@ public class GlookoFood
 
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("carbs")] public double Carbs { get; set; }
+    [JsonPropertyName("carbs")] public double? Carbs { get; set; }
 
     [JsonPropertyName("carbohydrateGrams")]
-    public double CarbohydrateGrams { get; set; }
+    public double? CarbohydrateGrams { get; set; }
 
     [JsonPropertyName("description")] public string Description { get; set; } = string.Empty;
 
@@ -79,7 +80,9 @@ public class GlookoBasal
 
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("rate")] public double Rate { get; set; }
+    [JsonPropertyName("rate")]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? Rate { get; set; }
 
     [JsonPropertyName("duration")] public int Duration { get; set; }
 
@@ -95,7 +98,7 @@ public class GlookoBolus
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("insulinDelivered")] public double InsulinDelivered { get; set; }
+    [JsonPropertyName("insulinDelivered")] public double? InsulinDelivered { get; set; }
 
     [JsonPropertyName("carbsInput")] public double CarbsInput { get; set; }
 
@@ -139,7 +142,9 @@ public class GlookoTempBasal
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("rate")] public double Rate { get; set; }
+    [JsonPropertyName("rate")]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? Rate { get; set; }
 
     [JsonPropertyName("duration")] public int Duration { get; set; }
 

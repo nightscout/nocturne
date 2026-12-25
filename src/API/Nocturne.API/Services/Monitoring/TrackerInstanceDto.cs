@@ -10,6 +10,14 @@ public class TrackerInstanceDto
     public TrackerCategory Category { get; set; }
     public string Icon { get; set; } = "activity";
     public DateTime StartedAt { get; set; }
+
+    /// <summary>
+    /// When the run was recorded, which can be long after <see cref="StartedAt"/>. Null on a run
+    /// recorded before this time was kept: no alert is held back for it. The rule is
+    /// <c>tracker_age</c> in docs/alerts/engine-semantics.md.
+    /// </summary>
+    public DateTime? RecordedAt { get; set; }
+
     public DateTime? CompletedAt { get; set; }
     public DateTime? ExpectedEndAt { get; set; }
     public DateTime? ScheduledAt { get; set; }
@@ -48,6 +56,7 @@ public class TrackerInstanceDto
             Category = instance.Definition.Category,
             Icon = instance.Definition.Icon,
             StartedAt = instance.StartedAt,
+            RecordedAt = instance.RecordedAt,
             CompletedAt = instance.CompletedAt,
             ExpectedEndAt = instance.ExpectedEndAt,
             ScheduledAt = instance.ScheduledAt,

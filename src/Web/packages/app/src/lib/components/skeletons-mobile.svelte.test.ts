@@ -32,7 +32,7 @@ function overflowing(frame: HTMLElement) {
 describe("calendar skeleton on a phone", () => {
   it("fits all seven days in the viewport, as the calendar does", async () => {
     await page.viewport(PHONE_WIDTH, 800);
-    const { container } = render(CalendarSkeleton);
+    const { container } = await render(CalendarSkeleton);
 
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(PHONE_WIDTH);
     expect(overflowing(container)).toEqual([]);
@@ -53,7 +53,7 @@ describe("other page skeletons on a phone", () => {
     ["SettingsPageSkeleton", SettingsPageSkeleton],
   ] as [string, Component][])("%s fits the viewport", async (_name, Skeleton) => {
     await page.viewport(PHONE_WIDTH, 800);
-    const { container } = render(Skeleton);
+    const { container } = await render(Skeleton);
 
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(PHONE_WIDTH);
     expect(overflowing(container)).toEqual([]);

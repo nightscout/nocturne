@@ -15,15 +15,23 @@ const firing: ClockAlertDto = {
 
 describe("ClockAlertBand", () => {
   it("offers no Seen button where the face's owner did not allow it", async () => {
-    render(ClockAlertBand, { alerts: [firing], now: Date.now() });
+    await render(ClockAlertBand, { alerts: [firing], now: Date.now() });
 
     await expect.element(page.getByText("Kitchen low")).toBeVisible();
     expect(page.getByRole("button", { name: "Seen" }).elements()).toHaveLength(0);
   });
 
+  it("announces what fired and not its age, which changes each minute", async () => {
+    await render(ClockAlertBand, { alerts: [firing], now: Date.now() });
+
+    const announced = page.getByRole("alert").element();
+    expect(announced.textContent).toContain(firing.ruleName);
+    expect(announced.querySelector("[title]")).toBeNull();
+  });
+
   it("records that it was seen here", async () => {
     const seen: string[] = [];
-    render(ClockAlertBand, {
+    await render(ClockAlertBand, {
       alerts: [firing],
       now: Date.now(),
       onSeen: async (id: string) => {
@@ -37,7 +45,7 @@ describe("ClockAlertBand", () => {
   });
 
   it("marks an alert that is silent while a higher alert is active", async () => {
-    render(ClockAlertBand, {
+    await render(ClockAlertBand, {
       alerts: [{ ...firing, silencedAt: new Date().toISOString() }],
       now: Date.now(),
     });
@@ -46,7 +54,7 @@ describe("ClockAlertBand", () => {
   });
 
   it("says so once this clock has seen it", async () => {
-    render(ClockAlertBand, {
+    await render(ClockAlertBand, {
       alerts: [{ ...firing, seenHere: true }],
       now: Date.now(),
       onSeen: async () => {},
@@ -70,7 +78,7 @@ describe("ClockAlertBand", () => {
     }
 
     it("offers nothing where the face does not allow it", async () => {
-      render(ClockAlertBand, {
+      await render(ClockAlertBand, {
         alerts: [{ ...firing, canAcknowledge: false, snoozeMinutes: undefined }],
         now: Date.now(),
         onAcknowledge: async () => true,
@@ -83,14 +91,14 @@ describe("ClockAlertBand", () => {
     });
 
     it("offers nothing when the page has no handler, whatever the alert says", async () => {
-      render(ClockAlertBand, { alerts: [offered], now: Date.now() });
+      await render(ClockAlertBand, { alerts: [offered], now: Date.now() });
 
       await expect.element(page.getByText("Kitchen low")).toBeVisible();
       expect(page.getByRole("button", { name: /Hold to/ }).elements()).toHaveLength(0);
     });
 
     it("hides snooze on an urgent alert and says why", async () => {
-      render(ClockAlertBand, {
+      await render(ClockAlertBand, {
         alerts: [
           {
             ...firing,
@@ -108,11 +116,11 @@ describe("ClockAlertBand", () => {
       expect(page.getByRole("button", { name: /Hold to snooze/ }).elements()).toHaveLength(0);
       await expect
         .element(page.getByTestId("clock-alert-no-snooze"))
-        .toHaveTextContent("You cannot snooze an urgent alert from a clock.");
+        .toMatchTextContent("You cannot snooze an urgent alert from a clock.");
     });
 
     it("hides snooze on an alert snoozed the most times it allows and says why", async () => {
-      render(ClockAlertBand, {
+      await render(ClockAlertBand, {
         alerts: [
           {
             ...firing,
@@ -131,11 +139,11 @@ describe("ClockAlertBand", () => {
       expect(page.getByRole("button", { name: /Hold to snooze/ }).elements()).toHaveLength(0);
       await expect
         .element(page.getByTestId("clock-alert-no-snooze"))
-        .toHaveTextContent("This alert was snoozed the most times it allows.");
+        .toMatchTextContent("This alert was snoozed the most times it allows.");
     });
 
     it("gives no reason where the face does not snooze", async () => {
-      render(ClockAlertBand, {
+      await render(ClockAlertBand, {
         alerts: [
           { ...firing, canAcknowledge: true, snoozeRefused: ClockSnoozeRefusal.LimitReached },
         ],
@@ -149,7 +157,7 @@ describe("ClockAlertBand", () => {
 
     it("snoozes for the minutes the face offers once held, and confirms it", async () => {
       const onSnooze = vi.fn(async () => true);
-      render(ClockAlertBand, {
+      await render(ClockAlertBand, {
         alerts: [offered],
         now: Date.now(),
         onSnooze,
@@ -161,12 +169,12 @@ describe("ClockAlertBand", () => {
       await vi.waitFor(() => expect(onSnooze).toHaveBeenCalledWith("e", 15));
       await expect
         .element(page.getByRole("status"))
-        .toHaveTextContent("Snoozed for all people for 15 minutes.");
+        .toMatchTextContent("Snoozed for all people for 15 minutes.");
     });
 
     it("acknowledges once held, and says so when it did not work", async () => {
       const onAcknowledge = vi.fn(async () => false);
-      render(ClockAlertBand, {
+      await render(ClockAlertBand, {
         alerts: [offered],
         now: Date.now(),
         onAcknowledge,
@@ -178,7 +186,7 @@ describe("ClockAlertBand", () => {
       await vi.waitFor(() => expect(onAcknowledge).toHaveBeenCalledWith("e"));
       await expect
         .element(page.getByRole("status"))
-        .toHaveTextContent("The clock did not do this. Try again.");
+        .toMatchTextContent("The clock did not do this. Try again.");
     });
   });
 });

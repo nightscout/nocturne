@@ -47,9 +47,12 @@ public static class DeviceAttributionCategories
         DeviceEventType.TransmitterSensorInsert,
     ];
 
-    /// <summary>The complement of <see cref="SensorEventTypes"/>, so every event type is classified.</summary>
+    /// <summary>
+    /// The complement of <see cref="SensorEventTypes"/> but for <see cref="DeviceEventType.Unknown"/>, which no
+    /// device explains, so every other event type is classified.
+    /// </summary>
     public static IReadOnlyList<DeviceEventType> PumpEventTypes { get; } =
-        Enum.GetValues<DeviceEventType>().Except(SensorEventTypes).ToArray();
+        Enum.GetValues<DeviceEventType>().Except(SensorEventTypes).Where(t => t != DeviceEventType.Unknown).ToArray();
 
     /// <summary>True when the event type describes a CGM sensor's lifecycle rather than a pump's.</summary>
     public static bool IsSensorEvent(DeviceEventType eventType) => SensorEventTypes.Contains(eventType);

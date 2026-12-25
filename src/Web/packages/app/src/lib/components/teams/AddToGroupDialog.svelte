@@ -135,17 +135,17 @@
       </fieldset>
       {#if chosen.length > MAX_CHOSEN}
         <p class="text-sm text-muted-foreground" role="status">
-          You can add no more than {MAX_CHOSEN} at a time. Clear {chosen.length - MAX_CHOSEN} of your
-          choices.
+          You can add no more than {MAX_CHOSEN} at a time. Clear {chosen.length - MAX_CHOSEN} of
+          your choices.
         </p>
       {/if}
       {#if error}
         <p class="text-sm text-destructive" role="alert">{error}</p>
       {/if}
       <Dialog.Footer>
-        <Button type="button" variant="ghost" disabled={running} onclick={() => (open = false)}
-          >Cancel</Button
-        >
+        <Button type="button" variant="ghost" disabled={running} onclick={() => (open = false)}>
+          Cancel
+        </Button>
         <Button
           type="submit"
           disabled={running || chosen.length === 0 || chosen.length > MAX_CHOSEN}

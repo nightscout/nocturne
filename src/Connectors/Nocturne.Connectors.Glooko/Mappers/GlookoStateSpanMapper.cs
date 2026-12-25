@@ -173,7 +173,6 @@ public class GlookoStateSpanMapper
         // PumpConnectivity mappings
         MapPumpConnectivitySeries(stateSpans, series.PumpCamapsNoPumpConnectivityMode, "camaps_no_pump", PumpConnectivityState.Disconnected);
         MapPumpConnectivitySeries(stateSpans, series.PumpCamapsBluetoothTurnedOffMode, "camaps_bt_off", PumpConnectivityState.BluetoothOff);
-        MapPumpConnectivitySeries(stateSpans, series.PumpCamapsNoCgmMode, "camaps_no_cgm", PumpConnectivityState.Disconnected);
 
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} pump mode/connectivity state spans from v3 data",
@@ -240,8 +239,10 @@ public class GlookoStateSpanMapper
 
             var startTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
             var durationSeconds = point.Duration ?? 0;
+            // Assumed: a length of 0 is a lost connection that was over at once. No sample shows what Glooko means
+            // by it, and left open it would count as lost for ever. With no length the end is not known.
             var endTimestamp =
-                durationSeconds > 0
+                point.Duration is >= 0
                     ? startTimestamp.AddSeconds(durationSeconds)
                     : (DateTime?)null;
 

@@ -104,6 +104,23 @@ public class HomeAssistantHubMessageShapeTests
     }
 
     [Fact]
+    public void AlertAcknowledged_CarriesTheAppAndTheTimeItWasGiven_WhenTheClientSaidThem()
+    {
+        var json = Wire(new AlertAcknowledgedEvent
+        {
+            TenantId = TenantId,
+            ExcursionIds = [ExcursionId],
+            AcknowledgedBy = "Sam",
+            AcknowledgedAt = At,
+            AcknowledgedApp = "Phone app",
+            AcknowledgementGivenAt = At.AddMinutes(-5),
+        });
+
+        json.GetProperty("acknowledgedApp").GetString().Should().Be("Phone app");
+        json.GetProperty("acknowledgementGivenAt").GetDateTime().Should().Be(At.AddMinutes(-5));
+    }
+
+    [Fact]
     public void AlertDispatch_CarriesTheAlertPayload()
     {
         var json = Wire(new AlertPayload

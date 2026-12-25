@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
-import { sourceFiles } from "../test-utils/source-files";
+import { sourceFiles, UI_SRC } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives, extractable } from "../test-utils/wuchale-extract";
 import ts from "typescript";
@@ -78,10 +78,14 @@ describe("exported top-level copy in .svelte.{js,ts} modules", () => {
   it(
     "keeps every extracted string out of an exported top-level initializer",
     () => {
-      const modules = sourceFiles(SRC, {
-        extensions: [".svelte.js", ".svelte.ts"],
-        skip: ["generated"],
-      }).filter((path) => !/\.test\./.test(basename(path)));
+      const modules = [SRC, UI_SRC]
+        .flatMap((root) =>
+          sourceFiles(root, {
+            extensions: [".svelte.js", ".svelte.ts"],
+            skip: ["generated"],
+          })
+        )
+        .filter((path) => !/\.test\./.test(basename(path)));
       expect(
         modules.some((path) =>
           path.replaceAll("\\", "/").endsWith("lib/forms/submit-messages.svelte.ts")

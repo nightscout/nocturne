@@ -19,7 +19,14 @@
     emptyText?: string;
   }
 
-  let { panel, format, heightClass = "max-h-[280px]", onselect, selected = null, emptyText = "No data in this range." }: Props = $props();
+  let {
+    panel,
+    format,
+    heightClass = "max-h-[280px]",
+    onselect,
+    selected = null,
+    emptyText = "No data in this range.",
+  }: Props = $props();
 
   function onkeydown(event: KeyboardEvent, row: ReportRow, index: number) {
     if (event.key !== Key.Enter && event.key !== Key.Space) return;

@@ -8,7 +8,8 @@ namespace Nocturne.Infrastructure.Data;
 /// API but referenced by no project at compile time, which keeps its designer files out of the
 /// <c>dotnet watch</c> workspace, so it is absent from the API's <c>deps.json</c> and has to be
 /// loaded from the output directory. Test projects reference it and <c>dotnet ef</c> has already
-/// loaded it, so both get it by name.
+/// loaded it, so both get it by name. A running <c>dotnet watch</c> does not see a new migration
+/// either: restart the API after adding one.
 /// </summary>
 public static class NocturneMigrationsAssembly
 {

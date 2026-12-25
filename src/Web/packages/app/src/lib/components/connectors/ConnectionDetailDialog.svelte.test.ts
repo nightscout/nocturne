@@ -57,7 +57,7 @@ const SETTINGS = { canManage: true, canSetUp: true };
 const CARETAKER = { canManage: false, canSetUp: true };
 const VIEWER = { canManage: false, canSetUp: false };
 
-function renderDialog(
+async function renderDialog(
   connection: Connection,
   access: { canManage: boolean; canSetUp: boolean },
   signInRequired = false
@@ -91,7 +91,7 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("deletes the records of the viewer's own credentials after the typed confirmation", async () => {
-    renderDialog(token, SETTINGS);
+    await renderDialog(token, SETTINGS);
 
     await page.getByRole("button", { name: "Delete data..." }).click();
     const confirm = page.getByRole("button", { name: "Delete all data" });
@@ -106,7 +106,7 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("allows re-import when the option is checked", async () => {
-    renderDialog(token, SETTINGS);
+    await renderDialog(token, SETTINGS);
 
     await page.getByRole("button", { name: "Delete data..." }).click();
     await page.getByRole("checkbox", { name: /Allow re-import/ }).click();
@@ -117,7 +117,7 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("offers the delete for an own connection with no records in the window", async () => {
-    renderDialog(
+    await renderDialog(
       {
         ...token,
         direction: ConnectionDirection.NoRecords,
@@ -131,7 +131,7 @@ describe("ConnectionDetailDialog", () => {
 
   it("says a refused delete is about the credential, not about missing records", async () => {
     deleteImpl = async () => error(404, "Not found");
-    renderDialog(token, SETTINGS);
+    await renderDialog(token, SETTINGS);
 
     await page.getByRole("button", { name: "Delete data..." }).click();
     await page.getByRole("textbox").fill("DELETE");
@@ -145,14 +145,14 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("offers no delete when the server finds a credential of the connection that is not the viewer's, listed or not", async () => {
-    renderDialog({ ...token, canDeleteRecords: false }, SETTINGS);
+    await renderDialog({ ...token, canDeleteRecords: false }, SETTINGS);
 
     await expect.element(page.getByText("Phone uploader").first()).toBeVisible();
     expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("offers no delete for a connection with another member's credential", async () => {
-    renderDialog(
+    await renderDialog(
       {
         ...token,
         canDeleteRecords: false,
@@ -169,14 +169,14 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("offers no delete to a viewer who cannot manage connections", async () => {
-    renderDialog(token, VIEWER);
+    await renderDialog(token, VIEWER);
 
     await expect.element(page.getByText("Phone uploader").first()).toBeVisible();
     expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("offers no connection delete for a connector, whose records go by data source", async () => {
-    renderDialog(
+    await renderDialog(
       {
         id: "connector:dexcom",
         kind: ConnectionKind.Connector,
@@ -209,7 +209,7 @@ describe("ConnectionDetailDialog", () => {
 
   it("offers a caretaker and a settings holder configure and sync on a connector", async () => {
     for (const access of [CARETAKER, SETTINGS]) {
-      const dialog = renderDialog(dexcom, access);
+      const dialog = await renderDialog(dexcom, access);
 
       await expect.element(page.getByRole("link", { name: "Configure" })).toBeVisible();
       await expect.element(page.getByRole("button", { name: "Sync now" })).toBeVisible();
@@ -218,7 +218,7 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("offers a viewer neither configure nor sync on a connector", async () => {
-    renderDialog(dexcom, VIEWER);
+    await renderDialog(dexcom, VIEWER);
 
     await expect.element(page.getByText("Dexcom").first()).toBeVisible();
     expect(page.getByRole("link", { name: "Configure" }).elements()).toHaveLength(0);
@@ -226,7 +226,7 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("says a stopped connector syncs but brings no readings", async () => {
-    renderDialog({ ...dexcom, status: ConnectionStatus.Stopped }, SETTINGS);
+    await renderDialog({ ...dexcom, status: ConnectionStatus.Stopped }, SETTINGS);
 
     await expect
       .element(
@@ -238,7 +238,7 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("names the time zone a connector read its source in, and where it came from", async () => {
-    renderDialog(
+    await renderDialog(
       { ...dexcom, timeZone: { id: "America/Denver", source: ConnectorTimeZoneSource.TenantZone } },
       SETTINGS
     );
@@ -248,7 +248,7 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("says when the time zone came from the time zone history", async () => {
-    renderDialog(
+    await renderDialog(
       {
         ...dexcom,
         timeZone: { id: "America/Los_Angeles", source: ConnectorTimeZoneSource.TenantTimeline },
@@ -261,7 +261,7 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("says when a connector had no time zone to read its source in", async () => {
-    renderDialog(
+    await renderDialog(
       { ...dexcom, timeZone: { id: "UTC", source: ConnectorTimeZoneSource.Utc } },
       SETTINGS
     );
@@ -270,30 +270,30 @@ describe("ConnectionDetailDialog", () => {
   });
 
   it("shows no time zone for a connector that records none", async () => {
-    renderDialog(dexcom, SETTINGS);
+    await renderDialog(dexcom, SETTINGS);
 
     await expect.element(page.getByText("Dexcom").first()).toBeVisible();
     expect(page.getByText("Time zone").elements()).toHaveLength(0);
   });
 
   it("tells a caretaker why the data delete is not theirs", async () => {
-    renderDialog(token, CARETAKER);
+    await renderDialog(token, CARETAKER);
 
     await expect
       .element(page.getByTestId("connection-delete-reason"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Only members who can manage this site's settings can delete synced data."
       );
     expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("gives a settings holder the data delete and a viewer no reason", async () => {
-    const settings = renderDialog(token, SETTINGS);
+    const settings = await renderDialog(token, SETTINGS);
     await expect.element(page.getByRole("button", { name: "Delete data..." })).toBeVisible();
     expect(page.getByTestId("connection-delete-reason").elements()).toHaveLength(0);
     settings.unmount();
 
-    renderDialog(token, VIEWER);
+    await renderDialog(token, VIEWER);
     await expect.element(page.getByText("Phone uploader").first()).toBeVisible();
     expect(page.getByTestId("connection-delete-reason").elements()).toHaveLength(0);
   });
@@ -328,23 +328,23 @@ describe("ConnectionDetailDialog", () => {
     });
 
     it("says when it stops and who set it up", async () => {
-      renderDialog(camp({ hasStopped: false }), SETTINGS);
+      await renderDialog(camp({ hasStopped: false }), SETTINGS);
 
       await expect
         .element(page.getByTestId("credential-stop"))
-        .toHaveTextContent(/^Stops on .+\. Sam set it up\.$/);
+        .toMatchTextContent(/^Stops on .+\. Sam set it up\.$/);
     });
 
     it("says when it stopped, in the warning tone", async () => {
-      renderDialog(camp({ hasStopped: true }), SETTINGS);
+      await renderDialog(camp({ hasStopped: true }), SETTINGS);
 
       const line = page.getByTestId("credential-stop");
-      await expect.element(line).toHaveTextContent(/^Stopped on .+\. Sam set it up\.$/);
+      await expect.element(line).toMatchTextContent(/^Stopped on .+\. Sam set it up\.$/);
       await expect.element(line).toHaveClass(/text-warning/);
     });
 
     it("keeps it when the API says the viewer may", async () => {
-      renderDialog(camp({ canKeep: true }), SETTINGS);
+      await renderDialog(camp({ canKeep: true }), SETTINGS);
 
       await page.getByRole("button", { name: "Keep this connection" }).click();
 
@@ -353,7 +353,7 @@ describe("ConnectionDetailDialog", () => {
     });
 
     it("asks a session opened from a sign-in link to sign in, and does not offer the keep", async () => {
-      renderDialog(camp({ canKeep: true }), SETTINGS, true);
+      await renderDialog(camp({ canKeep: true }), SETTINGS, true);
 
       await expect.element(page.getByText("Sign in again to change this access.")).toBeVisible();
       await expect
@@ -364,7 +364,7 @@ describe("ConnectionDetailDialog", () => {
     it("opens the sign-in prompt when the server refuses the keep for that reason", async () => {
       const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
       keepDeviceCredential.mockRejectedValueOnce(signInRefusal());
-      renderDialog(camp({ canKeep: true }), SETTINGS);
+      await renderDialog(camp({ canKeep: true }), SETTINGS);
 
       await page.getByRole("button", { name: "Keep this connection" }).click();
 
@@ -374,7 +374,7 @@ describe("ConnectionDetailDialog", () => {
     });
 
     it("shows no keep control when the API says the viewer may not", async () => {
-      renderDialog(camp({ canKeep: false }), SETTINGS);
+      await renderDialog(camp({ canKeep: false }), SETTINGS);
 
       await expect.element(page.getByTestId("credential-stop")).toBeVisible();
       await expect
@@ -407,14 +407,14 @@ describe("ConnectionDetailDialog", () => {
     });
 
     it("asks a session opened from a sign-in link to sign in, and does not offer the revoke", async () => {
-      renderDialog(app, SETTINGS, true);
+      await renderDialog(app, SETTINGS, true);
 
       await expect.element(page.getByText("Sign in again to change this access.")).toBeVisible();
       await expect.element(page.getByRole("button", { name: "Revoke" })).toBeDisabled();
     });
 
     it("offers the revoke to the person's own sign-in", async () => {
-      renderDialog(app, SETTINGS);
+      await renderDialog(app, SETTINGS);
 
       await expect.element(page.getByRole("button", { name: "Revoke" })).toBeEnabled();
       expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
@@ -423,7 +423,7 @@ describe("ConnectionDetailDialog", () => {
     it("opens the sign-in prompt when the server refuses the revoke for that reason", async () => {
       const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
       revokeAppGrant.mockRejectedValue(signInRefusal());
-      renderDialog(app, SETTINGS);
+      await renderDialog(app, SETTINGS);
 
       await page.getByRole("button", { name: "Revoke" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();

@@ -35,7 +35,7 @@ internal abstract record LoopAnalysisDatasetParameters : ReportDatasetParameters
     [ReportNeedsScope(Scope.TreatmentsRead)]
     public bool ExcludeIllness { get; init; } = true;
 
-    [Description("Leave out time the pump was in manual mode or had no AID algorithm.")]
+    [Description("Leave out time the pump was in manual mode or had no AID algorithm, or the loop was suspended.")]
     [ReportNeedsScope(Scope.DevicesRead)]
     [DisplayName("Exclude manual mode")]
     public bool ExcludeOpenLoop { get; init; } = true;
@@ -169,9 +169,9 @@ internal enum ReportDayKind
 {
     [EnumMember(Value = "exercise"), JsonStringEnumMemberName("exercise")] Exercise,
     [EnumMember(Value = "illness"), JsonStringEnumMemberName("illness")] Illness,
-    [EnumMember(Value = "low"), JsonStringEnumMemberName("low")] [Description("A low")] Low,
-    [EnumMember(Value = "lowOvernight"), JsonStringEnumMemberName("lowOvernight")] [Description("A low between 00:00 and 06:00")] LowOvernight,
-    [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")] [Description("Carbs in a range")] Carbs,
+    [EnumMember(Value = "low"), JsonStringEnumMemberName("low")][Description("A low")] Low,
+    [EnumMember(Value = "lowOvernight"), JsonStringEnumMemberName("lowOvernight")][Description("A low between 00:00 and 06:00")] LowOvernight,
+    [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")][Description("Carbs in a range")] Carbs,
 }
 
 [Description(

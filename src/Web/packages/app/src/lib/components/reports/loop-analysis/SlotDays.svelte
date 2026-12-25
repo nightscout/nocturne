@@ -116,9 +116,9 @@
                 )}
                 class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm hover:bg-muted/50"
               >
-                <span class="min-w-32 font-medium"
-                  >{formatWeekdayDate(startOfDay(entry.day.date ?? ""))}</span
-                >
+                <span class="min-w-32 font-medium">
+                  {formatWeekdayDate(startOfDay(entry.day.date ?? ""))}
+                </span>
                 {#if entry.day.complete === false}
                   <Badge variant="secondary">Part of the day</Badge>
                 {/if}

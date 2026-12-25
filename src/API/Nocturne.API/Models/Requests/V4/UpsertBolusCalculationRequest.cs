@@ -61,6 +61,12 @@ public class UpsertBolusCalculationRequest : IBulkUpsertRequest
     public double? InsulinRecommendation { get; set; }
 
     /// <summary>
+    /// Portion of the recommendation attributable to the correction of glucose, less than 0 when it
+    /// takes insulin off the carb portion.
+    /// </summary>
+    public double? InsulinRecommendationForCorrection { get; set; }
+
+    /// <summary>
     /// Insulin-to-carb ratio used in the calculation (grams per unit). Must be strictly positive.
     /// </summary>
     public double? CarbRatio { get; set; }

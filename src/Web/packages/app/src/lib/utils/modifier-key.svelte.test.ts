@@ -16,17 +16,17 @@ afterEach(() => {
 describe("useModifierKey", () => {
   it("labels the modifier Ctrl off a Mac", async () => {
     reportPlatform("Windows");
-    render(Harness);
+    await render(Harness);
 
-    await expect.element(page.getByTestId("label")).toHaveTextContent("Ctrl");
-    await expect.element(page.getByTestId("is-mac")).toHaveTextContent("false");
+    await expect.element(page.getByTestId("label")).toMatchTextContent("Ctrl");
+    await expect.element(page.getByTestId("is-mac")).toMatchTextContent("false");
   });
 
   it("labels the modifier with the command key on a Mac", async () => {
     reportPlatform("macOS");
-    render(Harness);
+    await render(Harness);
 
-    await expect.element(page.getByTestId("label")).toHaveTextContent("⌘");
-    await expect.element(page.getByTestId("is-mac")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("label")).toMatchTextContent("⌘");
+    await expect.element(page.getByTestId("is-mac")).toMatchTextContent("true");
   });
 });

@@ -558,6 +558,27 @@ public class RlsShareCategoryTests
     }
 
     [Fact]
+    public async Task EveryTenantScopedTable_ReadsTheShareSettingsOncePerQuery()
+    {
+        await using var conn = await _fx.OpenAppConnectionAsync();
+        await conn.PinTenantAsync(Guid.NewGuid());
+
+        _fx.TenantScopedTableNames.Should().NotBeEmpty();
+        foreach (var table in _fx.TenantScopedTableNames)
+        {
+            await using var read = new NpgsqlCommand($"SELECT * FROM {table}");
+            var plan = await QueryPlans.ExplainAsync(conn, read);
+
+            plan.Descendants("Subplan Name").Should().Contain(
+                name => name.StartsWith("InitPlan"), $"{table}'s policy tests the settings before the scan: {plan}");
+            plan.Descendants("Filter").Should().NotContain(
+                filter => filter.Contains("app.is_share") || filter.Contains("app.visible_categories")
+                    || filter.Contains("app.share_full_history") || filter.Contains("app.history_clamped"),
+                $"a setting in a filter is read again for every row of {table}: {plan}");
+        }
+    }
+
+    [Fact]
     public async Task Reconciler_IsIdempotent()
     {
         // Re-running the reconciler (every startup does) must not throw or change the policy set.

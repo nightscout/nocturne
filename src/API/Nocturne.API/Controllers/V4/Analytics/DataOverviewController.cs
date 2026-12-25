@@ -104,7 +104,6 @@ public class DataOverviewController : ControllerBase
     /// <param name="dataSources">Optional data source filters (multiple allowed)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("daily-summary")]
-    [RemoteQuery]
     [ResponseCache(Duration = 180, Location = ResponseCacheLocation.Client)]
     [ProducesResponseType(typeof(DailySummaryResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -130,13 +129,12 @@ public class DataOverviewController : ControllerBase
     }
 
     /// <summary>
-    /// Get monthly GRI (Glycemic Risk Index) scores for a given year
+    /// Get monthly GRI (Glycemia Risk Index) scores for a given year
     /// </summary>
     /// <param name="year">The year to compute GRI timeline for</param>
     /// <param name="dataSources">Optional data source filters (multiple allowed)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("gri-timeline")]
-    [RemoteQuery]
     [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Client)]
     [ProducesResponseType(typeof(GriTimelineResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

@@ -5,7 +5,7 @@ import ScheduleEditor from "./ScheduleEditor.svelte";
 
 describe("ScheduleEditor", () => {
   it("renders the label and add button", async () => {
-    render(ScheduleEditor, {
+    await render(ScheduleEditor, {
       label: "Basal Rates",
       unit: "U/hr",
       entries: [],
@@ -16,7 +16,7 @@ describe("ScheduleEditor", () => {
   });
 
   it("shows empty state message when no entries", async () => {
-    render(ScheduleEditor, {
+    await render(ScheduleEditor, {
       label: "Basal Rates",
       unit: "U/hr",
       entries: [],
@@ -26,7 +26,7 @@ describe("ScheduleEditor", () => {
   });
 
   it("renders existing entries with time and value inputs", async () => {
-    render(ScheduleEditor, {
+    await render(ScheduleEditor, {
       label: "Basal Rates",
       unit: "U/hr",
       entries: [
@@ -46,7 +46,7 @@ describe("ScheduleEditor", () => {
   });
 
   it("adds a new entry when Add is clicked", async () => {
-    render(ScheduleEditor, {
+    await render(ScheduleEditor, {
       label: "Basal Rates",
       unit: "U/hr",
       entries: [],
@@ -64,7 +64,7 @@ describe("ScheduleEditor", () => {
   });
 
   it("does not show delete button with single entry", async () => {
-    render(ScheduleEditor, {
+    await render(ScheduleEditor, {
       label: "Basal Rates",
       unit: "U/hr",
       entries: [{ time: "06:00", value: 0.8 }],
@@ -77,7 +77,7 @@ describe("ScheduleEditor", () => {
   });
 
   it("shows delete buttons when multiple entries exist", async () => {
-    render(ScheduleEditor, {
+    await render(ScheduleEditor, {
       label: "Basal Rates",
       unit: "U/hr",
       entries: [

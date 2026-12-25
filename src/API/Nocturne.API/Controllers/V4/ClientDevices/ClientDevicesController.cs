@@ -163,7 +163,6 @@ public class ClientDevicesController : ControllerBase
     /// action as the acknowledge endpoint will treat it.
     /// </summary>
     [HttpGet("{id:guid}/active-intents")]
-    [RemoteQuery]
     [Authorize]
     [RequireScope(Scope.DeviceNotify, Scope.DeviceActuate)]
     [ProducesResponseType(typeof(List<DeviceActionIntent>), StatusCodes.Status200OK)]

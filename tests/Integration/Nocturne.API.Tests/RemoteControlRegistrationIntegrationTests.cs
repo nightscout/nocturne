@@ -423,7 +423,7 @@ public class RemoteControlRegistrationIntegrationTests : ApiIntegrationTestBase
             registered["modifiedAt"]!.GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal)
             .ToUnixTimeSeconds());
 
-    /// <summary>Past the second of the last write, so a read sends a <c>Last-Modified</c>.</summary>
+    /// <summary>Past the second of the last write, so a read sends a <c>Last-Modified</c>; the commit margin is zero here.</summary>
     private static Task PastTheSecondAsync() => Task.Delay(TimeSpan.FromMilliseconds(1100));
 
     [Fact]

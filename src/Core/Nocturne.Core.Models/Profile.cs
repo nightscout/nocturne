@@ -372,6 +372,7 @@ public class TimeValue
     public string Time { get; set; } = "00:00";
 
     [JsonPropertyName("value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     [JsonConverter(typeof(FlexibleDoubleConverter))]
     public double Value { get; set; }
 

@@ -4,10 +4,16 @@ using Aspire.Hosting.ApplicationModel;
 namespace Nocturne.Aspire.Hosting;
 
 /// <summary>
-/// Aspire helpers for wiring Nocturne's two-role PostgreSQL runtime.
-/// Nocturne uses a non-privileged "nocturne_app" role at request time so that
-/// Row Level Security actually enforces tenant isolation, and a privileged
-/// "nocturne_migrator" role owns the schema and runs EF migrations.
+/// Aspire helpers for wiring Nocturne's PostgreSQL roles, none of which may be a
+/// superuser or be granted BYPASSRLS. "nocturne_app" serves requests and owns
+/// nothing, so it cannot alter a policy. "nocturne_migrator" owns the schema and
+/// runs EF migrations; FORCE ROW LEVEL SECURITY makes it obey the policies too, so
+/// a data migration sets the tenant before it reads or writes a tenant's rows
+/// (DataMigrationTenantContextGuardTests). "nocturne_web" owns only the bot's
+/// chat_state_* tables, which hold no PHI and are deliberately not tenant-scoped.
+///
+/// docs/postgres/container-init/00-init.sh creates the roles in a container, and
+/// docs/postgres/bootstrap-roles.sql in a PostgreSQL the operator brings.
 ///
 /// Do NOT use <see cref="ResourceBuilderExtensions.WithReference{T}(IResourceBuilder{T}, IResourceBuilder{IResourceWithConnectionString}, string?, bool)"/>
 /// to connect Nocturne services to Postgres — that auto-injects the bootstrap

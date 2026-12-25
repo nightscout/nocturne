@@ -11,10 +11,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// snapshot when it carries one, else the stored version in force, cut at every version boundary.
 /// </summary>
 /// <remarks>
-/// Unlike <see cref="ProfileVersionCache.ActiveAt{TRecord}"/>, a time before the first stored version
-/// reads the oldest, and a version stored at or after the window's end is never read: a report on a
-/// past window must not show an edit made since. Versions are told apart by their entries' times and
-/// values, so a profile re-uploaded unchanged is not a change.
+/// Versions are told apart by their entries' times and values, so a profile re-uploaded unchanged is not a change.
 /// </remarks>
 internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesService
 {
@@ -108,7 +105,7 @@ internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesSer
     private sealed record Slice<TEntry>(long StartMills, long EndMills, List<TEntry> Entries, string Key);
 
     /// <param name="profileSpans">One profile's spans, in order.</param>
-    /// <param name="toMs">Upper bound in Unix milliseconds. Versions at or after it are ignored, and open spans end here.</param>
+    /// <param name="toMs">Upper bound in Unix milliseconds. Open spans end here.</param>
     /// <param name="repo">The repository that supplies the stored record versions for the profile.</param>
     /// <param name="storedEntries">Reads the entries of a stored record version.</param>
     /// <param name="snapshotEntries">Reads the entries of an activation snapshot, or null when it has none.</param>
@@ -124,28 +121,15 @@ internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesSer
         CancellationToken ct)
         where TRecord : class, IV4Record, IProfileScoped
     {
-        var versions = (await _versions.GetVersionsAsync(repo, profileSpans[0].ProfileName, ct))
-            .Where(v => v.Timestamp.ToMills() < toMs)
-            .ToArray();
+        var versions = await _versions.GetVersionsAsync(repo, profileSpans[0].ProfileName, ct);
         string Key(List<TEntry> entries) =>
             string.Join(';', entries.Select(entryKey).OrderBy(k => k.Seconds).Select(k => $"{k.Seconds}={k.Values}"));
 
         var slices = new List<Slice<TEntry>>();
         foreach (var span in profileSpans)
         {
-            var end = span.EndMills ?? toMs;
-            if (span.Schedules is { } snapshot)
-            {
-                if (snapshotEntries(snapshot) is { } fromSnapshot)
-                    slices.Add(new Slice<TEntry>(span.StartMills, end, fromSnapshot, Key(fromSnapshot)));
-                continue;
-            }
-
-            foreach (var slice in ProfileVersionCache.Slice(versions, span.StartMills, end, BeforeFirstVersion.Oldest))
-            {
-                var stored = storedEntries(slice.Version);
-                slices.Add(new Slice<TEntry>(slice.StartMills, slice.EndMills, stored, Key(stored)));
-            }
+            slices.AddRange(ActiveSchedule.EntriesOver(span, toMs, versions, storedEntries, snapshotEntries)
+                .Select(slice => new Slice<TEntry>(slice.StartMills, slice.EndMills, slice.Entries, Key(slice.Entries))));
         }
 
         var longest = slices

@@ -18,7 +18,7 @@ describe("BasalInjectionSection", () => {
   });
 
   it("labels the insulin picker and prompts for a choice", async () => {
-    render(BasalInjectionSection, { injection: {} });
+    await render(BasalInjectionSection, { injection: {} });
 
     await expect.element(page.getByText("Long-acting injection")).toBeVisible();
     await expect.element(page.getByText("Basal insulin")).toBeVisible();
@@ -38,7 +38,7 @@ describe("BasalInjectionSection", () => {
       { id: "c", name: "Fiasp", role: "Bolus", isCurrent: true, insulinCategory: "RapidActing" },
       { id: "d", name: "Lantus", role: "Basal", isCurrent: false, insulinCategory: "LongActing" },
     ];
-    render(BasalInjectionSection, { injection: {} });
+    await render(BasalInjectionSection, { injection: {} });
 
     await page.getByText("Select insulin...").click();
 
@@ -50,13 +50,15 @@ describe("BasalInjectionSection", () => {
 
   it("warns that a premix insulin needs only its basal portion logged", async () => {
     insulinsCurrent = [{ id: "b", name: "Humalog Mix", role: "Both", isCurrent: true }];
-    render(BasalInjectionSection, { injection: { insulinContext: { patientInsulinId: "b" } } });
+    await render(BasalInjectionSection, {
+      injection: { insulinContext: { patientInsulinId: "b" } },
+    });
 
     await expect.element(page.getByText(words("Log the basal portion only"))).toBeVisible();
   });
 
   it("asks to confirm a dose above 100 U", async () => {
-    render(BasalInjectionSection, { injection: { units: 150 } });
+    await render(BasalInjectionSection, { injection: { units: 150 } });
 
     await expect
       .element(page.getByText("Confirm the dose. This dose is higher than typical."))

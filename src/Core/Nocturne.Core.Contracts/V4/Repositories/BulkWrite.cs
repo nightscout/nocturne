@@ -46,6 +46,12 @@ public sealed class BulkWrite<TRecord>(IReadOnlyList<TRecord> written, int skipp
     }
 
     /// <summary>
+    /// Submitted records not written because another record of the batch, with a legacy id of its own, holds their sync
+    /// key, which names one record.
+    /// </summary>
+    public IReadOnlyList<TRecord> HeldByAnother { get; init; } = [];
+
+    /// <summary>
     /// Submitted records not written because writing them fails the same way every time, in
     /// submission order. The rest of the batch was still written.
     /// </summary>

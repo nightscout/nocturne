@@ -1,9 +1,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.API.Services;
-using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -12,7 +11,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration.Migration;
 
 /// <summary>
-/// The restart sweep settles every job a dead process left in a live state, and only those.
+/// The restart sweep ends the resets an older version left live, and leaves every job the ledger resumes.
 /// </summary>
 [Trait("Category", "Integration")]
 public class InterruptedJobSweepTests(InterruptedJobSweepPostgresFixture fixture)
@@ -51,38 +50,66 @@ public class InterruptedJobSweepTests(InterruptedJobSweepPostgresFixture fixture
     }
 
     [Fact]
-    public async Task EveryLiveConnectorResetState_IsMarkedInterrupted_AndEveryOtherStateIsLeftAlone()
+    public async Task AnOlderVersionsLiveReset_IsMarkedInterrupted_AndEveryOtherStateIsLeftAlone()
     {
-        var rows = Enum.GetNames<ConnectorResetJobState>()
-            .Select(name => (Id: Guid.CreateVersion7(), State: name))
-            .ToList();
-        await using (var conn = await OpenSuperuserAsync())
-        {
-            foreach (var (id, state) in rows)
-            {
-                await conn.ExecuteAsync($"""
-                    INSERT INTO connector_reset_jobs (id, tenant_id, tenant_slug, state, created_at, total_connectors, completed_connectors)
-                    VALUES ('{id}', '{TenantId}', 'sweep', '{state}', now(), 0, 0);
-                    """);
-            }
-        }
+        var rows = new List<(Guid Id, string State)>();
+        foreach (var state in Enum.GetNames<ConnectorResetJobState>())
+            rows.Add((await InsertResetAsync(state, "NULL", "1 minute"), state));
 
         await Sweep();
 
-        await using var read = await OpenSuperuserAsync();
         foreach (var (id, state) in rows)
         {
-            var after = await read.ScalarAsync<string?>($"SELECT state FROM connector_reset_jobs WHERE id = '{id}'");
             var wasLive = Enum.Parse<ConnectorResetJobState>(state).IsLive();
-            after.Should().Be(wasLive ? nameof(ConnectorResetJobState.Interrupted) : state, $"a {state} job");
+            (await ResetStateAsync(id)).Should().Be(
+                wasLive ? nameof(ConnectorResetJobState.Interrupted) : state, $"a {state} job");
         }
     }
 
-    private Task Sweep() =>
-        DatabaseInitializationExtensions.MarkInterruptedJobsAsync(
-            _database.MigratorConnectionString,
-            BackgroundJobLiveStates.ByTable,
-            NullLogger.Instance);
+    [Theory]
+    [InlineData("Pending")]
+    [InlineData("Running")]
+    public async Task ALiveResetWithARequest_IsLeftToTheJobLedgerAtAnyAge(string state)
+    {
+        var id = await InsertResetAsync(state, "'{}'", "30 days");
+
+        await Sweep();
+
+        (await ResetStateAsync(id)).Should().Be(state, "another process may be running it");
+    }
+
+    [Fact]
+    public async Task ASweepWithAnAgeLimit_LeavesAYoungerReset()
+    {
+        var young = await InsertResetAsync("Running", "NULL", "5 hours");
+        var old = await InsertResetAsync("Running", "NULL", "7 hours");
+
+        await Sweep(TimeSpan.FromHours(6));
+
+        (await ResetStateAsync(young)).Should().Be("Running", "the older version may still run it");
+        (await ResetStateAsync(old)).Should().Be("Interrupted");
+    }
+
+    private async Task<Guid> InsertResetAsync(string state, string request, string age)
+    {
+        var id = Guid.CreateVersion7();
+        await using var conn = await OpenSuperuserAsync();
+        await conn.ExecuteAsync($"""
+            INSERT INTO connector_reset_jobs (id, tenant_id, tenant_slug, state, created_at, total_connectors, completed_connectors, request_json)
+            VALUES ('{id}', '{TenantId}', 'sweep', '{state}', now() - interval '{age}', 0, 0, {request});
+            """);
+        return id;
+    }
+
+    private async Task<string?> ResetStateAsync(Guid id)
+    {
+        await using var conn = await OpenSuperuserAsync();
+        return await conn.ScalarAsync<string?>($"SELECT state FROM connector_reset_jobs WHERE id = '{id}'");
+    }
+
+    private Task Sweep(TimeSpan olderThan = default) =>
+        DatabaseInitializationExtensions.MarkInterruptedResetJobsAsync(
+            _database.MigratorConnectionString, olderThan, NullLogger.Instance);
 
     private Task<NpgsqlConnection> OpenSuperuserAsync() => OpenAsync(_database);
 

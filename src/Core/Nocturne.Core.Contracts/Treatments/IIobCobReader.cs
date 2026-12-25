@@ -13,9 +13,16 @@ public interface IIobCobReader
     const int CarbLookbackHours = 6;
 
     /// <summary>
+    /// Hours of insulin read before a reading at one time, and before the first tick of a series. The insulin action
+    /// time has no upper limit, so this is longer than a profile commonly sets, and a longer one is cut short.
+    /// </summary>
+    const int InsulinLookbackHours = 24;
+
+    /// <summary>
     /// The treatments that can still be on board at <paramref name="at"/>: boluses dated in the
-    /// look-back before it, temp basals that began early enough to still be running in it, the pump
-    /// suspensions over the time those temp basals are read over, and none after it.
+    /// look-back before it and extended ones still running at its start, temp basals that began early
+    /// enough to still be running in it, the pump suspensions over the time those temp basals are read
+    /// over, and none after it.
     /// </summary>
     Task<IobCobInputs> ReadInputsAsync(long at, CancellationToken ct = default);
 
@@ -29,6 +36,21 @@ public interface IIobCobReader
     /// <param name="at">The instant the totals are read at, in Unix milliseconds.</param>
     /// <param name="ct">Cancels the read.</param>
     Task<IobCobReading> ReadTotalAsync(long at, bool live, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live <see cref="ReadTotalAsync"/> calculated at <paramref name="now"/> and never answered from the
+    /// cache, for a caller that reads because something was just recorded. The answer replaces the cached one,
+    /// unless that one is of a later instant.
+    /// </summary>
+    Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default);
+
+    /// <summary>
+    /// The totals a device reported that hold at <paramref name="now"/>, as the live <see cref="ReadTotalAsync"/>
+    /// prefers them, and the temp basals it reads. For a reader the database hides the pump suspensions and the
+    /// therapy settings from, whose calculated total would differ from the owner's: where no device reported a
+    /// total it is unknown, never calculated. <see cref="IobCobReading.Inputs"/> holds nothing but the temp basals.
+    /// </summary>
+    Task<IobCobReading> ReadDeviceTotalsAsync(long now, CancellationToken ct = default);
 }
 
 /// <summary>The treatments the totals are calculated from.</summary>
@@ -43,10 +65,12 @@ public sealed record IobCobInputs(
 /// <param name="Inputs">The treatments the totals were calculated from.</param>
 public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs Inputs)
 {
+    /// <summary>The instant the totals were read at, in Unix milliseconds. Set by the reader.</summary>
+    public long At { get; init; }
+
     /// <summary>
-    /// Whether a bolus, a temp basal or a pump suspension that reaches the insulin window stood behind
-    /// <see cref="Iob"/>.
-    /// Set by the reader, which knows the window: <see cref="Inputs"/> holds temp basals from before it.
+    /// Whether insulin given or withheld recently, or earlier insulin that still acts, stood behind <see cref="Iob"/>.
+    /// Set by the reader: <see cref="Inputs"/> also holds insulin that ended its action long ago.
     /// </summary>
     public bool InsulinInWindow { get; init; }
 

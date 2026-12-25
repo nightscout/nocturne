@@ -86,9 +86,7 @@
   </CardHeader>
   <CardContent class="space-y-6">
     {#if loadError}
-      <p class="text-sm text-destructive">
-        The default profiles did not load: {loadError}
-      </p>
+      <p class="text-sm text-destructive">The default profiles did not load: {loadError}</p>
     {/if}
     {#each rows as { profile, isDefault } (profile.id)}
       <div class="space-y-3">
@@ -119,7 +117,8 @@
               onSave({
                 ...profile,
                 visual: { ...profile.visual, showEmergencyContacts: on },
-              })}
+              })
+            }
           />
         </div>
         <div class="space-y-1">

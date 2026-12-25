@@ -9,6 +9,7 @@ export interface YearCalendarDatum {
   averageGlucoseMgdl: number | null;
   totalBolusUnits: number | null;
   totalBasalUnits: number | null;
+  basalScheduleMissingHours: number;
   totalDailyDose: number | null;
   totalCarbs: number | null;
   timeInRangePercent: number | null;

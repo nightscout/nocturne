@@ -7,7 +7,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { unzipSync } from "fflate";
-import { ARTIFACTS_DIR, TARGETS, extensionZipName, filesUnder, packageVersion, sourceZipName } from "./archive.ts";
+import {
+  ARTIFACTS_DIR,
+  TARGETS,
+  extensionZipName,
+  filesUnder,
+  packageVersion,
+  sourceZipName,
+} from "./archive.ts";
 
 const version = packageVersion();
 const root = mkdtempSync(join(tmpdir(), "nocturne-source-"));
@@ -24,7 +31,9 @@ function pnpm(args: string[], cwd: string) {
 }
 
 try {
-  for (const [name, data] of Object.entries(unzipSync(readFileSync(join(ARTIFACTS_DIR, sourceZipName(version)))))) {
+  for (const [name, data] of Object.entries(
+    unzipSync(readFileSync(join(ARTIFACTS_DIR, sourceZipName(version))))
+  )) {
     if (name.endsWith("/")) continue;
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), data);
@@ -38,19 +47,24 @@ try {
   for (const target of TARGETS) {
     const built = filesUnder(join(root, "packages/browser-extension/dist", target));
     const packaged = new Map(
-      Object.entries(unzipSync(readFileSync(join(ARTIFACTS_DIR, extensionZipName(target, version))))),
+      Object.entries(
+        unzipSync(readFileSync(join(ARTIFACTS_DIR, extensionZipName(target, version))))
+      )
     );
     for (const name of new Set([...built.keys(), ...packaged.keys()])) {
       const a = built.get(name);
       const b = packaged.get(name);
       if (!a || !b || Buffer.compare(a, b) !== 0) {
         differences++;
-        console.error(`${target}: ${name} ${!a ? "is only in the store zip" : !b ? "is only in the rebuild" : "differs"}`);
+        console.error(
+          `${target}: ${name} ${!a ? "is only in the store zip" : !b ? "is only in the rebuild" : "differs"}`
+        );
       }
     }
     console.log(`${target}: compared ${built.size} files`);
   }
-  if (differences > 0) throw new Error(`The rebuild differs from the store zips in ${differences} files`);
+  if (differences > 0)
+    throw new Error(`The rebuild differs from the store zips in ${differences} files`);
   console.log("The source package rebuilds the store zips exactly.");
 } finally {
   if (keep) console.log(`Kept ${root}`);

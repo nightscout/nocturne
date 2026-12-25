@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
@@ -48,6 +49,36 @@ public static class ApsStoredColumns
         return unreadable
             ? null
             : FreshestCommand(new OpenApsStatus { Suggested = suggested, Enacted = enacted });
+    }
+
+    /// <summary>The keys Trio sends a command's target under when it sends no <c>targetBG</c>, in the order they are read.</summary>
+    public const string CurrentTargetName = "current_target";
+
+    /// <inheritdoc cref="CurrentTargetName"/>
+    public const string TargetBgName = "target_bg";
+
+    /// <summary>
+    /// A command's target below this is in mmol/L. Trio converts <c>current_target</c>, but not <c>bg</c> or
+    /// <c>eventualBG</c>, when the app is set to mmol/L, and names no unit, so only the value tells: no target is this
+    /// low in mg/dL or this high in mmol/L.
+    /// </summary>
+    public const double MmolTargetCeiling = 30;
+
+    /// <summary>
+    /// The glucose target of <paramref name="command"/> in mg/dL: the first of <c>targetBG</c>,
+    /// <see cref="CurrentTargetName"/> and <see cref="TargetBgName"/> that is a positive number. Null when none is.
+    /// </summary>
+    public static double? TargetMgdl(OpenApsSuggested? command)
+    {
+        double?[] sent = [command?.TargetBG, Extra(CurrentTargetName), Extra(TargetBgName)];
+        return sent.FirstOrDefault(target => target > 0) is { } found
+            ? GlucoseUnits.ToMgdl(found, found < MmolTargetCeiling ? GlucoseUnit.Mmol : GlucoseUnit.MgDl)
+            : null;
+
+        double? Extra(string name) =>
+            command?.ExtensionData?.GetValueOrDefault(name) is { ValueKind: JsonValueKind.Number } number
+                ? ParseNumber(number.GetRawText())
+                : null;
     }
 
     /// <summary>The slim projection of <paramref name="aps"/> the series reads carry (<see cref="ApsIobCobPoint"/>).</summary>
@@ -102,10 +133,7 @@ public static class ApsStoredColumns
     /// to zero is zero.
     /// </summary>
     public static double? ParseNumber(string? text) =>
-        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cob)
-        && double.IsFinite(cob)
-            ? cob
-            : null;
+        SourceNumber.TryParseInvariant(text, out var number) ? number : null;
 
     private static string? LoopIobTimestamp(string? json)
     {
@@ -131,6 +159,48 @@ public static class ApsStoredColumns
                 && cob.TryGetProperty(TimestampName, out var timestamp)
                     ? TextOf(timestamp)
                     : null;
+        }
+    }
+
+    /// <summary>
+    /// How the cycle of a stored Loop status failed (<see cref="DeviceStatusJson.LoopFailure"/>), and Loop's own
+    /// words for it when it gave any. Null when it did not fail.
+    /// </summary>
+    public static (LoopFailureKind Kind, string? Reason)? LoopFailure(string? loopJson)
+    {
+        if (ParseNode(loopJson) is not { } loop || DeviceStatusJson.LoopFailure(loop) is not { } kind)
+            return null;
+
+        var reason = kind == LoopFailureKind.Reported ? loop["failureReason"]!.ToString() : null;
+        return (kind, string.IsNullOrWhiteSpace(reason) ? null : reason);
+    }
+
+    /// <summary>
+    /// When the command <paramref name="aps"/> reports as enacted was enacted. Uploaders send the last enacted
+    /// command again with every status (<see cref="FreshestCommand"/>), so it is the command's own time, as the v2
+    /// properties read it. The status dates a command that gives no time, one that cannot be read, or one after
+    /// <paramref name="latestCredible"/> (<see cref="DeviceClockSkew.LatestCredible"/>).
+    /// </summary>
+    public static long EnactedMills(ApsSnapshot aps, DateTime latestCredible)
+    {
+        var own = aps.AidAlgorithm == AidAlgorithm.Loop
+            ? ParseNode(aps.LoopJson)?["enacted"] is JsonObject loopCommand ? DeviceStatusJson.LoopEnactedMoment(loopCommand) : null
+            : ParseNode(aps.EnactedJson) is { } command ? DeviceStatusJson.OpenApsEnactedMoment(command) : null;
+        return own is { } mills && mills <= latestCredible.ToMills() ? mills : aps.Mills;
+    }
+
+    private static JsonObject? ParseNode(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+
+        try
+        {
+            return JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

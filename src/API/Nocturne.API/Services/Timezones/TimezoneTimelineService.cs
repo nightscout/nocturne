@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -69,13 +70,21 @@ public class TimezoneTimelineService : ITimezoneTimelineService
         if (await db.TimezoneTimeline.AnyAsync(cancellationToken))
             return false;
 
+        if (TimeZoneHelper.ToIanaIdOrNull(ianaTimezone) is not { } zone)
+        {
+            _logger.LogWarning(
+                "Did not seed the timezone timeline of tenant {TenantId}: {Timezone} names no known zone",
+                tenantId, ianaTimezone);
+            return false;
+        }
+
         var origin = new TimezoneTimelineEntity
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
             // Cover all history before any later move/trip entry.
             EffectiveFrom = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Unspecified),
-            Timezone = ianaTimezone,
+            Timezone = zone,
             CreatedAt = _time.GetUtcNow().UtcDateTime,
             UpdatedAt = _time.GetUtcNow().UtcDateTime,
         };
@@ -84,7 +93,7 @@ public class TimezoneTimelineService : ITimezoneTimelineService
         await db.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
-            "Seeded timezone timeline origin {Timezone} for tenant {TenantId}", ianaTimezone, tenantId);
+            "Seeded timezone timeline origin {Timezone} for tenant {TenantId}", zone, tenantId);
         return true;
     }
 

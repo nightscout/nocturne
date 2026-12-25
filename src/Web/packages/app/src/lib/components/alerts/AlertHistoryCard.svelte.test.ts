@@ -31,7 +31,7 @@ function history(over: Partial<AlertHistoryResponse> = {}): AlertHistoryResponse
 
 describe("AlertHistoryCard", () => {
   it("renders the card title and description", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: null,
       page: 1,
       loading: false,
@@ -45,7 +45,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("shows empty state when no history", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: null,
       page: 1,
       loading: false,
@@ -57,7 +57,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("shows empty state with empty items array", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: history({ items: [], totalCount: 0, totalPages: 0 }),
       page: 1,
       loading: false,
@@ -68,7 +68,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("renders history items in a table", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: history({
         items: [
           excursion({
@@ -89,7 +89,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("renders table headers", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: history(),
       page: 1,
       loading: false,
@@ -104,7 +104,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("does not show pagination for single page", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: history(),
       page: 1,
       loading: false,
@@ -116,7 +116,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("shows pagination when multiple pages exist", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: history({ totalCount: 25, totalPages: 3, page: 2 }),
       page: 2,
       loading: false,
@@ -129,7 +129,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("disables Previous button on first page", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: history({ totalCount: 20, totalPages: 2, page: 1 }),
       page: 1,
       loading: false,
@@ -140,7 +140,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("disables Next button on last page", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: history({ totalCount: 20, totalPages: 2, page: 2 }),
       page: 2,
       loading: false,
@@ -151,7 +151,7 @@ describe("AlertHistoryCard", () => {
   });
 
   it("states that an alert closed because it had no usable data for 24 hours", async () => {
-    render(AlertHistoryCard, {
+    await render(AlertHistoryCard, {
       history: history({
         items: [
           excursion({ resolutionReason: "hold-bound" }),

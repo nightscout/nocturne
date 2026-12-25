@@ -13,5 +13,5 @@
 </script>
 
 {#if wrapped.year}
-  <WrappedEntryPrompt year={wrapped.year} final={wrapped.final} />
+  <WrappedEntryPrompt year={wrapped.year} />
 {/if}

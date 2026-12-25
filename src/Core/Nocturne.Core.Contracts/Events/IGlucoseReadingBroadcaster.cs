@@ -8,7 +8,8 @@ namespace Nocturne.Core.Contracts.Events;
 /// </summary>
 /// <remarks>
 /// Fired from the sensor glucose repository for <see cref="V4.WriteOrigin.Live"/> creates only, with the
-/// readings that survive canonical stream selection and are newer than the tenant's last reading.
+/// readings that survive canonical stream selection, are newer than the tenant's last reading and are
+/// dated no later than <see cref="Models.DeviceClockSkew.LatestCredible"/>.
 /// </remarks>
 public interface IGlucoseReadingBroadcaster
 {

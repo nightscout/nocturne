@@ -222,10 +222,6 @@ public class OidcControllerRecoveryLinkTests : IDisposable
             (await _loginCodes.FindLiveAsync(db, adminCode, [LoginCodePurpose.Recovery])).Should().BeNull();
         _controller.HttpContext.Response.Headers.SetCookie
             .Should().Contain(h => h!.StartsWith($"{RecoverySession.CookieName}=;", StringComparison.Ordinal));
-        _auditService.Verify(a => a.LogAsync(
-            AuthAuditEventType.OidcIdentityLinked, _subjectId, true,
-            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
     }
 
     [Fact]

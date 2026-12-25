@@ -52,14 +52,17 @@ export function findSessionJob(history: MigrationJobInfo[] | undefined): string 
   return resumable ? sessionJobId : undefined;
 }
 
+/** The migration a reload of setup goes on watching, or undefined. It never starts one. */
+export async function resumeMigration(): Promise<string | undefined> {
+  return findSessionJob(await fresh(migrationRemote.getHistory()));
+}
+
 /**
  * Attaches this session to a migration, starting one from the saved connector when
  * {@link findSessionJob} finds none this session may claim.
  */
 export async function startOrResumeMigration(connectorName: string): Promise<string | undefined> {
-  const history = await fresh(migrationRemote.getHistory());
-
-  const existing = findSessionJob(history);
+  const existing = await resumeMigration();
   if (existing) return existing;
 
   const job = await migrationRemote.startFromConnector(connectorName);

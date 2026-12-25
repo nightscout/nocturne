@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "name": "supersedes-release-from-a-less-severe-rule",
+  "description": "a critical alert an open warning silenced before severities were compared is released and re-notified while the warning is still open; an equally severe rule silences it until Do Not Disturb keeps that rule's alert from being sent",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000001",
+      "condition_met": true,
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000002": [
+            "00000000-0000-0000-0000-000000000001"
+          ]
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000002"
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000001",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000002": [
+              "00000000-0000-0000-0000-000000000001"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000002"
+          ],
+          "severities": {
+            "00000000-0000-0000-0000-000000000001": "critical",
+            "00000000-0000-0000-0000-000000000002": "warning"
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:02:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000001",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000002": [
+              "00000000-0000-0000-0000-000000000001"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000002"
+          ],
+          "severities": {
+            "00000000-0000-0000-0000-000000000001": "critical",
+            "00000000-0000-0000-0000-000000000002": "warning"
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:03:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000001",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000002": [
+              "00000000-0000-0000-0000-000000000001"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000002"
+          ],
+          "severities": {
+            "00000000-0000-0000-0000-000000000001": "warning",
+            "00000000-0000-0000-0000-000000000002": "warning"
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:04:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000001",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000002": [
+              "00000000-0000-0000-0000-000000000001"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000002"
+          ],
+          "severities": {
+            "00000000-0000-0000-0000-000000000001": "warning",
+            "00000000-0000-0000-0000-000000000002": "warning"
+          },
+          "muted": [
+            "00000000-0000-0000-0000-000000000002"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -64,9 +64,9 @@ public class StatusService : IStatusService
     public static string SystemStatusCacheKey(string tenantId) => $"status:system:{tenantId}";
 
     /// <summary>
-    /// Whether the caller may see thresholds derived from the tenant's alert rules. A share cannot
-    /// read <c>alert_rules</c> and an anonymous caller is held to the same view, so both resolve
-    /// the configured defaults. Also the cache's one caller-dependent dimension.
+    /// Whether the caller may see thresholds derived from the tenant's alert rules. A share,
+    /// whatever its scopes, and an anonymous caller resolve the configured defaults. Also the
+    /// cache's one caller-dependent dimension.
     /// </summary>
     private bool ReadsAlertRules =>
         !_categoryReadContext.IsShare && _httpContextAccessor.HttpContext?.IsAuthenticated() == true;
@@ -135,7 +135,7 @@ public class StatusService : IStatusService
             };
         }
 
-        // Not an ITenantCache key: the response varies by authentication, not by readable rows (CLAUDE.md, PHI cache invariant).
+        // Not an ITenantCache key, for the reason its remarks give.
         var demoSuffix = _demoModeService.IsEnabled ? ":demo" : "";
         var rulesSuffix = ReadsAlertRules ? "" : ":defaults";
         var cacheKey = SystemStatusCacheKey(TenantCacheId) + demoSuffix + rulesSuffix;
@@ -193,9 +193,8 @@ public class StatusService : IStatusService
             nextVisitorResetAt = demoConfig?.NextVisitorResetAt is { } visitorReset && visitorReset > serverTime ? visitorReset : null;
         }
 
-        // Resolve whether this tenant grants anonymous read access (its public subject carries a
-        // read permission). Tenant-level and caller-independent, so safe to include in the cached
-        // per-tenant response; the web app uses it to gate anonymous dashboard access.
+        // Tenant-level and caller-independent, so safe to include in the cached per-tenant response;
+        // the web app uses it to gate anonymous dashboard access.
         var anonymousReadAccess = false;
         var publicTenantId = _tenantAccessor.Context?.TenantId;
         if (publicTenantId.HasValue)
@@ -203,7 +202,7 @@ public class StatusService : IStatusService
             try
             {
                 var publicAccess = await _publicAccessCacheService.GetPublicAccessAsync(publicTenantId.Value);
-                anonymousReadAccess = publicAccess is not null && GrantsReadAccess(publicAccess.EffectivePermissions);
+                anonymousReadAccess = publicAccess is { SharedCategories.Count: > 0 };
             }
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
@@ -244,19 +243,6 @@ public class StatusService : IStatusService
 
         return new CacheResult<StatusResponse>(response, thresholdsDegraded ? null : ttl);
     }
-
-    // Permissions that grant read access to dashboard data. Mirrors the web app's
-    // GLUCOSE_READ_PERMISSIONS so the per-tenant anonymousReadAccess flag matches the client's
-    // view of whether an anonymous visitor can see the dashboard (public tenants grant the Public
-    // subject granular scopes such as glucose.readwrite, not just the coarse readable/api:*:read).
-    private static readonly string[] ReadPermissions =
-        ["*", "api:*", "api:*:read", "readable", "glucose.read", "glucose.readwrite", "health.read", "health.readwrite"];
-
-    /// <summary>
-    /// Returns whether a permission set grants read access to dashboard data.
-    /// </summary>
-    private static bool GrantsReadAccess(IEnumerable<string> permissions)
-        => permissions.Any(p => ReadPermissions.Contains(p));
 
     /// <summary>
     /// Get the build timestamp stamped into the image at build time, or null if unstamped
@@ -586,7 +572,7 @@ public class StatusService : IStatusService
                 Authorization = GetAuthorizationInfo(),
                 Permissions = GetApiPermissions(),
                 UptimeMs = (long)(_time.GetUtcNow().UtcDateTime - ProcessStartUtc).TotalMilliseconds,
-                Collections = GetAvailableCollections(),
+                Collections = [.. LegacyStorageReadScopes.Collections],
                 ApiVersions = GetSupportedApiVersions(),
             },
         };
@@ -787,23 +773,6 @@ public class StatusService : IStatusService
             ["settings:read"] = true,
             ["settings:write"] = false,
             ["admin"] = false,
-        };
-    }
-
-    /// <summary>
-    /// Get list of available API collections
-    /// </summary>
-    private static List<string> GetAvailableCollections()
-    {
-        return new List<string>
-        {
-            "entries",
-            "treatments",
-            "profile",
-            "devicestatus",
-            "food",
-            "settings",
-            "activity",
         };
     }
 

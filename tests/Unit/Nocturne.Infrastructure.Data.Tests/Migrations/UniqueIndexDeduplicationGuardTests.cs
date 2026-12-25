@@ -5,17 +5,28 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
 /// <summary>
 /// Migrations run on API startup, so a unique index that trips over rows an upgrading instance
-/// already holds fails the chain and crash-loops the API with no self-service recovery. A
-/// migration adding one to a table it did not create in the same migration must therefore remove
-/// the duplicate losers first.
+/// already holds fails the chain and crash-loops the API with no self-service recovery; an instance
+/// upgrading across several versions is the likeliest to hold them. Every unique index or key over a
+/// table the migration did not create therefore ships with a cleanup earlier in the same <c>Up</c>
+/// that soft-deletes (or deletes) all but the winner of each duplicate key, per tenant where the table
+/// is under row level security. A table the migration creates holds no rows and needs none.
 /// <para>
-/// The check is presence and ordering within <c>Up</c>: at least one live duplicate-ranking
-/// statement ahead of the first unique index. It does not prove the SQL is correct, and does not
-/// pair each index with its own cleanup — reviewers do that. It matches only the house idiom
-/// (<c>row_number() OVER (PARTITION BY …)</c> feeding a soft delete or a delete), so a cleanup
-/// written some other way reports as an offender; widen the migration to the idiom rather than
-/// the guard to the migration. The shapes it cannot see are listed under "Unique indexes over
-/// existing data" in CLAUDE.md, where the authors it is a backstop for will read them.
+/// This guard is a backstop. It checks presence and ordering within <c>Up</c>: at least one live
+/// duplicate-ranking statement ahead of the first unique index. One cleanup, even of an unrelated
+/// table, clears every index in the migration, and nothing here proves the SQL correct; reviewers do
+/// that. It matches only the house idiom (<c>row_number() OVER (PARTITION BY …)</c> feeding a soft
+/// delete or a delete), so a cleanup written some other way reports as an offender; widen the
+/// migration to the idiom rather than the guard to the migration.
+/// </para>
+/// <para>
+/// Review also has to catch what it cannot see: a <c>CREATE TABLE IF NOT EXISTS</c> naming a table that
+/// already exists, which takes the new-table exemption; an unnamed <c>CREATE UNIQUE INDEX ON …</c>; a
+/// cleanup that cannot run, such as one inside <c>IF false</c>.
+/// </para>
+/// <para>
+/// No migration the guard judges exercises <see cref="FluentUniqueIndex"/> (its live matches are all on
+/// tables created in the same migration) or <see cref="SqlUniqueIndex"/> (no live match), so breaking
+/// either leaves the suite green.
 /// </para>
 /// </summary>
 [Trait("Category", "Unit")]

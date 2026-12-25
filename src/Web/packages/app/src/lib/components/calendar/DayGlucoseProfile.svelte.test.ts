@@ -17,7 +17,7 @@ const readings = [
 ];
 
 async function lineRightEdge(props: Parameters<typeof render<typeof DayGlucoseProfile>>[1]) {
-  const { container } = render(DayGlucoseProfile, props);
+  const { container } = await render(DayGlucoseProfile, props);
   await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
   const box = (container.querySelector("svg path.lc-area-line") as SVGGraphicsElement).getBBox();
   const plotWidth = container.querySelector("svg")!.getBoundingClientRect().width - 2;
@@ -49,14 +49,16 @@ describe("DayGlucoseProfile", () => {
   });
 
   it("says there is no data when there are no readings", async () => {
-    render(DayGlucoseProfile, { props: { entries: [], day: longDay, date: "Tuesday, Jun 10" } });
+    await render(DayGlucoseProfile, {
+      props: { entries: [], day: longDay, date: "Tuesday, Jun 10" },
+    });
 
     await expect.element(page.getByText("No data")).toBeVisible();
   });
 
   it("calls onclick when the day is clicked", async () => {
     let clicks = 0;
-    render(DayGlucoseProfile, {
+    await render(DayGlucoseProfile, {
       props: { entries: readings, day: longDay, date: "Tuesday, Jun 10", onclick: () => clicks++ },
     });
 
@@ -68,7 +70,7 @@ describe("DayGlucoseProfile", () => {
 
 describe("DayGlucoseProfile summary", () => {
   it("names what the trace opens, and counts its readings", async () => {
-    const { container } = render(DayGlucoseProfile, {
+    const { container } = await render(DayGlucoseProfile, {
       props: { entries: readings, day: longDay, date: "Tuesday, Jun 10" },
     });
 
@@ -85,7 +87,7 @@ describe("DayGlucoseProfile summary", () => {
 
 describe("DayGlucoseProfile ceiling", () => {
   async function lineHeight(ceiling: number) {
-    const { container } = render(DayGlucoseProfile, {
+    const { container } = await render(DayGlucoseProfile, {
       props: { entries: readings, day: longDay, date: "Tuesday, Jun 10", ceiling },
     });
     await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();

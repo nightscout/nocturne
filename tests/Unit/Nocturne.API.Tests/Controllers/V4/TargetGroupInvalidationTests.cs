@@ -18,7 +18,6 @@ public class TargetGroupInvalidationTests
 
     [Theory]
     [InlineData(nameof(StatisticsController.GetRangeAnalytics))]
-    [InlineData(nameof(StatisticsController.GetPeriodComparison))]
     [InlineData(nameof(StatisticsController.GetMultiPeriodStatistics))]
     public void SettingTheGroup_RefreshesTheStatisticsJudgedAgainstIt(string read)
     {

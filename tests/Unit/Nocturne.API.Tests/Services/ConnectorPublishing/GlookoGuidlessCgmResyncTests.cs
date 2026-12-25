@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -41,13 +42,13 @@ public sealed class GlookoGuidlessCgmResyncTests : IDisposable
 
     public GlookoGuidlessCgmResyncTests()
     {
-        var audit = new SystemAuditContext();
+        var audit = new AuditContext { IsSystem = true };
         _publisher = new GlucosePublisher(
             Mock.Of<IEntryService>(),
             Mock.Of<IDecomposedEntryKeys>(),
             new SensorGlucoseRepository(
                 new TestNocturneDbContextFactory(_store.Context), Mock.Of<IDuplicateLinker>(), audit,
-                NullLogger<SensorGlucoseRepository>.Instance),
+                NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),
             Mock.Of<IPatientDeviceStamper>(),

@@ -7,7 +7,7 @@
   import CircleDashed from "@lucide/svelte/icons/circle-dashed";
   import { GoalOutcome } from "@nocturne/api-client";
   import { textureBackground } from "@nocturne/charts/core";
-  import { isJudged, pinLabel, type PinnedGoal } from "./goal-phrases.svelte.js";
+  import { pinHead, pinLabel, type PinnedGoal } from "./goal-phrases.svelte.js";
 
   interface Props {
     goal: PinnedGoal;
@@ -30,8 +30,7 @@
   const value = $derived(goal.progress?.value);
   const filled = $derived(value == null ? null : along(value));
   const pinned = $derived(along(goal.value));
-  const judged = $derived(isJudged(goal));
-  const met = $derived(judged && goal.progress?.met === true);
+  const head = $derived(pinHead(goal));
   const hatch = $derived(
     goal.progress?.outcome === GoalOutcome.TooLittleData ? textureBackground("limited-data") : null
   );
@@ -45,7 +44,7 @@
   aria-hidden={decorative ? "true" : undefined}
   class="relative block w-full {size === 'sm' ? 'h-4' : 'h-5'} {className}"
   data-testid="goal-pin"
-  data-head={!judged ? "dashed" : met ? "filled" : "hollow"}
+  data-head={head}
 >
   <span
     class="absolute inset-x-0 top-1/2 block h-2 -translate-y-1/2 overflow-hidden rounded-full bg-muted
@@ -70,12 +69,12 @@
       aria-hidden="true"
       data-testid="goal-pin-mark"
     >
-      {#if judged}
+      {#if head !== "dashed"}
         <span
           class="shrink-0 rounded-full border-2 border-foreground {size === 'sm'
             ? 'size-2.5'
             : 'size-3'}
-            {met ? 'bg-foreground' : 'bg-background'}"
+            {head === 'filled' ? 'bg-foreground' : 'bg-background'}"
         ></span>
       {:else}
         <span

@@ -31,7 +31,8 @@
   list="{id}-categories"
   value={value ?? ""}
   oninput={(event) =>
-    onchange(event.currentTarget.value.trim() === "" ? undefined : event.currentTarget.value)}
+    onchange(event.currentTarget.value.trim() === "" ? undefined : event.currentTarget.value)
+  }
   {disabled}
   autocomplete="off"
   aria-invalid={invalid}

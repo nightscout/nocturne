@@ -1,13 +1,16 @@
 <script lang="ts">
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass } from "@nocturne/ui/glucose";
-  import { formatGlucoseDelta, relativeAge, bgText } from "#lib/utils/formatting.js";
+  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
+  import { formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
-  import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
+  import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
-  import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
+  import {
+    displayedGlucose,
+    isCurrentReadingStale,
+  } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
@@ -22,20 +25,26 @@
 
   // Get direction info for arrow display
   const glucose = displayedGlucose(realtimeStore);
-  const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
 
   // This header is the glucose surface on a phone unless the Current Glucose widget is showing —
   // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
   const value = $derived(glucose.value);
-  const lastUpdated = $derived(realtimeStore?.lastUpdated ?? 0);
+  const lastUpdated = $derived(realtimeStore?.lastUpdated ?? null);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
-  const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));
-  const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
+  const displayCurrentBG = $derived(
+    value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
+  );
+  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const readingText = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+    glucoseReadingText(
+      glucose,
+      units,
+      (realtimeStore?.currentReadingLoaded ?? true) && !isStale && !isDisconnected
+    )
   );
   const statusText = $derived(
     isDisconnected ? "Connection error" : relativeAge(lastUpdated, { now, fallback: "Unknown" })
@@ -84,9 +93,14 @@
 
   <!-- Current BG display on the right -->
   {#if realtimeStore}
-    <div class="flex items-center gap-2">
+    <div class="first-reading flex items-center gap-2">
       {#if value === null && !isLoading}
-        <span class="sr-only">No glucose reading</span>
+        <GlucoseUnavailable
+          class="sr-only"
+          refused={glucose.readRefused}
+          failed={glucose.readFailed}
+          empty="No glucose reading"
+        />
       {/if}
       <GlucoseValueIndicator
         displayValue={displayCurrentBG}
@@ -104,9 +118,9 @@
            reading that is no longer current. -->
       {#if value !== null && !isStale}
         <div class="flex flex-col items-center text-xs">
-          <span class={deltaColorClass(glucose.direction)}>
-            {#if directionInfo.icon}
-              {@const Icon = directionInfo.icon}
+          <span class={deltaColorClass(direction)}>
+            {#if direction !== null}
+              {@const Icon = getDirectionInfo(direction).icon}
               <Icon class="w-4 h-4" />
             {/if}
           </span>

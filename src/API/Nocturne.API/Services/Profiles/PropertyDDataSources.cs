@@ -35,14 +35,17 @@ internal static class PropertyDDataSources
     };
 
     /// <summary>
-    /// The collections <paramref name="requested"/> needs; everything when null or when a name is
-    /// not mapped, so a property added without an entry reads full data.
+    /// The collections every property together needs. A property added without an entry is missing its data
+    /// here; <c>PropertiesDDataLoadingTests.EveryPropertyBuilt_HasASourceEntry</c> fails on one its data
+    /// builds, so a property built only in some conditions needs those in that test's data.
     /// </summary>
-    internal static DDataCollections For(IReadOnlyCollection<string>? requested)
-    {
-        if (requested is null)
-            return DDataCollections.All;
+    internal static readonly DDataCollections EveryProperty = For(Sources.Keys);
 
+    /// <summary>
+    /// The collections <paramref name="requested"/> needs; everything when a name is not mapped.
+    /// </summary>
+    internal static DDataCollections For(IReadOnlyCollection<string> requested)
+    {
         var needed = DDataCollections.None;
         foreach (var name in requested)
             needed |= Sources.GetValueOrDefault(name, DDataCollections.All);

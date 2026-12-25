@@ -29,13 +29,7 @@ public class HostLocalTimestampParseGuardTests
 {
     private static readonly string[] ScannedTrees = ["src/API", "src/Core", "src/Connectors"];
 
-    private static readonly AllowedSite[] Allowed =
-    [
-        new("src/API/Nocturne.API/Controllers/V1/EntriesController.cs", "IfModifiedSince",
-            "an HTTP-date always names GMT, so the host zone never applies"),
-        new("src/API/Nocturne.API/Controllers/V1/ProfileController.cs", "IfModifiedSince",
-            "an HTTP-date always names GMT, so the host zone never applies"),
-    ];
+    private static readonly AllowedSite[] Allowed = [];
 
     private const string StylesType = "System.Globalization.DateTimeStyles";
 

@@ -93,9 +93,8 @@
   {:else}
     {#if heldNotOffered.length > 0}
       <p class="text-sm text-muted-foreground">
-        The team has roles that you cannot give: {formatList(
-          heldNotOffered.flatMap((r) => r.name ?? [])
-        )}. If you save, the team loses them.
+        The team has roles that you cannot give:
+        {formatList(heldNotOffered.flatMap((r) => r.name ?? []))}. If you save, the team loses them.
       </p>
     {/if}
 

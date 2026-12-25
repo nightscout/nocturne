@@ -107,7 +107,8 @@ public class SleepController : ControllerBase
     /// retried batch is idempotent. A session matching one the user deleted is left out of the
     /// write and of the response, where the single create answers `409 Conflict`. On a concurrent
     /// insert conflict the request fails with `409 Conflict`; sessions upserted before it stay saved,
-    /// and retrying the whole batch is safe.
+    /// and retrying the whole batch is safe. A session that ends before it starts, or is invalid in
+    /// another way, refuses the whole batch with `400 Bad Request` naming its index, and nothing is saved.
     /// </summary>
     /// <remarks>
     /// Sessions are upserted one by one with the same dedup semantics as the single create, so a

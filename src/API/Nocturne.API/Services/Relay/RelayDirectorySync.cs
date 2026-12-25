@@ -54,7 +54,9 @@ public sealed class RelayDirectorySync(
 
     internal async Task SyncAsync(CancellationToken ct)
     {
-        var (hellos, discord) = chat.Snapshot();
+        if (chat.Snapshot() is not var (hellos, discord))
+            return;
+
         if (hellos != _savedHello)
         {
             await store.SaveHelloAsync(discord, ct);
@@ -78,7 +80,7 @@ public sealed class RelayDirectorySync(
                 logger.LogWarning("The relay did not remove a Discord link this instance no longer holds: {Error}", answer.Error);
         }
 
-        var links = chat.Snapshot().Discord?.Links.ToHashSet(StringComparer.Ordinal) ?? [];
+        var links = chat.Discord?.Links.ToHashSet(StringComparer.Ordinal) ?? [];
         foreach (var proof in await store.ReadProofsAsync(time.GetUtcNow(), ct))
         {
             if (links.Contains(proof.UserId))

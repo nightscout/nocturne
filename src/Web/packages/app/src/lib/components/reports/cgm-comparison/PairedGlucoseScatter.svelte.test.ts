@@ -11,7 +11,7 @@ const pairs = [
 
 describe("PairedGlucoseScatter", () => {
   it("draws every pair as one subpath of a single mark", async () => {
-    render(PairedGlucoseScatter, { props: { pairs, nameA: "Sensor A", nameB: "Sensor B" } });
+    await render(PairedGlucoseScatter, { props: { pairs, nameA: "Sensor A", nameB: "Sensor B" } });
 
     const points = page.getByTestId("paired-points");
     await expect.element(points).toBeInTheDocument();
@@ -22,14 +22,16 @@ describe("PairedGlucoseScatter", () => {
   });
 
   it("labels each axis with its device", async () => {
-    render(PairedGlucoseScatter, { props: { pairs, nameA: "Sensor A", nameB: "Sensor B" } });
+    await render(PairedGlucoseScatter, { props: { pairs, nameA: "Sensor A", nameB: "Sensor B" } });
 
     await expect.element(page.getByText(/Vertical: Sensor A/)).toBeVisible();
     await expect.element(page.getByText(/Horizontal: Sensor B/)).toBeVisible();
   });
 
   it("draws no subpaths when there are no pairs", async () => {
-    render(PairedGlucoseScatter, { props: { pairs: [], nameA: "Sensor A", nameB: "Sensor B" } });
+    await render(PairedGlucoseScatter, {
+      props: { pairs: [], nameA: "Sensor A", nameB: "Sensor B" },
+    });
 
     const d = (await page.getByTestId("paired-points").element()).getAttribute("d") ?? "";
     expect(d).toBe("");
@@ -38,11 +40,11 @@ describe("PairedGlucoseScatter", () => {
 
 describe("PairedGlucoseScatter summary", () => {
   it("says what the plot compares and how many pairs it draws", async () => {
-    render(PairedGlucoseScatter, { props: { pairs, nameA: "Sensor A", nameB: "Sensor B" } });
+    await render(PairedGlucoseScatter, { props: { pairs, nameA: "Sensor A", nameB: "Sensor B" } });
 
     await expect
       .element(page.getByTestId("chart-summary"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Scatter plot of 3 paired readings: Sensor A on the vertical axis against Sensor B on the horizontal axis, with a line where they agree."
       );
   });

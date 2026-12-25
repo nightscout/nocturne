@@ -53,7 +53,7 @@ public class ConnectorRetryLoopTests
     }
 
     [Fact]
-    public async Task RunAsync_RetryImmediately_SpendsAnAttemptWithoutDelaying()
+    public async Task RunAsync_RetryImmediatelyEveryTime_EndsAfterOneStepBeyondTheBudget()
     {
         var delays = new RecordingRetryDelayStrategy();
         var announced = new List<int>();
@@ -72,8 +72,50 @@ public class ConnectorRetryLoopTests
             announced.Add);
 
         result.Should().BeNull();
-        spent.Should().Equal([0, 1, 2], "an immediate retry still consumes an attempt, so the run terminates");
+        spent.Should().Equal([0, 1, 2, 3], "an immediate retry consumes an attempt, and the budget is extended once");
         delays.DelayedAttempts.Should().BeEmpty();
         announced.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task RunAsync_RetryImmediatelyOnTheLastAttempt_RunsTheStepOnceMore(int maxAttempts)
+    {
+        var delays = new RecordingRetryDelayStrategy();
+        var budget = Math.Max(1, maxAttempts);
+
+        var result = await ConnectorRetryLoop.RunAsync<string>(
+            (attempt, _) => Task.FromResult(
+                attempt < budget - 1 ? RetryStep<string>.RetryAfterDelay
+                : attempt == budget - 1 ? RetryStep<string>.RetryImmediately
+                : RetryStep<string>.Complete("repaired")),
+            delays,
+            maxAttempts,
+            _ => null,
+            CancellationToken.None);
+
+        result.Should().Be("repaired");
+        delays.DelayedAttempts.Should().Equal(Enumerable.Range(0, budget - 1));
+    }
+
+    [Fact]
+    public async Task RunAsync_AFailureOfTheExtraAttempt_EndsTheRunWithoutADelay()
+    {
+        var delays = new RecordingRetryDelayStrategy();
+        var steps = 0;
+
+        var result = await ConnectorRetryLoop.RunAsync<string>(
+            (_, _) => Task.FromResult(
+                ++steps == 1 ? RetryStep<string>.RetryImmediately : RetryStep<string>.RetryAfterDelay),
+            delays,
+            maxAttempts: 1,
+            _ => "exhausted",
+            CancellationToken.None);
+
+        result.Should().Be("exhausted");
+        steps.Should().Be(2);
+        delays.DelayedAttempts.Should().BeEmpty();
     }
 }

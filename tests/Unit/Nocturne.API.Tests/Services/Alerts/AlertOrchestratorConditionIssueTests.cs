@@ -9,6 +9,7 @@ using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Tests.Services.BackgroundServices;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Services;
@@ -244,6 +245,30 @@ public class AlertOrchestratorConditionIssueTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>The notice stands until the clock has passed what is ahead, so it needs the largest of them.</summary>
+    [Theory]
+    [InlineData(10, 60)]
+    [InlineData(60, 10)]
+    public async Task Of_two_rules_that_read_one_fact_ahead_of_the_clock_the_one_further_ahead_is_reported(int first, int second)
+    {
+        var harness = new Harness();
+        static AlertEngineEvaluation Ahead(int minutes) =>
+            new() { ConditionUnknown = true, ClockAnomalies = [new("state_span", TimeSpan.FromMinutes(minutes))] };
+        harness.Engine
+            .SetupSequence(e => e.EvaluateRuleAsync(It.IsAny<AlertRuleSnapshot>(), It.IsAny<SensorContext>(),
+                It.IsAny<AlertEngineOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Ahead(first))
+            .ReturnsAsync(Ahead(second));
+        var rule = Rule("""{"schema_version":2,"timeout_minutes":20}""", AlertConditionType.SignalLoss);
+
+        await harness.EvaluateAsync(CancellationToken.None, rule, rule with { Id = Guid.NewGuid() });
+
+        harness.ClockNotice.Verify(n => n.ReportAsync(
+            It.IsAny<SensorContext>(),
+            It.Is<IReadOnlyCollection<ClockAnomaly>>(a => a.Single().Ahead == TimeSpan.FromMinutes(60)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task A_failing_clock_notice_does_not_fail_the_pass()
     {
@@ -329,12 +354,13 @@ public class AlertOrchestratorConditionIssueTests
                 Mock.Of<IExcursionResolutionHandler>(),
                 new ConditionVersionLog(),
                 Validator.Object,
+                Mock.Of<IStateSpanService>(),
                 TimeProvider.System,
                 Logger);
 
             _orchestrator = new AlertOrchestrator(
                 Engine.Object,
-                Mock.Of<IAlertRepository>(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()) == Task.FromResult(AlertSupersession.None)),
+                StoredSupersession.Of(AlertSupersession.None),
                 new AlertRuleEvaluationGate(),
                 new AlertRuleDecisions(TimeProvider.System),
                 tenant,
@@ -344,12 +370,13 @@ public class AlertOrchestratorConditionIssueTests
                 notice,
                 ClockNotice.Object,
                 Mock.Of<IAlertSupersessionCheck>(),
+                Mock.Of<IAcknowledgementEndedHandler>(),
                 OrchestratorLogger);
         }
 
         public Task EvaluateAsync(params AlertRuleSnapshot[] rules) => EvaluateAsync(CancellationToken.None, rules);
 
         public Task EvaluateAsync(CancellationToken ct, params AlertRuleSnapshot[] rules) =>
-            _orchestrator.EvaluateRulesAsync(rules, rules.Select(r => r.Id).ToHashSet(), Reading(40), readAt: null, ct);
+            _orchestrator.EvaluateRulesAsync(rules, rules.Select(r => r.Id).ToHashSet(), Reading(40), readAt: 1, runsAgain: false, ct);
     }
 }

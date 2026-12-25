@@ -1,0 +1,173 @@
+name: Films
+
+# Bundles the report films and the feature films (src/Web/packages/video), where an alias or an import
+# breaks, and plays them in a browser from their recordings, where a page that changed breaks them.
+# It renders none.
+#
+# A workflow of its own, not a job of tests.yml, so that main builds the films only for a push that
+# touches them.
+on:
+  push:
+    branches: [main]
+    # The files of the `video` filter below, but for the script that only a pull request runs. Here
+    # rather than in the job, so that only another change to a film can replace a run that waits, and
+    # that newer run then builds both.
+    paths:
+      - '.github/workflows/video.yml'
+      - '.github/actions/**'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - 'src/Web/packages/video/**'
+      - 'src/Web/packages/charts/**'
+      - 'src/Web/packages/app/**'
+      - 'src/Web/packages/ui/**'
+      - 'src/Web/packages/coach/**'
+      - 'src/Web/packages/cms/**'
+      - 'src/Web/packages/locales/**'
+      - 'src/Web/vendor/water-ui/**'
+      - 'src/Web/pnpm-lock.yaml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Drafts, pushes and main's runs share groups as in tests.yml, which explains them.
+concurrency:
+  group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A merge group builds the films when its own files touch them. A push to main builds them unless
+  # the merge queue built them on the same commit.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.run.outputs.skip }}
+      # `client` runs only when the films are built, so its name says that they were.
+      video: >-
+        ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        && steps.filter.outputs.video == 'true' || github.event_name == 'workflow_dispatch'
+        || github.event_name == 'push' && !(contains(fromJSON(steps.queue.outputs.passed || '[]'), 'client')
+        && contains(fromJSON(steps.queue.outputs.passed || '[]'), 'video-build (report)')
+        && contains(fromJSON(steps.queue.outputs.passed || '[]'), 'video-build (feature)')) }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Must this run do the work?
+        id: run
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/pull-request-run.sh
+      - id: queue
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/queue-passed.sh video.yml
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        if: steps.run.outputs.skip != 'true'
+        with:
+          # The films bundle the app's pages and every package they import, so a change to any can
+          # break a build. The push trigger above has the same list, without the script.
+          filters: |
+            video:
+              - '.github/workflows/video.yml'
+              - '.github/scripts/pull-request-run.sh'
+              - '.github/actions/**'
+              - 'Directory.Packages.props'
+              - 'global.json'
+              - 'src/Web/packages/video/**'
+              - 'src/Web/packages/charts/**'
+              - 'src/Web/packages/app/**'
+              - 'src/Web/packages/ui/**'
+              - 'src/Web/packages/coach/**'
+              - 'src/Web/packages/cms/**'
+              - 'src/Web/packages/locales/**'
+              - 'src/Web/vendor/water-ui/**'
+              - 'src/Web/pnpm-lock.yaml'
+
+  # The app's pages import the generated API client, which the API build writes.
+  client:
+    needs: changes
+    if: needs.changes.outputs.video == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          nuget-cache: restore
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: src/Web
+      - name: Generate the API client
+        run: dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true
+      - uses: actions/upload-artifact@v6
+        with:
+          name: api-client
+          path: |
+            src/Web/packages/api-client/src/
+            src/Web/packages/app/src/lib/api/generated/
+            src/Web/packages/app/src/lib/api/api-client.generated.ts
+          if-no-files-found: error
+          retention-days: 1
+
+  # Safe to require as `video-build (report)` and `video-build (feature)`. A change that touches no
+  # film skips the steps and both checks pass. On a draft, or when a job above fails, this job is
+  # skipped before its matrix expands, so GitHub reports one check with the unexpanded name and the
+  # two required ones stay pending. Without the matrix a skipped job would count as passed.
+  video-build:
+    name: video-build (${{ matrix.films }})
+    needs: [changes, client]
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.skip != 'true'
+      && (needs.client.result == 'success' || needs.client.result == 'skipped') }}
+    # Playwright has no browser for a newer Ubuntu yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - films: report
+            script: build
+            play: play
+          - films: feature
+            script: build:features
+            play: play:features
+    steps:
+      - uses: actions/checkout@v5
+        if: needs.changes.outputs.video == 'true'
+      - uses: ./.github/actions/setup-pnpm
+        if: needs.changes.outputs.video == 'true'
+        with:
+          install: src/Web
+      - uses: actions/download-artifact@v8
+        if: needs.changes.outputs.video == 'true'
+        with:
+          name: api-client
+          path: src/Web/packages
+      - name: Build the films
+        if: needs.changes.outputs.video == 'true'
+        working-directory: src/Web
+        run: pnpm --filter @nocturne/video run ${{ matrix.script }}
+      - uses: ./.github/actions/setup-playwright
+        if: needs.changes.outputs.video == 'true'
+        with:
+          working-directory: src/Web/packages/video
+      - name: Play the films
+        if: needs.changes.outputs.video == 'true'
+        working-directory: src/Web
+        run: pnpm --filter @nocturne/video run ${{ matrix.play }}

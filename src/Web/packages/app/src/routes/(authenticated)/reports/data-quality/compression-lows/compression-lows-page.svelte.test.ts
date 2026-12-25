@@ -64,7 +64,7 @@ describe("compression-lows page", () => {
   it("hides the review controls from a member without glucose.readwrite", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     // Anchor on the detail card first: it loads asynchronously, so an absence
     // assertion would otherwise pass before the actions could ever render.
@@ -77,7 +77,7 @@ describe("compression-lows page", () => {
   it("shows the review controls to a member holding glucose.readwrite", async () => {
     pageState.data = { effectivePermissions: ["glucose.readwrite"] };
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     await expect.element(detailLoaded()).toBeVisible();
     await expect.element(acceptButton()).toBeVisible();
@@ -89,7 +89,7 @@ describe("compression-lows page", () => {
     pageState.data = { effectivePermissions: ["glucose.readwrite"] };
     reviewImpl = async () => error(403, "Forbidden");
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     await expect.element(acceptButton()).toBeVisible();
     await acceptButton().click();
@@ -106,7 +106,7 @@ describe("compression-lows page", () => {
     let answer!: () => void;
     reviewImpl = () => new Promise<void>((resolve) => (answer = resolve));
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
     await expect.element(deleteButton()).toBeVisible();
     await deleteButton().click();
 
@@ -122,7 +122,7 @@ describe("compression-lows page", () => {
     pageState.data = { effectivePermissions: ["glucose.readwrite"] };
     reviewImpl = async () => error(403, "Forbidden");
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
     await expect.element(deleteButton()).toBeVisible();
     await deleteButton().click();
 
@@ -139,7 +139,7 @@ describe("compression-lows page", () => {
     const sent = vi.fn(() => Promise.resolve());
     reviewImpl = sent;
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
     const rows = page.getByRole("button", { name: /Pending review/ });
     await rows.first().click();
     await rows.last().click({ modifiers: ["Shift"] });
@@ -155,7 +155,7 @@ describe("compression-lows page", () => {
   it("labels each suggestion with the band the API served", async () => {
     suggestionsQuery.set([suggestion, otherSuggestion]);
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     const rows = page.getByRole("button", { name: /Pending review/ });
     const high = rows.first().getByText("High", { exact: true });
@@ -169,7 +169,7 @@ describe("compression-lows page", () => {
   it("takes the label from the served band, not from the score", async () => {
     suggestionsQuery.set([{ ...suggestion, confidence: 0.1, confidenceBand: "High" }]);
 
-    render(CompressionLowsPage, {});
+    await render(CompressionLowsPage, {});
 
     await expect
       .element(

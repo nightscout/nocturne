@@ -45,6 +45,12 @@ public static class GlucoseStatistics
             ? (sortedValues[sortedValues.Count / 2 - 1] + sortedValues[sortedValues.Count / 2]) / 2.0
             : sortedValues[sortedValues.Count / 2];
 
+    /// <inheritdoc cref="Median(IReadOnlyList{double})"/>
+    public static double Median(ReadOnlySpan<double> sortedValues) =>
+        sortedValues.Length % 2 == 0
+            ? (sortedValues[sortedValues.Length / 2 - 1] + sortedValues[sortedValues.Length / 2]) / 2.0
+            : sortedValues[sortedValues.Length / 2];
+
     /// <summary>
     /// Linearly interpolated percentile (0-100) of an already-sorted series; 0 for an empty one.
     /// </summary>

@@ -69,9 +69,11 @@
 <div class="w-full">
   {#if hasData}
     <ChartSummary
-      text={rangeNames
-        ? `Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages. Ranges, in ${bgLabel()}: ${rangeNames}.`
-        : "Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages."}
+      text={
+        rangeNames
+          ? `Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages. Ranges, in ${bgLabel()}: ${rangeNames}.`
+          : "Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages."
+      }
     />
     <div class="h-[350px] w-full">
       <AreaChart

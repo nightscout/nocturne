@@ -10,9 +10,9 @@ export interface BlogPostMeta {
   /** Excluded from the manifest entirely in production, so it is never built. */
   draft?: boolean;
   /**
-   * Built and reachable at its URL, but kept off every index, feed and sitemap.
-   * For circulating a finished post privately (proofreading, review) before it
-   * is announced. Unlike `draft`, it stays in the manifest so the page renders.
+   * Built and reachable at its URL, but kept off every index, feed and sitemap. For circulating a
+   * finished post privately (proofreading, review) before it is announced. Unlike `draft`, it stays
+   * in the manifest so the page renders.
    */
   unlisted?: boolean;
 }

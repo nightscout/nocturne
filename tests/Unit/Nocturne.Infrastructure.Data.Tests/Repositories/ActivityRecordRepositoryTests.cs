@@ -87,6 +87,26 @@ public class ActivityRecordRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task AnActivityTheUserDeletedIsRecognizedWhenItsUuidIsStillStoredInUpperCase()
+    {
+        const string uuid = "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
+        await StoreAsync(_tenant, new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Exercise), State = "Running",
+            StartTimestamp = Stamp, LegacyId = uuid,
+        }, deletedByUser: true);
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            var entity = db.Model.FindEntityType(typeof(StateSpanEntity))!;
+            var column = entity.FindProperty(nameof(StateSpanEntity.LegacyId))!.GetColumnName();
+            await db.Database.ExecuteSqlRawAsync($"UPDATE {entity.GetTableName()} SET {column} = upper({column})");
+        }
+
+        (await Repository(_tenant).IsDeletedByUserAsync(uuid)).Should().BeTrue();
+        (await Repository(_otherTenant).IsDeletedByUserAsync(uuid)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task AStoredRowIsUpdatedOrLeftUnchangedAndTheLastOfOneKeyWins()
     {
         await StoreAsync(_tenant, Heart(Id));
@@ -149,6 +169,21 @@ public class ActivityRecordRepositoryTests : IDisposable
 
         written.HeartRateWrites.Unchanged.Select(u => u.Index).Should().Equal(0);
         written.HeartRateWrites.Updated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AReadingOfALongDeviceNameSentAgainIsUnchanged()
+    {
+        var reading = Reading(Id, 72);
+        reading.Device = "watch-".PadRight(300, 'x');
+
+        await Repository(_tenant).WriteHealthSeriesAsync([(0, reading)], []);
+        var again = await Repository(_tenant).WriteHealthSeriesAsync([(0, reading)], []);
+
+        again.HeartRateWrites.Unchanged.Select(u => u.Index).Should().Equal(0);
+        again.HeartRateWrites.Updated.Should().BeEmpty();
+        await using var db = _db.CreateContext(_tenant);
+        (await db.HeartRates.SingleAsync()).Device.Should().Be(reading.Device[..255]);
     }
 
     [Fact]

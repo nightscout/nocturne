@@ -39,7 +39,7 @@ function paintBloom(progress: number) {
 
 /** A tile that has shown the loading skeleton and then a settled reading in `variant`. */
 async function settledTile(variant: "high" | "low") {
-  const view = render(GlucoseTileWashHarness, {
+  const view = await render(GlucoseTileWashHarness, {
     mills: undefined,
     variant: "neutral",
     isLoading: true,
@@ -60,7 +60,7 @@ afterEach(() => {
 
 describe("GlucoseTileWash", () => {
   it("blooms the first reading over the loading skeleton", async () => {
-    const view = render(GlucoseTileWashHarness, {
+    const view = await render(GlucoseTileWashHarness, {
       mills: undefined,
       variant: "neutral",
       isLoading: true,
@@ -74,7 +74,7 @@ describe("GlucoseTileWash", () => {
   });
 
   it("plays no bloom for the reading on screen when the wash arrives, and blooms the next", async () => {
-    const view = render(GlucoseTileWashHarness, {
+    const view = await render(GlucoseTileWashHarness, {
       mills: undefined,
       variant: "neutral",
       isLoading: true,
@@ -96,7 +96,7 @@ describe("GlucoseTileWash", () => {
 
   it("takes the grey wash for a range change inside the first-interaction window, and blooms after it", async () => {
     resetWatercolour();
-    const view = render(GlucoseTileWashHarness, {
+    const view = await render(GlucoseTileWashHarness, {
       mills: undefined,
       variant: "neutral",
       isLoading: true,
@@ -141,7 +141,7 @@ describe("GlucoseTileWash", () => {
   });
 
   it("blooms over the neutral fill when the first reading showed before its status", async () => {
-    const view = render(GlucoseTileWashHarness, {
+    const view = await render(GlucoseTileWashHarness, {
       mills: undefined,
       variant: "neutral",
       isLoading: true,
@@ -225,7 +225,7 @@ describe("GlucoseTileWash", () => {
 
   it("starts from the range fill the Still preference showed when animation comes back", async () => {
     illustrations.current = "still";
-    const view = render(GlucoseTileWashHarness, {
+    const view = await render(GlucoseTileWashHarness, {
       mills: undefined,
       variant: "neutral",
       isLoading: true,

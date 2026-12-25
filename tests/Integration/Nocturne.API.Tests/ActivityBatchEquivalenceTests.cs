@@ -71,10 +71,10 @@ public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
                 var service = services.GetRequiredService<IActivityService>();
                 var stored = new List<string>();
                 foreach (var activity in Generate(seed))
-                    stored.AddRange((await service.CreateActivitiesAsync([activity], WriteOrigin.Live)).Select(Describe));
+                    stored.AddRange((await service.CreateActivitiesAsync([activity], WriteOrigin.Live)).Select(Describe(seed)));
                 return stored;
             },
-            async services => [.. (await services.GetRequiredService<IActivityService>().CreateActivitiesAsync(Generate(seed), WriteOrigin.Live)).Select(Describe)]);
+            async services => [.. (await services.GetRequiredService<IActivityService>().CreateActivitiesAsync(Generate(seed), WriteOrigin.Live)).Select(Describe(seed))]);
     }
 
     /// <remarks>
@@ -186,7 +186,15 @@ public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
             $"{(string?)row["original_id"] ?? (string?)row["sync_identifier"] ?? "-"}@{row["timestamp"]}"), stored);
     }
 
-    private static string Describe(Activity activity) => $"{activity.Id ?? activity.Type}@{activity.Mills}";
+    /// <summary>
+    /// An activity uploaded with no id is named by its type: one that wrote a row is answered with that row's id, which
+    /// differs from one run to the next, and one a later activity of its batch replaced with none.
+    /// </summary>
+    private static Func<Activity, string> Describe(int seed)
+    {
+        var uploaded = Generate(seed).Select(a => a.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return activity => $"{(activity.Id is { } id && uploaded.Contains(id) ? id : activity.Type)}@{activity.Mills}";
+    }
 
     /// <summary>
     /// The rows the generated ids and sync keys meet: a heart rate and an xDrip step count the user

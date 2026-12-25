@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.GoogleHealth.Tests.Configurations;
@@ -19,8 +20,8 @@ public class GoogleHealthConfigurationLoaderTests
     [Theory]
     [InlineData(true, TestPlatform.ClientId, "refresh", true, null)]
     [InlineData(true, TestPlatform.ClientId, "", false, ConnectorSyncReason.GoogleHealthNotConnected)]
-    [InlineData(true, null, "refresh", false, ConnectorSyncReason.GoogleHealthNotConnected)]
-    [InlineData(true, "tenant.apps.googleusercontent.com", "refresh", false, ConnectorSyncReason.GoogleHealthNotConnected)]
+    [InlineData(true, null, "refresh", false, ConnectorSyncReason.GoogleHealthClientChanged)]
+    [InlineData(true, "tenant.apps.googleusercontent.com", "refresh", false, ConnectorSyncReason.GoogleHealthClientChanged)]
     [InlineData(false, TestPlatform.ClientId, "refresh", false, ConnectorSyncReason.GoogleHealthNoClient)]
     public async Task A_tenant_syncs_only_while_it_holds_a_token_its_instance_client_issued(
         bool platformConfigured, string? sessionClientId, string refreshToken, bool enabled, ConnectorSyncReason? reason)
@@ -51,6 +52,8 @@ public class GoogleHealthConfigurationLoaderTests
         using var provider = new ServiceCollection()
             .AddSingleton<IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration>>(loader)
             .AddSingleton(service.Object)
+            .AddSingleton(new StoredSignInHolds().Open())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
             .BuildServiceProvider();
 
         var result = await new ConnectorSyncExecutor<IConnectorService<GoogleHealthConnectorConfiguration>, GoogleHealthConnectorConfiguration>()

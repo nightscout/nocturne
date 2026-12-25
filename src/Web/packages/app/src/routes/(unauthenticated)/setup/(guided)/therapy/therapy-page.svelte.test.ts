@@ -35,7 +35,7 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
-  createTargetRangeSchedule: vi.fn(),
+  editProfile: vi.fn(),
 }));
 
 import { InsulinActionTimeSource, TherapyGlucoseField, TherapySource } from "#lib/api/index.js";
@@ -50,10 +50,12 @@ const RULES = [
 ];
 
 function reviewOf(source: TherapySource, extra: Partial<TherapyReview> = {}): TherapyReview {
-  if (source === TherapySource.None) return { source, confirmed: false, wrongUnitRules: RULES };
+  if (source === TherapySource.None || source === TherapySource.Unresolved)
+    return { source, confirmed: false, wrongUnitRules: RULES };
   return {
     source,
     confirmed: false,
+    revision: "shown",
     settings: { profileName: "Default" } as TherapyReview["settings"],
     basal: { entries: [{ time: "00:00", value: 0.8 }] } as TherapyReview["basal"],
     carbRatio: { entries: [{ time: "00:00", value: 10 }] } as TherapyReview["carbRatio"],
@@ -97,7 +99,7 @@ describe("therapy settings, nothing yet", () => {
   });
 
   it("says what the values feed and that Nocturne never suggests doses", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect
       .element(
@@ -108,7 +110,7 @@ describe("therapy settings, nothing yet", () => {
       .toBeVisible();
     await expect
       .element(page.getByTestId("therapy-entry"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "to estimate insulin on board, carbs on board and where your glucose may be heading. Apps connected to Nocturne may show those estimates."
       );
     await expect.element(page.getByRole("checkbox")).not.toBeInTheDocument();
@@ -116,7 +118,7 @@ describe("therapy settings, nothing yet", () => {
 
   it("speaks of a named patient's care team", async () => {
     tenant.relationship = { relationship: "Caregiver", patientName: "Sam" };
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect
       .element(
@@ -128,7 +130,7 @@ describe("therapy settings, nothing yet", () => {
   });
 
   it("pre-fills nothing, even in a block added later", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
     await expect.element(page.getByTestId("therapy-entry")).toBeVisible();
 
     await page.getByRole("button", { name: "Add Time Block" }).first().click();
@@ -144,7 +146,7 @@ describe("therapy settings, nothing yet", () => {
   });
 
   it("puts the chosen unit beside every sensitivity and target field", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
     await expect.element(page.getByTestId("therapy-entry")).toBeVisible();
 
     const units = (title: string) =>
@@ -156,7 +158,7 @@ describe("therapy settings, nothing yet", () => {
   });
 
   it("flags a value that reads as the other unit, in mmol/L", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
     const isf = page.getByRole("spinbutton", { name: "Insulin sensitivity from 00:00" });
 
     await userEvent.fill(isf, "50");
@@ -174,7 +176,7 @@ describe("therapy settings, nothing yet", () => {
 
   it("flags a value that reads as the other unit, in mg/dL", async () => {
     glucoseUnits.current = "mg/dl";
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await userEvent.fill(page.getByRole("spinbutton", { name: "Low from 00:00" }), "5.5");
     await userEvent.tab();
@@ -193,7 +195,7 @@ describe("therapy settings, nothing yet", () => {
   });
 
   it("sends the carbs absorbed per hour that was typed", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await userEvent.fill(page.getByRole("spinbutton", { name: "Carbs absorbed per hour" }), "30");
     await userEvent.tab();
@@ -204,30 +206,30 @@ describe("therapy settings, nothing yet", () => {
   });
 
   it("offers the carbs per hour field blank, in g/hr", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect.element(page.getByLabelText("Carbs absorbed per hour")).toHaveValue(null);
     await expect.element(page.getByText("g/hr", { exact: true })).toBeVisible();
   });
 
   it("says that anything left out stays unset, and the action time the server resolves", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect
       .element(page.getByTestId("therapy-defaults"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
       );
     await expect.element(page.getByTestId("action-time")).toHaveAttribute("data-source", "Unset");
     await expect
       .element(page.getByTestId("action-time"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Fiasp has no action time, so Nocturne cannot calculate insulin on board or predictions. Set its action time in Devices."
       );
   });
 
   it("opens Devices in a new tab, so typed values are kept", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
 
     const devices = page.getByRole("link", { name: "Open Devices in a new tab" });
     await expect.element(devices).toHaveAttribute("target", "_blank");
@@ -236,7 +238,7 @@ describe("therapy settings, nothing yet", () => {
   });
 
   it("keeps both target fields when a block's low and high are cleared", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
     const low = page.getByRole("spinbutton", { name: "Low from 00:00" });
     const high = page.getByRole("spinbutton", { name: "High from 00:00" });
 
@@ -256,7 +258,7 @@ describe("therapy settings, nothing yet", () => {
       reviewState = reviewOf(TherapySource.Synced, { sourceName: "Loop" });
       throw Object.assign(new Error("A therapy profile already exists."), { status: 409 });
     });
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await userEvent.fill(page.getByRole("spinbutton", { name: "Basal rates from 00:00" }), "0.8");
     await userEvent.tab();
@@ -265,14 +267,14 @@ describe("therapy settings, nothing yet", () => {
     await expect.element(page.getByText("This is what Nocturne received from Loop.")).toBeVisible();
     await expect
       .element(page.getByTestId("therapy-conflict"))
-      .toHaveTextContent("so what you typed was not saved. Here is what arrived.");
+      .toMatchTextContent("so what you typed was not saved. Here is what arrived.");
     await expect.element(page.getByText(/already exists/)).not.toBeInTheDocument();
     expect(hubRefresh).not.toHaveBeenCalled();
     expect(actionTime.refresh).toHaveBeenCalledOnce();
   });
 
   it("saves what was typed, in the owner's units, blanks left blank", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await userEvent.fill(page.getByRole("spinbutton", { name: "Basal rates from 00:00" }), "0.8");
     await userEvent.fill(
@@ -302,7 +304,7 @@ describe("therapy settings, synced from an app", () => {
   });
 
   it("shows what arrived from the app, read-only, in the owner's units", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect.element(page.getByText("This is what Nocturne received from Loop.")).toBeVisible();
     await expect.element(page.getByText("mmol/L/U")).toBeVisible();
@@ -313,52 +315,97 @@ describe("therapy settings, synced from an app", () => {
 
   it("says which action time insulin on board uses for the profile under review", async () => {
     actionTime.value = { source: InsulinActionTimeSource.ExternalProfile, hours: 5 };
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect
       .element(page.getByTestId("action-time"))
       .toHaveAttribute("data-source", "ExternalProfile");
     await expect
       .element(page.getByTestId("action-time"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Nocturne uses its action time, 5 hours, for insulin on board and predictions."
       );
   });
 
   it("confirms a match and returns to the hub", async () => {
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await page.getByRole("button", { name: "This matches my app" }).click();
 
     await expect.poll(() => therapy.confirm.mock.calls.length).toBe(1);
+    expect(therapy.confirm).toHaveBeenCalledWith({ revision: "shown" });
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
   });
 
-  it("explains a mismatch is fixed in the app, since edits here would be overwritten", async () => {
-    render(TherapyPage);
+  it("shows the new values and confirms nothing when a sync changed them", async () => {
+    therapy.confirm.mockImplementation(async () => {
+      reviewState = reviewOf(TherapySource.Synced, {
+        sourceName: "Loop",
+        revision: "synced",
+        settings: { profileName: "Night" } as TherapyReview["settings"],
+      });
+      throw Object.assign(new Error("Conflict"), { status: 409 });
+    });
+    await render(TherapyPage);
+
+    await page.getByRole("button", { name: "This matches my app" }).click();
+
+    await expect
+      .element(page.getByTestId("therapy-changed"))
+      .toMatchTextContent("nothing was confirmed. Check the values below again.");
+    await expect.element(page.getByTestId("therapy-profile-name")).toMatchTextContent("Night");
+    expect(hubRefresh).not.toHaveBeenCalled();
+  });
+
+  it("names the profile in use when a profile switch replaces the default", async () => {
+    reviewState = reviewOf(TherapySource.Synced, { profileInUse: "Sport" });
+    await render(TherapyPage);
+
+    await expect.element(page.getByTestId("therapy-profile-name")).toMatchTextContent("Default");
+    await expect
+      .element(page.getByTestId("therapy-profile-in-use"))
+      .toMatchTextContent("the calculations use the profile “Sport” now");
+  });
+
+  it("shows no values and no confirmation when the default profile cannot be found", async () => {
+    reviewState = reviewOf(TherapySource.Unresolved);
+    await render(TherapyPage);
+
+    await expect
+      .element(page.getByTestId("therapy-unresolved"))
+      .toMatchTextContent("Nocturne cannot find the default profile");
+    await expect.element(page.getByRole("button", { name: "Read again" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "This matches my app" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("therapy-entry")).not.toBeInTheDocument();
+  });
+
+  it("says that a mismatch is fixed in the app", async () => {
+    await render(TherapyPage);
 
     await page.getByRole("button", { name: "Something does not match" }).click();
 
     await expect
       .element(page.getByTestId("therapy-mismatch"))
-      .toHaveTextContent(
-        /change it in Loop\. If Loop sends its settings again, they replace these, so a change made here would not last\./
+      .toMatchTextContent(
+        /change it in Loop\. You cannot change an uploaded profile in Nocturne\./
       );
     await expect
       .element(page.getByTestId("therapy-mismatch"))
-      .not.toHaveTextContent(/profile page/);
+      .not.toMatchTextContent(/profile page/);
   });
 
   it("points a synced profile with no app named to the profile page", async () => {
     reviewState = reviewOf(TherapySource.Synced);
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await page.getByRole("button", { name: "Something does not match" }).click();
 
     await expect
       .element(page.getByTestId("therapy-mismatch"))
-      .toHaveTextContent(
-        "If no app sends your settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+      .toMatchTextContent(
+        "If no app sends your settings to Nocturne, copy the profile on the profile page. You can change all values of the copy there."
       );
     await expect
       .element(page.getByTestId("therapy-mismatch").getByRole("link", { name: "profile page" }))
@@ -367,7 +414,7 @@ describe("therapy settings, synced from an app", () => {
 
   it("offers nothing to confirm once confirmed", async () => {
     reviewState = reviewOf(TherapySource.Synced, { sourceName: "Loop", confirmed: true });
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect.element(page.getByText("This is what Nocturne received from Loop.")).toBeVisible();
     await expect
@@ -380,17 +427,17 @@ describe("therapy settings, imported from Nightscout", () => {
   it("dates the import and nudges a check against the current app or care-team plan", async () => {
     tenant.relationship = { relationship: "Caregiver", patientName: "Sam" };
     reviewState = reviewOf(TherapySource.Imported, { lastUpdated: "2026-03-01T08:00:00Z" });
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect
       .element(page.getByText("This is what Nocturne imported from your Nightscout site."))
       .toBeVisible();
     await expect
       .element(page.getByTestId("therapy-last-updated"))
-      .toHaveTextContent(/Last updated .*2026/);
+      .toMatchTextContent(/Last updated .*2026/);
     await expect
       .element(page.getByTestId("therapy-review"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Check these against Sam's app today, or the plan Sam's care team gave you."
       );
     await expect.element(page.getByRole("button", { name: "This matches my app" })).toBeVisible();
@@ -398,8 +445,8 @@ describe("therapy settings, imported from Nightscout", () => {
     await page.getByRole("button", { name: "Something does not match" }).click();
     await expect
       .element(page.getByTestId("therapy-mismatch"))
-      .toHaveTextContent(
-        "If no app sends Sam's settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+      .toMatchTextContent(
+        "If no app sends Sam's settings to Nocturne, copy the profile on the profile page. You can change all values of the copy there."
       );
   });
 });
@@ -409,11 +456,11 @@ describe("therapy settings, entered here", () => {
     tenant.relationship = { relationship: "Caregiver", patientName: "Sam" };
     reviewState = reviewOf(TherapySource.Entered);
     actionTime.value = { source: InsulinActionTimeSource.Profile, hours: 3 };
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect
       .element(page.getByTestId("action-time"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Nocturne uses the action time in Sam's profile, 3 hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
       );
   });
@@ -421,16 +468,16 @@ describe("therapy settings, entered here", () => {
   it("keeps the profile wording for a profile an app sent", async () => {
     reviewState = reviewOf(TherapySource.Imported);
     actionTime.value = { source: InsulinActionTimeSource.Profile, hours: 4 };
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect
       .element(page.getByTestId("action-time"))
-      .toHaveTextContent("Nocturne uses the action time in your profile, 4 hours");
+      .toMatchTextContent("Nocturne uses the action time in your profile, 4 hours");
   });
 
   it("shows the entered values with a way to the profile page and nothing to confirm", async () => {
     reviewState = reviewOf(TherapySource.Entered);
-    render(TherapyPage);
+    await render(TherapyPage);
 
     await expect.element(page.getByText("These are the settings you entered.")).toBeVisible();
     await expect

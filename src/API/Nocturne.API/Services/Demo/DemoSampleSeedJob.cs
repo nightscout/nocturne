@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Demo;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Services.Demo.Services;
 
 namespace Nocturne.API.Services.Demo;
@@ -20,6 +21,7 @@ namespace Nocturne.API.Services.Demo;
 /// runs is given up (<see cref="MaxAttempts"/>) rather than purged and rewritten again, since a failure that repeats
 /// would otherwise wipe the realtime readings the demo service posted since, every few minutes and for good.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes only the sample rows of a demo tenant: the seed creates them, and the partial seed of a failed run is purged before the next. It rewrites no row a person recorded.")]
 internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : IScheduledJob
 {
     internal const string JobName = "demo-sample-seed";
@@ -39,9 +41,9 @@ internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : ISc
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var tenants = run.Services.GetRequiredService<ITenantRepository>();
-        if (await tenants.GetAsync(run.Tenant!.TenantId, ct) is not { IsDemo: true, DemoConfig: { } demo } tenant)
+        if (await tenants.GetAsync(run.RequiredTenant.TenantId, ct) is not { IsDemo: true, DemoConfig: { } demo } tenant)
         {
-            logger.LogWarning("Tenant {TenantId} is no longer a demo tenant; not seeding it", run.Tenant.TenantId);
+            logger.LogWarning("Tenant {TenantId} is no longer a demo tenant; not seeding it", run.RequiredTenant.TenantId);
             return JobOutcome.Done;
         }
 
@@ -66,8 +68,9 @@ internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : ISc
         }
 
         var owner = await run.Services.GetRequiredService<ITenantMembershipRepository>().FindPublicMemberAsync(tenant.Id, ct);
+        // Stryker disable once Boolean : read only by the Postgres integration DemoClinicIntegrationTests, which Stryker.NET does not run
         await run.Services.GetRequiredService<SampleDataSeeder>().SeedAsync(
-            run.Tenant, demo.BackfillDays, owner?.SubjectId, DataSources.DemoService, includeGlucose: true, archetype, ct);
+            run.RequiredTenant, demo.BackfillDays, owner?.SubjectId, DataSources.DemoService, includeGlucose: true, archetype, ct);
         return JobOutcome.Done;
     }
 

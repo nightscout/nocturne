@@ -152,7 +152,7 @@ public class AlertDeliveryTimeoutTests
         var provider = ChatBot(new NeverAnswers(), ShortLimit);
 
         var send = () => provider.SendAsync(
-            Guid.NewGuid(), ChannelType.DiscordDm, "u1", Payload(), CancellationToken.None);
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", Payload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         (await send.Should().ThrowAsync<TimeoutException>()).WithMessage("*did not answer*");
     }
@@ -164,7 +164,7 @@ public class AlertDeliveryTimeoutTests
         var provider = ChatBot(handler, null);
         using var cts = new CancellationTokenSource();
 
-        var send = provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "u1", Payload(), cts.Token);
+        var send = provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "u1", Payload(), ChatAlertRecipient.Unknown, cts.Token);
         await handler.Started;
         await cts.CancelAsync();
 
@@ -308,11 +308,17 @@ public class AlertDeliveryTimeoutTests
 
         var excursion = new AlertExcursionEntity
         {
-            Id = Guid.NewGuid(), TenantId = Tenant, AlertRuleId = Guid.NewGuid(), StartedAt = DateTime.UtcNow,
+            Id = Guid.NewGuid(),
+            TenantId = Tenant,
+            AlertRuleId = Guid.NewGuid(),
+            StartedAt = DateTime.UtcNow,
         };
         var instance = new AlertInstanceEntity
         {
-            Id = Guid.NewGuid(), TenantId = Tenant, AlertExcursionId = excursion.Id, TriggeredAt = DateTime.UtcNow,
+            Id = Guid.NewGuid(),
+            TenantId = Tenant,
+            AlertExcursionId = excursion.Id,
+            TriggeredAt = DateTime.UtcNow,
         };
         await using (var seed = await db.CreateDbContextAsync())
         {

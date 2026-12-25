@@ -1,4 +1,4 @@
-// svelte-check and the node unit suite need what the app imports but does not
+// svelte-check-native and the node unit suite need what the app imports but does not
 // build: vite.config.ts (loaded for style preprocessing) and the realtime ticket
 // route import @nocturne/bridge, server code imports @nocturne/bot's types, and
 // most components import the generated API client.

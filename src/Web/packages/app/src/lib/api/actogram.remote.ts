@@ -44,6 +44,7 @@ async function readActogram(
       mills: p.time ?? 0,
       sgv,
       color: getGlucoseColor(sgv, thresholds),
+      startsRun: p.startsRun,
     };
   });
 

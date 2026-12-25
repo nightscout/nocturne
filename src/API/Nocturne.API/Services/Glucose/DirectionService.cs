@@ -11,10 +11,8 @@ namespace Nocturne.API.Services.Glucose;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="CalculateDelta"/> mirrors the legacy interpolation rule: when two consecutive
-/// readings are more than 9 minutes apart (<c>isInterpolated = true</c>) the 5-minute delta
-/// is computed via linear interpolation between the two readings rather than taking the raw
-/// difference. This prevents anomalously large deltas when readings arrive late.
+/// <see cref="CalculateDelta"/> compares the means of 5 minute buckets. When the readings it compares are
+/// more than 9 minutes apart (<c>isInterpolated = true</c>), it scales the change to 5 minutes.
 /// </para>
 /// <para>
 /// <see cref="CalculateDirection(double, double, double)"/> maps slope (mg/dL per minute) to
@@ -72,19 +70,10 @@ public static class DirectionService
     }
 
     /// <summary>
-    /// Calculate glucose delta between current and previous readings - exact legacy algorithm
+    /// The change <see cref="CalculateBucketDelta"/> finds in <paramref name="entries"/>, or null when it finds none.
     /// </summary>
-    public static Core.Models.DeltaInfo? CalculateDelta(IList<Entry> entries, string units)
-    {
-        if (entries.Count < 2)
-            return null;
-
-        var sortedEntries = entries.OrderByDescending(e => e.Mills).ToList();
-        var recent = sortedEntries[0];
-        var previous = sortedEntries[1];
-
-        return BuildDelta(recent.GlucoseMgdl(), previous.GlucoseMgdl(), recent, previous, units);
-    }
+    public static Core.Models.DeltaInfo? CalculateDelta(IEnumerable<Entry> entries, string units) =>
+        CalculateBucketDelta(BuildBuckets(entries), units)?.Info;
 
     /// <summary>
     /// Builds the 5 minute buckets <c>bgnow.js</c> reads, newest first. The newest reading anchors

@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { UI_SRC } from "./test-utils/source-files";
 
-const UI_SRC = new URL("../../node_modules/@nocturne/ui/src/", import.meta.url);
-const read = (path: string) => readFileSync(fileURLToPath(new URL(path, UI_SRC)), "utf8");
+const read = (path: string) => readFileSync(join(UI_SRC, path), "utf8");
 
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 const MINIMUM_CONTRAST = 3;
@@ -28,7 +28,7 @@ const baseWeekdays = block(read("styles/nocturne-theme.css"), ":root");
  */
 const lightThemes = [
   { name: "default", declarations: block(read("theme.css"), ":root") },
-  ...readdirSync(fileURLToPath(new URL("styles/", UI_SRC)))
+  ...readdirSync(join(UI_SRC, "styles"))
     .map((file) => file.match(/^(\w+)-theme\.css$/)?.[1])
     .filter((name): name is string => name !== undefined && name !== "nocturne")
     .flatMap((name) => {

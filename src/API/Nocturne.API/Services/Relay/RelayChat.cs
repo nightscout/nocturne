@@ -69,8 +69,8 @@ public sealed record RelayChatAnswer(bool Ok, string? Error, JsonElement Frame)
 /// <remarks>
 /// Only the process holding the socket lease has a socket. A frame sent while the socket is
 /// reconnecting waits up to <see cref="RelayProtocol.ReconnectWait"/> for the next one (design 6.2),
-/// and a frame whose socket closed before it was answered goes again with the same id on the next,
-/// which the relay answers once (section 3). A process with no socket answers
+/// and a frame, a link frame too, whose socket closed before it was answered goes again with the same id on the next
+/// (<see cref="RelayProtocol.Frames"/> has what the relay does with a repeated id). A process with no socket answers
 /// <see cref="RelayProtocol.ChatErrors.NotConnected"/>, and a process that another holds the lease
 /// beside answers <see cref="RelayProtocol.ChatErrors.NotHeldHere"/> at once: relayed Discord expects
 /// a single API process.
@@ -118,12 +118,12 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
     /// <summary>
     /// The <c>discord</c> block as <see cref="Discord"/> reads it, with how many hellos this process
     /// has had: a new count is a new hello, whose block is the relay's own rather than one this side
-    /// updated.
+    /// updated. Null when no socket is greeted, which says nothing of what the relay offers.
     /// </summary>
-    public (int Hellos, RelayDiscordHello? Discord) Snapshot()
+    public (int Hellos, RelayDiscordHello? Discord)? Snapshot()
     {
         lock (_lock)
-            return (_hellos, _session is not null && _greeted ? _discord : null);
+            return _session is not null && _greeted ? (_hellos, _discord) : null;
     }
 
     /// <summary>
@@ -210,13 +210,14 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
             if (session is null)
                 return connection.IsHeldElsewhere ? NotHeldHere(type) : RelayChatAnswer.NotConnected;
 
-            // The relay answers within 30 seconds; a little more covers the frame's way there and back.
-            using var answerTimeout = new CancellationTokenSource(
-                Min(Left(), RelayProtocol.SendResultWithin + TimeSpan.FromSeconds(5)), time);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, answerTimeout.Token);
+            // A socket can open just as the deadline passes.
+            var left = Left();
+            if (left <= TimeSpan.Zero)
+                break;
+
             try
             {
-                return RelayChatAnswer.Of(await session.RequestAsync(type, id, body, control, linked.Token));
+                return RelayChatAnswer.Of(await session.RequestAsync(type, id, body, control, left, ct));
             }
             catch (RelaySessionEndedException)
             {
@@ -227,7 +228,7 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
                 logger.LogWarning("A {Type} with the id {Id} already waits for the relay's answer", type, id);
                 return new RelayChatAnswer(false, RelayProtocol.ChatErrors.IdInUse, default);
             }
-            catch (OperationCanceledException) when (answerTimeout.IsCancellationRequested && !ct.IsCancellationRequested)
+            catch (TimeoutException)
             {
                 logger.LogWarning("The relay did not answer {Type} {Id} in time", type, id);
                 return new RelayChatAnswer(false, RelayProtocol.ChatErrors.Timeout, default);
@@ -261,27 +262,34 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
 
     private long? _notHeldHereWarnedAt;
 
+    /// <summary>The open session, or the first found open within <paramref name="wait"/>; null when that passes.</summary>
     private async Task<RelaySocketSession?> SessionAsync(TimeSpan wait, CancellationToken ct)
     {
-        Task opened;
-        lock (_lock)
+        var started = time.GetTimestamp();
+        while (true)
         {
-            if (_session is { } open)
-                return open;
-            opened = _opened.Task;
-        }
+            Task opened;
+            lock (_lock)
+            {
+                if (_session is { } open)
+                    return open;
+                opened = _opened.Task;
+            }
 
-        try
-        {
-            await opened.WaitAsync(wait, time, ct);
-        }
-        catch (TimeoutException)
-        {
-            return null;
-        }
+            var left = wait - time.GetElapsedTime(started);
+            if (left <= TimeSpan.Zero)
+                return null;
 
-        lock (_lock)
-            return _session;
+            try
+            {
+                // The socket may close again before this resumes.
+                await opened.WaitAsync(left, time, ct);
+            }
+            catch (TimeoutException)
+            {
+                return null;
+            }
+        }
     }
 
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;

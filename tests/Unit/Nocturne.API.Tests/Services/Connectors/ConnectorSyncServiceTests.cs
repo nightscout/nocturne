@@ -227,13 +227,33 @@ public class ConnectorSyncServiceTests
                 It.IsAny<SyncRequest>(),
                 It.IsAny<CancellationToken>(),
                 It.IsAny<ISyncProgressReporter?>()))
-            .ThrowsAsync(new TaskCanceledException("HttpClient.Timeout"));
+            .ThrowsAsync(new TaskCanceledException("HttpClient.Timeout", new TimeoutException()));
         var sut = CreateService(BuildProvider(executor.Object));
 
         var result = await sut.TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
         result.Message.Should().Contain("HttpClient.Timeout");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
+    }
+
+    /// <summary>A lost ledger lease or a disconnect stops the run through a token of its own, not the caller's.</summary>
+    [Fact]
+    public async Task TriggerSyncAsync_WhenNocturneStopsTheRunItself_DoesNotBlameTheSource()
+    {
+        var executor = new Mock<IConnectorSyncExecutor>();
+        executor.Setup(x => x.ConnectorId).Returns("test");
+        executor.Setup(x => x.ExecuteSyncAsync(
+                It.IsAny<IServiceProvider>(),
+                It.IsAny<SyncRequest>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<ISyncProgressReporter?>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var sut = CreateService(BuildProvider(executor.Object));
+
+        var result = await sut.TriggerSyncAsync("test", new SyncRequest(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.Failed);
     }
 
     [Fact]

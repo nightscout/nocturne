@@ -73,7 +73,6 @@ public partial class TranslationsController(
     private static partial Regex LocalePattern();
 
     [HttpPost("contributions")]
-    [RemoteCommand]
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(TranslationContributionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -126,10 +125,6 @@ public partial class TranslationsController(
         try
         {
             return StatusCode(201, await submit());
-        }
-        catch (ContributionRejectedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
         }
         // A caller that went away is not an upstream failure, and answering it is pointless. The
         // guard is on the token rather than the exception type because an HttpClient timeout also
@@ -187,14 +182,7 @@ public partial class TranslationsController(
         if (entriesError is not null)
             return entriesError;
 
-        try
-        {
-            return Ok(await draftService.UpsertDraftsAsync(request.Locale, request.Entries, ct));
-        }
-        catch (TranslationDraftLimitExceededException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        return Ok(await draftService.UpsertDraftsAsync(request.Locale, request.Entries, ct));
     }
 
     [HttpDelete("drafts")]
@@ -235,10 +223,6 @@ public partial class TranslationsController(
         {
             var result = await draftService.SubmitDraftsAsync(request.Locale, request.Contributor, request.Note, ct);
             return StatusCode(201, result);
-        }
-        catch (ContributionRejectedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
         }
         // Same policy as the contribution ingresses above, for the same reasons.
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

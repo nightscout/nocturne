@@ -139,12 +139,8 @@
       {/if}
 
       <div class="flex flex-wrap gap-2 text-xs">
-        <Badge variant="secondary">
-          Attributed {breakdown.attributedCarbs}g
-        </Badge>
-        <Badge variant="outline">
-          Unspecified {breakdown.unspecifiedCarbs}g
-        </Badge>
+        <Badge variant="secondary">Attributed {breakdown.attributedCarbs}g</Badge>
+        <Badge variant="outline">Unspecified {breakdown.unspecifiedCarbs}g</Badge>
       </div>
 
       {#if !breakdown.foods || breakdown.foods.length === 0}

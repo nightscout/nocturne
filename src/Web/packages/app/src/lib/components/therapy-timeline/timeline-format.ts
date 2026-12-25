@@ -7,6 +7,7 @@ import {
   bgText,
   typedPercent,
 } from "#lib/utils/formatting.js";
+import { defaultProfileName } from "./timeline-labels.svelte.js";
 
 export const DAY_MS = 86_400_000;
 
@@ -17,21 +18,6 @@ export const ATTRIBUTES = [
   ProfileAttribute.CarbRatio,
   ProfileAttribute.TargetRange,
 ] as const;
-
-export function attributeLabel(attribute: ProfileAttribute | undefined): string {
-  switch (attribute) {
-    case ProfileAttribute.Basal:
-      return "Basal";
-    case ProfileAttribute.Sensitivity:
-      return "Sensitivity";
-    case ProfileAttribute.CarbRatio:
-      return "Carb ratio";
-    case ProfileAttribute.TargetRange:
-      return "Target";
-    default:
-      return "";
-  }
-}
 
 export function attributeUnit(attribute: ProfileAttribute | undefined): string {
   switch (attribute) {
@@ -81,7 +67,7 @@ export function profileLabel(
   percentage: number | null | undefined,
   timeshiftHours: number | null | undefined
 ): string {
-  const parts = [name || "Default"];
+  const parts = [name || defaultProfileName()];
   if (percentage != null && percentage !== 100) parts.push(typedPercent(percentage));
   if (timeshiftHours) parts.push(`${timeshiftHours > 0 ? "+" : ""}${timeshiftHours} h`);
   return parts.join(" ");

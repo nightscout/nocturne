@@ -104,11 +104,7 @@
               This channel uses the web app of this server. It can stop when Nocturne Relay stops.
             </p>
           {/if}
-          {#if !canEdit}
-            <p class="text-xs text-muted-foreground">
-              {type === ChannelType.InApp ? memberName(channel.destination) : channel.destination}
-            </p>
-          {:else if type === ChannelType.InApp}
+          {#if canEdit && type === ChannelType.InApp}
             <Label size="sm" for="relay-fallback-member-{i}">Recipient</Label>
             <Select.Root
               type="single"
@@ -126,7 +122,7 @@
                 {/each}
               </Select.Content>
             </Select.Root>
-          {:else if isChannelKind(type)}
+          {:else if canEdit && isChannelKind(type)}
             {@const error = destinationError(findChannelMeta(type), channel.destination)}
             <Label size="sm" for="relay-fallback-dest-{i}">
               {channelDestinationLabel(type) ?? "Destination"}

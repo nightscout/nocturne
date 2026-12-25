@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { SupportDiagnosticsResponse } from "@nocturne/api-client";
+import { ConnectionStatus, type SupportDiagnosticsResponse } from "@nocturne/api-client";
 import { buildDiagnosticInfo, type DiagnosticSources } from "./diagnostic-info";
 import { isRecord } from "#lib/utils/type-guards.js";
 
@@ -15,7 +15,7 @@ const settings: SupportDiagnosticsResponse = {
     {
       name: "nightscout",
       isEnabled: true,
-      isHealthy: false,
+      status: ConnectionStatus.Error,
       lastSuccessfulSync: lastSync,
     },
   ],

@@ -5,7 +5,9 @@ namespace Aspire.Hosting;
 /// <summary>
 /// A .NET project run under <c>dotnet watch</c> by DCP. A <see cref="ProjectResource"/> always
 /// runs as <c>dotnet run</c>, so the only watch Aspire offers is the whole AppHost under watch,
-/// where a rude edit restarts every resource. Implements <see cref="IResourceWithServiceDiscovery"/>
+/// where a rude edit restarts every resource. The AppHost is therefore not watched
+/// (<c>defaultWatchEnabled</c> in <c>aspire.config.json</c>), and a change under <c>src/Aspire</c>
+/// needs an Aspire restart. Implements <see cref="IResourceWithServiceDiscovery"/>
 /// so it stands in for the project in <c>WithReference</c>.
 /// </summary>
 public sealed class DotnetWatchProjectResource(string name, string workingDirectory)

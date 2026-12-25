@@ -61,6 +61,10 @@ public class AlertSetupService(
 
     private readonly AlertRuleChannelWriter _channels = new(encryption);
 
+    /// <summary>
+    /// The item as it stands. Each channel carries the state the rule editor shows and names the people
+    /// behind it, so only a caller who may edit alert rules may be given the answer.
+    /// </summary>
     public async Task<AlertSetupStatus> GetAsync(Guid callerId, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -91,19 +95,107 @@ public class AlertSetupService(
             ? routing != AlertRouting.ToYouAsCaregiver
             : primary is [{ ChannelType: ChannelType.InApp } only] && only.Destination == callerId.ToString();
 
-        var members = routing == AlertRouting.ToYou
+        var channels = toThisDevice
+            ? []
+            : await DescribedAsync(primary, starters.Values, db.TenantId, ct);
+
+        var people = routing == AlertRouting.ToYou
             ? await MembersAsync(db, callerId, starters.GetValueOrDefault(StarterAlertKind.UrgentLow), ct)
             : [];
 
         return new AlertSetupStatus(
             routing, units, starters.Count > 0, starterRules, thresholdsFrom, toThisDevice,
-            toThisDevice ? [] : primary.Select(AlertRuleResponses.Channel).ToList(),
+            channels.Select(c => c.Response).ToList(),
             ChannelTypesOffered,
-            primary.Any(c => AlertDeliveryCheck.DeliversWhileClosed(c.ChannelType)),
+            channels.Any(c => c.Verdict.IsActive && AlertDeliveryCheck.DeliversWhileClosed(c.Channel.ChannelType)),
             routing == AlertRouting.ToYouAsCaregiver,
             await AlertDeliveryCheck.VerifiedAsync(db, tenants, rules, ct),
-            members,
+            people,
             starterRules.Where(r => r.IsEnabled).Select(r => RelayRequirementOf(r.Kind, starters.GetValueOrDefault(r.Kind))).DefaultIfEmpty().Max());
+    }
+
+    /// <summary>
+    /// The channels shown for every starter rule, each with its state (<see cref="AlertChannelStates"/>).
+    /// </summary>
+    /// <remarks>
+    /// Each rule holds its own copy of a channel, and only a copy whose destination was typed in can
+    /// differ, by when it stops: keeping one on a rule's own page leaves the others stopped. The copy
+    /// that does not deliver, or stops first, speaks for all, so the item never shows a channel as
+    /// working while one of the rules sends nothing there. A rule that is off counts too: it sends
+    /// nothing there once it is on again, and <see cref="KeepChannelAsync"/> repairs its copy with the
+    /// others.
+    /// </remarks>
+    private async Task<IReadOnlyList<JudgedChannel>> DescribedAsync(
+        IReadOnlyList<AlertRuleChannelSnapshot> shown,
+        IEnumerable<AlertRuleRecord> starters,
+        Guid tenantId,
+        CancellationToken ct)
+    {
+        var copies = starters.SelectMany(r => r.Channels).ToLookup(c => ChannelDestinations.Key(c.ChannelType, c.Destination));
+        IEnumerable<AlertRuleChannelSnapshot> CopiesOf(AlertRuleChannelSnapshot channel) =>
+            copies[ChannelDestinations.Key(channel.ChannelType, channel.Destination)]
+                .Where(c => c.AlertRuleId != channel.AlertRuleId)
+                .Prepend(channel);
+
+        var now = time.GetUtcNow().UtcDateTime;
+        var states = await AlertChannelStates.LoadAsync(
+            shown.SelectMany(CopiesOf), tenantId, now, members, contexts, relay, ct);
+        var judged = shown.Select(channel =>
+        {
+            var (copy, verdict) = CopiesOf(channel)
+                .Select(c => (Copy: c, Verdict: states.Of(c)))
+                .OrderBy(c => c.Verdict.IsActive)
+                .ThenBy(c => c.Copy.StopsAt ?? DateTime.MaxValue)
+                .First();
+            var response = AlertRuleResponses.Channel(channel);
+            response.State = verdict.State;
+            return new JudgedChannel(copy, response, verdict);
+        }).ToList();
+        await AlertChannelDescriptions.DescribeAsync(judged, tenantId, now, members, subjects, ct);
+        return judged;
+    }
+
+    /// <summary>
+    /// Keeps a stopped channel on every starter rule where it has stopped: the caller becomes the member
+    /// who added it, so it stops at <paramref name="callerAccessEndsAt"/>, or never when that is null.
+    /// A copy that has not stopped keeps the member who added it. A channel that no longer stops
+    /// anywhere is left as it is.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No starter rule has a channel with this id.</exception>
+    /// <exception cref="InputRefusedException">The channel goes to a member, so there is nothing to keep.</exception>
+    /// <exception cref="ConflictRefusedException">The onboarder is a helper.</exception>
+    public async Task<AlertSetupStatus> KeepChannelAsync(
+        Guid callerId, DateTime? callerAccessEndsAt, Guid channelId, CancellationToken ct)
+    {
+        await using (var unit = await DbUnitOfWork.OpenAsync(contexts, ct))
+            await unit.CommitAsync(token => RestampStoppedAsync(unit, callerId, callerAccessEndsAt, channelId, token), ct);
+
+        return await GetAsync(callerId, ct);
+    }
+
+    private async Task RestampStoppedAsync(
+        DbUnitOfWork unit, Guid callerId, DateTime? callerAccessEndsAt, Guid channelId, CancellationToken ct)
+    {
+        var db = unit.Context;
+        if (await RoutingAsync(db, ct) == AlertRouting.LeftForRecipient)
+            throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
+
+        var writer = new AlertRuleRepository(unit, time);
+        await writer.LockRelationsAsync(ct);
+        var stored = (await writer.GetStarterRulesAsync(ct)).Values.SelectMany(r => r.Channels).ToList();
+        var named = stored.FirstOrDefault(c => c.Id == channelId) ?? throw new KeyNotFoundException();
+        var key = ChannelDestinations.Key(named.ChannelType, named.Destination);
+        var copies = stored.Where(c => ChannelDestinations.Key(c.ChannelType, c.Destination) == key).ToList();
+
+        var states = await AlertChannelStates.LoadAsync(
+            copies, db.TenantId, time.GetUtcNow().UtcDateTime, members, contexts, relay, ct);
+        if (!copies.Any(c => states.Of(c).TypedIn))
+            throw new InputRefusedException(AlertRuleChannelWriter.KeepMemberChannelDetail);
+
+        foreach (var copy in copies.Where(c => states.Of(c).State == AlertChannelState.Stopped))
+            await writer.RestampChannelAsync(copy.AlertRuleId, copy.Id, callerId, callerAccessEndsAt, ct);
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -113,7 +205,8 @@ public class AlertSetupService(
     /// mmol/L never moves it. A changed threshold changes only the stored <c>value</c>, so a clear
     /// margin stays. A rule the rule editor made into more than a numeric threshold keeps its
     /// conditions and resolve condition as they are, and a threshold sent for it is ignored. A channel with a typed-in destination
-    /// stops at <paramref name="callerAccessEndsAt"/>, when the caller's access ends.
+    /// stops at <paramref name="callerAccessEndsAt"/>, when the caller's access ends. A save starts
+    /// no channel that has stopped (<see cref="StoppedAsStored"/>); only <see cref="KeepChannelAsync"/> does.
     /// </summary>
     /// <remarks>
     /// Urgent low always sounds through Do Not Disturb, and every rule does for a caregiver. Two
@@ -122,7 +215,8 @@ public class AlertSetupService(
     /// </remarks>
     /// <exception cref="InputRefusedException">
     /// A threshold is missing or out of range, a channel cannot deliver, or a rule left on would have
-    /// only channels on Nocturne Relay where <see cref="RelayChannelRequirements"/> refuses that.
+    /// only channels on Nocturne Relay where <see cref="RelayChannelRequirements"/> refuses that, or
+    /// a rule turned on reads one that is gone (<see cref="RuleReferenceResolver.MissingTargets"/>).
     /// </exception>
     /// <exception cref="ConflictRefusedException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
     public async Task<AlertSetupStatus> SaveAsync(
@@ -147,7 +241,7 @@ public class AlertSetupService(
                 token => SaveStartersAsync(unit, callerId, callerAccessEndsAt, request, token), ct: ct);
             rearm.Committed();
             if (retired.Count > 0)
-                await retirement.CloseAsync(retired, unit.Context.TenantId, CancellationToken.None);
+                await retirement.CloseDisabledAsync(retired, unit.Context.TenantId, CancellationToken.None);
         }
 
         return await GetAsync(callerId, ct);
@@ -174,6 +268,7 @@ public class AlertSetupService(
         await writer.LockRelationsAsync(ct);
         var starters = await writer.GetStarterRulesAsync(ct);
         var channelWrites = await _channels.ToWritesAsync(channelRequests, callerId, callerAccessEndsAt, db, ct);
+        var stopped = await StoppedChannelsAsync(starters.Values, db.TenantId, ct);
         var rearmed = new List<Guid>();
         var retired = new List<Guid>();
         var relayHealth = await relay.HealthAsync(ct);
@@ -183,6 +278,7 @@ public class AlertSetupService(
                 throw new InputRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
         }
 
+        var tenantRules = await writer.GetRuleIdsAsync(ct);
         foreach (var kind in Enum.GetValues<StarterAlertKind>())
         {
             var (_, _, @operator, defaultMgdl) = StarterAlertRules.Of(kind);
@@ -197,7 +293,7 @@ public class AlertSetupService(
 
             if (rule is null)
             {
-                var created = StarterAlertRules.Build(kind, Starting(defaultMgdl), routing, scopeClassifier, enabled, channelWrites);
+                var created = StarterAlertRules.Build(kind, Starting(defaultMgdl), routing, scopeClassifier, enabled, StoppedAsStored(channelWrites, null, stopped));
                 if (enabled)
                     RefuseRelayOnly(created.Rule.Severity, created.Rule.ScopeClass, channelWrites.Select(c => (c.ChannelType, c.FromLevel)));
                 rearmed.Add(await writer.CreateAsync(created, ct));
@@ -228,6 +324,12 @@ public class AlertSetupService(
 
             var throughDnd = StarterAlertRules.ThroughDnd(kind, routing);
             var ruleId = rule.Rule.Id;
+            // One already on is left on, and its owner is told by its notice: refusing it would keep
+            // the other rules' channels from being saved.
+            if (enabled && !rule.IsEnabled
+                && RuleReferenceResolver.MissingTargets(ruleId, rule.Rule.ConditionType, conditionParams, tenantRules).Count > 0)
+                throw new InputRefusedException(
+                    $"The alert \"{rule.Rule.Name}\" uses an alert rule that does not exist. Edit its conditions before you turn it on.");
             if (rule.IsEnabled != enabled || !ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams))
                 rearmed.Add(ruleId);
             if (rule.IsEnabled && !enabled)
@@ -247,7 +349,7 @@ public class AlertSetupService(
                 IsEnabled = enabled,
                 AllowThroughDnd = throughDnd ? true : null,
             }, ct);
-            await writer.ReplaceChannelsAsync(ruleId, channelWrites, kept: c => IsMemberChannel(c, callerId), ct);
+            await writer.ReplaceChannelsAsync(ruleId, StoppedAsStored(channelWrites, rule, stopped), kept: c => IsMemberChannel(c, callerId), ct);
         }
 
         if (rearmed.Count > 0)
@@ -256,6 +358,38 @@ public class AlertSetupService(
             await db.SaveChangesAsync(ct);
         return retired;
     }
+
+    /// <summary>The channels of <paramref name="starters"/> that have stopped, by type and destination.</summary>
+    private async Task<ILookup<(ChannelType, string), AlertRuleChannelSnapshot>> StoppedChannelsAsync(
+        IEnumerable<AlertRuleRecord> starters, Guid tenantId, CancellationToken ct)
+    {
+        var ending = starters.SelectMany(r => r.Channels).Where(c => c.StopsAt is not null).ToList();
+        var states = await AlertChannelStates.LoadAsync(
+            ending, tenantId, time.GetUtcNow().UtcDateTime, members, contexts, relay, ct);
+        return ending
+            .Where(c => states.Of(c).State == AlertChannelState.Stopped)
+            .ToLookup(c => ChannelDestinations.Key(c.ChannelType, c.Destination));
+    }
+
+    /// <summary>
+    /// <paramref name="writes"/> as <paramref name="rule"/> takes them, null for a rule the save creates:
+    /// a channel in <paramref name="stopped"/> keeps the stamps it stopped with, where the caller's would
+    /// start it again unasked. A channel that has not stopped on <paramref name="rule"/> is not stopped there by
+    /// a copy that stopped on another rule.
+    /// </summary>
+    private static List<AlertRuleChannelWrite> StoppedAsStored(
+        IEnumerable<AlertRuleChannelWrite> writes,
+        AlertRuleRecord? rule,
+        ILookup<(ChannelType, string), AlertRuleChannelSnapshot> stopped) =>
+        writes.Select(w =>
+        {
+            var key = ChannelDestinations.Key(w.ChannelType, w.Destination);
+            var hasNotStopped = rule?.Channels.Any(c =>
+                ChannelDestinations.Key(c.ChannelType, c.Destination) == key && stopped[key].All(s => s.Id != c.Id)) == true;
+            return !hasNotStopped && stopped[key].FirstOrDefault() is { } was
+                ? w with { AddedBySubjectId = was.AddedBySubjectId, StopsAt = was.StopsAt }
+                : w;
+        }).ToList();
 
     /// <summary>
     /// Sends a test alert through the first enabled starter rule's destination, the same way a
@@ -463,17 +597,14 @@ public class AlertSetupService(
 
     private async Task<AlertRouting> RoutingAsync(NocturneDbContext db, CancellationToken ct) =>
         (await tenants.GetAsync(db.TenantId, ct))?.PatientRelationship switch
-            {
-                PatientRelationship.Helper => AlertRouting.LeftForRecipient,
-                PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
-                _ => AlertRouting.ToYou,
-            };
+        {
+            PatientRelationship.Helper => AlertRouting.LeftForRecipient,
+            PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
+            _ => AlertRouting.ToYou,
+        };
 
-    private async Task<string> UnitsAsync(Guid callerId, CancellationToken ct)
-    {
-        var preferences = (await subjects.GetAsync(callerId, ct))?.Preferences;
-        return UserDisplayPreferences.Deserialize(preferences).GlucoseUnits ?? await tenantUnits.ResolveAsync(ct);
-    }
+    private Task<string> UnitsAsync(Guid callerId, CancellationToken ct) =>
+        new SubjectGlucoseUnits(subjects, tenantUnits).ResolveAsync(callerId, ct);
 
     private async Task<List<AlertSetupMember>> MembersAsync(
         NocturneDbContext db, Guid callerId, AlertRuleRecord? urgentLow, CancellationToken ct)

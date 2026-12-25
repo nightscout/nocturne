@@ -23,7 +23,7 @@ public abstract class ProcessableDocumentBase : IProcessableDocument
     /// write-back sends a record's own key there, because Nightscout 15.0.7 and later replace a
     /// <c>_id</c> that is not an ObjectId (and, for a treatment carrying an identifier, any
     /// <c>_id</c>) with one it mints, so the pulled-back copy is only recognisable by it. Set by the
-    /// Nightscout connector's reads alone; never on the wire. Held under <see cref="LegacyIdCase.Stored"/>,
+    /// reads of a Nightscout site alone, the connector's and an import's; never on the wire. Held under <see cref="LegacyIdCase.Stored"/>,
     /// as the legacy id it names is.
     /// </summary>
     [JsonIgnore]

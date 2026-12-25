@@ -24,7 +24,9 @@ namespace Nocturne.API.Tests.Integration.Auth;
 public class PublicAccessIntegrationTests : ApiIntegrationTestBase
 {
     private Guid _tenantId;
+    private Guid _adminId;
     private string _accessToken = null!;
+    private HttpClient? _sharer;
 
     public PublicAccessIntegrationTests(
         ApiIntegrationTestFixture fixture,
@@ -44,9 +46,21 @@ public class PublicAccessIntegrationTests : ApiIntegrationTestBase
         await using var conn = await OpenPostgresAsync();
 
         _tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
-        (_, _accessToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantId, "Public Access Admin");
+        (_adminId, _accessToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantId, "Public Access Admin");
 
         Log($"Seeded tenant {_tenantId}");
+    }
+
+    public override async Task DisposeAsync()
+    {
+        if (_sharer is not null)
+        {
+            using var disable = await _sharer.DeleteAsync("/api/v4/share");
+            disable.EnsureSuccessStatusCode();
+            _sharer.Dispose();
+        }
+
+        await base.DisposeAsync();
     }
 
     [Fact]
@@ -125,8 +139,14 @@ public class PublicAccessIntegrationTests : ApiIntegrationTestBase
 
     #region Helpers
 
+    /// <summary>Turns the share link on, which only a signed-in person may do, and gives the Public member a role.</summary>
     private async Task EnablePublicAccessAsync()
     {
+        _sharer = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, _adminId));
+        using (var enabled = await _sharer.PostAsync("/api/v4/share/rotate", null))
+            enabled.EnsureSuccessStatusCode();
+
         var (publicMemberId, readableRoleId) = await GetPublicMemberAndReadableRoleAsync();
 
         using var adminClient = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);

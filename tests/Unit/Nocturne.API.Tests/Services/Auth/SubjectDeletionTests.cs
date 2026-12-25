@@ -1,12 +1,10 @@
 using FluentAssertions;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Multitenancy;
-using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Realtime;
@@ -120,7 +118,21 @@ public class SubjectDeletionTests : IDisposable
         var deleted = await reader.AuthAuditLog.SingleAsync(a => a.EventType == AuthAuditEventType.SubjectDeleted);
         deleted.TargetSubjectId.Should().Be(_deletedId);
         deleted.ActorSubjectId.Should().Be(_adminId);
+        deleted.Success.Should().BeTrue();
+        deleted.DetailsJson.Should().BeNull();
         (await reader.Subjects.AnyAsync(s => s.Id == _deletedId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ASubjectWhoDeletesTheirOwnAccount_IsTheActor_AndTheRowHoldsNoClient()
+    {
+        (await DeleteAsLeaverAsync(actor: _deletedId)).Should().BeOfType<SubjectChange.Changed>();
+
+        await using var reader = _db.CreateContext();
+        var deleted = await reader.AuthAuditLog.SingleAsync(a => a.EventType == AuthAuditEventType.SubjectDeleted);
+        deleted.ActorSubjectId.Should().Be(_deletedId);
+        deleted.IpAddress.Should().BeNull();
+        deleted.UserAgent.Should().BeNull();
     }
 
     [Fact]
@@ -248,29 +260,21 @@ public class SubjectDeletionTests : IDisposable
         (await reader.InAppNotifications.IgnoreQueryFilters().AnyAsync(n => n.Id == home.Notice)).Should().BeTrue();
     }
 
-    private async Task<SubjectChange> DeleteAsLeaverAsync(IServiceProvider? hubs = null)
+    private async Task<SubjectChange> DeleteAsLeaverAsync(IServiceProvider? hubs = null, Guid? actor = null)
     {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items["AuthContext"] = new AuthContext
+        await using var dbContext = _db.CreateContext().ActingAs(new TestAuditActor
         {
-            IsAuthenticated = true,
-            AuthType = AuthType.SessionCookie,
-            SubjectId = _adminId,
-        };
-
-        await using var dbContext = _db.CreateContext();
-        var audit = new AuthAuditService(
-            dbContext.AsFactory(),
-            new HttpContextAccessor { HttpContext = httpContext },
-            new AuditContext(),
-            NullLogger<AuthAuditService>.Instance);
+            SubjectId = actor ?? _adminId,
+            AuthType = nameof(AuthType.SessionCookie),
+            IpAddress = "10.0.0.9",
+            UserAgent = "agent",
+        });
         var deletion = new SubjectDeletion(
             dbContext.AsFactory(),
             new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             new NoProviderGrants(),
-            audit,
             TimeProvider.System,
             InertTeamStaff.Announcer(),
             hubs is null ? InertTeamStaff.Sites() : new SiteNotices(new TenantRepository(dbContext.AsFactory()), hubs),
@@ -324,7 +328,6 @@ public class SubjectDeletionTests : IDisposable
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             grants.Object,
-            Mock.Of<IAuthAuditService>(),
             TimeProvider.System,
             InertTeamStaff.Announcer(),
             InertTeamStaff.Sites(),

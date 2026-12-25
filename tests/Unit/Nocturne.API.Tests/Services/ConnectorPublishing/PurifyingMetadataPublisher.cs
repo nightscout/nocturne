@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.ProfileActivations;
@@ -40,7 +41,8 @@ internal static class PurifyingMetadataPublisher
         INoteRepository? notes = null,
         ISystemEventRepository? systemEvents = null,
         ISleepService? sleep = null,
-        NocturneDbContext? activationContext = null)
+        NocturneDbContext? activationContext = null,
+        ITenantOwnerResolver? tenantOwner = null)
     {
         var contexts = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase($"purifying-metadata-publisher-{Guid.NewGuid():N}").Options).AsFactory();
@@ -57,14 +59,15 @@ internal static class PurifyingMetadataPublisher
             Mock.Of<IStepCountService>(),
             Mock.Of<IHeartRateService>(),
             sleep ?? Mock.Of<ISleepService>(),
-            Mock.Of<ITenantOwnerResolver>(),
-            new SettableTenantAccessor(),
+            tenantOwner ?? Mock.Of<ITenantOwnerResolver>(),
+            tenantOwner is null ? new SettableTenantAccessor() : SettableTenantAccessor.Resolved(),
             new DecomposedActivityKeys(contexts, TimeProvider.System),
             activationContext is null ? Mock.Of<IProfileActivationRepository>() : ProfileActivationTestDeps.Repository(activationContext),
             activationContext is null
                 ? new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution())
                 : ProfileActivationTestDeps.Writer(activationContext),
-            new TestAuditActor(),
+            Mock.Of<IBasalScheduleRepository>(),
+            new AuditContext(),
             new PublishSkipTally(),
             Processing,
             NullLogger<MetadataPublisher>.Instance);

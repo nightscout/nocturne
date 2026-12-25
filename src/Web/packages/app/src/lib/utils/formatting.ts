@@ -399,8 +399,7 @@ export function formatFileSize(bytes: number): string {
 
 /**
  * The regional format's own numeric date, e.g. "31/12/2026" or "12/31/2026". The shape is the
- * locale's; use {@link formatShortDate} or {@link formatMediumDate} where a named month reads
- * better.
+ * locale's; use {@link formatShortDate} or {@link formatMediumDate} where a named month reads better.
  */
 export function formatNumericDate(date: Date | string | number): string {
   const d = date instanceof Date ? date : new Date(date);
@@ -565,9 +564,9 @@ export function formatClock(
 /**
  * Day and time with no year, e.g. "30 Aug, 00:05".
  *
- * Follows the locale's hour cycle, not the 12/24 preference; sibling surfaces
- * ({@link formatDateTimeCompact}) follow the preference. Unifying them needs a "follow the locale"
- * value in the preference itself.
+ * Follows the locale's hour cycle, not the 12/24 preference; sibling surfaces ({@link
+ * formatDateTimeCompact}) follow the preference. Unifying them needs a "follow the locale" value in
+ * the preference itself.
  */
 export function formatDayTime(date: Date | string | number | undefined): string {
   if (date == null) return "—";

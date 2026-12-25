@@ -9,6 +9,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -380,9 +381,11 @@ public class SignalRBroadcastServiceTests
         );
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(AlarmClearReach.Every, "clear_alarm")]
+    [InlineData(AlarmClearReach.WebOverlay, "overlay_clear_alarm")]
     [Parity]
-    public async Task BroadcastClearAlarmAsync_ShouldSendToAlarmSubscribers()
+    public async Task BroadcastClearAlarmAsync_ShouldSendToAlarmSubscribers(AlarmClearReach reach, string eventName)
     {
         // Arrange
         var clearAlarm = new NotificationBase
@@ -394,19 +397,32 @@ public class SignalRBroadcastServiceTests
         };
 
         // Act
-        await _service.BroadcastClearAlarmAsync(clearAlarm);
+        await _service.BroadcastClearAlarmAsync(clearAlarm, reach);
 
         // Assert
         _mockAlarmClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:alarm-subscribers"), Times.Once);
         _mockAlarmGroupProxy.Verify(
             x =>
                 x.SendCoreAsync(
-                    "clear_alarm",
+                    eventName,
                     It.Is<object[]>(args => args[0] == clearAlarm),
                     default
                 ),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task A_treatment_announcement_goes_only_to_the_subscribers_that_may_read_treatments()
+    {
+        var announcement = new NotificationBase { Title = "Announcement", IsAnnouncement = true };
+
+        await _service.BroadcastTreatmentAnnouncementAsync(announcement);
+
+        _mockAlarmClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:treatment-announcements"), Times.Once);
+        _mockAlarmClients.Verify(x => x.Group(It.IsAny<string>()), Times.Once);
+        _mockAlarmGroupProxy.Verify(
+            x => x.SendCoreAsync("treatment_announcement", It.Is<object[]>(args => args[0] == announcement), default), Times.Once);
     }
 
     [Fact]
@@ -439,32 +455,6 @@ public class SignalRBroadcastServiceTests
 
     [Fact]
     [Parity]
-    public async Task BroadcastRetroUpdateAsync_ShouldSendToSpecificClient()
-    {
-        // Arrange
-        var connectionId = "test-connection-id";
-        var retroData = new { entries = new[] { new { id = "test" } } };
-        var mockClientProxy = new Mock<ISingleClientProxy>();
-        _mockDataClients.Setup(x => x.Client(connectionId)).Returns(mockClientProxy.Object);
-
-        // Act
-        await _service.BroadcastRetroUpdateAsync(connectionId, retroData);
-
-        // Assert
-        _mockDataClients.Verify(x => x.Client(connectionId), Times.Once);
-        mockClientProxy.Verify(
-            x =>
-                x.SendCoreAsync(
-                    "retroUpdate",
-                    It.Is<object[]>(args => args[0] == retroData),
-                    default
-                ),
-            Times.Once
-        );
-    }
-
-    [Fact]
-    [Parity]
     public async Task BroadcastStorageCreateAsync_WithException_ShouldLogError()
     {
         // Arrange
@@ -485,7 +475,7 @@ public class SignalRBroadcastServiceTests
                     LogLevel.Error,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>(
-                        (v, t) => v!.ToString()!.Contains("Error broadcasting storage create event")
+                        (v, t) => LoggedState.Text(v).Contains("Error broadcasting storage create event")
                     ),
                     It.IsAny<Exception?>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()
@@ -510,6 +500,30 @@ public class SignalRBroadcastServiceTests
             x => x.SendCoreAsync("trackerUpdate", It.Is<object[]>(args => args.Length == 1), default),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task BroadcastSyncProgressAsync_ReachesTheSubscribersOfEveryConnector()
+    {
+        var progress = new SyncProgressEvent { ConnectorId = "dexcom", ConnectorName = "Dexcom", Phase = SyncPhase.Syncing, Timestamp = DateTimeOffset.UnixEpoch };
+
+        await _service.BroadcastSyncProgressAsync(progress);
+
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:all"), Times.Once);
+        _mockConfigGroupProxy.Verify(
+            x => x.SendCoreAsync("syncProgress", It.Is<object[]>(args => args[0] == progress), default), Times.Once);
+    }
+
+    /// <summary><see cref="ConfigHub.Subscribe"/> names a connector's group in lower case.</summary>
+    [Fact]
+    public async Task BroadcastConfigChangeAsync_ReachesTheSubscribersOfTheConnectorWhateverItsCase()
+    {
+        await _service.BroadcastConfigChangeAsync(new ConfigurationChangeEvent { ConnectorName = "Dexcom" });
+
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:dexcom"), Times.Once);
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:all"), Times.Once);
+        _mockConfigGroupProxy.Verify(
+            x => x.SendCoreAsync("configChanged", It.IsAny<object[]>(), default), Times.Exactly(2));
     }
 
     [Fact]
@@ -629,8 +643,8 @@ public class SignalRBroadcastServiceTests
         );
 
         var payload = _mockDataGroupProxy.Invocations
-            .Where(i => i.Method.Name == "SendCoreAsync" && (string)i.Arguments[0] == "notificationArchived")
-            .Select(i => ((object[])i.Arguments[1])[0])
+            .Where(i => i.Method.Name == "SendCoreAsync" && Assert.IsType<string>(i.Arguments[0]) == "notificationArchived")
+            .Select(i => Assert.IsType<object[]>(i.Arguments[1])[0])
             .First();
         var wire = JsonSerializer.SerializeToElement(
             payload,
@@ -690,7 +704,7 @@ public class SignalRBroadcastServiceTests
         var options = new JsonHubProtocolOptions().PayloadSerializerOptions;
         var wires = _mockDataGroupProxy.Invocations
             .Where(i => i.Method.Name == "SendCoreAsync")
-            .Select(i => JsonSerializer.SerializeToElement(((object[])i.Arguments[1])[0], options))
+            .Select(i => JsonSerializer.SerializeToElement(Assert.IsType<object[]>(i.Arguments[1])[0], options))
             .ToList();
         var pushes = wires
             .Select(wire => wire.TryGetProperty("notification", out var inner) ? inner : wire)
@@ -790,16 +804,16 @@ public class SignalRBroadcastServiceTests
     }
 
     [Theory]
-    [InlineData("alert_resolved")]
-    [InlineData("alert_acknowledged")]
-    [InlineData("alert_dispatch")]
-    [InlineData("alert_snoozed")]
-    [InlineData("alert_test_fire")]
-    public async Task BroadcastAlertEventAsync_KeepsEventsOffHomeAssistantAlertsGroup(string eventName)
+    [InlineData(HubEvent.AlertResolved, "alert_resolved")]
+    [InlineData(HubEvent.AlertAcknowledged, "alert_acknowledged")]
+    [InlineData(HubEvent.AlertDispatch, "alert_dispatch")]
+    [InlineData(HubEvent.AlertSnoozed, "alert_snoozed")]
+    [InlineData(HubEvent.AlertTestFire, "alert_test_fire")]
+    public async Task BroadcastAlertEventAsync_KeepsEventsOffHomeAssistantAlertsGroup(HubEvent hubEvent, string eventName)
     {
         var (service, _, sent) = RecordingService();
 
-        await service.BroadcastAlertEventAsync(eventName, new { });
+        await service.BroadcastAlertEventAsync(hubEvent, new { });
 
         sent.HomeAssistant.Should().BeEmpty();
         sent.Alert.Should().Equal((TenantPrefix + ":alert-subscribers", eventName));
@@ -829,7 +843,7 @@ public class SignalRBroadcastServiceTests
             ActiveExcursionCount = 1,
         };
 
-        await service.BroadcastAlertEventAsync("alert_dispatch", payload);
+        await service.BroadcastAlertEventAsync(HubEvent.AlertDispatch, payload);
         await provider.SendAsync(SettableTenantAccessor.DefaultTenantId, "ha-instance", payload, CancellationToken.None);
 
         sent.HomeAssistant.Should().Equal((TenantPrefix + ":ha:ha-instance", "alert_dispatch"));

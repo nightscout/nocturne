@@ -1,9 +1,9 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
+using Nocturne.API.Extensions;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -12,6 +12,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
@@ -29,6 +30,7 @@ public sealed class AccessRequestControllerTests : IDisposable
     private readonly NocturneDbContext _dbContext;
     private readonly Mock<IAccessRequestService> _accessRequests = new();
     private readonly Mock<ISubjectDeletion> _subjectDeletion = new();
+    private readonly ListLogger<AccessRequestController> _log = new();
     private readonly AccessRequestController _controller;
 
     private readonly Guid _tenantId = Guid.CreateVersion7();
@@ -47,7 +49,7 @@ public sealed class AccessRequestControllerTests : IDisposable
             _subjectDeletion.Object,
             _accessRequests.Object,
             SettableTenantAccessor.Resolved(_tenantId),
-            NullLogger<AccessRequestController>.Instance)
+            _log)
         {
             ControllerContext = new ControllerContext
             {
@@ -78,6 +80,8 @@ public sealed class AccessRequestControllerTests : IDisposable
     [InlineData(ApproveAccessRequestOutcome.NotFound, typeof(NotFoundResult), null)]
     [InlineData(ApproveAccessRequestOutcome.NothingGranted, typeof(ObjectResult), 400)]
     [InlineData(ApproveAccessRequestOutcome.AlreadyMember, typeof(ObjectResult), 409)]
+    [InlineData(ApproveAccessRequestOutcome.ExemptFromHistoryClamp, typeof(ObjectResult), 400)]
+    [InlineData(ApproveAccessRequestOutcome.OwnerAccessEnds, typeof(ObjectResult), 400)]
     public async Task Approve_answersWhatTheServiceReports(
         ApproveAccessRequestOutcome outcome, Type resultType, int? status)
     {
@@ -92,17 +96,21 @@ public sealed class AccessRequestControllerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(RoleGrantValidation.ForeignRole, 400)]
-    [InlineData(RoleGrantValidation.ExceedsGranter, 403)]
-    public async Task Approve_answersARefusedRoleGrantByItsCode(string code, int status)
+    [InlineData(RoleGrantValidation.ForeignRole, 400, "Bad Request")]
+    [InlineData(RoleGrantValidation.ExceedsGranter, 403, "Forbidden")]
+    [InlineData(GrantCeilingViolation.UnknownPermission, 400, "Bad Request")]
+    public async Task Approve_answersARefusedGrantByItsCode(string code, int status, string title)
     {
         SetupApprove(new ApproveAccessRequestResult(
-            ApproveAccessRequestOutcome.RoleGrantRefused, new RoleGrantValidation(false, code, "refused")));
+            ApproveAccessRequestOutcome.GrantRefused, new RoleGrantRefusal(code, "refused")));
 
         var result = await _controller.Approve(
             Guid.CreateVersion7(), new ApproveAccessRequestRequest(), CancellationToken.None);
 
-        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(status);
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(status);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().BeEquivalentTo(
+            new { Detail = "refused", Title = title, Status = status });
     }
 
     [Theory]
@@ -115,13 +123,13 @@ public sealed class AccessRequestControllerTests : IDisposable
 
         await _controller.Approve(
             subjectId,
-            new ApproveAccessRequestRequest { DirectPermissions = ["api:*:read"], LimitTo24Hours = limitTo24Hours },
+            new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"], LimitTo24Hours = limitTo24Hours },
             CancellationToken.None);
 
         _accessRequests.Verify(
             s => s.ApproveAsync(
-                subjectId, _tenantId, It.IsAny<List<Guid>>(), It.Is<List<string>?>(p => p!.SequenceEqual(new[] { "api:*:read" })),
-                limitTo24Hours, It.IsAny<IReadOnlyCollection<string>>(), _approverId, It.IsAny<CancellationToken>()),
+                subjectId, _tenantId, It.IsAny<List<Guid>>(), It.Is<List<string>?>(p => p!.SequenceEqual(new[] { "glucose.read" })),
+                limitTo24Hours, null, It.IsAny<IReadOnlyCollection<string>>(), _approverId, It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()),
             Times.Once());
     }
 
@@ -133,21 +141,55 @@ public sealed class AccessRequestControllerTests : IDisposable
         _controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, IsPlatformAdmin = true };
 
         var result = await _controller.Approve(
-            subjectId, new ApproveAccessRequestRequest { DirectPermissions = ["api:*:read"] }, CancellationToken.None);
+            subjectId, new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"] }, CancellationToken.None);
 
         result.Should().BeOfType<OkResult>();
         _accessRequests.Verify(
             s => s.ApproveAsync(
                 subjectId, _tenantId, It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(), It.IsAny<bool>(),
-                It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CancellationToken>()),
+                It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()),
             Times.Once());
+    }
+
+    [Fact]
+    public async Task Approve_givesNoMoreThanTheApproverMayGive()
+    {
+        var subjectId = Guid.CreateVersion7();
+        var end = new DateTime(2027, 1, 10, 9, 0, 0, DateTimeKind.Utc);
+        var ceiling = new GrantCeiling(new HashSet<string> { "glucose.read" }, end, HistoryClamped: true);
+        SetupApprove(new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved));
+        _controller.HttpContext.SetGrantCeiling(ceiling);
+
+        await _controller.Approve(
+            subjectId,
+            new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"], LimitTo24Hours = false },
+            CancellationToken.None);
+
+        _accessRequests.Verify(
+            s => s.ApproveAsync(
+                subjectId, _tenantId, It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(), true, end, ceiling.Scopes, _approverId,
+                It.IsAny<CallerStanding?>(),
+                It.IsAny<CancellationToken>()),
+            Times.Once());
+    }
+
+    [Fact]
+    public async Task Approve_byAMemberWhoseAccessComesFromATeam_isRefused()
+    {
+        _controller.HttpContext.SetGrantCeiling(null);
+
+        var result = await _controller.Approve(
+            Guid.CreateVersion7(), new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"] }, CancellationToken.None);
+
+        GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(result);
+        _accessRequests.VerifyNoOtherCalls();
     }
 
     private void SetupApprove(ApproveAccessRequestResult result) =>
         _accessRequests
             .Setup(s => s.ApproveAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<List<Guid>>(), It.IsAny<List<string>?>(),
-                It.IsAny<bool>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Guid?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
 
     [Fact]
@@ -158,6 +200,17 @@ public sealed class AccessRequestControllerTests : IDisposable
         await _controller.Deny(requestorId, CancellationToken.None);
 
         _subjectDeletion.Verify(s => s.DeleteAsync(requestorId, false, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task Deny_logsTheSubjectByIdAndNotByNameOrUsername()
+    {
+        var requestorId = await SeedPendingRequestAsync();
+
+        (await _controller.Deny(requestorId, CancellationToken.None)).Should().BeOfType<OkResult>();
+
+        _log.Messages.Should().ContainSingle(m => m.Contains(requestorId.ToString()));
+        _log.Text.Should().NotContain(t => t.Contains("Requestor") || t.Contains("sam-login"));
     }
 
     [Fact]
@@ -197,6 +250,7 @@ public sealed class AccessRequestControllerTests : IDisposable
         {
             Id = subjectId,
             Name = "Requestor",
+            Username = "sam-login",
             IsActive = false,
             ApprovalStatus = "Pending",
         });

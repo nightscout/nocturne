@@ -17,7 +17,7 @@ const invite: MemberInviteInfo = {
 
 describe("PendingInvitesList", () => {
   it("shows the day the access an invite gives ends", async () => {
-    render(PendingInvitesList, {
+    await render(PendingInvitesList, {
       invites: [{ ...invite, accessEndsAt: accessEndInstant("2099-07-14") }],
       onRevoke: () => {},
       isRevoking: false,
@@ -31,7 +31,7 @@ describe("PendingInvitesList", () => {
   });
 
   it("names the member who made each invite", async () => {
-    render(PendingInvitesList, {
+    await render(PendingInvitesList, {
       invites: [
         { ...invite, createdByName: "Alex Carer" },
         {
@@ -53,7 +53,7 @@ describe("PendingInvitesList", () => {
     { useCount: 1, text: "1 use" },
     { useCount: 3, text: "3 uses" },
   ])("counts $text for an invite with no use limit", async ({ useCount, text }) => {
-    render(PendingInvitesList, {
+    await render(PendingInvitesList, {
       invites: [{ ...invite, maxUses: undefined, useCount }],
       onRevoke: () => {},
       isRevoking: false,
@@ -63,20 +63,20 @@ describe("PendingInvitesList", () => {
   });
 
   it("names the invite in the revoke button", async () => {
-    render(PendingInvitesList, { invites: [invite], onRevoke: () => {}, isRevoking: false });
+    await render(PendingInvitesList, { invites: [invite], onRevoke: () => {}, isRevoking: false });
 
     await expect.element(page.getByRole("button", { name: "Revoke Camp session" })).toBeVisible();
   });
 
   it("says nothing of an end when the invite gives access with none", async () => {
-    render(PendingInvitesList, { invites: [invite], onRevoke: () => {}, isRevoking: false });
+    await render(PendingInvitesList, { invites: [invite], onRevoke: () => {}, isRevoking: false });
 
     await expect.element(page.getByText("Camp session")).toBeVisible();
     expect(page.getByText("Access ends", { exact: false }).elements()).toHaveLength(0);
   });
 
   it("offers no revoke control and says why for an invite that outlasts the caller", async () => {
-    render(PendingInvitesList, {
+    await render(PendingInvitesList, {
       invites: [{ ...invite, outlastsCaller: true }],
       onRevoke: () => {},
       isRevoking: false,
@@ -91,7 +91,7 @@ describe("PendingInvitesList", () => {
   });
 
   it("offers revoke and no reason for an invite within reach", async () => {
-    render(PendingInvitesList, {
+    await render(PendingInvitesList, {
       invites: [{ ...invite, outlastsCaller: false }],
       onRevoke: () => {},
       isRevoking: false,

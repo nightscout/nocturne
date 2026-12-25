@@ -151,6 +151,83 @@ public class TempBasalRateReresolverTests
     }
 
     [Fact]
+    public async Task AVersionMovedToAnotherTime_ReresolvesTheTempsOfBothTimes()
+    {
+        var (first, movedTo, second, movedFrom, third) = (
+            VersionStart, VersionStart.AddDays(4), VersionStart.AddDays(9), VersionStart.AddDays(19), VersionStart.AddDays(29));
+        _basalSchedules
+            .Setup(r => r.GetByProfileNameAsync("Day", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. new[] { first, movedTo, second, third }.Select(at => new BasalSchedule { Timestamp = at })]);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("Day", movedFrom), ("Day", movedTo)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(movedTo, second, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(movedFrom, third, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task TheFirstVersionOfAProfile_CoversEveryTime()
+    {
+        _basalSchedules
+            .Setup(r => r.GetByProfileNameAsync("New", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalSchedule { Timestamp = VersionStart }]);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("New", VersionStart)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(null, null, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ASwitchInsideAnother_LeavesTheTimeAfterItCovered()
+    {
+        var start = VersionStart.AddDays(1);
+
+        await Reresolver().AfterActivationsChangedAsync(
+            [(start, start.AddHours(12)), (start.AddHours(1), start.AddHours(2))], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(
+            start, start.AddHours(12), null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AZeroTemp_StillFollowsTheScheduledRateItWithholds()
+    {
+        var zero = Derived(VersionStart.AddDays(1), 0, percent: -100);
+        zero.ScheduledRate = 1.0;
+        _tempBasals
+            .Setup(r => r.GetScheduleDerivedAsync(VersionStart, NextVersionStart, null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([zero]);
+        _basalRates.AnswersBasalRates(_ => 1.2);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("Day", VersionStart)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(zero.Id, -100, 0, 0, 1.2, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task MoreTempsThanOnePageHolds_AreAllReresolved()
+    {
+        var temps = Enumerable.Range(1, 1000).Select(i => Derived(VersionStart.AddMinutes(i), 0.4)).ToList();
+        var pages = 0;
+        var written = new List<Guid>();
+        _tempBasals
+            .Setup(r => r.GetScheduleDerivedAsync(VersionStart, NextVersionStart, It.IsAny<(DateTime, Guid)?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback(() => pages++)
+            .ReturnsAsync((DateTime? _, DateTime? _, (DateTime Start, Guid)? after, int limit, CancellationToken _) =>
+                temps.Where(t => after is null || t.StartTimestamp > after.Value.Start).Take(limit).ToList());
+        _tempBasals
+            .Setup(r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()))
+            .Callback((Guid id, double _, double? _, double? _, double? _, CancellationToken _) => written.Add(id))
+            .ReturnsAsync(true);
+        _basalRates.AnswersBasalRates(_ => 1.0);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("Day", VersionStart)], CancellationToken.None);
+
+        pages.Should().BeGreaterThan(1);
+        written.Should().Equal(temps.Select(t => t.Id));
+    }
+
+    [Fact]
     public async Task AFailureWhileReresolving_DoesNotFailTheWrite()
     {
         _tempBasals

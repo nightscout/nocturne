@@ -1,16 +1,14 @@
 <script lang="ts">
-  import Activity from "@lucide/svelte/icons/activity";
-  import Droplet from "@lucide/svelte/icons/droplet";
-  import TrendingUp from "@lucide/svelte/icons/trending-up";
-  import { bgLabel } from "#lib/utils/formatting.js";
   import type {
     BasalSchedule,
     CarbRatioSchedule,
+    InsulinActionTime,
     SensitivitySchedule,
     TargetRangeSchedule,
+    WrongUnitRule,
   } from "@nocturne/api-client";
-  import ScheduleView from "./ScheduleView.svelte";
-  import TargetRangeCard from "./TargetRangeCard.svelte";
+  import ProfileActionTimeCard from "./ProfileActionTimeCard.svelte";
+  import ProfileScheduleCard, { type ScheduleKind } from "./ProfileScheduleCard.svelte";
 
   interface Props {
     profileName: string;
@@ -18,7 +16,11 @@
     carbRatio?: CarbRatioSchedule | null;
     sensitivity?: SensitivitySchedule | null;
     targetRange?: TargetRangeSchedule | null;
-    readOnly?: boolean;
+    /** The profile's own insulin action time and the one in use now; left out, no card shows it */
+    actionTime?: { hours?: number; inUse?: InsulinActionTime };
+    /** The id of the profile's newest settings row when the reader can change its values here */
+    versionId?: string;
+    wrongUnitRules?: WrongUnitRule[];
   }
 
   let {
@@ -27,42 +29,47 @@
     carbRatio,
     sensitivity,
     targetRange,
-    readOnly = false,
+    actionTime,
+    versionId,
+    wrongUnitRules,
   }: Props = $props();
+
+  let open = $state<ScheduleKind | "actionTime" | null>(null);
+
+  const cards = $derived(
+    (
+      [
+        ["basal", basal?.entries],
+        ["carbRatio", carbRatio?.entries],
+        ["sensitivity", sensitivity?.entries],
+        ["targetRange", targetRange?.entries],
+      ] as const
+    ).map(([kind, entries]) => ({ kind, entries: entries ?? [] }))
+  );
 </script>
 
 <div class="grid gap-4 @3xl:grid-cols-2">
-  {#if basal?.entries && basal.entries.length > 0}
-    <ScheduleView
-      title="Basal rates"
-      description="Background insulin delivery rates"
-      unit="U/hr"
-      icon={Activity}
-      entries={basal.entries}
+  {#each cards as { kind, entries } (`${profileName}:${kind}`)}
+    <ProfileScheduleCard
+      {kind}
+      {profileName}
+      {entries}
+      {versionId}
+      {wrongUnitRules}
+      locked={open !== null && open !== kind}
+      onediting={(editing) => (open = editing ? kind : null)}
     />
+  {/each}
+  {#if actionTime}
+    {#key profileName}
+      <ProfileActionTimeCard
+        {profileName}
+        hours={actionTime.hours}
+        inUse={actionTime.inUse}
+        {versionId}
+        locked={open !== null && open !== "actionTime"}
+        onediting={(editing) => (open = editing ? "actionTime" : null)}
+      />
+    {/key}
   {/if}
-
-  {#if carbRatio?.entries && carbRatio.entries.length > 0}
-    <ScheduleView
-      title="Carb ratios (I:C)"
-      description="Grams of carbs per unit of insulin"
-      unit="g/U"
-      icon={Droplet}
-      iconClass="text-success"
-      entries={carbRatio.entries}
-    />
-  {/if}
-
-  {#if sensitivity?.entries && sensitivity.entries.length > 0}
-    <ScheduleView
-      title="Insulin sensitivity (ISF)"
-      description="BG drop per unit of insulin"
-      unit="{bgLabel()}/U"
-      icon={TrendingUp}
-      entries={sensitivity.entries}
-      sourceUnits="mg/dl"
-    />
-  {/if}
-
-  <TargetRangeCard {profileName} schedule={targetRange ?? null} {readOnly} />
 </div>

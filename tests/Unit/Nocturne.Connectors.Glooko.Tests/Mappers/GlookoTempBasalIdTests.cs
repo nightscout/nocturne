@@ -31,14 +31,14 @@ public class GlookoTempBasalIdTests
             {
                 SuspendBasal = [new GlookoV3BasalDataPoint { X = x }],
                 LgsPlgs = [new GlookoV3LgsPlgsDataPoint { X = x }],
-                TemporaryBasal = [new GlookoV3BasalDataPoint { X = x }],
-                ScheduledBasal = [new GlookoV3BasalDataPoint { X = x }],
+                TemporaryBasal = [new GlookoV3BasalDataPoint { X = x, Y = 1 }],
+                ScheduledBasal = [new GlookoV3BasalDataPoint { X = x, Y = 1 }],
             },
         }).Spans;
         spans.AddRange(mapper.TransformV2ToTempBasals(new GlookoBatchData
         {
-            TempBasals = [new GlookoTempBasal { Timestamp = timestamp }],
-            ScheduledBasals = [new GlookoBasal { Timestamp = timestamp }],
+            TempBasals = [new GlookoTempBasal { Timestamp = timestamp, Rate = 1 }],
+            ScheduledBasals = [new GlookoBasal { Timestamp = timestamp, Rate = 1 }],
             SuspendBasals = [new GlookoSuspendBasal { Timestamp = timestamp }],
         }).Spans);
 

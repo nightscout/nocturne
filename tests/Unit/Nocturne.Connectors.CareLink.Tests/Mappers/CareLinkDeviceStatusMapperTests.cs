@@ -385,4 +385,19 @@ public class CareLinkDeviceStatusMapperTests
             data is null
                 ? 0
                 : CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, null)?.Ms ?? 0);
+
+    [Fact]
+    public void Map_WithNoWordOnSuspension_DoesNotSayThePumpDelivers()
+    {
+        CareLinkDeviceStatusMapper.Map(new CareLinkData { MedicalDeviceFamily = "NGP", CurrentServerTime = 1767261600000 }, 0)!
+            .Pump!.Status.Should().BeNull();
+    }
+
+    [Fact]
+    public void Map_WithNoPumpTime_DatesTheStatusByTheServer()
+    {
+        CareLinkDeviceStatusMapper.Map(
+                new CareLinkData { CurrentServerTime = 1767261600000, LastMedicalDeviceDataUpdateServerTime = 1767258000000 }, 0)!
+            .Mills.Should().Be(1767261600000);
+    }
 }

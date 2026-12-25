@@ -20,7 +20,7 @@ afterEach(() => {
   document.documentElement.style.removeProperty(TOKEN);
 });
 
-function bloom(
+async function bloom(
   props: Partial<{
     seed: number;
     delta: number;
@@ -40,26 +40,26 @@ function bloom(
 
 describe("GlucoseTileBloom", () => {
   it("paints the reading in its range token's colour on a line angled by its trend", async () => {
-    bloom({ seed: 7, delta: -7.5 });
+    await bloom({ seed: 7, delta: -7.5 });
 
     await expect.poll(() => engine.live().length).toBe(1);
     expect(engine.live()[0]!.scene).toMatchObject({ seed: 7, slope: -0.5, colour: [1, 0, 0] });
   });
 
   it("blends the engine's simulation ticks so the bloom spreads smoothly between them", async () => {
-    bloom();
+    await bloom();
 
     await expect.poll(() => engine.live()[0]?.blendTicks).toBe(true);
   });
 
   it("caps the line's angle at a 15 mg/dL change", async () => {
-    bloom({ delta: 40 });
+    await bloom({ delta: 40 });
 
     await expect.poll(() => engine.live()[0]?.scene).toMatchObject({ slope: 1 });
   });
 
   it("keeps painting the same bloom when the trend or the host's callbacks change", async () => {
-    const view = bloom({ delta: 15 });
+    const view = await bloom({ delta: 15 });
     await expect.poll(() => engine.live().length).toBe(1);
     const painting = engine.live()[0];
 
@@ -69,7 +69,7 @@ describe("GlucoseTileBloom", () => {
   });
 
   it("reports the engine's progress and state to the host it currently has", async () => {
-    const view = bloom();
+    const view = await bloom();
     await expect.poll(() => engine.live().length).toBe(1);
     const onprogress = vi.fn();
     const onstatechange = vi.fn();
@@ -84,7 +84,7 @@ describe("GlucoseTileBloom", () => {
   });
 
   it("releases its painting when it unmounts", async () => {
-    const view = bloom();
+    const view = await bloom();
     await expect.element(page.getByTestId("glucose-tile-bloom")).toBeInTheDocument();
     await expect.poll(() => engine.live().length).toBe(1);
 

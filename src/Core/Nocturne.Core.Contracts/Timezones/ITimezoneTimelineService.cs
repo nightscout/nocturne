@@ -26,11 +26,13 @@ public interface ITimezoneTimelineService
     /// Legacy fixed offset (hours east of UTC) applied when the timeline is empty or a timestamp predates
     /// the earliest entry — preserves a connector's pre-timeline behaviour so un-seeded tenants don't regress.
     /// </param>
+    /// <param name="cancellationToken">Stops the read.</param>
     Task<TimezoneTimeline> GetResolverAsync(double? fallbackOffsetHours, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Seeds the origin entry (covering all history) from the given IANA zone when the tenant has no
-    /// timeline yet. Idempotent: does nothing if any entry already exists or the zone is blank.
+    /// timeline yet. Idempotent: does nothing if any entry already exists or the zone is blank. A zone that
+    /// names none is refused and logged, because every time would be read as UTC through it.
     /// </summary>
     /// <returns>True if an origin entry was created.</returns>
     Task<bool> EnsureOriginAsync(string ianaTimezone, CancellationToken cancellationToken = default);

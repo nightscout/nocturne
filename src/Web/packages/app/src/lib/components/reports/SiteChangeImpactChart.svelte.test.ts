@@ -29,9 +29,26 @@ const analysis = (
 
 describe("SiteChangeImpactChart x axis", () => {
   it.each([260, 340, 480])("keeps the Site Change label at %ipx wide", async (width) => {
-    render(Harness, { props: { analysis: analysis(12, 24), width } });
+    await render(Harness, { props: { analysis: analysis(12, 24), width } });
 
     await expect.element(page.getByText("Site change", { exact: true })).toBeVisible();
+  });
+});
+
+describe("SiteChangeImpactChart without enough site changes", () => {
+  const none: SiteChangeImpactAnalysis = { hasSufficientData: false, siteChangeCount: 0 };
+
+  it("says how many it found", async () => {
+    await render(Harness, { props: { analysis: none, width: 480 } });
+
+    await expect.element(page.getByText("Currently found: 0")).toBeVisible();
+  });
+
+  it("does not report a count to a reader whose access leaves them out", async () => {
+    await render(Harness, { props: { analysis: none, width: 480, canReadSiteChanges: false } });
+
+    await expect.element(page.getByText("Site changes hidden")).toBeVisible();
+    expect(page.getByText("Currently found").query()).toBeNull();
   });
 });
 
@@ -50,7 +67,7 @@ describe("SiteChangeImpactChart glucose axis", () => {
     [150, 280],
     [480, 500],
   ])("holds a 90th percentile of %i", async (percentile90, highest) => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       props: { analysis: analysis(12, 24, percentile90), width: 480 },
     });
 
@@ -62,7 +79,7 @@ describe("SiteChangeImpactChart glucose axis", () => {
     [540, 30],
   ])("holds a 90th percentile of %i mg/dL in mmol/L", async (percentile90, highest) => {
     glucoseUnits.current = "mmol";
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       props: { analysis: analysis(12, 24, percentile90), width: 480 },
     });
 
@@ -72,10 +89,10 @@ describe("SiteChangeImpactChart glucose axis", () => {
 
 describe("SiteChangeImpactChart summary", () => {
   it("describes the chart for a screen reader", async () => {
-    render(Harness, { props: { analysis: analysis(12, 24), width: 480 } });
+    await render(Harness, { props: { analysis: analysis(12, 24), width: 480 } });
 
     await expect
       .element(page.getByTestId("chart-summary"))
-      .toHaveTextContent(/glucose around a site change/);
+      .toMatchTextContent(/glucose around a site change/);
   });
 });

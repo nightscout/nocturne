@@ -103,14 +103,21 @@ public class AlertInstanceEntity : ITenantScoped
     public string? RenotifyCause { get; set; }
 
     /// <summary>
-    /// Why delivery for this instance was suppressed at fire time, if applicable.
-    /// One of: <c>dnd</c> (tenant Do Not Disturb mode active and the rule was not allowed
-    /// through). Null when delivery proceeded normally. Used by Replay/History so the user
-    /// can see what they would have been notified of had DND been off.
+    /// The Do Not Disturb scope that silenced the opening (<c>dnd:lows</c>, <c>dnd:highs</c> or
+    /// <c>dnd:all</c>), while nothing has been sent for the instance. Null once a re-notification is
+    /// recorded, and on an instance that was never silenced.
     /// </summary>
     [Column("suppression_reason")]
     [MaxLength(32)]
     public string? SuppressionReason { get; set; }
+
+    /// <summary>
+    /// What the conditions met on the evaluation that opened the alert, as <see cref="AlertMetPoints"/>
+    /// writes it. Null when none says, on a test instance, and on one raised by a late dispatch, whose
+    /// evaluation died before it raised the instance.
+    /// </summary>
+    [Column("met_by", TypeName = "jsonb")]
+    public string? MetBy { get; set; }
 
     /// <summary>
     /// True when the instance was created by a test-fire endpoint rather than a real

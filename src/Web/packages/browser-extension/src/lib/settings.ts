@@ -8,7 +8,10 @@ import type { ColorTheme, GlucoseRangePalette } from "@nocturne/app/stores/appea
 import { isStringEnumMember } from "@nocturne/app/utils/type-guards";
 import { isRecord } from "./guards";
 
-/** What this browser shows. Kept in `chrome.storage.sync`, so it follows the person's browser sign-in (Chrome profile, Firefox account). */
+/**
+ * What this browser shows. Kept in `chrome.storage.sync`, so it follows the person's browser
+ * sign-in (Chrome profile, Firefox account).
+ */
 export interface Settings {
   /** Show an alert from Nocturne as a browser notification. */
   alertNotifications: boolean;
@@ -29,7 +32,8 @@ const SETTINGS_KEY = "settings";
 /** A setting the stored value lacks, or holds as something other than a boolean, has its default. */
 export function settingsFrom(value: unknown): Settings {
   const stored = isRecord(value) ? value : {};
-  const flag = (key: keyof Settings) => (typeof stored[key] === "boolean" ? stored[key] : DEFAULT_SETTINGS[key]);
+  const flag = (key: keyof Settings) =>
+    typeof stored[key] === "boolean" ? stored[key] : DEFAULT_SETTINGS[key];
   return {
     alertNotifications: flag("alertNotifications"),
     otherNotifications: flag("otherNotifications"),
@@ -72,8 +76,15 @@ const DISPLAY_KEY = "display";
 export function displayFrom(preferences: UserDisplayPreferences | undefined): Display {
   return {
     units: isGlucoseUnits(preferences?.glucoseUnits) ? preferences.glucoseUnits : "mg/dl",
-    colorTheme: isStringEnumMember(ColorThemePreference, preferences?.colorTheme) ? preferences.colorTheme : null,
-    rangePalette: isStringEnumMember(GlucoseRangePalettePreference, preferences?.glucoseRangePalette) ? preferences.glucoseRangePalette : null,
+    colorTheme: isStringEnumMember(ColorThemePreference, preferences?.colorTheme)
+      ? preferences.colorTheme
+      : null,
+    rangePalette: isStringEnumMember(
+      GlucoseRangePalettePreference,
+      preferences?.glucoseRangePalette
+    )
+      ? preferences.glucoseRangePalette
+      : null,
   };
 }
 
@@ -82,7 +93,8 @@ function isDisplay(value: unknown): value is Display {
     isRecord(value) &&
     isGlucoseUnits(value.units) &&
     (value.colorTheme === null || isStringEnumMember(ColorThemePreference, value.colorTheme)) &&
-    (value.rangePalette === null || isStringEnumMember(GlucoseRangePalettePreference, value.rangePalette))
+    (value.rangePalette === null ||
+      isStringEnumMember(GlucoseRangePalettePreference, value.rangePalette))
   );
 }
 
@@ -101,7 +113,14 @@ export type TileColours = Record<GlucoseTileVariant, { fill: string; ink: string
 
 const TILE_COLOURS_KEY = "tileColours";
 
-const TILE_VARIANTS: GlucoseTileVariant[] = ["very-low", "low", "in-range", "high", "very-high", "neutral"];
+const TILE_VARIANTS: GlucoseTileVariant[] = [
+  "very-low",
+  "low",
+  "in-range",
+  "high",
+  "very-high",
+  "neutral",
+];
 
 function isTileColours(value: unknown): value is TileColours {
   return (

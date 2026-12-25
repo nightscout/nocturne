@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
@@ -108,7 +109,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             : SecretMap.Parse(entity.EncryptedAddressesJson);
         return new StoredConnectorConfiguration(
             response,
-            response.UnreadableAddresses.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
+            response.UnreadableAddresses.Where(ciphertexts.ContainsKey)
+                .Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
             entity.HoldsSecrets);
     }
 
@@ -116,7 +118,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     {
         ConnectorName = entity.ConnectorName,
         Configuration = ConnectorAddressStore.Reveal(
-            _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
+            _encryptionService, ConnectorAddresses.Of(entity.ConnectorName),
+            entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
         UnreadableAddresses = unreadable,
         SchemaVersion = entity.SchemaVersion,
         IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
@@ -186,6 +189,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var entity = await _configurations.SaveConfigurationAsync(
             canonicalName, configJson, encryptedAddressesJson, modifiedBy, ct);
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
 
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
@@ -220,6 +224,10 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return DelegatedConfigurationGuard.LockedKeys(baseline, stored.Response.Configuration, stored.HoldsStoredSecret);
     }
 
+    /// <inheritdoc />
+    public bool IsGuardedByTheInstance(string connectorName) =>
+        GuardBaseline(connectorName) is { } baseline && DelegatedConfigurationGuard.Carries(baseline);
+
     /// <summary>
     /// What <see cref="DelegatedConfigurationGuard"/> judges a save against, or null for an unknown
     /// connector. The document is bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
@@ -239,6 +247,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         CancellationToken ct = default)
     {
         var entity = await StoreSecretsAsync(connectorName, secrets, modifiedBy, ct);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
 
         var result = await TryCreateLegacyGrantAsync(connectorName, secrets, saver, ct);
@@ -467,6 +476,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         var canonicalName = ConnectorNames.Canonical(connectorName);
         var entity = await _configurations.SetActiveAsync(canonicalName, isActive, modifiedBy, ct);
+        await EndSignInHoldAsync(entity, ct);
         InvalidateCaches(entity);
         _logger.LogInformation("Set connector {ConnectorName} active={IsActive}", connectorName, isActive);
 
@@ -477,6 +487,25 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             ChangeType = isActive ? "enabled" : "disabled",
             ModifiedBy = modifiedBy
         });
+    }
+
+    /// <summary>
+    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers, and marks the notice about it as
+    /// answered (<see cref="ConnectorSignInNotices"/>). A connector's own write
+    /// during a run (<see cref="SaveRuntimeSecretsAsync"/>) does not come here.
+    /// </summary>
+    private async Task EndSignInHoldAsync(ConnectorConfigurationRecord written, CancellationToken ct)
+    {
+        if (written.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInHold, StringComparison.Ordinal) == true)
+            await _configurations.RemoveVendorStateAsync(written.ConnectorName, ConnectorVendorStateKeys.SignInHold, ct);
+        try
+        {
+            await ConnectorSignInNotices.AnsweredAsync(_configurations, written, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "Could not mark the sign-in notice of {ConnectorName} as answered", written.ConnectorName);
+        }
     }
 
     /// <summary>
@@ -550,6 +579,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(entity.ConnectorName) is not { } configType
                 || ConnectorMetadataService.GetRegistrationByConnectorId(entity.ConnectorName) is not { } registration
                 || BindStored(entity, configType, entity.ConnectorName) is not { Enabled: true } config
+                || !registration.SupportedDataTypes.Any(config.IsDataTypeEnabled)
                 || config.TimelineReadFrom(now) is not { } from)
                 continue;
 
@@ -558,12 +588,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         return readers;
     }
-
-    /// <inheritdoc />
-    public async Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default) =>
-        await StoredConfigurationAsync(connectorName, ct) is { } config
-            ? new ConnectorWriteBackSettings(config.Enabled, DelegatedConfigurationGuard.IsSendingRecords(config))
-            : null;
 
     /// <summary>
     /// The tenant's stored configuration bound over the instance's settings as a run binds it, with no
@@ -605,7 +629,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
 
         var bindingName = configType.GetCustomAttribute<ConnectorRegistrationAttribute>()?.ConnectorName ?? connectorName;
-        _configuration.BindConnectorConfiguration(baseline, bindingName);
+        // The settings it cannot read were logged when the connector was installed at startup.
+        _ = _configuration.BindConnectorConfiguration(baseline, bindingName);
         return baseline;
     }
 
@@ -668,11 +693,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 if (connectorPropAttr.Hidden)
                 {
                     secretSchema["x-hidden"] = true;
-                }
-
-                if (VisibilityCondition(connectorPropAttr) is { } secretCondition)
-                {
-                    secretSchema["x-visibleWhen"] = secretCondition;
                 }
 
                 if (!string.IsNullOrEmpty(envPrefix))
@@ -882,11 +902,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             schema["x-hidden"] = true;
         }
 
-        if (VisibilityCondition(connectorAttr) is { } condition)
-        {
-            schema["x-visibleWhen"] = condition;
-        }
-
         if (!string.IsNullOrEmpty(connectorAttr.NeedsSecret))
         {
             schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
@@ -894,19 +909,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         return schema;
     }
-
-    /// <summary>
-    ///     The <c>x-visibleWhen</c> extension: the master property, camelCased as the form names
-    ///     it, and the values under which this property is shown. Null when unconditional.
-    /// </summary>
-    private static Dictionary<string, object>? VisibilityCondition(ConnectorPropertyAttribute connectorAttr) =>
-        connectorAttr.HasVisibilityCondition
-            ? new Dictionary<string, object>
-            {
-                ["property"] = ToCamelCase(connectorAttr.VisibleWhen.ToString()),
-                ["values"] = connectorAttr.VisibleWhenValues!,
-            }
-            : null;
 
     /// <summary>
     /// Checks if a value is the default/empty value for its type.
@@ -964,7 +966,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <remarks>
     /// To clear error fields, pass special values:
     /// - Pass string.Empty for lastErrorMessage to clear the error message, and the reason when none is passed
-    /// - A healthy write that passes neither a message nor a reason clears the reason
+    /// - A healthy write that passes neither a message nor a reason clears both
     /// - Pass DateTime.MinValue for lastErrorAt to clear the error timestamp
     /// </remarks>
     public async Task UpdateHealthStateAsync(
@@ -978,16 +980,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         CancellationToken ct = default
     )
     {
+        var clearsError = lastErrorReason is null && isHealthy == true && lastErrorMessage is null;
         var config = await _configurations.RecordHealthAsync(
             connectorName,
             new ConnectorHealthUpdate(
                 LastSyncAttempt: lastSyncAttempt,
                 LastSuccessfulSync: lastSuccessfulSync,
                 LastErrorMessage: lastErrorMessage,
-                ClearLastErrorMessage: lastErrorMessage == string.Empty,
+                ClearLastErrorMessage: clearsError || lastErrorMessage == string.Empty,
                 LastErrorReason: lastErrorReason,
-                ClearLastErrorReason: lastErrorReason is null
-                    && (lastErrorMessage == string.Empty || (isHealthy == true && lastErrorMessage is null)),
+                ClearLastErrorReason: clearsError || (lastErrorReason is null && lastErrorMessage == string.Empty),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,
                 IsHealthy: isHealthy),

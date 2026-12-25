@@ -47,11 +47,10 @@ public interface ITempBasalRateReresolver
 /// as they were. It is a system-derived recompute in a job scope of its own that reads as no one, so
 /// a history-clamped writer still moves older rates, and no resolver memo of the writing scope
 /// answers for the change. It reads profile versions uncached (<see cref="ProfileVersionCache.ReadUncached"/>),
-/// since it persists what it computes and a read racing the write could have filled the cache with
-/// the versions from before it. A tenant with no schedule-derived percent temps costs one indexed probe.
+/// since it persists what it computes. A tenant with no schedule-derived percent temps costs one indexed probe.
 /// <para>
 /// A version's window runs to the next version of its profile; the newest also covers the time
-/// before the first, which reads the newest (<see cref="ProfileVersionCache.ActiveAt{TRecord}"/>),
+/// before the first, which can read the newest (<see cref="ProfileVersionCache.ActiveAt{TRecord}"/>),
 /// and with no version left every time is covered. A document's stores each get a window from its
 /// start, which covers the per-time default store moving there. An activation with no end is
 /// open-ended: a permanent one applies again after a temporary one ends

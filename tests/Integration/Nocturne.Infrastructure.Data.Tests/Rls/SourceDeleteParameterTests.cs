@@ -101,8 +101,12 @@ public class SourceDeleteParameterTests(RlsCompletenessFixture fx)
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
 
+        /// <remarks>The audit summary's insert binds one parameter per column, whatever the source's size.</remarks>
         private void Record(DbCommand command)
         {
+            if (command.CommandText.Contains("INSERT INTO mutation_audit_log"))
+                return;
+
             Statements.Add(command.CommandText);
             MaxParameters = Math.Max(MaxParameters, command.Parameters.Count);
         }

@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Models;
@@ -14,18 +15,22 @@ public class SleepService : ISleepService
 {
     private readonly ISleepSessionRepository _repository;
     private readonly ILogger<SleepService> _logger;
+    private readonly IUpstreamDeletion<Activity>? _upstreamDeletion;
 
     /// <summary>
     /// Initializes a new instance of <see cref="SleepService"/>.
     /// </summary>
     /// <param name="repository">The sleep session repository for data access.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     public SleepService(
         ISleepSessionRepository repository,
-        ILogger<SleepService> logger)
+        ILogger<SleepService> logger,
+        IUpstreamDeletion<Activity>? upstreamDeletion = null)
     {
         _repository = repository;
         _logger = logger;
+        _upstreamDeletion = upstreamDeletion;
     }
 
     /// <inheritdoc />
@@ -109,6 +114,7 @@ public class SleepService : ISleepService
     {
         _logger.LogDebug("Deleting sleep session with ID: {Id}", id);
 
-        return await _repository.DeleteSessionAsync(id, cancellationToken);
+        return await _upstreamDeletion.AroundAsync(
+            id.ToString(), () => _repository.DeleteSessionAsync(id, cancellationToken), deleted => deleted, cancellationToken);
     }
 }

@@ -131,7 +131,7 @@
         <Input
           id="role-name"
           bind:value={roleFormName}
-          placeholder="e.g., api-readonly"
+          placeholder="For example, api-readonly"
           disabled={editingRole?.isSystem}
         />
       </div>
@@ -175,7 +175,7 @@
             <div class="flex gap-2">
               <Input
                 bind:value={customPermission}
-                placeholder="e.g., api:custom:read"
+                placeholder="For example, api:custom:read"
                 class="font-mono"
                 disabled={editingRole?.isSystem}
               />

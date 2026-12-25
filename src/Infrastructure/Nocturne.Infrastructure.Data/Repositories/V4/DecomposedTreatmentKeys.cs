@@ -3,6 +3,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
@@ -88,6 +89,22 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         held.AddRange((await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct))
             .Select(key => new HeldClientIds(key, false, SoftDeleteDedupExtensions.ErasedRecordClientIds)));
         return held;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<(Type Model, string SyncIdentifier), string>> GetFreedSyncIdentifiersAsync(
+        string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] ids = [.. syncIdentifiers];
+        var freed = new Dictionary<(Type Model, string SyncIdentifier), string>();
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            foreach (var (syncIdentifier, legacyId) in await table.FreedSyncIdentifiersAsync(db, source, ids, ct))
+                freed[(table.Model, syncIdentifier)] = legacyId;
+        }
+
+        return freed;
     }
 
     /// <inheritdoc />
@@ -247,6 +264,81 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Saved through the change tracker, which stamps the row as updated: a v3 history reader follows the update
+    /// stamp, and would otherwise keep the record under its old id. A row stored under a new id between the read and
+    /// the save fails the whole save. The second attempt reads that id as held, so only its own row stays; when
+    /// that one fails too, every row stays.
+    /// </remarks>
+    public async Task<IReadOnlySet<Guid>> HandOverAsync(
+        IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default)
+    {
+        if (handovers.Count == 0)
+            return new HashSet<Guid>();
+
+        for (var retried = false; ; retried = true)
+        {
+            try
+            {
+                return await TryHandOverAsync(handovers, ct);
+            }
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+            {
+                if (retried)
+                    return new HashSet<Guid>();
+            }
+        }
+    }
+
+    /// <summary>
+    /// One attempt of <see cref="HandOverAsync"/>, in one transaction under <see cref="WriteBackSentStamp.LockAsync"/>,
+    /// so no stamp of the record a row leaves lands on the row after its sends are cleared.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> TryHandOverAsync(
+        IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await WriteBackSentStamp.LockAsync(db, token);
+                var heldElsewhere = await HeldBesideAsync(db, handovers, token);
+                var moved = new HashSet<Guid>();
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    var rows = handovers
+                        .Where(h => h.Model == table.Model && heldElsewhere.Contains(LegacyIdCase.Stored(h.From)!)).ToList();
+                    if (rows.Count > 0)
+                        moved.UnionWith(await table.StageHandoverAsync(db, rows, token));
+                }
+
+                if (moved.Count > 0)
+                    await db.SaveChangesAsync(token);
+                return moved;
+            },
+            standsWithoutCheck: moved => moved.Count == 0,
+            ct: ct);
+    }
+
+    /// <summary>
+    /// The ids <paramref name="handovers"/> take rows from that a live row or treatment span beside those rows
+    /// holds.
+    /// </summary>
+    private static async Task<IReadOnlySet<string>> HeldBesideAsync(
+        NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct)
+    {
+        var from = LegacyIdCase.LookupForms(handovers.Select(h => h.From));
+        Guid[] leaving = [.. handovers.Select(h => h.RowId)];
+        var held = await TreatmentSpans(db).AsNoTracking()
+            .Where(s => s.LegacyId != null && from.Contains(s.LegacyId))
+            .Select(s => s.LegacyId!)
+            .ToListAsync(ct);
+        foreach (var table in DecomposedTreatmentTables.All)
+            held.AddRange(await table.LiveLegacyIdsBesideAsync(db, from, leaving, ct));
+        return held.Select(id => LegacyIdCase.Stored(id)!).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
@@ -256,14 +348,38 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
         {
             stored.AddRange((await table.FingerprintsFromSourceAsync(db, source, ids, ct))
-                .Select(row => (row.LegacyId, new StoredFingerprint(row.Fingerprint, OnSpan: false))));
+                .Select(row => (row.LegacyId, new StoredFingerprint(row.Fingerprint, table.Model))));
         }
 
         stored.AddRange((await TreatmentSpans(db).FingerprintsFromSourceAsync(SourcedLegacyRows.Spans, source, ids, ct))
-            .Select(span => (span.LegacyId, new StoredFingerprint(span.Fingerprint, OnSpan: true))));
+            .Select(span => (span.LegacyId, new StoredFingerprint(span.Fingerprint, typeof(StateSpan)))));
 
         return stored.GroupBy(r => r.LegacyId, StringComparer.Ordinal).ToDictionary(
             g => g.Key, IReadOnlyList<StoredFingerprint> (g) => [.. g.Select(r => r.Fingerprint)], StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public async Task MarkTempBasalsKeptForUnreadAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        var ids = LegacyIdCase.LookupForms(legacyIds);
+        await using var db = await contexts.CreateAsync(ct);
+        await db.TempBasals
+            .Where(t => t.LegacyId != null && ids.Contains(t.LegacyId))
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.UpstreamFingerprint, StoredFingerprint.KeptForUnread), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetTempBasalsKeptForUnreadAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        var ids = LegacyIdCase.LookupForms(legacyIds);
+        await using var db = await contexts.CreateAsync(ct);
+        return (await db.TempBasals.AsNoTracking()
+                .Where(t => t.LegacyId != null && ids.Contains(t.LegacyId)
+                    && t.UpstreamFingerprint == StoredFingerprint.KeptForUnread)
+                .Select(t => t.LegacyId!)
+                .ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
@@ -309,7 +425,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             // Stryker disable once Equality : with no row ids the lookups it skips find nothing
             if (stamp.ByRow.Count > 0)
             {
-                Guid[] rowIds = [.. stamp.ByRow.Keys];
+                Guid[] rowIds = [.. stamp.ByRow.Where(r => r.Value.Rows is null).Select(r => r.Key)];
                 foreach (var table in DecomposedTreatmentTables.All)
                 {
                     foreach (var (id, correlationId) in await table.CorrelationsAsync(db, rowIds, token))
@@ -327,7 +443,41 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// Reads under the caller's history clamp: the rows it is asked about are ones the caller has just
     /// read.
     /// </remarks>
-    public async Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    public Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        SentRowsAsync(rowIds, deleted: false, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        SentRowsAsync(rowIds, deleted: true, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var own = new HashSet<Guid>();
+        if (rowIds.Count == 0)
+            return own;
+
+        await using var db = await contexts.CreateAsync(ct);
+        Guid[] ids = [.. rowIds];
+        await AddAsync(db.Boluses.Where(e => e.WriterGrantId == null && e.EditedFields == null));
+        await AddAsync(db.CarbIntakes.Where(e => e.WriterGrantId == null && e.EditedFields == null));
+        await AddAsync(db.BolusCalculations.Where(e => e.WriterGrantId == null));
+        return own;
+
+        async Task AddAsync<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase, IWriteBackSent
+        {
+            var untouched = await rows.AsNoTracking()
+                .Where(e => ids.Contains(e.Id)
+                    && (e.WriteBackSentFingerprint == null || e.WriteBackSentFingerprint.StartsWith(WriteBackFingerprint.NoSendAccepted)))
+                .Select(e => new { e.Id, e.DataSource })
+                .ToListAsync(ct);
+            own.UnionWith(untouched
+                .Where(e => DataSources.IsConnector(e.DataSource) && !DataSources.IsNightscoutConnector(e.DataSource))
+                .Select(e => e.Id));
+        }
+    }
+
+    private async Task<IReadOnlySet<Guid>> SentRowsAsync(IReadOnlyCollection<Guid> rowIds, bool deleted, CancellationToken ct)
     {
         var sent = new HashSet<Guid>();
         if (rowIds.Count == 0)
@@ -336,7 +486,11 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         await using var db = await contexts.CreateAsync(ct);
         Guid[] ids = [.. rowIds];
         foreach (var table in DecomposedTreatmentTables.All)
-            sent.UnionWith(await table.SentLiveRowsAsync(db, ids, ct));
+            sent.UnionWith(await table.SentRowsAsync(db, ids, deleted, ct));
+        sent.UnionWith(await TreatmentSpans(db).IncludingDeleted().AsNoTracking().WhereSendAccepted()
+            .Where(s => ids.Contains(s.Id) && (s.DeletedAt != null) == deleted && s.Source != DataSources.NightscoutConnector)
+            .Select(s => s.Id)
+            .ToListAsync(ct));
         return sent;
     }
 

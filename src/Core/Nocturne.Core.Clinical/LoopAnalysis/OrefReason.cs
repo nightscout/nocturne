@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
@@ -26,7 +26,7 @@ public readonly record struct OrefReason(bool CappedAtMaxSafeBasal, bool AtMaxIo
     /// </summary>
     private static readonly Regex MaxIobPattern = new(@"max_iob\s+(\d+(?:[.,]\d+)?)", RegexOptions.CultureInvariant);
 
-    /// <param name="limitReason">See <see cref="ApsLoopCycle.LimitReason"/>.</param>
+    /// <param name="limitReason">See <see cref="ApsSuggestedLoopCycle.LimitReason"/>.</param>
     public static OrefReason Parse(string? limitReason)
     {
         if (string.IsNullOrEmpty(limitReason))
@@ -34,10 +34,8 @@ public readonly record struct OrefReason(bool CappedAtMaxSafeBasal, bool AtMaxIo
 
         var maxIob = MaxIobPattern.Match(limitReason);
         return new OrefReason(
-            limitReason.Contains(ApsLoopCycle.MaxSafeBasalToken, StringComparison.Ordinal),
-            limitReason.Contains(ApsLoopCycle.MaxIobToken, StringComparison.Ordinal),
-            maxIob.Success
-                ? double.Parse(maxIob.Groups[1].Value.Replace(',', '.'), CultureInfo.InvariantCulture)
-                : null);
+            limitReason.Contains(ApsSuggestedLoopCycle.MaxSafeBasalToken, StringComparison.Ordinal),
+            limitReason.Contains(ApsSuggestedLoopCycle.MaxIobToken, StringComparison.Ordinal),
+            SourceNumber.TryParse(maxIob.Groups[1].Value, out var units) ? units : null);
     }
 }

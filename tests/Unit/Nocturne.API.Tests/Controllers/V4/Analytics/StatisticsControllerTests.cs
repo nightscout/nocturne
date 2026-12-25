@@ -45,6 +45,7 @@ public partial class StatisticsControllerTests
     private readonly Mock<IDeviceEventRepository> _deviceEventRepoMock = new();
     private readonly Mock<IAidMetricsService> _aidMetricsServiceMock = new();
     private readonly Mock<IStateSpanRepository> _stateSpanRepoMock = new();
+    private readonly Mock<IPumpSnapshotRepository> _pumpSnapshotRepoMock = new();
     private readonly Mock<ITenantGlucoseUnits> _glucoseUnitsMock = new();
     private readonly Mock<IPatientRecordRepository> _patientRecordsMock = new();
     private readonly Mock<ILogger<TenantClockResolver>> _clockLoggerMock = new();
@@ -102,8 +103,10 @@ public partial class StatisticsControllerTests
             _tempBasalRepoMock.Object,
             _basalInjectionRepoMock.Object,
             _stateSpanRepoMock.Object,
+            _pumpSnapshotRepoMock.Object,
             _basalSegmentsMock.Object,
             statistics,
+            readContext,
             clock);
 
         var controller = new StatisticsController(
@@ -138,7 +141,8 @@ public partial class StatisticsControllerTests
                 insulinDelivery,
                 Mock.Of<ILogger<RangeAnalyticsReader>>()),
             insulinDelivery,
-            new PunchCardReader(_glucoseRepoMock.Object, _carbIntakeRepoMock.Object, insulinDelivery, statistics, clock),
+            new PunchCardReader(
+                _glucoseRepoMock.Object, _carbIntakeRepoMock.Object, insulinDelivery, _stateSpanRepoMock.Object, statistics, clock),
             _deviceEventRepoMock.Object,
             tenantClock,
             _glucoseUnitsMock.Object,
@@ -1486,13 +1490,13 @@ public partial class StatisticsControllerTests
             .Append(new CarbIntake { Timestamp = LateRecordAt, Carbs = 40 })
             .ToList();
         var tempBasals = Dense(i => new TempBasal
-            {
-                StartTimestamp = DenseDay.AddSeconds(i),
-                EndTimestamp = DenseDay.AddSeconds(i + 1),
-                Rate = 1,
-                ScheduledRate = 1,
-                Origin = TempBasalOrigin.Algorithm,
-            })
+        {
+            StartTimestamp = DenseDay.AddSeconds(i),
+            EndTimestamp = DenseDay.AddSeconds(i + 1),
+            Rate = 1,
+            ScheduledRate = 1,
+            Origin = TempBasalOrigin.Algorithm,
+        })
             .Append(new TempBasal
             {
                 StartTimestamp = LateRecordAt,
@@ -1633,7 +1637,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetBasalAnalysis_ReadsTempBasalsFromADayBeforeTheWindow_AndCountsOnlyTheTimeInsideIt()
+    public async Task GetBasalAnalysis_ReadsTempBasalsFromThreeDaysBeforeTheWindow_AndCountsOnlyTheTimeInsideIt()
     {
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         DateTime? readFrom = null;
@@ -1660,7 +1664,7 @@ public partial class StatisticsControllerTests
         var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
             .GetBasalAnalysis(start, start.AddDays(1));
 
-        readFrom.Should().Be(start.AddHours(-24));
+        readFrom.Should().Be(start.AddHours(-72), "the latest temp or dose before the window tells whether the basal was a pump's");
         var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<BasalAnalysisResponse>().Subject;
         payload.Stats.TotalDelivered.Should().Be(3.0);
@@ -1749,7 +1753,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetBasalAnalysis_ADoseThatEndsBeforeTheWindow_LeavesTheProfileFallback()
+    public async Task GetBasalAnalysis_ADoseGivenLessThanThreeDaysBeforeTheWindow_KeepsTheProfileOut_AndSaysTheTotalIsNotExact()
     {
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         SetupEmptyTreatments();
@@ -1761,14 +1765,16 @@ public partial class StatisticsControllerTests
 
         var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<BasalAnalysisResponse>().Subject;
-        payload.Stats.TotalDelivered.Should().Be(24, "the dose was read but ran out a day before the window");
+        payload.Stats.TotalDelivered.Should().Be(0, "a person who injected two days ago has no pump that runs the profile");
+        payload.IsBasalEstimated.Should().BeTrue();
     }
 
     [Theory]
-    [InlineData(-48, false)]
-    [InlineData(-12, true)]
-    public async Task GetHourlyInsulinDelivery_SuppressesTheProfileFallback_OnlyWhereAnInjectionReachesTheWindow(
-        int doseHours, bool suppressed)
+    [InlineData(-80, 24)]
+    [InlineData(-48, 0)]
+    [InlineData(-12, 9)]
+    public async Task GetHourlyInsulinDelivery_KeepsTheProfileOut_AfterADoseGivenLessThanThreeDaysBeforeTheWindow(
+        int doseHours, double scheduledUnits)
     {
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         SetupEmptyTreatments();
@@ -1780,7 +1786,7 @@ public partial class StatisticsControllerTests
 
         var hours = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<HourlyInsulinDeliveryResponse>().Subject.Hours;
-        hours.Sum(h => h.ScheduledBasal).Should().BeApproximately(suppressed ? 18 * (12 / 24.0) : 24, 0.01);
+        hours.Sum(h => h.ScheduledBasal).Should().BeApproximately(scheduledUnits, 0.01);
     }
 
     private void SetupProfileOf(double unitsPerHour, DateTime start)
@@ -2003,9 +2009,6 @@ public partial class StatisticsControllerTests
 
         delivery.ScheduledBasal.Should().Be(22);
         delivery.TotalBasal.Should().Be(22);
-        _basalSegmentsMock.Verify(
-            s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()),
-            Times.Never);
     }
 
     /// <summary>A closed loop that uploads only its temps leaves the time between them to the schedule.</summary>
@@ -2308,8 +2311,8 @@ public partial class StatisticsControllerTests
 
         var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<MultiPeriodStatistics>().Subject;
-        var periods = new[] { payload.LastDay, payload.Last3Days, payload.LastWeek, payload.LastMonth, payload.Last90Days };
-        periods.Select(p => p.Reliability!.RecommendedMinimumDays).Should().Equal(1, 3, 7, 14, 14);
+        var periods = new[] { payload.LastDay, payload.Last3Days, payload.LastWeek, payload.Last14Days, payload.LastMonth, payload.Last90Days };
+        periods.Select(p => p.Reliability!.RecommendedMinimumDays).Should().Equal(1, 3, 7, 14, 14, 14);
     }
 
     [Fact]
@@ -2789,9 +2792,9 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetPunchCardData_AveragesTheCurrentMonthOverTheDaysSoFarIncludingToday()
+    public async Task GetPunchCardData_AveragesTheCurrentMonthOverTheDaysThatAreOver()
     {
-        SetupDailyTreatmentsForJune(1, 19, JuneReadings(1, 19));
+        SetupDailyTreatmentsForJune(1, 18, JuneReadings(1, 19));
         var midMonth = new FakeTimeProvider(new DateTimeOffset(2026, 6, 19, 12, 0, 0, TimeSpan.Zero));
 
         var summary = await JuneSummary(new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30), midMonth);
@@ -2806,13 +2809,25 @@ public partial class StatisticsControllerTests
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync("Australia/Sydney");
-        SetupDailyTreatmentsForJune(1, 19, JuneReadings(1, 19));
+        SetupDailyTreatmentsForJune(2, 19, JuneReadings(1, 19));
         // 20 June 00:30 in Sydney is still 19 June in UTC.
         var sydneyNextDay = new FakeTimeProvider(new DateTimeOffset(2026, 6, 19, 14, 30, 0, TimeSpan.Zero));
 
         var summary = await JuneSummary(new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30), sydneyNextDay);
 
-        summary.Tdd.Should().BeApproximately(19 * (DailyBolus + DailyBasalInjection) / 20, 1e-9);
+        summary.Tdd.Should().BeApproximately(18 * (DailyBolus + DailyBasalInjection) / 19, 1e-9);
+    }
+
+    [Fact]
+    public async Task GetPunchCardData_OnTheFirstOfTheMonth_HasNoDailyAverage()
+    {
+        SetupDailyTreatmentsForJune(1, 1, JuneReadings(1, 1));
+        var firstOfJune = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 15, 0, 0, TimeSpan.Zero));
+
+        var summary = await JuneSummary(new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30), firstOfJune);
+
+        summary.Tdd.Should().BeNull("no day of the month is over");
+        summary.AvgDailyCarbs.Should().BeNull();
     }
 
     [Fact]
@@ -3510,11 +3525,11 @@ public partial class StatisticsControllerTests
     {
         var now = DefaultNow.UtcDateTime;
         SetupGlucose(new[] { TimeSpan.FromHours(1), TimeSpan.FromHours(2), TimeSpan.FromDays(2),
-                TimeSpan.FromDays(5), TimeSpan.FromDays(20), TimeSpan.FromDays(60) }
+                TimeSpan.FromDays(5), TimeSpan.FromDays(10), TimeSpan.FromDays(20), TimeSpan.FromDays(60) }
             .Concat(Enumerable.Range(1, 10).Select(i => TimeSpan.FromMinutes(5 * i)))
             .Select(age => new SensorGlucose { Timestamp = now - age, Mgdl = 120 }).ToList());
         SetupEmptyTreatments();
-        var ages = new[] { TimeSpan.FromHours(1), TimeSpan.FromDays(2), TimeSpan.FromDays(60) };
+        var ages = new[] { TimeSpan.FromHours(1), TimeSpan.FromDays(2), TimeSpan.FromDays(10), TimeSpan.FromDays(60) };
         SetupBoluses(BolusKind.Manual, ages.Select(a => new Bolus { Timestamp = now - a, Insulin = 1 }));
         SetupBoluses(BolusKind.Algorithm, ages.Select(a => new Bolus { Timestamp = now - a, Insulin = 1, Kind = BolusKind.Algorithm }));
         _carbIntakeRepoMock
@@ -3550,15 +3565,15 @@ public partial class StatisticsControllerTests
 
         var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<MultiPeriodStatistics>().Subject;
-        var periods = new[] { payload.LastDay, payload.Last3Days, payload.LastWeek, payload.LastMonth, payload.Last90Days };
-        periods.Select(p => p!.EntryCount).Should().Equal(12, 13, 14, 15, 16);
-        periods.Select(p => p!.TreatmentCount).Should().Equal(2, 4, 4, 4, 6);
-        periods.Select(p => p!.InsulinDelivery!.TotalCarbs).Should().Equal(10, 20, 20, 20, 30);
-        periods.Select(p => p!.InsulinDelivery!.BasalCount).Should().Equal(2, 4, 4, 4, 6);
-        periods.Select(p => p!.InsulinDelivery!.ManualBolusCount).Should().Equal(1, 2, 2, 2, 3);
-        periods.Select(p => p!.InsulinDelivery!.AutomaticBolusCount).Should().Equal(1, 2, 2, 2, 3);
-        periods.Select(p => p!.InsulinDelivery!.TotalBasal).Should().Equal(11, 22, 22, 22, 33);
-        periods.Select(p => p!.InsulinDelivery!.TotalBolus).Should().Equal(2, 4, 4, 4, 6);
+        var periods = new[] { payload.LastDay, payload.Last3Days, payload.LastWeek, payload.Last14Days, payload.LastMonth, payload.Last90Days };
+        periods.Select(p => p!.EntryCount).Should().Equal(12, 13, 14, 15, 16, 17);
+        periods.Select(p => p!.TreatmentCount).Should().Equal(2, 4, 4, 6, 6, 8);
+        periods.Select(p => p!.InsulinDelivery!.TotalCarbs).Should().Equal(10, 20, 20, 30, 30, 40);
+        periods.Select(p => p!.InsulinDelivery!.BasalCount).Should().Equal(2, 4, 4, 6, 6, 8);
+        periods.Select(p => p!.InsulinDelivery!.ManualBolusCount).Should().Equal(1, 2, 2, 3, 3, 4);
+        periods.Select(p => p!.InsulinDelivery!.AutomaticBolusCount).Should().Equal(1, 2, 2, 3, 3, 4);
+        periods.Select(p => p!.InsulinDelivery!.TotalBasal).Should().Equal(11, 22, 22, 33, 33, 44);
+        periods.Select(p => p!.InsulinDelivery!.TotalBolus).Should().Equal(2, 4, 4, 6, 6, 8);
 
         _glucoseRepoMock.Verify(r => r.GetForAnalyticsAsync(
             It.Is<DateTime?>(d => d < now.AddDays(-89)), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -3574,6 +3589,44 @@ public partial class StatisticsControllerTests
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task GetMultiPeriodStatistics_FromOneCachedValue_TellsEachCallerOnlyWhatTheirAccessLeavesOut()
+    {
+        var start = DefaultNow.UtcDateTime.AddDays(-1);
+        SetupMultiPeriodWithProfile(
+            [new BasalSegment(Mills(start), Mills(start.AddDays(1)), 1.0, 1.0, "Default")]);
+        var cache = TestTenantCache.Create();
+        var statistics = new StatisticsService(TimeProvider.System);
+
+        async Task<PeriodStatistics> LastDayFor(bool isShare, params string[] scopes)
+        {
+            var controller = CreateController(statisticsService: statistics, cache: cache);
+            controller.HttpContext.Items[AuthContextKeys.GrantedScopes] = new HashSet<string>(scopes);
+            if (isShare)
+                controller.HttpContext.SetShareAccess();
+            var result = await controller.GetMultiPeriodStatistics();
+            return result.Result.Should().BeOfType<OkObjectResult>().Subject
+                .Value.Should().BeOfType<MultiPeriodStatistics>().Subject.LastDay;
+        }
+
+        var share = await LastDayFor(isShare: true, Scope.ReportsRead);
+        var owner = await LastDayFor(isShare: false, Scope.FullAccess);
+        var glucoseMember = await LastDayFor(isShare: false, Scope.GlucoseRead);
+        var ownerAgain = await LastDayFor(isShare: false, Scope.FullAccess);
+
+        share.WithheldParts.Should().Equal(StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups);
+        share.EntryCount.Should().BeNull();
+        glucoseMember.WithheldParts.Should().Equal(StatisticsPart.Treatments, StatisticsPart.SensorWarmups);
+        glucoseMember.EntryCount.Should().Be(12);
+        glucoseMember.InsulinDelivery.Should().BeNull();
+        foreach (var full in new[] { owner, ownerAgain })
+        {
+            full.WithheldParts.Should().BeEmpty();
+            full.EntryCount.Should().Be(12);
+            full.InsulinDelivery.Should().NotBeNull();
+        }
     }
 
     [Fact]
@@ -3646,11 +3699,12 @@ public partial class StatisticsControllerTests
         days.Should().HaveCount(end.DayNumber - start.DayNumber + 1);
         days.Should().Contain(d => d.TotalReadings == 0, "the fixture leaves days empty");
         days.Should().Contain(d => d.TotalReadings > 0);
-        // The per-day scan predates coverage; StatisticsServiceReportsTests pins it.
+        // The per-day scan predates coverage and exactness; StatisticsServiceReportsTests and PunchCardReaderTests pin them.
         days.Should().BeEquivalentTo(expected, options => options
             .WithStrictOrdering()
             .Excluding(d => d.CoveragePercent)
-            .Excluding(d => d.IsLowCoverage));
+            .Excluding(d => d.IsLowCoverage)
+            .Excluding(d => d.IsBasalEstimated));
     }
 
     [Fact]
@@ -3796,10 +3850,12 @@ public partial class StatisticsControllerTests
             var totals = treatment?.Totals;
             var (totalBasal, totalBolus) = dailyInsulin.GetValueOrDefault(dateStr);
 
-            var entries = dayEntries
+            var plausible = dayEntries
                 .Where(e => GlucoseStatistics.IsPlausibleReading(e.Mgdl))
                 .OrderBy(e => e.Mills)
-                .Select(e => new PunchCardEntry { Mills = e.Mills, Mgdl = e.Mgdl })
+                .ToList();
+            var entries = plausible
+                .Zip(GlucoseGaps.Mark(plausible).Starts, (e, starts) => new PunchCardEntry { Mills = e.Mills, Mgdl = e.Mgdl, StartsRun = starts })
                 .ToList();
             var totalReadings = entries.Count;
 
@@ -3892,5 +3948,56 @@ public partial class StatisticsControllerTests
             It.Is<IEnumerable<SensorGlucose>>(e => AreTheCountedReadings(e)),
             It.IsAny<IEnumerable<DeviceEvent>>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetSiteChangeImpact_ReadsTheCanonicalStreamAndEveryDeviceEventUncapped()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var end = start.AddDays(365);
+        var (startUtc, endUtc) = (DateTime.SpecifyKind(start, DateTimeKind.Utc), DateTime.SpecifyKind(end, DateTimeKind.Utc));
+        SensorGlucose[] readings = [new() { Id = Guid.NewGuid(), Timestamp = startUtc, Mgdl = 100 }];
+        DeviceEvent[] events = [new() { Id = Guid.NewGuid(), Timestamp = startUtc }];
+        var analysis = new SiteChangeImpactAnalysis { Thresholds = new GlycemicThresholds() };
+        _glucoseRepoMock
+            .Setup(r => r.GetForAnalyticsAsync(
+                It.Is<DateTime?>(d => d == startUtc && d.Value.Kind == DateTimeKind.Utc),
+                It.Is<DateTime?>(d => d == endUtc && d.Value.Kind == DateTimeKind.Utc),
+                null, null, int.MaxValue, 0, false, null, null, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync(readings);
+        _deviceEventRepoMock
+            .Setup(r => r.GetAsync(startUtc, endUtc, null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(events);
+        _statsServiceMock.Setup(s => s.CalculateSiteChangeImpact(readings, events, 6, 48, 15)).Returns(analysis);
+
+        var result = await CreateController().GetSiteChangeImpact(start, end, 6, 48, 15);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(analysis);
+    }
+
+    [Fact]
+    public async Task GetSiteChangeImpact_WithoutDevicesRead_ReadsNoDeviceEvent()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupGlucose([new SensorGlucose { Id = Guid.NewGuid(), Timestamp = start, Mgdl = 100 }]);
+        var controller = CreateController();
+        controller.HttpContext.Items["GrantedScopes"] = new HashSet<string> { Scope.ReportsRead, Scope.GlucoseRead };
+
+        await controller.GetSiteChangeImpact(start, start.AddDays(30));
+
+        _statsServiceMock.Verify(s => s.CalculateSiteChangeImpact(
+            It.IsAny<IEnumerable<SensorGlucose>>(), It.Is<IEnumerable<DeviceEvent>>(e => !e.Any()), 12, 24, 30));
+        _deviceEventRepoMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetSiteChangeImpact_RefusesASpanLongerThanAReportReads()
+    {
+        var start = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var result = await CreateController().GetSiteChangeImpact(start, start.AddDays(V4ReadLimits.MaxDateSpanDays + 1));
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(400);
+        _glucoseRepoMock.VerifyNoOtherCalls();
     }
 }

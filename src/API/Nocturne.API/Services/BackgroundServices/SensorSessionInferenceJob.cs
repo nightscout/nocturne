@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -12,6 +13,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// The run's scope is system-attributed, as <see cref="SensorSessionInferenceRunner"/> requires of
 /// every inference write.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes and withdraws only inferred sensor starts in device_events, rows of the sensor-session-inference source that ISensorSessionInferenceService creates and removes itself (WithdrawBySyncIdentifierAsync names that source). Write-back sends a person's writes and an inferred start is the system's, so none was sent; no row of another source is touched.")]
 internal sealed class SensorSessionInferenceJob : IScheduledJob
 {
     internal const string JobName = "sensor-session-inference";

@@ -47,7 +47,7 @@ pub fn reads(kind: ConditionKind) -> &'static [ContextFact] {
             &[F::Glucose, F::SensorState]
         }
         ConditionKind::SignalLoss | ConditionKind::Staleness => &[F::Glucose],
-        ConditionKind::GlucoseBucket => &[F::Glucose, F::TimeZone, F::SensorState],
+        ConditionKind::GlucoseBucket => &[F::Glucose, F::SensorState, F::TargetRange],
         ConditionKind::SensorState => &[F::Glucose, F::SensorState],
         ConditionKind::Predicted => &[F::Predictions],
         ConditionKind::Iob | ConditionKind::TempBasal | ConditionKind::TimeSinceLastBolus => {
@@ -227,7 +227,7 @@ pub fn references_any(rule: &RuleConditions<'_>, facts: &[ContextFact]) -> bool 
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::{BTreeMap, HashMap, HashSet};
 
     use chrono::{DateTime, Duration, Utc};
     use rust_decimal::Decimal;
@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(reads(ConditionKind::TimeOfDay), &[F::TimeZone]);
         assert_eq!(
             reads(ConditionKind::GlucoseBucket),
-            &[F::Glucose, F::TimeZone, F::SensorState]
+            &[F::Glucose, F::SensorState, F::TargetRange]
         );
         assert_eq!(
             reads(ConditionKind::SensorState),
@@ -392,22 +392,22 @@ mod tests {
         assert!(body("no_such_kind", &json!({})).is_empty());
     }
 
-    /// A host places the reading in the target-range schedule at the tenant's
-    /// local time, so a time zone or schedule write moves the bucket without a
+    /// A host places the reading in the target range in effect, so a write or
+    /// a schedule boundary that moves the range moves the bucket without a
     /// reading (engine-semantics.md §5.2).
     #[test]
-    fn a_glucose_bucket_reads_the_time_zone_too() {
+    fn a_glucose_bucket_reads_the_target_range_too() {
         let tree = json!({"schema_version": 2, "operator": "or", "conditions": [
             {"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}},
             {"type": "glucose_bucket", "glucose_bucket": {"buckets": ["low"]}}
         ]});
         assert_eq!(
             body("composite", &tree),
-            [F::Glucose, F::TimeZone, F::SensorState]
+            [F::Glucose, F::SensorState, F::TargetRange]
         );
         assert!(references_any(
             &RuleConditions::body("composite", &tree),
-            &[F::TimeZone]
+            &[F::TargetRange]
         ));
     }
 
@@ -600,10 +600,11 @@ mod tests {
             trend_rate: glucose.then(|| Decimal::from(-3)),
             last_reading_at: glucose.then(|| ago(10)),
             trend_bucket: glucose.then_some(TrendBucket::FallingFast),
-            // A host derives the bucket from the reading in the tenant zone.
-            glucose_bucket: (glucose && has(F::TimeZone)).then_some(GlucoseBucket::Low),
+            // A host places the reading in the target range.
+            glucose_bucket: (glucose && has(F::TargetRange)).then_some(GlucoseBucket::Low),
             target_low: has(F::TargetRange).then(|| Decimal::from(80)),
             target_high: has(F::TargetRange).then(|| Decimal::from(180)),
+            target_range_holds_until: has(F::TargetRange).then(|| ago(-60)),
             predictions: if has(F::Predictions) {
                 vec![PredictedPoint {
                     offset_minutes: 10,
@@ -655,6 +656,7 @@ mod tests {
                 scheduled_rate: Some(Decimal::ONE),
                 started_at: ago(30),
             }),
+            active_temp_basal_unknown: insulin,
             cob_grams: carbs.then(|| Decimal::from(20)),
             last_carb_at: carbs.then(|| ago(30)),
             last_fluid_at: has(F::Fluid).then(|| ago(30)),
@@ -676,7 +678,15 @@ mod tests {
             transmitter_resistance: has(F::Transmitter).then(|| Decimal::from(1500)),
             transmitter_days: has(F::Transmitter).then(|| Decimal::from(100)),
             active_override: span(F::StateSpans),
+            active_override_unknown: spans,
             active_pump_suspension: span(F::StateSpans),
+            active_pump_suspension_unknown: spans,
+            active_pump_modes_unknown: spans,
+            active_state_spans_unknown: if spans {
+                HashSet::from([(StateSpanCategory::Illness, None)])
+            } else {
+                HashSet::new()
+            },
             active_pump_modes: if spans {
                 vec![PumpModeSnapshot {
                     mode: Some(PumpMode::Exercise),
@@ -695,6 +705,11 @@ mod tests {
             } else {
                 HashMap::new()
             },
+            overrun_state_spans: if spans {
+                HashSet::from([(StateSpanCategory::Exercise, None)])
+            } else {
+                HashSet::new()
+            },
             last_site_change_at: has(F::DeviceAges).then(|| ago(80 * 60)),
             last_sensor_start_at: has(F::DeviceAges).then(|| ago(12 * 24 * 60)),
             active_trackers: if has(F::Trackers) {
@@ -703,6 +718,9 @@ mod tests {
                 HashMap::new()
             },
             sleep_session_active: has(F::Sleep),
+            sleep_session_unknown: has(F::Sleep),
+            active_trackers_unknown: has(F::Trackers),
+            active_alerts_unknown: has(F::ActiveAlerts),
             active_alerts: if has(F::ActiveAlerts) {
                 HashMap::from([(
                     ALERT_ID,
@@ -710,12 +728,14 @@ mod tests {
                         state: "firing".into(),
                         triggered_at: ago(30),
                         acknowledged_at: None,
+                        unacknowledged_since: None,
                     },
                 )])
             } else {
                 HashMap::new()
             },
             active_do_not_disturb: span(F::DoNotDisturb),
+            active_do_not_disturb_unknown: has(F::DoNotDisturb),
             tenant_time_zone_id: has(F::TimeZone).then(|| "Australia/Sydney".to_owned()),
             sensor_state: has(F::SensorState).then_some(SensorStateSnapshot {
                 state: Some(SensorState::Ok),

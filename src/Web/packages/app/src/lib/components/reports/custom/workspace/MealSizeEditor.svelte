@@ -97,7 +97,6 @@
     </div>
   </div>
   <p class="text-xs text-muted-foreground">
-    {lowest} to {highest}
-    {unit}. Leave a field empty for no limit.
+    {lowest} to {highest} {unit}. Leave a field empty for no limit.
   </p>
 </div>

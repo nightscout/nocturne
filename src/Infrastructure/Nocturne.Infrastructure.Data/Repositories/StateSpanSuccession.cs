@@ -10,7 +10,7 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <summary>
 /// The rule that ends an open span of an exclusive category at the next stored span it conflicts with.
 /// Every write that moves supersession applies it through <see cref="Extensions.StateSpanSupersessionExtensions"/>:
-/// an upload, a fold, the delete and the restore of a superseder, and a replace.
+/// an upload, a fold, an edit by id, the delete and the restore of a superseder, and a replace.
 /// </summary>
 internal static class StateSpanSuccession
 {
@@ -24,6 +24,7 @@ internal static class StateSpanSuccession
         nameof(StateSpanCategory.TemporaryTarget),
         nameof(StateSpanCategory.PumpMode),
         nameof(StateSpanCategory.Motion),
+        nameof(StateSpanCategory.LoopSuspension),
     };
 
     /// <summary>Stored spans read per open span, the nearest first, as its successor candidates.</summary>
@@ -53,7 +54,7 @@ internal static class StateSpanSuccession
     /// Whether <paramref name="span"/> is a PumpMode span that ends at its own start, which
     /// <see cref="Follows"/> lets end no other span. The pump-mode folds end a span dated ahead of the
     /// clock that way, and it must not cut short the real span that took its place. A write that makes a
-    /// span so releases the spans it ended (<see cref="Extensions.StateSpanSupersessionExtensions.SaveUploadAsync"/>).
+    /// span so releases the spans it ended (<see cref="Extensions.StateSpanSettlement.SaveAsync"/>).
     /// </summary>
     internal static bool EndsNothing(StateSpanEntity span) =>
         StateSpanSuccessionRule.EndsNothing(span.Category, span.StartTimestamp, span.EndTimestamp);

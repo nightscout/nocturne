@@ -1,6 +1,6 @@
-using System.Globalization;
 using FluentAssertions;
 using Nocturne.API.Services.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Connectors;
@@ -28,15 +28,7 @@ public class DataSourceServiceCleanDeviceNameTests
     [InlineData("en-US")]
     public void CleanDeviceName_IgnoresTheServerCulture(string culture)
     {
-        var original = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = new CultureInfo(culture);
-            DataSourceService.CleanDeviceName("XDRIP-IPHONE").Should().Be("Xdrip Iphone");
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = original;
-        }
+        using var _ = new CultureScope(culture);
+        DataSourceService.CleanDeviceName("XDRIP-IPHONE").Should().Be("Xdrip Iphone");
     }
 }

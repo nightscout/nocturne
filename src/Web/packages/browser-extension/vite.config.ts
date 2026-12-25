@@ -8,17 +8,16 @@ import { defineConfig } from "vitest/config";
 import { ICON_SIZES, manifest } from "./manifest";
 import type { Target } from "./src/lib/target";
 
-const here = (path: string) =>
-  fileURLToPath(new URL(path, import.meta.url)).replaceAll("\\", "/");
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url)).replaceAll("\\", "/");
 
-/** Writes the target's manifest.json, the icons and the theme's fonts (which it loads from `/fonts/`) into the build. */
+/**
+ * Writes the target's manifest.json, the icons and the theme's fonts (which it loads from
+ * `/fonts/`) into the build.
+ */
 function extensionManifest(target: Target): Plugin {
   const pkg: unknown = JSON.parse(readFileSync(here("package.json"), "utf8"));
   const version =
-    typeof pkg === "object" &&
-    pkg &&
-    "version" in pkg &&
-    typeof pkg.version === "string"
+    typeof pkg === "object" && pkg && "version" in pkg && typeof pkg.version === "string"
       ? pkg.version
       : "0.0.0";
   return {
@@ -91,9 +90,7 @@ export default defineConfig(({ mode }) => {
         output: {
           // The manifest names the service worker by a fixed path.
           entryFileNames: (chunk) =>
-            chunk.name === "background"
-              ? "background.js"
-              : "assets/[name]-[hash].js",
+            chunk.name === "background" ? "background.js" : "assets/[name]-[hash].js",
         },
       },
     },

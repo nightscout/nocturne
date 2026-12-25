@@ -6,7 +6,6 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Health;
 
@@ -76,7 +75,6 @@ public class HeartRateController(IHeartRateService heartRateService)
     /// cannot load the table into memory. Page through the rest with <paramref name="skip"/>.
     /// </remarks>
     [HttpGet]
-    [RemoteQuery]
     [RequireScope(Scope.HeartRateRead)]
     [ProducesResponseType(typeof(IEnumerable<HeartRate>), 200)]
     [ProducesResponseType(500)]
@@ -95,7 +93,6 @@ public class HeartRateController(IHeartRateService heartRateService)
     /// <param name="id">Record ID</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("{id}")]
-    [RemoteQuery]
     [RequireScope(Scope.HeartRateRead)]
     [ProducesResponseType(typeof(HeartRate), 200)]
     [ProducesResponseType(404)]

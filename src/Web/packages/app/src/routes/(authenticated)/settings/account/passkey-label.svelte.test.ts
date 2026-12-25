@@ -88,7 +88,7 @@ describe("Naming a new passkey", () => {
 
   it("closes the dialog when the passkey is not added, and a retry asks for new options", async () => {
     state.completeUpdates.mockRejectedValueOnce(new Error("network"));
-    render(AccountPage, { data: { user: { name: "alex" } } } as never);
+    await render(AccountPage, { data: { user: { name: "alex" } } } as never);
 
     await addPasskey();
     await page.getByRole("button", { name: "Save" }).click();
@@ -112,7 +112,7 @@ describe("Naming a new passkey", () => {
     state.completeUpdates.mockImplementationOnce(async () =>
       error(400, "Passkey registration failed")
     );
-    render(AccountPage, { data: { user: { name: "alex" } } } as never);
+    await render(AccountPage, { data: { user: { name: "alex" } } } as never);
 
     await addPasskey();
     await page.getByRole("button", { name: "Save" }).click();
@@ -128,7 +128,7 @@ describe("Naming a new passkey", () => {
 
   it("shows the rate-limit text when the server limits the attempts", async () => {
     state.completeUpdates.mockImplementationOnce(async () => error(429, "Too Many Requests"));
-    render(AccountPage, { data: { user: { name: "alex" } } } as never);
+    await render(AccountPage, { data: { user: { name: "alex" } } } as never);
 
     await addPasskey();
     await page.getByRole("button", { name: "Save" }).click();
@@ -145,7 +145,7 @@ describe("Naming a new passkey", () => {
 
   it("closes the dialog when the passkey is added", async () => {
     state.completeUpdates.mockResolvedValueOnce(undefined);
-    render(AccountPage, { data: { user: { name: "alex" } } } as never);
+    await render(AccountPage, { data: { user: { name: "alex" } } } as never);
 
     await addPasskey();
     await page.getByRole("button", { name: "Save" }).click();

@@ -28,6 +28,18 @@ public class WrappedKitTests
     }
 
     [Fact]
+    public void A_transmitter_and_sensor_insert_is_not_a_sensor_renewal()
+    {
+        var result = WrappedKit.Calculate(
+        [
+            Event(At(1, 8), DeviceEventType.SensorStart),
+            Event(At(11, 8), DeviceEventType.TransmitterSensorInsert),
+        ], From, To);
+
+        result.Should().Be(new WrappedKitResult(1, 0));
+    }
+
+    [Fact]
     public void A_sensor_whose_first_record_is_before_the_window_is_not_counted_in_it()
     {
         var result = WrappedKit.Calculate(

@@ -7,8 +7,20 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.UpsertDeviceEventRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Devices.DeviceEventController"/>
-public class UpsertDeviceEventRequest : IBulkUpsertRequest
+public class UpsertDeviceEventRequest : IBulkUpsertRequest, IRepeatableCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new record, chosen by the sender, so that a create whose answer was lost can be sent again.
+    /// Not accepted with a sync identifier or in a bulk create.
+    /// </summary>
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when a create with this <see cref="RecordId"/> was sent before: the stored record takes the values of this
+    /// request. Without it, a record that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
+
     /// <summary>
     /// When the device event occurred.
     /// </summary>
@@ -28,7 +40,8 @@ public class UpsertDeviceEventRequest : IBulkUpsertRequest
     /// Optional reference to the registered <see cref="Nocturne.Core.Models.V4.PatientDevice"/> the event
     /// occurred on. Must resolve to one of the caller's registered devices. When omitted on create, the
     /// server attempts attribution from <see cref="Device"/> and <see cref="DataSource"/>; when omitted on
-    /// update, the existing link is preserved. Send the empty GUID
+    /// update, the existing link is preserved. A create that updates a stored event keeps its link when the
+    /// server finds no single device. Send the empty GUID
     /// (<c>00000000-0000-0000-0000-000000000000</c>) to state that the event belongs to no registered
     /// device: the link is cleared and server-side attribution is skipped for this request.
     /// </summary>

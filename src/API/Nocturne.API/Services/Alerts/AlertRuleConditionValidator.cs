@@ -20,9 +20,9 @@ public interface IAlertRuleConditionValidator
 {
     /// <summary>
     /// The problems with the rule's trees; empty when there are none. A tree that is not JSON is
-    /// reported as <c>not_an_object</c> at its root.
+    /// reported as <c>not_an_object</c> at its root. A null <paramref name="renotify"/> means the rule
+    /// has no repeat policy to check.
     /// </summary>
-    /// <param name="renotify">The rule's repeat policy; null has none to check.</param>
     /// <exception cref="RustAlertEngineException">The engine failed or rejected the request.</exception>
     IReadOnlyList<RustValidationIssue> Validate(
         AlertConditionType conditionType,

@@ -12,7 +12,13 @@
   import { Input } from "$lib/components/ui/input";
   import { relativeAge } from "$lib/utils/formatting";
 
-  const ARROWS = { SingleUp: "^", FortyFiveUp: "/", Flat: "->", FortyFiveDown: "\\", SingleDown: "v" };
+  const ARROWS = {
+    SingleUp: "^",
+    FortyFiveUp: "/",
+    Flat: "->",
+    FortyFiveDown: "\\",
+    SingleDown: "v",
+  };
   const latest = fixture.entries[0];
   const updated = relativeAge(latest.mills);
   const platforms = ["Discord", "Telegram", "Slack", "WhatsApp"];
@@ -28,7 +34,11 @@
 </script>
 
 {#snippet who(initials, bot = false)}
-  <div class="flex size-11 shrink-0 items-center justify-center rounded-full {bot ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'} text-base font-semibold">
+  <div
+    class="flex size-11 shrink-0 items-center justify-center rounded-full {bot
+      ? 'bg-primary text-primary-foreground'
+      : 'bg-muted text-foreground'} text-base font-semibold"
+  >
     {#if bot}<Bot class="size-6" />{:else}{initials}{/if}
   </div>
 {/snippet}
@@ -37,7 +47,9 @@
   <div class="flex gap-4">
     {@render who(initials, bot)}
     <div class="flex-1">
-      <div class="text-sm"><span class="font-semibold">{name}</span> <span class="text-muted-foreground">{time}</span></div>
+      <div class="text-sm">
+        <span class="font-semibold">{name}</span> <span class="text-muted-foreground">{time}</span>
+      </div>
       {@render body()}
     </div>
   </div>
@@ -57,10 +69,14 @@
 
 <div class="mx-auto max-w-4xl space-y-6 py-6">
   <div class="flex items-center justify-between" data-film="platforms">
-    <div class="flex items-center gap-2 text-2xl font-semibold"><Hash class="size-6 text-muted-foreground" /> family</div>
+    <div class="flex items-center gap-2 text-2xl font-semibold">
+      <Hash class="size-6 text-muted-foreground" /> family
+    </div>
     <div class="flex gap-2">
       {#each platforms as platform (platform)}
-        <span class="rounded-full border border-border px-4 py-1.5 text-sm text-muted-foreground">{platform}</span>
+        <span class="rounded-full border border-border px-4 py-1.5 text-sm text-muted-foreground">
+          {platform}
+        </span>
       {/each}
     </div>
   </div>
@@ -71,8 +87,14 @@
         {#snippet body()}
           <div class="text-lg">Sam is 68 mg/dL \</div>
           <div class="grid grid-cols-2 gap-8">
-            <div><div class="text-sm text-muted-foreground">Time</div><div class="text-xl font-medium">3:05:00 PM</div></div>
-            <div><div class="text-sm text-muted-foreground">Rate</div><div class="text-xl font-medium">-1.4/min</div></div>
+            <div>
+              <div class="text-sm text-muted-foreground">Time</div>
+              <div class="text-xl font-medium">3:05:00 PM</div>
+            </div>
+            <div>
+              <div class="text-sm text-muted-foreground">Rate</div>
+              <div class="text-xl font-medium">-1.4/min</div>
+            </div>
           </div>
           <div>
             <Button onclick={() => (acknowledged = true)}>Acknowledge</Button>
@@ -87,7 +109,9 @@
       <div data-film="acknowledged">
         {#snippet done()}
           {#snippet body()}
-            <div class="text-lg">Acknowledged for everyone by Mum. Any other active alerts are untouched.</div>
+            <div class="text-lg">
+              Acknowledged for everyone by Mum. Any other active alerts are untouched.
+            </div>
           {/snippet}
           {@render card("Alert acknowledged", "bg-muted-foreground", body)}
         {/snippet}
@@ -104,8 +128,16 @@
         {#snippet reply()}
           {#snippet body()}
             <div class="grid grid-cols-2 gap-8">
-              <div><div class="text-sm text-muted-foreground">BG</div><div class="text-xl font-medium">{latest.sgv} mg/dL {ARROWS[latest.direction] ?? ""}</div></div>
-              <div><div class="text-sm text-muted-foreground">Updated</div><div class="text-xl font-medium">{updated}</div></div>
+              <div>
+                <div class="text-sm text-muted-foreground">BG</div>
+                <div class="text-xl font-medium">
+                  {latest.sgv} mg/dL {ARROWS[latest.direction] ?? ""}
+                </div>
+              </div>
+              <div>
+                <div class="text-sm text-muted-foreground">Updated</div>
+                <div class="text-xl font-medium">{updated}</div>
+              </div>
             </div>
           {/snippet}
           {@render card("Glucose Reading", "bg-primary", body)}
@@ -114,9 +146,19 @@
       </div>
     {/if}
 
-    <div class="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3" data-film="composer">
-      <Input id="chat-input" class="flex-1 border-0 bg-transparent font-mono text-lg shadow-none" placeholder="Message #family" bind:value={draft} />
-      <Button variant="ghost" size="icon" aria-label="Send" onclick={send}><SendHorizontal class="size-6" /></Button>
+    <div
+      class="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3"
+      data-film="composer"
+    >
+      <Input
+        id="chat-input"
+        class="flex-1 border-0 bg-transparent font-mono text-lg shadow-none"
+        placeholder="Message #family"
+        bind:value={draft}
+      />
+      <Button variant="ghost" size="icon" aria-label="Send" onclick={send}>
+        <SendHorizontal class="size-6" />
+      </Button>
     </div>
   </div>
 </div>

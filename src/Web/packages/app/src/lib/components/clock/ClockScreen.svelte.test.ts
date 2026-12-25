@@ -27,7 +27,7 @@ function luminance(color: string) {
 describe("ClockScreen", () => {
   it("draws the face through the renderer, dark in the light theme", async () => {
     document.documentElement.classList.remove("dark");
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       config: {
         rows: [{ elements: [{ type: "sg", size: 40 }] }],
         settings: { staleMinutes: 15, alwaysShowTime: true },

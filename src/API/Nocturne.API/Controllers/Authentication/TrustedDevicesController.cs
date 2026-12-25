@@ -83,6 +83,7 @@ public class TrustedDevicesController : ControllerBase
     /// signed in.
     /// </summary>
     /// <param name="id">The trusted device to remove.</param>
+    /// <param name="ct">Stops the write.</param>
     /// <response code="204">The device is no longer trusted.</response>
     /// <response code="404">The caller has no such trusted device.</response>
     [HttpDelete("{id:guid}")]

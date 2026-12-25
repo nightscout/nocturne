@@ -220,9 +220,9 @@
                   fill="transparent"
                   role={row.night ? "link" : undefined}
                   tabindex={row.night ? 0 : undefined}
-                  aria-label={row.night
-                    ? `Sleep session on ${formatShortDate(row.date)}`
-                    : undefined}
+                  aria-label={
+                    row.night ? `Sleep session on ${formatShortDate(row.date)}` : undefined
+                  }
                   class={row.night ? "cursor-pointer" : undefined}
                   onpointermove={(e: PointerEvent) => context.tooltip?.show(e, row)}
                   onpointerleave={() => context.tooltip?.hide()}
@@ -327,11 +327,10 @@
 
     {#if deepMinutesDelta != null}
       <p class="text-xs text-muted-foreground">
-        Deep sleep vs prior 7 nights: {deepMinutesDelta > 0
-          ? "+"
-          : deepMinutesDelta < 0
-            ? "−"
-            : "±"}{Math.abs(Math.round(deepMinutesDelta))}m
+        Deep sleep vs prior 7 nights:
+        {deepMinutesDelta > 0 ? "+" : deepMinutesDelta < 0 ? "−" : "±"}{Math.abs(
+          Math.round(deepMinutesDelta)
+        )}m
       </p>
     {/if}
   </div>

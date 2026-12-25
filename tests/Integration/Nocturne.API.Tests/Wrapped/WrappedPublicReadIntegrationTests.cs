@@ -92,7 +92,7 @@ public class WrappedPublicReadIntegrationTests(ApiIntegrationTestFixture fixture
         var made = await Service(scope.ServiceProvider).CreateAsync(
             WrappedLinkKind.Story, 2026, null, new WrappedLinkUploads(Png(1080, 1350), Png(1200, 630)),
             new WrappedCaller(Fixture.OwnerSubjectId, new HashSet<string> { Scope.ReportsRead, Scope.GlucoseRead }, true, false),
-            CancellationToken.None);
+            maker: null, CancellationToken.None);
         made.Refusal.Should().BeNull();
         return made.Link!;
     }
@@ -122,6 +122,7 @@ public class WrappedPublicReadIntegrationTests(ApiIntegrationTestFixture fixture
         {
             read.StatusCode.Should().Be(HttpStatusCode.OK);
             var served = (await read.Content.ReadFromJsonAsync<WrappedPublicLink>())!;
+            served.Final.Should().BeTrue();
             served.Story!.TimeZone.Should().BeNull();
             served.Story.Slides.Single(s => s.Kind == WrappedSlideKind.Crew).Crew!.People.Should().BeEmpty();
         }

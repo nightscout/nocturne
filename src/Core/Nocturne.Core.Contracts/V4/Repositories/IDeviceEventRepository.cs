@@ -16,7 +16,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="DeviceEvent"/>
 /// <seealso cref="DeviceEventType"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, IDeviceAttributionWriter, ISyncKeyedRepository<DeviceEvent>
+public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, IDeviceAttributionWriter, ISyncKeyedRepository<DeviceEvent>, IRepeatableCreateRepository<DeviceEvent>, IPersonEditedRepository
 {
     /// <summary>
     /// Returns unattributed events (<c>PatientDeviceId == null</c>) of the given types within the time
@@ -32,19 +32,10 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve a page of <see cref="DeviceEvent"/> records filtered by time range, device, source, and origin.
+    /// The page <see cref="IV4Repository{T}.GetAsync"/> describes, of events linked to the registered
+    /// <see cref="PatientDevice"/> <paramref name="patientDeviceId"/> only when it is given, and of any of
+    /// <paramref name="eventTypes"/> only when it is neither null nor empty.
     /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
-    /// <param name="patientDeviceId">Optional filter restricting results to events linked to a single
-    /// registered <see cref="PatientDevice"/>.</param>
-    /// <param name="eventTypes">Optional filter restricting results to events of any of these types.
-    /// <c>null</c> or empty matches every type.</param>
     Task<IEnumerable<DeviceEvent>> GetAsync(
         DateTime? from,
         DateTime? to,
@@ -82,18 +73,14 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)
         => CountAsync(from, to, device, source, patientDeviceId: null, eventTypes: null, ct: ct);
 
-    /// <summary>Delete <see cref="DeviceEvent"/> records matching the given data source and sync identifier.</summary>
-    /// <param name="dataSource">The external data source name.</param>
-    /// <param name="syncIdentifier">The external sync identifier (e.g., UUID from the uploading system).</param>
+    /// <summary>
+    /// Delete <see cref="DeviceEvent"/> records matching the given data source and sync identifier (the uploading
+    /// system's own, such as a UUID).
+    /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
-    /// <summary>
-    /// Delete only <paramref name="dataSource"/>'s own record under <paramref name="syncIdentifier"/>.
-    /// Unlike <see cref="DeleteBySyncIdentifierAsync"/>, which takes every copy deduplication linked
-    /// to it, a copy another source reported survives and becomes its group's primary.
-    /// </summary>
-    /// <returns>Number of records deleted.</returns>
+    /// <inheritdoc cref="IBolusRepository.WithdrawBySyncIdentifierAsync"/>
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
@@ -120,32 +107,40 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     Task<int> SetInferredSessionStartsHiddenAsync(bool hidden, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> a
-    /// treatment was decomposed into, which carry its correlation id and legacy id, the copies deduplication
-    /// hides included.
+    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> the
+    /// pump-suspension fold may read (<see cref="PumpSuspensionEvents.Reads"/>), which carry a legacy id, the copies
+    /// deduplication hides included.
     /// </summary>
-    Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+    Task<IReadOnlyList<StoredArrival>> GetKeyedArrivalsAsync(
         DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
         CancellationToken ct = default);
 
     /// <summary>
-    /// The events <see cref="GetDecomposedArrivalsAsync"/> reads dated from <paramref name="from"/> through
+    /// The events <see cref="GetKeyedArrivalsAsync"/> reads dated from <paramref name="from"/> through
     /// <paramref name="through"/>, with those at the first date after <paramref name="through"/>, in one query:
     /// the events at the first date after any instant in the window are among them. Given
     /// <paramref name="storedBy"/>, only the events the server stored by then are read.
     /// </summary>
-    Task<IReadOnlyList<DeviceEvent>> GetDecomposedTimelineAsync(
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByLegacyIdsPastClampAsync"/> does.</remarks>
+    Task<IReadOnlyList<DeviceEvent>> GetKeyedTimelineAsync(
         DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
         CancellationToken ct = default);
 
     /// <summary>
-    /// The first event of <paramref name="eventType"/> that <see cref="GetDecomposedArrivalsAsync"/> reads dated
+    /// The first event of <paramref name="eventType"/> that <see cref="GetKeyedArrivalsAsync"/> reads dated
     /// after each of <paramref name="after"/>, other than those of <paramref name="except"/>, in one query. Given
     /// <paramref name="storedBy"/>, only the events the server stored by then are read.
     /// </summary>
-    Task<IReadOnlyList<DeviceEvent>> GetFirstDecomposedAfterAsync(
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByLegacyIdsPastClampAsync"/> does.</remarks>
+    Task<IReadOnlyList<DeviceEvent>> GetFirstKeyedAfterAsync(
         DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
         DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="ILegacyKeyedRepository{TRecord}.GetByLegacyIdsAsync"/>, with those the caller's history clamp
+    /// hides: a fold decides what it writes from them and answers none.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetByLegacyIdsPastClampAsync(IEnumerable<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
     /// Runs the reactions a live delete through this repository runs, for one that went around it: the
@@ -172,29 +167,28 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve the timestamp of the most recently stored <see cref="DeviceEvent"/>, optionally scoped to a data source.
+    /// Retrieve the timestamp of the most recently stored <see cref="DeviceEvent"/> whose time no person changed, optionally
+    /// scoped to a data source.
     /// </summary>
-    /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
+    /// <remarks>
+    /// Used by connectors to resume per-source sync without re-fetching already-stored data. When a person moved
+    /// every record of the source, <see cref="IPersonEditedRepository.GetMovedResumePointAsync"/> stands in.
+    /// </remarks>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="ct">Cancels the read.</param>
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>Retrieve all <see cref="DeviceEvent"/> records sharing the same correlation identifier.</summary>
-    /// <param name="correlationId">Correlation ID linking related records.</param>
     Task<IEnumerable<DeviceEvent>> GetByCorrelationIdAsync(
         Guid correlationId,
         CancellationToken ct = default
     );
 
     /// <summary>
-    /// Retrieve the most recent <see cref="DeviceEvent"/> of the specified <see cref="DeviceEventType"/>,
-    /// optionally pinned to a historical instant.
+    /// Retrieve the most recent <see cref="DeviceEvent"/> of the specified <see cref="DeviceEventType"/>, or when
+    /// <paramref name="asOf"/> is given the most recent with <c>Timestamp &lt;= asOf</c>.
     /// </summary>
-    /// <param name="eventType">The <see cref="DeviceEventType"/> to search for (e.g., site change).</param>
-    /// <param name="asOf">When non-null, restricts to events with <c>Timestamp &lt;= asOf</c>; powers
-    /// replay's <c>site_age</c> / <c>sensor_age</c> reconstruction. <c>null</c> returns the
-    /// absolute latest.</param>
     /// <returns>The most recent matching event, or <c>null</c> if none exists.</returns>
     Task<DeviceEvent?> GetLatestByEventTypeAsync(DeviceEventType eventType, DateTime? asOf, CancellationToken ct = default);
 
@@ -210,12 +204,10 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve the most recent <see cref="DeviceEvent"/> matching any of the specified <see cref="DeviceEventType"/> values.
-    /// Of a duplicate group only its survivor is read.
+    /// Retrieve the most recent <see cref="DeviceEvent"/> matching any of the specified
+    /// <see cref="DeviceEventType"/> values, and linked to the registered patient device
+    /// <paramref name="patientDeviceId"/> when it is given. Of a duplicate group only its survivor is read.
     /// </summary>
-    /// <param name="eventTypes">Array of <see cref="DeviceEventType"/> values to search for.</param>
-    /// <param name="patientDeviceId">Optional filter restricting the search to events linked to a single
-    /// registered patient device. Pass <c>null</c> to search tenant-wide.</param>
     /// <returns>The most recent matching event, or <c>null</c> if none exists.</returns>
     Task<DeviceEvent?> GetLatestByEventTypesAsync(
         DeviceEventType[] eventTypes,
@@ -224,12 +216,30 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     );
 
     /// <summary>
+    /// As <see cref="GetLatestByEventTypesAsync(DeviceEventType[], Guid?, CancellationToken)"/>, of the events
+    /// dated at or before <paramref name="asOf"/>.
+    /// </summary>
+    Task<DeviceEvent?> GetLatestByEventTypesAsync(
+        DeviceEventType[] eventTypes,
+        Guid? patientDeviceId,
+        DateTime? asOf,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
     /// The number of <see cref="DeviceEvent"/> records of any of <paramref name="eventTypes"/> dated at or
-    /// after <paramref name="since"/>, counted as <see cref="GetLatestByEventTypesAsync"/> reads them.
+    /// after <paramref name="since"/>, counted as
+    /// <see cref="GetLatestByEventTypesAsync(DeviceEventType[], Guid?, CancellationToken)"/> reads them.
     /// </summary>
     Task<int> CountByEventTypesSinceAsync(
         DeviceEventType[] eventTypes,
         DateTime since,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// <paramref name="ids"/> with the other copies of the same events deduplication linked them to, deleted ones
+    /// included: those a delete or a restore of one takes with it.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> WithCopiesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }

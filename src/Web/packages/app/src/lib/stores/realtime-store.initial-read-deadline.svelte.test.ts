@@ -14,7 +14,6 @@ function json(body: unknown): Response {
 }
 
 function answerFor(url: string): Response {
-  if (url.includes("/profile/summary")) return json({ units: "mg/dL" });
   if (url.includes("/trackers/") || url.includes("/notifications")) return json([]);
   if (url.includes("/boluses")) return json({ data: [bolus] });
   return json({ data: [] });
@@ -73,7 +72,6 @@ describe("the realtime store's starting reads", () => {
     await initialized;
 
     expect(store.isReady).toBe(true);
-    expect(store.profile).toEqual({ units: "mg/dL" });
     expect(store.boluses).toEqual([bolus]);
     expect(store.trackerDefinitions).toEqual([]);
   });

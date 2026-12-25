@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.ClientDevices;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.ClientDevices;
@@ -22,22 +25,30 @@ public class ClientDeviceService : IClientDeviceService
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly IOAuthGrantRepository _grants;
+    private readonly ITenantMembershipRepository _members;
+    private readonly IRelayChannelGate _relay;
     private readonly TimeProvider _time;
     private readonly ILogger<ClientDeviceService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ClientDeviceService"/> class.</summary>
     /// <param name="contexts">Opens the context each operation reads and writes device registrations on.</param>
     /// <param name="grants">The grants devices registered under, for the app name a device is shown with.</param>
+    /// <param name="members">The members a rule's channels go to, for the level its alert is sent at.</param>
+    /// <param name="relay">Whether a rule's relayed channels deliver, for the level its alert is sent at.</param>
     /// <param name="timeProvider">The clock for last-seen and update stamps, and for which excursions are still active.</param>
     /// <param name="logger">Logs registrations, dropped capabilities and concurrent registrations.</param>
     public ClientDeviceService(
         INocturneDbContextFactory contexts,
         IOAuthGrantRepository grants,
+        ITenantMembershipRepository members,
+        IRelayChannelGate relay,
         TimeProvider timeProvider,
         ILogger<ClientDeviceService> logger)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _members = members ?? throw new ArgumentNullException(nameof(members));
+        _relay = relay ?? throw new ArgumentNullException(nameof(relay));
         _time = timeProvider;
         _logger = logger;
     }
@@ -261,30 +272,70 @@ public class ClientDeviceService : IClientDeviceService
             .Select(m => m.AlertExcursionId)
             .ToHashSetAsync(cancellationToken);
 
+        var kind = device.Kind;
+        bool IsForDevice(AlertRuleChannelSnapshot c) =>
+            c.ChannelType == ChannelType.DeviceAction && c.Destination == kind;
+
+        var channelsOf = excursions.ToDictionary(
+            e => e.Id, e => e.AlertRule!.Channels.Select(c => AlertRuleMapper.ToSnapshot(c)).ToList());
+        // Only a device channel above its alert's level needs the states, which can move a send above its
+        // own level, and the rows, which tell where it went before a channel or a member changed.
+        var aboveLevel = excursions
+            .Where(e => channelsOf[e.Id].Any(c => IsForDevice(c) && c.FromLevel > LevelOf(e)))
+            .Select(e => e.Id)
+            .ToList();
+        var states = aboveLevel.Count > 0
+            ? await AlertChannelStates.LoadOrUnreadAsync(
+                aboveLevel.SelectMany(id => channelsOf[id]), db.TenantId, now, _members, _contexts, _relay, _logger,
+                cancellationToken)
+            : null;
+        // Matched on the kind, not the channel's id, which a rule save replaces.
+        var latestSendWentToKind = aboveLevel.Count > 0
+            ? await db.AlertDeliveries
+                .AsNoTracking()
+                .Where(d => d.ChannelType == ChannelType.DeviceAction && d.Destination == kind
+                    && aboveLevel.Contains(d.AlertInstance!.AlertExcursionId)
+                    && (d.AlertInstance!.RenotifiedAt == null || d.CreatedAt >= d.AlertInstance!.RenotifiedAt))
+                .Select(d => d.AlertInstance!.AlertExcursionId)
+                .Distinct()
+                .ToHashSetAsync(cancellationToken)
+            : [];
+
         var intents = new List<DeviceActionIntent>(excursions.Count);
         foreach (var e in excursions)
         {
-            var channel = e.AlertRule!.Channels.FirstOrDefault(c =>
-                c.ChannelType == ChannelType.DeviceAction && c.Destination == device.Kind);
-            if (channel is null)
+            var level = LevelOf(e);
+            var sentAt = states is null ? level : AlertSendLevel.SentAt(channelsOf[e.Id], level, states);
+            var forDevice = channelsOf[e.Id].Where(IsForDevice).ToList();
+            if (latestSendWentToKind.Contains(e.Id))
+            {
+                sentAt = Math.Max(sentAt, forDevice.Min(c => c.FromLevel));
+            }
+
+            var reached = forDevice.Where(c => c.FromLevel <= sentAt).ToList();
+            if (reached.Count == 0)
             {
                 continue;
             }
 
-            var effective = DeviceCapabilities.ParseRequestedCapabilities(channel.Metadata)
+            var effective = reached
+                .SelectMany(c => DeviceCapabilities.ParseRequestedCapabilities(c.Metadata))
+                .Distinct()
                 .Where(deviceCaps.Contains)
                 .ToList();
 
             // A mute is the owner's own acknowledgement, so their devices read it as one.
             var acknowledged = e.AcknowledgedAt is not null || mutedByOwner.Contains(e.Id);
-            var snoozed = e.Instances.Any(i => i.ResolvedAt == null && AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
-            var silenced = e.SilencedAt is not null;
+            var unresolved = e.Instances.Where(i => i.ResolvedAt == null).ToList();
+            var snoozed = unresolved.Any(i => AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
+            var silenced = e.SilencedAt is not null
+                || (unresolved.Count > 0 && unresolved.All(i => i.SuppressionReason != null));
 
             intents.Add(new DeviceActionIntent
             {
                 Intent = acknowledged ? "acknowledged" : snoozed ? "snoozed" : silenced ? "silenced" : "opened",
                 ExcursionId = e.Id,
-                RuleName = e.AlertRule.Name,
+                RuleName = e.AlertRule!.Name,
                 Severity = AlertRuleMapper.Readable(e.AlertRule.Severity),
                 TargetKind = device.Kind,
                 Capabilities = effective,
@@ -294,6 +345,24 @@ public class ClientDeviceService : IClientDeviceService
         }
 
         return intents;
+    }
+
+    /// <summary>
+    /// The level of the latest send of <paramref name="excursion"/>, 0 before its first
+    /// re-notification. A test fire goes to every channel, whatever its level.
+    /// </summary>
+    private static int LevelOf(AlertExcursionEntity excursion)
+    {
+        if (excursion.Instances.Any(i => i.IsTest))
+        {
+            return int.MaxValue;
+        }
+
+        var instance = excursion.Instances
+            .Where(i => i.ResolvedAt == null)
+            .OrderBy(i => i.TriggeredAt)
+            .FirstOrDefault();
+        return instance?.RenotifiedAt is null ? 0 : instance.RenotifyLevel;
     }
 
     private void Apply(

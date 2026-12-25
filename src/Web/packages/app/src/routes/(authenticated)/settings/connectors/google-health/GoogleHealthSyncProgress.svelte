@@ -22,9 +22,7 @@
   <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
     <span>{typedPercent(percent)} complete</span>
     {#if (status.syncTotalDataTypes ?? 0) > 0}
-      <span>
-        {status.syncCompletedDataTypes} of {status.syncTotalDataTypes} data types read
-      </span>
+      <span>{status.syncCompletedDataTypes} of {status.syncTotalDataTypes} data types read</span>
     {/if}
     {#if (status.syncPagesRead ?? 0) > 0}
       <span>

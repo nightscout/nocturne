@@ -3,6 +3,7 @@
   ContentType: application/json; charset=utf-8,
   Body: [
     {
+      _id: Guid_1,
       name: Pump uploader,
       roles: [
         api:entries:read

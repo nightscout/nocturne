@@ -42,7 +42,7 @@ describe("guided setup layout", () => {
   });
 
   it("warms the engine once the first-interaction window is over, on a page loaded directly", async () => {
-    render(GuidedLayout, { props: { children } });
+    await render(GuidedLayout, { props: { children } });
 
     await vi.advanceTimersByTimeAsync(4900);
     expect(warm()).not.toHaveBeenCalled();
@@ -65,7 +65,7 @@ describe("guided setup layout", () => {
       due.forEach((callback) => callback());
       await vi.advanceTimersByTimeAsync(0);
     };
-    const { unmount } = render(GuidedLayout, { props: { children } });
+    const { unmount } = await render(GuidedLayout, { props: { children } });
 
     await vi.advanceTimersByTimeAsync(5000);
     await runIdle();
@@ -81,7 +81,7 @@ describe("guided setup layout", () => {
 
   it("does not warm with illustrations off", async () => {
     illustrations.current = "off";
-    render(GuidedLayout, { props: { children } });
+    await render(GuidedLayout, { props: { children } });
 
     await vi.advanceTimersByTimeAsync(20_000);
     expect(warm()).not.toHaveBeenCalled();

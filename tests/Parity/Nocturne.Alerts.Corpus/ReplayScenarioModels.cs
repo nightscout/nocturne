@@ -68,7 +68,8 @@ public sealed record ReplayExpectedFile
 public sealed record ReplayExpectedEvent(
     [property: JsonPropertyName("at"), JsonConverter(typeof(CorpusJson.TickInstantConverter))] DateTime At,
     [property: JsonPropertyName("rule_id")] Guid RuleId,
-    [property: JsonPropertyName("kind")] string Kind);
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("met_by")] List<ExpectedMetPoint>? MetBy = null);
 
 public sealed record ReplayExpectedLeafLog(
     [property: JsonPropertyName("rule_id")] Guid RuleId,

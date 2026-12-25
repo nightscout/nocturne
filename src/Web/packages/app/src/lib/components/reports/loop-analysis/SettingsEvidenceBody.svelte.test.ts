@@ -61,7 +61,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("states that these are observations, not advice, above every chart", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -83,7 +83,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("shows each block's observed value against the profile's, with n and confidence", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -91,18 +91,20 @@ describe("SettingsEvidenceBody", () => {
     });
 
     const night = block("Basal", /^\s*2/);
-    await expect.element(night.first()).toHaveTextContent(/1\.05\s*U\/h, profile 0\.80/);
-    await expect.element(night.first()).toHaveTextContent("n = 14");
-    await expect.element(night.first()).toHaveTextContent("Moderate confidence");
-    await expect.element(block("Basal", /^\s*4/).first()).toHaveTextContent("Low confidence");
+    await expect.element(night.first()).toMatchTextContent(/1\.05\s*U\/h, profile 0\.80/);
+    await expect.element(night.first()).toMatchTextContent("n = 14");
+    await expect.element(night.first()).toMatchTextContent("Moderate confidence");
+    await expect.element(block("Basal", /^\s*4/).first()).toMatchTextContent("Low confidence");
     await expect
       .element(block("Carb ratio", /^\s*6/).first())
-      .toHaveTextContent(/12\.5\s*g\/U, profile 10\.0/);
-    await expect.element(block("Carb ratio", /^\s*6/).first()).toHaveTextContent("High confidence");
+      .toMatchTextContent(/12\.5\s*g\/U, profile 10\.0/);
+    await expect
+      .element(block("Carb ratio", /^\s*6/).first())
+      .toMatchTextContent("High confidence");
   });
 
   it("says in plain words why a block has no figure, a missing meal in this block", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -111,20 +113,20 @@ describe("SettingsEvidenceBody", () => {
 
     await expect
       .element(block("Carb ratio", /^\s*5\s*PM|^\s*17/).first())
-      .toHaveTextContent("No meal in this block has carbs logged");
+      .toMatchTextContent("No meal in this block has carbs logged");
     await expect
       .element(block("Insulin sensitivity (ISF)", /^\s*12\s*AM|^\s*0/).first())
-      .toHaveTextContent("No correction boluses in this block");
+      .toMatchTextContent("No correction boluses in this block");
     await expect
       .element(block("Insulin sensitivity (ISF)", /^\s*5\s*PM|^\s*17/).first())
-      .toHaveTextContent("Too few episodes to show a figure");
+      .toMatchTextContent("Too few episodes to show a figure");
     await expect
       .element(block("Basal", /^\s*10/).first())
-      .toHaveTextContent("The report did not use any candidates");
+      .toMatchTextContent("The report did not use any candidates");
   });
 
   it("opens a block to say why its confidence is not higher, what would raise it, and the candidates it did not use", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -154,7 +156,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("marks a figure towards more insulin on its closed summary row, in words", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -170,7 +172,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("ends the chart's reading of a figure towards more insulin with the note", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -195,7 +197,7 @@ describe("SettingsEvidenceBody", () => {
       towardsMoreInsulin: false,
       towardsLessInsulin: false,
     };
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: { component: SettingsEvidenceBody, componentProps: { response } },
     });
 
@@ -222,7 +224,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("says which way a higher value points for every setting", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -250,7 +252,7 @@ describe("SettingsEvidenceBody", () => {
       ...b,
       confidence: SettingsEvidenceConfidence.Low,
     }));
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: { component: SettingsEvidenceBody, componentProps: { response } },
     });
 
@@ -270,7 +272,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("says once that carb ratio needs logged meals when no block had any", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: {
@@ -293,7 +295,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("leads a narrow episode table with the figure's value and leaves out the IOB columns", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -313,11 +315,11 @@ describe("SettingsEvidenceBody", () => {
         isf.getByRole("columnheader", { name: "IOB start / end / residual, U", exact: true })
       )
       .not.toBeInTheDocument();
-    await expect.element(isf.getByRole("rowheader")).toHaveTextContent(/2:00\s*PM|14:00/);
+    await expect.element(isf.getByRole("rowheader")).toMatchTextContent(/2:00\s*PM|14:00/);
   });
 
   it("lists a block's episodes with what acted, each opening Day in Review", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -360,7 +362,7 @@ describe("SettingsEvidenceBody", () => {
 
   it("shows ISF in the viewer's units", async () => {
     glucoseUnits.current = "mmol";
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -369,11 +371,11 @@ describe("SettingsEvidenceBody", () => {
 
     await expect
       .element(block("Insulin sensitivity (ISF)", /^\s*11/).first())
-      .toHaveTextContent(/2\.3\s*mmol\/L per U, profile 2\.8/);
+      .toMatchTextContent(/2\.3\s*mmol\/L per U, profile 2\.8/);
   });
 
   it("adds the compared range beside each figure", async () => {
-    renderBody({
+    await renderBody({
       props: {
         response: settingsEvidenceResponse({
           comparison: settingsEvidenceRange({ shift: 0.2, meals: false }),
@@ -383,7 +385,7 @@ describe("SettingsEvidenceBody", () => {
 
     await expect
       .element(block("Basal", /^\s*2/).first())
-      .toHaveTextContent(/compared 1\.25\s*\(n = 14, Moderate confidence\)/);
+      .toMatchTextContent(/compared 1\.25\s*\(n = 14, Moderate confidence\)/);
     const basal = page.getByRole("region", { name: "Basal" });
     await expect
       .element(basal.getByTestId("observed-compared-low"))
@@ -395,12 +397,12 @@ describe("SettingsEvidenceBody", () => {
       .element(basal.getByTestId("observed-compared").first())
       .toHaveAttribute("d", expect.stringMatching(/Z$/));
     await expect.element(basal.getByText("Compared range, low confidence")).toBeVisible();
-    await expect.element(block("Carb ratio", /^\s*6/).first()).toHaveTextContent("compared –");
+    await expect.element(block("Carb ratio", /^\s*6/).first()).toMatchTextContent("compared –");
     await expect.element(page.getByText("Compared range").first()).toBeVisible();
   });
 
   it("says the page is withheld rather than showing empty evidence", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse(WITHHELD_SETTINGS_EVIDENCE) },
@@ -414,7 +416,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("explains a missing time zone", async () => {
-    renderBody({
+    await renderBody({
       props: {
         response: settingsEvidenceResponse({
           timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
@@ -426,7 +428,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("says a history-clamped viewer's page is withheld because it needs more than 24 hours", async () => {
-    renderBody({
+    await renderBody({
       props: {
         response: settingsEvidenceResponse({
           historyClamped: true,
@@ -455,7 +457,7 @@ describe("SettingsEvidenceBody", () => {
       basalCarbFreeMs: 3 * 3_600_000,
       carbRatioWindowMs: 5 * 3_600_000,
     };
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: { component: SettingsEvidenceBody, componentProps: { response } },
     });
 
@@ -466,7 +468,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("links ISF to the loop's own sensitivity ratio in Loop health", async () => {
-    renderBody({
+    await renderBody({
       props: {
         response: settingsEvidenceResponse(),
         sensitivityHref: "/reports/loop-analysis/loop-health?days=14#sensitivity",
@@ -478,7 +480,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("names a filter the viewer's access ignored", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: {
@@ -490,7 +492,7 @@ describe("SettingsEvidenceBody", () => {
   });
 
   it("does not offer Enter on its charts, where Enter opens nothing", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: SettingsEvidenceBody,
         componentProps: { response: settingsEvidenceResponse() },
@@ -516,26 +518,26 @@ describe("SettingsEvidenceBody", () => {
       },
       cgmActivePercent: 82.4,
     };
-    renderBody({
+    await renderBody({
       props: { response: settingsEvidenceResponse({ primary, mealAnnouncementRules: MEAL_RULES }) },
     });
 
     const meals = page.getByTestId("loop-analysis-meal-announcement");
     await expect
       .element(meals)
-      .toHaveTextContent(
+      .toMatchTextContent(
         /In the analyzed time \(7 days\):\s+14 logged meals and\s+23 rises with no logged carbs\.\s+9 of these rises have a manual bolus near their start\./
       );
-    await expect.element(meals).toHaveTextContent(/Rises with no logged carbs each day:\s+3\.3/);
-    await expect.element(meals).toHaveTextContent(/A logged meal has 10 g of carbs or more\./);
+    await expect.element(meals).toMatchTextContent(/Rises with no logged carbs each day:\s+3\.3/);
+    await expect.element(meals).toMatchTextContent(/A logged meal has 10 g of carbs or more\./);
     await expect
       .element(meals)
-      .toHaveTextContent(/Carb entries\s+30 minutes or less after the first entry of a meal/);
-    await expect.element(meals).toHaveTextContent(/no carbs are on board/);
-    await expect.element(meals).not.toHaveTextContent(/extra loop insulin/);
+      .toMatchTextContent(/Carb entries\s+30 minutes or less after the first entry of a meal/);
+    await expect.element(meals).toMatchTextContent(/no carbs are on board/);
+    await expect.element(meals).not.toMatchTextContent(/extra loop insulin/);
     await expect
       .element(page.getByTestId("loop-analysis-cgm-coverage"))
-      .toHaveTextContent("CGM readings cover 82% of this range.");
+      .toMatchTextContent("CGM readings cover 82% of this range.");
   });
 
   it("states one rise in the singular", async () => {
@@ -551,16 +553,16 @@ describe("SettingsEvidenceBody", () => {
         style: MealAnnouncementStyle.Announced,
       },
     };
-    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+    await renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
 
     const meals = page.getByTestId("loop-analysis-meal-announcement");
-    await expect.element(meals).toHaveTextContent(/In the analyzed time \(1\.5 days\):/);
+    await expect.element(meals).toMatchTextContent(/In the analyzed time \(1\.5 days\):/);
     await expect
       .element(meals)
-      .toHaveTextContent(
+      .toMatchTextContent(
         /1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./
       );
-    await expect.element(meals).not.toHaveTextContent(/of these rises/);
+    await expect.element(meals).not.toMatchTextContent(/of these rises/);
   });
 
   it("states the counts but no rates each day when less than a day is analysed", async () => {
@@ -573,15 +575,15 @@ describe("SettingsEvidenceBody", () => {
         days: 0.8,
       },
     };
-    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+    await renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
 
     const meals = page.getByTestId("loop-analysis-meal-announcement");
     await expect
       .element(meals)
-      .toHaveTextContent(
+      .toMatchTextContent(
         /In the analyzed time \(0\.8 days\):\s+2 logged meals and\s+0 rises with no logged carbs\./
       );
-    await expect.element(meals).not.toHaveTextContent(/each day/);
+    await expect.element(meals).not.toMatchTextContent(/each day/);
   });
 
   it("states the DIA each record's insulin on board used, its own or the settings'", async () => {
@@ -606,18 +608,18 @@ describe("SettingsEvidenceBody", () => {
         ],
       },
     };
-    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+    await renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
 
     await expect
       .element(page.getByTestId("loop-analysis-dia-own"))
-      .toHaveTextContent(/5 hours:\s+3 boluses and\s+0 temp basals/);
+      .toMatchTextContent(/5 hours:\s+3 boluses and\s+0 temp basals/);
     const settings = page.getByTestId("loop-analysis-dia-settings");
     await expect
       .element(settings)
-      .toHaveTextContent(/This range has 1 bolus and\s+4 temp basals with no DIA of their own\./);
+      .toMatchTextContent(/This range has 1 bolus and\s+4 temp basals with no DIA of their own\./);
     await expect
       .element(settings)
-      .toHaveTextContent(/DIA from your settings in this range:\s+6 hours\./);
+      .toMatchTextContent(/DIA from your settings in this range:\s+6 hours\./);
     await expect.element(page.getByTestId("loop-analysis-dia-device")).not.toBeInTheDocument();
   });
 
@@ -652,15 +654,15 @@ describe("SettingsEvidenceBody", () => {
         ],
       },
     };
-    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+    await renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
 
     const settings = page.getByTestId("loop-analysis-dia-settings");
-    await expect.element(settings).toHaveTextContent(/to .+:\s*5 hours/);
-    await expect.element(settings).toHaveTextContent(/to .+:\s*6\.5 hours/);
+    await expect.element(settings).toMatchTextContent(/to .+:\s*5 hours/);
+    await expect.element(settings).toMatchTextContent(/to .+:\s*6\.5 hours/);
     await expect.element(page.getByTestId("loop-analysis-dia-own")).not.toBeInTheDocument();
     await expect
       .element(page.getByTestId("loop-analysis-dia-device"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Some insulin on board in this range comes from your loop. Your loop uses its own DIA for it."
       );
   });
@@ -677,11 +679,11 @@ describe("SettingsEvidenceBody", () => {
         settingsDias: [],
       },
     };
-    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+    await renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
 
     await expect
       .element(page.getByTestId("loop-analysis-dia-device"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "All insulin on board in this range comes from your loop. Your loop uses its own DIA for it."
       );
     await expect.element(page.getByTestId("loop-analysis-dia-settings")).not.toBeInTheDocument();
@@ -699,13 +701,13 @@ describe("SettingsEvidenceBody", () => {
         settingsDias: [],
       },
     };
-    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+    await renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
 
     await expect.element(page.getByTestId("loop-analysis-dia")).not.toBeInTheDocument();
   });
 
   it("states no fact line where the range has none of the facts", async () => {
-    renderBody({ props: { response: settingsEvidenceResponse() } });
+    await renderBody({ props: { response: settingsEvidenceResponse() } });
 
     await expect.element(page.getByTestId("loop-analysis-range-facts")).not.toBeInTheDocument();
   });

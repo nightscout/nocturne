@@ -54,6 +54,7 @@ wire_enum! {
         HysteresisStartedAt = "hysteresis_started_at",
         HeldSince = "held_since",
         UpdatedAt = "updated_at",
+        WatchedUntil = "watched_until",
     }
 }
 
@@ -84,7 +85,8 @@ impl ClockAnchor {
             ClockAnchor::Sustained
             | ClockAnchor::HysteresisStartedAt
             | ClockAnchor::HeldSince
-            | ClockAnchor::UpdatedAt => None,
+            | ClockAnchor::UpdatedAt
+            | ClockAnchor::WatchedUntil => None,
         }
     }
 }

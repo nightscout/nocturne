@@ -3,6 +3,7 @@ using Nocturne.Core.Models.Peers;
 namespace Nocturne.API.Models.Peers;
 
 /// <summary>Another server this one may deal with now, as <c>PeerDirectory</c> found it.</summary>
+/// <param name="Id">This server's own id for the peer.</param>
 /// <param name="Address">Its address, <c>https://host[:port]</c>.</param>
 /// <param name="ProtocolVersion">The newest version of the protocol between servers both sides speak.</param>
 /// <param name="Keys">The pinned keys that verify what it signs.</param>
@@ -83,6 +84,12 @@ public sealed record PeerLookup(Peer? Peer, PeerRefusal? Refusal)
 }
 
 /// <summary>A server this one has linked with, for the operator.</summary>
+/// <param name="Id">This server's own id for the peer, which the operator's requests name it by.</param>
+/// <param name="Address">Its address, <c>https://host[:port]</c>.</param>
+/// <param name="Status">Whether this server deals with it. A block shows before a suspension underneath it.</param>
+/// <param name="FirstLinkedAt">When this server first linked with the peer.</param>
+/// <param name="SuspendedAt">When it was suspended; null while it is not suspended.</param>
+/// <param name="SuspensionReason">Why it was suspended; null while it is not suspended.</param>
 /// <param name="KeyIds">The ids of the pinned keys still in use.</param>
 public sealed record PeerSummary(
     Guid Id,
@@ -97,6 +104,8 @@ public sealed record PeerSummary(
 /// What a peer's identity document shows now, beside what is pinned for it, for an operator who
 /// decides whether to lift its suspension.
 /// </summary>
+/// <param name="Id">This server's own id for the peer, which a reinstatement names it by.</param>
+/// <param name="Address">The address this server holds for the peer, <c>https://host[:port]</c>.</param>
 /// <param name="StatedAddress">The address the document names, which is not the peer's when the two differ.</param>
 /// <param name="KeyIds">The keys the document lists. Empty when it names another address.</param>
 /// <param name="PinnedKeyIds">The pinned keys still in use.</param>

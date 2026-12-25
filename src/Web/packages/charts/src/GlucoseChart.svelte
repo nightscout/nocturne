@@ -55,6 +55,7 @@
   <StaticGlucoseChart
     {still}
     {view}
+    thresholds={data.thresholds}
     glucoseUnits={rest.glucoseUnits}
     labels={rest.labels}
     format={rest.format}

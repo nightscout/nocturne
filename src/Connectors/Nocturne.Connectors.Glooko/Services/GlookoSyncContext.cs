@@ -3,6 +3,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.Connectors.Glooko.Services;
 
@@ -82,6 +83,30 @@ internal sealed class GlookoSyncContext
     /// </summary>
     internal Dictionary<string, GlookoSsv2Cursor> PendingSsv2Cursors { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Whether this SSV2 pass reads on from the stored cursors, rather than a range.</summary>
+    internal bool ReadsFromCursors { get; set; }
+
+    /// <summary>The SSV2 feeds this run is done with, across its passes.</summary>
+    internal GlookoSettledFeeds SettledFeeds { get; } = new();
+
+    /// <summary>
+    ///     The SSV2 feeds this run read only in part, by resource, across its passes: Glooko had more records and gave
+    ///     no cursor to read them from.
+    /// </summary>
+    internal HashSet<string> CutOffFeeds { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     Whether pump modes Glooko did not give are all that failed the run. They are no reason to read the other feeds
+    ///     in a new zone again, and a graph that always refuses would have every run do so.
+    /// </summary>
+    internal bool OnlyPumpModesUnread { get; set; }
+
+    /// <summary>
+    ///     Which pump modes this run reads (<see cref="GlookoConnectorService"/>), chosen once: a pass that starts again
+    ///     finds the attempt of the first one already recorded.
+    /// </summary>
+    internal GlookoWindowTier? PumpModeTier { get; set; }
+
     /// <summary>
     ///     The V2 and SSV2 feeds the current batch read to their last record, by path. Each batch starts it empty,
     ///     so a feed it does not read counts as short.
@@ -91,11 +116,44 @@ internal sealed class GlookoSyncContext
     /// <summary>The V3 basal series this run has already warned are missing.</summary>
     internal HashSet<string> MissingSeriesWarned { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>How the V3 bolus doses of this pass were read, one entry per series and chunk.</summary>
+    internal List<GlookoV3BolusDoses> V3BolusDoses { get; } = [];
+
     /// <summary>Meter units from the V3 profile; fetched once per run.</summary>
     internal string? MeterUnits { get; set; }
 
     /// <summary>The account's home timezone from the V3 profile; seeds the timeline origin.</summary>
     internal string? Timezone { get; set; }
+
+    /// <summary>
+    ///     The V2 and SSV2 feeds that failed in the current batch, by path. Each batch starts it empty.
+    /// </summary>
+    internal HashSet<string> FailedFeeds { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The profile zones this run reads times in, while it reads CGM readings again that may be stored at
+    ///     another hour (<see cref="GlookoConstants.GlucoseWalkZonesKey"/>); else null.
+    /// </summary>
+    internal IReadOnlyList<ConnectorProfileZone>? UnwalkedGlucoseZones { get; set; }
+
+    /// <summary>
+    ///     The profile zones this run reads times in, while stored rows of any type may be at another hour
+    ///     (<see cref="GlookoConstants.RecordWalkZonesKey"/>, <see cref="GlookoConstants.Ssv2ReadZonesKey"/>);
+    ///     else null.
+    /// </summary>
+    internal IReadOnlyList<ConnectorProfileZone>? UnwalkedRecordZones { get; set; }
+
+    /// <summary>
+    ///     Whether the current chunk (for SSV2, the pass) stores no insulin, because its stored insulin could not
+    ///     all be moved: a reader would see boluses and basals on two clocks.
+    /// </summary>
+    internal bool InsulinHeld { get; set; }
+
+    /// <summary>
+    ///     Whether some stored insulin of a synced type was not moved, so the zones do not count as walked
+    ///     (<see cref="UnwalkedRecordZones"/>).
+    /// </summary>
+    internal bool InsulinLeftBehind { get; set; }
 
     /// <summary>
     ///     Drops everything Glooko told this run about the account — the session and the profile

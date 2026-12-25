@@ -2,10 +2,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Configuration;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Nocturne.API.Controllers.V2;
 
@@ -37,6 +39,15 @@ namespace Nocturne.API.Controllers.V2;
 [ErrorEnvelope]
 public class PropertiesController : ControllerBase
 {
+    private static readonly JsonSerializerOptions PrettyOptions = new()
+    {
+        WriteIndented = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers = { NightscoutJsonOptions.ExcludeNocturneOnlyProperties },
+        },
+    };
+
     private readonly IPropertiesService _propertiesService;
 
     /// <summary>
@@ -52,7 +63,7 @@ public class PropertiesController : ControllerBase
     /// Get all client properties and settings
     /// Returns comprehensive properties structure containing plugin data, settings, and computed values
     /// </summary>
-    /// <param name="pretty">Format JSON with indentation for readability</param>
+    /// <param name="pretty">Format JSON with indentation for readability, for any value but an empty one, as Nightscout does</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Complete properties structure for current state</returns>
     /// <response code="200">Returns the properties structure</response>
@@ -62,19 +73,15 @@ public class PropertiesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [RequireScope(Scope.GlucoseRead)]
     public async Task<ActionResult<Dictionary<string, object>>> GetAllProperties(
-        [FromQuery] bool pretty = false,
+        [FromQuery] string? pretty = null,
         CancellationToken cancellationToken = default
     )
     {
         var properties = await _propertiesService.GetAllPropertiesAsync(cancellationToken);
 
-        if (pretty)
+        if (!string.IsNullOrEmpty(pretty))
         {
-            var prettyJson = JsonSerializer.Serialize(
-                properties,
-                new JsonSerializerOptions { WriteIndented = true }
-            );
-            return Content(prettyJson, "application/json");
+            return Content(JsonSerializer.Serialize(properties, PrettyOptions), "application/json");
         }
 
         return Ok(properties);
@@ -85,7 +92,7 @@ public class PropertiesController : ControllerBase
     /// Supports paths like /prop1 or /prop1,prop3 to get only specific properties
     /// </summary>
     /// <param name="propertyPath">Comma-separated list of property names to retrieve</param>
-    /// <param name="pretty">Format JSON with indentation for readability</param>
+    /// <param name="pretty">Format JSON with indentation for readability, for any value but an empty one, as Nightscout does</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Selected properties</returns>
     /// <response code="200">Returns the selected properties</response>
@@ -98,7 +105,7 @@ public class PropertiesController : ControllerBase
     [RequireScope(Scope.GlucoseRead)]
     public async Task<ActionResult<Dictionary<string, object>>> GetSpecificProperties(
         string propertyPath,
-        [FromQuery] bool pretty = false,
+        [FromQuery] string? pretty = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -129,13 +136,9 @@ public class PropertiesController : ControllerBase
             cancellationToken
         );
 
-        if (pretty)
+        if (!string.IsNullOrEmpty(pretty))
         {
-            var prettyJson = JsonSerializer.Serialize(
-                properties,
-                new JsonSerializerOptions { WriteIndented = true }
-            );
-            return Content(prettyJson, "application/json");
+            return Content(JsonSerializer.Serialize(properties, PrettyOptions), "application/json");
         }
 
         return Ok(properties);

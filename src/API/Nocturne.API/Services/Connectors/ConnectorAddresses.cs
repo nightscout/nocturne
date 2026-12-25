@@ -144,6 +144,9 @@ public sealed class ConnectorAddresses
             .ToList();
     }
 
+    /// <summary>Whether <paramref name="key"/> is an address.</summary>
+    public bool Contains(string key) => _addresses.Any(address => address.Key == key);
+
     /// <summary>Whether <paramref name="key"/> is an address the schema lists as required.</summary>
     public bool IsRequired(string key) => _addresses.Any(address => address.Key == key && address.Required);
 

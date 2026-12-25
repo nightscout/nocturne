@@ -48,7 +48,8 @@ public class TreatmentLogController(
     private static readonly TreatmentRecordKind[] LogKinds =
     [
         TreatmentRecordKind.Bolus, TreatmentRecordKind.Carbs, TreatmentRecordKind.BgCheck, TreatmentRecordKind.Note,
-        TreatmentRecordKind.DeviceEvent, TreatmentRecordKind.BasalInjection,
+        TreatmentRecordKind.DeviceEvent, TreatmentRecordKind.BasalInjection, TreatmentRecordKind.Override,
+        TreatmentRecordKind.TemporaryTarget,
     ];
 
     /// <summary>
@@ -60,6 +61,10 @@ public class TreatmentLogController(
     /// <param name="dayCount">Calendar days the range covers, for the summary's per-day averages.</param>
     /// <param name="category">Record kind to keep, or <see cref="TreatmentLogCategory.All"/>.</param>
     /// <param name="search">Free-text search; see <see cref="TreatmentLogFilter"/>.</param>
+    /// <param name="kindsNamed">
+    /// The kinds whose name in the reader's language matches <paramref name="search"/>; see
+    /// <see cref="TreatmentLogFilter"/>.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// Never cached, per <see cref="Profiles.ProfileController.GetProfileSummary"/>: a just-entered
@@ -76,6 +81,7 @@ public class TreatmentLogController(
         [FromQuery, Range(MinDayCount, MaxDayCount)] int dayCount = 1,
         [FromQuery] TreatmentLogCategory category = TreatmentLogCategory.All,
         [FromQuery] string? search = null,
+        [FromQuery] TreatmentLogCategory[]? kindsNamed = null,
         CancellationToken ct = default)
     {
         if (to <= from)
@@ -85,8 +91,10 @@ public class TreatmentLogController(
 
         var read = await reader.ReadAsync(LogKinds, HttpContext.GetGrantedScopes(), from, to, ct);
         var records = TreatmentLogFilter.Apply(
-            new TreatmentLogRecords(read.Boluses, read.CarbIntakes, read.BgChecks, read.Notes, read.DeviceEvents, read.BasalInjections),
-            category, search);
+            new TreatmentLogRecords(
+                read.Boluses, read.CarbIntakes, read.BgChecks, read.Notes, read.DeviceEvents, read.BasalInjections,
+                read.Overrides, read.TemporaryTargets),
+            category, search, kindsNamed);
 
         return Ok(new TreatmentLogStats
         {

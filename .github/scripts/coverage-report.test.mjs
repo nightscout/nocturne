@@ -47,3 +47,13 @@ test("an incomplete area is left out and said to be, not reported low", () => {
   assert.match(markdown, /\| bot \| 100\.0%/);
   assert.match(markdown, /\*\*Incomplete:\*\* the app coverage is left out/);
 });
+
+test("a baseline older than the pull request's base says how far back it is", () => {
+  const areas = { API: { lines: 10, coveredLines: 5, branches: 0, coveredBranches: 0 } };
+  const baseline = { commit: "0123456789abcdef", areas };
+  const at = (baselineBehind) => renderMarkdown({ areas, baseline, baselineBehind, threshold: 60 });
+
+  assert.match(at(0), /against main at `0123456`\./);
+  assert.match(at(1), /against main at `0123456`, 1 commit before this pull request's base: the nearest earlier commit with a coverage report\./);
+  assert.match(at(3), /`0123456`, 3 commits before/);
+});

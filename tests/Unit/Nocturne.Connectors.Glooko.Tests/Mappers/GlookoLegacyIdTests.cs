@@ -88,7 +88,7 @@ public class GlookoLegacyIdTests
             ],
         });
 
-        SensorGlucose().TransformV3ToSensorGlucose(graph, null).Single().LegacyId.Should().Be("glooko_v3_1779230416");
+        SensorGlucose().TransformV3ToSensorGlucose(graph, "mgdl").Readings.Single().LegacyId.Should().Be("glooko_v3_1779230416");
         SensorGlucose().TransformV3ToBGChecks(graph, null).Select(r => r.LegacyId)
             .Should().Equal("glooko_v3_bg_bg-1", "glooko_v3_bg_1779230476");
     }

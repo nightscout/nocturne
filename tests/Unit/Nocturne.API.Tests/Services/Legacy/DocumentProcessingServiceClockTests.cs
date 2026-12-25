@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Legacy;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 using Activity = Nocturne.Core.Models.Activity;
 
@@ -112,7 +114,7 @@ public class DocumentProcessingServiceClockTests
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("x+1")),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("x+1")),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -374,7 +376,7 @@ public class DocumentProcessingServiceClockTests
             l => l.Log(
                 LogLevel.Warning,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("garbage")),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("garbage")),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);

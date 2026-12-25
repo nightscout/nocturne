@@ -34,8 +34,8 @@ export function setServerClose(close: () => Promise<void>): void {
 /**
  * The one stop: closes the server while recording the chat deliveries still in flight once the
  * drain's wait has passed, then shuts telemetry down, and exits. The exit comes when both have
- * finished or at {@link EXIT_DEADLINE_MS}. The first call runs it; later calls (a second signal) get
- * the same run.
+ * finished or at {@link EXIT_DEADLINE_MS}. The first call runs it; later calls (a second signal)
+ * get the same run.
  */
 export function stopServer(exit: (code: number) => void = process.exit): Promise<void> {
   return (stopping ??= (async () => {

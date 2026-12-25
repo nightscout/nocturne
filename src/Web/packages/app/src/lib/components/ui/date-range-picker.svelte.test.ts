@@ -34,14 +34,14 @@ describe("DateRangePicker presets", () => {
   });
 
   it("names each segment by its visible label", async () => {
-    render(DateRangePicker);
+    await render(DateRangePicker);
 
     await expect.element(segment(/^7d\s*, last 7 days$/)).toBeInTheDocument();
     await expect.element(segment(/^1d\s*, today$/)).toBeInTheDocument();
   });
 
   it("keeps the selected segment and starts the range again from today when it is clicked again", async () => {
-    render(DateRangePicker);
+    await render(DateRangePicker);
     await expect.element(segment(/^7d/)).toHaveAttribute("data-state", "on");
 
     await segment(/^7d/).click();
@@ -54,7 +54,7 @@ describe("DateRangePicker presets", () => {
   });
 
   it("moves to another range when another segment is clicked", async () => {
-    render(DateRangePicker);
+    await render(DateRangePicker);
 
     await segment(/^30d/).click();
 

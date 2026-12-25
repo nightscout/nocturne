@@ -99,9 +99,9 @@
               Resend
             </Button>
           {/if}
-          <Button variant="outline" disabled={busy !== null} onclick={() => (editing = true)}
-            >Change</Button
-          >
+          <Button variant="outline" disabled={busy !== null} onclick={() => (editing = true)}>
+            Change
+          </Button>
           <Button variant="outline" disabled={busy !== null} onclick={remove}>
             {#if busy === "remove"}
               <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />

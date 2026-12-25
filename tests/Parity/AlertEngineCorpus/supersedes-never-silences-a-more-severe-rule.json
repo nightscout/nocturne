@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "name": "supersedes-never-silences-a-more-severe-rule",
+  "description": "an open warning supersedes a critical, a warning and an info rule: the critical opening is not silent, the other two are; once Do Not Disturb kept the open warning from being sent, it silences none of them",
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "name": "urgent-low",
+      "condition_type": "threshold",
+      "condition_params": {
+        "schema_version": 2,
+        "value": 55,
+        "operator": "<"
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "name": "low-too",
+      "condition_type": "threshold",
+      "condition_params": {
+        "schema_version": 2,
+        "value": 70,
+        "operator": "<"
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "name": "below-target",
+      "condition_type": "threshold",
+      "condition_params": {
+        "schema_version": 2,
+        "value": 80,
+        "operator": "<"
+      },
+      "auto_resolve_enabled": false
+    }
+  ],
+  "ticks": [
+    {
+      "at": "2026-01-05T12:00:00Z",
+      "context": {
+        "latest_value": 50,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000002": [
+            "00000000-0000-0000-0000-000000000001",
+            "00000000-0000-0000-0000-000000000003",
+            "00000000-0000-0000-0000-000000000004"
+          ]
+        },
+        "severities": {
+          "00000000-0000-0000-0000-000000000001": "critical",
+          "00000000-0000-0000-0000-000000000002": "warning",
+          "00000000-0000-0000-0000-000000000003": "warning",
+          "00000000-0000-0000-0000-000000000004": "info"
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000002"
+        ]
+      }
+    },
+    {
+      "at": "2026-01-05T12:05:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:05:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000002": [
+            "00000000-0000-0000-0000-000000000001",
+            "00000000-0000-0000-0000-000000000003",
+            "00000000-0000-0000-0000-000000000004"
+          ]
+        },
+        "severities": {
+          "00000000-0000-0000-0000-000000000001": "critical",
+          "00000000-0000-0000-0000-000000000002": "warning",
+          "00000000-0000-0000-0000-000000000003": "warning",
+          "00000000-0000-0000-0000-000000000004": "info"
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000002"
+        ]
+      }
+    },
+    {
+      "at": "2026-01-05T12:10:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:10:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:10:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000002": [
+            "00000000-0000-0000-0000-000000000001",
+            "00000000-0000-0000-0000-000000000003",
+            "00000000-0000-0000-0000-000000000004"
+          ]
+        },
+        "severities": {
+          "00000000-0000-0000-0000-000000000001": "critical",
+          "00000000-0000-0000-0000-000000000002": "warning",
+          "00000000-0000-0000-0000-000000000003": "warning",
+          "00000000-0000-0000-0000-000000000004": "info"
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000002"
+        ]
+      }
+    },
+    {
+      "at": "2026-01-05T12:15:00Z",
+      "context": {
+        "latest_value": 50,
+        "latest_timestamp": "2026-01-05T12:15:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:15:00Z",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000002": [
+            "00000000-0000-0000-0000-000000000001",
+            "00000000-0000-0000-0000-000000000003",
+            "00000000-0000-0000-0000-000000000004"
+          ]
+        },
+        "severities": {
+          "00000000-0000-0000-0000-000000000001": "critical",
+          "00000000-0000-0000-0000-000000000002": "warning",
+          "00000000-0000-0000-0000-000000000003": "warning",
+          "00000000-0000-0000-0000-000000000004": "info"
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000002"
+        ],
+        "muted": [
+          "00000000-0000-0000-0000-000000000002"
+        ]
+      }
+    }
+  ]
+}

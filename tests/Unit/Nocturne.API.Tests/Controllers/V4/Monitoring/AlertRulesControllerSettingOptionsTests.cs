@@ -66,6 +66,16 @@ public class AlertRulesControllerSettingOptionsTests
         AlertRuleGlucoseFreshness.IsValid(response.MinGlucoseFreshnessMinutes - 1).Should().BeFalse();
     }
 
+    [Fact]
+    public void The_presets_are_the_catalog()
+    {
+        var presets = Create().GetPresets().Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<List<AlertPresetResponse>>().Subject;
+
+        presets.Select(p => (p.Id, p.CanWait, p.AutoResolve))
+            .Should().Equal(AlertPresets.All.Select(p => (p.Id, p.CanWait, p.AutoResolve)));
+    }
+
     [NativeFact]
     public void The_renotify_limits_are_the_engines()
     {

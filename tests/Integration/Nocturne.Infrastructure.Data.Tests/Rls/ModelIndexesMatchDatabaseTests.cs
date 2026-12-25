@@ -60,6 +60,47 @@ public class ModelIndexesMatchDatabaseTests
     }
 
     /// <summary>
+    /// The planner can take an index on time alone and walk other tenants' rows, and the comparison above
+    /// does not see one a migration failed to drop.
+    /// </summary>
+    [Fact]
+    public async Task NoTableWithATenantLedTimeIndex_HasOneOnTimeAlone()
+    {
+        await using var connection = await _fixture.OpenMigratorConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT i.indexrelid::regclass::text
+            FROM pg_index i
+            WHERE i.indnatts = 1
+              AND i.indrelid::regclass::text = ANY(@tables)
+              AND pg_get_indexdef(i.indexrelid, 1, true) IN ('"timestamp"', 'start_timestamp', 'placed_at', 'mills')
+            """;
+        var tables = TimeOrderedTables();
+        tables.Should().HaveCount(21, "the check covers the record tables, body weights and profile activations");
+        command.Parameters.AddWithValue("tables", tables);
+
+        var found = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            found.Add(reader.GetString(0));
+
+        found.Should().BeEmpty();
+    }
+
+    private static string[] TimeOrderedTables()
+    {
+        using var context = new NocturneDbContext(
+            new DbContextOptionsBuilder<NocturneDbContext>()
+                .UseNpgsql("Host=localhost;Database=nocturne;Username=test;Password=test")
+                .Options);
+
+        return [.. V4RecordTables.All.Select(t => t.Entity)
+            .Except(NocturneDbContext.TimestampIndexedEntities)
+            .Except([typeof(StateSpanEntity)])
+            .Select(t => context.Model.FindEntityType(t)!.GetTableName()!)];
+    }
+
+    /// <summary>
     /// Every index the model declares, as name -> table, ordered columns and predicate.
     /// <para>
     /// Sort direction is deliberately not compared. Every index here leads with <c>tenant_id</c>

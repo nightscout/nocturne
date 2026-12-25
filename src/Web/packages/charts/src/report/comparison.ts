@@ -1,4 +1,7 @@
-/** The change bar of a comparison row: which way it grows from the centre, and how far, as a percent of the track. */
+/**
+ * The change bar of a comparison row: which way it grows from the centre, and how far, as a percent
+ * of the track.
+ */
 export interface ComparisonBar {
   bar: "flat" | "up" | "down";
   /** 0 to 50: half the track is the cap. */
@@ -16,5 +19,8 @@ export const COMPARISON_BAR_CAP = 60;
 export function comparisonBar(changePercent: number, flat: boolean): ComparisonBar {
   if (flat) return { bar: "flat", barWidth: 0 };
   const magnitude = Math.min(COMPARISON_BAR_CAP, Math.abs(changePercent));
-  return { bar: changePercent > 0 ? "up" : changePercent < 0 ? "down" : "flat", barWidth: (magnitude / COMPARISON_BAR_CAP) * 50 };
+  return {
+    bar: changePercent > 0 ? "up" : changePercent < 0 ? "down" : "flat",
+    barWidth: (magnitude / COMPARISON_BAR_CAP) * 50,
+  };
 }

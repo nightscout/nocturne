@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Services.Profiles;
@@ -24,6 +25,7 @@ public class ProfileControllerNameResolutionTests
 {
     private readonly Mock<ITherapySettingsRepository> _therapyRepo = new();
     private readonly Mock<IProfileDeletionService> _deletionService = new();
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ProfileController _sut;
 
     public ProfileControllerNameResolutionTests()
@@ -39,7 +41,10 @@ public class ProfileControllerNameResolutionTests
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<ILoopClosedLoopStamper>(),
             Mock.Of<IRawMmolProfileDetector>(),
-            Mock.Of<IProfileMoveStamper>());
+            Mock.Of<IProfileMoveStamper>(),
+            HandEnteredProfileTestDeps.NoOrigins(),
+            Mock.Of<IHandEnteredProfiles>(),
+            HandEnteredProfileTestDeps.App());
     }
 
     private void Stored(params TherapySettings[] settings) =>
@@ -62,7 +67,7 @@ public class ProfileControllerNameResolutionTests
         var upper = Profile("Default", isDefault: true, minutesOld: 0);
         Stored(upper, lower);
 
-        var result = await _sut.SetDefaultProfile("default");
+        var result = await _sut.SetDefaultProfile("default", _time);
 
         result.Should().BeOfType<NoContentResult>();
         _therapyRepo.Verify(
@@ -77,7 +82,7 @@ public class ProfileControllerNameResolutionTests
         var stored = Profile("Default");
         Stored(stored);
 
-        var result = await _sut.SetDefaultProfile("DEFAULT");
+        var result = await _sut.SetDefaultProfile("DEFAULT", _time);
 
         result.Should().BeOfType<NoContentResult>();
         _therapyRepo.Verify(
@@ -95,7 +100,7 @@ public class ProfileControllerNameResolutionTests
     {
         Stored(Profile("Default"), Profile("default", minutesOld: 10));
 
-        var result = await _sut.SetDefaultProfile("DEFAULT");
+        var result = await _sut.SetDefaultProfile("DEFAULT", _time);
 
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
@@ -108,17 +113,41 @@ public class ProfileControllerNameResolutionTests
     }
 
     [Fact]
+    public async Task SetDefault_MarksTheVersionInForceNow_NotOneThatStartsLater()
+    {
+        var later = Profile("Night", minutesOld: -60);
+        var now = Profile("Night", minutesOld: 60);
+        Stored(later, now, Profile("Night", minutesOld: 120));
+
+        (await _sut.SetDefaultProfile("Night", _time)).Should().BeOfType<NoContentResult>();
+
+        _therapyRepo.Verify(r => r.SetDefaultAsync(now.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetDefault_OfAProfileThatOnlyStartsLater_MarksThatVersion()
+    {
+        var later = Profile("Night", minutesOld: -60);
+        Stored(later, Profile("Day", minutesOld: 60));
+
+        (await _sut.SetDefaultProfile("Night", _time)).Should().BeOfType<NoContentResult>();
+
+        _therapyRepo.Verify(r => r.SetDefaultAsync(later.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task SetDefault_ReportsAnUnknownNameAsNotFound()
     {
         Stored(Profile("Default"));
 
-        var result = await _sut.SetDefaultProfile("Nonexistent");
+        var result = await _sut.SetDefaultProfile("Nonexistent", _time);
 
         result.Should().BeOfType<NotFoundResult>();
     }
 
     [Theory]
-    [InlineData(ProfileDeletionRefusal.ActiveProfile)]
+    [InlineData(ProfileDeletionRefusal.DefaultProfile)]
+    [InlineData(ProfileDeletionRefusal.DefaultLater)]
     [InlineData(ProfileDeletionRefusal.OnlyProfile)]
     public async Task Delete_TranslatesARefusalIntoAConflictNamingTheProfile(ProfileDeletionRefusal refusal)
     {
@@ -132,6 +161,22 @@ public class ProfileControllerNameResolutionTests
         problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
         problem.Value.Should().BeOfType<ProblemDetails>()
             .Which.Detail.Should().Contain("Default");
+    }
+
+    [Fact]
+    public async Task Delete_OfAProfileThatBecomesTheDefault_SaysWhenAndWhatToDo()
+    {
+        _deletionService
+            .Setup(s => s.DeleteByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileDeletionResult(
+                ProfileDeletionRefusal.DefaultLater, 0, new DateTime(2026, 5, 3, 8, 30, 0, DateTimeKind.Utc)));
+
+        var result = await _sut.DeleteProfileByName("Night");
+
+        result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Detail.Should().Be(
+                "'Night' becomes the default profile at 2026-05-03 08:30 UTC. "
+                + "Make another profile the default first, then delete this one.");
     }
 
     [Fact]

@@ -61,6 +61,29 @@ public class ProfileActivationWriterTests
             .Which.Should().Be(new KeyValuePair<Guid, Guid?>(written.Id, null), "it confirms no request of its own source");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASwitchOfAnUploaderWithALongNameEndsTheStoredOneThatHoldsItCut(bool byApp)
+    {
+        var name = "rig-".PadRight(300, 'x');
+        ProfileActivation Of(int hour, string uploader)
+        {
+            var activation = Activation(hour, dataSource: null);
+            activation.App = byApp ? uploader : null;
+            activation.EnteredBy = byApp ? null : uploader;
+            return activation;
+        }
+
+        var stored = Of(0, name[..256]);
+        var other = Of(0, "phone");
+
+        var settled = ProfileActivationWriter.Settle(Of(1, name), [stored, other], [], []);
+
+        settled.Ends[stored.Id].Should().Be(T0.AddHours(1));
+        settled.Ends.Should().NotContainKey(other.Id);
+    }
+
     [Fact]
     public void ARequestedActivationIsNotConfirmedByAnEffectiveOneAfterTheNextRequest()
     {

@@ -104,7 +104,7 @@ sides check the numbers.
 | 10005 | DeltaText | phone > watch | cstring, signed change ("+0.2", "-4"), or empty |
 | 10006 | Trend     | phone > watch | `0` none, `1` TripleUp, `2` DoubleUp, `3` SingleUp, `4` FortyFiveUp, `5` Flat, `6` FortyFiveDown, `7` SingleDown, `8` DoubleDown, `9` TripleDown |
 | 10007 | Status    | phone > watch | `0` unknown, `1` UrgentLow, `2` Low, `3` InRange, `4` High, `5` UrgentHigh |
-| 10008 | StaleAfter | phone > watch | Seconds after which the reading is stale (default 1500) |
+| 10008 | StaleAfter | phone > watch | Seconds after which the reading is stale (default 720) |
 | 10009 | Graph     | phone > watch | bytes, up to 36: one per five-minute slot, oldest first, the last at GraphEnd. mg/dL halved (1..255 is 2..510 mg/dL); 0 is no reading. The watch moves the slots left as GraphEnd ages |
 | 10010 | GraphEnd  | phone > watch | Unix seconds of the last slot |
 | 10011 | RangeLow  | phone > watch | mg/dL, the low bound; 0 draws no target band |

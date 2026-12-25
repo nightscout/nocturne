@@ -17,6 +17,8 @@
   let { value = $bindable(), baseDomain, availability, id = "site-subdomain" }: Props = $props();
 
   const statusId = $derived(`${id}-status`);
+  // @wc-include
+  const placeholder = $derived("name");
 </script>
 
 <!--
@@ -29,7 +31,7 @@
     class="flex cursor-text flex-wrap items-baseline justify-center rounded-2xl border bg-background px-3 pt-5 pb-4 font-brand text-xl font-light tracking-tight shadow-xs transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 @lg:text-3xl @lg:px-5"
   >
     <span class="hidden text-muted-foreground @lg:inline">https://</span>
-    <span class="address-grow inline-grid max-w-full min-w-0" data-value={value || "name"}>
+    <span class="address-grow inline-grid max-w-full min-w-0" data-value={value || placeholder}>
       <Input
         {id}
         bind:value
@@ -38,7 +40,7 @@
         autocapitalize="off"
         spellcheck={false}
         inputmode="url"
-        placeholder="name"
+        {placeholder}
         aria-describedby={statusId}
         aria-invalid={availability.state === "refused"}
         class="col-start-1 row-start-1 w-0 min-w-full"
@@ -62,8 +64,9 @@
       <CircleX class="h-3.5 w-3.5 text-destructive" />
       <span class="text-destructive">{availability.message}</span>
     {:else}
-      <span class="text-muted-foreground">Use 3 to 63 lowercase letters, numbers, and hyphens.</span
-      >
+      <span class="text-muted-foreground">
+        Use 3 to 63 lowercase letters, numbers, and hyphens.
+      </span>
     {/if}
   </p>
 

@@ -49,7 +49,7 @@ describe("SiteAddressCard", () => {
   });
 
   it("shows the address and the subdomain", async () => {
-    render(SiteAddressCard, { props: { createdAt: "2026-01-01T00:00:00Z" } });
+    await render(SiteAddressCard, { props: { createdAt: "2026-01-01T00:00:00Z" } });
 
     await expect.element(page.getByRole("textbox")).toHaveValue("https://sam.example.org");
     await expect.element(page.getByText("sam", { exact: true })).toBeVisible();
@@ -57,7 +57,7 @@ describe("SiteAddressCard", () => {
 
   it("does not offer the change when the caller cannot make it", async () => {
     mocks.subdomain = { ...mocks.subdomain, canChange: false };
-    render(SiteAddressCard);
+    await render(SiteAddressCard);
 
     await expect
       .element(page.getByText("You cannot change the address of this site."))
@@ -68,7 +68,7 @@ describe("SiteAddressCard", () => {
   });
 
   it("does not offer the change on the demo site", async () => {
-    render(SiteAddressCard, { props: { isDemo: true } });
+    await render(SiteAddressCard, { props: { isDemo: true } });
 
     await expect
       .element(page.getByRole("button", { name: "Change address" }))
@@ -77,7 +77,7 @@ describe("SiteAddressCard", () => {
 
   it("warns what stops working, and changes only once the reader confirms", async () => {
     mocks.changeSubdomain.mockResolvedValue({ slug: "sam-taylor", canChange: true });
-    render(SiteAddressCard);
+    await render(SiteAddressCard);
 
     await openAndType("sam-taylor");
     await expect
@@ -101,7 +101,7 @@ describe("SiteAddressCard", () => {
 
   it("does not let a taken address through", async () => {
     mocks.available = false;
-    render(SiteAddressCard);
+    await render(SiteAddressCard);
 
     await openAndType("dev");
     await page.getByRole("checkbox").click();
@@ -114,7 +114,7 @@ describe("SiteAddressCard", () => {
 
   it("reports a refused change", async () => {
     mocks.changeSubdomain.mockImplementation(async () => error(400, "This name is reserved"));
-    render(SiteAddressCard);
+    await render(SiteAddressCard);
 
     await openAndType("admin-site");
     await expect.element(page.getByText("This address is available.")).toBeVisible();
@@ -129,7 +129,7 @@ describe("SiteAddressCard", () => {
       ...mocks.subdomain,
       nextChangeAt: new Date(Date.now() + 30 * 60_000).toISOString(),
     } as typeof mocks.subdomain;
-    render(SiteAddressCard);
+    await render(SiteAddressCard);
 
     await expect.element(page.getByRole("button", { name: "Change address" })).toBeDisabled();
     await expect
@@ -142,7 +142,7 @@ describe("SiteAddressCard", () => {
       ...mocks.subdomain,
       nextChangeAt: new Date(Date.now() - 60_000).toISOString(),
     } as typeof mocks.subdomain;
-    render(SiteAddressCard);
+    await render(SiteAddressCard);
 
     await expect.element(page.getByRole("button", { name: "Change address" })).toBeEnabled();
   });

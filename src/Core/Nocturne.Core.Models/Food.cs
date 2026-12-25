@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Attributes;
 using Nocturne.Core.Models.Queries;
@@ -149,6 +150,18 @@ public class Food
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CreatedAt { get; set; }
 
+    /// <summary>The time its uploader dated the food (Unix milliseconds), which v3 uploads need; null when none was sent.</summary>
+    [JsonPropertyName("date")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    public long? Date { get; set; }
+
+    /// <summary>The offset in minutes of the <see cref="Date"/> its uploader sent; null with no date.</summary>
+    [JsonPropertyName("utcOffset")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    public long? UtcOffset { get; set; }
+
     /// <summary>
     /// The server write stamp (Unix milliseconds) a v3 history read pages on, moved by every edit and
     /// by the delete.
@@ -206,4 +219,11 @@ public class QuickPickFood
     /// </summary>
     [JsonPropertyName("portions")]
     public double Portions { get; set; } = 1.0;
+
+    /// <summary>
+    /// The other fields of the food as sent: an editor copies the whole food into the quickpick, and writes back
+    /// what it reads.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }
 }

@@ -30,7 +30,6 @@
   import {
     glucoseUnits,
     energyUnit,
-    getEnergyUnit,
     a1cName,
     a1cUnits,
     timeFormat,
@@ -539,9 +538,11 @@
         <div class="space-y-2">
           <Label>Display language</Label>
           <LanguageSelector
-            onLanguageChange={page.data.isAuthenticated
-              ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
-              : undefined}
+            onLanguageChange={
+              page.data.isAuthenticated
+                ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
+                : undefined
+            }
           />
         </div>
         <p class="text-xs text-muted-foreground">
@@ -633,19 +634,24 @@
             <Label for="energy-unit">Food energy units</Label>
             <Select
               type="single"
-              value={getEnergyUnit()}
+              value={energyUnit.current}
               onValueChange={(value) => {
                 if (isStringEnumMember(EnergyUnitPreference, value)) energyUnit.current = value;
               }}
             >
               <SelectTrigger id="energy-unit">
                 <span>
-                  {getEnergyUnit() === EnergyUnitPreference.Kilojoules
-                    ? "Kilojoules (kJ)"
-                    : "Calories (kcal)"}
+                  {energyUnit.current === EnergyUnitPreference.FollowRegion
+                    ? "Automatic (from region)"
+                    : energyUnit.current === EnergyUnitPreference.Kilojoules
+                      ? "Kilojoules (kJ)"
+                      : "Calories (kcal)"}
                 </span>
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={EnergyUnitPreference.FollowRegion}>
+                  Automatic (from region)
+                </SelectItem>
                 <SelectItem value={EnergyUnitPreference.Kilojoules}>Kilojoules (kJ)</SelectItem>
                 <SelectItem value={EnergyUnitPreference.Kilocalories}>Calories (kcal)</SelectItem>
               </SelectContent>
@@ -734,11 +740,9 @@
                 if (isStringEnumMember(A1cUnitsPreference, value)) a1cUnits.current = value;
               }}
             >
-              <SelectTrigger id="a1c-units"
-                >{a1cUnits.current === A1cUnitsPreference.Percent
-                  ? "% (NGSP)"
-                  : "mmol/mol (IFCC)"}</SelectTrigger
-              >
+              <SelectTrigger id="a1c-units">
+                {a1cUnits.current === A1cUnitsPreference.Percent ? "% (NGSP)" : "mmol/mol (IFCC)"}
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem value={A1cUnitsPreference.Percent}>% (NGSP)</SelectItem>
                 <SelectItem value={A1cUnitsPreference.MmolPerMol}>mmol/mol (IFCC)</SelectItem>
@@ -801,7 +805,8 @@
                 type="single"
                 value={String(focusHours)}
                 onValueChange={(value: string) =>
-                  saveFeatures({ display: { focusHours: parseInt(value) } })}
+                  saveFeatures({ display: { focusHours: parseInt(value) } })
+                }
               >
                 <SelectTrigger>
                   <span>{focusHours} hours</span>
@@ -1077,8 +1082,10 @@
               variant="outline"
               size="sm"
               disabled={!canChangeGlucoseProcessing || !sourceDefaultsLoaded}
-              onclick={() => (sourceDefaultsDialogOpen = true)}>Configure</Button
+              onclick={() => (sourceDefaultsDialogOpen = true)}
             >
+              Configure
+            </Button>
           </div>
 
           <GlucoseSourceDefaultsDialog
@@ -1117,13 +1124,14 @@
             <Switch
               checked={trackerPillsEnabled}
               onCheckedChange={(checked: boolean) =>
-                saveFeatures({ trackerPills: { enabled: checked } })}
+                saveFeatures({ trackerPills: { enabled: checked } })
+              }
             />
           </div>
 
           <p class="text-xs text-muted-foreground">
             Each tracker's dashboard visibility is configured in
-            <a href={resolve("trackers")} class="text-primary hover:underline"> Trackers </a>
+            <a href={resolve("trackers")} class="text-primary hover:underline">Trackers</a>
           </p>
         </CardContent>
       </Card>

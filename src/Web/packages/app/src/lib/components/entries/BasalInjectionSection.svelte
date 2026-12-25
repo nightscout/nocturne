@@ -10,7 +10,7 @@
   import X from "@lucide/svelte/icons/x";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
-  import { insulinCategoryLabels } from "#lib/components/patient/labels.js";
+  import { insulinCategoryLabels } from "#lib/components/patient/labels.svelte.js";
 
   interface Props {
     injection: Partial<BasalInjection>;
@@ -60,7 +60,12 @@
       Long-acting injection
     </div>
     {#if onRemove}
-      <Button variant="ghost" size="icon-xs" onclick={onRemove}>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Remove long-acting injection"
+        onclick={onRemove}
+      >
         <X class="h-3.5 w-3.5" />
       </Button>
     {/if}
@@ -78,7 +83,7 @@
             <div>
               <div>{insulin.name}</div>
               <div class="text-xs text-muted-foreground">
-                {labelFor(insulinCategoryLabels, insulin.insulinCategory) ??
+                {labelFor(insulinCategoryLabels(), insulin.insulinCategory) ??
                   insulin.insulinCategory}
               </div>
             </div>
@@ -89,7 +94,7 @@
     {#if isPremix}
       <div class="flex items-start gap-1.5 text-xs text-warning">
         <AlertTriangle class="h-3.5 w-3.5 mt-0.5 shrink-0" />
-        <span> This insulin is used for both bolus and basal. Log the basal portion only. </span>
+        <span>This insulin is used for both bolus and basal. Log the basal portion only.</span>
       </div>
     {/if}
   </div>

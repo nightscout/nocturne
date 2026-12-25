@@ -12,3 +12,12 @@ html:root.range-palette-clarity {
   --glucose-high-foreground: oklch(0.21 0.034 264.665);
   --glucose-very-high-foreground: oklch(0.21 0.034 264.665);
 }
+
+/* As text on a dark surface, very low is a pale rose: lifted no further than legible, its dark red
+   would read as low. */
+@media not print {
+  html:root.range-palette-clarity:is(.dark, .nightscout-theme),
+  html:root.range-palette-clarity .dark {
+    --glucose-very-low-text: oklch(0.84 0.09 18);
+  }
+}

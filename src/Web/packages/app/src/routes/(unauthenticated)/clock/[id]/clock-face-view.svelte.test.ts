@@ -103,20 +103,20 @@ describe("clock face view", () => {
 
   it("offers Edit to a caller holding sharing.manage", async () => {
     page.data.effectivePermissions = ["sharing.manage"];
-    render(ClockFaceView);
+    await render(ClockFaceView);
     await expect.element(browserPage.getByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
 
   it("withholds Edit from a caller without it", async () => {
     page.data.effectivePermissions = ["glucose.read"];
-    render(ClockFaceView);
+    await render(ClockFaceView);
     await expect.element(browserPage.getByRole("button", { name: "Back" })).toBeInTheDocument();
     expect(browserPage.getByRole("button", { name: "Edit" }).query()).toBeNull();
   });
 
   it("shows the bar on a tap and hides it, untappable, a few seconds later", async () => {
     page.data.effectivePermissions = ["glucose.read"];
-    render(ClockFaceView);
+    await render(ClockFaceView);
     const nav = browserPage.getByTestId("clock-nav");
     await expect.element(nav).toHaveAttribute("data-revealed", "false");
 
@@ -138,7 +138,7 @@ describe("clock face view", () => {
 
   it("takes the tap that shows the hidden bar for itself, not for the button under it", async () => {
     page.data.effectivePermissions = ["glucose.read"];
-    render(ClockFaceView);
+    await render(ClockFaceView);
     const nav = browserPage.getByTestId("clock-nav");
     const back = browserPage.getByRole("button", { name: "Back" });
     await expect.element(nav).toHaveAttribute("data-revealed", "false");
@@ -159,7 +159,7 @@ describe("clock face view", () => {
     Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
     try {
       page.data.effectivePermissions = ["glucose.read"];
-      render(ClockFaceView);
+      await render(ClockFaceView);
 
       await expect.element(browserPage.getByText("Screen stays on")).toBeInTheDocument();
       expect(request).toHaveBeenCalledWith("screen");
@@ -171,13 +171,13 @@ describe("clock face view", () => {
 
   it("offers sound on this screen only on a face that shows alerts", async () => {
     page.data.effectivePermissions = ["glucose.read"];
-    const quiet = render(ClockFaceView);
+    const quiet = await render(ClockFaceView);
     await expect.element(browserPage.getByRole("button", { name: "Back" })).toBeInTheDocument();
     expect(browserPage.getByRole("button", { name: /Sound on this screen/ }).query()).toBeNull();
     quiet.unmount();
 
     face.settings = { showAlerts: true };
-    render(ClockFaceView);
+    await render(ClockFaceView);
     await expect
       .element(browserPage.getByRole("button", { name: /Sound on this screen/ }))
       .toBeInTheDocument();
@@ -187,7 +187,7 @@ describe("clock face view", () => {
     page.data.effectivePermissions = ["glucose.read"];
     face.settings = { showAlerts: true };
     store.alerts = [{ id: "a", ruleName: "Low", sounding: true, sound: "urgent" }];
-    render(ClockFaceView);
+    await render(ClockFaceView);
 
     await browserPage.getByRole("button", { name: /Sound on this screen/ }).click();
 
@@ -208,7 +208,7 @@ describe("clock face view", () => {
     const original = Object.getOwnPropertyDescriptor(navigator, "wakeLock");
     Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
     try {
-      render(ClockFaceView);
+      await render(ClockFaceView);
 
       await expect.element(browserPage.getByText("This clock cannot be found.")).toBeVisible();
       await expect
@@ -235,7 +235,7 @@ describe("clock face view", () => {
           { fail: failure },
           { face: { id: "f", config: { rows: [], settings: {} } } }
         );
-        render(ClockFaceView);
+        await render(ClockFaceView);
 
         await expect.element(browserPage.getByTestId("clock-load-failed")).toBeVisible();
         expect(browserPage.getByText("This clock cannot be found.").query()).toBeNull();
@@ -259,7 +259,7 @@ describe("clock face view", () => {
       const query = createQueryResource(() => inFlight);
       vi.spyOn(query, "refresh");
       remote.getById.mockReturnValue(query);
-      const view = render(ClockFaceView);
+      const view = await render(ClockFaceView);
       await vi.waitFor(() => expect(remote.getById).toHaveBeenCalledOnce());
 
       view.unmount();
@@ -287,7 +287,7 @@ describe("clock face view", () => {
         { fail: rejected(404, "clock_face_not_found") },
         { face: { id: "f", config: { rows: [], settings: {} } } }
       );
-      render(ClockFaceView);
+      await render(ClockFaceView);
 
       await expect.element(browserPage.getByText("This clock cannot be found.")).toBeVisible();
       await vi.advanceTimersByTimeAsync(10_000);
@@ -310,7 +310,7 @@ describe("clock face view", () => {
     face.settings = { showAlerts: true };
     localStorage.setItem("nocturne:clock-sound-on", "on");
     page.url = new URL("http://localhost/clock/11111111-1111-1111-1111-111111111111?embed=1");
-    render(ClockFaceView);
+    await render(ClockFaceView);
 
     await vi.waitFor(() => expect(document.querySelector(".animate-spin")).toBeNull());
     expect(browserPage.getByRole("button", { name: "Start the sound again" }).query()).toBeNull();
@@ -319,7 +319,7 @@ describe("clock face view", () => {
 
   it("gives the hidden bar back to the keyboard after a tap", async () => {
     page.data.effectivePermissions = ["glucose.read"];
-    render(ClockFaceView);
+    await render(ClockFaceView);
     const nav = browserPage.getByTestId("clock-nav");
     await expect.element(nav).toHaveAttribute("data-revealed", "false");
 

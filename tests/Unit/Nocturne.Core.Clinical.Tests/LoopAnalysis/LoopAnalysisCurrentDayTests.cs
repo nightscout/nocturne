@@ -40,7 +40,7 @@ public class LoopAnalysisCurrentDayTests
         var inputs = new LoopHealthInputs
         {
             Zone = Sydney,
-            Cycles = [.. EveryFiveMinutes().Select(t => new ApsLoopCycle
+            Cycles = [.. EveryFiveMinutes().Select(t => new ApsSuggestedLoopCycle
             {
                 Id = Guid.NewGuid(),
                 Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(t).UtcDateTime,

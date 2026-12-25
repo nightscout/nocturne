@@ -16,7 +16,7 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// An edit is PUT under the <c>_id</c> of the copy upstream holds, which Nightscout replaces whole. An
 /// edit of an activity upstream holds no copy of is created there. Up to 15.0.6 an activity POSTed with
 /// an <c>_id</c> is stored under it as a string, which neither its PUT nor its DELETE can reach: a PUT
-/// saves under the ObjectId of that hex, a second document. An edit of such a copy is not sent.
+/// saves under the ObjectId of that hex, a second document. An edit or a delete of such a copy is not sent.
 /// </remarks>
 public class NightscoutActivityWriteBackSink(
     HttpClient httpClient,
@@ -25,11 +25,13 @@ public class NightscoutActivityWriteBackSink(
     ITenantAccessor tenant,
     IDecomposedActivityKeys keys,
     ILogger<NightscoutActivityWriteBackSink> logger)
-    : NightscoutRecordedWriteBackSink<Activity>(httpClient, configLoader, circuitBreaker, tenant, keys, logger)
+    : NightscoutKeyedWriteBackSink<Activity>(httpClient, configLoader, circuitBreaker, tenant, keys, logger)
 {
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 
     protected override string Endpoint => "/api/v1/activity";
+
+    protected override bool CanRemove(UpstreamCopy copy) => !copy.IsStringId;
 
     protected override IEnumerable<WriteBackSentRecord> SentRecords(Activity item)
     {

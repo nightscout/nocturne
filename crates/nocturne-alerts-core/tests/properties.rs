@@ -409,7 +409,7 @@ impl Model {
     fn new(minutes: Option<i64>) -> Self {
         Model {
             run_starts: BTreeMap::new(),
-            glucose_freshness_minutes: minutes.unwrap_or(11),
+            glucose_freshness_minutes: minutes.unwrap_or(12),
         }
     }
 
@@ -1124,7 +1124,7 @@ proptest! {
         let mut wire = spec.wire();
         wire["on_unknown"] = "hold".into();
         let rule = rule_from_wire(wire);
-        let bound = TimeDelta::minutes(spec.glucose_freshness_minutes.unwrap_or(11));
+        let bound = TimeDelta::minutes(spec.glucose_freshness_minutes.unwrap_or(12));
         for k in 0..ticks.len() {
             let ctx = context_of(&ticks[k]);
             let Some(read_at) = ctx.latest_received_at.or(ctx.latest_timestamp) else {

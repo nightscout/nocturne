@@ -1,11 +1,16 @@
 <script lang="ts">
+  import { GlucoseUnavailable } from "#lib/components/shared/index.js";
+  import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatGlucoseDelta, bgText } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass } from "@nocturne/ui/glucose";
-  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
-  import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
+  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
+  import {
+    displayedGlucose,
+    isCurrentReadingStale,
+  } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseStatusClass } from "#lib/utils/glucose-status.js";
 
   const realtimeStore = getRealtimeStore();
@@ -14,15 +19,15 @@
   const glucose = displayedGlucose(realtimeStore);
   const value = $derived(glucose.value);
   const bgDelta = $derived(glucose.bgDelta);
-  const lastUpdated = $derived(realtimeStore.lastUpdated);
-  const currentTime = $derived(realtimeStore.now);
   const timeSince = $derived(realtimeStore.timeSinceReading);
 
-  const displayBG = $derived(value === null ? "" : bgText(value, units));
+  const displayBG = $derived(
+    value === null ? "" : shownGlucose(value, glucose.outsideSensorRange, units)
+  );
   const displayDelta = $derived(formatGlucoseDelta(bgDelta, units));
-  const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
 
-  const isStale = $derived(currentTime - lastUpdated > STALE_THRESHOLD_MS);
+  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const isDimmed = $derived(isStale || isDisconnected);
   const hasData = $derived(value !== null);
@@ -38,16 +43,23 @@
       {displayBG}
     </span>
     <span class="flex items-center gap-1 text-muted-foreground">
-      {#if directionInfo.icon}
-        {@const Icon = directionInfo.icon}
-        <Icon class="h-3.5 w-3.5 {deltaColorClass(glucose.direction)}" />
+      {#if direction !== null}
+        {@const Icon = getDirectionInfo(direction).icon}
+        <Icon class="h-3.5 w-3.5 {deltaColorClass(direction)}" />
       {/if}
       {displayDelta}
     </span>
     <span class="ml-auto text-xs {isDisconnected ? 'text-destructive' : 'text-muted-foreground'}">
       {statusText}
     </span>
+  {:else if !glucose.readFailed && realtimeStore.awaitsFirstRead("glucose")}
+    <Skeleton class="h-4 w-24" role="status" aria-label="Loading" />
   {:else}
-    <span class="text-muted-foreground">No data</span>
+    <GlucoseUnavailable
+      class="text-muted-foreground"
+      refused={glucose.readRefused}
+      failed={glucose.readFailed}
+      empty="No data"
+    />
   {/if}
 </div>

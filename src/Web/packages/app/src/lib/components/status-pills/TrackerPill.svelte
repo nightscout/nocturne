@@ -158,7 +158,8 @@
       {/if}
       {#if instance.startedAt}
         <div class="text-xs text-muted-foreground mt-2">
-          Started {new Date(instance.startedAt).toLocaleString(formatLocale(), {
+          Started
+          {new Date(instance.startedAt).toLocaleString(formatLocale(), {
             month: "short",
             day: "numeric",
             hour: "2-digit",

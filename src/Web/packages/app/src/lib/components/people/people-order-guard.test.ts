@@ -198,7 +198,7 @@ const ALLOWED_FLAT_MAPS: Record<string, Entry> = {
     calls: [
       [
         "(points ?? [])",
-        "(point) => point.timestamp && point.mgdl != null ? [{mills: new Date(point.timestamp).getTime(), mgdl: point.mgdl}] : []",
+        "(point) => point.timestamp && point.mgdl != null ? [{mills: new Date(point.timestamp).getTime(), mgdl: point.mgdl, startsRun: point.startsRun}] : []",
       ],
     ],
     reason: "one person's readings, not the list of people",

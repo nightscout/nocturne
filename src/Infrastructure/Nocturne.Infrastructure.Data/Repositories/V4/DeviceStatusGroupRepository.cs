@@ -192,9 +192,6 @@ public class DeviceStatusGroupRepository : IDeviceStatusGroupRepository
     /// live pump, and a status reads as deleted only once every row of it is. Statuses with several
     /// APS rows keep one status per APS row.
     /// </summary>
-    /// <remarks>
-    /// Extras carry no device, so a device filter leaves out every extras-only status.
-    /// </remarks>
     private static List<IQueryable<AnchorRow>> Arms(Rows rows, DateTime? from, DateTime? to, string? device)
     {
         var (aps, pumps, uploaders, extras) = rows;
@@ -245,10 +242,8 @@ public class DeviceStatusGroupRepository : IDeviceStatusGroupRepository
                 }),
         };
 
-        if (device != null)
-            return arms;
-
         arms.Add(extras.InWindow(e => e.Timestamp, from, to)
+            .Where(e => device == null || e.Device == device)
             .Where(e => !aps.Any(a => a.CorrelationId == e.CorrelationId && (a.DeletedAt == null || e.DeletedAt != null))
                 && !pumps.Any(p => p.CorrelationId == e.CorrelationId && (p.DeletedAt == null || e.DeletedAt != null))
                 && !uploaders.Any(u => u.CorrelationId == e.CorrelationId && (u.DeletedAt == null || e.DeletedAt != null)))

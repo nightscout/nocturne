@@ -202,8 +202,7 @@
         <ToggleGroup.Item value={daysOption.toString()}>
           {daysOption}d
           <span class="sr-only">
-            <!-- eslint-disable-next-line count/no-count-guard -- one day is worded "today", not counted -->
-            , {daysOption === 1 ? "today" : `last ${daysText(daysOption)}`}
+            {#if daysOption === 1}, today{:else}, last {daysText(daysOption)}{/if}
           </span>
         </ToggleGroup.Item>
       {/each}

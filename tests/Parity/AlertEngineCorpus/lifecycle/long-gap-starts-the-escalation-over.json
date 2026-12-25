@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-starts-the-escalation-over",
+  "description": "the alert sent after a gap is at level 0 and counts its repeats from there",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "renotify": {
+          "interval_minutes": 10,
+          "steps": [
+            {
+              "after": 1,
+              "level": 1
+            },
+            {
+              "after": 2,
+              "level": 3
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:10:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "renotify": {
+          "interval_minutes": 10,
+          "steps": [
+            {
+              "after": 1,
+              "level": 1
+            },
+            {
+              "after": 2,
+              "level": 3
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:10:00Z",
+        "last_reading_at": "2026-01-05T12:10:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:20:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "renotify": {
+          "interval_minutes": 10,
+          "steps": [
+            {
+              "after": 1,
+              "level": 1
+            },
+            {
+              "after": 2,
+              "level": 3
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:20:00Z",
+        "last_reading_at": "2026-01-05T12:20:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:21:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:25:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "renotify": {
+          "interval_minutes": 10,
+          "steps": [
+            {
+              "after": 1,
+              "level": 1
+            },
+            {
+              "after": 2,
+              "level": 3
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:25:00Z",
+        "last_reading_at": "2026-01-05T12:25:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T13:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "renotify": {
+          "interval_minutes": 10,
+          "steps": [
+            {
+              "after": 1,
+              "level": 1
+            },
+            {
+              "after": 2,
+              "level": 3
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T13:00:00Z",
+        "last_reading_at": "2026-01-05T13:00:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T13:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "renotify": {
+          "interval_minutes": 10,
+          "steps": [
+            {
+              "after": 1,
+              "level": 1
+            },
+            {
+              "after": 2,
+              "level": 3
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T13:05:00Z",
+        "last_reading_at": "2026-01-05T13:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T13:10:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "renotify": {
+          "interval_minutes": 10,
+          "steps": [
+            {
+              "after": 1,
+              "level": 1
+            },
+            {
+              "after": 2,
+              "level": 3
+            }
+          ]
+        }
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T13:10:00Z",
+        "last_reading_at": "2026-01-05T13:10:00Z"
+      }
+    }
+  ]
+}

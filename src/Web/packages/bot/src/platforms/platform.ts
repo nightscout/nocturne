@@ -22,8 +22,8 @@ export interface PlatformCredentials {
 }
 
 /**
- * How people give the bot commands on a platform: with the platform's own slash commands, typed
- * in a direct message (`/connect myfamily`), or not at all.
+ * How people give the bot commands on a platform: with the platform's own slash commands, typed in
+ * a direct message (`/connect myfamily`), or not at all.
  */
 export type CommandStyle = "slash" | "typed" | "none";
 
@@ -44,13 +44,11 @@ export interface PlatformModule {
   readonly webhookMethods: readonly string[];
   /**
    * The alert channel types delivered on this platform. `chat.channel()` reads the adapter name
-   * from the ID's prefix, and `chat.openDM()` guesses it from the user ID's format, a guess that
-   * is ambiguous between Discord and Telegram for a numeric ID and has no answer for an email
-   * address, so delivery takes the platform from here.
+   * from the ID's prefix, and `chat.openDM()` guesses it from the user ID's format, a guess that is
+   * ambiguous between Discord and Telegram for a numeric ID and has no answer for an email address,
+   * so delivery takes the platform from here.
    */
   readonly channelTypes: Readonly<Record<string, ChannelKind>>;
-  /** Where a user picks the default of their linked accounts, as the end of a sentence. */
-  readonly defaultLinkSetting?: string;
   /**
    * The format of the platform's unique, user-chosen handles. A link confirmation names the chat
    * account only by one of these: display names, first names and profile names are free text that
@@ -65,7 +63,7 @@ export interface PlatformModule {
    */
   fromSettings(
     fields: Readonly<Record<string, string | undefined>>,
-    env: NodeJS.ProcessEnv,
+    env: NodeJS.ProcessEnv
   ): PlatformCredentials | false;
   /** Whether the environment configures the platform when no settings are stored for it. */
   configuredInEnvironment(env: NodeJS.ProcessEnv): boolean;

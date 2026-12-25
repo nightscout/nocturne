@@ -19,10 +19,10 @@ describe("tenantChartThresholds", () => {
     expect(tenantChartThresholds().current).toEqual(resolveChartThresholds());
   });
 
-  it("falls back for a store that has not loaded thresholds", () => {
+  it("are not known for a store that has not loaded thresholds", () => {
     context.store = { chartThresholds: null };
 
-    expect(tenantChartThresholds().current).toEqual(resolveChartThresholds());
+    expect(tenantChartThresholds().current).toBeNull();
   });
 
   it("falls back for the all-zero thresholds of a tenant with no profile", () => {
@@ -37,6 +37,7 @@ describe("tenantChartThresholds", () => {
     const store = { chartThresholds: null as unknown };
     context.store = store;
     const thresholds = tenantChartThresholds();
+    expect(thresholds.current).toBeNull();
 
     store.chartThresholds = {
       veryLow: 60,

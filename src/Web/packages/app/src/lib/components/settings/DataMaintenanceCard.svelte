@@ -7,9 +7,6 @@
     CardTitle,
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { foldStoredSpans } from "#lib/api/generated/stateSpanMaintenances.generated.remote.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import Layers from "@lucide/svelte/icons/layers";
   import Link2 from "@lucide/svelte/icons/link-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Sparkles from "@lucide/svelte/icons/sparkles";
@@ -19,7 +16,7 @@
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
-  import { DeduplicationJobState, type StateSpanFoldResult } from "@nocturne/api-client";
+  import { DeduplicationJobState } from "@nocturne/api-client";
   import { getCurrentJobStatus } from "#lib/api/generated/deduplications.generated.remote.js";
   import { getDemoDataPresence } from "#lib/api/generated/services.generated.remote.js";
 
@@ -45,26 +42,6 @@
       currentRun?.current?.run?.state === DeduplicationJobState.Pending ||
       currentRun?.current?.run?.state === DeduplicationJobState.Running
   );
-
-  // Fold contiguous pump-mode spans: a pump that reports its mode as a stream of short readings
-  // leaves many same-state spans that the write path now merges; this applies the rule to what
-  // is already stored.
-  let isFolding = $state(false);
-  let foldResult = $state<StateSpanFoldResult | null>(null);
-  let foldError = $state<string | null>(null);
-
-  async function handleFoldSpans() {
-    isFolding = true;
-    foldError = null;
-    foldResult = null;
-    try {
-      foldResult = await foldStoredSpans();
-    } catch (e) {
-      foldError = describeSubmitError(e, "Could not fold state spans.");
-    } finally {
-      isFolding = false;
-    }
-  }
   let showDemoDataDialog = $state(false);
 </script>
 
@@ -118,56 +95,13 @@
         </div>
       {/if}
 
-      {#if canDeduplicate}
-        <div
-          data-testid="fold-state-spans"
-          class="flex items-start gap-4 p-4 rounded-lg border bg-card"
-        >
-          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-            <Layers class="h-5 w-5 text-primary" />
-          </div>
-          <div class="flex-1">
-            <h4 class="font-medium">Fold contiguous pump modes</h4>
-            <p class="text-sm text-muted-foreground mt-1">
-              Merge pump mode and connectivity spans that touch or are less than one minute apart,
-              so that each continuous state has one span. Nocturne merges new imports when they
-              arrive. This tool applies the same rule to the spans that you already have.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              class="mt-3"
-              onclick={handleFoldSpans}
-              disabled={isFolding}
-            >
-              {#if isFolding}
-                <Loader2 class="h-4 w-4 animate-spin" />
-                Folding...
-              {:else}
-                <Layers class="h-4 w-4" />
-                Fold spans
-              {/if}
-            </Button>
-            {#if foldResult}
-              <p class="text-sm text-muted-foreground mt-2">
-                {foldResult.examined} spans examined, {foldResult.widened} merges, {foldResult.removed}
-                spans absorbed.
-              </p>
-            {/if}
-            {#if foldError}
-              <p class="text-sm text-destructive mt-2">{foldError}</p>
-            {/if}
-          </div>
-        </div>
-      {/if}
-
       {#if canRemoveDemoData}
         <div class="flex items-start gap-4 p-4 rounded-lg border bg-card">
           <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
             <Sparkles class="h-5 w-5 text-primary" />
           </div>
           <div class="flex-1">
-            <h4 class="font-medium">Remove demo data</h4>
+            <h4 class="font-medium">Delete demo data</h4>
             <p class="text-sm text-muted-foreground mt-1">
               Delete the sample readings and treatments that were generated to show you around. Your
               own data is not affected.
@@ -177,8 +111,9 @@
               size="sm"
               class="mt-3"
               onclick={() => (showDemoDataDialog = true)}
-              ><Sparkles class="h-4 w-4" />Remove demo data</Button
             >
+              <Sparkles class="h-4 w-4" />Delete demo data
+            </Button>
           </div>
         </div>
       {/if}

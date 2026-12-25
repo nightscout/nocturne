@@ -1,22 +1,20 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
-  import { PieChart } from "layerchart";
-  import { getMultiPeriodStatistics } from "#lib/api/generated/statistics.generated.remote.js";
+  import LateHydration from "#lib/components/shared/LateHydration.svelte";
+  import TddRing from "./TddRing.svelte";
+  import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { StatisticsPart } from "#lib/api/index.js";
+  import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
 
   // Toggle between the last 24 hours and the 90-day average
   let showAverage = $state(false);
 
-  // Fetch on the client after hydration — the underlying API can be slow and
-  // would otherwise block SSR (timing out and breaking hydration).
-  let statsPromise = $state<ReturnType<typeof getMultiPeriodStatistics> | null>(null);
-  onMount(() => {
-    statsPromise = getMultiPeriodStatistics();
-  });
+  const statistics = tileStatistics();
 
   function toggleView() {
     showAverage = !showAverage;
@@ -30,10 +28,10 @@
     </Button>
   {/snippet}
 
-  {#if !statsPromise}
+  {#if !statistics.current}
     <WidgetStatSkeleton shape="tdd" />
   {:else}
-    {#await statsPromise}
+    {#await statistics.current}
       <WidgetStatSkeleton shape="tdd" />
     {:then stats}
       {@const view = showAverage ? stats?.last90Days : stats?.lastDay}
@@ -44,7 +42,9 @@
       {@const total = delivery?.tdd ?? 0}
       {@const carbs = view?.treatmentSummary?.dailyCarbs ?? 0}
 
-      {#if total > 0 || carbs > 0}
+      {#if view?.withheldParts?.includes(StatisticsPart.Treatments)}
+        <NotAvailable />
+      {:else if total > 0 || carbs > 0}
         {@const segmentData = [
           { key: "Bolus", value: bolus, color: "var(--iob-bolus)" },
           { key: "Auto", value: auto, color: "var(--iob-temporary)" },
@@ -89,18 +89,11 @@
           </div>
           {#if total > 0}
             <div class="size-16 shrink-0" aria-hidden="true">
-              <PieChart
-                data={segmentData}
-                key="key"
-                value="value"
-                cRange={segmentData.map((s) => s.color)}
-                innerRadius={-10}
-                cornerRadius={2}
-                padAngle={0.02}
-              />
+              <LateHydration component={TddRing} props={{ segments: segmentData }} />
             </div>
           {/if}
         </div>
+        <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} class="mt-1" />
         <ReliabilityBadge
           compact
           reliability={view?.reliability}
@@ -108,16 +101,22 @@
         />
       {:else}
         <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
-          <p class="text-xs">
-            {showAverage ? "No data for 90-day average" : "No data in the last 24h"}
+          <p class="text-center text-xs">
+            {#if view?.hasSufficientData === false}
+              There are too few glucose readings to calculate the total daily dose
+            {:else if showAverage}
+              No data for 90-day average
+            {:else}
+              No data in the last 24h
+            {/if}
           </p>
         </div>
       {/if}
-    {:catch err}
-      <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
-        <p class="text-xs">Failed to load data</p>
-        <p class="text-xs text-destructive">{remoteErrorMessage(err, "Try again.")}</p>
-      </div>
+    {:catch error}
+      <StatisticsReadFailed
+        {error}
+        message="Could not load the total daily dose. Reload the page to try again."
+      />
     {/await}
   {/if}
 </WidgetCard>

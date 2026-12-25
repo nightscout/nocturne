@@ -78,15 +78,13 @@ export function createCoachMarkAdapter(localOnly = false): CoachMarkAdapter {
           localStorage.removeItem(LOCAL_STORAGE_KEY);
         }
 
-        const remote = (states ?? []).map(
-          (s): MarkState => ({
-            id: s.id ?? "",
-            markKey: s.markKey ?? "",
-            status: MARK_STATUSES.find((status) => status === s.status) ?? "unseen",
-            seenAt: s.seenAt ? String(s.seenAt) : null,
-            completedAt: s.completedAt ? String(s.completedAt) : null,
-          })
-        );
+        const remote = (states ?? []).map((s): MarkState => ({
+          id: s.id ?? "",
+          markKey: s.markKey ?? "",
+          status: MARK_STATUSES.find((status) => status === s.status) ?? "unseen",
+          seenAt: s.seenAt ? String(s.seenAt) : null,
+          completedAt: s.completedAt ? String(s.completedAt) : null,
+        }));
 
         // If there were local-only marks, push them to the server
         const remoteKeys = new Set(remote.map((s) => s.markKey));

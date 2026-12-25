@@ -30,17 +30,21 @@ public class AlertSweepJobRelayBackstopTests
     private readonly List<Guid> _unsent = [];
     private DateTime? _pendingBefore;
     private DateTime? _unsentBefore;
+    private DateTime? _owingSince;
+    private DateTime? _unsentSince;
 
     public AlertSweepJobRelayBackstopTests()
     {
         _repository
             .Setup(r => r.GetRelaySendsOwingFallbackAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), ChatBotProvider.NoReport, It.IsAny<CancellationToken>()))
-            .Callback((DateTime pendingBefore, DateTime _, string _, CancellationToken _) => _pendingBefore = pendingBefore)
+            .Callback((DateTime pendingBefore, DateTime since, string _, CancellationToken _) =>
+                (_pendingBefore, _owingSince) = (pendingBefore, since))
             .ReturnsAsync(() => _owing);
         _repository
             .Setup(r => r.GetUnsentFallbacksAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Callback((DateTime createdBefore, DateTime _, CancellationToken _) => _unsentBefore = createdBefore)
+            .Callback((DateTime createdBefore, DateTime since, CancellationToken _) =>
+                (_unsentBefore, _unsentSince) = (createdBefore, since))
             .ReturnsAsync(() => _unsent);
         _deliveries
             .Setup(d => d.FallBackAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -119,10 +123,11 @@ public class AlertSweepJobRelayBackstopTests
     }
 
     [Fact]
-    public async Task With_nothing_owed_nothing_is_sent()
+    public async Task With_nothing_owed_in_the_last_hour_nothing_is_sent()
     {
         await SweepAsync();
 
+        (_owingSince, _unsentSince).Should().Be((Now.AddHours(-1), Now.AddHours(-1)));
         _deliveries.VerifyNoOtherCalls();
     }
 }

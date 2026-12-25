@@ -22,8 +22,9 @@
   }
 </script>
 
-<!-- eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- bits-ui types value as a union keyed by `type`, which destructuring for $bindable splits apart -->
-<SliderPrimitive.Root bind:value={value as never}
+<!-- eslint-disable @typescript-eslint/consistent-type-assertions -- bits-ui types value as a union keyed by `type`, which destructuring for $bindable splits apart -->
+<SliderPrimitive.Root
+  bind:value={value as never}
   bind:ref
   data-slot="slider"
   {orientation}
@@ -53,9 +54,14 @@
         data-slot="slider-thumb"
         index={thumb}
         aria-label={thumbLabels?.[thumb]}
-        aria-valuetext={thumbValueText && thumbValue(thumb) !== undefined ? thumbValueText(thumbValue(thumb)!, thumb) : undefined}
+        aria-valuetext={
+          thumbValueText && thumbValue(thumb) !== undefined
+            ? thumbValueText(thumbValue(thumb)!, thumb)
+            : undefined
+        }
         class="border-primary bg-background ring-ring/50 focus-visible:outline-hidden block size-4 shrink-0 rounded-full border shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 disabled:pointer-events-none disabled:opacity-50"
       />
     {/each}
   {/snippet}
 </SliderPrimitive.Root>
+<!-- eslint-enable @typescript-eslint/consistent-type-assertions -->

@@ -45,7 +45,6 @@ beforeEach(() => {
   remote.availability = {
     available: true,
     year: 2026,
-    final: false,
     opensOn: "2026-12-01",
     closesOn: "2027-01-31",
   };
@@ -58,7 +57,7 @@ beforeEach(() => {
 
 describe("WrappedAnnouncement", () => {
   it("says once that the year in review is open, and Not now keeps it as seen", async () => {
-    const view = render(WrappedAnnouncement, { allowed: true });
+    const view = await render(WrappedAnnouncement, { allowed: true });
 
     await expect.element(announcement()).toBeVisible();
     await expect.element(announcement()).toHaveAccessibleDescription("See what went well in 2026.");
@@ -73,13 +72,13 @@ describe("WrappedAnnouncement", () => {
     // The next page load reads the mark back and says nothing.
     view.unmount();
     remote.marks = [{ markKey: "wrapped.announce.2026", status: "dismissed" }];
-    render(WrappedAnnouncement, { allowed: true });
+    await render(WrappedAnnouncement, { allowed: true });
     await expect.poll(() => remote.asked).toBeGreaterThan(1);
     await expect.element(announcement()).not.toBeInTheDocument();
   });
 
   it("opens the review and keeps the announcement as seen", async () => {
-    render(WrappedAnnouncement, { allowed: true });
+    await render(WrappedAnnouncement, { allowed: true });
 
     await announcement().getByRole("button", { name: "Open" }).click();
 
@@ -92,7 +91,7 @@ describe("WrappedAnnouncement", () => {
   });
 
   it("counts closing it with Escape as seen", async () => {
-    render(WrappedAnnouncement, { allowed: true });
+    await render(WrappedAnnouncement, { allowed: true });
     await expect.element(announcement()).toBeVisible();
 
     await userEvent.keyboard("{Escape}");
@@ -106,7 +105,7 @@ describe("WrappedAnnouncement", () => {
 
   it("says nothing when the person opened the review from it before", async () => {
     remote.marks = [{ markKey: "wrapped.announce.2026", status: "completed" }];
-    render(WrappedAnnouncement, { allowed: true });
+    await render(WrappedAnnouncement, { allowed: true });
 
     await expect.poll(() => remote.asked).toBe(1);
     await expect.element(announcement()).not.toBeInTheDocument();
@@ -114,14 +113,14 @@ describe("WrappedAnnouncement", () => {
 
   it("says nothing when the review is not open", async () => {
     remote.availability = { available: false };
-    render(WrappedAnnouncement, { allowed: true });
+    await render(WrappedAnnouncement, { allowed: true });
 
     await expect.poll(() => remote.asked).toBe(1);
     await expect.element(announcement()).not.toBeInTheDocument();
   });
 
   it("says nothing while an import is still filling the history", async () => {
-    render(WrappedAnnouncement, { allowed: true, importing: true });
+    await render(WrappedAnnouncement, { allowed: true, importing: true });
 
     await expect.poll(() => remote.asked).toBe(1);
     await new Promise((done) => setTimeout(done, 50));
@@ -129,7 +128,7 @@ describe("WrappedAnnouncement", () => {
   });
 
   it("asks nothing and says nothing to a viewer who cannot read reports", async () => {
-    render(WrappedAnnouncement, { allowed: false });
+    await render(WrappedAnnouncement, { allowed: false });
 
     await new Promise((done) => setTimeout(done, 50));
     expect(remote.asked).toBe(0);
@@ -138,7 +137,7 @@ describe("WrappedAnnouncement", () => {
 
   it("says nothing when the coach marks cannot be read, so it never shows twice", async () => {
     remote.marksFail = true;
-    render(WrappedAnnouncement, { allowed: true });
+    await render(WrappedAnnouncement, { allowed: true });
 
     await expect.poll(() => remote.asked).toBe(1);
     await expect.element(announcement()).not.toBeInTheDocument();

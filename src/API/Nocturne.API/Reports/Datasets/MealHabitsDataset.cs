@@ -141,7 +141,7 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
         if (row[SteadyField] is double steady)
             facts.Add(ReportFacts.Percent("Steady meals", steady).Of(SteadyField));
         if (row[PreBolusField] is double preBolus)
-            facts.Add(ReportFacts.Percent("Pre-bolused meals", preBolus, row[LeadField] is double lead ? $"typical lead {ReportFacts.Number(lead)} min" : null)
+            facts.Add(ReportFacts.Percent("Pre-bolused meals", preBolus, row[LeadField] is double lead ? ReportText.Of($"typical lead {new ReportNumber(lead)} min") : null)
                 .Of(PreBolusField));
         if (row[WalkField] is double walk)
             facts.Add(ReportFacts.Percent("Meals with a walk after", walk).Of(WalkField));

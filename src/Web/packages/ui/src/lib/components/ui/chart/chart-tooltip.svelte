@@ -1,15 +1,7 @@
 <script lang="ts">
-  import {
-    cn,
-    type WithElementRef,
-    type WithoutChildren,
-  } from "../../../utils";
+  import { cn, type WithElementRef, type WithoutChildren } from "../../../utils";
   import type { HTMLAttributes } from "svelte/elements";
-  import {
-    getPayloadConfigFromPayload,
-    useChart,
-    type TooltipPayload,
-  } from "./chart-utils.js";
+  import { getPayloadConfigFromPayload, useChart, type TooltipPayload } from "./chart-utils.js";
   import { getChartContext, Tooltip as TooltipPrimitive } from "layerchart";
   import type { Snippet } from "svelte";
 
@@ -41,8 +33,7 @@
     hideIndicator?: boolean;
     labelClassName?: string;
     labelFormatter?: // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      | ((value: any, payload: TooltipPayload[]) => string | number | Snippet)
-      | null;
+      ((value: any, payload: TooltipPayload[]) => string | number | Snippet) | null;
     formatter?: Snippet<
       [
         {
@@ -75,12 +66,7 @@
     const dataLabel = tooltipData != null ? chartCtx.x(tooltipData) : undefined;
 
     const key = labelKey ?? item?.label ?? item?.key ?? "value";
-    const itemConfig = getPayloadConfigFromPayload(
-      chart.config,
-      item,
-      key,
-      tooltipData
-    );
+    const itemConfig = getPayloadConfigFromPayload(chart.config, item, key, tooltipData);
 
     let value: unknown;
     if (!labelKey && typeof label === "string") {
@@ -153,16 +139,12 @@
             {:else if !hideIndicator}
               <div
                 style="--color-bg: {indicatorColor}; --color-border: {indicatorColor};"
-                class={cn(
-                  "shrink-0 rounded-[2px] border-(--color-border) bg-(--color-bg)",
-                  {
-                    "size-2.5": indicator === "dot",
-                    "h-full w-1": indicator === "line",
-                    "w-0 border-[1.5px] border-dashed bg-transparent":
-                      indicator === "dashed",
-                    "my-0.5": nestLabel && indicator === "dashed",
-                  }
-                )}
+                class={cn("shrink-0 rounded-[2px] border-(--color-border) bg-(--color-bg)", {
+                  "size-2.5": indicator === "dot",
+                  "h-full w-1": indicator === "line",
+                  "w-0 border-[1.5px] border-dashed bg-transparent": indicator === "dashed",
+                  "my-0.5": nestLabel && indicator === "dashed",
+                })}
               ></div>
             {/if}
             <div
@@ -180,9 +162,7 @@
                 </span>
               </div>
               {#if item.value !== undefined}
-                <span
-                  class="text-foreground font-mono font-medium tabular-nums"
-                >
+                <span class="text-foreground font-mono font-medium tabular-nums">
                   {item.value.toLocaleString()}
                 </span>
               {/if}

@@ -8,6 +8,7 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -164,6 +165,15 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         }
         _signedIn.Add(ownerId);
 
+        SignInFactor factor;
+        await using (var conn = await OpenPostgresAsync())
+        {
+            factor = await conn.ScalarAsync<Guid?>(
+                "SELECT id FROM subject_oidc_identities WHERE subject_id = @subject;", ("subject", ownerId)) is { } identity
+                    ? new SignInFactor.OidcIdentity(identity)
+                    : await AuthTestHelpers.PrimaryFactorOfAsync(conn, ownerId);
+        }
+
         SignInOutcome outcome;
         using (var scope = Fixture.Services.CreateScope())
         {
@@ -174,6 +184,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
             outcome = await scope.ServiceProvider.GetRequiredService<SignInCompletion>().CompleteAsync(new SignInAttempt(
                 ownerId,
                 method,
+                factor,
                 new SignInAdmission.Member(Fixture.TenantId),
                 new SecondFactorProof.Primary(TrustedDeviceToken: null),
                 new SessionContext(DeviceDescription: "Setup", IpAddress: "203.0.113.7", UserAgent: "setup-agent"),

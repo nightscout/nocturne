@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
@@ -65,26 +66,6 @@ public static class BuiltInNotificationTemplates
             DefaultUrgency = NotificationUrgency.Info,
             Icon = "check-circle",
             Source = "membership"
-        });
-
-        registry.Register(new NotificationTemplate
-        {
-            Type = InAppNotificationType.ConnectorReconnectRequired,
-            Category = NotificationCategory.ActionRequired,
-            NamesSubject = false,
-            DefaultUrgency = NotificationUrgency.Warn,
-            Icon = "plug-zap",
-            Source = "connectors"
-        });
-
-        registry.Register(new NotificationTemplate
-        {
-            Type = InAppNotificationType.ConnectorReconnectSoon,
-            Category = NotificationCategory.Reminder,
-            NamesSubject = false,
-            DefaultUrgency = NotificationUrgency.Info,
-            Icon = "plug-zap",
-            Source = "connectors"
         });
 
         registry.Register(new NotificationTemplate
@@ -316,6 +297,26 @@ public static class BuiltInNotificationTemplates
             Type = InAppNotificationType.ConnectorDeclaredZoneChanged,
             Category = NotificationCategory.Informational,
             NamesSubject = false
+        });
+
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.ConnectorSignInNeeded,
+            Category = NotificationCategory.ActionRequired,
+            DefaultUrgency = NotificationUrgency.Warn,
+            NamesSubject = false,
+            Icon = "plug",
+            Source = ConnectorSignInNotices.Source,
+            DefaultActions =
+            [
+                new NotificationActionDto
+                {
+                    ActionId = NotificationActionId.OpenConnectors.ToWireString(),
+                    Label = NotificationLabel.OpenConnectors.ToWireString(),
+                    Icon = "plug",
+                    Variant = "default"
+                }
+            ]
         });
 
         registry.Register(new NotificationTemplate

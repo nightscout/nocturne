@@ -113,7 +113,7 @@ public class RefreshTokenIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task RefreshToken_OldTokenRejectedAfterRotation()
+    public async Task RefreshToken_OldTokenRejectedOnceItsReplacementWasUsed()
     {
         using var authClient = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
         var clientId = await AuthTestHelpers.RegisterOAuthClientAsync(authClient);
@@ -122,7 +122,8 @@ public class RefreshTokenIntegrationTests : ApiIntegrationTestBase
 
         var firstResponse = await RefreshAsync(authClient, clientId, initial.RefreshToken!);
         firstResponse.StatusCode.Should().Be(HttpStatusCode.OK, "first refresh should succeed");
-        var successor = await RefreshTokenOfAsync(firstResponse);
+        var secondResponse = await RefreshAsync(authClient, clientId, await RefreshTokenOfAsync(firstResponse));
+        var successor = await RefreshTokenOfAsync(secondResponse);
 
         await AgeRotationsAsync(clientId);
         var replayResponse = await RefreshAsync(authClient, clientId, initial.RefreshToken!);
@@ -135,21 +136,24 @@ public class RefreshTokenIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task RefreshToken_OldTokenRepresentedWithinTheGraceWindow_RedeemsOnce()
+    public async Task RefreshToken_LostAnswer_OldTokenSignsInAgainAndRetiresTheUnusedReplacement()
     {
         using var authClient = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
         var clientId = await AuthTestHelpers.RegisterOAuthClientAsync(authClient);
         var initial = await AuthTestHelpers.ExecutePkceFlowAsync(authClient, clientId);
+        var lost = await RefreshTokenOfAsync(await RefreshAsync(authClient, clientId, initial.RefreshToken!));
+        await AgeRotationsAsync(clientId);
 
-        var firstResponse = await RefreshAsync(authClient, clientId, initial.RefreshToken!);
-        var graceResponse = await RefreshAsync(authClient, clientId, initial.RefreshToken!);
-        var pastCapResponse = await RefreshAsync(authClient, clientId, initial.RefreshToken!);
+        var retry = await RefreshAsync(authClient, clientId, initial.RefreshToken!);
+        var parallel = await RefreshAsync(authClient, clientId, initial.RefreshToken!);
 
-        firstResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        graceResponse.StatusCode.Should().Be(HttpStatusCode.OK, "a parallel refresh with the same token keeps the grant");
-        pastCapResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest, "only one redemption fits in the grace window");
-        (await RefreshAsync(authClient, clientId, await RefreshTokenOfAsync(graceResponse))).StatusCode
-            .Should().Be(HttpStatusCode.BadRequest, "presenting the token past the cap revokes the grant");
+        retry.StatusCode.Should().Be(HttpStatusCode.OK);
+        parallel.StatusCode.Should().Be(HttpStatusCode.OK, "a parallel refresh with the same token keeps the grant");
+        var next = await RefreshAsync(authClient, clientId, await RefreshTokenOfAsync(retry));
+        next.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await RefreshAsync(authClient, clientId, lost)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await RefreshAsync(authClient, clientId, await RefreshTokenOfAsync(next))).StatusCode
+            .Should().Be(HttpStatusCode.BadRequest, "a retired token that turns up means two parties hold the chain");
     }
 
     [Fact]

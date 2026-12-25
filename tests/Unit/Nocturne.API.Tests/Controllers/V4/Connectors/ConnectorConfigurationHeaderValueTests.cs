@@ -119,17 +119,6 @@ public class ConnectorConfigurationHeaderValueTests
         ShouldSaveSecret("password", " päss\twörd\n");
     }
 
-    [Fact]
-    public async Task SaveSecrets_NameOfNoConnector_RefusesNoField()
-    {
-        var result = await Controller().SaveSecrets(
-            "no-such-connector",
-            new Dictionary<string, string> { ["accessToken"] = "test\r\ntoken" },
-            CancellationToken.None);
-
-        result.Should().BeOfType<OkObjectResult>();
-    }
-
     [Theory]
     [MemberData(nameof(ValuesNoHeaderCarries))]
     public async Task SaveConfiguration_RemoteAccessTokenNoHeaderCarries_IsRefusedForThatFieldAndNotSaved(string accessToken)

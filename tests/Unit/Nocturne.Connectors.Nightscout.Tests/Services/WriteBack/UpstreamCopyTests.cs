@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Models;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
@@ -28,4 +29,9 @@ public class UpstreamCopyTests
         copies[0].AsStringId().IsStringId.Should().BeTrue();
         copies[0].AsStringId().Id.Should().Be("1");
     }
+
+    [Fact]
+    public void A_copy_reads_a_treatment_as_the_pull_does_with_the_dose_it_could_not_read() =>
+        UpstreamCopy.Parse("""[{"_id":"1","eventType":"Correction Bolus","insulin":"2,5"}]""")!.Single()
+            .Read<Treatment>().UnreadDoses.Should().Be(UnreadDoses.Insulin);
 }

@@ -85,7 +85,6 @@ public class BatteryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Battery readings for the specified period</returns>
     [HttpGet("readings")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<BatteryReading>), 200)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -122,7 +121,6 @@ public class BatteryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Battery statistics for the specified period</returns>
     [HttpGet("statistics")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<BatteryStatistics>), 200)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -160,7 +158,6 @@ public class BatteryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Charge cycles for the specified period</returns>
     [HttpGet("cycles")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<ChargeCycle>), 200)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -199,7 +196,6 @@ public class BatteryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>List of device identifiers</returns>
     [HttpGet("devices")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<string>), 200)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]

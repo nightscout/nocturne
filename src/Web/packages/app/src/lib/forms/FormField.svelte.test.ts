@@ -11,7 +11,7 @@ function inputLabelled(label: string): HTMLInputElement {
 
 describe("FormField", () => {
   it("pairs the label with the control via a generated id", async () => {
-    render(FormFieldHarness, { label: "Username" });
+    await render(FormFieldHarness, { label: "Username" });
 
     const input = page.getByLabelText("Username");
     await expect.element(input).toBeInTheDocument();
@@ -22,14 +22,14 @@ describe("FormField", () => {
   });
 
   it("uses an explicit id when given one", async () => {
-    render(FormFieldHarness, { label: "Username", id: "login-username" });
+    await render(FormFieldHarness, { label: "Username", id: "login-username" });
 
     const el = inputLabelled("Username");
     expect(el.id).toBe("login-username");
   });
 
   it("generates a distinct id per instance", async () => {
-    render(FormFieldHarness, { label: "Username", second: "Display name" });
+    await render(FormFieldHarness, { label: "Username", second: "Display name" });
 
     const first = inputLabelled("Username");
     const second = inputLabelled("Display name");
@@ -38,7 +38,7 @@ describe("FormField", () => {
   });
 
   it("marks the control required and says so to assistive tech", async () => {
-    render(FormFieldHarness, { label: "Username", required: true });
+    await render(FormFieldHarness, { label: "Username", required: true });
 
     const el = inputLabelled("Username");
     expect(el.required).toBe(true);
@@ -46,7 +46,7 @@ describe("FormField", () => {
   });
 
   it("describes the control with its hint when valid", async () => {
-    render(FormFieldHarness, {
+    await render(FormFieldHarness, {
       label: "Username",
       description: "3-32 characters.",
     });
@@ -59,7 +59,7 @@ describe("FormField", () => {
   });
 
   it("marks the control invalid and describes it with the message", async () => {
-    render(FormFieldHarness, {
+    await render(FormFieldHarness, {
       label: "Username",
       description: "3-32 characters.",
       issues: ["That username is taken"],
@@ -76,7 +76,7 @@ describe("FormField", () => {
   });
 
   it("announces the message as an alert", async () => {
-    render(FormFieldHarness, {
+    await render(FormFieldHarness, {
       label: "Username",
       issues: ["That username is taken"],
     });
@@ -86,7 +86,7 @@ describe("FormField", () => {
   });
 
   it("accepts SvelteKit form issue objects", async () => {
-    render(FormFieldHarness, {
+    await render(FormFieldHarness, {
       label: "Username",
       issues: [{ message: "Required" }],
     });

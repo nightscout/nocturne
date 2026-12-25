@@ -34,6 +34,7 @@ public class CreateAlertRuleRequestValidator : AbstractValidator<CreateAlertRule
         RuleFor(x => x.Description).MaximumLength(2000).When(x => x.Description is not null);
         RuleFor(x => x.ConditionType).IsInEnum();
         RuleFor(x => x.Severity).IsInEnum().When(x => x.Severity is not null);
+        RuleForEach(x => x.Channels).NotNull();
         RuleFor(x => x.AutoResolveParams).NotNull()
             .When(x => x.AutoResolveEnabled)
             .WithMessage("AutoResolveParams is required when AutoResolveEnabled is true");

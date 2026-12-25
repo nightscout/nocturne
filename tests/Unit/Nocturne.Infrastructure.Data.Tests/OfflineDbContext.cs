@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace Nocturne.Infrastructure.Data.Tests;
 
 /// <summary>

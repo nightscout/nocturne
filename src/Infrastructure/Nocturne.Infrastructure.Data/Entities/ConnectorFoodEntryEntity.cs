@@ -67,6 +67,7 @@ public class ConnectorFoodEntryEntity : ITenantScoped, ISystemTimestamped
     /// </summary>
     [Column("meal_name")]
     [MaxLength(ColumnLengths.ConnectorFoodEntry.MealName)]
+    [FitToColumn]
     public string MealName { get; set; } = string.Empty;
 
     /// <summary>
@@ -116,6 +117,7 @@ public class ConnectorFoodEntryEntity : ITenantScoped, ISystemTimestamped
     /// </summary>
     [Column("serving_description")]
     [MaxLength(ColumnLengths.ConnectorFoodEntry.ServingDescription)]
+    [FitToColumn]
     public string? ServingDescription { get; set; }
 
     /// <summary>

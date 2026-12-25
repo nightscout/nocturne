@@ -66,7 +66,9 @@ rule without it, by the number of minutes you set.
 A gap in readings does **not** reset the clock. Only a reading where the
 condition is false does.
 
-A glucose rule is checked when a reading arrives. If readings stop while a
+A glucose rule is checked when a reading arrives. A rule that uses the target range
+in your profile is also checked when that range changes, if the newest reading is not
+too old. If readings stop while a
 clock is running, nothing checks the rule until the next reading. When that
 reading arrives and the condition is still true, the time without readings
 counts towards the clock, so the rule can alert on the very first reading back.

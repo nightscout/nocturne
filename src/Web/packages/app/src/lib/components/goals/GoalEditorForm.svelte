@@ -166,7 +166,8 @@
       {isOwner}
       {granted}
       onpreset={({ preset, listed }) =>
-        (draft = draftOfPreset(preset, listed.fact, glucoseUnits.current))}
+        (draft = draftOfPreset(preset, listed.fact, glucoseUnits.current))
+      }
       onfact={(fact) => (draft = draftOfFact(fact))}
     />
   {/if}
@@ -180,9 +181,9 @@
             <p class="text-sm font-medium" data-testid="goal-measure">{draft.measure.label}</p>
           </div>
           {#if !follows}
-            <Button type="button" variant="ghost" size="sm" onclick={() => (draft = null)}
-              >Change</Button
-            >
+            <Button type="button" variant="ghost" size="sm" onclick={() => (draft = null)}>
+              Change
+            </Button>
           {/if}
         </div>
         {@render fieldError("goal-measure-error", fieldErrors?.measure)}
@@ -266,10 +267,8 @@
 
       <div class="space-y-2 rounded-xl border px-4 py-3" data-testid="goal-preview">
         <p class="text-xs text-muted-foreground">
-          {figure ? measureName(figure) : draft.measure.label}, last {plural(draft.days, [
-            "# day",
-            "# days",
-          ])}
+          {figure ? measureName(figure) : draft.measure.label}, last
+          {plural(draft.days, ["# day", "# days"])}
         </p>
         {#if figureQuery?.error}
           <p class="text-sm" role="alert">
@@ -289,9 +288,9 @@
               figure.value
             )}
             <p class="flex items-baseline gap-1">
-              <span class="text-xl font-semibold tabular-nums" data-testid="goal-preview-value"
-                >{now.value}</span
-              >
+              <span class="text-xl font-semibold tabular-nums" data-testid="goal-preview-value">
+                {now.value}
+              </span>
               <span class="text-xs text-muted-foreground">{now.unit} now</span>
             </p>
           {/if}

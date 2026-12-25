@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.Core.Models;
 using Xunit;
 
 namespace Nocturne.Widget.Contracts.Tests;
@@ -6,16 +7,16 @@ namespace Nocturne.Widget.Contracts.Tests;
 public class AlarmHubEventsTests
 {
     [Theory]
-    [InlineData("alarm", false, false)]
-    [InlineData("urgent_alarm", true, false)]
-    [InlineData("clear_alarm", false, true)]
-    [InlineData("engine_alarm", false, false)]
-    [InlineData("engine_urgent_alarm", true, false)]
-    [InlineData("engine_clear_alarm", false, true)]
-    public void Each_event_maps_to_its_alarm_kind(string eventName, bool urgent, bool cleared)
+    [InlineData(HubEvent.Alarm, false, false)]
+    [InlineData(HubEvent.UrgentAlarm, true, false)]
+    [InlineData(HubEvent.ClearAlarm, false, true)]
+    [InlineData(HubEvent.EngineAlarm, false, false)]
+    [InlineData(HubEvent.EngineUrgentAlarm, true, false)]
+    [InlineData(HubEvent.EngineClearAlarm, false, true)]
+    public void Each_event_maps_to_its_alarm_kind(HubEvent hubEvent, bool urgent, bool cleared)
     {
-        AlarmHubEvents.Kinds.Should().ContainKey(eventName);
-        AlarmHubEvents.Kinds[eventName].Should().Be(new AlarmEventKind(urgent, cleared));
+        AlarmHubEvents.Kinds.Should().ContainKey(hubEvent);
+        AlarmHubEvents.Kinds[hubEvent].Should().Be(new AlarmEventKind(urgent, cleared));
     }
 
     [Fact]
@@ -25,16 +26,16 @@ public class AlarmHubEventsTests
     }
 
     [Theory]
-    [InlineData("alarm", 1, false)]
-    [InlineData("alarm", 2, true)]
-    [InlineData("alarm", 3, true)]
-    [InlineData("engine_alarm", 1, false)]
-    [InlineData("engine_alarm", 2, true)]
-    [InlineData("engine_urgent_alarm", 1, true)]
-    [InlineData("urgent_alarm", 0, true)]
-    [InlineData("engine_urgent_alarm", 0, true)]
-    public void An_alarm_is_urgent_by_its_event_or_by_its_level(string eventName, int level, bool urgent)
+    [InlineData(HubEvent.Alarm, 1, false)]
+    [InlineData(HubEvent.Alarm, 2, true)]
+    [InlineData(HubEvent.Alarm, 3, true)]
+    [InlineData(HubEvent.EngineAlarm, 1, false)]
+    [InlineData(HubEvent.EngineAlarm, 2, true)]
+    [InlineData(HubEvent.EngineUrgentAlarm, 1, true)]
+    [InlineData(HubEvent.UrgentAlarm, 0, true)]
+    [InlineData(HubEvent.EngineUrgentAlarm, 0, true)]
+    public void An_alarm_is_urgent_by_its_event_or_by_its_level(HubEvent hubEvent, int level, bool urgent)
     {
-        AlarmHubEvents.Kinds[eventName].IsUrgent(level).Should().Be(urgent);
+        AlarmHubEvents.Kinds[hubEvent].IsUrgent(level).Should().Be(urgent);
     }
 }

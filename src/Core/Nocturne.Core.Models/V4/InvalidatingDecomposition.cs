@@ -10,6 +10,7 @@ public sealed class InvalidatingDecomposition<TRecord> : DecompositionResult
     private readonly HashSet<TRecord> _invalidated = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<TRecord> _refused = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<TRecord> _superseded = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TRecord, string> _rejected = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The records sent with <c>isValid: false</c> that deleted the live record their id names.</summary>
     public IReadOnlySet<TRecord> Invalidated => _invalidated;
@@ -24,6 +25,11 @@ public sealed class InvalidatingDecomposition<TRecord> : DecompositionResult
     /// Every version of a document except the one written, or except the last one when no version carries a store.
     /// </summary>
     public IReadOnlySet<TRecord> Superseded => _superseded;
+
+    /// <summary>The records the store refuses however often they are sent, each with why, fit to show the client.</summary>
+    public IReadOnlyDictionary<TRecord, string> Rejected => _rejected;
+
+    public void Reject(TRecord record, string reason) => _rejected.TryAdd(record, reason);
 
     public void AddInvalidated(TRecord record) => _invalidated.Add(record);
 

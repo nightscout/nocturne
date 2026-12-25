@@ -12,7 +12,13 @@
   import StaticFrame, { staticPadding } from "./StaticFrame.svelte";
   import StaticStackedBar from "./StaticStackedBar.svelte";
 
-  type Row = ComparisonBar & { label: string; aText: string; bText: string; deltaText: string; verdict: "better" | "worse" | null };
+  type Row = ComparisonBar & {
+    label: string;
+    aText: string;
+    bText: string;
+    deltaText: string;
+    verdict: "better" | "worse" | null;
+  };
 
   interface Props {
     still: StaticRender;
@@ -23,7 +29,10 @@
     groups: { name: string; rows: ReportRow[] }[];
     rowOf: (row: ReportRow) => Row;
     columns: { label: string; a: string; b: string; delta: string };
-    /** The host's words for the last line when rows are left out: how many the image does not show. No line without it. */
+    /**
+     * The host's words for the last line when rows are left out: how many the image does not show.
+     * No line without it.
+     */
     moreRows?: (count: number) => string;
   }
 
@@ -48,7 +57,10 @@
 
   /** Each line under the bars at its y: group headings and rows, until the image is full. */
   function lines(height: number) {
-    const placed: ({ kind: "heading"; name: string; y: number } | { kind: "row"; row: Row; y: number })[] = [];
+    const placed: (
+      | { kind: "heading"; name: string; y: number }
+      | { kind: "row"; row: Row; y: number }
+    )[] = [];
     let y = TOP + 22;
     let left = 0;
     for (const group of groups) {
@@ -70,7 +82,14 @@
   }
 
   const verdictColor = (verdict: Row["verdict"]) =>
-    paint(theme, verdict === "better" ? "var(--status-normal)" : verdict === "worse" ? "var(--status-critical)" : "var(--foreground)");
+    paint(
+      theme,
+      verdict === "better"
+        ? "var(--status-normal)"
+        : verdict === "worse"
+          ? "var(--status-critical)"
+          : "var(--foreground)"
+    );
 </script>
 
 <Chart ssr width={still.width} height={still.height} data={[]} {padding}>
@@ -86,40 +105,158 @@
       <StaticFrame {theme} {title} {context} />
       {#each sides as side, i (side.side)}
         {@const x = i * (half + 24)}
-        <Text x={x} y={12} value={side.name} fill={text.foreground} fontSize={13} style={text.strong} />
-        <StaticStackedBar {theme} {locale} segments={side.segments} x={x} y={22} width={half} height={16} />
+        <Text
+          {x}
+          y={12}
+          value={side.name}
+          fill={text.foreground}
+          fontSize={13}
+          style={text.strong}
+        />
+        <StaticStackedBar
+          {theme}
+          {locale}
+          segments={side.segments}
+          {x}
+          y={22}
+          width={half}
+          height={16}
+        />
       {/each}
 
-      <Text x={0} y={TOP + 12} value={columns.label} fill={text.muted} fontSize={11} style={text.strong} />
-      <Text x={aRight} y={TOP + 12} value={columns.a} textAnchor="end" fill={text.muted} fontSize={11} style={text.strong} />
-      <Text x={bRight} y={TOP + 12} value={columns.b} textAnchor="end" fill={text.muted} fontSize={11} style={text.strong} />
-      <Text x={W} y={TOP + 12} value={columns.delta} textAnchor="end" fill={text.muted} fontSize={11} style={text.strong} />
+      <Text
+        x={0}
+        y={TOP + 12}
+        value={columns.label}
+        fill={text.muted}
+        fontSize={11}
+        style={text.strong}
+      />
+      <Text
+        x={aRight}
+        y={TOP + 12}
+        value={columns.a}
+        textAnchor="end"
+        fill={text.muted}
+        fontSize={11}
+        style={text.strong}
+      />
+      <Text
+        x={bRight}
+        y={TOP + 12}
+        value={columns.b}
+        textAnchor="end"
+        fill={text.muted}
+        fontSize={11}
+        style={text.strong}
+      />
+      <Text
+        x={W}
+        y={TOP + 12}
+        value={columns.delta}
+        textAnchor="end"
+        fill={text.muted}
+        fontSize={11}
+        style={text.strong}
+      />
       <Line x1={0} x2={W} y1={TOP + 20} y2={TOP + 20} stroke={text.border} />
 
       {#each layout.placed as line, i (i)}
         {#if line.kind === "heading"}
-          <Text x={0} y={line.y} value={line.name.toUpperCase()} fill={text.muted} fontSize={11} style={text.strong} />
+          <Text
+            x={0}
+            y={line.y}
+            value={line.name.toUpperCase()}
+            fill={text.muted}
+            fontSize={11}
+            style={text.strong}
+          />
         {:else}
           {@const row = line.row}
           {@const mid = (barLeft + barRight) / 2}
           {@const reach = ((barRight - barLeft) * row.barWidth) / 100}
-          <Text x={0} y={line.y} value={row.label} fill={text.foreground} fontSize={13} style={text.font} />
-          <Text x={aRight} y={line.y} value={row.aText} textAnchor="end" fill={text.muted} fontSize={13} style={text.font} />
-          <Text x={bRight} y={line.y} value={row.bText} textAnchor="end" fill={text.foreground} fontSize={13} style={text.strong} />
-          <Rect x={barLeft} y={line.y - 8} width={barRight - barLeft} height={8} rx={4} fill={paint(theme, "var(--muted)")} />
+          <Text
+            x={0}
+            y={line.y}
+            value={row.label}
+            fill={text.foreground}
+            fontSize={13}
+            style={text.font}
+          />
+          <Text
+            x={aRight}
+            y={line.y}
+            value={row.aText}
+            textAnchor="end"
+            fill={text.muted}
+            fontSize={13}
+            style={text.font}
+          />
+          <Text
+            x={bRight}
+            y={line.y}
+            value={row.bText}
+            textAnchor="end"
+            fill={text.foreground}
+            fontSize={13}
+            style={text.strong}
+          />
+          <Rect
+            x={barLeft}
+            y={line.y - 8}
+            width={barRight - barLeft}
+            height={8}
+            rx={4}
+            fill={paint(theme, "var(--muted)")}
+          />
           <Line x1={mid} x2={mid} y1={line.y - 8} y2={line.y} stroke={text.border} />
           {#if row.bar === "up"}
-            <Rect x={mid} y={line.y - 8} width={reach} height={8} rx={4} fill={verdictColor(row.verdict)} />
+            <Rect
+              x={mid}
+              y={line.y - 8}
+              width={reach}
+              height={8}
+              rx={4}
+              fill={verdictColor(row.verdict)}
+            />
           {:else if row.bar === "down"}
-            <Rect x={mid - reach} y={line.y - 8} width={reach} height={8} rx={4} fill={verdictColor(row.verdict)} />
+            <Rect
+              x={mid - reach}
+              y={line.y - 8}
+              width={reach}
+              height={8}
+              rx={4}
+              fill={verdictColor(row.verdict)}
+            />
           {:else}
-            <Rect x={mid - 1} y={line.y - 8} width={2} height={8} fill={verdictColor(row.verdict)} />
+            <Rect
+              x={mid - 1}
+              y={line.y - 8}
+              width={2}
+              height={8}
+              fill={verdictColor(row.verdict)}
+            />
           {/if}
-          <Text x={W} y={line.y} value={row.deltaText} textAnchor="end" fill={verdictColor(row.verdict)} fontSize={13} style={text.strong} />
+          <Text
+            x={W}
+            y={line.y}
+            value={row.deltaText}
+            textAnchor="end"
+            fill={verdictColor(row.verdict)}
+            fontSize={13}
+            style={text.strong}
+          />
         {/if}
       {/each}
       {#if layout.left > 0 && moreRows}
-        <Text x={0} y={chart.height - 4} value={moreRows(layout.left)} fill={text.muted} fontSize={12} style={text.font} />
+        <Text
+          x={0}
+          y={chart.height - 4}
+          value={moreRows(layout.left)}
+          fill={text.muted}
+          fontSize={12}
+          style={text.font}
+        />
       {/if}
     </Canvas>
   {/snippet}

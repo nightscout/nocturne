@@ -42,8 +42,8 @@
         <RadioTower class="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="min-w-0 flex-1">
           {#if fallback.fromChannelType}
-            {name(fallback.channelType)} got this alert because {name(fallback.fromChannelType)} uses
-            Nocturne Relay, which did not send it.
+            {name(fallback.channelType)} got this alert because
+            {name(fallback.fromChannelType)} uses Nocturne Relay, which did not send it.
           {:else}
             {name(fallback.channelType)} got this alert because Nocturne Relay did not send it.
           {/if}

@@ -27,6 +27,63 @@ internal static class RedactionCoverage
 
     public static T Populated<T>() where T : new() => (T)Populate(typeof(T), 0)!;
 
+    /// <summary>
+    /// <see cref="Populated{T}"/> with a value of its own in every property that is not a collection of scalars, so
+    /// that a value copied from the wrong property shows. A bool stays true, and the properties of one enum type repeat
+    /// once its values run out.
+    /// </summary>
+    public static T PopulatedDistinct<T>() where T : new()
+    {
+        var root = Populated<T>();
+        var next = 1;
+        var enumsUsed = new Dictionary<Type, int>();
+        Walk(root!);
+        return root;
+
+        void Walk(object value)
+        {
+            if (value is IEnumerable items)
+            {
+                foreach (var item in items)
+                    if (item is not null && !IsScalar(item.GetType()))
+                        Walk(item);
+                return;
+            }
+
+            foreach (var property in Served(value.GetType()))
+            {
+                if (property.GetValue(value) is not { } child)
+                    continue;
+                if (!IsScalar(child.GetType()))
+                    Walk(child);
+                else if (property.CanWrite)
+                    property.SetValue(value, Distinct(child));
+            }
+        }
+
+        object Distinct(object value)
+        {
+            var type = value.GetType();
+            if (value is bool)
+                return value;
+            next++;
+            if (value is string)
+                return $"text {next}";
+            if (value is Guid)
+                return new Guid(next, 0, 0, new byte[8]);
+            if (type.IsEnum)
+            {
+                var set = Enum.GetValues(type).Cast<object>().Where(Holds).ToList();
+                var used = enumsUsed.GetValueOrDefault(type);
+                enumsUsed[type] = used + 1;
+                return set[^(1 + used % set.Count)];
+            }
+            if (type.IsPrimitive || type == typeof(decimal))
+                return Convert.ChangeType(next, type);
+            throw new InvalidOperationException($"No distinct value for {type.Name}; teach {nameof(PopulatedDistinct)} its shape.");
+        }
+    }
+
     /// <param name="types">The types whose properties the guard is responsible for.</param>
     /// <param name="allowed">Properties served whatever the caller's scopes, as <c>Type.Property</c>.</param>
     public static void AssertWithheld(object root, IReadOnlyCollection<Type> types, IReadOnlyCollection<string> allowed)
@@ -78,7 +135,35 @@ internal static class RedactionCoverage
         }
     }
 
-    private static bool Holds(object? value) => value switch
+    /// <summary>The properties under <paramref name="root"/> that hold a value anywhere, as <c>Type.Property</c>.</summary>
+    public static IReadOnlySet<string> Held(object root)
+    {
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        Walk(root);
+        return held;
+
+        void Walk(object? value)
+        {
+            if (value is null || IsScalar(value.GetType()))
+                return;
+            if (value is IEnumerable items)
+            {
+                foreach (var item in items)
+                    Walk(item);
+                return;
+            }
+
+            foreach (var property in Served(value.GetType()))
+            {
+                var child = property.GetValue(value);
+                if (Holds(child))
+                    held.Add($"{value.GetType().Name}.{property.Name}");
+                Walk(child);
+            }
+        }
+    }
+
+    internal static bool Holds(object? value) => value switch
     {
         null => false,
         string text => text.Length > 0,
@@ -91,7 +176,7 @@ internal static class RedactionCoverage
     /// Every property the serialiser can write out: get-only and computed ones included, and those
     /// ignored only when null or default, which are served whenever they hold something.
     /// </summary>
-    private static IEnumerable<PropertyInfo> Served(Type type) =>
+    internal static IEnumerable<PropertyInfo> Served(Type type) =>
         type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanRead && p.GetIndexParameters().Length == 0
                 && p.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition is not JsonIgnoreCondition.Always);
@@ -176,7 +261,7 @@ internal static class RedactionCoverage
     private static readonly Type[] DictionaryTypes =
         [typeof(Dictionary<,>), typeof(IDictionary<,>), typeof(IReadOnlyDictionary<,>)];
 
-    private static bool IsScalar(Type type) =>
+    internal static bool IsScalar(Type type) =>
         type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal)
         || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(DateOnly)
         || type == typeof(TimeOnly) || type == typeof(TimeSpan) || type == typeof(Guid)

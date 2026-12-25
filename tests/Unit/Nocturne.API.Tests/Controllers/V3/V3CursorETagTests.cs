@@ -92,10 +92,10 @@ public class V3CursorETagTests
 
         var okResult = result.Should().BeOfType<OkObjectResult>().Subject;
         var envelope = okResult.Value.Should()
-            .BeAssignableTo<IDictionary<string, object>>()
+            .BeOfType<V3Envelope<object>>()
             .Subject;
-        envelope["status"].Should().Be(200);
-        envelope.Should().ContainKey("result");
+        envelope.Status.Should().Be(200);
+        envelope.Result.Should().BeAssignableTo<IEnumerable<object>>().Which.Should().ContainSingle();
     }
 
     [Fact]

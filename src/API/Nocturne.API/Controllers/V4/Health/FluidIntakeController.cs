@@ -85,7 +85,6 @@ public class FluidIntakeController(IFluidIntakeService fluidIntakeService)
     /// <param name="id">Record ID</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("{id}")]
-    [RemoteQuery]
     [RequireScope(Scope.FoodRead)]
     [ProducesResponseType(typeof(FluidIntake), 200)]
     [ProducesResponseType(404)]

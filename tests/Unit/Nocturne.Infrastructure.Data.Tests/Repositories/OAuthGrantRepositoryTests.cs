@@ -195,10 +195,12 @@ public class OAuthGrantRepositoryTests : IDisposable
         var target = await CreateAsync(Direct(_member, "h1"));
         var spared = await CreateAsync(Direct(_member, "h2"));
         var tokens = Tokens();
-        var live = await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, target, "t1", Now.AddDays(90)), CancellationToken.None);
         var rotated = await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, target, "t0", Now.AddDays(90)), CancellationToken.None);
-        var sparedToken = await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, spared, "t2", Now.AddDays(90)), CancellationToken.None);
-        (await tokens.TryRotateRefreshTokenAsync(rotated, live, Now.AddMinutes(-1), CancellationToken.None)).Should().BeTrue();
+        await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, spared, "t2", Now.AddDays(90)), CancellationToken.None);
+        (await tokens.RedeemRefreshTokenAsync(
+                rotated, new NewOAuthRefreshToken(_tenant, target, "t1", Now.AddDays(90)),
+                new RefreshReuseGrace(TimeSpan.Zero, 0), Now.AddMinutes(-1), CancellationToken.None))
+            .Should().Be(RefreshTokenStanding.Live);
 
         await using (var unit = DbUnitOfWork.Own(_db.CreateContext()))
         {
@@ -214,11 +216,32 @@ public class OAuthGrantRepositoryTests : IDisposable
 
         (await GetAsync(target)).RevokedAt.Should().Be(Now);
         (await GetAsync(spared)).RevokedAt.Should().Be(Now);
-        (await tokens.GetRefreshTokenAsync(live, CancellationToken.None))!.RevokedAt.Should().Be(Now);
-        (await tokens.GetRefreshTokenAsync(rotated, CancellationToken.None))!.RevokedAt
+        (await tokens.FindRefreshTokenAsync("t1", CancellationToken.None))!.RevokedAt.Should().Be(Now);
+        (await tokens.FindRefreshTokenAsync("t0", CancellationToken.None))!.RevokedAt
             .Should().Be(Now.AddMinutes(-1), "a rotation's stamp is not overwritten");
-        (await tokens.GetRefreshTokenAsync(sparedToken, CancellationToken.None))!.RevokedAt
+        (await tokens.FindRefreshTokenAsync("t2", CancellationToken.None))!.RevokedAt
             .Should().BeNull("only the grants named lose their tokens");
+    }
+
+    [Fact]
+    public async Task ARevokeCommitsWhenASweepDeletesTheGrantsExpiredTokenBeforeItsSave()
+    {
+        var target = await CreateAsync(Direct(_member, "h1"));
+        var tokens = Tokens();
+        await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, target, "expired", Now.AddHours(-2)), CancellationToken.None);
+        await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, target, "live", Now.AddDays(90)), CancellationToken.None);
+
+        await using (var unit = DbUnitOfWork.Own(_db.CreateContext()))
+        {
+            await new OAuthGrantRepository(unit).RevokeAsync([target], Now, CancellationToken.None);
+            await new OAuthTokenRepository(unit).RevokeRefreshTokensOfGrantsAsync([target], Now, CancellationToken.None);
+            (await tokens.DeleteExpiredRefreshTokensAsync(_tenant, Now.AddHours(-1), batchSize: 10, CancellationToken.None)).Should().Be(1);
+
+            await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), CancellationToken.None);
+        }
+
+        (await GetAsync(target)).RevokedAt.Should().Be(Now);
+        (await tokens.FindRefreshTokenAsync("live", CancellationToken.None))!.RevokedAt.Should().Be(Now);
     }
 
     [Fact]

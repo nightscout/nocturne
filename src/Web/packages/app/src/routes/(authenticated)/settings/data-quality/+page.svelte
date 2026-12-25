@@ -182,7 +182,8 @@
             id="compression-low-detection"
             checked={detectionEnabled}
             onCheckedChange={(checked: boolean) =>
-              save({ compressionLowDetection: { enabled: checked } })}
+              save({ compressionLowDetection: { enabled: checked } })
+            }
           />
         </div>
 
@@ -220,7 +221,8 @@
             id="sensor-change-detection"
             checked={sensorChangeDetectionEnabled}
             onCheckedChange={(checked: boolean) =>
-              save({ sensorChangeDetection: { enabled: checked } })}
+              save({ sensorChangeDetection: { enabled: checked } })
+            }
           />
         </div>
 

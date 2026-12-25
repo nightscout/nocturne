@@ -40,4 +40,49 @@ public sealed record RecordTypeChange(
     IReadOnlyList<object> Deleted)
 {
     public bool HasRecords => Created.Count + Updated.Count + Deleted.Count > 0;
+
+    /// <summary>
+    /// The records the write left as copies that reads hide, whether it wrote them or only replaced them
+    /// as the record shown. Those it wrote are in the lists too: a subscriber that keeps what reads show
+    /// removes them, and one that reacts to every row does not look here.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Hidden { get; init; } = [];
+
+    /// <summary>
+    /// The created records the write linked into a duplicate group that held another record already, whether
+    /// reads hide them or show them in its place. Clients may hold that group, also where the writer cannot read it.
+    /// A group whose other live records v1 and v3 never serve is one no client holds, so it is not counted, and neither
+    /// is one a backfill started while the write was under way, as a backfill tells no client.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Joined { get; init; } = [];
+
+    /// <summary>
+    /// The records of <see cref="Deleted"/> that reads already hid as copies. The records that reads show in place of
+    /// deleted ones are in <see cref="Updated"/>.
+    /// </summary>
+    public IReadOnlyCollection<Guid> DeletedCopies { get; init; } = [];
+
+    /// <summary>
+    /// The records of <see cref="Updated"/> as they were stored before the write, where the store kept them. One may be
+    /// a row the writer's history clamp hides, so a subscriber sends none of them to a client.
+    /// </summary>
+    public IReadOnlyList<object> Vacated { get; init; } = [];
+
+    /// <summary>
+    /// The records of <see cref="Hidden"/> the write only replaced, for a type whose clients hold a record
+    /// under another id than its row's (<see cref="Nocturne.Core.Models.StateSpan"/>); empty for every other.
+    /// </summary>
+    public IReadOnlyList<object> Replaced { get; init; } = [];
+
+    /// <summary>
+    /// The updated records a live write changed without being given them: the state spans another one ended or
+    /// released. The caller of the write knows of the records it gave, and learns of these only here.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Settled { get; init; } = [];
+
+    /// <summary>
+    /// Whether the created and updated records are stored rows that reads show again, such as a restored one,
+    /// rather than rows someone wrote or changed.
+    /// </summary>
+    public bool Reannounced { get; init; }
 }

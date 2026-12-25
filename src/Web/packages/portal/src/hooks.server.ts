@@ -1,8 +1,8 @@
-import type { Handle } from '@sveltejs/kit/hooks';
-import { runWithLocale, loadLocales } from 'wuchale/load-utils/server';
-import * as main from '../../../locales/main.loader.server.svelte.js';
-import * as js from '../../../locales/js.loader.server.js';
-import { locales } from '../../../locales/data.js';
+import type { Handle } from "@sveltejs/kit/hooks";
+import { runWithLocale, loadLocales } from "wuchale/load-utils/server";
+import * as main from "../../../locales/main.loader.server.svelte.js";
+import * as js from "../../../locales/js.loader.server.js";
+import { locales } from "../../../locales/data.js";
 
 // The portal is fully prerendered, so this hook only runs at build time.
 // Without loaded catalogs the wuchale runtime cannot resolve any message
@@ -13,4 +13,4 @@ await loadLocales(main.key, main.loadCount, main.loadCatalog, locales);
 await loadLocales(js.key, js.loadCount, js.loadCatalog, locales);
 
 export const handle: Handle = async ({ event, resolve }) =>
-  await runWithLocale('en', () => resolve(event));
+  await runWithLocale("en", () => resolve(event));

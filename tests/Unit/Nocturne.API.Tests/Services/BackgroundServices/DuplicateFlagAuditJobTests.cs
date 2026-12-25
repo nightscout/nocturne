@@ -30,7 +30,7 @@ public class DuplicateFlagAuditJobTests
         var outcome = await RunAsync(active: true);
 
         _logger.Warnings.Should().HaveCount(2);
-        _logger.Warnings.Should().ContainSingle(m => m.Contains("SensorGlucose")
+        _logger.Warnings.Should().ContainSingle(m => m.Contains("tenant t in SensorGlucose")
             && m.Contains("3 flagged with no non-primary link") && m.Contains("5 with a non-primary link not flagged")
             && m.Contains("8 repaired"));
         _logger.Warnings.Should().ContainSingle(m => m.Contains("StateSpan") && m.Contains("0 repaired"));
@@ -45,6 +45,7 @@ public class DuplicateFlagAuditJobTests
         var outcome = await RunAsync(active: true);
 
         _logger.Entries.Should().OnlyContain(e => e.Level <= LogLevel.Debug);
+        _logger.Messages.Should().ContainSingle().Which.Should().Contain("agree with their links for tenant t");
         outcome.Should().Be(JobOutcome.Resume(null, Now + TimeSpan.FromDays(1)));
     }
 
@@ -68,8 +69,8 @@ public class DuplicateFlagAuditJobTests
     private async Task<JobOutcome> RunAsync(bool active)
     {
         await using var services = new ServiceCollection().AddSingleton(_dedup.Object).BuildServiceProvider();
-        var tenant = new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false);
+        var context = new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false);
         return await new DuplicateFlagAuditJob(_logger)
-            .RunAsync(new JobRun(tenant, null, 0, services, Now), CancellationToken.None);
+            .RunAsync(new JobRun(context, null, 0, services, Now), CancellationToken.None);
     }
 }

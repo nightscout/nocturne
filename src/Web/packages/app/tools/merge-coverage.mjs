@@ -8,10 +8,11 @@
 // It writes the report only when it read all <shard-count> of them: a partial merge would read as a
 // lower figure, so the coverage job marks the app incomplete instead.
 //
-// Run from this package: Cobertura paths are relative to it, like vitest's own report. The istanbul
-// libraries are the ones @vitest/coverage-v8 writes its reports with.
+// Run from this package: Cobertura paths are relative to it, like vitest's own report.
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import libCoverage from "istanbul-lib-coverage";
+import libReport from "istanbul-lib-report";
+import reports from "istanbul-reports";
 
 const [outDir, shardCount, ...inputs] = process.argv.slice(2);
 const expected = Number(shardCount);
@@ -21,11 +22,6 @@ if (!outDir || !Number.isInteger(expected) || expected < 1) {
   );
   process.exit(2);
 }
-
-const require = createRequire(import.meta.resolve("@vitest/coverage-v8"));
-const libCoverage = require("istanbul-lib-coverage");
-const libReport = require("istanbul-lib-report");
-const reports = require("istanbul-reports");
 
 const sameMaps = (a, b) =>
   JSON.stringify([a.statementMap, a.fnMap, a.branchMap]) ===

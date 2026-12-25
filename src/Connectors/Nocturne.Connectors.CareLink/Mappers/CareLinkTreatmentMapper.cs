@@ -38,7 +38,9 @@ public static class CareLinkTreatmentMapper
     /// </summary>
     private const int MaxAutoBasalIntervalMinutes = DefaultAutoBasalIntervalMinutes + 1;
 
-    public static List<Bolus> MapBoluses(CareLinkData data, double pumpOffsetMs)
+    /// <param name="withoutAmount">Takes the times of the boluses left out because no delivered amount is known.</param>
+    public static List<Bolus> MapBoluses(
+        CareLinkData data, double pumpOffsetMs, ICollection<DateTime>? withoutAmount = null)
     {
         if (data.Markers is not { Count: > 0 })
             return [];
@@ -54,7 +56,10 @@ public static class CareLinkTreatmentMapper
 
             var bolusType = MapBolusType(marker.BolusType);
             if (!DeliveredAmountKnown(marker, bolusType))
+            {
+                withoutAmount?.Add(timestamp.Value);
                 continue;
+            }
 
             var programmed = (marker.ProgrammedFastAmount ?? 0) + (marker.ProgrammedExtendedAmount ?? 0);
             var delivered = (marker.DeliveredFastAmount ?? 0) + (marker.DeliveredExtendedAmount ?? 0);
@@ -72,13 +77,18 @@ public static class CareLinkTreatmentMapper
                 Timestamp = timestamp.Value,
                 Device = deviceName,
                 Insulin = delivered,
-                Programmed = programmed,
+                Programmed = ProgrammedAmountKnown(marker, bolusType) ? programmed : null,
                 Delivered = delivered,
                 BolusType = bolusType,
                 Automatic = automatic,
                 Kind = automatic ? BolusKind.Algorithm : BolusKind.Manual,
                 Duration = bolusType is BolusType.Square or BolusType.Dual
-                    ? marker.ProgrammedDuration
+                    ? Bolus.RanFor(marker.ProgrammedDuration, marker.DeliveredExtendedAmount, marker.ProgrammedExtendedAmount)
+                    : null,
+                // Left out when the extended part is not reported: an immediate part equal to the whole would read
+                // as a bolus that is complete.
+                ImmediateInsulin = bolusType is BolusType.Dual && marker.DeliveredExtendedAmount is not null
+                    ? marker.DeliveredFastAmount
                     : null,
                 SyncIdentifier = $"carelink:insulin:{idPart}:{mills}",
             });
@@ -197,6 +207,17 @@ public static class CareLinkTreatmentMapper
         BolusType.Square => marker.DeliveredExtendedAmount is not null,
         BolusType.Dual => marker.DeliveredFastAmount is not null || marker.DeliveredExtendedAmount is not null,
         _ => marker.DeliveredFastAmount is not null,
+    };
+
+    /// <summary>
+    /// Whether every part a bolus of <paramref name="bolusType"/> delivers through has a programmed amount. One
+    /// part of a dual bolus alone would read as a smaller bolus that is complete.
+    /// </summary>
+    private static bool ProgrammedAmountKnown(CareLinkMarker marker, BolusType bolusType) => bolusType switch
+    {
+        BolusType.Square => marker.ProgrammedExtendedAmount is not null,
+        BolusType.Dual => marker.ProgrammedFastAmount is not null && marker.ProgrammedExtendedAmount is not null,
+        _ => marker.ProgrammedFastAmount is not null,
     };
 
     private static BolusType MapBolusType(string? bolusType) => bolusType?.ToUpperInvariant() switch

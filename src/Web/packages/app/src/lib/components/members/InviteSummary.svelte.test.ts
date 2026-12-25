@@ -20,14 +20,14 @@ const viewerInvite: JoinInviteInfo = {
 
 describe("InviteSummary", () => {
   it("names the inviter and the site by their display names", async () => {
-    render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
+    await render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
 
     await expect.element(page.getByText("Alex Carer")).toBeVisible();
     await expect.element(page.getByText("Sam's Diabetes").first()).toBeVisible();
   });
 
   it("states the day the invited access ends", async () => {
-    render(InviteSummary, {
+    await render(InviteSummary, {
       props: {
         invite: { ...viewerInvite, accessEndsAt: accessEndInstant("2099-07-14") },
         signedIn: false,
@@ -40,14 +40,14 @@ describe("InviteSummary", () => {
   });
 
   it("states no end when the invited access has none", async () => {
-    render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
+    await render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
 
     await expect.element(page.getByText("Alex Carer")).toBeVisible();
     expect(page.getByText("Your access ends", { exact: false }).elements()).toHaveLength(0);
   });
 
   it("describes the role and what it gives access to", async () => {
-    render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
+    await render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
 
     await expect.element(page.getByText("Viewer", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Blood glucose", { exact: true })).toBeVisible();
@@ -58,7 +58,7 @@ describe("InviteSummary", () => {
   });
 
   it("does not claim a role that can make changes is look-only", async () => {
-    render(InviteSummary, {
+    await render(InviteSummary, {
       props: {
         invite: {
           ...viewerInvite,
@@ -77,7 +77,7 @@ describe("InviteSummary", () => {
   });
 
   it("says only the last 24 hours are visible when the invite is limited", async () => {
-    render(InviteSummary, {
+    await render(InviteSummary, {
       props: {
         invite: { ...viewerInvite, limitTo24Hours: true },
         signedIn: false,
@@ -88,25 +88,25 @@ describe("InviteSummary", () => {
   });
 
   it("leaves out the 24-hour note when the invite shows all history", async () => {
-    render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
+    await render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
 
     await expect.element(page.getByText(/see only the last 24 hours/)).not.toBeInTheDocument();
   });
 
   it("tells a signed-out visitor to choose a sign-in method next", async () => {
-    render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
+    await render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
 
     await expect.element(page.getByText(/choose how to sign in/)).toBeVisible();
   });
 
   it("tells a signed-in visitor to accept next", async () => {
-    render(InviteSummary, { props: { invite: viewerInvite, signedIn: true } });
+    await render(InviteSummary, { props: { invite: viewerInvite, signedIn: true } });
 
     await expect.element(page.getByText(/accept the invite below/)).toBeVisible();
   });
 
   it("says a viewer can mute an alert for themselves, and that others keep getting it", async () => {
-    render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
+    await render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
 
     await expect
       .element(page.getByText(/press Mute for me on an alert to stop it reaching you/))
@@ -116,7 +116,7 @@ describe("InviteSummary", () => {
   });
 
   it("says a member who manages alerts can acknowledge for everyone", async () => {
-    render(InviteSummary, {
+    await render(InviteSummary, {
       props: {
         invite: { ...viewerInvite, acknowledgesForEveryone: true },
         signedIn: false,
@@ -130,7 +130,7 @@ describe("InviteSummary", () => {
   });
 
   it("does not promise alerts beyond an open Nocturne", async () => {
-    render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
+    await render(InviteSummary, { props: { invite: viewerInvite, signedIn: false } });
 
     await expect
       .element(page.getByText(/While Nocturne is open, you will see alerts/))
@@ -139,7 +139,7 @@ describe("InviteSummary", () => {
   });
 
   it("tells the invitee to ask for a new link when the invite grants nothing", async () => {
-    render(InviteSummary, {
+    await render(InviteSummary, {
       props: {
         invite: {
           ...viewerInvite,

@@ -79,7 +79,6 @@ public static class GlucoseStatusClassifierExtensions
 /// <inheritdoc />
 public class GlucoseStatusClassifier : IGlucoseStatusClassifier
 {
-    private readonly TimeSpan _staleAfter;
     private readonly ILogger<GlucoseStatusClassifier> _logger;
 
     public GlucoseStatusClassifier(IConfiguration configuration, ILogger<GlucoseStatusClassifier> logger)
@@ -89,13 +88,12 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
             Low: configuration.GetValue("Thresholds:BgTargetBottom", ApplicationConstants.Web.Thresholds.BgTargetBottom),
             High: configuration.GetValue("Thresholds:BgTargetTop", ApplicationConstants.Web.Thresholds.BgTargetTop),
             UrgentHigh: configuration.GetValue("Thresholds:BgHigh", ApplicationConstants.Web.Thresholds.BgHigh));
-        _staleAfter = TimeSpan.FromMinutes(configuration.GetValue("Overview:StaleAfterMinutes", 25));
         _logger = logger;
     }
 
     public TenantOverviewThresholds Defaults { get; }
 
-    public TimeSpan StaleAfter => _staleAfter;
+    public TimeSpan StaleAfter { get; } = TimeSpan.FromMinutes(GlucoseConstants.StaleAfterMinutes);
 
     public TenantOverviewThresholds ResolveThresholds(IEnumerable<AlertRuleSnapshot> enabledRules) =>
         ResolveThresholds(
@@ -108,7 +106,7 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
         DateTime? lastReadingAt,
         TenantOverviewThresholds thresholds,
         DateTime nowUtc) =>
-        Classify(mgdl, readingTimestamp, lastReadingAt, thresholds, _staleAfter, nowUtc);
+        Classify(mgdl, readingTimestamp, lastReadingAt, thresholds, StaleAfter, nowUtc);
 
     private IEnumerable<(string Direction, double Value, AlertRuleSeverity Severity)> ParseThresholdRules(
         IEnumerable<AlertRuleSnapshot> rules)

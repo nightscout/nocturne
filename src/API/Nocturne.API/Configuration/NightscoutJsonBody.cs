@@ -20,7 +20,7 @@ public static class NightscoutJsonBody
 
     internal static JsonSerializerOptions Options => Shared.JsonSerializerOptions;
 
-    private static JsonOptions Create()
+    internal static JsonOptions Create()
     {
         var options = new JsonOptions();
         options.JsonSerializerOptions.TypeInfoResolver =
@@ -32,22 +32,38 @@ public static class NightscoutJsonBody
     public static T? ReadObject<T>(JsonElement body) => body.Deserialize<T>(Options);
 
     /// <summary>
+    /// True for <c>[]</c>, which Nightscout answers 200 with an empty list. An array of nulls also reads as no
+    /// documents, and is a malformed upload.
+    /// </summary>
+    public static bool IsEmptyUpload(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Array && body.GetArrayLength() == 0;
+
+    /// <summary>
     /// <see cref="ReadObject{T}(JsonElement)"/> keyed on the document's <c>identifier</c> when it has a non-blank
     /// string one, as Nightscout identifies a document by <c>identifier</c> before <c>_id</c>.
     /// </summary>
     /// <param name="body">The document.</param>
     /// <param name="identify">Sets the identifier as the record's id.</param>
-    public static T? ReadObject<T>(JsonElement body, Action<T, string> identify)
+    public static T? ReadObject<T>(JsonElement body, Action<T, string> identify) =>
+        Identified(body, ReadObject<T>(body), identify);
+
+    /// <summary><paramref name="record"/>, read from <paramref name="body"/>, keyed on the <c>identifier</c> the body has.</summary>
+    internal static T? Identified<T>(JsonElement body, T? record, Action<T, string> identify)
     {
-        var record = ReadObject<T>(body);
-        if (record is not null
-            && body.TryGetProperty("identifier", out var identifier)
-            && identifier.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(identifier.GetString()))
-            identify(record, identifier.GetString()!);
+        if (record is not null && IdentifierOf(body) is { } identifier)
+            identify(record, identifier);
 
         return record;
     }
+
+    /// <summary>The document's <c>identifier</c>, or null when it has no non-blank string one.</summary>
+    internal static string? IdentifierOf(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object
+        && body.TryGetProperty("identifier", out var identifier)
+        && identifier.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(identifier.GetString())
+            ? identifier.GetString()
+            : null;
 
     private static readonly JsonSerializerOptions ResponseOptions = NightscoutJsonOptions.Create();
 

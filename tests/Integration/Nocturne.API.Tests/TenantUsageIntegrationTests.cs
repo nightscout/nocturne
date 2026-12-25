@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -196,37 +197,56 @@ public class TenantUsageIntegrationTests : ApiIntegrationTestBase
             var ownerRole = await db.TenantRoles.SingleAsync(r => r.TenantId == tenantId && r.Slug == RoleSeeds.Owner);
             var ownerMembership = new TenantMemberEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = owner, LastUsedAt = now.AddHours(-1),
-                LastUsedIp = MemberIp, LastUsedUserAgent = MemberAgent,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenantId,
+                SubjectId = owner,
+                LastUsedAt = now.AddHours(-1),
+                LastUsedIp = MemberIp,
+                LastUsedUserAgent = MemberAgent,
             };
             db.TenantMembers.AddRange(
                 ownerMembership,
                 new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = member, LastUsedAt = now.AddDays(-10) },
                 new TenantMemberEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = ended, LastUsedAt = now,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    SubjectId = ended,
+                    LastUsedAt = now,
                     AccessEndsAt = now.AddDays(-1),
                 });
             db.TenantMemberRoles.Add(new TenantMemberRoleEntity
             {
-                Id = Guid.CreateVersion7(), TenantMemberId = ownerMembership.Id, TenantRoleId = ownerRole.Id,
+                Id = Guid.CreateVersion7(),
+                TenantMemberId = ownerMembership.Id,
+                TenantRoleId = ownerRole.Id,
             });
 
             db.ConnectorConfigurations.AddRange(
                 new ConnectorConfigurationEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenantId, ConnectorName = "dexcom",
-                    IsHealthy = false, LastErrorMessage = ErrorText, LastErrorAt = now.AddMinutes(-30),
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    ConnectorName = "dexcom",
+                    IsHealthy = false,
+                    LastErrorMessage = ErrorText,
+                    LastErrorReason = ConnectorSyncReason.AccessRefused,
+                    LastErrorAt = now.AddMinutes(-30),
                 },
                 new ConnectorConfigurationEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenantId, ConnectorName = "glooko",
-                    ConfigurationJson = """{"enabled":false}""", LastSuccessfulSync = now.AddHours(-3),
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    ConnectorName = "glooko",
+                    ConfigurationJson = """{"enabled":false}""",
+                    LastSuccessfulSync = now.AddHours(-3),
                 },
                 new ConnectorConfigurationEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, ConnectorName = "librelinkup" },
                 new ConnectorConfigurationEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenantId, ConnectorName = "tidepool",
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    ConnectorName = "tidepool",
                     LastSuccessfulSync = now.AddHours(-7),
                 });
 
@@ -234,7 +254,11 @@ public class TenantUsageIntegrationTests : ApiIntegrationTestBase
                 new ReportSpecEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, Name = "Kept", CreatedAt = now, UpdatedAt = now },
                 new ReportSpecEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenantId, Name = "Gone", CreatedAt = now, UpdatedAt = now,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    Name = "Gone",
+                    CreatedAt = now,
+                    UpdatedAt = now,
                     DeletedAt = now,
                 });
             db.TrackerDefinitions.Add(new TrackerDefinitionEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, Name = "Sensor" });
@@ -245,8 +269,13 @@ public class TenantUsageIntegrationTests : ApiIntegrationTestBase
                 new ClientDeviceEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = member, InstallId = "c", Kind = "prelude", LastSeenAt = now.AddDays(-3) });
             db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
             {
-                Id = Guid.CreateVersion7(), Platform = "discord", PlatformUserId = "usage-1", TenantId = tenantId,
-                NocturneUserId = owner, Label = "usage", DisplayName = "Usage display name",
+                Id = Guid.CreateVersion7(),
+                Platform = "discord",
+                PlatformUserId = "usage-1",
+                TenantId = tenantId,
+                NocturneUserId = owner,
+                Label = "usage",
+                DisplayName = "Usage display name",
             });
             db.OAuthClients.Add(new OAuthClientEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, ClientId = $"usage-{Guid.NewGuid():N}" });
             db.CoachMarkStates.AddRange(
@@ -260,8 +289,11 @@ public class TenantUsageIntegrationTests : ApiIntegrationTestBase
         {
             db.AlertRuleChannels.Add(new AlertRuleChannelEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenantId, AlertRuleId = rule,
-                ChannelType = ChannelType.Webhook, Destination = "https://hooks.example.com/usage",
+                Id = Guid.CreateVersion7(),
+                TenantId = tenantId,
+                AlertRuleId = rule,
+                ChannelType = ChannelType.Webhook,
+                Destination = "https://hooks.example.com/usage",
             });
             await db.SaveChangesAsync();
         }

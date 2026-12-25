@@ -321,6 +321,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(entryMills));
     }
@@ -350,6 +351,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(BaseMillis));
     }
@@ -366,6 +368,28 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         document.RootElement.GetArrayLength().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/entries/current", 0, HttpStatusCode.NotModified)]
+    [InlineData("/api/v1/entries/current", 250, HttpStatusCode.OK)]
+    [InlineData("/api/v1/entries/sgv.json", 0, HttpStatusCode.NotModified)]
+    [InlineData("/api/v1/entries/sgv.json", 250, HttpStatusCode.OK)]
+    public async Task ConditionalOnTheLastModifiedItSent_SendsANewestReadingAtAFractionOfASecondAgain(
+        string url, int millisecond, HttpStatusCode expected)
+    {
+        var newest = CreateSgvEntry(0);
+        newest.Timestamp = newest.Timestamp.AddMilliseconds(millisecond);
+        await SeedSensorGlucose(newest);
+        var sent = (await Client.GetAsync(url)).Content.Headers.LastModified;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.IfModifiedSince = sent;
+        var response = await Client.SendAsync(request);
+
+        response.StatusCode.Should().Be(expected);
+        var body = await response.Content.ReadAsStringAsync();
+        (body.Length > 0).Should().Be(expected == HttpStatusCode.OK, "the reading is sent whole, or not at all");
     }
 
     [Theory]
@@ -439,6 +463,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(BaseMillis));
     }

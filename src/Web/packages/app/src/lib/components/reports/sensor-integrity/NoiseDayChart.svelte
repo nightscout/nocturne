@@ -8,7 +8,13 @@
   import { scaleLinear } from "d3-scale";
   import { curveMonotoneX } from "d3-shape";
   import { ClusterConfidence } from "#lib/api/index.js";
-  import { glucoseAxisMax, highestGlucose, patternClass } from "@nocturne/charts/core";
+  import {
+    glucoseAxisMax,
+    glucoseMarks,
+    highestGlucose,
+    isDrawn,
+    patternClass,
+  } from "@nocturne/charts/core";
   import type { DayBucket } from "./buckets";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { confidenceKey } from "./format.svelte";
@@ -18,8 +24,11 @@
 
   interface Props {
     bucket: DayBucket;
-    /** Glucose reference thresholds (mg/dL). */
-    thresholds?: { low: number; high: number };
+    /**
+     * Glucose reference thresholds (mg/dL); while neither these nor the tenant's are known, no
+     * line.
+     */
+    thresholds?: { low: number; high: number } | null;
     /** Shared y-axis max so rows are comparable; the day's own when absent. */
     yMax?: number | null;
     /** Expanded view: taller, with reading points and an hour axis. */
@@ -40,6 +49,8 @@
       ? suppliedYMax
       : glucoseAxisMax(highestGlucose(bucket.points.map((p) => p.y)))
   );
+
+  const marks = $derived(glucoseMarks(bucket.points, detailed));
 
   const yMin = 40;
 
@@ -83,7 +94,7 @@
         {/each}
 
         <!-- Low/high reference lines -->
-        {#each [thresholds.low, thresholds.high] as level (level)}
+        {#each thresholds ? [thresholds.low, thresholds.high] : [] as level (level)}
           <Line
             x1={0}
             x2={context.width}
@@ -95,19 +106,21 @@
 
         <!-- Glucose trace -->
         <Spline
+          data={marks.line}
+          defined={isDrawn}
           curve={curveMonotoneX}
           class="fill-none stroke-muted-foreground [stroke-width:1.4]"
         />
+        {#each marks.dots as p, i (i)}
+          <Circle
+            cx={context.xScale(p.x)}
+            cy={context.yScale(p.y)}
+            r={1.4}
+            class="fill-foreground/60"
+          />
+        {/each}
 
         {#if detailed}
-          {#each bucket.points as p, i (i)}
-            <Circle
-              cx={context.xScale(p.x)}
-              cy={context.yScale(p.y)}
-              r={1.4}
-              class="fill-foreground/60"
-            />
-          {/each}
           {#each hourTicks as tick (tick)}
             <text
               x={context.xScale(tick)}

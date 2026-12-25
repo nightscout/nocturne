@@ -48,6 +48,27 @@ public class MyFitnessPalConnectorServiceTests
         (session == null).Should().Be(expectTokenDropped);
     }
 
+    [Theory]
+    [InlineData("null", 1)]
+    [InlineData("0", 0)]
+    public async Task SyncDataAsync_CountsAnEntryWithNoCarbsValue(string carbs, int unreadable)
+    {
+        var handler = new MfpStubHandler(DateOnly.FromDateTime(DateTime.UtcNow), HttpStatusCode.OK, carbs);
+        var fixture = new ServiceFixture(handler);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                DataTypes = [SyncDataType.Food],
+                From = DateTime.UtcNow.AddDays(-2),
+                To = DateTime.UtcNow.AddDays(2),
+            },
+            fixture.Config,
+            CancellationToken.None);
+
+        result.ItemsUnreadable.Should().Be(unreadable);
+    }
+
     /// <summary>
     /// A scheduled run with food switched off has nothing to fetch, so it succeeds and makes no call,
     /// not even a sign-in.
@@ -111,7 +132,7 @@ public class MyFitnessPalConnectorServiceTests
     /// <paramref name="entryDate"/>, then answers the legacy per-day diary with
     /// <paramref name="diaryStatus"/>.
     /// </summary>
-    private sealed class MfpStubHandler(DateOnly entryDate, HttpStatusCode diaryStatus) : HttpMessageHandler
+    private sealed class MfpStubHandler(DateOnly entryDate, HttpStatusCode diaryStatus, string carbs = "15") : HttpMessageHandler
     {
         internal int Requests { get; private set; }
 
@@ -152,7 +173,7 @@ public class MyFitnessPalConnectorServiceTests
                     "quantity": 1,
                     "servingSize": { "amount": 1, "nutritionMultiplier": 1, "isFraction": false, "unit": "slice" },
                     "food": { "__typename": "IndividualFood", "id": "food-1", "description": "Wholemeal Bread" },
-                    "consumedNutrientSet": { "calories": 90, "protein": 4, "totalCarbohydrates": 15, "fat": 1 }
+                    "consumedNutrientSet": { "calories": 90, "protein": 4, "totalCarbohydrates": {{carbs}}, "fat": 1 }
                   },
                   "syncEdgeInfo": { "operation": "UPSERT" }
                 } ],

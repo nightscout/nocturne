@@ -113,13 +113,11 @@
       </p>
       <p class="text-sm text-muted-foreground">
         {#if selectedIndex === 0}
-          The most recent time: <span class="font-medium text-foreground tabular-nums"
-            >{formatDayTime(selected.at)}</span
-          >
+          The most recent time:
+          <span class="font-medium text-foreground tabular-nums">{formatDayTime(selected.at)}</span>
         {:else}
-          Shown: <span class="font-medium text-foreground tabular-nums"
-            >{formatDayTime(selected.at)}</span
-          >
+          Shown:
+          <span class="font-medium text-foreground tabular-nums">{formatDayTime(selected.at)}</span>
         {/if}
         {#if selected.kind === AlertReplayEventKind.SuppressedByDnd}
           <span class="inline-flex items-center gap-1">

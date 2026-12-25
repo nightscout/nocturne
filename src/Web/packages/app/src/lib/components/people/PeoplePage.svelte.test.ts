@@ -53,7 +53,7 @@ describe("PeoplePage", () => {
 
   it("shows the heading, the count and the refresh note", async () => {
     overview.data = { tenants: [makePerson({ slug: "amy" })] };
-    render(PeoplePage);
+    await render(PeoplePage);
 
     await expect.element(page.getByRole("heading", { name: "People", level: 1 })).toBeVisible();
     await expect.element(page.getByText("1 person. Readings refresh every minute.")).toBeVisible();
@@ -61,7 +61,7 @@ describe("PeoplePage", () => {
 
   it("states the empty state when the person follows nobody", async () => {
     overview.data = { tenants: [] };
-    render(PeoplePage);
+    await render(PeoplePage);
 
     await expect.element(page.getByText("You follow no other people")).toBeVisible();
     await expect
@@ -75,7 +75,7 @@ describe("PeoplePage", () => {
       overview.error = undefined;
       overview.data = { tenants: [makePerson({ slug: "amy" })] };
     };
-    render(PeoplePage);
+    await render(PeoplePage);
 
     await expect.element(page.getByText("The list of people did not load.")).toBeVisible();
     await page.getByRole("button", { name: "Try again" }).click();
@@ -89,7 +89,7 @@ describe("PeoplePage", () => {
     pageState.url = new URL(`http://localhost/people?group=${groupId}`);
     groups.list = [{ id: groupId, name: "Birch cabin" }];
     overview.error = { status: 404, message: "Not found" };
-    render(PeoplePage);
+    await render(PeoplePage);
 
     await expect
       .element(page.getByText("You are not in that group. The list shows everyone you follow."))
@@ -98,7 +98,7 @@ describe("PeoplePage", () => {
 
   it("shows the loading line while the first read is pending", async () => {
     overview.loading = true;
-    render(PeoplePage);
+    await render(PeoplePage);
 
     await expect.element(page.getByText("Loading…")).toBeVisible();
     expect(page.getByText("You follow no other people").elements()).toHaveLength(0);

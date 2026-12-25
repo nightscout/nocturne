@@ -93,8 +93,7 @@ public class PendingIdentityLinkController : ControllerBase
             return NotOpen();
 
         var added = await _pendingLinks.AddAsync(
-            token, answer.OfferId, subjectId, HttpContext.GetTenantContext(),
-            HttpContext.GetClientAddress(), Request.Headers.UserAgent);
+            token, answer.OfferId, subjectId, HttpContext.GetTenantContext());
         if (added is IdentityOfferAnswer.NotOpen)
             return NotOpen();
 

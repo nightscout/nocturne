@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.TempBasal
 /// </summary>
 [Table("temp_basals")]
-public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4TimeSeriesEntity, ISyncDedupable, IDeviceAttributedEntity, ISystemTimestamped, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWriterStamped
+public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4TimeSeriesEntity, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, ISystemTimestamped, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWriterStamped
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -69,6 +69,7 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     /// </summary>
     [Column("device")]
     [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
     public string? Device { get; set; }
 
     /// <summary>
@@ -76,6 +77,7 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     /// </summary>
     [Column("app")]
     [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
     public string? App { get; set; }
 
     /// <summary>
@@ -136,6 +138,10 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     /// </summary>
     [Column("percent")]
     public double? Percent { get; set; }
+
+    /// <summary>See <see cref="Core.Models.V4.TempBasal.ReportedPercent"/>.</summary>
+    [Column("reported_percent")]
+    public double? ReportedPercent { get; set; }
 
     /// <summary>See <see cref="Core.Models.V4.TempBasal.RateFromSchedule"/>.</summary>
     [Column("rate_from_schedule")]

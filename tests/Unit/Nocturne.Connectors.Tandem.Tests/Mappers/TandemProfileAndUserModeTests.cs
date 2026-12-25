@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Tandem.EventParser;
@@ -85,6 +86,84 @@ public class TandemProfileAndUserModeTests
 
         profile!.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend", "Sick");
         profile.DefaultProfile.Should().Be("Weekend");
+    }
+
+    private static ProfileData MapOne(TandemPumpCgmSettings? cgm, int insulinDuration, params TandemPumpProfileSegment[] segments) =>
+        new TandemProfileMapper(NullLogger.Instance).Map(new TandemPumpSettings
+        {
+            Profiles = new TandemPumpProfiles
+            {
+                Profile = [new TandemPumpProfile { Name = "Default", InsulinDuration = insulinDuration, TDependentSegs = [.. segments] }],
+            },
+            CgmSettings = cgm,
+        }, TandemTestClock.Now)!.Store["Default"];
+
+    private static TandemPumpProfileSegment Segment(int start, int? basalRate = 1000, int isf = 50, int carbRatio = 10000) =>
+        new() { StartTime = start, BasalRate = basalRate, Isf = isf, CarbRatio = carbRatio, TargetBg = 110 };
+
+    public static TheoryData<TandemPumpCgmSettings?> WithoutBothLimits =>
+    [
+        null,
+        new TandemPumpCgmSettings(),
+        new TandemPumpCgmSettings { LowGlucoseAlertMgPerDl = 70 },
+        new TandemPumpCgmSettings { HighGlucoseAlertMgPerDl = 180 },
+    ];
+
+    [Theory]
+    [MemberData(nameof(WithoutBothLimits))]
+    public void ProfileMapper_gives_no_target_when_the_pump_does_not_state_both_sides(TandemPumpCgmSettings? cgm)
+    {
+        var data = MapOne(cgm, 300, Segment(0));
+
+        data.TargetLow.Should().BeEmpty();
+        data.TargetHigh.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ProfileMapper_gives_no_schedule_of_a_setting_one_segment_lacks_and_keeps_the_others()
+    {
+        MapOne(null, 0, Segment(0), Segment(60)).Dia.Should().BeNull();
+
+        var noRatio = MapOne(null, 300, Segment(0), Segment(60, carbRatio: 0));
+        noRatio.CarbRatio.Should().BeEmpty();
+        noRatio.Sens.Should().HaveCount(2);
+
+        MapOne(null, 300, Segment(0, isf: 0), Segment(60)).Sens.Should().BeEmpty();
+        MapOne(null, 300, Segment(0, basalRate: null), Segment(60)).Basal.Should().BeEmpty();
+        MapOne(null, 300, Segment(0, basalRate: 0), Segment(60)).Basal.Select(b => b.Value).Should().Equal(0, 1);
+    }
+
+    /// <summary>
+    /// Settings as the vendor writes them: the active profile named by its id and not its place, a segment on the
+    /// half hour, and two segments of 0 U/h, one of them at midnight.
+    /// </summary>
+    [Fact]
+    public void ProfileMapper_reads_every_segment_of_the_vendors_settings_in_its_own_units()
+    {
+        var settings = JsonSerializer.Deserialize<TandemPumpSettings>("""
+            {
+              "profiles": {"activeIdp": 1, "profile": [
+                {"name": "Old", "idp": 4, "insulinDuration": 300, "timeDependentSegments": []},
+                {"name": "Daily", "idp": 1, "insulinDuration": 270, "timeDependentSegments": [
+                  {"startTime": 0, "basalRate": 0, "isf": 50, "carbRatio": 12000, "targetBg": 110},
+                  {"startTime": 390, "basalRate": 675, "isf": 45, "carbRatio": 9500, "targetBg": 110},
+                  {"startTime": 720, "basalRate": 0, "isf": 40, "carbRatio": 8000, "targetBg": 110}]}]}
+            }
+            """);
+        var now = new DateTime(2026, 5, 14, 10, 0, 0, DateTimeKind.Utc);
+
+        var profile = new TandemProfileMapper(NullLogger.Instance).Map(settings, now)!;
+
+        profile.Mills.Should().Be(new DateTimeOffset(now).ToUnixTimeMilliseconds());
+        profile.DefaultProfile.Should().Be("Daily");
+        var daily = profile.Store["Daily"];
+        daily.Dia.Should().Be(4.5);
+        Segments(daily.Basal).Should().Equal(("00:00", 0, 0), ("06:30", 23_400, 0.675), ("12:00", 43_200, 0));
+        Segments(daily.Sens).Should().Equal(("00:00", 0, 50), ("06:30", 23_400, 45), ("12:00", 43_200, 40));
+        Segments(daily.CarbRatio).Should().Equal(("00:00", 0, 12), ("06:30", 23_400, 9.5), ("12:00", 43_200, 8));
+
+        static IEnumerable<(string, int?, double)> Segments(IEnumerable<TimeValue> values) =>
+            values.Select(value => (value.Time, value.TimeAsSeconds, value.Value));
     }
 
     private static TandemEventBuilder Exercise(long at, uint seqNum, byte action, byte choice = 0, byte stoppedByTimer = 0) =>

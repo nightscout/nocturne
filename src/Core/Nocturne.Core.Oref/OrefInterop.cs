@@ -225,24 +225,6 @@ public static partial class OrefInterop
         }
     }
 
-    [LibraryImport(LibraryName, EntryPoint = "oref_calculate_glucose_status", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial IntPtr CalculateGlucoseStatusNative(string glucoseJson);
-
-    /// <param name="glucoseJson">JSON string containing array of GlucoseReading objects (most recent first)</param>
-    /// <returns>JSON string containing GlucoseStatus with delta, short_avgdelta, long_avgdelta.</returns>
-    public static string CalculateGlucoseStatus(string glucoseJson)
-    {
-        var ptr = CalculateGlucoseStatusNative(glucoseJson);
-        try
-        {
-            return Marshal.PtrToStringUTF8(ptr) ?? "{}";
-        }
-        finally
-        {
-            FreeString(ptr);
-        }
-    }
-
     /// <summary>
     /// Check if the native oref library can be loaded.
     /// </summary>

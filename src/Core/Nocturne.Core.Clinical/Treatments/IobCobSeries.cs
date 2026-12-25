@@ -41,13 +41,13 @@ public readonly record struct IobCobTick(
 /// O(ticks + active window) rather than O(ticks × treatments). The window is the longest DIA in
 /// play: the timeline's longest over <c>[startTime, endTime]</c> or the DIA of any bolus's or temp basal's own curve
 /// (<see cref="IobCalculator.CurveDia"/>), which the calculator reads in preference. Where the timeline
-/// has no DIA its part is <see cref="DailyProfileCalculator.ActingMs"/>, the look-back
-/// insulin is read over, so insulin with no curve leaves every tick it could reach unknown. Temp basals and pump suspensions count as delivered
+/// has no DIA its part is <see cref="DailyProfileCalculator.ActingMs"/>, for as long as insulin with no curve
+/// leaves a tick unknown (<see cref="IobCalculator"/>). Temp basals and pump suspensions count as delivered
 /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), one still running up to now or the
-/// window's end, whichever comes first,
+/// window's end, whichever comes first, as an extended bolus is (<see cref="BolusDelivery.GivenBy"/>),
 /// and each tick takes their net basal IOB up to the tick on the model
 /// <see cref="IobCalculator.CalcNetBasal"/> describes. A piece counts until DIA after its end, so a
-/// suspend that started more than DIA ago and still runs is counted.
+/// suspend that started more than DIA ago and still runs is counted, and an extended bolus counts until DIA after its end.
 /// </para>
 /// </remarks>
 public static class IobCobSeries
@@ -55,8 +55,8 @@ public static class IobCobSeries
     private const long CobAbsorptionMs = 6L * 60 * 60 * 1000;
 
     /// <param name="suspensions">Read beside the temp basals; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
-    /// <param name="timeline">Covers at least <c>[startTime - DIA, endTime + 1)</c>.</param>
-    /// <param name="scheduled">Over the same time as <paramref name="timeline"/>: it is read under every chunk of temp basal still on board at a tick.</param>
+    /// <param name="timeline">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.TimelineEnd"/>: insulin on board reads it at the tick, and carbs on board as <see cref="ICobCalculator.FromCarbIntakes"/> says.</param>
+    /// <param name="scheduled">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.ScheduleEnd"/>: it is read under every chunk of temp basal still on board at a tick.</param>
     /// <param name="deviceReadings">The APS and pump snapshots from <see cref="DeviceReportedValues.RecencyThresholdMs"/> before <paramref name="startTime"/>; null for none.</param>
     /// <param name="nowMills">The present. A temp basal or suspension still running stops at it or at <paramref name="endTime"/>; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <returns>One tick at <paramref name="startTime"/> and every <paramref name="intervalMs"/> after it, up to and including <paramref name="endTime"/>.</returns>
@@ -87,10 +87,15 @@ public static class IobCobSeries
     {
         var ticks = new List<IobCobTick>();
 
-        var sortedBoluses = boluses
+        var given = boluses
+            .Select(b => BolusDelivery.GivenBy(b, Math.Min(endTime, nowMills)))
             .Where(b => b.Insulin > 0)
-            .OrderBy(b => b.Mills)
+            .Select(b => (Bolus: b, Delivery: BolusDelivery.Of(b)))
+            .OrderBy(b => b.Bolus.Mills)
             .ToList();
+        var sortedBoluses = given.Where(b => b.Delivery.ExtendedMs == 0).Select(b => b.Bolus).ToList();
+        // Apart, since they do not end in the order they start.
+        var extendedBoluses = given.Where(b => b.Delivery.ExtendedMs > 0).ToList();
         var sortedCarbs = carbIntakes
             .Where(c => c.Carbs > 0)
             .OrderBy(c => c.Mills)
@@ -103,7 +108,7 @@ public static class IobCobSeries
             .Select(s => s.Snapshot.Dia ?? actingHours)
             .DefaultIfEmpty(timeline.SnapshotAt(endTime).Dia ?? actingHours)
             .Max();
-        foreach (var context in sortedBoluses.Select(b => b.InsulinContext)
+        foreach (var context in given.Select(b => b.Bolus.InsulinContext)
                      .Concat(sortedTempBasals.Select(p => p.InsulinContext)))
         {
             diaHours = Math.Max(diaHours, IobCalculator.CurveDia(context, null) ?? 0);
@@ -140,7 +145,10 @@ public static class IobCobSeries
 
             var device = deviceReadings?.At(t, live: t <= nowMills && nowMills < t + intervalMs);
 
-            var insulinCount = insulinHi - insulinLo;
+            var actingBoluses = sortedBoluses.GetRange(insulinLo, insulinHi - insulinLo);
+            actingBoluses.AddRange(extendedBoluses
+                .Where(b => b.Bolus.Mills <= t && b.Delivery.EndMills >= t - diaMs)
+                .Select(b => b.Bolus));
             var basalCount = basalHi - basalLo;
 
             double? iob;
@@ -154,8 +162,8 @@ public static class IobCobSeries
             }
             else
             {
-                var bolus = insulinCount > 0
-                    ? iobCalculator.FromBoluses(sortedBoluses.GetRange(insulinLo, insulinCount), snapshot, t).Iob
+                var bolus = actingBoluses.Count > 0
+                    ? iobCalculator.FromBoluses(actingBoluses, snapshot, t, t).Iob
                     : 0;
                 var basal = basalCount > 0
                     ? iobCalculator.FromTempBasals(sortedTempBasals.GetRange(basalLo, basalCount), snapshot, scheduled.Under, t, t) is { Iob: not null } known
@@ -182,11 +190,11 @@ public static class IobCobSeries
                 var cobResult = carbCount > 0
                     ? cobCalculator.FromCarbIntakes(
                         sortedCarbs.GetRange(carbLo, carbCount),
-                        sortedBoluses.GetRange(insulinLo, insulinCount),
+                        actingBoluses,
                         basalCount > 0
                             ? sortedTempBasals.GetRange(basalLo, basalCount)
                             : null,
-                        snapshot,
+                        timeline,
                         scheduled.Under,
                         t,
                         missing => cobMissingSettings = missing

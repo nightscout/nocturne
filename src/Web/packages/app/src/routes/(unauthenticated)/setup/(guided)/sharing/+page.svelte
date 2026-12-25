@@ -116,8 +116,9 @@
 
     <Alert.Root variant="warning">
       <TriangleAlert class="h-4 w-4" />
-      <Alert.Description>They can do everything you can do, including remove you.</Alert.Description
-      >
+      <Alert.Description>
+        They can do everything you can do, including remove you.
+      </Alert.Description>
     </Alert.Root>
 
     {#if handoverInvited && itemState !== SetupHubItemState.Done}
@@ -156,8 +157,9 @@
           </span>
           <span class="flex min-w-0 flex-1 flex-col gap-1 pr-6">
             <span class="text-sm font-medium">{audience.title}</span>
-            <span class="text-xs leading-relaxed text-muted-foreground">{audience.description}</span
-            >
+            <span class="text-xs leading-relaxed text-muted-foreground">
+              {audience.description}
+            </span>
           </span>
           {#if on}
             <Check class="absolute right-3 top-3 h-4 w-4 text-primary" />

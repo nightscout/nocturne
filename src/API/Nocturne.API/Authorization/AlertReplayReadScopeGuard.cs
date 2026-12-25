@@ -8,7 +8,7 @@ namespace Nocturne.API.Authorization;
 
 /// <summary>
 /// Enforces per-category OAuth read scopes on the fact timelines an alert replay returns, the
-/// same shape as <see cref="ActogramReadScopeGuard"/>. The replay events and their leaf logs are
+/// same shape as <see cref="ActogramReadScopeGuard"/>. The replay events, but for what met them, and their leaf logs are
 /// the alerts category, which the action's <c>RequireScope</c> admits on, but
 /// <c>AlertReplayResult.FactTimelines</c> additionally carries every
 /// <see cref="ReplayFactAttribute"/>-tagged property on <see cref="SensorContext"/> — glucose,
@@ -21,7 +21,7 @@ internal static class AlertReplayReadScopeGuard
     private static readonly IReadOnlyDictionary<string, string> FactScopes = BuildFactScopes();
 
     /// <summary>
-    /// Drops every fact timeline whose read scope the caller does not hold. A key with no declared
+    /// Drops every fact timeline and met point (<see cref="AlertMetByReadScopeGuard"/>) whose read scope the caller does not hold. A key with no declared
     /// category is dropped too, so an unclassified fact is hidden rather than shared.
     /// </summary>
     /// <param name="result">The replay result about to be returned.</param>
@@ -35,9 +35,11 @@ internal static class AlertReplayReadScopeGuard
                            && Scope.Satisfies(grantedScopes, scope))
             .ToDictionary(fact => fact.Key, fact => fact.Value, StringComparer.Ordinal);
 
-        return visible.Count == result.FactTimelines.Count
-            ? result
-            : result with { FactTimelines = visible };
+        return result with
+        {
+            FactTimelines = visible,
+            Events = [.. result.Events.Select(e => e with { MetBy = AlertMetByReadScopeGuard.Redact(e.MetBy, grantedScopes) })],
+        };
     }
 
     private static Dictionary<string, string> BuildFactScopes() =>

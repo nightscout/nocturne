@@ -194,9 +194,7 @@
               <Clock class="h-4 w-4 text-muted-foreground" />
               {formatMediumDateTime(user.expiresAt)}
               {#if timeUntilExpiry !== null}
-                <span class="text-muted-foreground">
-                  ({formatSessionExpiry(timeUntilExpiry)})
-                </span>
+                <span class="text-muted-foreground">({formatSessionExpiry(timeUntilExpiry)})</span>
               {/if}
             </p>
           </div>

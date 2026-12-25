@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-of-determinations",
+  "description": "a rule on the loop's determination has its gap between determinations, whatever readings come",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "eventual_glucose",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "aps_determination": {
+          "at": "2026-01-05T12:00:00Z",
+          "eventual_mgdl": 55
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "eventual_glucose",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z",
+        "aps_determination": {
+          "at": "2026-01-05T12:05:00Z",
+          "eventual_mgdl": 55
+        }
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:30:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "eventual_glucose",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:30:00Z",
+        "last_reading_at": "2026-01-05T12:30:00Z",
+        "aps_determination": {
+          "at": "2026-01-05T12:05:00Z",
+          "eventual_mgdl": 55
+        }
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:36:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "eventual_glucose",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      },
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:36:00Z",
+        "last_reading_at": "2026-01-05T12:36:00Z",
+        "aps_determination": {
+          "at": "2026-01-05T12:36:00Z",
+          "eventual_mgdl": 55
+        }
+      }
+    }
+  ]
+}

@@ -22,9 +22,8 @@
     {#if voice.kind === "self"}
       Nocturne uses the action time of {insulin}, {duration}, for insulin on board and predictions,
       in place of the value in your profile. It does not change your pump or AID app. You can change
-      the time in
-      <a class="underline" href={patientSettingsHref}>patient settings</a>. Check it with your care
-      team.
+      the time in <a class="underline" href={patientSettingsHref}>patient settings</a>. Check it
+      with your care team.
     {:else if voice.kind === "named"}
       Nocturne uses the action time of {insulin}, {duration}, for insulin on board and predictions,
       in place of the value in {voice.name}'s profile. It does not change {voice.name}'s pump or AID
@@ -34,17 +33,16 @@
     {:else}
       Nocturne uses the action time of {insulin}, {duration}, for insulin on board and predictions,
       in place of the profile's value. It does not change the pump or AID app. You can change the
-      time in
-      <a class="underline" href={patientSettingsHref}>patient settings</a>. Check it with the care
-      team.
+      time in <a class="underline" href={patientSettingsHref}>patient settings</a>. Check it with
+      the care team.
     {/if}
   {:else if actionTime.source === InsulinActionTimeSource.ExternalProfile}
     {#if voice.kind === "self"}
       Your profile is managed by another app, so Nocturne uses its action time, {duration}, for
       insulin on board and predictions.
     {:else if voice.kind === "named"}
-      {voice.name}'s profile is managed by another app, so Nocturne uses its action time, {duration},
-      for insulin on board and predictions.
+      {voice.name}'s profile is managed by another app, so Nocturne uses its action time,
+      {duration}, for insulin on board and predictions.
     {:else}
       The profile is managed by another app, so Nocturne uses its action time, {duration}, for
       insulin on board and predictions.
@@ -64,11 +62,11 @@
       predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead.
     {/if}
   {:else if insulin && actionTime.insulinNotPrimary}
-    {insulin} is not the primary insulin, so Nocturne cannot calculate insulin on board or predictions.
-    Make {insulin} the primary insulin in Devices to use its action time.
+    {insulin} is not the primary insulin, so Nocturne cannot calculate insulin on board or
+    predictions. Make {insulin} the primary insulin in Devices to use its action time.
   {:else if insulin}
-    {insulin} has no action time, so Nocturne cannot calculate insulin on board or predictions. Set its
-    action time in Devices.
+    {insulin} has no action time, so Nocturne cannot calculate insulin on board or predictions. Set
+    its action time in Devices.
   {:else if voice.kind === "self"}
     You have not set an insulin, so Nocturne cannot calculate your insulin on board or predictions.
     Set your rapid-acting insulin in Devices.

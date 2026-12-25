@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.Infrastructure.Data.Design;
 
@@ -48,6 +50,7 @@ public class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<NocturneDb
             "Host=localhost;Port=5432;Database=nocturne;Username=nocturne_migrator;Password=dev-migrator-password-change-me";
 
         optionsBuilder.UseNpgsql(connectionString, npgsql => npgsql.UseNocturneMigrations());
+        optionsBuilder.LogLocksOutOfOrder(NullLogger.Instance);
 
         return new NocturneDbContext(optionsBuilder.Options);
     }

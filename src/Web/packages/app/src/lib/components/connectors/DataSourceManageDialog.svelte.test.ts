@@ -29,7 +29,7 @@ const dataSource: ConnectionStream = {
 };
 
 async function attemptDelete() {
-  render(DataSourceManageDialog, {
+  await render(DataSourceManageDialog, {
     props: { open: true, source: dataSource, windowDays: 30 },
   });
 
@@ -63,20 +63,20 @@ describe("DataSourceManageDialog", () => {
   });
 
   it("lists the record types of the source in place of a fixed list", async () => {
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
 
     await page.getByRole("button", { name: "Delete data..." }).click();
     const confirm = page.getByRole("alertdialog");
-    await expect.element(confirm).toHaveTextContent("Glucose");
-    await expect.element(confirm).toHaveTextContent("4,100");
-    await expect.element(confirm).toHaveTextContent("Boluses");
-    await expect.element(confirm).not.toHaveTextContent("device status");
+    await expect.element(confirm).toMatchTextContent("Glucose");
+    await expect.element(confirm).toMatchTextContent("4,100");
+    await expect.element(confirm).toMatchTextContent("Boluses");
+    await expect.element(confirm).not.toMatchTextContent("device status");
   });
 
   it("keeps the delete disabled until the shown word is typed", async () => {
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
 
@@ -90,7 +90,7 @@ describe("DataSourceManageDialog", () => {
 
   it("tells its opener when the reader cancels", async () => {
     const onCancel = vi.fn();
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30, onCancel },
     });
 
@@ -99,7 +99,7 @@ describe("DataSourceManageDialog", () => {
   });
 
   it("allows re-import when the option is checked", async () => {
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
 
@@ -114,7 +114,7 @@ describe("DataSourceManageDialog", () => {
   it("hides the delete control from a viewer", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
 
@@ -127,13 +127,13 @@ describe("DataSourceManageDialog", () => {
       effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"],
     };
 
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
 
     await expect
       .element(page.getByTestId("data-source-delete-reason"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Only members who can manage this site's settings can delete synced data."
       );
     expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
@@ -141,7 +141,7 @@ describe("DataSourceManageDialog", () => {
 
   it("gives a viewer and a settings holder no reason", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
-    const viewer = render(DataSourceManageDialog, {
+    const viewer = await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
     await expect.element(page.getByText("Dexcom G7")).toBeVisible();
@@ -149,7 +149,7 @@ describe("DataSourceManageDialog", () => {
     viewer.unmount();
 
     pageState.data = { effectivePermissions: ["tenant.settings"] };
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
     await expect.element(page.getByRole("button", { name: "Delete data..." })).toBeVisible();
@@ -157,7 +157,7 @@ describe("DataSourceManageDialog", () => {
   });
 
   it("offers the delete control to a member holding tenant.settings", async () => {
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
 
@@ -167,7 +167,7 @@ describe("DataSourceManageDialog", () => {
   it("offers the delete control to an owner holding the wildcard scope", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: { open: true, source: dataSource, windowDays: 30 },
     });
 
@@ -197,7 +197,7 @@ describe("DataSourceManageDialog", () => {
   });
 
   it("offers no delete for a source the API does not let it delete", async () => {
-    render(DataSourceManageDialog, {
+    await render(DataSourceManageDialog, {
       props: {
         open: true,
         source: { ...dataSource, canDelete: false },

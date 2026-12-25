@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,7 +27,7 @@ public class ResendKeepsCorrelationIdTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
-    private readonly IAuditContext _audit = new TestAuditActor();
+    private readonly IAuditContext _audit = new AuditContext();
     private readonly IDuplicateLinker _dedup = Mock.Of<IDuplicateLinker>();
 
     public ResendKeepsCorrelationIdTests()
@@ -88,6 +89,31 @@ public class ResendKeepsCorrelationIdTests : IDisposable
     }
 
     [Fact]
+    public async Task DeviceStatus_ForkedStatus_ConvergesOnTheApsIdAndKeepsOneSetOfExtras()
+    {
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(_factory, _audit);
+        DeviceStatus Status() => new()
+        {
+            Id = "loop_status_42", Device = "loop://iPhone", Mills = At,
+            Loop = new LoopStatus { Iob = new LoopIob { Iob = 1.2 } },
+            Uploader = new UploaderStatus { Name = "iPhone", Battery = 60 },
+            Cgm = new CgmStatus { SensorState = "OK" },
+        };
+
+        await decomposer.DecomposeBatchAsync([Status()], null, WriteOrigin.Live);
+        var apsId = (await _context.ApsSnapshots.AsNoTracking().SingleAsync()).CorrelationId;
+        (await _context.DeviceStatusExtras.AsNoTracking().SingleAsync()).CorrelationId.Should().Be(apsId!.Value);
+        await _context.UploaderSnapshots.ExecuteUpdateAsync(s => s.SetProperty(u => u.CorrelationId, Guid.CreateVersion7()));
+        _context.ChangeTracker.Clear();
+
+        await decomposer.DecomposeBatchAsync([Status()], null, WriteOrigin.Live);
+
+        (await _context.ApsSnapshots.AsNoTracking().SingleAsync()).CorrelationId.Should().Be(apsId);
+        (await _context.UploaderSnapshots.AsNoTracking().SingleAsync()).CorrelationId.Should().Be(apsId);
+        (await _context.DeviceStatusExtras.AsNoTracking().SingleAsync()).CorrelationId.Should().Be(apsId.Value);
+    }
+
+    [Fact]
     public async Task Treatment_FirstSend_MintsAnId()
     {
         var result = await TreatmentDecomposerDoubles.Stored(_factory, _dedup, _audit).DecomposeBatchAsync(
@@ -105,7 +131,7 @@ public class ResendKeepsCorrelationIdTests : IDisposable
     public async Task Entry_UnchangedResend_KeepsTheStoredIdAndWritesNothing(bool batch)
     {
         var decomposer = EntryDecomposerDoubles.Build(
-            sensorGlucose: new SensorGlucoseRepository(_factory, _dedup, _audit, NullLogger<SensorGlucoseRepository>.Instance),
+            sensorGlucose: new SensorGlucoseRepository(_factory, _dedup, _audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             meterGlucose: new MeterGlucoseRepository(_factory, _audit, NullLogger<MeterGlucoseRepository>.Instance),
             calibration: new CalibrationRepository(_factory, _audit, NullLogger<CalibrationRepository>.Instance),
             audit: _audit);

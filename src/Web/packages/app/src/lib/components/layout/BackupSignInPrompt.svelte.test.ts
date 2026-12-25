@@ -19,20 +19,20 @@ describe("BackupSignInPrompt", () => {
   });
 
   it("prompts from its first render when the account has one way in", async () => {
-    render(BackupSignInPrompt, { show: true });
+    await render(BackupSignInPrompt, { show: true });
 
     await expect.element(heading()).toBeVisible();
     await expect.element(page.getByRole("link", { name: "Account settings" })).toBeVisible();
   });
 
   it("stays out of the way when it is not to be shown", async () => {
-    render(BackupSignInPrompt, { show: false });
+    await render(BackupSignInPrompt, { show: false });
 
     await expect.element(heading()).not.toBeInTheDocument();
   });
 
   it("persists the dismissal and leaves at once", async () => {
-    render(BackupSignInPrompt, { show: true });
+    await render(BackupSignInPrompt, { show: true });
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 
@@ -46,7 +46,7 @@ describe("BackupSignInPrompt", () => {
   it("comes back when the dismissal could not be saved", async () => {
     updateStatus.mockRejectedValue(new Error("offline"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    render(BackupSignInPrompt, { show: true });
+    await render(BackupSignInPrompt, { show: true });
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 

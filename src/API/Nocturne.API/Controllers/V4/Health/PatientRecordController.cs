@@ -138,14 +138,7 @@ public class PatientRecordController : ControllerBase
         [FromBody] CarbAbsorptionRateSetting request,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _recordRepo.SetCarbAbsorptionRateAsync(request.GramsPerHour, cancellationToken);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        await _recordRepo.SetCarbAbsorptionRateAsync(request.GramsPerHour, cancellationToken);
         return Ok(request);
     }
 
@@ -167,27 +160,20 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("target-group")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates =
-    [
-        "GetTargetGroup",
-        "Statistics_GetRangeAnalytics",
-        "Statistics_GetPeriodComparison",
-        "Statistics_GetMultiPeriodStatistics",
-    ])]
+    [RemoteCommand(
+        Invalidates = [
+            "GetTargetGroup",
+            "Statistics_GetRangeAnalytics",
+            "Statistics_GetMultiPeriodStatistics",
+        ]
+    )]
     [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TargetGroupState>> SetTargetGroup(
         [FromBody] TargetGroupSetting request,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _recordRepo.SetTargetGroupAsync(request.Group, cancellationToken);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        await _recordRepo.SetTargetGroupAsync(request.Group, cancellationToken);
         await _tenantCache.RemoveFamilyAsync(TenantCacheFamily.Statistics, cancellationToken);
         return Ok(await TargetGroupStateAsync(cancellationToken));
     }
@@ -301,10 +287,14 @@ public class PatientRecordController : ControllerBase
     [RequireScope(Scope.DevicesReadWrite)]
     [RemoteCommand(Invalidates = ["GetDevices"])]
     [ProducesResponseType(typeof(IEnumerable<PatientDevice>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IEnumerable<PatientDevice>>> ReorderDevices(
         [FromBody] IReadOnlyList<DeviceRankAssignment> ranks,
         CancellationToken cancellationToken = default)
     {
+        if (await this.ValidateEachAsync(ranks, "Device rank", cancellationToken) is { } rejected)
+            return rejected;
+
         var changed = await _deviceRepo.ReorderAsync(
             ranks.Select(r => (r.Id, r.Rank)).ToList(), WriteOrigin.Live, cancellationToken);
         return Ok(changed);
@@ -382,7 +372,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPost("insulins")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteForm(Invalidates = ["GetInsulins"])]
+    [RemoteForm(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(PatientInsulin), StatusCodes.Status201Created)]
     public async Task<ActionResult<PatientInsulin>> CreateInsulin(
         [FromBody] PatientInsulin model,
@@ -401,7 +391,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("insulins/{id:guid}")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteForm(Invalidates = ["GetInsulins"])]
+    [RemoteForm(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(PatientInsulin), StatusCodes.Status200OK)]
     public async Task<ActionResult<PatientInsulin>> UpdateInsulin(
         Guid id,
@@ -419,7 +409,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpDelete("insulins/{id:guid}")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetInsulins"])]
+    [RemoteCommand(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteInsulin(Guid id, CancellationToken cancellationToken = default)
     {

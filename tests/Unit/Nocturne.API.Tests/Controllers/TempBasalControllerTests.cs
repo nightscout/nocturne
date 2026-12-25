@@ -5,8 +5,10 @@ using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.Controllers.V4.Base;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4;
@@ -32,7 +34,7 @@ public class TempBasalControllerTests
 
     public TempBasalControllerTests()
     {
-        _controller = new TempBasalController(_repo.Object, _stamper.Object)
+        _controller = new TempBasalController(_repo.Object, _stamper.Object, CurrentBasal())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
@@ -42,6 +44,15 @@ public class TempBasalControllerTests
         _repo.Setup(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, TempBasal m, WriteOrigin _, CancellationToken _) => m);
     }
+
+    private CurrentBasalReader CurrentBasal() => CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(_repo.Object));
+
+    private void VerifyNoTempBasalRead() =>
+        _repo.Verify(
+            r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
 
     private static CreateTempBasalRequest Request(
         double rate = 1.5, double? durationMinutes = 30, bool isCancel = false, DateTimeOffset? timestamp = null)
@@ -69,6 +80,16 @@ public class TempBasalControllerTests
         created[0].Origin.Should().Be(TempBasalOrigin.Algorithm);
     }
 
+    [Fact]
+    public async Task CreateBulk_ATimeSentWithAnOffset_EndsTheSpanItsDurationAfterThatInstant()
+    {
+        var result = await _controller.CreateBulk(
+            [Request(durationMinutes: 45, timestamp: T0.ToOffset(TimeSpan.FromHours(10)))], CancellationToken.None);
+
+        var created = ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Subject.Single();
+        (created.StartTimestamp, created.EndTimestamp).Should().Be((T0.UtcDateTime, T0.UtcDateTime.AddMinutes(45)));
+    }
+
     [Theory]
     [InlineData(TempBasalOrigin.Algorithm, true)]
     [InlineData(TempBasalOrigin.Manual, false)]
@@ -82,6 +103,22 @@ public class TempBasalControllerTests
 
         var created = ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Subject;
         TempBasalAutomaticFlag.Of(created[0].AdditionalProperties).Should().Be(expected);
+        created[0].OriginEvidence.Should().Be(TempBasalOriginEvidence.Reported);
+    }
+
+    [Fact]
+    public async Task CreateBulk_AttributesEachSpanToItsPump()
+    {
+        var pump = Guid.NewGuid();
+        _stamper.Setup(s => s.StampAsync(It.IsAny<IReadOnlyList<IDeviceAttributed>>(), DeviceAttributionCategories.TempBasal, "trio", It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<IDeviceAttributed>, IReadOnlyList<DeviceCategory>, string?, CancellationToken>(
+                (records, _, _, _) => records[0].PatientDeviceId = pump)
+            .Returns(Task.CompletedTask);
+
+        var result = await _controller.CreateBulk([Request(), Request(timestamp: T0.AddHours(1))], CancellationToken.None);
+
+        var created = ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Subject;
+        created.Select(t => t.PatientDeviceId).Should().Equal(pump, pump);
     }
 
     [Theory]
@@ -115,8 +152,7 @@ public class TempBasalControllerTests
             EndTimestamp = null,
             Rate = 1.0,
         };
-        _repo.Setup(r => r.GetActiveAtAsync(T0.UtcDateTime, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(active);
+        PumpDeliveryStores.HoldTempBasals(_repo, active);
 
         var result = await _controller.CreateBulk([Request(isCancel: true)], CancellationToken.None);
 
@@ -129,17 +165,82 @@ public class TempBasalControllerTests
         _repo.Verify(r => r.CreateAsync(It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task CreateBulk_CancelWithNothingActive_IsNoOp()
+    /// <summary>Temp basals as the hours before the cancel that each starts and ends, with no end where that is null.</summary>
+    public static TheoryData<(double Start, double? End)[]> NothingActive => new()
     {
-        _repo.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((TempBasal?)null);
+        { [] },
+        { [(25, null)] },
+        { [(500, null)] },
+        { [(3, null), (2, 1)] },
+    };
+
+    [Theory]
+    [MemberData(nameof(NothingActive))]
+    public async Task CreateBulk_CancelWithNothingActive_IsNoOp((double Start, double? End)[] stored)
+    {
+        PumpDeliveryStores.HoldTempBasals(_repo, [.. stored.Select(t => new TempBasal
+        {
+            Id = Guid.NewGuid(),
+            StartTimestamp = T0.UtcDateTime.AddHours(-t.Start),
+            EndTimestamp = t.End is { } end ? T0.UtcDateTime.AddHours(-end) : null,
+            Rate = 1.0,
+        })]);
 
         var result = await _controller.CreateBulk([Request(isCancel: true)], CancellationToken.None);
 
         var returned = ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Subject;
         returned.Should().BeEmpty();
         _repo.Verify(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// Two sources as the minutes from the cancel that each starts and ends. The one that starts first ranks first.
+    /// </summary>
+    [Theory]
+    [InlineData(-20, 40, -10, null)]
+    [InlineData(-10, null, -20, 40)]
+    [InlineData(-20, 60, -10, 40)]
+    public async Task CreateBulk_Cancel_LeavesNoTempBasalOfAnySourceRunning(
+        int firstStart, int? firstEnd, int secondStart, int? secondEnd)
+    {
+        TempBasal Stored(string device, int start, int? end) => new()
+        {
+            Id = Guid.NewGuid(),
+            Device = device,
+            StartTimestamp = T0.UtcDateTime.AddMinutes(start),
+            EndTimestamp = end is { } minutes ? T0.UtcDateTime.AddMinutes(minutes) : null,
+            Rate = 1.0,
+        };
+        TempBasal[] stored = [Stored("one", firstStart, firstEnd), Stored("two", secondStart, secondEnd)];
+        PumpDeliveryStores.HoldTempBasals(_repo, stored);
+
+        var result = await _controller.CreateBulk([Request(isCancel: true)], CancellationToken.None);
+
+        ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Which
+            .Select(t => t.Id).Should().BeEquivalentTo(stored.Select(t => t.Id));
+        stored.Should().OnlyContain(t => t.EndTimestamp == T0.UtcDateTime);
+        (await CurrentBasal().ReadRunningAsync(T0.UtcDateTime.AddMinutes(1), CancellationToken.None))
+            .Should().Be(new RunningTempBasal(null, false));
+    }
+
+    [Fact]
+    public async Task CreateBulk_Cancel_EndsBothTheTempThatDeliversAndACopyThatStartedWithIt()
+    {
+        TempBasal Stored(string device, TempBasalOriginEvidence? evidence) => new()
+        {
+            Id = Guid.NewGuid(),
+            Device = device,
+            OriginEvidence = evidence,
+            StartTimestamp = T0.UtcDateTime.AddMinutes(-20),
+            EndTimestamp = T0.UtcDateTime.AddMinutes(40),
+            Rate = 1.0,
+        };
+        TempBasal[] stored = [Stored("copy", null), Stored("loop", TempBasalOriginEvidence.Snapshot)];
+        PumpDeliveryStores.HoldTempBasals(_repo, stored);
+
+        await _controller.CreateBulk([Request(isCancel: true)], CancellationToken.None);
+
+        stored.Should().OnlyContain(t => t.EndTimestamp == T0.UtcDateTime);
     }
 
     [Fact]
@@ -151,9 +252,11 @@ public class TempBasalControllerTests
         _repo.Setup(r => r.CreateAsync(It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback(() => processed.Add("create"))
             .ReturnsAsync((TempBasal m, WriteOrigin _, CancellationToken _) => m);
-        _repo.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _repo.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Callback(() => processed.Add("cancel"))
-            .ReturnsAsync((TempBasal?)null);
+            .ReturnsAsync([]);
 
         var cancelLater = Request(isCancel: true, timestamp: T0.AddMinutes(15));
         var startFirst = Request(timestamp: T0);
@@ -202,8 +305,8 @@ public class TempBasalControllerTests
         var truncatedStart = T0.UtcDateTime.AddMinutes(-10);
         _repo.Setup(r => r.GetUpsertTargetTimestampsAsync(It.IsAny<IReadOnlyCollection<TempBasal>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([storedBefore]);
-        _repo.Setup(r => r.GetActiveAtAsync(T0.UtcDateTime.AddMinutes(5), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal { Id = Guid.NewGuid(), StartTimestamp = truncatedStart, Rate = 1.0 });
+        PumpDeliveryStores.HoldTempBasals(
+            _repo, new TempBasal { Id = Guid.NewGuid(), StartTimestamp = truncatedStart, Rate = 1.0 });
 
         await _controller.CreateBulk(
             [Request(isCancel: true, timestamp: T0.AddMinutes(5)), Request(timestamp: T0)], CancellationToken.None);
@@ -214,12 +317,12 @@ public class TempBasalControllerTests
     [Fact]
     public async Task CreateBulk_RunsTheBeforeAndAfterHooksTheBaseGivesEveryBulk()
     {
-        var controller = new HookedTempBasalController(_repo.Object, _stamper.Object)
+        var controller = new HookedTempBasalController(_repo.Object, _stamper.Object, CurrentBasal())
         {
             ControllerContext = _controller.ControllerContext,
         };
-        _repo.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal { Id = Guid.NewGuid(), StartTimestamp = T0.UtcDateTime.AddMinutes(-10) });
+        PumpDeliveryStores.HoldTempBasals(
+            _repo, new TempBasal { Id = Guid.NewGuid(), StartTimestamp = T0.UtcDateTime.AddMinutes(-10) });
         CreateTempBasalRequest[] payload = [Request(timestamp: T0), Request(isCancel: true, timestamp: T0.AddMinutes(5))];
 
         await controller.CreateBulk(payload, CancellationToken.None);
@@ -340,7 +443,7 @@ public class TempBasalControllerTests
         objectResult.Value.Should().BeOfType<ProblemDetails>().Which.Detail
             .Should().Be($"Temp basal at index 0 is invalid: {message}");
         _repo.Verify(r => r.CreateAsync(It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
-        _repo.Verify(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyNoTempBasalRead();
     }
 
     [Fact]
@@ -371,7 +474,7 @@ public class TempBasalControllerTests
 
         ((ObjectResult)result.Result!).StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         _repo.Verify(r => r.CreateAsync(It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
-        _repo.Verify(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyNoTempBasalRead();
     }
 
     [Fact]
@@ -416,6 +519,20 @@ public class TempBasalControllerTests
         TempBasalAutomaticFlag.Of(written.AdditionalProperties).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(0.8)]
+    [InlineData(null)]
+    public async Task Update_ReplacesTheScheduledRateWithTheOneSent_OrWithNone(double? sent)
+    {
+        var id = Guid.NewGuid();
+        var stored = SetupUpdate(id, new TempBasal { Id = id, StartTimestamp = T0.UtcDateTime, Rate = 2.0, ScheduledRate = 1.0 });
+
+        await _controller.Update(
+            id, new UpdateTempBasalRequest { Timestamp = T0, Rate = 0.5, ScheduledRate = sent }, CancellationToken.None);
+
+        stored.Single().ScheduledRate.Should().Be(sent);
+    }
+
     [Fact]
     public async Task Update_SuppliedOriginReplacesTheStoredOneAndItsAutomaticFlag()
     {
@@ -425,6 +542,7 @@ public class TempBasalControllerTests
             Id = id,
             StartTimestamp = T0.UtcDateTime,
             Origin = TempBasalOrigin.Algorithm,
+            OriginEvidence = TempBasalOriginEvidence.Uploader,
             AdditionalProperties = new() { ["automatic"] = true },
         };
         var stored = SetupUpdate(id, existing);
@@ -434,8 +552,26 @@ public class TempBasalControllerTests
 
         var written = stored.Single();
         written.Origin.Should().Be(TempBasalOrigin.Manual);
+        written.OriginEvidence.Should().Be(TempBasalOriginEvidence.Reported);
         TempBasalAutomaticFlag.Of(written.AdditionalProperties).Should().BeFalse();
         TempBasalAutomaticFlag.Of(existing.AdditionalProperties).Should().BeTrue("the stored record is not mutated");
+    }
+
+    [Fact]
+    public async Task Update_WithoutAnOrigin_LeavesADefaultedOriginADefault()
+    {
+        var id = Guid.NewGuid();
+        var stored = SetupUpdate(id, new TempBasal
+        {
+            Id = id,
+            StartTimestamp = T0.UtcDateTime,
+            Origin = TempBasalOrigin.Algorithm,
+            OriginEvidence = TempBasalOriginEvidence.Uploader,
+        });
+
+        await _controller.Update(id, new UpdateTempBasalRequest { Timestamp = T0, Rate = 0.5 }, CancellationToken.None);
+
+        stored.Single().OriginEvidence.Should().Be(TempBasalOriginEvidence.Uploader);
     }
 
     [Fact]
@@ -454,7 +590,7 @@ public class TempBasalControllerTests
         var stored = SetupUpdate(id, existing);
         _stamper.Setup(s => s.StampAsync(It.IsAny<IReadOnlyList<IDeviceAttributed>>(), DeviceAttributionCategories.TempBasal, "trio", It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<IDeviceAttributed>, IReadOnlyList<DeviceCategory>, string?, CancellationToken>(
-                (records, _, _, _) => records[0].PatientDeviceId = newPatientDevice)
+                (records, _, _, _) => records[0].PatientDeviceId ??= newPatientDevice)
             .Returns(Task.CompletedTask);
 
         await _controller.Update(
@@ -636,8 +772,9 @@ public class TempBasalControllerTests
     private void VerifyFetched(int limit, int offset) =>
         ListOf(_repo).Verify(r => r.GetAsync(null, null, null, null, limit, offset, true, It.IsAny<CancellationToken>()), Times.Once);
 
-    private sealed class HookedTempBasalController(ITempBasalRepository repo, IPatientDeviceStamper stamper)
-        : TempBasalController(repo, stamper)
+    private sealed class HookedTempBasalController(
+        ITempBasalRepository repo, IPatientDeviceStamper stamper, CurrentBasalReader currentBasal)
+        : TempBasalController(repo, stamper, currentBasal)
     {
         public bool RejectBeforeBulk { get; set; }
 

@@ -135,7 +135,7 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
             new TestNocturneDbContextFactory(ctx),
             new Mock<IDuplicateLinker>().Object,
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance);
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
 
     private static StateSpanRepository SpanRepository(NocturneDbContext ctx) =>
         new(

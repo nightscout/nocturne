@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.SetupHub;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
@@ -5,6 +7,34 @@ namespace Nocturne.Core.Models.V4;
 /// </summary>
 public class ProfileSummary
 {
+    /// <summary>
+    /// The name of the default profile now: the one the calculations read when no profile switch is active.
+    /// Null when no profile is stored. It can differ from the profile in use, which a switch selects, and from
+    /// the row marked <see cref="V4.TherapySettings.IsDefault"/>, which can be missing.
+    /// </summary>
+    public string? DefaultProfileName { get; set; }
+
+    /// <summary>
+    /// The insulin action time the calculations use now and where it comes from, which need not be a stored
+    /// profile's <see cref="V4.TherapySettings.Dia"/>
+    /// </summary>
+    public InsulinActionTime? ActionTime { get; set; }
+
+    /// <summary>
+    /// Where each stored profile comes from and whether its values can be changed here, one per profile name
+    /// </summary>
+    public IEnumerable<ProfileOrigin> Origins { get; set; } = [];
+
+    /// <summary>
+    /// The checks an editor flags a sensitivity or target value against that may be in the other glucose unit
+    /// </summary>
+    public IReadOnlyList<WrongUnitRule> WrongUnitRules => TherapyUnitPlausibility.Rules;
+
+    /// <summary>
+    /// Every stored profile with what can be done with it now, by name
+    /// </summary>
+    public IEnumerable<ProfileStanding> Standings { get; set; } = [];
+
     /// <summary>
     /// All therapy settings across all profile names
     /// </summary>

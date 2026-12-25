@@ -34,7 +34,7 @@ describe("settings/data-quality page", () => {
   });
 
   it("sends only the wake time when the wake time changes", async () => {
-    render(DataQualityPage, {});
+    await render(DataQualityPage, {});
 
     await page.getByText("7:00 AM").click();
     await page.getByRole("option", { name: "8:00 AM" }).click();
@@ -44,7 +44,7 @@ describe("settings/data-quality page", () => {
   });
 
   it("sends only the detection flag when detection is switched off", async () => {
-    render(DataQualityPage, {});
+    await render(DataQualityPage, {});
 
     await page.getByRole("switch", { name: "Enable automatic detection" }).click();
 
@@ -55,7 +55,7 @@ describe("settings/data-quality page", () => {
   });
 
   it("sends only the sensor change flag when sensor change detection is switched off", async () => {
-    render(DataQualityPage, {});
+    await render(DataQualityPage, {});
 
     await page.getByRole("switch", { name: "Find sensor changes from gaps" }).click();
 

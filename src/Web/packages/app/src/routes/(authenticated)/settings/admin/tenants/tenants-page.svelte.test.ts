@@ -98,7 +98,7 @@ describe("tenants page: the tenant being viewed", () => {
   it("asks only for the reachable tenants and shows the one the host names", async () => {
     mocks.getMyTenants.mockImplementation(reachable);
     pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: "rhys" };
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await vi.waitFor(() => expect(mocks.getById).toHaveBeenCalledWith(TENANT_ID));
     expect(mocks.getMyTenants).toHaveBeenCalledWith({ reachableOnly: true });
@@ -107,7 +107,7 @@ describe("tenants page: the tenant being viewed", () => {
   it("shows the first reachable tenant on a host that names no tenant", async () => {
     mocks.getMyTenants.mockImplementation(reachable);
     pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: null };
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await vi.waitFor(() => expect(mocks.getById).toHaveBeenCalledWith(OTHER_TENANT_ID));
   });
@@ -117,7 +117,7 @@ describe("tenants page: the tenant being viewed", () => {
       remoteQueryError({ status: 403, body: { code: "sign_in_required" } })
     );
     pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: "rhys" };
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await expect
       .element(
@@ -130,7 +130,7 @@ describe("tenants page: the tenant being viewed", () => {
   it("says the tenant is not found when the API fails for another reason", async () => {
     mocks.getMyTenants.mockImplementation(() => remoteQueryError({ status: 500 }));
     pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: "rhys" };
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await expect
       .element(page.getByText("Could not find the tenant that you are viewing."))
@@ -154,7 +154,7 @@ describe("tenants page: platform administrator switch", () => {
 
   it("refreshes the shell data when the signed-in person removes their own platform admin role", async () => {
     mocks.setPlatformAdmin.mockResolvedValue(undefined);
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await revoke("Ada");
 
@@ -163,7 +163,7 @@ describe("tenants page: platform administrator switch", () => {
 
   it("does not refresh the shell data when someone else loses the role", async () => {
     mocks.setPlatformAdmin.mockResolvedValue(undefined);
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await revoke("Bob");
 
@@ -178,7 +178,7 @@ describe("tenants page: platform administrator switch", () => {
       status: 409,
       body: { code: "last_platform_admin" },
     });
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await revoke("Ada");
 
@@ -194,7 +194,7 @@ describe("tenants page: platform administrator switch", () => {
         code: "last_platform_admin",
       },
     });
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await page.getByRole("switch", { name: "Revoke platform admin from Ada" }).click();
 
@@ -215,7 +215,7 @@ describe("tenants page: platform administrator switch", () => {
       status: 404,
       body: { message: "Not found" },
     });
-    render(TenantsPage);
+    await render(TenantsPage);
 
     await page.getByRole("switch", { name: "Revoke platform admin from Ada" }).click();
 

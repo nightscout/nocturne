@@ -98,6 +98,20 @@ public class DeviceEventRepositoryPatientDeviceScopeTests : IDisposable
     }
 
     [Fact]
+    public async Task GetLatestByEventTypesAsync_WithACutoff_IgnoresAnEventDatedAfterIt()
+    {
+        var pump = SeedDevice("Pump", "Any");
+        var change = new DateTime(2026, 8, 1, 6, 0, 0, DateTimeKind.Utc);
+        SeedEvent(DeviceEventType.SiteChange, change, pump);
+        SeedEvent(DeviceEventType.SiteChange, change.AddHours(3), pump);
+
+        var latest = await _repo.GetLatestByEventTypesAsync(
+            [DeviceEventType.SiteChange], patientDeviceId: null, asOf: change.AddHours(2));
+
+        latest!.Timestamp.Should().Be(change);
+    }
+
+    [Fact]
     public async Task GetLatestByEventTypesAsync_ScopedToAPatientDevice_ExcludesUnlinkedEvents()
     {
         var pump = SeedDevice("InsulinPump", "t:slim");

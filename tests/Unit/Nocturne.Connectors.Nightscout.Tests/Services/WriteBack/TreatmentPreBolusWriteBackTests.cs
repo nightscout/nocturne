@@ -285,16 +285,34 @@ public class TreatmentPreBolusWriteBackTests
         upstream.Documents.Should().HaveCount(3);
     }
 
+    /// <summary>An API client can store a dose with no <c>enteredBy</c>, which has every other field of a split copy.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_document_with_insulin_at_the_split_slot_is_kept(bool v15_0_8)
+    {
+        var upstream = new PreBolusSplittingNightscout(v15_0_8);
+        upstream.Post(JsonNode.Parse("""
+            [{"eventType":"Bolus Wizard","created_at":"2026-09-30T10:15:00.000Z","carbs":12,"insulin":3,"notes":"snack"}]
+            """)!.AsArray());
+
+        await Sink(upstream).OnCreatedAsync([MealBolus(carbs: 30, preBolus: 15, eventType: "Bolus Wizard")]);
+
+        upstream.Documents.Should().HaveCount(2);
+        upstream.Documents.Should().ContainSingle(d => Str(d, "created_at") == "2026-09-30T10:15:00.000Z")
+            .Which["insulin"]!.GetValue<double>().Should().Be(3);
+    }
+
     /// <summary>
     /// An edit after which the meal no longer splits leaves upstream the one document the treatment
-    /// now is, without the carbs the earlier write split off. Up to 15.0.6 an edit of the event type
-    /// is refused (<see cref="A_refused_bolus_edit_leaves_the_carbs_it_split_off"/>).
+    /// now is, without the carbs the earlier write split off.
     /// </summary>
     [Theory]
     [InlineData(false, "preBolus removed")]
     [InlineData(true, "preBolus removed")]
     [InlineData(false, "insulin removed")]
     [InlineData(true, "insulin removed")]
+    [InlineData(false, "now a correction")]
     [InlineData(true, "now a correction")]
     public async Task An_edit_that_stops_a_meal_splitting_removes_the_carbs_it_split_off(bool v15_0_8, string edit)
     {
@@ -317,10 +335,11 @@ public class TreatmentPreBolusWriteBackTests
     }
 
     /// <summary>The bolus and the carbs record a v1 POST splits <see cref="MealBolus"/> into, as reads serve them.</summary>
-    private static IReadOnlyList<Treatment> V1Split(double carbs = 30)
+    private static IReadOnlyList<Treatment> V1Split(double carbs = 30) => V1Split(MealBolus(carbs, preBolus: 15));
+
+    private static IReadOnlyList<Treatment> V1Split(Treatment meal)
     {
-        var meal = MealBolus(carbs, preBolus: 15);
-        meal.Id = Key;
+        meal.Id = meal.LegacyId;
         var halves = PreBolusSplit.Split(meal, _ => { });
         halves[1].LegacyId = halves[1].Id;
         return halves;
@@ -441,6 +460,32 @@ public class TreatmentPreBolusWriteBackTests
 
         upstream.Methods.Count(m => m == HttpMethod.Post).Should().Be(2);
         upstream.Methods.Count(m => m == HttpMethod.Delete).Should().Be(1);
+    }
+
+    /// <summary>Up to 15.0.6 the carbs of the first meal are already removed when removing those of the second fails.</summary>
+    [Fact]
+    public async Task A_refused_batch_is_sent_again_when_the_old_carbs_of_only_one_of_its_meals_were_removed()
+    {
+        const string dinnerKey = "6a1f00000000000000000003";
+        var dinnerCarbs = MongoObjectId.Coerce(PreBolusSplit.WriteBackCarbsId(dinnerKey))!;
+        var upstream = new PreBolusSplittingNightscout(v15_0_8: false);
+        var sink = Sink(upstream);
+        await sink.OnCreatedAsync([MealBolus(carbs: 30, preBolus: 15), Dinner()]);
+        upstream.FailsDelete = query => query.Contains(dinnerCarbs, StringComparison.Ordinal);
+
+        await sink.OnCreatedAsync([V1Split(carbs: 45)[1], V1Split(Dinner())[1]]);
+
+        upstream.Documents.Where(d => Str(d, "created_at") == "2026-09-30T10:15:00.000Z").Should().ContainSingle()
+            .Which["carbs"]!.GetValue<double>().Should().Be(45);
+        upstream.Documents.Single(d => KeyOf(d, false) == dinnerCarbs)["carbs"]!.GetValue<double>().Should().Be(60);
+
+        static Treatment Dinner()
+        {
+            var dinner = MealBolus(carbs: 60, preBolus: 15, id: dinnerKey);
+            dinner.CreatedAt = "2026-09-30T18:00:00.000Z";
+            dinner.Mills = DateTimeOffset.Parse(dinner.CreatedAt, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+            return dinner;
+        }
     }
 
     [Theory]
@@ -582,6 +627,21 @@ public class TreatmentPreBolusWriteBackTests
         Str(upstream.Documents.Single(d => KeyOf(d, true) == CarbsKey), "_id").Should().Be(carbsId);
     }
 
+    /// <summary>Carbs removed and created again would be gone from upstream if the create failed.</summary>
+    [Fact]
+    public async Task An_edit_that_does_not_move_a_meals_carbs_never_removes_them_up_to_15_0_6()
+    {
+        var upstream = new PreBolusSplittingNightscout(v15_0_8: false);
+        var sink = Sink(upstream);
+        await sink.OnCreatedAsync([MealBolus(carbs: 30, preBolus: 15)]);
+        upstream.Methods.Clear();
+
+        await sink.OnUpdatedAsync(MealBolus(carbs: 45, preBolus: 15));
+
+        ShouldHoldTheMealSplit(upstream, v15_0_8: false, carbs: 45);
+        upstream.Methods.Should().NotContain(HttpMethod.Delete);
+    }
+
     /// <summary>A bolus edit the upstream refuses leaves the carbs as they were.</summary>
     [Fact]
     public async Task A_refused_bolus_edit_leaves_the_carbs_it_split_off()
@@ -589,11 +649,9 @@ public class TreatmentPreBolusWriteBackTests
         var upstream = new PreBolusSplittingNightscout(v15_0_8: false);
         var sink = Sink(upstream);
         await sink.OnCreatedAsync([MealBolus(carbs: 30, preBolus: 15)]);
-        var moved = MealBolus(carbs: 60, preBolus: 0);
-        moved.Mills += 60_000;
-        moved.CreatedAt = "2026-09-30T10:01:00.000Z";
+        upstream.FailPostsWith = System.Net.HttpStatusCode.InternalServerError;
 
-        await sink.OnUpdatedAsync(moved);
+        await sink.OnUpdatedAsync(MealBolus(carbs: 60, preBolus: 0));
 
         upstream.Documents.Single(d => KeyOf(d, false) == CarbsKey)["carbs"]!.GetValue<double>().Should().Be(30);
     }

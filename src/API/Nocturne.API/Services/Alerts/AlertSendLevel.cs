@@ -26,7 +26,7 @@ internal static class AlertSendLevel
     internal static int SentAt(IReadOnlyList<AlertRuleChannelSnapshot> channels, int level, AlertChannelStates states)
     {
         var live = channels
-            .Where(c => states.Of(c) is { IsActive: true } or { Unknown: true } or { State: AlertChannelState.RelayUnavailable })
+            .Where(c => states.Of(c) is { CarriesAlert: true } or { Unknown: true })
             .Select(c => c.FromLevel)
             .ToList();
         return live.Any(l => l <= level) ? level : live.DefaultIfEmpty(level).Min();

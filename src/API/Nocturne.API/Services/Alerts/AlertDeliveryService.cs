@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -92,7 +94,7 @@ internal sealed class AlertDeliveryService(
             .Where(i => i.Id == alertInstanceId)
             .Select(i => new
             {
-                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause,
+                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause, i.MetBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
             })
             .FirstOrDefaultAsync(ct);
@@ -140,6 +142,8 @@ internal sealed class AlertDeliveryService(
             channels = AlertSendLevel.NoticeChannels(channels);
         else
         {
+            if (AlertMetPoints.Read(instance?.MetBy) is { Count: > 0 } metBy)
+                payload = payload with { MetBy = metBy };
             if (instance?.RenotifiedAt is not null)
             {
                 payload = payload with
@@ -201,7 +205,7 @@ internal sealed class AlertDeliveryService(
         // the hub's subscribers are not its recipients.
         if (!notice)
         {
-            await broadcastService.BroadcastAlertEventAsync("alert_dispatch", payload);
+            await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertDispatch, payload);
         }
 
         await alarmRelay.RaiseAsync(payload, ct);
@@ -224,6 +228,8 @@ internal sealed class AlertDeliveryService(
                         "No channel of the rule carries a notice that its repeat settings cannot be evaluated",
                     AlertPayloadKind.NoLevelZeroChannel =>
                         "No channel of the rule carries a notice that no level 0 channel sends",
+                    AlertPayloadKind.OpenState =>
+                        "No channel of the rule carries a notice that a state it reads has no recorded end",
                     AlertPayloadKind.ForecastOff =>
                         "No channel of the rule carries a notice that a setting its forecast needs is not set",
                     _ => "No channel of the rule carries a notice that it cannot be evaluated",
@@ -447,7 +453,7 @@ internal sealed class AlertDeliveryService(
 
         // Broadcast so the firing toast renders for SignalR-connected web clients —
         // mirrors the real-fire UX so users learn what a real fire feels like.
-        await broadcastService.BroadcastAlertEventAsync("alert_test_fire", payload);
+        await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertTestFire, payload);
 
         if (channels.Count == 0)
         {
@@ -493,7 +499,7 @@ internal sealed class AlertDeliveryService(
         AlertPayload payload,
         CancellationToken ct)
     {
-        await broadcastService.BroadcastAlertEventAsync("alert_test_fire", payload);
+        await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertTestFire, payload);
 
         // Push directly to providers without persisting delivery rows. Failures are logged
         // but not retryable — there's no row to mark failed. Dry-run callers know this is
@@ -712,20 +718,10 @@ internal sealed class AlertDeliveryService(
             return (null, null);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var instance = await db.AlertInstances.AsNoTracking()
-            .Where(i => i.Id == from.AlertInstanceId)
-            .Select(i => new
-            {
-                i.ResolvedAt, i.RenotifiedAt, i.SnoozedUntil,
-                Acknowledged = i.AlertExcursion!.AcknowledgedAt != null,
-                Silenced = i.AlertExcursion!.SilencedAt != null,
-            })
-            .FirstOrDefaultAsync(ct);
-        if (instance is null || instance.ResolvedAt is not null || instance.Acknowledged || instance.Silenced
-            || AlertSnooze.IsSnoozed(instance.SnoozedUntil, now))
+        if (await UnansweredAsync(db, from.AlertInstanceId, now, ct) is not { } alert)
             return (null, null);
 
-        var since = instance.RenotifiedAt;
+        var since = alert.RenotifiedAt;
         if (await db.AlertDeliveries.AnyAsync(
                 d => d.AlertInstanceId == from.AlertInstanceId && d.FallbackForDeliveryId != null
                      && (since == null || d.CreatedAt >= since), ct))
@@ -767,13 +763,48 @@ internal sealed class AlertDeliveryService(
         return (rows, payload);
     }
 
+    /// <summary>
+    /// The alert of <paramref name="alertInstanceId"/> while it may still fall back, or null once it is
+    /// resolved, acknowledged, silenced or snoozed.
+    /// </summary>
+    private static async Task<UnansweredAlert?> UnansweredAsync(
+        NocturneDbContext db, Guid alertInstanceId, DateTime now, CancellationToken ct)
+    {
+        var instance = await db.AlertInstances.AsNoTracking()
+            .Where(i => i.Id == alertInstanceId)
+            .Select(i => new
+            {
+                i.ResolvedAt, i.RenotifiedAt, i.SnoozedUntil,
+                Acknowledged = i.AlertExcursion!.AcknowledgedAt != null,
+                Silenced = i.AlertExcursion!.SilencedAt != null,
+            })
+            .FirstOrDefaultAsync(ct);
+        return instance is null || instance.ResolvedAt is not null || instance.Acknowledged || instance.Silenced
+               || AlertSnooze.IsSnoozed(instance.SnoozedUntil, now)
+            ? null
+            : new UnansweredAlert(instance.RenotifiedAt);
+    }
+
+    private sealed record UnansweredAlert(DateTime? RenotifiedAt);
+
     public async Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct)
     {
         AlertDeliveryEntity? row;
         await using (var db = await contextFactory.CreateAsync(ct))
         {
-            row = await db.AlertDeliveries.AsNoTracking()
-                .FirstOrDefaultAsync(d => d.Id == deliveryId && d.FallbackForDeliveryId != null, ct);
+            row = await db.AlertDeliveries
+                .FirstOrDefaultAsync(
+                    d => d.Id == deliveryId && d.FallbackForDeliveryId != null
+                         && d.Status == "pending" && d.DispatchedAt == null, ct);
+            if (row is not null
+                && await UnansweredAsync(db, row.AlertInstanceId, timeProvider.GetUtcNow().UtcDateTime, ct) is null)
+            {
+                row.Status = "expired";
+                await db.SaveChangesAsync(ct);
+                logger.LogInformation(
+                    "Fallback delivery {DeliveryId} was never sent and its alert needs no fallback now; it is not sent", deliveryId);
+                return;
+            }
         }
 
         if (row is null || !(await HandOverAsync([deliveryId], ct)).Contains(deliveryId))
@@ -809,19 +840,33 @@ internal sealed class AlertDeliveryService(
     /// back only the channels that go to a member (<see cref="AlertChannelStates.Unread"/>), so the
     /// rest of an urgent low still goes out.
     /// </summary>
-    private async Task<AlertChannelStates> StatesAsync(IReadOnlyList<AlertRuleChannelSnapshot> channels, CancellationToken ct)
+    private Task<AlertChannelStates> StatesAsync(IReadOnlyList<AlertRuleChannelSnapshot> channels, CancellationToken ct) =>
+        AlertChannelStates.LoadOrUnreadAsync(
+            channels, tenantAccessor.TenantId, timeProvider.GetUtcNow().UtcDateTime, members, contextFactory, relay, logger, ct);
+
+    /// <summary>
+    /// Adds where the profile in use comes from to a <paramref name="recipient"/> whose notice names a setting of
+    /// it (<see cref="ChatAlertRecipient.ProfileSource"/>). The notice goes out without it when the read fails.
+    /// </summary>
+    private async Task<ChatAlertRecipient> WithProfileAsync(
+        ChatAlertRecipient recipient, AlertPayload payload, CancellationToken ct)
     {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (!recipient.CanSetTherapy
+            || payload.MissingSetting is null or MissingTherapySetting.InsulinActionTime or MissingTherapySetting.AbsorptionRate
+            || serviceProvider.GetService<IActiveProfileResolver>() is not { } profiles
+            || serviceProvider.GetService<IProfileOrigins>() is not { } origins)
+            return recipient;
+
         try
         {
-            return await AlertChannelStates.LoadAsync(channels, tenantAccessor.TenantId, now, members, contextFactory, relay, ct);
+            var name = await profiles.GetProfileNameAsync(timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), ct);
+            var origin = await origins.OfAsync(name, ct);
+            return recipient with { ProfileSource = origin.Source, ProfileApp = origin.SourceName };
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            logger.LogError(ex,
-                "The members of tenant {TenantId} could not be read; alert channels that go to a member are not sent",
-                tenantAccessor.TenantId);
-            return AlertChannelStates.Unread(now, await AlertChannelStates.RelayChannels.LoadAsync(relay, ct));
+            logger.LogWarning(ex, "Could not read where the therapy profile comes from for a forecast notice");
+            return recipient;
         }
     }
 
@@ -871,7 +916,9 @@ internal sealed class AlertDeliveryService(
                 var chatBotProvider = serviceProvider.GetService<Providers.ChatBotProvider>();
                 if (chatBotProvider is not null)
                 {
-                    await chatBotProvider.SendAsync(delivery.Id, delivery.ChannelType, delivery.Destination, payload, ct);
+                    await chatBotProvider.SendAsync(
+                        delivery.Id, delivery.ChannelType, delivery.Destination, payload,
+                        await WithProfileAsync(states.RecipientOf(channel), payload, ct), ct);
                 }
                 break;
 

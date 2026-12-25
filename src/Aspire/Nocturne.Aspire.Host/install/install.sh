@@ -25,7 +25,11 @@
 #   PROXY_PORT         with EDGE=proxy, the port the proxy forwards to (remembered; default @@PROXY_PORT@@).
 #                      Set it when another program on this server holds port @@PROXY_PORT@@
 #   DUCKDNS_TOKEN      DuckDNS account token, for a BASE_DOMAIN under duckdns.org; the record
-#                      is then set for you (asked for, hidden, when unset and run interactively)
+#                      is then set for you (asked for, hidden, when unset and run interactively).
+#                      The server keeps it in /opt/nocturne/install.env, which only root can read,
+#                      and moves the record when its public address changes. It is not kept with
+#                      EDGE=proxy, or with a PUBLIC_IP you give, which does not change. To stop,
+#                      delete its value there
 #   PUBLIC_IP          this server's public IPv4 address (default: detected)
 #   NOCTURNE_VERSION   release bundle to install (default: latest): the compose file, not
 #                      the images, which .env pins and Watchtower keeps current
@@ -39,6 +43,8 @@
 #   (none)        install or repair, as described above
 #   --converge    bring the server to the state in /opt/nocturne/install.env and ask nothing.
 #                 This is what the systemd unit runs.
+#   --duckdns     move the DuckDNS record to this server's public address if that has changed.
+#                 This is what the systemd timer runs.
 #
 # Another installer can use this file as a library: with NOCTURNE_INSTALL_LIB set,
 # sourcing it defines the functions and runs nothing.
@@ -49,6 +55,11 @@ INSTALL_DIR=/opt/nocturne
 INSTALL_ENV="$INSTALL_DIR/install.env"
 SELF_PATH=/usr/local/sbin/nocturne-up
 UNIT_PATH=/etc/systemd/system/nocturne.service
+DUCKDNS_UNIT_PATH=/etc/systemd/system/nocturne-duckdns.service
+DUCKDNS_TIMER_PATH=/etc/systemd/system/nocturne-duckdns.timer
+# The address this server last gave DuckDNS. The record moves when the server's address leaves this
+# one, not whenever the record differs, or a server you moved Nocturne away from would take it back.
+DUCKDNS_ADDRESS="$INSTALL_DIR/duckdns.address"
 RELEASES=@@SOURCE_REPOSITORY@@/releases
 # Empty when this script was piped into bash.
 SCRIPT_FILE="${BASH_SOURCE[0]:-}"
@@ -211,20 +222,36 @@ duckdns_name() {
   printf '%s' "${name##*.}"
 }
 
-# Returns 0 on OK, 1 on KO, 2 when DuckDNS could not be reached. The token goes in on stdin,
-# as an argument would show in ps; duckdns_records checked its shape, so it needs no quoting.
+# Returns 0 on OK, 1 on KO, 2 when DuckDNS did not answer, as when a proxy sends an error page.
+# The token goes in on stdin, as an argument would show in ps; every caller checks its shape
+# first, so it needs no quoting.
 duckdns_update() {
   local out
   out=$(curl -sS --max-time 30 -G "https://www.duckdns.org/update" -K - \
     --data-urlencode "domains=$(duckdns_name)" "$@" <<< "data-urlencode = \"token=$DUCKDNS_TOKEN\"" 2>/dev/null) || return 2
-  [[ "$out" == OK* ]]
+  case "$out" in
+    OK*) return 0 ;;
+    KO*) return 1 ;;
+    *) return 2 ;;
+  esac
 }
 
-# Points the name at this server, or says why it could not.
+is_duckdns_token() { [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; }
+
+not_a_duckdns_token() {
+  warn "that is not a DuckDNS token. It is the value labelled token at the top of duckdns.org once you are signed in, shaped like 01234567-89ab-cdef-0123-456789abcdef."
+}
+
+duckdns_refused() {
+  warn "DuckDNS refused the update. Check the token is the one shown on duckdns.org, and that $(duckdns_name) is listed under your domains there."
+}
+
+# Points the name at this server, or says why it could not: 1 for the token or the name, 2 when
+# DuckDNS could not be reached.
 duckdns_records() {
   local status=0
-  if [[ ! "$DUCKDNS_TOKEN" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
-    warn "that is not a DuckDNS token. It is the value labelled token at the top of duckdns.org once you are signed in, shaped like 01234567-89ab-cdef-0123-456789abcdef."
+  if ! is_duckdns_token "$DUCKDNS_TOKEN"; then
+    not_a_duckdns_token
     return 1
   fi
   # A name that once pointed at a home connection may still carry an IPv6
@@ -235,20 +262,99 @@ duckdns_records() {
   fi
   case "$status" in
     0) info "$BASE_DOMAIN and *.$BASE_DOMAIN point at $PUBLIC_IP" ;;
-    2) warn "could not reach duckdns.org." ; return 1 ;;
-    *) warn "DuckDNS refused the update. Check the token is the one shown on duckdns.org, and that $(duckdns_name) is listed under your domains there."; return 1 ;;
+    2) warn "could not reach duckdns.org." ; return 2 ;;
+    *) duckdns_refused; return 1 ;;
   esac
 }
 
+# Decides whether this server remembers the token of an install run: only one DuckDNS did not
+# refuse, and only for an address that can change. $1 is the PUBLIC_IP the caller gave, if any.
+settle_duckdns_token() {
+  local status=0
+  [[ -n "${DUCKDNS_TOKEN:-}" ]] || return 0
+  if [[ -n "$1" || -z "$(duckdns_name)" ]]; then
+    DUCKDNS_TOKEN=
+    return 0
+  fi
+  if ! is_duckdns_token "$DUCKDNS_TOKEN"; then
+    not_a_duckdns_token
+    status=1
+  else
+    duckdns_update --data-urlencode "ip=$PUBLIC_IP" || status=$?
+    (( status != 1 )) || duckdns_refused
+  fi
+  if (( status == 1 )); then
+    DUCKDNS_TOKEN=
+    return 0
+  fi
+  info "This server keeps the token in $INSTALL_ENV, which only root can read, and moves the"
+  info "record when its public address changes."
+}
+
+# Moves the record when this server's public address is not the one it last gave DuckDNS, and
+# leaves the detected address in PUBLIC_IP. Does nothing without a remembered token. Returns 1 for
+# the token or the name, 2 when the network is at fault.
+refresh_duckdns() {
+  [[ -n "${DUCKDNS_TOKEN:-}" && "$EDGE" == caddy && -n "$(duckdns_name)" ]] || return 0
+  local detected status=0
+  if ! is_duckdns_token "$DUCKDNS_TOKEN"; then
+    not_a_duckdns_token
+    return 1
+  fi
+  if ! detected=$(detect_public_ip); then
+    warn "could not find this server's public IP address, so the DuckDNS record stays as it is."
+    return 2
+  fi
+  PUBLIC_IP="$detected"
+  [[ "$(cat "$DUCKDNS_ADDRESS" 2>/dev/null)" != "$PUBLIC_IP" ]] || return 0
+  duckdns_update --data-urlencode "ip=$PUBLIC_IP" || status=$?
+  case "$status" in
+    0) ;;
+    2) warn "could not reach duckdns.org."; return 2 ;;
+    *)
+      duckdns_refused
+      # For this process only, so a wait for DNS does not send it again every 30 seconds.
+      DUCKDNS_TOKEN=
+      return 1
+      ;;
+  esac
+  printf '%s\n' "$PUBLIC_IP" > "$DUCKDNS_ADDRESS"
+  info "$(duckdns_name).duckdns.org points at $PUBLIC_IP"
+}
+
+# What the timer runs. An outage is not a failure of the unit: the next run tries again.
+duckdns_run() {
+  [[ -f "$INSTALL_ENV" ]] || return 0
+  load_install_env
+  normalise_edge
+  refresh_duckdns || [[ $? == 2 ]]
+}
+
+# Nothing echoes, and a paste that did not land looks like one that did, so it says what was read.
+read_duckdns_token() {
+  read -rsp "    DuckDNS token: " DUCKDNS_TOKEN < "$1"
+  printf '\n'
+  DUCKDNS_TOKEN="${DUCKDNS_TOKEN//[[:space:]]/}"
+  [[ -z "$DUCKDNS_TOKEN" ]] || info "read a ${#DUCKDNS_TOKEN}-character token"
+}
+
 # Sets the records where it can, and otherwise prints the ones to create by hand.
-# Never fails: the caller waits for DNS afterwards either way.
+# Never fails: the caller waits for DNS afterwards either way. $1 is what to say about
+# keeping the token, or empty when this run keeps none.
 setup_dns() {
-  local name source
+  local name source status
   name=$(duckdns_name)
   source=$(ask_source)
 
   if dns_ready; then
     info "DNS already points at $PUBLIC_IP"
+    if [[ -n "$name" && -n "${1:-}" && -n "$source" && -z "${DUCKDNS_TOKEN:-}" ]]; then
+      printf '\n'
+      info "If the public address of this server can change, paste your DuckDNS token (shown at the top"
+      info "of duckdns.org once signed in). Otherwise press Enter."
+      info "$1"
+      read_duckdns_token "$source"
+    fi
     return 0
   fi
 
@@ -260,17 +366,16 @@ setup_dns() {
       printf '\n'
       info "Paste your DuckDNS token (shown at the top of duckdns.org once signed in) and the DNS"
       info "record for $name.duckdns.org is set for you. Otherwise press Enter to set it yourself."
-      # Nothing echoes, and a paste that did not land looks like one that did, so say what was read.
-      read -rsp "    DuckDNS token: " DUCKDNS_TOKEN < "$source"
-      printf '\n'
-      DUCKDNS_TOKEN="${DUCKDNS_TOKEN//[[:space:]]/}"
+      [[ -z "${1:-}" ]] || info "$1"
+      read_duckdns_token "$source"
       [[ -n "$DUCKDNS_TOKEN" ]] || break
-      info "read a ${#DUCKDNS_TOKEN}-character token"
     fi
     log "DNS record at DuckDNS"
-    if duckdns_records; then
-      return 0
-    fi
+    status=0
+    duckdns_records || status=$?
+    (( status != 0 )) || return 0
+    # DuckDNS did not judge the token, so it stays for the timer to try.
+    (( status != 2 )) || break
     DUCKDNS_TOKEN=
     [[ -n "$source" ]] || break
   done
@@ -289,8 +394,8 @@ setup_dns() {
 # ── Settings kept on the server
 
 install_env() {
-  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nPROXY_PORT=%s\n' \
-    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND" "$PROXY_PORT"
+  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nPROXY_PORT=%s\nDUCKDNS_TOKEN=%s\n' \
+    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND" "$PROXY_PORT" "${DUCKDNS_TOKEN:-}"
 }
 
 # Read as text, never run as shell. With "unset", a value the caller set wins
@@ -308,9 +413,9 @@ load_install_env() {
 # Keeps the settings another installer wrote there, e.g. Oracle Cloud's.
 save_install_env() {
   local kept=""
-  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND|PROXY_PORT)=' "$INSTALL_ENV" || true)
-  { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new"
-  chmod 600 "$INSTALL_ENV.new"
+  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND|PROXY_PORT|DUCKDNS_TOKEN)=' "$INSTALL_ENV" || true)
+  rm -f "$INSTALL_ENV.new"
+  (umask 077; { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new")
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
 }
 
@@ -359,6 +464,49 @@ ExecStart=$SELF_PATH --converge
 [Install]
 WantedBy=multi-user.target
 UNIT_EOF
+}
+
+duckdns_unit_file() {
+  cat <<UNIT_EOF
+[Unit]
+Description=Move the DuckDNS record of Nocturne to this server's public address
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$SELF_PATH --duckdns
+UNIT_EOF
+}
+
+# Starts and stops with nocturne.service, so a server whose unit is disabled leaves the record alone.
+duckdns_timer_file() {
+  cat <<UNIT_EOF
+[Unit]
+Description=Keep the DuckDNS record of Nocturne current
+PartOf=nocturne.service
+
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=nocturne.service
+UNIT_EOF
+}
+
+ensure_duckdns_timer() {
+  if [[ -n "${DUCKDNS_TOKEN:-}" ]]; then
+    duckdns_unit_file > "$DUCKDNS_UNIT_PATH"
+    duckdns_timer_file > "$DUCKDNS_TIMER_PATH"
+    systemctl daemon-reload
+    systemctl enable --now nocturne-duckdns.timer >/dev/null 2>&1 \
+      || warn "could not start nocturne-duckdns.timer, so the DuckDNS record is not kept current."
+  elif [[ -f "$DUCKDNS_TIMER_PATH" ]]; then
+    systemctl disable --now nocturne-duckdns.timer >/dev/null 2>&1 || true
+    rm -f "$DUCKDNS_UNIT_PATH" "$DUCKDNS_TIMER_PATH"
+    systemctl daemon-reload
+  fi
 }
 
 # The settings this script remembers that the script $1 does not remember, and so would ignore.
@@ -640,6 +788,8 @@ wait_for_dns() {
   # Unset waits for ever, as the boot-time run wants: up whenever the records appear.
   local deadline=""
   [[ -n "${NOCTURNE_DNS_TIMEOUT:-}" ]] && deadline=$((SECONDS + NOCTURNE_DNS_TIMEOUT))
+  # The address remembered at install time can be out of date after a boot.
+  refresh_duckdns || true
   while ! dns_ready; do
     if [[ -n "$deadline" ]] && (( SECONDS >= deadline )); then
       info "$BASE_DOMAIN and *.$BASE_DOMAIN still do not point at $PUBLIC_IP"
@@ -647,6 +797,7 @@ wait_for_dns() {
     fi
     info "waiting for DNS: $BASE_DOMAIN and *.$BASE_DOMAIN must point at $PUBLIC_IP"
     sleep 30
+    refresh_duckdns || true
   done
 }
 
@@ -671,6 +822,7 @@ converge() {
   ensure_bundle
   trap - EXIT
   rm -f "$INSTALL_ENV.earlier"
+  ensure_duckdns_timer
   ensure_env
   [[ "$EDGE" == proxy ]] || wait_for_dns || exit "$DNS_PENDING"
 
@@ -719,6 +871,8 @@ run_install() {
   require_public_ip
   normalise_version
   mkdir -p "$INSTALL_DIR"
+  # The converge reads the token from install.env; no other child needs it.
+  export -n DUCKDNS_TOKEN
 
   local requested_version="${NOCTURNE_VERSION:-}" requested_ip="${PUBLIC_IP:-}" source
   load_install_env unset
@@ -740,6 +894,7 @@ run_install() {
   local detected
   if [[ "$EDGE" == proxy ]]; then
     log "Nocturne $NOCTURNE_VERSION on $BASE_DOMAIN, behind your reverse proxy"
+    DUCKDNS_TOKEN=
     if [[ -f "$INSTALL_ENV" ]] && ! grep -qx EDGE=proxy "$INSTALL_ENV"; then
       caddy_ports_notice
     fi
@@ -754,7 +909,12 @@ run_install() {
     log "Nocturne $NOCTURNE_VERSION on $BASE_DOMAIN, at $PUBLIC_IP"
 
     log "DNS"
-    setup_dns
+    if [[ -n "$requested_ip" ]]; then
+      setup_dns
+    else
+      setup_dns "The server keeps the token, for root only, to move the record when its address changes."
+    fi
+    settle_duckdns_token "$requested_ip"
   fi
 
   log "Setup scripts"
@@ -777,6 +937,8 @@ run_install() {
     mv "$earlier.new" "$earlier"
   fi
   save_install_env
+  # The next refresh sets the record again, which repairs one changed elsewhere.
+  rm -f "$DUCKDNS_ADDRESS"
   info "installed $SELF_PATH and the nocturne systemd unit"
 
   log "Configuring the server"
@@ -910,6 +1072,7 @@ if [[ -z "${NOCTURNE_INSTALL_LIB:-}" ]]; then
   [[ -n "$MODE" || -z "${INVOCATION_ID:-}" || ! -f "$INSTALL_ENV" ]] || MODE=--converge
   case "$MODE" in
     --converge) converge ;;
+    --duckdns) duckdns_run ;;
     "") run_install ;;
     *) die "unknown option $1" ;;
   esac

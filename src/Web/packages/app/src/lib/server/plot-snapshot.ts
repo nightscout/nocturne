@@ -17,6 +17,7 @@ import {
   glucoseUnits,
   predictionMinutes,
 } from "#lib/stores/appearance-store.svelte.js";
+import { withoutComments } from "./still-markup.js";
 import type { TransformedChartData } from "@nocturne/charts/core";
 
 type Cookies = { get(name: string): string | undefined };
@@ -24,21 +25,6 @@ type Cookies = { get(name: string): string | undefined };
 /** Whether this device has reported the plot's size, without which no snapshot is rendered. */
 export function hasPlotSize(cookies: Cookies): boolean {
   return parsePlotSize(cookies.get(PLOT_SIZE_COOKIE)) !== null;
-}
-
-/**
- * The markup with its comments removed. The snapshot is static markup that no component hydrates,
- * so the hydration markers the server render leaves in it carry nothing.
- */
-function withoutComments(markup: string): string {
-  // Repeated until nothing changes, so no comment can be formed from the pieces a pass leaves.
-  let previous: string;
-  let result = markup;
-  do {
-    previous = result;
-    result = result.replace(/<!--[\s\S]*?-->/g, "");
-  } while (result !== previous);
-  return result;
 }
 
 /**

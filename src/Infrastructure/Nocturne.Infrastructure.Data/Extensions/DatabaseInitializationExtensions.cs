@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Security;
@@ -88,6 +89,7 @@ public static class DatabaseInitializationExtensions
                 .CommandTimeout((int)TimeSpan.FromHours(1).TotalSeconds)
                 .UseNocturneMigrations());
         optionsBuilder.AddInterceptors(interceptor);
+        optionsBuilder.LogLocksOutOfOrder(logger);
         if (lockRetry is not null)
         {
             optionsBuilder.AddInterceptors(new LockTimeoutTransactionInterceptor(lockRetry));
@@ -134,6 +136,9 @@ public static class DatabaseInitializationExtensions
             migratorConnectionString, logger, interceptor, refuseAhead: false, lockRetry: null, cancellationToken: cancellationToken);
 
     /// <inheritdoc cref="RunMigrationsAsync(string, ILogger, TenantConnectionInterceptor, CancellationToken)"/>
+    /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
+    /// <param name="logger">Logger for progress and diagnostics.</param>
+    /// <param name="interceptor">The runtime interceptor, whose role-attribute check then runs on the migrator connection too.</param>
     /// <param name="refuseAhead">Refuse, applying nothing, a database that holds migrations newer than
     /// this build.</param>
     /// <param name="lockRetry">The lock timeout of each migration transaction and how often a batch that
@@ -146,6 +151,7 @@ public static class DatabaseInitializationExtensions
     /// <exception cref="InvalidOperationException">The database is ahead of the build and
     /// <paramref name="refuseAhead"/> is set, a batch ran out of lock attempts, or a pending migration is
     /// not declared overlap-safe and <paramref name="requireOverlapSafe"/> is set.</exception>
+    /// <param name="cancellationToken">Stops the migrations.</param>
     public static Task<IReadOnlyList<string>> RunMigrationsAsync(
         string migratorConnectionString,
         ILogger logger,
@@ -368,9 +374,10 @@ public static class DatabaseInitializationExtensions
             throw new InvalidOperationException(
                 $"""
                 The PostgreSQL role '{csb.Username}' does not exist in database '{csb.Database}'.
-                Nocturne requires two separate non-privileged roles: nocturne_migrator and
-                nocturne_app. Create them by running docs/postgres/bootstrap-roles.sql
-                against your database as a superuser, then restart Nocturne.
+                Nocturne requires two separate non-privileged roles, by default nocturne_migrator
+                and nocturne_app. Create them by running docs/postgres/bootstrap-roles.sql
+                against your database as a superuser, then restart Nocturne. If your connection
+                strings name other roles, use those names in the script.
 
                 For Aspire and self-hosted docker-compose deployments this is done
                 automatically via the Postgres container's init script. For bring-your-own
@@ -473,7 +480,7 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
     /// <param name="logger">Logger for progress and diagnostics.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <param name="cancellationToken">Stops the reconcile.</param>
     /// <returns>The number of tables whose policy was made again.</returns>
     public static Task<int> ReconcileShareRlsPoliciesAsync(
         string migratorConnectionString,
@@ -482,9 +489,12 @@ public static class DatabaseInitializationExtensions
         ReconcileShareRlsPoliciesAsync(migratorConnectionString, logger, LockRetry.BesideServing, cancellationToken);
 
     /// <inheritdoc cref="ReconcileShareRlsPoliciesAsync(string, ILogger, CancellationToken)"/>
+    /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
+    /// <param name="logger">Logger for progress and diagnostics.</param>
     /// <param name="lockRetry">The lock timeout of each table's change, and how often it is tried.</param>
     /// <exception cref="InvalidOperationException">A table's lock could not be taken in
     /// <paramref name="lockRetry"/>'s attempts.</exception>
+    /// <param name="cancellationToken">Stops the reconcile.</param>
     internal static async Task<int> ReconcileShareRlsPoliciesAsync(
         string migratorConnectionString,
         ILogger logger,
@@ -495,7 +505,7 @@ public static class DatabaseInitializationExtensions
 
         // Resolve tenant-scoped table names from the EF model (built offline, no connection).
         var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-        optionsBuilder.UseNpgsql(dataSource);
+        optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
         using var context = new NocturneDbContext(optionsBuilder.Options);
         var tables = ShareRlsPolicy.TenantScopedTableNames(context.Model);
 
@@ -624,7 +634,7 @@ public static class DatabaseInitializationExtensions
     /// <summary>
     /// Applies <see cref="TenantTableStorageParameters"/> to every tenant-scoped table (the
     /// rationale lives there). Runs under the migrator role right after migrations, like
-    /// <see cref="ReconcileShareRlsPoliciesAsync"/>, and derives the table set from the EF model so
+    /// <see cref="ReconcileShareRlsPoliciesAsync(string, ILogger, CancellationToken)"/>, and derives the table set from the EF model so
     /// a new tenant-scoped entity is covered on its first startup. Only tables whose stored value
     /// is absent or above the ceiling are altered, so a steady-state startup issues no DDL. A table
     /// whose lock cannot be taken within the statement's <c>lock_timeout</c> is skipped with a
@@ -632,7 +642,7 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
     /// <param name="logger">Logger for progress and diagnostics.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <param name="cancellationToken">Stops the reconcile.</param>
     /// <returns>The tables altered, and the tables skipped because their lock was held.</returns>
     public static async Task<StorageParameterReconciliation> ReconcileTenantTableStorageParametersAsync(
         string migratorConnectionString,
@@ -642,7 +652,7 @@ public static class DatabaseInitializationExtensions
         await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
 
         var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-        optionsBuilder.UseNpgsql(dataSource);
+        optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
         using var context = new NocturneDbContext(optionsBuilder.Options);
         var tables = ShareRlsPolicy.TenantScopedTableNames(context.Model);
 
@@ -719,7 +729,7 @@ public static class DatabaseInitializationExtensions
     /// session is cached to evict.
     /// </param>
     /// <param name="logger">Logger for what the check changed.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <param name="cancellationToken">Stops the check.</param>
     /// <returns>False when a membership could not be checked or aligned.</returns>
     public static async Task<bool> ReconcileMembershipReasonsAsync(
         string migratorConnectionString,
@@ -732,7 +742,7 @@ public static class DatabaseInitializationExtensions
         {
             await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
             var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-            optionsBuilder.UseNpgsql(dataSource);
+            optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
             NocturneDbContext Open() => new(optionsBuilder.Options);
 
             var sweep = await MembershipReasons.RecomputeDueAsync(
@@ -774,46 +784,37 @@ public static class DatabaseInitializationExtensions
     }
 
     /// <summary>
-    /// Marks any background job record still in a live state as Interrupted. A connector cursor
-    /// reset job runs on a detached in-process task that dies with the process, so a row left in a
-    /// live state at startup can only be an orphan from a previous run. A job the job ledger runs
-    /// is resumed instead and has no table here.
-    /// Each job table is paired with the live state names its owning enum defines.
-    /// Without this sweep, an operator polling such a job sees "Running" forever.
-    /// Relies on the API running as one process: an instance booting while another has a job
-    /// running would mark that job Interrupted. A rollout never overlaps two (the Helm chart's
-    /// <c>Recreate</c> strategy), but a drain or eviction starts the replacement while the old pod
-    /// is still shutting down, for up to its termination grace period. A start under
-    /// <see cref="StartupMigrations.Verify"/>, which is made to serve beside the previous version,
-    /// does not call it.
+    /// Ends as Interrupted each live connector cursor reset an older version stored at least
+    /// <paramref name="olderThan"/> ago. That version ran a reset on an in-process task that died with
+    /// the process, and stored no request, so nothing can run it again. A record with a request is the
+    /// job ledger's to resume, and is left alone whichever process runs it.
     /// </summary>
-    public static async Task MarkInterruptedJobsAsync(
+    public static async Task MarkInterruptedResetJobsAsync(
         string migratorConnectionString,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> liveStatesByTable,
+        TimeSpan olderThan,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
         await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
 
-        var total = 0;
-        foreach (var (table, liveStates) in liveStatesByTable)
-        {
-            await using var command = connection.CreateCommand();
-            command.CommandText =
-                $"""
-                 UPDATE {table}
-                 SET state = 'Interrupted',
-                     completed_at = now(),
-                     error_message = 'The API restarted while this job was running; re-run it to finish the work.'
-                 WHERE state = ANY(@liveStates)
-                 """;
-            command.Parameters.AddWithValue("liveStates", liveStates.ToArray());
-            total += await command.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            UPDATE connector_reset_jobs
+            SET state = @interrupted, completed_at = now(), error_message = @message
+            WHERE request_json IS NULL
+              AND state = ANY(@liveStates)
+              AND coalesce(started_at, created_at) <= now() - @olderThan
+            """;
+        command.Parameters.AddWithValue("interrupted", nameof(ConnectorResetJobState.Interrupted));
+        command.Parameters.AddWithValue("message", ConnectorResetJobStates.InterruptedMessage);
+        command.Parameters.AddWithValue("liveStates", ConnectorResetJobStates.LiveNames.ToArray());
+        command.Parameters.AddWithValue("olderThan", olderThan);
+        var total = await command.ExecuteNonQueryAsync(cancellationToken);
 
         if (total > 0)
-            logger.LogWarning("Marked {Count} orphaned background job records as Interrupted", total);
+            logger.LogWarning("Marked {Count} orphaned connector reset jobs as Interrupted", total);
     }
 
     /// <summary>
@@ -875,6 +876,7 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     public static async Task ValidateDatabaseConfigurationAsync(
         this IServiceProvider serviceProvider,
+        string migratorConnectionString,
         CancellationToken cancellationToken = default)
     {
         var contexts = serviceProvider.GetRequiredService<ContextDataSource>().Source;
@@ -890,6 +892,7 @@ public static class DatabaseInitializationExtensions
         await VerifyRlsAsync(
             context.Database.GetDbConnection(),
             ShareRlsPolicy.TenantScopedTableNames(context.Model),
+            MigratorRole(migratorConnectionString),
             logger,
             cancellationToken);
     }
@@ -916,6 +919,16 @@ public static class DatabaseInitializationExtensions
     }
 
     /// <summary>
+    /// The PostgreSQL role that owns the schema: the username of the migrator connection string, which
+    /// a deployment may name as its database requires.
+    /// </summary>
+    public static string MigratorRole(string migratorConnectionString) =>
+        new NpgsqlConnectionStringBuilder(migratorConnectionString).Username is { Length: > 0 } role
+            ? role
+            : throw new InvalidOperationException(
+                "The migrator connection string names no Username. It must name the role that owns the schema.");
+
+    /// <summary>
     /// Verifies that every supplied tenant-scoped table has Row Level Security
     /// enabled, forced, at least one policy, and the share-category policy
     /// <see cref="ShareRlsPolicy.PolicyName"/> by name. Also checks table ownership and
@@ -925,7 +938,7 @@ public static class DatabaseInitializationExtensions
     /// Naming the share policy is what makes a partial reconcile visible: every
     /// tenant-scoped table carries <c>tenant_isolation</c> from its migration, so a
     /// table the reconciler skipped still has a non-zero policy count.
-    /// <see cref="ReconcileShareRlsPoliciesAsync"/> applies that policy to every table in
+    /// <see cref="ReconcileShareRlsPoliciesAsync(string, ILogger, CancellationToken)"/> applies that policy to every table in
     /// this same set immediately before this check runs, so the expectation is the
     /// reconciler's own output rather than a second list.
     ///
@@ -943,11 +956,13 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     /// <param name="connection">Open or closed DbConnection to run the checks against. Opened if needed and left open.</param>
     /// <param name="tenantScopedTables">Names of tables expected to have RLS configured — <see cref="ShareRlsPolicy.TenantScopedTableNames"/> in production.</param>
+    /// <param name="migratorRole">The role that must own the tables and have the default privileges (<see cref="MigratorRole"/>).</param>
     /// <param name="logger">Logger for pass/warn/fail messages. Pass <see cref="Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance"/> to suppress.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     public static async Task VerifyRlsAsync(
         DbConnection connection,
         IEnumerable<string> tenantScopedTables,
+        string migratorRole,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
@@ -1044,15 +1059,15 @@ public static class DatabaseInitializationExtensions
             throw new InvalidOperationException(message);
         }
 
-        // Owner check: all tenant-scoped tables should be owned by nocturne_migrator.
         await using (var ownerCmd = connection.CreateCommand())
         {
             ownerCmd.CommandText =
-                "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(@tables) AND tableowner != 'nocturne_migrator'";
+                "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(@tables) AND tableowner != @migrator";
             var ownerParam = ownerCmd.CreateParameter();
             ownerParam.ParameterName = "@tables";
             ownerParam.Value = tables;
             ownerCmd.Parameters.Add(ownerParam);
+            AddMigratorRole(ownerCmd);
 
             var badOwners = new List<string>();
             await using var ownerReader = await ownerCmd.ExecuteReaderAsync(cancellationToken);
@@ -1064,7 +1079,8 @@ public static class DatabaseInitializationExtensions
             if (badOwners.Count > 0)
             {
                 var message =
-                    "Table ownership check failed. Tenant-scoped tables must be owned by 'nocturne_migrator'. " +
+                    $"Table ownership check failed. Tenant-scoped tables must be owned by '{migratorRole}', " +
+                    "the user of the migrator connection string. " +
                     $"Misowned tables: {string.Join(", ", badOwners)}. " +
                     "Re-run docs/postgres/bootstrap-roles.sql or the 00-init.sh container init script.";
                 logger.LogCritical("{Message}", message);
@@ -1072,20 +1088,20 @@ public static class DatabaseInitializationExtensions
             }
         }
 
-        // Default privileges check: nocturne_migrator must have ALTER DEFAULT PRIVILEGES configured.
         await using (var defAclCmd = connection.CreateCommand())
         {
             defAclCmd.CommandText = """
                 SELECT 1 FROM pg_default_acl d
                 JOIN pg_roles r ON d.defaclrole = r.oid
-                WHERE r.rolname = 'nocturne_migrator'
+                WHERE r.rolname = @migrator
                   AND d.defaclnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'public')
                 """;
+            AddMigratorRole(defAclCmd);
             var result = await defAclCmd.ExecuteScalarAsync(cancellationToken);
             if (result is null)
             {
-                const string message =
-                    "ALTER DEFAULT PRIVILEGES FOR ROLE nocturne_migrator IN SCHEMA public is not configured. " +
+                var message =
+                    $"ALTER DEFAULT PRIVILEGES FOR ROLE \"{migratorRole}\" IN SCHEMA public is not configured. " +
                     "Re-run docs/postgres/bootstrap-roles.sql or the 00-init.sh container init script.";
                 logger.LogCritical("{Message}", message);
                 throw new InvalidOperationException(message);
@@ -1110,8 +1126,8 @@ public static class DatabaseInitializationExtensions
                 {
                     logger.LogWarning(
                         "Database user '{User}' bypasses Row Level Security (superuser={IsSuper}, bypassrls={BypassRls}). " +
-                        "Tenant isolation is NOT enforced at runtime. Switch the runtime connection to the non-privileged " +
-                        "'nocturne_app' role to enable RLS enforcement.",
+                        "Tenant isolation is NOT enforced at runtime. Switch the runtime connection to a role that does not " +
+                        "('nocturne_app' by default) to enable RLS enforcement.",
                         user, isSuper, bypassRls);
                 }
                 else
@@ -1121,6 +1137,14 @@ public static class DatabaseInitializationExtensions
                         tables.Length, user);
                 }
             }
+        }
+
+        void AddMigratorRole(DbCommand command)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@migrator";
+            parameter.Value = migratorRole;
+            command.Parameters.Add(parameter);
         }
     }
 

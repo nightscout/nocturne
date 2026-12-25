@@ -22,8 +22,10 @@ internal static class ReportedTempBasals
     /// so downstream chart code emits the correct overlay. In either case, overwrite
     /// <see cref="TempBasal.ScheduledRate"/> with the resolved programmed rate (some connectors
     /// copy Rate into ScheduledRate, which makes the chart's reference line track the algorithm).
-    /// A record with no schedule in force at its start is left as it is. Every record then carries
-    /// the automatic flag of its origin, and reported origin evidence.
+    /// A record with no schedule in force at its start is left as it is. A record that comes with no
+    /// origin evidence is the source's statement (<see cref="TempBasalOriginEvidence.Reported"/>), and a reported
+    /// origin carries its automatic flag. Other evidence is kept, so
+    /// <see cref="Infrastructure.Data.Services.TempBasalOriginCorroborator"/> still judges a default.
     /// </summary>
     /// <returns>How many records were reclassified.</returns>
     public static async Task<int> SettleAsync(
@@ -33,9 +35,10 @@ internal static class ReportedTempBasals
 
         foreach (var record in records)
         {
-            record.AdditionalProperties = TempBasalAutomaticFlag.Keep(
-                record.AdditionalProperties, TempBasalAutomaticFlag.Of(record.Origin));
-            record.OriginEvidence = TempBasalOriginEvidence.Reported;
+            record.OriginEvidence ??= TempBasalOriginEvidence.Reported;
+            if (record.OriginEvidence is TempBasalOriginEvidence.Reported)
+                record.AdditionalProperties = TempBasalAutomaticFlag.Keep(
+                    record.AdditionalProperties, TempBasalAutomaticFlag.Of(record.Origin));
         }
 
         return reclassified;

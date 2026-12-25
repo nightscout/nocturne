@@ -14,7 +14,7 @@ describe("DeletionDisclosure", () => {
     [ScopeDeletionAccess.ReadWrite, READ_WRITE],
     [ScopeDeletionAccess.None, NONE],
   ])("for %s says only what that tier allows", async (access, shown) => {
-    render(DeletionDisclosure, { props: { access } });
+    await render(DeletionDisclosure, { props: { access } });
 
     await expect.element(page.getByText(shown)).toBeVisible();
     for (const other of [FULL, READ_WRITE, NONE].filter((line) => line !== shown)) {
@@ -23,7 +23,7 @@ describe("DeletionDisclosure", () => {
   });
 
   it.each([undefined, null])("makes no claim when the access is %s", async (access) => {
-    const { container } = render(DeletionDisclosure, { props: { access } });
+    const { container } = await render(DeletionDisclosure, { props: { access } });
 
     expect(container.textContent?.trim()).toBe("");
   });

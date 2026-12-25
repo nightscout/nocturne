@@ -65,6 +65,12 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     public async Task<IReadOnlyList<ProfileStoreRow>> GetStoreIndexAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await StoreIndexOfAsync(ctx, ct);
+    }
+
+    /// <summary>As <see cref="GetStoreIndexAsync"/>, on the caller's context and in its transaction.</summary>
+    public static async Task<IReadOnlyList<ProfileStoreRow>> StoreIndexOfAsync(NocturneDbContext ctx, CancellationToken ct)
+    {
         var rows = await DocumentRows(ctx)
             .Select(d => new ProfileStoreRow(
                 d.DocumentId, d.Row.LegacyId != null, d.Row.ProfileName, d.Row.Timestamp, d.Row.IsDefault,
@@ -313,9 +319,10 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                 .ToListAsync(ct))
             .Select(Core.Models.LegacyIdCase.Stored)
             .Concat(await ctx.BlockedDocumentIdsAsync<TherapySettingsEntity>(ct: ct))
+            .OfType<string>()
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
-            .ToList()!;
+            .ToList();
         var byServedForm = new Dictionary<string, string>(StringComparer.Ordinal);
         // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         foreach (var documentId in deletedDocuments)

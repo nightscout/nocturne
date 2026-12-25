@@ -119,10 +119,9 @@ public class StatusResponse
     public string? DemoKind { get; set; }
 
     /// <summary>
-    /// Whether this tenant grants read access to anonymous (unauthenticated) callers —
-    /// i.e. the tenant's public subject carries a read permission. The web app uses this
-    /// per-tenant signal to decide whether an anonymous visitor may view the dashboard or
-    /// should be redirected to sign in.
+    /// Whether the tenant's share link shows an anonymous (unauthenticated) visitor at least one
+    /// category (<see cref="Authorization.Scope.PublicShareOf"/>), whichever it is. The web app opens the
+    /// dashboard on the share host only when it is set.
     /// </summary>
     [JsonPropertyName("anonymousReadAccess")]
     public bool AnonymousReadAccess { get; set; }

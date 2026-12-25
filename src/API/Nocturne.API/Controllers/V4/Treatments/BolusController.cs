@@ -23,7 +23,9 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// <see cref="V4RecordBase.LegacyId"/>, <see cref="V4RecordBase.CreatedAt"/>, <see cref="Bolus.PumpRecordId"/>,
 /// <see cref="Bolus.DeviceId"/>, and <see cref="V4RecordBase.AdditionalProperties"/>) are preserved from the
 /// existing record. <see cref="V4RecordBase.CorrelationId"/> falls back to the existing value if the request
-/// does not supply one.
+/// does not supply one. A request that names the insulin the bolus is stored with, or one that does not exist (the
+/// empty GUID of a snapshot linked to none), keeps the stored <see cref="Bolus.InsulinContext"/> and its insulin's
+/// name, as <see cref="TreatmentInsulinContext"/> requires; a request without an insulin clears the snapshot.
 /// </remarks>
 /// <seealso cref="IBolusRepository"/>
 /// <seealso cref="Bolus"/>
@@ -52,6 +54,9 @@ public class BolusController(
     protected override V4BulkNaming BulkNaming => new("Bolus", "boluses");
 
     /// <inheritdoc/>
+    protected override bool MintsGroup => true;
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Never cached, per <see cref="Profiles.ProfileController.GetProfileSummary"/>: a just-entered
     /// bolus must not be invisible until a cached list body expires.
@@ -73,7 +78,7 @@ public class BolusController(
     /// </remarks>
     protected override async Task<ObjectResult?> OnBeforeCreateAsync(Bolus model, CreateBolusRequest request, CancellationToken ct)
     {
-        await EnrichInsulinContextAsync(model, request.PatientInsulinId, ct);
+        await ApplyInsulinAsync(model, request.PatientInsulinId, existing: null, ct);
         return await ApplyAttributionAsync(model, request.PatientDeviceId, existing: null, ct);
     }
 
@@ -81,13 +86,13 @@ public class BolusController(
     protected override async Task<ObjectResult?> OnBeforeUpdateAsync(
         Bolus model, UpdateBolusRequest request, Bolus existing, CancellationToken ct)
     {
-        await EnrichInsulinContextAsync(model, request.PatientInsulinId, ct);
+        await ApplyInsulinAsync(model, request.PatientInsulinId, existing, ct);
         return await ApplyAttributionAsync(model, request.PatientDeviceId, existing.PatientDeviceId, ct);
     }
 
     /// <summary>Maps a <see cref="CreateBolusRequest"/> to a new <see cref="Bolus"/> domain model.</summary>
     /// <param name="request">The inbound create request.</param>
-    /// <returns>A new <see cref="Bolus"/> with all fields populated from the request. <see cref="V4RecordBase.CorrelationId"/> defaults to a new UUID v7 when not supplied.</returns>
+    /// <returns>A new <see cref="Bolus"/> with all fields populated from the request.</returns>
     protected override Bolus MapCreateToModel(CreateBolusRequest request) => new Bolus
     {
         Insulin = request.Insulin,
@@ -97,18 +102,19 @@ public class BolusController(
         Kind = request.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
+        ImmediateInsulin = request.ImmediateInsulin,
         SyncIdentifier = request.SyncIdentifier,
         InsulinType = request.InsulinType,
         Unabsorbed = request.Unabsorbed,
         BolusCalculationId = request.BolusCalculationId,
         ApsSnapshotId = request.ApsSnapshotId,
-        CorrelationId = request.CorrelationId ?? Guid.CreateVersion7(),
+        CorrelationId = request.CorrelationId,
     }.WithHeaderFrom(request);
 
     /// <summary>Maps an <see cref="UpdateBolusRequest"/> onto a <see cref="Bolus"/> domain model, preserving immutable fields from the existing record.</summary>
     /// <param name="id">The bolus ID to carry forward.</param>
     /// <param name="request">The inbound update request.</param>
-    /// <param name="existing">The existing <see cref="Bolus"/> record; immutable fields (<c>BolusType</c>, <c>Kind</c>, <c>LegacyId</c>, <c>CreatedAt</c>, <c>PumpRecordId</c>, <c>DeviceId</c>, <c>AdditionalProperties</c>) are copied from here.</param>
+    /// <param name="existing">The existing <see cref="Bolus"/> record; immutable fields (<c>BolusType</c>, <c>ImmediateInsulin</c>, <c>Kind</c>, <c>LegacyId</c>, <c>CreatedAt</c>, <c>PumpRecordId</c>, <c>DeviceId</c>, <c>AdditionalProperties</c>) are copied from here.</param>
     /// <returns>A fully-populated <see cref="Bolus"/> ready for persistence.</returns>
     protected override Bolus MapUpdateToModel(Guid id, UpdateBolusRequest request, Bolus existing) => new Bolus
     {
@@ -117,6 +123,7 @@ public class BolusController(
         Programmed = request.Programmed,
         Delivered = request.Delivered,
         BolusType = existing.BolusType,
+        ImmediateInsulin = existing.ImmediateInsulin,
         Kind = existing.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
@@ -137,7 +144,7 @@ public class BolusController(
         IReadOnlyList<Bolus> models, IReadOnlyList<CreateBolusRequest> requests, CancellationToken ct)
     {
         for (var i = 0; i < models.Count; i++)
-            await EnrichInsulinContextAsync(models[i], requests[i].PatientInsulinId, ct);
+            await ApplyInsulinAsync(models[i], requests[i].PatientInsulinId, existing: null, ct);
 
         var error = await PatientDeviceAttribution.ApplyManyAsync(
             [.. models.Select((m, i) => ((IDeviceAttributed)m, requests[i].PatientDeviceId))],
@@ -163,8 +170,44 @@ public class BolusController(
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var deleted = await ((IBolusRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = (IBolusRepository)Repository;
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(Bolus),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
+    }
+
+    /// <summary>
+    /// Withdraw your own copy of a bolus, found by its external sync identifier (dataSource + syncIdentifier pair).
+    /// </summary>
+    /// <remarks>
+    /// Use this when another source also reported the same bolus, for example the pump. Only the record with this
+    /// `dataSource` and `syncIdentifier` is deleted. A copy from another source stays, is listed, and counts.
+    /// `DELETE by-sync-id` deletes every copy.
+    ///
+    /// A withdrawn record does not come back: a create with the same key returns `409`.
+    /// </remarks>
+    [HttpDelete("by-sync-id/own")]
+    [RequireDeclaredWriteScope]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> WithdrawBySyncIdentifier(
+        [FromQuery] string dataSource,
+        [FromQuery] string syncIdentifier,
+        CancellationToken ct = default)
+    {
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
+
+        var repository = (IBolusRepository)Repository;
+        var withdrawn = await this.AnnouncingRowsAsync(
+            typeof(Bolus),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => repository.WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
+        return withdrawn > 0 ? NoContent() : NotFound();
     }
 
     /// <summary>
@@ -181,16 +224,24 @@ public class BolusController(
         return error is null ? null : this.BadRequestProblem(error);
     }
 
-    private async Task EnrichInsulinContextAsync(Bolus model, Guid? patientInsulinId, CancellationToken ct)
+    private async Task ApplyInsulinAsync(Bolus model, Guid? requested, Bolus? existing, CancellationToken ct)
     {
-        if (patientInsulinId is null)
+        if (requested is not { } insulinId)
             return;
 
-        var insulin = await insulinRepo.GetByIdAsync(patientInsulinId.Value, ct);
-        if (insulin is null)
-            return;
-
-        model.InsulinContext = TreatmentInsulinContext.From(insulin);
-        model.InsulinType = insulin.Name;
+        var stored = existing?.InsulinContext;
+        if (stored?.PatientInsulinId != insulinId && await insulinRepo.GetByIdAsync(insulinId, ct) is { } insulin)
+        {
+            model.InsulinContext = TreatmentInsulinContext.From(insulin);
+            model.InsulinType = insulin.Name;
+        }
+        else if (stored is not null)
+        {
+            model.InsulinContext = stored;
+            string?[] names = [.. new[] { existing!.InsulinType, stored.InsulinName }.Where(TreatmentInsulinContext.IsInsulinName)];
+            var sent = model.InsulinType?.Trim();
+            // Of a kept insulin, a request can change the spelling, or give the name when it has none.
+            model.InsulinType = names.Length == 0 || names.Contains(sent, StringComparer.OrdinalIgnoreCase) ? sent : names[0];
+        }
     }
 }

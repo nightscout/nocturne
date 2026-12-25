@@ -72,6 +72,7 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     public virtual async Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
         string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct)
     {
+        modifiedBy = Fit(modifiedBy);
         await using var db = await _contexts.CreateAsync(ct);
         if (db.Database.IsNpgsql()
             && await SaveConfigurationInPlaceAsync(db, connectorName, configurationJson, encryptedAddressesJson, modifiedBy, ct) is { } record)
@@ -115,12 +116,13 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     /// <inheritdoc/>
     public virtual Task<ConnectorConfigurationRecord> SaveSecretsAsync(
         string connectorName, string secretsJson, string? modifiedBy, CancellationToken ct) =>
-        UpsertAsync(connectorName, modifiedBy, entity => entity.SecretsJson = secretsJson, ct);
+        UpsertAsync(connectorName, Fit(modifiedBy), entity => entity.SecretsJson = secretsJson, ct);
 
     /// <inheritdoc/>
     public virtual async Task<ConnectorConfigurationRecord> SetActiveAsync(
         string connectorName, bool isActive, string? modifiedBy, CancellationToken ct)
     {
+        modifiedBy = Fit(modifiedBy);
         await using var db = await _contexts.CreateAsync(ct);
         if (db.Database.IsNpgsql()
             && await SetEnabledInPlaceAsync(db, connectorName, isActive, modifiedBy, ct) is { } record)
@@ -296,7 +298,10 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         if (slots.HasFlag(ConnectorStateSlots.Resume))
             config.ResumeStateJson = null;
         if (slots.HasFlag(ConnectorStateSlots.Vendor))
-            config.VendorStateJson = null;
+            config.VendorStateJson = ReadObject(config.VendorStateJson)[ConnectorVendorStateKeys.ProfileZones] is { } zones
+                && ConnectorProfileZone.TryReadList(zones, out _)
+                ? new JsonObject { [ConnectorVendorStateKeys.ProfileZones] = zones.DeepClone() }.ToJsonString()
+                : null;
         await db.SaveChangesAsync(ct);
         return true;
     }
@@ -370,6 +375,10 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
             """, ct);
         return updated == 0 ? null : await ReadWrittenAsync(db, name, ct);
     }
+
+    /// <summary>An account name can be longer than the column.</summary>
+    private static string? Fit(string? modifiedBy) =>
+        modifiedBy is null ? null : ColumnText.Fit(modifiedBy, ConnectorConfigurationEntity.ModifiedByLength);
 
     private static async Task<ConnectorConfigurationRecord> ReadWrittenAsync(
         NocturneDbContext db, string name, CancellationToken ct)

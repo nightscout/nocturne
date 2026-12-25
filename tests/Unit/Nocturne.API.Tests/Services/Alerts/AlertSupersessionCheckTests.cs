@@ -35,6 +35,7 @@ public class AlertSupersessionCheckTests
     private readonly Mock<ICanonicalGlucoseService> _canonical = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly Mock<IEngineAlarmRelay> _alarmRelay = new();
+    private readonly Mock<IExcursionResolutionHandler> _resolution = new();
 
     public AlertSupersessionCheckTests()
     {
@@ -51,16 +52,17 @@ public class AlertSupersessionCheckTests
             .Setup(r => r.GetTenantAlertContextAsync(Tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TenantAlertContext(Tenant, "Synthetic", "synthetic", "Synthetic", true, null));
         _repository
-            .Setup(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<ExcursionSilence>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _repository
-            .Setup(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, DateTime _, DateTime? _, DateTime? renotifyAt, int _, DateTime? _, CancellationToken _) =>
+            .Setup(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, DateTime _, DateTime _, DateTime? _, DateTime? renotifyAt, int _, DateTime? _, string? _, CancellationToken _) =>
                 renotifyAt is null ? QuietEnd.Ended : QuietEnd.EndedHoldingOpening);
     }
 
     private AlertSupersessionCheck Check() => new(
         _repository.Object,
+        new StoredSupersession(_repository.Object),
         Lifecycles.Engine(_time),
         new AlertRenotifier(
             SettableTenantAccessor.Resolved(Tenant),
@@ -71,7 +73,7 @@ public class AlertSupersessionCheckTests
             _canonical.Object,
             _time,
             NullLogger<AlertRenotifier>.Instance),
-        Mock.Of<IExcursionResolutionHandler>(),
+        _resolution.Object,
         _broadcast.Object,
         _alarmRelay.Object,
         SettableTenantAccessor.Resolved(Tenant),
@@ -79,9 +81,22 @@ public class AlertSupersessionCheckTests
         NullLogger<AlertSupersessionCheck>.Instance);
 
     private void Relation(IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> supersedes, params Guid[] open) =>
+        Relation(supersedes, higher: AlertRuleSeverity.Critical, muted: [], open);
+
+    private void Relation(
+        IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> supersedes, AlertRuleSeverity higher, Guid[] muted, Guid[] open) =>
         _repository
             .Setup(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new AlertSupersession(supersedes, open.ToHashSet()));
+            .ReturnsAsync(new AlertSupersession(
+                supersedes,
+                new Dictionary<Guid, AlertRuleSeverity>
+                {
+                    [Higher] = higher,
+                    [Middle] = AlertRuleSeverity.Warning,
+                    [Lower] = AlertRuleSeverity.Warning,
+                },
+                open.ToHashSet(),
+                muted.ToHashSet()));
 
     private SupersessionCandidate Candidate(
         DateTime? silencedAt = null,
@@ -104,7 +119,7 @@ public class AlertSupersessionCheckTests
         return candidate;
     }
 
-    private void StoredRule(bool enabled = true) =>
+    private void StoredRule(bool enabled = true, AlertRuleUnreadableValues unreadable = AlertRuleUnreadableValues.None) =>
         _repository
             .Setup(r => r.GetRuleAsync(Lower, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertRuleRecord(
@@ -112,7 +127,7 @@ public class AlertSupersessionCheckTests
                     Lower, Tenant, "Low", AlertConditionType.Threshold,
                     """{"schema_version":2,"operator":"<","value":70}""",
                     AlertRuleSeverity.Warning, "{}", 0, AutoResolveEnabled: false, AutoResolveParams: null),
-                null, enabled, null, null, []));
+                null, enabled, null, null, [], unreadable));
 
     private void VerifyNoSend() =>
         _delivery.Verify(
@@ -128,14 +143,14 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.SilenceExcursionAsync(alert.ExcursionId, Now, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.SilenceExcursionAsync(alert.ExcursionId, new ExcursionSilence(Now, Higher), It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(
             It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { alert.InstanceId!.Value })),
             It.IsAny<CancellationToken>()), Times.Once);
         _alarmRelay.Verify(a => a.ClearIfQuietAsync(
             It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { alert.ExcursionId })),
             It.IsAny<CancellationToken>()), Times.Once);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_silenced", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertSilenced, It.IsAny<object>()), Times.Once);
     }
 
     [NativeFact]
@@ -148,7 +163,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.SilenceExcursionAsync(alert.ExcursionId, Now, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.SilenceExcursionAsync(alert.ExcursionId, new ExcursionSilence(Now, Higher), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]
@@ -157,13 +172,13 @@ public class AlertSupersessionCheckTests
         Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Higher, Lower);
         Candidate();
         _repository
-            .Setup(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<ExcursionSilence>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
         await Check().CheckAsync(CancellationToken.None);
 
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()), Times.Never);
     }
 
     [NativeFact]
@@ -174,8 +189,8 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
-        _repository.Verify(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<ExcursionSilence>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [NativeFact]
@@ -187,12 +202,47 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, Now, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, Now, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         _delivery.Verify(d => d.RenotifyAsync(alert.InstanceId!.Value, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
             It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.SettleTransitionAsync(
             alert.ExcursionId, ExcursionTransitionType.ExcursionOpened, Now, It.IsAny<CancellationToken>()), Times.Once);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertReleased, It.IsAny<object>()), Times.Once);
+    }
+
+    [NativeTheory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task An_alert_that_closes_while_its_release_is_sent_is_closed_again_after_the_send(bool closes, int closedAgain)
+    {
+        Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Lower);
+        var alert = Candidate(silencedAt: SilencedSince);
+        StoredRule();
+        _repository
+            .Setup(r => r.OweCloseIfEndedAsync(alert.ExcursionId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(closes);
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        _resolution.Verify(
+            h => h.CloseAgainIfEndedAsync(alert.ExcursionId, Tenant, It.IsAny<CancellationToken>()), Times.Exactly(closedAgain));
+    }
+
+    [NativeTheory]
+    [InlineData(AlertRuleSeverity.Info, false)]
+    [InlineData(AlertRuleSeverity.Warning, true)]
+    public async Task A_stored_silence_the_severity_or_Do_Not_Disturb_no_longer_allows_is_released(
+        AlertRuleSeverity higher, bool muted)
+    {
+        Relation(
+            new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, higher, muted ? [Higher] : [], [Higher, Lower]);
+        var alert = Candidate(silencedAt: SilencedSince);
+        StoredRule();
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        _delivery.Verify(d => d.RenotifyAsync(alert.InstanceId!.Value, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]
@@ -209,7 +259,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, Now, 3, Now, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, Now, 3, Now, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]
@@ -226,7 +276,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, Now, 0, null, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, Now, 0, null, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]
@@ -236,7 +286,7 @@ public class AlertSupersessionCheckTests
         Candidate(silencedAt: SilencedSince);
         StoredRule();
         _repository
-            .Setup(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(QuietEnd.Lost);
 
         await Check().CheckAsync(CancellationToken.None);
@@ -253,9 +303,9 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertReleased, It.IsAny<object>()), Times.Once);
     }
 
     [NativeFact]
@@ -267,7 +317,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 
@@ -281,21 +331,25 @@ public class AlertSupersessionCheckTests
         await Check().CheckAsync(CancellationToken.None);
 
         _repository.Verify(r => r.EndSilenceAsync(
-            It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         VerifyNoSend();
     }
 
-    [NativeFact]
-    public async Task A_release_of_a_disabled_rule_ends_the_silence_without_a_send()
+    [NativeTheory]
+    [InlineData(false, AlertRuleUnreadableValues.None)]
+    [InlineData(true, AlertRuleUnreadableValues.Severity)]
+    public async Task A_release_of_a_rule_that_is_off_or_unreadable_ends_the_silence_without_a_send(
+        bool enabled, AlertRuleUnreadableValues unreadable)
     {
         Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Lower);
         var alert = Candidate(silencedAt: SilencedSince);
-        StoredRule(enabled: false);
+        StoredRule(enabled, unreadable);
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertReleased, It.IsAny<object>()), Times.Once);
     }
 
     [NativeFact]
@@ -306,7 +360,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 
@@ -319,7 +373,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 
@@ -336,7 +390,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 
@@ -350,5 +404,21 @@ public class AlertSupersessionCheckTests
         var act = () => Check().CheckAsync(CancellationToken.None);
 
         await act.Should().NotThrowAsync();
+    }
+
+    /// <summary>The check runs at the end of an evaluation pass, which has decided every rule by then.</summary>
+    [NativeFact]
+    public async Task An_alert_the_engine_refuses_is_left_to_the_next_sweep()
+    {
+        Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Higher, Lower);
+        var refused = Candidate() with { SnoozeCount = -1 };
+        _repository
+            .Setup(r => r.GetSupersessionCandidatesAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([refused]);
+
+        var act = () => Check().CheckAsync(CancellationToken.None);
+
+        await act.Should().NotThrowAsync();
+        _repository.Verify(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<ExcursionSilence>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

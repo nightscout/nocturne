@@ -63,7 +63,7 @@ public static partial class RustAlertEngine
             AlertsInterop.SnoozePolicy(Serialize(new RustSnoozePolicyRequest { ClientConfiguration = clientConfiguration })),
             "snooze_policy");
         Require(response.Policy is not null, "snooze_policy", "policy");
-        return response.Policy!;
+        return response.Policy;
     }
 
     /// <summary>
@@ -76,7 +76,7 @@ public static partial class RustAlertEngine
     {
         var response = ParseResponse<RustTrackerActResponse>(responseJson, operation);
         Require(response.Transition is not null, operation, "transition");
-        var transition = response.Transition!;
+        var transition = response.Transition;
         var type = transition.Type;
         Require(
             (type is RustLifecycleOutcome.SnoozeExtended or RustLifecycleOutcome.SnoozeEnded
@@ -91,7 +91,7 @@ public static partial class RustAlertEngine
             operation, "transition.quiet");
         Require((type == RustLifecycleOutcome.Refused) == (response.Transition.Refusal is not null), operation, "transition.refusal");
         Require(response.Tracker is not null, operation, "tracker");
-        Require(response.Tracker!.State is null || response.Tracker.UpdatedAt is not null, operation, "tracker.updated_at");
+        Require(response.Tracker.State is null || response.Tracker.UpdatedAt is not null, operation, "tracker.updated_at");
         return response;
     }
 
@@ -105,10 +105,10 @@ public static partial class RustAlertEngine
         var response = ParseResponse<RustTrackerResponse>(responseJson, operation);
         Require(response.Transition is not null, operation, "transition");
         Require(
-            (response.Transition!.Type == RustTransition.Closed) == (response.Transition.CloseReason is not null),
+            (response.Transition.Type == RustTransition.Closed) == (response.Transition.CloseReason is not null),
             operation, "transition.close_reason");
         Require(response.Tracker is not null, operation, "tracker");
-        Require(response.Tracker!.State is null || response.Tracker.UpdatedAt is not null, operation, "tracker.updated_at");
+        Require(response.Tracker.State is null || response.Tracker.UpdatedAt is not null, operation, "tracker.updated_at");
         return response;
     }
 }

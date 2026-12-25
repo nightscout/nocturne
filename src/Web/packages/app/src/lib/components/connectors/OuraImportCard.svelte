@@ -116,9 +116,9 @@
     <CardTitle>Import an Oura data export</CardTitle>
     <CardDescription>
       Request your data export at
-      <a class="underline" href={EXPORT_URL} target="_blank" rel="noreferrer"
-        >membership.ouraring.com/data-export</a
-      >. When the export is ready, download the ZIP file and select it here. To add newer data,
+      <a class="underline" href={EXPORT_URL} target="_blank" rel="noreferrer">
+        membership.ouraring.com/data-export
+      </a>. When the export is ready, download the ZIP file and select it here. To add newer data,
       import a new export.
     </CardDescription>
   </CardHeader>

@@ -56,6 +56,16 @@ public class RecreationBlockStoreSourceTests : IDisposable
             .NotContain(RecreationBlockKind.SyncKey);
     }
 
+    /// <summary>The re-creation check of a session asks by the platform that recorded it, which its key holds.</summary>
+    [Fact]
+    public void ASleepSession_TakesItsPlatformAndNotItsConnector()
+    {
+        var source = For<SleepSessionEntity>();
+
+        source.Columns.Should().Contain("source").And.NotContain("data_source");
+        Insert(source).Should().Contain("'sleep_sessions', k.kind, k.key, d.source, ");
+    }
+
     [Fact]
     public void ATableWithAnExternalIdentity_BlocksItsExternalKey()
     {

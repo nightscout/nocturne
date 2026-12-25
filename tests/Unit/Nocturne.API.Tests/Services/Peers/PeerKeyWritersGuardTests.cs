@@ -40,109 +40,129 @@ public partial class PeerKeyWritersGuardTests
         nameof(PeerKeyEntity.PinnedAt), nameof(PeerKeyEntity.AnnouncedUnderKeyId), nameof(PeerKeyEntity.RetiredAt),
     ];
 
+    private static readonly EntityWrites KeyRows = new(typeof(PeerKeyEntity));
+
+    private static readonly AllowlistFence KeyWriters = new(
+        "a write to a peer's keys that leaves the peer's row alone is not seen by a refresh or a reinstatement decided before it",
+        Writers,
+        (compilation, source) => source.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/", StringComparison.Ordinal)
+            ? MemberUses.None
+            : WritersIn(compilation, source));
+
     [Fact]
     public void OnlyTheMembersNamedWriteAPeersKeys()
     {
-        var writers = RepoSources.Src
-            .Where(s => !s.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/", StringComparison.Ordinal))
-            .SelectMany(s => WritersIn(s.Tree).Select(member => $"{s.Path}: {member}"))
-            .ToList();
-
-        writers.Except(Writers).Should().BeEmpty(
-            "a write to a peer's keys that leaves the peer's row alone is not seen by a refresh or a reinstatement " +
-            "decided before it; write the row in the same transaction, run the path in " +
-            "EveryPathThatChangesAPeersKeysChangesTheRevisionOfItsRow, then name the member here");
-        Writers.Except(writers).Should().BeEmpty("a stale entry would cover a future writer in that member");
+        KeyWriters.ShouldAdmitOnlyTheListed(
+            "write the row in the same transaction, run the path in "
+            + "EveryPathThatChangesAPeersKeysChangesTheRevisionOfItsRow, then name the member here");
+        KeyWriters.ShouldHaveNoStaleEntry();
     }
 
+    private const string Usings = """
+        global using Microsoft.EntityFrameworkCore;
+        global using Nocturne.Infrastructure.Data;
+        global using Nocturne.Infrastructure.Data.Entities;
+        """;
+
     [Theory]
-    [InlineData("class C { Task M(DbContext db) => db.Database.ExecuteSqlInterpolatedAsync($\"INSERT INTO peer_keys (id) VALUES ({id})\"); }", true)]
-    [InlineData("class C { Task M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"delete from peer_keys where peer_id = @p\"); }", true)]
-    [InlineData("class C { Task M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"UPDATE  peer_keys SET retired_at = now()\"); }", true)]
-    [InlineData("class C { Task M(Db db) => db.PeerKeys.Where(k => k.PeerId == id).ExecuteDeleteAsync(ct); }", true)]
-    [InlineData("class C { Task M(Db db) => db.PeerKeys.Where(k => k.PeerId == id).ExecuteUpdateAsync(s => s.SetProperty(k => k.RetiredAt, now), ct); }", true)]
-    [InlineData("class C { void M(Db db) { db.PeerKeys.Add(key); } }", true)]
-    [InlineData("class C { void M(Db db) { db.Set<PeerKeyEntity>().Remove(key); } }", true)]
-    [InlineData("class C { void M(PeerEntity peer) { peer.Keys.Add(new PeerKeyEntity { KeyId = id }); } }", true)]
-    [InlineData("class C { Task M(Db db) => db.PeerKeys.AsNoTracking().Where(k => k.PeerId == id).ToListAsync(ct); }", false)]
-    [InlineData("class C { Task M(DbContext db) => db.Database.SqlQuery<int>($\"SELECT count(*) FROM peer_keys\").SingleAsync(); }", false)]
-    [InlineData("class C { Task M(Db db) => db.PeerKeyBlocks.Where(b => b.Id == id).ExecuteDeleteAsync(ct); }", false)]
-    [InlineData("class C { Task M(Db db) => db.Peers.Where(p => p.Id == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.SysUpdatedAt, now), ct); }", false)]
-    [InlineData("class C { void M(PeerKeyEntity key) { key.RetiredAt = now; } }", true)]
-    [InlineData("class C { async Task M(Db db) { var key = await db.PeerKeys.FirstAsync(); key.AnnouncedUnderKeyId = null; } }", true)]
-    [InlineData("class C { void M(PeerSigningKeyEntity key) { key.RetiredAt = now; } }", false)]
-    public void DetectsAWriteToAPeersKeys(string source, bool expected) =>
-        WritesIn(CSharpSyntaxTree.ParseText(source)).Any().Should().Be(expected);
+    [InlineData("class C { object M(DbContext db, Guid id) => db.Database.ExecuteSqlInterpolatedAsync($\"INSERT INTO peer_keys (id) VALUES ({id})\"); }", true)]
+    [InlineData("class C { object M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"delete from peer_keys where peer_id = @p\"); }", true)]
+    [InlineData("class C { object M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"UPDATE  peer_keys SET retired_at = now()\"); }", true)]
+    [InlineData("class C { object M(NocturneDbContext db) => db.PeerKeys.Where(k => k.PeerId == default).ExecuteDeleteAsync(); }", true)]
+    [InlineData("class C { object M(NocturneDbContext db) { var keys = db.PeerKeys.Where(k => k.PeerId == default); return keys.ExecuteDeleteAsync(); } }", true)]
+    [InlineData("class C { object M(NocturneDbContext db) => db.PeerKeys.ExecuteUpdateAsync(s => s.SetProperty(k => k.RetiredAt, DateTime.UtcNow)); }", true)]
+    [InlineData("class C { void M(NocturneDbContext db, PeerKeyEntity key) { db.PeerKeys.Add(key); } }", true)]
+    [InlineData("class C { void M(NocturneDbContext db, PeerKeyEntity key) { db.Set<PeerKeyEntity>().Remove(key); } }", true)]
+    [InlineData("class C { void M(NocturneDbContext db, PeerKeyEntity key) { db.Remove(key); } }", true)]
+    [InlineData("class C { void M(PeerEntity peer, PeerKeyEntity key) { peer.Keys.Remove(key); } }", true)]
+    [InlineData("class C { void M(PeerEntity peer) { peer.Keys.Add(new PeerKeyEntity { KeyId = \"k\" }); } }", true)]
+    [InlineData("class C { void M(PeerEntity peer) { peer.Keys = []; } }", true)]
+    [InlineData("using Row = Nocturne.Infrastructure.Data.Entities.PeerKeyEntity;\nclass C { object M() => new Row(); }", true)]
+    [InlineData("class C { PeerKeyEntity M() => new(); }", true)]
+    [InlineData("class C { object M(NocturneDbContext db) => db.PeerKeys.AsNoTracking().Where(k => k.PeerId == default).ToListAsync(); }", false)]
+    [InlineData("class C { object M(DbContext db) => db.Database.SqlQuery<int>($\"SELECT count(*) FROM peer_keys\").SingleAsync(); }", false)]
+    [InlineData("class C { object M(NocturneDbContext db) => db.PeerKeyBlocks.ExecuteDeleteAsync(); }", false)]
+    [InlineData("class C { object M(NocturneDbContext db) => db.Peers.ExecuteUpdateAsync(s => s.SetProperty(p => p.SysUpdatedAt, DateTime.UtcNow)); }", false)]
+    [InlineData("class C { void M(PeerKeyEntity key) { key.RetiredAt = DateTime.UtcNow; } }", true)]
+    [InlineData("class C { async Task M(NocturneDbContext db) { var key = await db.PeerKeys.FirstAsync(); key.AnnouncedUnderKeyId = null; } }", true)]
+    [InlineData("class Other { public DateTime? RetiredAt; } class C { void M(PeerKeyEntity key, Other o) { o.RetiredAt = key.RetiredAt; } }", false)]
+    public void DetectsAWriteToAPeersKeys(string source, bool expected)
+    {
+        var found = KeyWriters.FoundIn(new SourceFile("src/X.cs", source), Usings);
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected ? ["src/X.cs: C.M"] : []);
+    }
+
+    [Fact]
+    public void AWriteTheScanCannotBindIsReported() =>
+        KeyWriters.FoundIn(new SourceFile("src/X.cs", "class C { void M(NocturneDbContext db) => db.PeerKeys.AddRange(Missing.Rows()); }"), Usings)
+            .Unbound.Should().ContainSingle();
 
     [Fact]
     public void AMemberThatCallsAWriterOfTheSameFileIsAWriter() =>
-        WritersIn(CSharpSyntaxTree.ParseText(
-                """
-                class C
-                {
-                    Task Outer(Db db) => Middle(db);
-                    Task Middle(Db db) => this.Inner(db);
-                    Task Inner(Db db) => db.PeerKeys.ExecuteDeleteAsync();
-                    Task Reader(Db db) => db.PeerKeys.ToListAsync();
-                }
-                """))
-            .Should().BeEquivalentTo("C.Inner", "C.Middle", "C.Outer");
+        KeyWriters.FoundIn(
+                new SourceFile("src/X.cs", """
+                    class C
+                    {
+                        Task Outer(NocturneDbContext db) => Middle(db);
+                        Task Middle(NocturneDbContext db) => this.Inner(db);
+                        Task Inner(NocturneDbContext db) => db.PeerKeys.ExecuteDeleteAsync();
+                        Task Reader(NocturneDbContext db) => db.PeerKeys.ToListAsync();
+                        Task Elsewhere(Other o) => o.Inner();
+                    }
+                    class Other { public Task Inner() => Task.CompletedTask; }
+                    """),
+                Usings)
+            .Members.Should().BeEquivalentTo("src/X.cs: C.Inner", "src/X.cs: C.Middle", "src/X.cs: C.Outer");
 
     /// <summary>
-    /// The members of a source that write key rows, and those that call one of them by name: a
+    /// The members of a source that write key rows, and those that call one of them or pass it on: a
     /// private helper's write is its caller's.
     /// </summary>
-    private static HashSet<string> WritersIn(SyntaxTree tree)
+    private static MemberUses WritersIn(CSharpCompilation compilation, SourceFile source)
     {
-        var writers = WritesIn(tree).Select(EnclosingMember.Of).ToHashSet();
-        var calls = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Select(call => (Caller: EnclosingMember.Of(call), Called: call.Expression switch
-            {
-                IdentifierNameSyntax name => name.Identifier.ValueText,
-                MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-                _ => null,
-            }))
-            .ToList();
+        var model = compilation.GetSemanticModel(source.Tree);
+        var root = source.Tree.GetRoot();
+        var constructing = compilation.MembersConstructing(source, typeof(PeerKeyEntity));
+        var columns = compilation.MembersWriting(source, KeyRowProperties, symbol => symbol is IPropertySymbol { ContainingType: var type } && KeyRows.Is(type));
 
-        while (calls.Where(call => writers.Any(writer => writer.EndsWith("." + call.Called, StringComparison.Ordinal)))
-               .Select(call => call.Caller).Where(writers.Add).ToList().Count > 0)
+        var writers = SqlLiterals.In(source.Tree).Where(literal => SqlWrite().IsMatch(literal.Text)).Select(literal => literal.Node)
+            .Concat(!MentionsKeyRows().IsMatch(source.Text) ? [] : root.DescendantNodes().Where(node => node switch
+            {
+                InvocationExpressionSyntax call => KeyRows.IsRowWrite(model, call),
+                AssignmentExpressionSyntax assignment => KeyRows.IsTrackedWrite(model, assignment),
+                _ => false,
+            }))
+            .Select(node => $"{source.Path}: {EnclosingMember.Of(node)}")
+            .Concat(constructing.Members)
+            .Concat(columns.Members)
+            .ToHashSet(StringComparer.Ordinal);
+
+        if (writers.Count > 0)
         {
+            var calls = root.DescendantNodes().OfType<SimpleNameSyntax>()
+                .SelectMany(name => (model.BoundLoosely(name) as IMethodSymbol)?.DeclaringSyntaxReferences
+                    .Where(reference => reference.SyntaxTree == source.Tree)
+                    .Select(reference => reference.GetSyntax())
+                    .OfType<MethodDeclarationSyntax>()
+                    .Select(called => (Caller: $"{source.Path}: {EnclosingMember.Of(name)}", Called: $"{source.Path}: {EnclosingMember.Of(called.ParameterList)}")) ?? [])
+                .ToList();
+
+            while (calls.Where(call => writers.Contains(call.Called)).Select(call => call.Caller).Where(writers.Add).ToList().Count > 0)
+            {
+            }
         }
 
-        return writers;
+        return new(
+            [.. writers],
+            [.. constructing.Unbound, .. columns.Unbound, .. MentionsKeyRows().IsMatch(source.Text) ? EntityWrites.Unbound(model, root) : []]);
     }
-
-    private static IEnumerable<SyntaxNode> WritesIn(SyntaxTree tree) =>
-        SqlLiterals.In(tree).Where(literal => SqlWrite().IsMatch(literal.Text)).Select(literal => literal.Node)
-            .Concat(tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Where(IsSetWrite))
-            .Concat(tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
-                .Where(creation => creation.Type.ToString() == "PeerKeyEntity"))
-            .Concat(MentionsKeyRows().IsMatch(tree.ToString())
-                ? tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>().Where(SetsAKeyRowProperty)
-                : []);
-
-    /// <summary>
-    /// An assignment to a member named as a key row's column is, in a source that names key rows
-    /// at all. Without the types, a same-named member of something else in such a source reads as one.
-    /// </summary>
-    private static bool SetsAKeyRowProperty(AssignmentExpressionSyntax assignment) =>
-        assignment.Left is MemberAccessExpressionSyntax target && KeyRowProperties.Contains(target.Name.Identifier.ValueText);
-
-    /// <summary>A write through the context's set of peer keys: a bulk statement or a tracked change.</summary>
-    private static bool IsSetWrite(InvocationExpressionSyntax invocation) =>
-        invocation.Expression is MemberAccessExpressionSyntax access
-        && SetWriteName().IsMatch(access.Name.Identifier.ValueText)
-        && PeerKeySet().IsMatch(access.Expression.ToString());
 
     [GeneratedRegex(@"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+peer_keys\b", RegexOptions.IgnoreCase)]
     private static partial Regex SqlWrite();
 
-    [GeneratedRegex("^(Execute(Update|Delete)(Async)?|Add(Range)?(Async)?|Remove(Range)?|Update(Range)?|Attach(Range)?)$")]
-    private static partial Regex SetWriteName();
-
-    [GeneratedRegex(@"\.PeerKeys\b|Set<PeerKeyEntity>\(\)")]
-    private static partial Regex PeerKeySet();
-
-    [GeneratedRegex(@"\bPeerKeyEntity\b|\.PeerKeys\b")]
+    /// <summary>A file that reaches a key row names its set or its type, or the navigation of a peer it names.</summary>
+    [GeneratedRegex("Peer")]
     private static partial Regex MentionsKeyRows();
 }

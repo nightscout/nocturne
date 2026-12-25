@@ -55,8 +55,8 @@ public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
     [Fact]
     public Task A_persons_delete_reads_the_links_once_per_query() =>
         EachQueryReadsTheLinksOnceAsync(async (_, ctx, group) =>
-            (await DeviceEventRepository.PersonsDeleteOfAsync(ctx, ctx.DeviceEvents.Where(e => e.Id == group.Copy), default))
-                .Should().Be(DuplicateDelete.EveryCopy));
+            (await DeviceEventRepository.PersonsDeletesOfAsync(ctx, ctx.DeviceEvents.Where(e => e.Id == group.Copy), default))
+                .Should().ContainSingle().Which.Duplicates.Should().Be(DuplicateDelete.EveryCopy));
 
     [Fact]
     public Task The_copy_write_back_sends_to_reads_the_links_once_per_query() =>

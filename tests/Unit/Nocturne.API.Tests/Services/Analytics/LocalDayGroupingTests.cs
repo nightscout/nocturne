@@ -26,6 +26,24 @@ public class LocalDayGroupingTests
     }
 
     [Theory]
+    [InlineData("Africa/Casablanca", 2025)]
+    [InlineData("America/Grand_Turk", 2017)]
+    [InlineData("Europe/Volgograd", 2019)]
+    [InlineData("America/New_York", 2024)]
+    public void Readings_around_new_year_keep_their_local_day_or_are_not_grouped(string timezone, int year)
+    {
+        var zone = TimeZoneHelper.GetTimeZoneInfoFromId(timezone);
+        var grouping = LocalDayGrouping.Create(new DateTime(year, 12, 1), new DateTime(year + 1, 2, 1), zone);
+        if (grouping is null)
+            return;
+
+        var classify = grouping.Compile();
+        var end = new DateTime(year + 1, 1, 3, 0, 0, 0, DateTimeKind.Utc);
+        for (var timestamp = new DateTime(year, 12, 30, 0, 0, 0, DateTimeKind.Utc); timestamp < end; timestamp = timestamp.AddMinutes(5))
+            classify(timestamp).Date.Should().Be(TimeZoneInfo.ConvertTimeFromUtc(timestamp, zone).Date);
+    }
+
+    [Theory]
     [InlineData("Pacific/Apia", 2011)]
     [InlineData("America/Havana", 2024)]
     public void Midnight_transitions_use_the_existing_timestamp_grouping(string timezone, int year)

@@ -41,9 +41,9 @@ public class LegacyIdCaseDerivedKeysIntegrationTests : ApiIntegrationTestBase
             UPDATE state_spans SET original_id = @prefix || upper(substring(original_id from length(@prefix) + 1))
             WHERE tenant_id = @tenant AND original_id = @key
             """,
-            ("prefix", PumpSuspensionSpanKeys.TreatmentPrefix), ("tenant", tenant.TenantId),
-            ("key", PumpSuspensionSpanKeys.OfTreatment(id)));
-        (await SuspensionKeysAsync(tenant)).Should().Equal(PumpSuspensionSpanKeys.TreatmentPrefix + id.ToUpperInvariant());
+            ("prefix", PumpSuspensionSpanKeys.DeviceEventPrefix), ("tenant", tenant.TenantId),
+            ("key", PumpSuspensionSpanKeys.OfDeviceEvent(id)));
+        (await SuspensionKeysAsync(tenant)).Should().Equal(PumpSuspensionSpanKeys.DeviceEventPrefix + id.ToUpperInvariant());
 
         await StoreTreatmentsAsync(tenant, PumpSuspend(sentUpper ? id.ToUpperInvariant() : id));
 
@@ -177,7 +177,7 @@ public class LegacyIdCaseDerivedKeysIntegrationTests : ApiIntegrationTestBase
     {
         await using var scope = Scope(tenant);
         await scope.ServiceProvider.GetRequiredService<ITreatmentService>()
-            .CreateV1TreatmentsAsync(treatments, WriteOrigin.Live, default);
+            .CreateV1TreatmentsAsync(treatments, WriteOrigin.Live);
     }
 
     private async Task<List<Treatment>> ReadTreatmentsAsync(TenantContext tenant)

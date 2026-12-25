@@ -6,7 +6,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// connector pulled, so a row no other live write has touched, such as one only a Nightscout migration
 /// imported, was never sent upstream, and a copy of it pulled back is the upstream's own record rather
 /// than the row's write-back echo. Storage only, like <see cref="IUpstreamFingerprinted"/>; set on save
-/// under <see cref="LiveWriteScope"/>, never cleared.
+/// under <see cref="LiveWriteScope"/>, cleared only when the row is handed to another record
+/// (<see cref="Core.Contracts.Treatments.IDecomposedTreatmentKeys.HandOverAsync"/>).
 /// </summary>
 public interface IWriteBackTracked : ILegacyIdentified
 {

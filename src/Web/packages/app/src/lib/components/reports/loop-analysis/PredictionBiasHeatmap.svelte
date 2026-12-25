@@ -42,14 +42,18 @@
   <div class="overflow-x-auto">
     <table class="w-full border-separate border-spacing-0.5 text-xs tabular-nums">
       <caption class="sr-only">
-        {curveLabel(curve.curve)} bias by hour of day and horizon, in {unit}. A positive value means
-        that the prediction was too high.
+        {curveLabel(curve.curve)}
+        bias by hour of day and horizon, in
+        {unit}. A positive value means that the prediction was too high.
       </caption>
       <thead>
         <tr>
-          <th scope="col" class="px-2 py-1 text-left align-bottom font-normal text-muted-foreground"
-            >Hour</th
+          <th
+            scope="col"
+            class="px-2 py-1 text-left align-bottom font-normal text-muted-foreground"
           >
+            Hour
+          </th>
           {#each columns as column (column.minutes)}
             <th
               scope="col"
@@ -57,9 +61,9 @@
                 ? 'bg-muted text-foreground'
                 : 'text-muted-foreground'}"
             >
-              {#if column.settingsSignal}<span class="block text-2xs text-muted-foreground"
-                  >Settings signal</span
-                >{/if}
+              {#if column.settingsSignal}
+                <span class="block text-2xs text-muted-foreground">Settings signal</span>
+              {/if}
               {horizonLabel(column.minutes)}
             </th>
           {/each}

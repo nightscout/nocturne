@@ -103,9 +103,9 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         NocturneDbContext context,
         IEnumerable<IConnectorDataPurge> dataPurges,
         params IConnectorPurgeGuard[] purgeGuards) => new(
-        new SourceOwnedDataRepository(context.AsFactory(), _auditContext),
-        new SourceOwnedDataRepository(context.AsFactory(), _auditContext),
-        new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
+        new SourceOwnedDataRepository(context.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
+        new SourceOwnedDataRepository(context.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
+        new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
@@ -419,9 +419,9 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             var writer = new ProfileActivationWriter(
                 ProfileActivationTestDeps.Repository(ctx), reresolver.Object);
             var service = new DataSourceService(
-                new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext),
-                new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext),
-                new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
+                new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
+                new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
+                new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
                 new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
                 RemoteControl(ctx), _auditContext,
                 _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
@@ -1111,9 +1111,9 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         {
             var writer = new ProfileActivationWriter(ProfileActivationTestDeps.Repository(ctx), reresolver.Object);
             var service = new DataSourceService(
-                new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext),
-                new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext),
-                new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
+                new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
+                new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
+                new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
                 new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
                 RemoteControl(ctx), _auditContext,
                 _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);

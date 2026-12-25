@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
@@ -19,6 +20,7 @@ using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
@@ -28,7 +30,7 @@ using Nocturne.API.Services.Identity;
 namespace Nocturne.API.Tests.Services.Auth;
 
 /// <summary>
-/// Unit tests for PasskeyService: DB operations, removal protection, credential cap, challenge
+/// Unit tests for PasskeyService: DB operations, credential cap, challenge
 /// tokens, and ceremonies signed by a software key.
 /// </summary>
 public class PasskeyServiceTests
@@ -149,79 +151,6 @@ public class PasskeyServiceTests
         var count = await service.GetCredentialCountAsync(_subjectId, _tenantId);
 
         count.Should().Be(1);
-    }
-
-    #endregion
-
-    #region RemoveCredentialAsync
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_RemovesCredentialWhenMultipleExist()
-    {
-        var cred1 = CreateCredentialEntity(_subjectId,"Key 1");
-        var cred2 = CreateCredentialEntity(_subjectId,"Key 2");
-        _dbContext.PasskeyCredentials.AddRange(cred1, cred2);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        await service.RemoveCredentialAsync(cred1.Id, _subjectId, _tenantId);
-
-        var remaining = _dbContext.PasskeyCredentials
-            .Where(c => c.SubjectId == _subjectId)
-            .ToList();
-        remaining.Should().HaveCount(1);
-        remaining[0].Id.Should().Be(cred2.Id);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_ThrowsWhenCredentialNotFound()
-    {
-        var service = CreateService();
-
-        var act = () => service.RemoveCredentialAsync(Guid.CreateVersion7(), _subjectId, _tenantId);
-
-        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
-            .WithMessage("Credential not found.");
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_RemovesLastPasskey_GuardIsNowOnController()
-    {
-        // Guard logic has been moved to the controller via SubjectService.CountPrimaryAuthFactorsAsync.
-        // PasskeyService now simply removes the credential without checking alternatives.
-        var cred = CreateCredentialEntity(_subjectId);
-        _dbContext.PasskeyCredentials.Add(cred);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        await service.RemoveCredentialAsync(cred.Id, _subjectId, _tenantId);
-
-        var remaining = _dbContext.PasskeyCredentials
-            .Where(c => c.SubjectId == _subjectId)
-            .ToList();
-        remaining.Should().BeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_ThrowsWhenCredentialBelongsToDifferentSubject()
-    {
-        var otherSubjectId = Guid.CreateVersion7();
-        var cred = CreateCredentialEntity(otherSubjectId);
-        _dbContext.PasskeyCredentials.Add(cred);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        var act = () => service.RemoveCredentialAsync(cred.Id, _subjectId, _tenantId);
-
-        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
-            .WithMessage("Credential not found.");
     }
 
     #endregion
@@ -891,6 +820,29 @@ public class PasskeyServiceTests
         SharedOrigins(provider).Should().Be((origins, fullyQualified));
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(PostgresErrorCodes.ForeignKeyViolation, true)]
+    [InlineData(PostgresErrorCodes.UniqueViolation, false)]
+    public async Task ARegistration_IsRefusedWhenItsAccountWentWhileTheCeremonyRan_AndAnyOtherFailureIsAnError(
+        string sqlState, bool refused)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var provider = RegisteredProvider();
+        var passkeys = new Mock<IPasskeyCredentialRepository>();
+        passkeys.Setup(p => p.GetCredentialIdsAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        passkeys.Setup(p => p.CreateAsync(It.IsAny<NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
+            .ThrowsAsync(new DbUpdateException("refused", new PostgresException("refused", "ERROR", "ERROR", sqlState)));
+        var service = RegisteredService(provider, passkeys: passkeys.Object);
+        var options = await service.GenerateRegistrationOptionsAsync(_subjectId, "rhys", PasskeyRegistrationFlow.MemberInvite);
+
+        var thrown = await Record.ExceptionAsync(() => service.CompleteRegistrationAsync(
+            Attestation(key, options.OptionsJson, "https://localhost"), options.ChallengeToken,
+            PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId));
+
+        thrown.Should().BeOfType(refused ? typeof(PasskeyRegistrationRefusedException) : typeof(DbUpdateException));
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task ARegistrationWithNoAuthenticatorResponse_IsRefusedByTheVerification()
@@ -993,12 +945,12 @@ public class PasskeyServiceTests
     /// <summary>A service holding what <paramref name="provider"/> hands every request for the relying party.</summary>
     private PasskeyService RegisteredService(
         IServiceProvider provider, string environmentName = "Production",
-        IDataProtectionProvider? dataProtection = null)
+        IDataProtectionProvider? dataProtection = null, IPasskeyCredentialRepository? passkeys = null)
     {
         var contexts = _dbContext.AsFactory();
         return ActivatorUtilities.CreateInstance<PasskeyService>(
             provider,
-            new PasskeyCredentialRepository(contexts),
+            passkeys ?? new PasskeyCredentialRepository(contexts),
             _spent,
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
@@ -1234,7 +1186,7 @@ public class PasskeyServiceTests
             PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId));
 
         thrown.Should().BeSameAs(fault);
-        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>()), Times.Never);
+        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Fact]
@@ -1253,7 +1205,7 @@ public class PasskeyServiceTests
             PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId));
 
         thrown.Should().BeOfType<PasskeyRegistrationRefusedException>().Which.InnerException.Should().BeNull();
-        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>()), Times.Never);
+        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     /// <summary>A service whose credential store is <paramref name="passkeys"/>, for a server whose base domain is <c>localhost</c>.</summary>

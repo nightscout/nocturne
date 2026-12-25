@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ConnectorConfigCategory } from "#lib/constants/connector-config-categories.js";
-  import { untrack, type Snippet } from "svelte";
+  import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -44,6 +44,8 @@
   import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
 
   interface Props {
+    /** The connector the form is for, so its fields can use the words that only it needs. */
+    connectorId?: string;
     schema: JsonSchema;
     /**
      * The form takes the configuration it mounts with as the saved one, so mount it once that has
@@ -59,12 +61,6 @@
     storedSecrets?: readonly string[];
     /** Whether to show the .env variable name hints. False for non-platform-admin users. */
     showEnvVarHints?: boolean;
-    /**
-     * A connector-specific sign-in rendered inside the Credentials card, after the schema-driven
-     * fields, so a connector whose token comes from an interactive flow keeps its credentials in
-     * the same place as every other connector.
-     */
-    credentials?: Snippet;
     /**
      * Names the save, for a form whose save also starts something. The save is then the form's one
      * large action.
@@ -95,6 +91,7 @@
   }
 
   let {
+    connectorId,
     schema,
     configuration = $bindable(),
     secrets = $bindable({}),
@@ -102,7 +99,6 @@
     hasSecrets = false,
     storedSecrets = [],
     showEnvVarHints = true,
-    credentials,
     saveLabel,
     lockedKeys = [],
     unreadableAddresses = [],
@@ -240,9 +236,6 @@
 
       if (!shownInVariant(propName)) continue;
 
-      // Skip fields whose governing property currently rules them out
-      if (!isVisible(propSchema)) continue;
-
       const category = getPropertyMeta(propName).category;
 
       // Skip credential-category fields - they're shown in the credentials card
@@ -281,10 +274,7 @@
         name,
         schema: schema.properties[name],
       }))
-      .filter(
-        (s) =>
-          s.schema && s.schema["x-hidden"] !== true && shownInVariant(s.name) && isVisible(s.schema)
-      );
+      .filter((s) => s.schema && s.schema["x-hidden"] !== true && shownInVariant(s.name));
   });
 
   // Get non-secret fields in the Credentials category
@@ -296,22 +286,10 @@
           getPropertyMeta(name).category === ConnectorConfigCategory.Credentials &&
           !secretFieldSet.has(name) &&
           propSchema["x-hidden"] !== true &&
-          shownInVariant(name) &&
-          isVisible(propSchema)
+          shownInVariant(name)
       )
       .map(([name, schema]) => ({ name, schema }));
   });
-
-  // A property conditioned on another (x-visibleWhen) is shown only while that property, as the
-  // form currently has it, holds one of the listed values. Compared without case, as the backend does.
-  function isVisible(propSchema: JsonSchemaProperty): boolean {
-    const condition = propSchema["x-visibleWhen"];
-    if (!condition) return true;
-    const master = getPropertyValue(condition.property);
-    if (master === undefined || master === null) return false;
-    const text = String(master).toLowerCase();
-    return condition.values.some((v) => v.toLowerCase() === text);
-  }
 
   function getPropertyValue(propName: string): unknown {
     // Priority: user configuration > effective config from connector > schema default
@@ -480,9 +458,9 @@
 {/snippet}
 
 {#snippet secretField(name: string)}
-  {@const secretMeta = getPropertyMeta(name)}
+  {@const secretMeta = getPropertyMeta(name, connectorId)}
   {@const propSchema = schema.properties[name]}
-  <div class="space-y-2">
+  <div class="space-y-2" data-connector-field={name}>
     <Label>
       {secretMeta.label}
       {#if !(schema.required ?? []).includes(name)}
@@ -493,11 +471,12 @@
       <Input
         type={visibleSecrets.has(name) ? "text" : "password"}
         value={getSecretValue(name)}
-        placeholder={setup && !hasSecrets
-          ? undefined
-          : "Enter to update (leave blank to keep current)"}
+        placeholder={
+          setup && !hasSecrets ? undefined : "Enter to update (leave blank to keep current)"
+        }
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setSecretValue(name, e.currentTarget.value)}
+          setSecretValue(name, e.currentTarget.value)
+        }
         class="flex-1"
       />
       <Button
@@ -520,7 +499,8 @@
     {/if}
     {#if propSchema["x-envVar"] && envHints}
       <p class="text-xs text-muted-foreground/70">
-        Environment variable: <code class="bg-muted px-1 rounded break-all">
+        Environment variable:
+        <code class="bg-muted px-1 rounded break-all">
           {propSchema["x-envVar"]}
         </code>
       </p>
@@ -530,7 +510,7 @@
 {/snippet}
 
 {#snippet addressField(propName: string, propSchema: JsonSchemaProperty)}
-  {@const meta = getPropertyMeta(propName)}
+  {@const meta = getPropertyMeta(propName, connectorId)}
   {@const shown = shownAddress(propName)}
   {@const locked = lockedKeys.includes(propName)}
   {@const unread = isUnreadable(propName) && !changingAddresses.has(propName) && !locked}
@@ -552,7 +532,8 @@
         class="min-w-0 flex-1"
         aria-describedby={unread ? `${propName}-unreadable` : undefined}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          typeAddress(propName, e.currentTarget.value)}
+          typeAddress(propName, e.currentTarget.value)
+        }
       />
       {#if shown}
         <Button variant="ghost" size="sm" onclick={() => keepAddress(propName)}>
@@ -604,8 +585,8 @@
 {/snippet}
 
 {#snippet propertyField(propName: string, propSchema: JsonSchemaProperty)}
-  {@const meta = getPropertyMeta(propName)}
-  <div class="space-y-2">
+  {@const meta = getPropertyMeta(propName, connectorId)}
+  <div class="space-y-2" data-connector-field={propName}>
     {#if isAddress(propSchema)}
       {@render addressField(propName, propSchema)}
     {:else if propSchema.type === "boolean"}
@@ -624,9 +605,8 @@
           {@render envVarHint(propSchema["x-envVar"])}
           {#if lacksNeededSecret(propName, propSchema)}
             <p class="text-sm text-warning" data-testid="needs-secret-{propName}">
-              Write-back needs an API secret. Enter one in the {getPropertyMeta(
-                propSchema["x-needsSecret"] ?? ""
-              ).label} field.
+              Write-back needs an API secret. Enter one in the
+              {getPropertyMeta(propSchema["x-needsSecret"] ?? "", connectorId).label} field.
             </p>
           {/if}
         </div>
@@ -661,11 +641,9 @@
         onValueChange={(value) => setPropertyValue(propName, optionValue(propSchema, value))}
       >
         <SelectTrigger>
-          <span
-            >{chosen === undefined || chosen === null
-              ? "Select..."
-              : optionLabel(meta, chosen)}</span
-          >
+          <span>
+            {chosen === undefined || chosen === null ? "Select..." : optionLabel(meta, chosen)}
+          </span>
         </SelectTrigger>
         <SelectContent>
           {#each propSchema.enum as option (option)}
@@ -725,7 +703,8 @@
         maxlength={propSchema.maxLength}
         pattern={propSchema.pattern}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setPropertyValue(propName, e.currentTarget.value)}
+          setPropertyValue(propName, e.currentTarget.value)
+        }
       />
       {#if meta.description}
         <p class="text-sm text-muted-foreground">{meta.description}</p>
@@ -749,9 +728,6 @@
     {#each secretFields as { name } (name)}
       {@render secretField(name)}
     {/each}
-    {#if credentials}
-      {@render credentials()}
-    {/if}
     {#if secretFields.length > 0}
       <p class="flex items-start gap-2 text-sm text-muted-foreground">
         <Lock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -820,7 +796,7 @@
     {/if}
 
     <!-- Credentials Section -->
-    {#if secretFields.length > 0 || credentialFields.length > 0 || credentials}
+    {#if secretFields.length > 0 || credentialFields.length > 0}
       <Separator class="my-6" />
 
       <Card data-testid="connector-credentials">
@@ -841,19 +817,16 @@
         <CardContent class="space-y-4">
           {#each credentialFields as { name, schema: propSchema }, i (name)}
             {@render propertyField(name, propSchema)}
-            {#if i < credentialFields.length - 1 || secretFields.length > 0 || credentials}
+            {#if i < credentialFields.length - 1 || secretFields.length > 0}
               <Separator />
             {/if}
           {/each}
           {#each secretFields as { name }, i (name)}
             {@render secretField(name)}
-            {#if i < secretFields.length - 1 || credentials}
+            {#if i < secretFields.length - 1}
               <Separator />
             {/if}
           {/each}
-          {#if credentials}
-            {@render credentials()}
-          {/if}
         </CardContent>
       </Card>
     {/if}

@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Entries;
@@ -210,10 +211,10 @@ public class EntryServiceUploadTests
                 LogLevel.Information,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, _) =>
-                    v!.ToString()!.Contains("Loop/57")
-                    && !v.ToString()!.Contains('\u202e')
-                    && !v.ToString()!.Contains('\u2028')
-                    && !v.ToString()!.Contains(new string('x', 250))),
+                    LoggedState.Text(v).Contains("Loop/57")
+                    && !LoggedState.Text(v).Contains('\u202e')
+                    && !LoggedState.Text(v).Contains('\u2028')
+                    && !LoggedState.Text(v).Contains(new string('x', 250))),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once());
@@ -255,7 +256,7 @@ public class EntryServiceUploadTests
             l => l.Log(
                 LogLevel.Information,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, _) => v!.ToString()!.Contains(fragment)),
+                It.Is<It.IsAnyType>((v, _) => LoggedState.Text(v).Contains(fragment)),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);

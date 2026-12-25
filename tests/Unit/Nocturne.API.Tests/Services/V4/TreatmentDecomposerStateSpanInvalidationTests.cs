@@ -70,8 +70,11 @@ public class TreatmentDecomposerStateSpanInvalidationTests : IDisposable
         earlier.SupersededById.Should().BeNull();
         (await _context.StateSpans.AsNoTracking().AnyAsync(s => s.LegacyId == "later"))
             .Should().BeFalse("the invalidated one is deleted");
-        (await _spans.GetActiveAtAsync(category, null, DateTimeOffset.FromUnixTimeMilliseconds(At + 2 * Hour).UtcDateTime))
-            .Should().NotBeNull().And.Subject.As<StateSpan>().OriginalId.Should().Be("earlier");
+        var active = await _spans.GetActiveAtAsync(category, null, DateTimeOffset.FromUnixTimeMilliseconds(At + 2 * Hour).UtcDateTime);
+        if (category == StateSpanCategory.TemporaryTarget)
+            active.Should().BeNull("a target with no duration is a cancel, which never runs");
+        else
+            active.Should().NotBeNull().And.Subject.As<StateSpan>().OriginalId.Should().Be("earlier");
     }
 
     private static Treatment Open(string eventType, string id, long mills, string reason) => eventType == "Temporary Target"

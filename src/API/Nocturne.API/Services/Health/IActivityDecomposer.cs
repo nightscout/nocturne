@@ -17,7 +17,8 @@ public interface IActivityDecomposer
     /// <summary>
     /// Decomposes a batch of legacy Activities. Heart rates into heart_rates, step counts into
     /// step_counts and the rest as StateSpans are written with a fixed number of queries whatever the
-    /// batch's size. Sleep is upserted into sleep_sessions per record.
+    /// batch's size. Sleep is upserted into sleep_sessions per record. Under a <c>NightscoutImport</c> an activity
+    /// that carries no time of its own is not written and is counted in <see cref="DecompositionResult.SkippedUndated"/>.
     /// </summary>
     /// <param name="activities">The activities, in arrival order.</param>
     /// <param name="origin">Write classification of the written records.</param>
@@ -27,8 +28,8 @@ public interface IActivityDecomposer
         IReadOnlyList<Activity> activities, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// What each of <paramref name="activities"/>, which a <c>NightscoutPull</c> read, is to the stored
-    /// activity it names. It writes nothing. Empty for any other write.
+    /// What each of <paramref name="activities"/>, which a <c>NightscoutPull</c> or a <c>NightscoutImport</c>
+    /// read, is to the stored activity it names. It writes nothing. Empty for any other write.
     /// </summary>
     Task<IReadOnlyDictionary<Activity, PulledCopy>> ReadPulledCopiesAsync(
         IReadOnlyList<Activity> activities, CancellationToken ct = default);

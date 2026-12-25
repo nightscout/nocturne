@@ -23,7 +23,7 @@ vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
 
 import ErrorPage from "./+page.svelte";
 
-function visit(code: string, flow?: "recovery") {
+async function visit(code: string, flow?: "recovery") {
   state.url = new URL(
     `https://acme.nocturne.example/auth/error?${new URLSearchParams({ error: code, ...(flow ? { flow } : {}) })}`
   );
@@ -43,7 +43,7 @@ describe("Authentication error page", () => {
     "a_code_only_the_provider_knows",
     "recovery_session_required",
   ])("offers the way back to the enrol screen for %s refused in a recovery", async (code) => {
-    visit(code, "recovery");
+    await visit(code, "recovery");
 
     await expect
       .element(page.getByRole("link", { name: "Back to add a way to sign in" }))
@@ -53,7 +53,7 @@ describe("Authentication error page", () => {
   it.each(["invalid_state", "expired_state", "access_denied"])(
     "does not offer it for %s from an ordinary sign-in",
     async (code) => {
-      visit(code);
+      await visit(code);
 
       await expect.element(page.getByRole("link", { name: "Try again" })).toBeInTheDocument();
       await expect
@@ -66,7 +66,7 @@ describe("Authentication error page", () => {
     state.url = new URL(
       "https://acme.nocturne.example/auth/error?error=provider_error&description=INJECTED"
     );
-    render(ErrorPage);
+    await render(ErrorPage);
 
     await expect
       .element(page.getByText("The sign-in provider returned an error."))
@@ -75,7 +75,7 @@ describe("Authentication error page", () => {
   });
 
   it("words a Nocturne Relay error itself", async () => {
-    visit("relay_plan_ended");
+    await visit("relay_plan_ended");
 
     await expect
       .element(page.getByText("The Nocturne Relay plan of this server has ended.", { exact: true }))
@@ -83,18 +83,18 @@ describe("Authentication error page", () => {
   });
 
   it("answers a code it does not know with a generic sentence", async () => {
-    visit("a_code_only_the_provider_knows");
+    await visit("a_code_only_the_provider_knows");
 
     await expect.element(page.getByText("The sign-in did not finish.")).toBeInTheDocument();
   });
 
   it("shows the code of a known error and no text a link carries as a code", async () => {
-    visit("access_denied");
+    await visit("access_denied");
     await expect.element(page.getByText("access_denied")).toBeInTheDocument();
   });
 
   it("hides a code it does not know, so a link cannot put its own text on the page", async () => {
-    visit("INJECTED TEXT");
+    await visit("INJECTED TEXT");
 
     await expect.element(page.getByText("The sign-in did not finish.")).toBeInTheDocument();
     await expect.element(page.getByText("INJECTED TEXT")).not.toBeInTheDocument();
@@ -102,17 +102,17 @@ describe("Authentication error page", () => {
   });
 
   it("explains an ended recovery session and points to an administrator when email recovery is not offered", async () => {
-    visit("recovery_session_required");
+    await visit("recovery_session_required");
 
     await expect.element(page.getByText("Recovery ended")).toBeInTheDocument();
     await expect
       .element(page.getByTestId("recovery-code-next-step"))
-      .toHaveTextContent("Ask an administrator for a new code.");
+      .toMatchTextContent("Ask an administrator for a new code.");
   });
 
   it("points an ended recovery session to a new link when email recovery is offered", async () => {
     state.emailRecoveryOffered = true;
-    visit("recovery_session_required");
+    await visit("recovery_session_required");
 
     await expect
       .element(page.getByRole("link", { name: "Request a new link" }))
@@ -120,7 +120,7 @@ describe("Authentication error page", () => {
   });
 
   it("says that new relay links wait for the plan to be paid, not to link the relay", async () => {
-    visit("relay_not_linked");
+    await visit("relay_not_linked");
 
     await expect.element(page.getByText("New sign-ins paused")).toBeVisible();
     await expect.element(page.getByText(/grace period/)).toBeVisible();

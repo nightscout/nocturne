@@ -61,7 +61,7 @@ internal sealed class IobCobComputeStage(
 
         var window = context.SeriesWindow;
         var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: cancellationToken);
-        var schedule = await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, cancellationToken)
+        var schedule = await basalSegments.GetSegmentsAsync(window.TherapyStart, window.ScheduleEnd, cancellationToken)
             .ToListAsync(cancellationToken);
 
         var (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings) = BuildIobCobSeries(
@@ -212,7 +212,8 @@ internal sealed class IobCobComputeStage(
         var sb = new StringBuilder();
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {
-            sb.Append(b.Mills).Append(':').Append(b.Insulin).Append(':');
+            sb.Append(b.Mills).Append(':').Append(b.Insulin).Append(':')
+                .Append(BolusDelivery.Of(b)).Append(':');
             AppendInsulinContext(sb, b.InsulinContext);
             sb.Append('|');
         }
@@ -230,7 +231,7 @@ internal sealed class IobCobComputeStage(
             {
                 sb.Append(tb.StartMills)
                     .Append(':')
-                    .Append(tb.Rate?.ToString() ?? "~")
+                    .Append(tb.DeliveredRate()?.ToString() ?? "~")
                     .Append(':')
                     .Append(tb.EndMills?.ToString() ?? "~")
                     .Append(':')

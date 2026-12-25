@@ -3,6 +3,8 @@ using System.Text.Json.Serialization.Metadata;
 using FluentAssertions;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Projections;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
@@ -30,6 +32,18 @@ public class UpstreamIdentityJsonTests
 
         json.TryGetProperty("_id", out _).Should().BeFalse();
         json.GetProperty("identifier").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void An_entry_is_written_without_the_id_of_its_record()
+    {
+        var entry = EntryProjection.FromSensorGlucose(
+            new SensorGlucose { Id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"), Mgdl = 110 });
+
+        var json = JsonSerializer.SerializeToElement(entry, Built());
+
+        json.GetProperty("sgv").GetDouble().Should().Be(110);
+        json.TryGetProperty("recordId", out _).Should().BeFalse();
     }
 
     /// <summary>
@@ -272,6 +286,24 @@ public class UpstreamIdentityJsonTests
     }
 
     [Fact]
+    public void A_treatment_with_a_record_and_no_legacy_id_is_not_looked_for_under_its_id_as_it_is()
+    {
+        var treatment = new Treatment { Id = "key-as-served", RecordId = Guid.Parse(RecordUuid), EventType = "Temp Basal" };
+
+        UpstreamIdentityJson.TreatmentWireForms(treatment).Should().Equal(
+            MongoObjectId.Coerce(treatment.Id), RecordPrefix, RecordUuid);
+    }
+
+    [Fact]
+    public void A_treatment_with_no_record_and_no_legacy_id_is_looked_for_under_its_id_as_it_is()
+    {
+        var treatment = new Treatment { Id = "key-as-served", EventType = "Temp Basal" };
+
+        UpstreamIdentityJson.TreatmentWireForms(treatment).Should().Equal(
+            MongoObjectId.Coerce(treatment.Id), treatment.Id);
+    }
+
+    [Fact]
     public void A_status_is_written_with_its_own_key_as_its_identifier()
     {
         var json = JsonSerializer.SerializeToElement(new DeviceStatus { Id = "loop_status_42", Device = "loop" }, UpstreamIdentityJson.Options);
@@ -279,5 +311,59 @@ public class UpstreamIdentityJsonTests
         json.GetProperty("_id").GetString().Should().Be(MongoObjectId.Coerce("loop_status_42"));
         json.GetProperty("identifier").GetString().Should().Be("loop_status_42");
     }
-}
 
+    /// <summary>
+    /// A treatment goes upstream with its insulin as <c>insulin</c> alone: an <c>amount</c> beside it would keep
+    /// the dose there when an edit upstream removes <c>insulin</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Meal Bolus")]
+    [InlineData("Temp Basal")]
+    public void A_written_back_treatment_carries_no_amount_and_no_preBolus(string eventType)
+    {
+        var json = JsonSerializer.SerializeToElement(
+            new Treatment { Id = "65a1b2c3d4e5f60718293a4b", EventType = eventType, Insulin = 2, Amount = 2, PreBolus = 15, Carbs = 30 },
+            UpstreamIdentityJson.Options);
+
+        json.TryGetProperty("amount", out _).Should().BeFalse();
+        json.TryGetProperty("preBolus", out _).Should().BeFalse();
+        json.GetProperty("insulin").GetDouble().Should().Be(2);
+        json.GetProperty("carbs").GetDouble().Should().Be(30);
+    }
+
+    /// <summary>
+    /// A pulled treatment's insulin is its <c>insulin</c>. Its <c>amount</c> is read only for a temp basal, where an
+    /// uploader such as Loop sends it.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"eventType":"Correction Bolus","amount":2}""", null, null)]
+    [InlineData("""{"eventType":"Correction Bolus","insulin":1.5,"amount":2}""", 1.5, 1.5)]
+    [InlineData("""{"amount":2}""", null, null)]
+    [InlineData("""{"eventType":"Temp Basal","rate":1.2,"duration":30,"amount":0.4}""", 0.4, 0.4)]
+    [InlineData("""{"eventType":"TempBasal","rate":1.2,"duration":30,"insulin":0.5,"amount":0.4}""", 0.5, 0.4)]
+    public void A_pulled_treatment_reads_amount_as_its_insulin_only_for_a_temp_basal(string document, double? insulin, double? amount)
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>(document, UpstreamIdentityJson.ReadOptions)!;
+
+        treatment.Insulin.Should().Be(insulin);
+        treatment.Amount.Should().Be(amount);
+    }
+
+    /// <summary>
+    /// The read applies to treatments alone. The options are resolved here, not shared, so the modifier runs for
+    /// this test's reads.
+    /// </summary>
+    [Fact]
+    public void The_strict_read_clears_a_boluss_amount_and_leaves_other_records_alone()
+    {
+        var options = new JsonSerializerOptions
+        {
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { TreatmentWriteBackJson.ReadInsulinAsSent } },
+        };
+
+        JsonSerializer.Deserialize<Treatment>("""{"eventType":"Correction Bolus","amount":2}""", options)!
+            .Insulin.Should().BeNull();
+        JsonSerializer.Deserialize<Entry>("""{"type":"sgv","sgv":120}""", options)!.Sgv.Should().Be(120);
+    }
+}

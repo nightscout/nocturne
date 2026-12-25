@@ -20,6 +20,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -114,6 +115,7 @@ internal static class MigrationJobHarness
     /// <param name="deviceStatusSources">Receives the data source each device status import page was given.</param>
     /// <param name="activityPages">Receives every activity the import hands the decomposer.</param>
     /// <param name="processing">The purifier the import writes through; a mock that changes nothing when omitted.</param>
+    /// <param name="activityOutcome">What the activity decomposer reports for each page; empty when omitted.</param>
     public static ServiceProvider BuildProvider(
         HttpMessageHandler handler,
         Func<IReadOnlyList<Entry>, DecompositionResult>? entryOutcome = null,
@@ -124,7 +126,8 @@ internal static class MigrationJobHarness
         Action<DbContextOptionsBuilder>? database = null,
         List<string?>? deviceStatusSources = null,
         List<Activity>? activityPages = null,
-        IDocumentProcessingService? processing = null)
+        IDocumentProcessingService? processing = null,
+        Func<IReadOnlyList<Activity>, ActivityDecomposition>? activityOutcome = null)
     {
         var inMemory = $"migration-{Guid.NewGuid():N}";
         database ??= o => o.UseInMemoryDatabase(inMemory);
@@ -156,13 +159,13 @@ internal static class MigrationJobHarness
             .ReturnsAsync((IReadOnlyList<Profile> batch, WriteOrigin _, CancellationToken _) =>
                 profileOutcome?.Invoke(batch.Single()) ?? new InvalidatingDecomposition<Profile>());
 
-        var activities = new Mock<IActivityDecomposer>();
+        var activities = new Mock<IActivityDecomposer>().OutsideAPull();
         activities
             .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<Activity> page, WriteOrigin _, CancellationToken _) =>
             {
                 activityPages?.AddRange(page);
-                return new ActivityDecomposition();
+                return activityOutcome?.Invoke(page) ?? new ActivityDecomposition();
             });
 
         return new ServiceCollection()
@@ -178,6 +181,7 @@ internal static class MigrationJobHarness
             .AddScoped<IAuditContext, AuditContext>()
             .AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(handler))
             .AddSingleton(entries.Object)
+            .AddSingleton(Mock.Of<IRejectedUploadRecorder>())
             .AddSingleton(treatments.Object)
             .AddSingleton(deviceStatuses.Object)
             .AddSingleton(profiles.Object)

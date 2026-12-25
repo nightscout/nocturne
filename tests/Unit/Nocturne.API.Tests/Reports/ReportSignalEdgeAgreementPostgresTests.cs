@@ -266,6 +266,17 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
             .Select(span => span.Kind).Should().BeEquivalentTo(ChartKinds);
     }
 
+    /// <summary>The pump-mode signal says which data it reads by the stored pump modes, which no loop suspension is one of.</summary>
+    [Fact]
+    public void A_loop_suspension_in_the_charts_pump_mode_lane_is_no_pump_mode()
+    {
+        var data = ChartSpansEndingAt(From.AddSeconds(1));
+        data.PumpModeSpans.Single().Category = StateSpanCategory.LoopSuspension;
+
+        StateSpansDataset.Spans(data, [ReportSpanKind.PumpMode], From.ToUnixTimeMilliseconds(), Now.ToUnixTimeMilliseconds())
+            .Should().BeEmpty();
+    }
+
     [Fact]
     public async Task The_stored_state_span_kinds_are_drawn_only_for_a_span_ending_after_the_window_start()
     {

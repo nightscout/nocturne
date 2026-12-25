@@ -520,7 +520,7 @@ public class DeviceStatusProjectionServiceTests
     [Fact]
     public void ProjectAsync_WithoutApsSnapshot_ReportsAnchorServerClock()
     {
-        // Orphan pump/uploader records (xDrip+) have no APS anchor; the server clock comes from the
+        // Orphan pump/uploader records (xDrip+) have no APS anchor; srvCreated comes from the
         // same anchor the timestamp uses, in the same precedence.
         var pump = CreatePumpSnapshot();
         pump.CreatedAt = ReferenceTime.AddMinutes(1);
@@ -531,11 +531,45 @@ public class DeviceStatusProjectionServiceTests
 
         var fromPump = DeviceStatusProjectionService.ProjectFromSnapshots(null, pump, uploader, null, null);
         fromPump.SrvCreated.Should().Be(Mills(pump.CreatedAt));
-        fromPump.SrvModified.Should().Be(Mills(pump.ModifiedAt));
+        fromPump.SrvModified.Should().Be(Mills(uploader.ModifiedAt), "its newest row stamps it");
 
         var fromUploader = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
         fromUploader.SrvCreated.Should().Be(Mills(uploader.CreatedAt));
         fromUploader.SrvModified.Should().Be(Mills(uploader.ModifiedAt));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task GetByIdAsync_IsStampedByItsNewestRow_WhicheverThatIs(int newest)
+    {
+        DateTime ChangedAt(int part) => ReferenceTime.AddMinutes(part == newest ? 9 : 1);
+        var aps = CreateApsSnapshot(AidAlgorithm.AndroidAps);
+        aps.ModifiedAt = ChangedAt(0);
+        aps.CorrelationId ??= Guid.NewGuid();
+        var correlation = aps.CorrelationId.Value;
+        var pump = CreatePumpSnapshot();
+        pump.ModifiedAt = ChangedAt(1);
+        var uploader = CreateUploaderSnapshot();
+        uploader.ModifiedAt = ChangedAt(2);
+        var extras = new DeviceStatusExtras
+        {
+            Id = Guid.NewGuid(),
+            CorrelationId = correlation,
+            Timestamp = ReferenceTime,
+            ModifiedAt = ChangedAt(3),
+            Extras = [],
+        };
+        _apsRepo.Setup(r => r.GetByIdAsync(aps.Id, It.IsAny<CancellationToken>())).ReturnsAsync(aps);
+        _pumpRepo.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([pump]);
+        _uploaderRepo.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([uploader]);
+        _extrasRepo.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([extras]);
+
+        var status = await _service.GetByIdAsync(aps.Id.ToString(), CancellationToken.None);
+
+        status!.SrvModified.Should().Be(Mills(ReferenceTime.AddMinutes(9)), "a search and the history stamp it so");
     }
 
     [Fact]

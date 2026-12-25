@@ -11,8 +11,10 @@ using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Controllers.V4.Identity;
@@ -41,7 +43,7 @@ public class MemberRecoveryController : ControllerBase
     private readonly INocturneDbContextFactory _contexts;
     private readonly ITenantMembershipRepository _members;
     private readonly ITenantAccessor _tenantAccessor;
-    private readonly ITenantRoleService _tenantRoleService;
+    private readonly IAccountLinkRoute _linkRoute;
     private readonly MemberRecoveryEligibility _eligibility;
     private readonly IRecoveryCodeService _recoveryCodeService;
     private readonly ILoginCodeService _loginCodeService;
@@ -50,7 +52,7 @@ public class MemberRecoveryController : ControllerBase
         INocturneDbContextFactory contexts,
         ITenantMembershipRepository members,
         ITenantAccessor tenantAccessor,
-        ITenantRoleService tenantRoleService,
+        IAccountLinkRoute linkRoute,
         MemberRecoveryEligibility eligibility,
         IRecoveryCodeService recoveryCodeService,
         ILoginCodeService loginCodeService)
@@ -58,7 +60,7 @@ public class MemberRecoveryController : ControllerBase
         _contexts = contexts;
         _members = members;
         _tenantAccessor = tenantAccessor;
-        _tenantRoleService = tenantRoleService;
+        _linkRoute = linkRoute;
         _eligibility = eligibility;
         _recoveryCodeService = recoveryCodeService;
         _loginCodeService = loginCodeService;
@@ -84,6 +86,7 @@ public class MemberRecoveryController : ControllerBase
                 s.Id, s.Name, s.Username,
                 HasRecoveryCodes: await _recoveryCodeService.GetRemainingCountAsync(s.Id) > 0,
                 Refusal: await RefusalAsync(
+                    _members,
                     _tenantAccessor.TenantId,
                     s.Id,
                     await _eligibility.IsOperatorOnlyAsync(_tenantAccessor.TenantId, s.Id, s.IsPlatformAdmin, ct),
@@ -108,6 +111,13 @@ public class MemberRecoveryController : ControllerBase
     /// A member who still holds recovery codes may have lost them, so those do not block issuance;
     /// redeeming this code cancels them (<see cref="PasskeyController.RecoveryModeRedeem"/>).
     /// </para>
+    /// <para>
+    /// The caller and the member are judged once before any lock, so a refused caller takes none, and again under
+    /// the site's owners lock and team access lock, which hold both people's access until the code is stored.
+    /// Under them every read is on the transaction's own connection: one that waited for another connection could
+    /// wait for the requests that wait for these locks. So the member's other sites are read only before them, and
+    /// again when the code is redeemed.
+    /// </para>
     /// </remarks>
     [HttpPost("{subjectId:guid}/code")]
     [RequireInteractiveSession]
@@ -129,25 +139,50 @@ public class MemberRecoveryController : ControllerBase
             return Challenge();
 
         var tenantId = _tenantAccessor.TenantId;
-        await using var db = await _contexts.CreateAsync(ct);
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var eligibility = await _eligibility.CheckAsync(unit.Context, tenantId, subjectId, ct);
+        if (await IssueRefusalAsync(_members, eligibility, tenantId, subjectId, ct) is { } refused)
+            return refused;
 
-        var eligibility = await _eligibility.CheckAsync(db, tenantId, subjectId, ct);
+        IActionResult? refusedUnderLocks = null;
+        try
+        {
+            var issued = await _loginCodeService.IssueJudgedAsync(
+                unit.Context, subjectId, LoginCodePurpose.Recovery,
+                async token =>
+                {
+                    await unit.LockSubjectRowsSharedAsync([subjectId], token);
+                    await TenantMembershipRepository.LockSiteAccessAsync(unit, tenantId, token);
+                    await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, HttpContext.MemberCaller(), token);
+                    refusedUnderLocks = await IssueRefusalAsync(
+                        new TenantMembershipRepository(unit, _linkRoute),
+                        await _eligibility.CheckOnSiteAsync(unit.Context, tenantId, subjectId, token),
+                        tenantId, subjectId, token);
+                    return refusedUnderLocks is null;
+                },
+                HttpContext.GetClientAddress(),
+                Request.Headers.UserAgent.ToString(),
+                AuthAuditActor.From(auth),
+                ct);
+
+            return issued is null ? refusedUnderLocks! : Ok(issued);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.MembersManage, () => IssueRecoveryCode(subjectId, ct));
+        }
+    }
+
+    /// <summary>The answer to a caller who may not issue the member's code as things stand; null when they may.</summary>
+    private async Task<IActionResult?> IssueRefusalAsync(
+        ITenantMembershipRepository members, RecoveryEligibility eligibility, Guid tenantId, Guid subjectId, CancellationToken ct)
+    {
         if (eligibility == RecoveryEligibility.NotLockedOut)
             return NotFound();
 
         var refusal = await RefusalAsync(
-            tenantId, subjectId, eligibility == RecoveryEligibility.OperatorOnly, ct);
-        if (refusal is not null)
-            return RefusalResult(refusal.Value);
-
-        var issued = await _loginCodeService.IssueAsync(
-            db, subjectId, LoginCodePurpose.Recovery,
-            HttpContext.GetClientAddress(),
-            Request.Headers.UserAgent.ToString(),
-            AuthAuditActor.From(auth),
-            ct);
-
-        return Ok(issued);
+            members, tenantId, subjectId, eligibility == RecoveryEligibility.OperatorOnly, ct);
+        return refusal is null ? null : RefusalResult(refusal.Value);
     }
 
     /// <summary>
@@ -158,17 +193,16 @@ public class MemberRecoveryController : ControllerBase
     /// still answers 403.
     /// </summary>
     private async Task<RecoveryIssueRefusal?> RefusalAsync(
-        Guid tenantId, Guid subjectId, bool operatorOnly, CancellationToken ct)
+        ITenantMembershipRepository members, Guid tenantId, Guid subjectId, bool operatorOnly, CancellationToken ct)
     {
         if (operatorOnly)
             return RecoveryIssueRefusal.OperatorOnly;
 
-        var member = await _members.FindMemberAsync(tenantId, subjectId, ct)
+        var member = await members.FindMemberAsync(tenantId, subjectId, ct)
             ?? throw new InvalidOperationException($"Subject {subjectId} is not a member of tenant {tenantId}.");
 
-        var memberPermissions = await _tenantRoleService.GetEffectivePermissionsAsync(member.Id, ct);
         if (HttpContext.CallerGrantCeiling() is not { } ceiling
-            || Scope.ValidateGrant(memberPermissions, ceiling.Scopes) is not null)
+            || Scope.ValidateGrant(member.EffectivePermissions(), ceiling.Scopes) is not null)
             return RecoveryIssueRefusal.MissingPermissions;
 
         if (!member.LimitTo24Hours && ceiling.HistoryClamped)

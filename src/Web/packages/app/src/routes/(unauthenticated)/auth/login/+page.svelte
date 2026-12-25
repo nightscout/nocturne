@@ -11,6 +11,7 @@
   import { getAuthState } from "../auth.remote";
   import { getAuthStatus } from "#lib/api/generated/index.js";
   import { page } from "$app/state";
+  import { SignInRefusal } from "@nocturne/api-client";
   import { clearMemberStorage } from "#lib/stores/member-storage.js";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
   import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
@@ -45,7 +46,7 @@
   const tenantless = $derived(page.data.tenantless === true);
 
   // The API sends a refused provider sign-in back here with the reason it was refused.
-  const notAMember = $derived(page.url.searchParams.get("reason") === "not_a_member");
+  const notAMember = $derived(page.url.searchParams.get("reason") === SignInRefusal.NotAMember);
 
   // A provider sign-in comes here when the address the provider verified is an account's. Its owner
   // is asked whether to add it once they have signed in (IdentityOfferDialog).
@@ -97,7 +98,9 @@
             {#if tenantless}
               Nocturne has no account for that sign-in. To get an account, use an invite link.
             {:else}
-              You are not a member of this site. Ask the site owner for access.
+              Nocturne has no member with this sign-in. If this is your site, sign in another way
+              and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site
+              owner for an invite link.
             {/if}
           </Alert.Description>
         </Alert.Root>
@@ -110,7 +113,8 @@
           <Link2 class="h-4 w-4" />
           <Alert.Title>You already have an account</Alert.Title>
           <Alert.Description>
-            Sign in one time with your usual method. Then Nocturne asks if you want to add {offeredProvider}
+            Sign in one time with your usual method. Then Nocturne asks if you want to add
+            {offeredProvider}
             as a sign-in method.
           </Alert.Description>
         </Alert.Root>
@@ -169,8 +173,10 @@
             <Button
               variant="link"
               data-testid="request-membership-link"
-              onclick={() => (showRequestDialog = true)}>Request membership</Button
+              onclick={() => (showRequestDialog = true)}
             >
+              Request membership
+            </Button>
           </div>
         {/if}
         <div class="text-center text-xs text-muted-foreground">
@@ -191,8 +197,10 @@
                 <a
                   href={resolve("auth/recovery/email")}
                   class="underline hover:text-foreground"
-                  data-testid="cant-sign-in-link">Cannot sign in?</a
+                  data-testid="cant-sign-in-link"
                 >
+                  Cannot sign in?
+                </a>
               {:else}
                 Having trouble signing in?
 

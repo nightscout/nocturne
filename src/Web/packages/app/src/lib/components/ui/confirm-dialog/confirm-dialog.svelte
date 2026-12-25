@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { buttonVariants } from "#lib/components/ui/button/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
 
   interface Props {
@@ -15,7 +16,6 @@
     trigger?: Snippet<[Record<string, unknown>]>;
     title: string | Snippet;
     description?: Snippet;
-    descriptionClass?: string;
     /** Body between the header and the footer. */
     children?: Snippet;
     /** Replaces the whole Cancel/confirm pair. */
@@ -26,6 +26,11 @@
     destructive?: boolean;
     /** Spins and disables the confirm button. */
     busy?: boolean;
+    /**
+     * The word to type before the confirm button works, for an action that erases many records at
+     * once. The prompt shows the word it compares with, in every language.
+     */
+    confirmationPhrase?: string;
     onConfirm?: () => void;
   }
 
@@ -35,15 +40,23 @@
     trigger,
     title,
     description,
-    descriptionClass,
     children,
     footer,
     confirmLabel = "Confirm",
     cancelLabel = "Cancel",
     destructive = false,
     busy = false,
+    confirmationPhrase,
     onConfirm,
   }: Props = $props();
+
+  const phraseId = $props.id();
+  let typedPhrase = $state("");
+  const phraseMissing = $derived(!!confirmationPhrase && typedPhrase !== confirmationPhrase);
+
+  $effect(() => {
+    if (!open) typedPhrase = "";
+  });
 </script>
 
 <AlertDialog.Root bind:open {onOpenChange}>
@@ -64,13 +77,22 @@
         {/if}
       </AlertDialog.Title>
       {#if description}
-        <AlertDialog.Description class={descriptionClass}>
+        <AlertDialog.Description>
           {@render description()}
         </AlertDialog.Description>
       {/if}
     </AlertDialog.Header>
 
     {@render children?.()}
+
+    {#if confirmationPhrase}
+      <div class="space-y-2">
+        <label for={phraseId} class="text-sm font-medium">
+          Type <strong>{confirmationPhrase}</strong> to confirm:
+        </label>
+        <Input id={phraseId} type="text" autocomplete="off" bind:value={typedPhrase} />
+      </div>
+    {/if}
 
     <AlertDialog.Footer>
       {#if footer}
@@ -79,7 +101,7 @@
         <AlertDialog.Cancel>{cancelLabel}</AlertDialog.Cancel>
         <AlertDialog.Action
           onclick={onConfirm}
-          disabled={busy}
+          disabled={busy || phraseMissing}
           class={destructive ? buttonVariants({ variant: "destructive" }) : undefined}
         >
           {#if busy}

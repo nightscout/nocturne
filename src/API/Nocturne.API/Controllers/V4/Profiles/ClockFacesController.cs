@@ -8,6 +8,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -47,6 +48,14 @@ public class ClockFacesController : ControllerBase
     /// </summary>
     public const string FaceNotFoundCode = "clock_face_not_found";
 
+    /// <summary>
+    /// Carries the random id a page made for its screen, which only tells two screens on one link apart.
+    /// A header, as request logs and traces record a query, and read by hand rather than bound, as the
+    /// remote function generator takes no header and an id that does not parse must not cost the clock
+    /// its reading.
+    /// </summary>
+    public const string ScreenHeader = "X-Clock-Screen";
+
     /// <summary>The 404 a public read of a face answers when no face has the id.</summary>
     internal static ObjectResult FaceNotFound(ControllerBase controller) =>
         controller.ProblemWithCode(
@@ -54,6 +63,7 @@ public class ClockFacesController : ControllerBase
 
     private readonly IClockFaceService _clockFaceService;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
+    private readonly ICanonicalGlucoseService _canonicalGlucose;
     private readonly ITenantMemberService _members;
     private readonly ITenantAccessor _tenant;
     private readonly IGlucoseStatusClassifier _statusClassifier;
@@ -67,6 +77,7 @@ public class ClockFacesController : ControllerBase
     /// </summary>
     /// <param name="clockFaceService">Service for clock face storage and retrieval.</param>
     /// <param name="sensorGlucoseRepository">Repository for the glucose readings a public clock displays.</param>
+    /// <param name="canonicalGlucose">Reads the stream behind the newest reading, for its change.</param>
     /// <param name="members">Reads what a face's owner may give, which bounds what the face serves.</param>
     /// <param name="tenant">The host's tenant.</param>
     /// <param name="statusClassifier">Classifies the newest reading, as the summary does.</param>
@@ -77,6 +88,7 @@ public class ClockFacesController : ControllerBase
     public ClockFacesController(
         IClockFaceService clockFaceService,
         ISensorGlucoseRepository sensorGlucoseRepository,
+        ICanonicalGlucoseService canonicalGlucose,
         ITenantMemberService members,
         ITenantAccessor tenant,
         IGlucoseStatusClassifier statusClassifier,
@@ -87,6 +99,7 @@ public class ClockFacesController : ControllerBase
     {
         _clockFaceService = clockFaceService;
         _sensorGlucoseRepository = sensorGlucoseRepository;
+        _canonicalGlucose = canonicalGlucose;
         _members = members;
         _tenant = tenant;
         _statusClassifier = statusClassifier;
@@ -140,9 +153,8 @@ public class ClockFacesController : ControllerBase
     /// <param name="id">Clock face UUID</param>
     /// <param name="visible">Whether the polling page is showing on its screen. Only the face's public view
     /// sends it, so an omitted value records no heartbeat.</param>
-    /// <returns>The two most recent sensor glucose readings (newest first), or 404 if the clock does not exist.</returns>
+    /// <returns>The most recent sensor glucose reading with its change, no reading when there is none, or 404 if the clock does not exist.</returns>
     [HttpGet("{id:guid}/glucose")]
-    [RemoteQuery]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockGlucoseDto[]), 200)]
     [ProducesResponseType(404)]
@@ -156,7 +168,7 @@ public class ClockFacesController : ControllerBase
         }
 
         var heartbeat = visible is { } shown
-            ? _clockFaceService.RecordHeartbeatAsync(clockFace, shown, HttpContext.RequestAborted)
+            ? _clockFaceService.RecordHeartbeatAsync(clockFace, ScreenId(), shown, HttpContext.RequestAborted)
             : Task.CompletedTask;
         try
         {
@@ -168,6 +180,9 @@ public class ClockFacesController : ControllerBase
         }
     }
 
+    private Guid? ScreenId() =>
+        Guid.TryParse(Request.Headers[ScreenHeader], out var screen) ? screen : null;
+
     private async Task<ClockGlucoseDto[]> ReadGlucoseAsync(ClockFace clockFace)
     {
         var held = await HttpContext.ReadAsOwnerAsync(_members, _tenant.TenantId, clockFace, HttpContext.RequestAborted);
@@ -176,33 +191,36 @@ public class ClockFacesController : ControllerBase
             return [];
         }
 
-        // Latest two canonical readings: the newest drives the value/trend; the previous is a delta fallback.
-        var readings = (await _sensorGlucoseRepository.GetAsync(
-            from: null, to: null, device: null, source: null,
-            limit: 2, offset: 0, descending: true, ct: HttpContext.RequestAborted,
-            streams: GlucoseStreams.Canonical)).ToArray();
+        var newest = (await _sensorGlucoseRepository.GetAsync(
+            from: null, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime),
+            device: null, source: null,
+            limit: 1, offset: 0, descending: true, ct: HttpContext.RequestAborted,
+            streams: GlucoseStreams.Canonical)).FirstOrDefault();
 
-        if (readings.Length == 0)
+        if (newest is null)
         {
             return [];
         }
 
-        var newest = readings[0];
         var mayReadAlertRules = Scope.Satisfies(ClockFaceReadScopes.Served(clockFace.Config, held), Scope.AlertsRead);
         var status = await _statusClassifier.ClassifyForReaderAsync(
             _alertRepository, _categoryReadContext, mayReadAlertRules, newest.Mgdl, newest.Timestamp,
             _time.GetUtcNow().UtcDateTime, _logger, HttpContext.RequestAborted);
 
-        var dtos = readings.Select(r => new ClockGlucoseDto
-        {
-            Mills = r.Mills,
-            Mgdl = r.Mgdl,
-            Direction = r.Direction?.ToString(),
-            Delta = r.Delta,
-            DataSource = r.DataSource,
-        }).ToArray();
-        dtos[0].Status = status;
-        return dtos;
+        return
+        [
+            new ClockGlucoseDto
+            {
+                Mills = newest.Mills,
+                Mgdl = newest.Mgdl,
+                Direction = newest.Direction?.ToString(),
+                Delta = await CurrentGlucoseChange.ForAsync(
+                    newest, _canonicalGlucose, _logger, HttpContext.RequestAborted),
+                DataSource = newest.DataSource,
+                Status = status,
+                OutsideSensorRange = newest.OutsideSensorRange,
+            },
+        ];
     }
 
     /// <summary>

@@ -26,6 +26,7 @@ public class AlertEngineRegistrationTests
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(Mock.Of<IAlertTrackerRepository>());
+        services.AddSingleton(Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>());
         services.AddSingleton<AlertRuleEvaluationGate>();
         services.AddAlertEvaluationEngine(nativeProbe);
         return services.BuildServiceProvider();

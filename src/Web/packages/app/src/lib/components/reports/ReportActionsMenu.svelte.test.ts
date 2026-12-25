@@ -22,7 +22,7 @@ async function choose(name: string) {
 
 describe("ReportActionsMenu", () => {
   it("lists the report's links, then Print and Filters", async () => {
-    render(ReportActionsMenu, {
+    await render(ReportActionsMenu, {
       print: printFlow,
       openFilters: () => {},
       links: [{ label: "Open as custom report", href: "/reports/custom/new?template=agp" }],
@@ -40,7 +40,7 @@ describe("ReportActionsMenu", () => {
   });
 
   it("offers no Filters where the report does not read the shared range", async () => {
-    render(ReportActionsMenu, { print: printFlow });
+    await render(ReportActionsMenu, { print: printFlow });
 
     await page.getByRole("button", { name: "Report actions" }).click();
 
@@ -50,7 +50,7 @@ describe("ReportActionsMenu", () => {
 
   it("opens the Filters panel", async () => {
     const openFilters = vi.fn();
-    render(ReportActionsMenu, { print: printFlow, openFilters });
+    await render(ReportActionsMenu, { print: printFlow, openFilters });
 
     await choose("Filters");
 
@@ -58,7 +58,7 @@ describe("ReportActionsMenu", () => {
   });
 
   it("says nothing until the print dialog has closed", async () => {
-    render(ReportActionsMenu, { print: printFlow });
+    await render(ReportActionsMenu, { print: printFlow });
 
     await expect.element(page.getByRole("button", { name: "Report actions" })).toBeVisible();
     await expect.element(page.getByText("Sent to print")).not.toBeInTheDocument();
@@ -66,7 +66,7 @@ describe("ReportActionsMenu", () => {
 
   it("notes the print was sent once the dialog returns", async () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
-    render(ReportActionsMenu, { print: printFlow });
+    await render(ReportActionsMenu, { print: printFlow });
 
     await choose("Print");
 
@@ -75,7 +75,7 @@ describe("ReportActionsMenu", () => {
   });
 
   it("says nothing when the print dialog never opened", async () => {
-    render(ReportActionsMenu, { print: async () => false });
+    await render(ReportActionsMenu, { print: async () => false });
 
     await choose("Print");
 
@@ -84,7 +84,7 @@ describe("ReportActionsMenu", () => {
 
   it("keeps the note off the printed page", async () => {
     vi.spyOn(window, "print").mockImplementation(() => {});
-    render(ReportActionsMenu, { print: printFlow });
+    await render(ReportActionsMenu, { print: printFlow });
     await choose("Print");
     await expect.element(page.getByText("Sent to print")).toBeVisible();
 

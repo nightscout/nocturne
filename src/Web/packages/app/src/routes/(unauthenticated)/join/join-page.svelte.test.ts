@@ -5,12 +5,14 @@ import { page } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({
-  info: undefined as unknown,
+  refresh: vi.fn(),
   inviteOptions: vi.fn(),
   inviteComplete: vi.fn(),
   setAuthCookies: vi.fn(),
   startRegistration: vi.fn(),
 }));
+
+const live = $state({ info: undefined as unknown, error: undefined as unknown });
 
 vi.mock("water-ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("water-ui")>()),
@@ -24,7 +26,11 @@ vi.mock("water-ui", async (importOriginal) => ({
 vi.mock("@simplewebauthn/browser", () => ({ startRegistration: mocks.startRegistration }));
 
 vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
-  getInviteInfo: () => remoteQuery(() => mocks.info),
+  getInviteInfo: () =>
+    remoteQuery(() => (live.error === undefined ? live.info : undefined), {
+      error: () => live.error,
+      refresh: () => mocks.refresh(),
+    }),
   acceptInvite: vi.fn(),
 }));
 
@@ -45,7 +51,7 @@ async function registerWithPasskey(complete: Record<string, unknown>) {
   mocks.inviteOptions.mockResolvedValue({ options: "{}", challengeToken: "challenge" });
   mocks.startRegistration.mockResolvedValue({ id: "credential" });
   mocks.inviteComplete.mockResolvedValue({ success: true, accessToken: "access", ...complete });
-  render(JoinPage);
+  await render(JoinPage);
 
   await browserPage.getByLabelText("Display name").fill("Sam Taylor");
   await browserPage.getByLabelText("Username").fill("sam");
@@ -55,8 +61,10 @@ async function registerWithPasskey(complete: Record<string, unknown>) {
 describe("invite join page", () => {
   beforeEach(() => {
     page.url = new URL("https://example.org/join?token=abc");
-    mocks.info = { grantsAccess: true, tenantName: "Sam's glucose", createdByName: "Rhys" };
+    live.info = { grantsAccess: true, tenantName: "Sam's glucose", createdByName: "Rhys" };
+    live.error = undefined;
     for (const fn of [
+      mocks.refresh,
       mocks.inviteOptions,
       mocks.inviteComplete,
       mocks.setAuthCookies,
@@ -107,5 +115,66 @@ describe("invite join page", () => {
 
     await expect.element(browserPage.getByRole("alert").first()).toBeVisible();
     await expect.element(browserPage.getByText("You are in")).not.toBeInTheDocument();
+  });
+
+  it("shows the API's reason for an invite that it refuses, and offers no second try", async () => {
+    live.error = { status: 400, body: { message: "This invite has expired." } };
+    await render(JoinPage);
+
+    await expect.element(browserPage.getByText("Invite unavailable")).toBeVisible();
+    await expect.element(browserPage.getByText("This invite has expired.")).toBeVisible();
+    expect(browserPage.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["the API is down", { status: 503, body: { message: "Service Unavailable" } }],
+    ["the network drops", new TypeError("Failed to fetch")],
+  ])("offers the same link again when %s", async (_name, failure) => {
+    live.error = failure;
+    mocks.refresh.mockImplementation(async () => {
+      live.error = undefined;
+    });
+    await render(JoinPage);
+
+    await expect
+      .element(
+        browserPage.getByText(
+          "Nocturne could not check the invite link. Wait a minute and try again."
+        )
+      )
+      .toBeVisible();
+    expect(
+      browserPage.getByText("This invite link is invalid or has expired.").elements()
+    ).toHaveLength(0);
+    await browserPage.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(browserPage.getByText("Join Nocturne")).toBeVisible();
+  });
+
+  it("keeps the retry on screen, not usable twice at once, while it waits for the answer", async () => {
+    live.error = new TypeError("Failed to fetch");
+    let answer = () => {};
+    mocks.refresh.mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)));
+    await render(JoinPage);
+    const retry = browserPage.getByRole("button", { name: "Try again" });
+
+    await retry.click();
+    await expect.element(retry).toBeDisabled();
+    answer();
+
+    await expect.element(retry).toBeEnabled();
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the retry again after one that failed too", async () => {
+    live.error = new TypeError("Failed to fetch");
+    mocks.refresh.mockRejectedValue(new TypeError("Failed to fetch"));
+    await render(JoinPage);
+    const retry = browserPage.getByRole("button", { name: "Try again" });
+
+    await retry.click();
+    await vi.waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
+
+    await expect.element(retry).toBeEnabled();
   });
 });

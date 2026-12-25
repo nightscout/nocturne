@@ -177,7 +177,7 @@ public partial class TeamAccessEndPostgresTests
         (await KindsAsync(site, staff)).Should().BeEmpty();
         (await BlocksAsync(staff)).Should().Be(1);
 
-        (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, other.Id, Ct)).Should().BeTrue();
+        (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, other.Id, site.Owner, Ct)).Should().Be(OwnerDecision.Decided);
         await FollowAsync(other, site);
         (await KindsAsync(site, staff)).Should().BeEmpty("the stop names no team and no access");
 

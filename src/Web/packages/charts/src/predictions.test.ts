@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { PredictionDisplayMode } from "./enums.js";
-import { drawnForecast, forecastCone, type PredictionCurves } from "./predictions.js";
+import {
+  drawnForecast,
+  forecastCone,
+  forecastFor,
+  type PredictionCurves,
+  type PredictionData,
+} from "./predictions.js";
 
 const MINUTE = 60_000;
 const curve = (...values: number[]) =>
@@ -73,5 +79,37 @@ describe("drawnForecast", () => {
     const [line] = drawnForecast(curves, PredictionDisplayMode.Cob);
 
     expect(line.map((point) => point.time)).toEqual([at(0), at(5)]);
+  });
+});
+
+describe("forecastFor", () => {
+  const data = { curves } as PredictionData;
+  const asked = { show: true, enabled: true, displayMode: PredictionDisplayMode.Lines };
+
+  it("draws the display mode's lines when the options ask for a forecast and there is data", () => {
+    expect(forecastFor(asked, data, PredictionDisplayMode.Main)).toEqual(
+      drawnForecast(curves, PredictionDisplayMode.Main)
+    );
+  });
+
+  it("draws the mode it is given, not the options'", () => {
+    expect(forecastFor(asked, data, PredictionDisplayMode.Cone)).toEqual(
+      drawnForecast(curves, PredictionDisplayMode.Cone)
+    );
+  });
+
+  it("ends the lines where the window does", () => {
+    expect(forecastFor(asked, data, PredictionDisplayMode.Main, 5 * MINUTE)).toEqual([
+      curve(100, 110).map((p) => ({ time: new Date(p.timestamp), sgv: p.value, isForecast: true })),
+    ]);
+  });
+
+  it.each([
+    ["the forecast is not shown", { ...asked, show: false }, data],
+    ["the viewer turned forecasts off", { ...asked, enabled: false }, data],
+    ["there is no data", asked, null],
+    ["there are no options", undefined, data],
+  ])("draws none when %s", (_name, options, given) => {
+    expect(forecastFor(options, given, PredictionDisplayMode.Main)).toBeNull();
   });
 });

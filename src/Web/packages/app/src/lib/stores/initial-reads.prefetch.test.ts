@@ -116,7 +116,7 @@ describe("initial reads prefetch script", () => {
     const { calls: prefetched, window: scriptWindow } = runScript();
     const storeCalls = await storeRequests(scriptWindow.__nocturneInitialReads!.now, false);
 
-    expect(prefetched).toHaveLength(13);
+    expect(prefetched).toHaveLength(11);
     // The store also falls back to the latest readings when the window holds few; that read is conditional.
     const fallback = `/api/v4/glucose/sensor/trusted?limit=${RECENT_READINGS}`;
     expect(

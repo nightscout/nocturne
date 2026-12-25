@@ -9,6 +9,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
 using Nocturne.API.Tests.TestDoubles;
@@ -36,6 +37,8 @@ public class SignInCompletionTests
 
     private readonly Guid _subjectId = Guid.NewGuid();
     private readonly Guid _tenantId = Guid.NewGuid();
+    private readonly SignInFactor _factor = new SignInFactor.Passkey(Guid.NewGuid());
+    private readonly Guid _authenticatorId = Guid.NewGuid();
     private readonly SessionTokenPair _session;
 
     public SignInCompletionTests()
@@ -48,7 +51,7 @@ public class SignInCompletionTests
         _totp.Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))
             .Callback(() => _steps.Add("gate"))
             .ReturnsAsync(SecondFactorRequirement.NotEnrolled);
-        _totp.Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()))
+        _totp.Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()))
             .Callback(() => _steps.Add("step-up"))
             .ReturnsAsync("step-up-token");
         _sessions.Setup(s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
@@ -78,7 +81,7 @@ public class SignInCompletionTests
         SecondFactorProof? secondFactor = null,
         Guid? providerId = null,
         SignInEnrolment? enrolment = null) =>
-        new(_subjectId, method,
+        new(_subjectId, method, _factor,
             admission ?? new SignInAdmission.Member(_tenantId),
             secondFactor ?? new SecondFactorProof.Primary("device-cookie"),
             new SessionContext(DeviceDescription: "Passkey", IpAddress: Ip, UserAgent: Agent),
@@ -102,7 +105,7 @@ public class SignInCompletionTests
 
         outcome.Should().BeEquivalentTo(new SignInOutcome.SignedIn(_session, false, SignInMethod.Passkey, null));
         _steps.Should().Equal("admission", "gate", "session", "last-login", "audit:login");
-        var expected = new SessionContext(DeviceDescription: "Passkey", IpAddress: Ip, UserAgent: Agent);
+        var expected = new SessionContext(DeviceDescription: "Passkey", IpAddress: Ip, UserAgent: Agent, Proof: new SignInProof(_factor));
         _sessions.Verify(s => s.IssueSessionAsync(_subjectId, expected, It.IsAny<CancellationToken>()));
 
         var row = _rows.Single();
@@ -134,7 +137,7 @@ public class SignInCompletionTests
         outcome.Should().BeEquivalentTo(new SignInOutcome.SecondFactorRequired(
             _subjectId, "step-up-token", SignInMethod.Oidc, providerId));
         _steps.Should().Equal("admission", "gate", "audit:login", "step-up");
-        _totp.Verify(t => t.CreateStepUpTokenAsync(_subjectId, _tenantId, false));
+        _totp.Verify(t => t.CreateStepUpTokenAsync(_subjectId, _tenantId, false, _factor));
 
         var row = _rows.Single();
         row.Success.Should().BeFalse("a sign-in waiting for its code is not a completed one");
@@ -150,7 +153,7 @@ public class SignInCompletionTests
         await Completion().CompleteAsync(Attempt(admission: new SignInAdmission.Invite(_tenantId)));
 
         _members.Verify(m => m.IsMemberAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _totp.Verify(t => t.CreateStepUpTokenAsync(_subjectId, _tenantId, true));
+        _totp.Verify(t => t.CreateStepUpTokenAsync(_subjectId, _tenantId, true, _factor));
     }
 
     [Fact]
@@ -161,7 +164,7 @@ public class SignInCompletionTests
         await Completion().CompleteAsync(Attempt(admission: new SignInAdmission.Account()));
 
         _members.Verify(m => m.IsMemberAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _totp.Verify(t => t.CreateStepUpTokenAsync(_subjectId, null, false));
+        _totp.Verify(t => t.CreateStepUpTokenAsync(_subjectId, null, false, _factor));
     }
 
     [Fact]
@@ -172,7 +175,7 @@ public class SignInCompletionTests
         await Completion().CompleteAsync(Attempt(admission: new SignInAdmission.Invite(TenantId: null)));
 
         _members.Verify(m => m.IsMemberAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        _totp.Verify(t => t.CreateStepUpTokenAsync(_subjectId, null, true));
+        _totp.Verify(t => t.CreateStepUpTokenAsync(_subjectId, null, true, _factor));
     }
 
     [Fact]
@@ -185,7 +188,7 @@ public class SignInCompletionTests
 
         outcome.Should().Be(new SignInOutcome.Refused(SignInRefusal.NotAMember));
         _steps.Should().Equal("admission", "audit:failed_auth");
-        _totp.Verify(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()), Times.Never);
+        _totp.Verify(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()), Times.Never);
         _sessions.Verify(s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()), Times.Never);
 
         var row = _rows.Single();
@@ -263,11 +266,82 @@ public class SignInCompletionTests
     {
         var outcome = await Completion().CompleteAsync(
             Attempt(SignInMethod.Totp, secondFactor: new SecondFactorProof.CodeVerified(
-                new TotpLoginResult(_subjectId, "rhys", "Rhys", _tenantId, AdmittedByInvite: false))));
+                new TotpLoginResult(_subjectId, "rhys", "Rhys", _tenantId, AdmittedByInvite: false, _factor, _authenticatorId))));
 
         outcome.Should().BeOfType<SignInOutcome.SignedIn>().Which.TrustedDevice.Should().BeFalse();
         _totp.Verify(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
         _rows.Single().Details.GetRawText().Should().Be("""{"method":"totp"}""");
+    }
+
+    /// <summary>What the module asks the session to be stored on, by how the second factor was met.</summary>
+    [Theory]
+    [InlineData("none")]
+    [InlineData("device")]
+    [InlineData("code")]
+    public async Task The_session_is_asked_for_with_everything_the_sign_in_proved(string second)
+    {
+        GateAnswers(second == "device" ? SecondFactorRequirement.SatisfiedByTrustedDevice : SecondFactorRequirement.NotEnrolled);
+        SecondFactorProof proof = second == "code"
+            ? new SecondFactorProof.CodeVerified(
+                new TotpLoginResult(_subjectId, "rhys", "Rhys", _tenantId, false, _factor, _authenticatorId))
+            : new SecondFactorProof.Primary("device-cookie");
+
+        await Completion().CompleteAsync(Attempt(secondFactor: proof));
+
+        var expected = second switch
+        {
+            "device" => new SignInProof(_factor, TrustedDeviceTokenHash: TrustedDeviceService.HashToken("device-cookie")),
+            "code" => new SignInProof(_factor, AuthenticatorId: _authenticatorId),
+            _ => new SignInProof(_factor),
+        };
+        _sessions.Verify(s => s.IssueSessionAsync(
+            _subjectId, It.Is<SessionContext>(c => c.Proof == expected), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private void TheSessionFindsRemoved(bool onlyTrustedDevice) =>
+        _sessions.Setup(s => s.IssueSessionAsync(
+                _subjectId, It.Is<SessionContext>(c => !onlyTrustedDevice || c.Proof!.TrustedDeviceTokenHash != null),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SignInProofEndedException(_subjectId, onlyTrustedDevice));
+
+    [Fact]
+    public async Task A_factor_removed_before_the_session_is_stored_refuses_the_sign_in()
+    {
+        TheSessionFindsRemoved(onlyTrustedDevice: false);
+
+        var outcome = await Completion().CompleteAsync(Attempt());
+
+        outcome.Should().Be(new SignInOutcome.Refused(SignInRefusal.FactorRemoved));
+        _subjects.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
+        var row = _rows.Single();
+        row.EventType.Should().Be(AuthAuditEventType.FailedAuth);
+        row.Details.GetRawText().Should().Be("""{"method":"passkey","reason":"factor_removed"}""");
+    }
+
+    [Fact]
+    public async Task A_trusted_device_removed_before_the_session_is_stored_leaves_the_code_owed()
+    {
+        GateAnswers(SecondFactorRequirement.SatisfiedByTrustedDevice);
+        _totp.Setup(t => t.GetSecondFactorRequirementAsync(_subjectId, null)).ReturnsAsync(SecondFactorRequirement.CodeRequired);
+        TheSessionFindsRemoved(onlyTrustedDevice: true);
+
+        var outcome = await Completion().CompleteAsync(Attempt());
+
+        outcome.Should().BeOfType<SignInOutcome.SecondFactorRequired>();
+        _subjects.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
+        _rows.Single().Details.GetRawText().Should().Be("""{"method":"passkey","secondFactorPending":true}""");
+    }
+
+    [Fact]
+    public async Task A_trusted_device_removed_with_the_last_authenticator_leaves_no_code_owed()
+    {
+        GateAnswers(SecondFactorRequirement.SatisfiedByTrustedDevice);
+        TheSessionFindsRemoved(onlyTrustedDevice: true);
+
+        var outcome = await Completion().CompleteAsync(Attempt());
+
+        outcome.Should().BeOfType<SignInOutcome.SignedIn>().Which.TrustedDevice.Should().BeFalse();
+        _rows.Single().Details.GetRawText().Should().Be("""{"method":"passkey"}""");
     }
 
     [Fact]

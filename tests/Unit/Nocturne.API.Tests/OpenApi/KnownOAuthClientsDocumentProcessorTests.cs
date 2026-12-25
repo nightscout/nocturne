@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Nocturne.API.OpenApi;
 using Nocturne.Core.Models.Authorization;
 using NSwag;
@@ -43,7 +44,7 @@ public class KnownOAuthClientsDocumentProcessorTests
     public void The_build_time_document_carries_the_extension()
     {
         var settings = new AspNetCoreOpenApiDocumentGeneratorSettings();
-        NSwagDocumentConfiguration.Configure(settings);
+        NSwagDocumentConfiguration.Configure(settings, Mock.Of<IActionDescriptorCollectionProvider>());
 
         settings.DocumentProcessors.Should().Contain(processor => processor is KnownOAuthClientsDocumentProcessor);
     }

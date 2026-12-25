@@ -206,7 +206,7 @@ public partial class TeamAccessEndPostgresTests
         var (site, team, access, staff) = await StaffWithReasonAsync("stop-again");
         (await DeclineStaffAsync(site, team, site.Owner, staff)).Should().Be(OwnerDecision.Decided);
 
-        (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct)).Should().BeTrue();
+        (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct)).Should().Be(OwnerDecision.Decided);
         (await DeclinesAsync(access, staff)).Should().Be(0);
         var again = await FollowAsync(team, site);
 
@@ -253,6 +253,23 @@ public partial class TeamAccessEndPostgresTests
 
         (await StatusAsync(access, staff)).Should().Be(TeamSiteStaffStatus.Approved);
         await HoldsTeamReasonAsync(site, staff, access);
+    }
+
+    [Fact]
+    public async Task Only_an_owner_by_a_direct_reason_or_the_platform_stops_the_team()
+    {
+        var (site, team, access, staff) = await StaffWithReasonAsync("who-stops");
+        var viewer = await NewSubjectAsync("viewer");
+        await DirectMemberAsync(site, viewer, endsAt: null);
+
+        (await Service(site.Tenant, viewer).StopAsync(site.Tenant, team.Id, viewer, Ct)).Should().Be(OwnerDecision.NotOwner);
+        (await Service(site.Tenant, staff).StopAsync(site.Tenant, team.Id, staff, Ct)).Should().Be(OwnerDecision.AccessFromTeam);
+        (await AccessExistsAsync(access)).Should().BeTrue();
+        await HoldsTeamReasonAsync(site, staff, access);
+
+        (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, Guid.NewGuid(), site.Owner, Ct)).Should().Be(OwnerDecision.NotFound);
+        (await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, stoppedBy: null, Ct)).Should().Be(OwnerDecision.Decided);
+        (await AccessExistsAsync(access)).Should().BeFalse();
     }
 
     [Fact]

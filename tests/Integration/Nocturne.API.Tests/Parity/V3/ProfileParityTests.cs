@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Net.Http.Json;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Xunit;
@@ -302,7 +303,10 @@ public class ProfileParityTests : ParityTestBase
     [Fact]
     public async Task Update_NotFound_ReturnsSameShape()
     {
-        var profile = CreateTestProfile("Updated Profile");
+        var profile = JsonSerializer.SerializeToNode(CreateTestProfile("Updated Profile"))!;
+        profile["date"] = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds();
+        profile["utcOffset"] = 0;
+        profile["app"] = "test";
 
         await AssertPutParityAsync("/api/v3/profile/nonexistent123456789012", profile);
     }

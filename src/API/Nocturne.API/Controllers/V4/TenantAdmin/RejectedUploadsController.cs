@@ -15,7 +15,7 @@ namespace Nocturne.API.Controllers.V4.TenantAdmin;
 /// </summary>
 /// <remarks>
 /// Owner or <see cref="Scope.TenantSettings"/> only, and never a history-clamped caller: a rejected
-/// upload is a whole record of any date, which the 24-hour clamp's row level security does not
+/// upload can be a whole treatment of any date, which the 24-hour clamp's row level security does not
 /// cover because the record was never stored as data.
 /// </remarks>
 [ApiController]

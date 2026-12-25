@@ -123,9 +123,9 @@
             {:else}
               <Bell class="h-4 w-4" />
             {/if}
-            <span class="flex-1 truncate text-sm {inEffect ? 'text-status-info' : ''}"
-              >Do not disturb</span
-            >
+            <span class="flex-1 truncate text-sm {inEffect ? 'text-status-info' : ''}">
+              Do not disturb
+            </span>
             {#if saving}
               <Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />
             {:else}

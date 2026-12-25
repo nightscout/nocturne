@@ -179,7 +179,7 @@ public class DeviceReadingsTests
         Assert.Equal(
             new DeviceReading(
                 Now - Minute, DeviceSource.Aps, 1.5, null, 0.4, 0.2, DeviceReading.OpenApsName, "openaps://phone",
-                Now - 6 * Minute, 0.01, null, status),
+                Now - 6 * Minute, 0.01, null, status, AidAlgorithm.Trio),
             device.Iob);
     }
 
@@ -191,6 +191,23 @@ public class DeviceReadingsTests
         Assert.Equal(
             new DeviceReading(Now - 2 * Minute, DeviceSource.Pump, 0.7, BolusIob: 0.3, Name: "Pump", Device: "pump://x"),
             device.Iob);
+    }
+
+    [Theory]
+    [InlineData(-5L, -7L)]
+    [InlineData(-25L, -4L)]
+    [InlineData(-5L, null)]
+    public void AReading_HoldsUntilTheLastInstantThatChoosesIt(long statusMinutes, long? cobMinutes)
+    {
+        var readings = OfReadings(Aps(statusMinutes, cobMinutes, 12) with { Iob = 1.5 });
+        var chosen = readings.At(Now, live: true);
+        var iobUntil = chosen.Iob!.Value.IobHoldsUntil;
+        var cobUntil = chosen.Cob!.Value.CobHoldsUntil;
+
+        Assert.NotNull(readings.At(iobUntil, live: true).Iob);
+        Assert.Null(readings.At(iobUntil + 1, live: true).Iob);
+        Assert.NotNull(readings.At(cobUntil, live: true).Cob);
+        Assert.Null(readings.At(cobUntil + 1, live: true).Cob);
     }
 
     private static DeviceReading Aps(long statusMinutes, long? cobMinutes, double? cob) =>
@@ -283,6 +300,25 @@ public class DeviceReadingsTests
         var skewMinutes = DeviceClockSkew.ToleranceMs / Minute;
 
         Assert.Equal(11, OfReadings(Aps(skewMinutes, 0, 11)).At(Now, live: true).Cob?.Cob);
+    }
+
+    [Fact]
+    public void APumpStatusWithNoIob_DoesNotHideAnOlderIob()
+    {
+        Assert.Equal(1.1, IobAt([ApsIob(-5, null, 1.1)], [PumpIob(-1, null)]));
+        Assert.Null(IobAt([], [PumpIob(-1, null)]));
+    }
+
+    [Fact]
+    public void AnIob_HoldsForThirtyMinutesAfterItsStatus_HoweverOldTheIobWasThen()
+    {
+        var readings = new DeviceReadings([ApsIob(0, -5, 1.1)], []);
+
+        var until = readings.At(Now, live: false).Iob!.Value.IobHoldsUntil;
+
+        Assert.Equal(Now + 30 * Minute, until);
+        Assert.NotNull(readings.At(until, live: false).Iob);
+        Assert.Null(readings.At(until + 1, live: false).Iob);
     }
 
     [Fact]

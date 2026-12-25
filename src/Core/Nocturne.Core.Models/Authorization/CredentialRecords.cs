@@ -57,6 +57,14 @@ public sealed record NewTrustedDevice(
     DateTime CreatedAt,
     DateTime ExpiresAt);
 
+/// <summary>
+/// The sign-in a device is trusted on the strength of. The device is stored only while the subject still holds
+/// the authenticator and the session is still live.
+/// </summary>
+/// <param name="AuthenticatorId">The authenticator whose code was accepted.</param>
+/// <param name="SessionTokenHash">The hash of the refresh token the sign-in was issued.</param>
+public sealed record DeviceTrustBasis(Guid AuthenticatorId, string SessionTokenHash);
+
 /// <summary>A trusted device as stored; the token itself is held only by the device.</summary>
 public sealed record TrustedDeviceRecord(
     Guid Id,

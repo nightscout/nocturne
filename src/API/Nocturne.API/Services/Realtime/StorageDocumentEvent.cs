@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.API.Services.Realtime;
@@ -18,6 +19,10 @@ namespace Nocturne.API.Services.Realtime;
 /// <c>null</c>: AAPS reads devicestatus with Gson, which throws on a <c>null</c> where its model
 /// declares an object, so an upload carrying <c>"openaps": {}</c> echoed back as
 /// <c>"openaps": {"suggested": null, …}</c> crashes the uploader that sent it.
+/// A record dated past the clock-skew bound is flagged <see cref="BeyondClockSkew"/>: the bridge
+/// leaves the event out of its category rooms, strips the field, and sends classic deltas and v3
+/// clients the event as Nightscout does. The field name is <c>BEYOND_CLOCK_SKEW_FIELD</c> in the bridge's
+/// <c>legacy-delta.ts</c>.
 /// </remarks>
 /// <param name="ColName">The collection the record belongs to.</param>
 /// <param name="Doc">The record.</param>
@@ -26,6 +31,11 @@ internal sealed record StorageDocumentEvent(
     [property: JsonPropertyName("doc")] object Doc
 )
 {
+    /// <summary>The record is dated past <see cref="DeviceClockSkew.LatestCredible"/>. Absent from the wire when false.</summary>
+    [JsonPropertyName("beyondClockSkew")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BeyondClockSkew { get; init; }
+
     private static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> OmittingNulls = [];
 
     /// <summary>

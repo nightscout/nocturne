@@ -1,12 +1,15 @@
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 
@@ -82,6 +85,27 @@ public class ProfileVersionCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task AReaderAfterAProfileSaveGetsTheSavedVersionThoughAnOlderReadIsStillRunning()
+    {
+        var shared = TestTenantCache.Create(_memoryCache);
+        var held = new TaskCompletionSource<IEnumerable<BasalSchedule>>();
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default)).Returns(held.Task);
+        var before = new ProfileVersionCache(shared).GetActiveAtAsync(_repo.Object, "Default", Day9, default);
+
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default)).ReturnsAsync([_second, _first]);
+        await new LegacyReadCacheInvalidation(shared, NullLogger<LegacyReadCacheInvalidation>.Instance)
+            .WrittenAsync([typeof(BasalSchedule)]);
+        var evaluation = await new ProfileVersionCache(shared)
+            .GetActiveAtAsync(_repo.Object, "Default", Day9, default).WaitAsync(Eventually.DefaultPatience);
+        held.SetResult([_first]);
+        await before;
+        var next = await new ProfileVersionCache(shared).GetActiveAtAsync(_repo.Object, "Default", Day9, default);
+
+        evaluation.Should().BeSameAs(_second);
+        next.Should().BeSameAs(_second);
+    }
+
+    [Fact]
     public async Task ReturnsTheVersionStartingExactlyAtTheTime()
     {
         var result = await _sut.GetActiveAtAsync(_repo.Object, "Default", Day5, default);
@@ -145,7 +169,7 @@ public class ProfileVersionCacheTests : IDisposable
     [Fact]
     public void SliceOfARangeWhollyAfterOneVersionIsOneSliceOfThatVersion()
     {
-        var slices = ProfileVersionCache.Slice([_second, _first], Ms(Day9), Ms(Day9.AddDays(1)), BeforeFirstVersion.Newest);
+        var slices = ProfileVersionCache.Slice([_second, _first], Ms(Day9), Ms(Day9.AddDays(1)));
 
         slices.Should().Equal(new VersionSlice<BasalSchedule>(Ms(Day9), Ms(Day9.AddDays(1)), _second));
     }
@@ -153,32 +177,38 @@ public class ProfileVersionCacheTests : IDisposable
     [Fact]
     public void SliceOfARangeSpanningTwoVersionsCutsAtTheLaterOne()
     {
-        var slices = ProfileVersionCache.Slice([_second, _first], Ms(Day1.AddDays(1)), Ms(Day9), BeforeFirstVersion.Newest);
+        var slices = ProfileVersionCache.Slice([_second, _first], Ms(Day1.AddDays(1)), Ms(Day9));
 
         slices.Should().Equal(
             new VersionSlice<BasalSchedule>(Ms(Day1.AddDays(1)), Ms(Day5), _first),
             new VersionSlice<BasalSchedule>(Ms(Day5), Ms(Day9), _second));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void SliceReadsTheVersionTheRuleNamesBeforeTheFirst(bool newest)
+    [Fact]
+    public void SliceReadsTheNewestVersionBeforeTheFirst_AsALookupThereDoes()
     {
-        var rule = newest ? BeforeFirstVersion.Newest : BeforeFirstVersion.Oldest;
         var from = Ms(Day1.AddDays(-1));
 
-        var slices = ProfileVersionCache.Slice([_second, _first], from, Ms(Day5), rule).ToList();
+        ProfileVersionCache.Slice([_second, _first], from, Ms(Day5)).Should().Equal(
+            new VersionSlice<BasalSchedule>(from, Ms(Day1), _second),
+            new VersionSlice<BasalSchedule>(Ms(Day1), Ms(Day5), _first));
+    }
 
-        slices.Should().HaveCount(2);
-        slices[0].Should().Be(new VersionSlice<BasalSchedule>(from, Ms(Day1), newest ? _second : _first));
-        slices[1].Should().Be(new VersionSlice<BasalSchedule>(Ms(Day1), Ms(Day5), _first));
+    [Fact]
+    public void ASliceStartsWithTheVersionALookupAtItsStartReads_WhenThatVersionStartsWithinTheMillisecond()
+    {
+        var edited = new BasalSchedule { ProfileName = "Default", Timestamp = Day5.AddTicks(7) };
+
+        var slices = ProfileVersionCache.Slice([edited, _first], Ms(Day1), Ms(Day9)).ToList();
+
+        slices.Select(s => s.Version).Should().Equal(_first, edited);
+        ProfileVersionCache.ActiveAt([edited, _first], slices[1].StartMills.ToUtcDateTime()).Should().BeSameAs(edited);
     }
 
     [Fact]
     public void SliceDoesNotCutAtAVersionStartingAtOrAfterTheEnd()
     {
-        var slices = ProfileVersionCache.Slice([_second, _first], Ms(Day1), Ms(Day5), BeforeFirstVersion.Oldest);
+        var slices = ProfileVersionCache.Slice([_second, _first], Ms(Day1), Ms(Day5));
 
         slices.Should().Equal(new VersionSlice<BasalSchedule>(Ms(Day1), Ms(Day5), _first));
     }
@@ -186,7 +216,7 @@ public class ProfileVersionCacheTests : IDisposable
     [Fact]
     public void SliceOfNoVersionsOrNoTimeIsEmpty()
     {
-        ProfileVersionCache.Slice<BasalSchedule>([], Ms(Day1), Ms(Day5), BeforeFirstVersion.Newest).Should().BeEmpty();
-        ProfileVersionCache.Slice([_first], Ms(Day5), Ms(Day5), BeforeFirstVersion.Newest).Should().BeEmpty();
+        ProfileVersionCache.Slice<BasalSchedule>([], Ms(Day1), Ms(Day5)).Should().BeEmpty();
+        ProfileVersionCache.Slice([_first], Ms(Day5), Ms(Day5)).Should().BeEmpty();
     }
 }

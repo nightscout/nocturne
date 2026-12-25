@@ -8,7 +8,12 @@ let reportedDirection: string | undefined;
 let reportedError: unknown;
 let reportedDelta = 4;
 let reportedIob:
-  | { total?: number | null; bolus?: number | null; basal?: number | null }
+  | {
+      total?: number | null;
+      bolus?: number | null;
+      basal?: number | null;
+      extendedBolusCountedWhole?: boolean;
+    }
   | undefined;
 let reportedNoInsulinActionTime: boolean | undefined;
 let reportedCob: { total?: number | null } | undefined = { total: 12 };
@@ -34,11 +39,11 @@ vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
 
 import RetrospectiveStats from "./RetrospectiveStats.svelte";
 
-function renderWithDirection(direction: string | undefined, delta = 4) {
+async function renderWithDirection(direction: string | undefined, delta = 4) {
   reportedDirection = direction;
   reportedDelta = delta;
   reportedError = undefined;
-  render(RetrospectiveStats, { props: { time: 0 } });
+  await render(RetrospectiveStats, { props: { time: 0 } });
 }
 
 describe("RetrospectiveStats", () => {
@@ -50,7 +55,7 @@ describe("RetrospectiveStats", () => {
       body: { message: "That timestamp is before this tenant had data." },
     };
 
-    render(RetrospectiveStats, { props: { time: 0 } });
+    await render(RetrospectiveStats, { props: { time: 0 } });
 
     await expect
       .element(page.getByText("That timestamp is before this tenant had data."))
@@ -61,7 +66,7 @@ describe("RetrospectiveStats", () => {
     [-12, "-12"],
     [4, "+4"],
   ])("shows a delta of %d with its sign", async (delta, shown) => {
-    renderWithDirection(Direction.Flat, delta);
+    await renderWithDirection(Direction.Flat, delta);
 
     await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
   });
@@ -71,7 +76,7 @@ describe("RetrospectiveStats", () => {
     reportedNoInsulinActionTime = noInsulinActionTime;
     reportedDirection = Direction.Flat;
     reportedError = undefined;
-    const { container } = render(RetrospectiveStats, { props: { time: 0 } });
+    const { container } = await render(RetrospectiveStats, { props: { time: 0 } });
     reportedIob = undefined;
     reportedNoInsulinActionTime = undefined;
 
@@ -96,12 +101,26 @@ describe("RetrospectiveStats", () => {
     expect(iobTile?.textContent).not.toMatch(/\d/);
   });
 
+  it.each([true, false])(
+    "says that the IOB counts an extended bolus whole only when it does: %s",
+    async (countedWhole) => {
+      reportedIob = { total: 5.53, bolus: 5.53, extendedBolusCountedWhole: countedWhole };
+      reportedDirection = Direction.Flat;
+      reportedError = undefined;
+      const { container } = await render(RetrospectiveStats, { props: { time: 0 } });
+      reportedIob = undefined;
+
+      await expect.element(page.getByText("5.53")).toBeVisible();
+      expect(container.textContent?.includes("Counted as given all at once")).toBe(countedWhole);
+    }
+  );
+
   async function cobTileOfUnknownCob(missing: MissingTherapySetting[] | undefined) {
     reportedCob = undefined;
     reportedCobMissingSettings = missing;
     reportedDirection = Direction.Flat;
     reportedError = undefined;
-    const { container } = render(RetrospectiveStats, { props: { time: 0 } });
+    const { container } = await render(RetrospectiveStats, { props: { time: 0 } });
     reportedCob = { total: 12 };
     reportedCobMissingSettings = undefined;
 
@@ -133,7 +152,7 @@ describe("RetrospectiveStats", () => {
   });
 
   it("labels a reported trend", async () => {
-    renderWithDirection(Direction.Flat);
+    await renderWithDirection(Direction.Flat);
 
     await expect.element(page.getByLabelText("stable")).toBeVisible();
   });
@@ -145,7 +164,7 @@ describe("RetrospectiveStats", () => {
     [Direction.CgmError, "sensor error"],
     [undefined, "unknown"],
   ])("does not render %s as the stable trend", async (direction, label) => {
-    renderWithDirection(direction);
+    await renderWithDirection(direction);
 
     await expect.element(page.getByLabelText(label)).toBeVisible();
     expect(page.getByLabelText("stable").elements()).toHaveLength(0);

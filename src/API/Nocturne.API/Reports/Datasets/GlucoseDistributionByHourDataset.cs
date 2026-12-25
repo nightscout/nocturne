@@ -153,7 +153,7 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         var withData = hours.Where(h => h.Count > 0).ToList();
         if (withData.Count == 0)
             return [];
-        string From(int hour) => $"from {Clock(hour * 60)}";
+        ReportText From(int hour) => $"from {Clock(hour * 60)}";
         var highest = withData.MaxBy(h => h.Percentiles.P50)!;
         var lowest = withData.MinBy(h => h.Percentiles.P50)!;
         var above = withData.MaxBy(h => h.TimeInRange.High + h.TimeInRange.VeryHigh)!;
@@ -164,7 +164,7 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
             ReportFacts.Glucose("Lowest median", lowest.Percentiles.P50, useMmol, From(lowest.Hour)).Of(GlucoseFields),
             ReportFacts.Percent("Most above range", above.TimeInRange.High + above.TimeInRange.VeryHigh, From(above.Hour)).Of("high|veryHigh"),
             ReportFacts.Percent("Most below range", below.TimeInRange.VeryLow + below.TimeInRange.Low,
-                below.TimeInRange.VeryLow + below.TimeInRange.Low > 0 ? From(below.Hour) : "in no hour").Of("low|veryLow"),
+                below.TimeInRange.VeryLow + below.TimeInRange.Low > 0 ? From(below.Hour) : ReportText.Words("in no hour")).Of("low|veryLow"),
         ];
     }
 

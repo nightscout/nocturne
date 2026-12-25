@@ -62,6 +62,9 @@ export interface ElementInfo {
   defaultDynamicColor?: boolean;
 }
 
+/** The smallest text of the change and the age, which a person reads from across a room. */
+const READABLE_SIZE = 18;
+
 export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   sg: {
     type: "sg",
@@ -72,8 +75,8 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   delta: {
     type: "delta",
-    defaultSize: 14,
-    minSize: 8,
+    defaultSize: 20,
+    minSize: READABLE_SIZE,
     maxSize: 500,
     defaultDynamicColor: true,
   },
@@ -86,8 +89,8 @@ export const ELEMENT_INFO: Record<ClockElementType, ElementInfo> = {
   },
   age: {
     type: "age",
-    defaultSize: 10,
-    minSize: 8,
+    defaultSize: 18,
+    minSize: READABLE_SIZE,
     maxSize: 500,
   },
   summary: {

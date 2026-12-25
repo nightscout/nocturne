@@ -249,6 +249,36 @@
 			}
 		}
 	},
+	"api-token-create": {
+		"alt": "The Create API token box. A Label box takes a name to know the token by later, such as xDrip uploader. Under Permissions, All health data is already set to Read & write, and the list under it gives each kind of health data and each platform area a setting of its own.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-create.light.webp",
+				"width": 1024,
+				"height": 1620
+			},
+			"dark": {
+				"file": "images/api-token-create.dark.webp",
+				"width": 1024,
+				"height": 1620
+			}
+		},
+		"anchors": {
+			"label": {
+				"x": 50,
+				"y": 262,
+				"width": 924,
+				"height": 72
+			},
+			"permissions": {
+				"x": 654,
+				"y": 525,
+				"width": 320,
+				"height": 64
+			}
+		}
+	},
 	"carb-entry-edit": {
 		"alt": "The Edit Record box for a carb entry. A line across the top gives when it was recorded and which app and device sent it; under that are the date and time, the grams of carbohydrate, and boxes for absorption time and carb time, both left empty by a source that reported neither. A Linked Records list at the bottom shows the other records written as part of the same event.",
 		"scale": 2,
@@ -329,6 +359,74 @@
 			}
 		}
 	},
+	"connections-add": {
+		"alt": "The Add a connection box, which asks where the data is now. It offers two choices: An app on your phone or computer, which sends data to Nocturne, and A cloud account, which Nocturne fetches data from.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connections-add.light.webp",
+				"width": 1024,
+				"height": 502
+			},
+			"dark": {
+				"file": "images/connections-add.dark.webp",
+				"width": 1024,
+				"height": 502
+			}
+		}
+	},
+	"connections-add-cloud": {
+		"alt": "The cloud account step of Add a connection. A Back button and a search box sit above the list of services Nocturne can fetch data from, each with its logo and a line on what it collects.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connections-add-cloud.light.webp",
+				"width": 1024,
+				"height": 1530
+			},
+			"dark": {
+				"file": "images/connections-add-cloud.dark.webp",
+				"width": 1024,
+				"height": 1530
+			}
+		}
+	},
+	"connections-add-manual": {
+		"alt": "The Set up manually part of Add a connection, under the list of apps. It offers Create API token, for an app that uses a token to send or read data, and Enter a device code, for an app that shows a code. Under them, API information gives the base URL of this site to enter in an app, with a button to copy it.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connections-add-manual.light.webp",
+				"width": 924,
+				"height": 550
+			},
+			"dark": {
+				"file": "images/connections-add-manual.dark.webp",
+				"width": 924,
+				"height": 550
+			}
+		},
+		"anchors": {
+			"create-token": {
+				"x": 0,
+				"y": 58,
+				"width": 924,
+				"height": 136
+			},
+			"device-code": {
+				"x": 0,
+				"y": 196,
+				"width": 924,
+				"height": 136
+			},
+			"base-url": {
+				"x": 0,
+				"y": 478,
+				"width": 836,
+				"height": 72
+			}
+		}
+	},
 	"connections-list": {
 		"alt": "The Connectors and Apps page. Each app, API token and connector that sends data to this site is one row, with its name, its status and how many records it sent in the last 30 days.",
 		"scale": 2,
@@ -388,6 +486,186 @@
 				"file": "images/connector-dexcom-enable.dark.webp",
 				"width": 1440,
 				"height": 256
+			}
+		}
+	},
+	"connector-eversense-credentials": {
+		"alt": "The Credentials panel of the Eversense connection page before it is set up, marked Not configured. It holds the Username, Patient username and Password boxes that Nocturne signs in to Eversense with.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connector-eversense-credentials.light.webp",
+				"width": 1440,
+				"height": 924
+			},
+			"dark": {
+				"file": "images/connector-eversense-credentials.dark.webp",
+				"width": 1440,
+				"height": 924
+			}
+		},
+		"anchors": {
+			"account": {
+				"x": 50,
+				"y": 242,
+				"width": 1340,
+				"height": 72
+			},
+			"password": {
+				"x": 50,
+				"y": 746,
+				"width": 1252,
+				"height": 72
+			}
+		}
+	},
+	"connector-glooko-credentials": {
+		"alt": "The Credentials panel of the Glooko connection page before it is set up, marked Not configured. It holds the Email and Password boxes that Nocturne signs in to Glooko with.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connector-glooko-credentials.light.webp",
+				"width": 1440,
+				"height": 670
+			},
+			"dark": {
+				"file": "images/connector-glooko-credentials.dark.webp",
+				"width": 1440,
+				"height": 670
+			}
+		},
+		"anchors": {
+			"account": {
+				"x": 50,
+				"y": 242,
+				"width": 1340,
+				"height": 72
+			},
+			"password": {
+				"x": 50,
+				"y": 492,
+				"width": 1252,
+				"height": 72
+			}
+		}
+	},
+	"connector-librelinkup-credentials": {
+		"alt": "The Credentials panel of the LibreLinkUp connection page before it is set up, marked Not configured. It holds the Username, Patient ID and Password boxes that Nocturne signs in to LibreLinkUp with.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connector-librelinkup-credentials.light.webp",
+				"width": 1440,
+				"height": 920
+			},
+			"dark": {
+				"file": "images/connector-librelinkup-credentials.dark.webp",
+				"width": 1440,
+				"height": 920
+			}
+		},
+		"anchors": {
+			"account": {
+				"x": 50,
+				"y": 242,
+				"width": 1340,
+				"height": 72
+			},
+			"password": {
+				"x": 50,
+				"y": 742,
+				"width": 1252,
+				"height": 72
+			}
+		}
+	},
+	"connector-mylife-credentials": {
+		"alt": "The Credentials panel of the mylife connection page before it is set up, marked Not configured. It holds the Username, Patient ID and Password boxes that Nocturne signs in to mylife with.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connector-mylife-credentials.light.webp",
+				"width": 1440,
+				"height": 920
+			},
+			"dark": {
+				"file": "images/connector-mylife-credentials.dark.webp",
+				"width": 1440,
+				"height": 920
+			}
+		},
+		"anchors": {
+			"account": {
+				"x": 50,
+				"y": 242,
+				"width": 1340,
+				"height": 72
+			},
+			"password": {
+				"x": 50,
+				"y": 742,
+				"width": 1252,
+				"height": 72
+			}
+		}
+	},
+	"connector-tidepool-credentials": {
+		"alt": "The Credentials panel of the Tidepool connection page before it is set up, marked Not configured. It holds the Username, optional Shared user ID and Password boxes that Nocturne signs in to Tidepool with.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connector-tidepool-credentials.light.webp",
+				"width": 1440,
+				"height": 960
+			},
+			"dark": {
+				"file": "images/connector-tidepool-credentials.dark.webp",
+				"width": 1440,
+				"height": 960
+			}
+		},
+		"anchors": {
+			"account": {
+				"x": 50,
+				"y": 242,
+				"width": 1340,
+				"height": 72
+			},
+			"password": {
+				"x": 50,
+				"y": 782,
+				"width": 1252,
+				"height": 72
+			}
+		}
+	},
+	"connector-twiist-credentials": {
+		"alt": "The Credentials panel of the twiist connection page before it is set up, marked Not configured. It holds the Username and Password boxes that Nocturne signs in to twiist with.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connector-twiist-credentials.light.webp",
+				"width": 1440,
+				"height": 670
+			},
+			"dark": {
+				"file": "images/connector-twiist-credentials.dark.webp",
+				"width": 1440,
+				"height": 670
+			}
+		},
+		"anchors": {
+			"account": {
+				"x": 50,
+				"y": 242,
+				"width": 1340,
+				"height": 72
+			},
+			"password": {
+				"x": 50,
+				"y": 492,
+				"width": 1252,
+				"height": 72
 			}
 		}
 	},
@@ -466,6 +744,30 @@
 				"file": "images/deduplication-card.dark.webp",
 				"width": 1596,
 				"height": 292
+			}
+		}
+	},
+	"device-code-entry": {
+		"alt": "The Link a device page. It asks for the code shown on your device, in one box shaped like XXXX-YYYY, with a button to continue.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/device-code-entry.light.webp",
+				"width": 896,
+				"height": 588
+			},
+			"dark": {
+				"file": "images/device-code-entry.dark.webp",
+				"width": 896,
+				"height": 588
+			}
+		},
+		"anchors": {
+			"code": {
+				"x": 50,
+				"y": 362,
+				"width": 796,
+				"height": 72
 			}
 		}
 	},
@@ -1210,6 +1512,202 @@
 				"file": "images/trackers-active.dark.webp",
 				"width": 1696,
 				"height": 916
+			}
+		}
+	},
+	"uploader-setup-aaps": {
+		"alt": "The Configure AndroidAPS box. At the top, Connect AAPSClient with a QR code has a Make QR code button for a follower phone running AAPSClient, and a switch that lets that phone send commands to the AAPS phone. Under Connection details it gives the Nocturne URL of this site with a button to copy it, a Create API token button that makes a token with read and write access to health data, and a note on where AAPS takes the two: Nightscout URL and NS access token, in the NSClient V3 settings.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/uploader-setup-aaps.light.webp",
+				"width": 1344,
+				"height": 1440
+			},
+			"dark": {
+				"file": "images/uploader-setup-aaps.dark.webp",
+				"width": 1344,
+				"height": 1440
+			}
+		},
+		"anchors": {
+			"url": {
+				"x": 50,
+				"y": 848,
+				"width": 1156,
+				"height": 72
+			},
+			"create-token": {
+				"x": 50,
+				"y": 992,
+				"width": 299,
+				"height": 64
+			}
+		}
+	},
+	"uploader-setup-iaps": {
+		"alt": "The Configure iAPS box, opened from a link to this app's setup. Under Connection details it gives the Nocturne URL of this site with a button to copy it, and a Create API token button that makes a token for iAPS with read and write access to health data, shown once to copy into the app.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/uploader-setup-iaps.light.webp",
+				"width": 1344,
+				"height": 818
+			},
+			"dark": {
+				"file": "images/uploader-setup-iaps.dark.webp",
+				"width": 1344,
+				"height": 818
+			}
+		},
+		"anchors": {
+			"url": {
+				"x": 50,
+				"y": 330,
+				"width": 1156,
+				"height": 72
+			},
+			"create-token": {
+				"x": 50,
+				"y": 474,
+				"width": 299,
+				"height": 64
+			}
+		}
+	},
+	"uploader-setup-juggluco": {
+		"alt": "The Configure Juggluco box, opened from a link to this app's setup. Under Connection details it gives the Nocturne URL of this site with a button to copy it, and a Create API token button that makes a token for Juggluco with read and write access to health data, shown once to copy into the app.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/uploader-setup-juggluco.light.webp",
+				"width": 1344,
+				"height": 818
+			},
+			"dark": {
+				"file": "images/uploader-setup-juggluco.dark.webp",
+				"width": 1344,
+				"height": 818
+			}
+		},
+		"anchors": {
+			"url": {
+				"x": 50,
+				"y": 330,
+				"width": 1156,
+				"height": 72
+			},
+			"create-token": {
+				"x": 50,
+				"y": 474,
+				"width": 299,
+				"height": 64
+			}
+		}
+	},
+	"uploader-setup-loop": {
+		"alt": "The Configure Loop box, opened from a link to this app's setup. Under Connection details it gives the Nocturne URL of this site with a button to copy it, and a Create API token button that makes a token for Loop with read and write access to health data, shown once to copy into the app.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/uploader-setup-loop.light.webp",
+				"width": 1344,
+				"height": 818
+			},
+			"dark": {
+				"file": "images/uploader-setup-loop.dark.webp",
+				"width": 1344,
+				"height": 818
+			}
+		},
+		"anchors": {
+			"url": {
+				"x": 50,
+				"y": 330,
+				"width": 1156,
+				"height": 72
+			},
+			"create-token": {
+				"x": 50,
+				"y": 474,
+				"width": 299,
+				"height": 64
+			}
+		}
+	},
+	"uploader-setup-trio": {
+		"alt": "The Configure Trio box, opened from a link to this app's setup. Under Connection details it gives the Nocturne URL of this site with a button to copy it, and a Create API token button that makes a token for Trio with read and write access to health data, shown once to copy into the app.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/uploader-setup-trio.light.webp",
+				"width": 1344,
+				"height": 818
+			},
+			"dark": {
+				"file": "images/uploader-setup-trio.dark.webp",
+				"width": 1344,
+				"height": 818
+			}
+		},
+		"anchors": {
+			"url": {
+				"x": 50,
+				"y": 330,
+				"width": 1156,
+				"height": 72
+			},
+			"create-token": {
+				"x": 50,
+				"y": 474,
+				"width": 299,
+				"height": 64
+			}
+		}
+	},
+	"uploader-setup-xdrip": {
+		"alt": "The Configure xDrip+ box as a computer shows it. Under Quick connect, a QR code to scan with the camera of the phone that runs xDrip+, which opens xDrip+ and asks it to connect to this site. Under it, a box takes the authorization code that xDrip+ can show, and a status line says Nocturne is waiting for data from xDrip+. Connection details start below.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/uploader-setup-xdrip.light.webp",
+				"width": 1344,
+				"height": 1440
+			},
+			"dark": {
+				"file": "images/uploader-setup-xdrip.dark.webp",
+				"width": 1344,
+				"height": 1440
+			}
+		}
+	},
+	"uploader-setup-xdrip4ios": {
+		"alt": "The Configure xDrip4iOS box, opened from a link to this app's setup. Under Connection details it gives the Nocturne URL of this site with a button to copy it, and a Create API token button that makes a token for xDrip4iOS with read and write access to health data, shown once to copy into the app.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/uploader-setup-xdrip4ios.light.webp",
+				"width": 1344,
+				"height": 818
+			},
+			"dark": {
+				"file": "images/uploader-setup-xdrip4ios.dark.webp",
+				"width": 1344,
+				"height": 818
+			}
+		},
+		"anchors": {
+			"url": {
+				"x": 50,
+				"y": 330,
+				"width": 1156,
+				"height": 72
+			},
+			"create-token": {
+				"x": 50,
+				"y": 474,
+				"width": 299,
+				"height": 64
 			}
 		}
 	}

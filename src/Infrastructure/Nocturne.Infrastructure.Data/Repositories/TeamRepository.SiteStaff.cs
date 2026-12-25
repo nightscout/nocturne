@@ -121,14 +121,7 @@ public partial class TeamRepository
             throw new ArgumentException($"{staffRule} is not a staff rule.", nameof(staffRule));
 
         var db = unit.Context;
-        var locked = (await StaffSubjectsAsync(db, teamId, ct)).ToHashSet();
-        await db.LockSubjectRowsSharedAsync(locked, ct);
-        await db.LockTenantOwnersAsync(tenantId, ct);
-        await db.LockTeamManagersAsync(teamId, ct);
-        await db.LockTeamAccessAsync(tenantId, ct);
-
-        var staffSubjects = await StaffSubjectsAsync(db, teamId, ct);
-        if (!locked.IsSupersetOf(staffSubjects))
+        if (await LockTeamAtSiteAsync(db, tenantId, teamId, [], ct) is not { } staffSubjects)
             return null;
 
         var (owner, _) = await DirectOwnerAsync(db, tenantId, callerSubjectId, now, ct);

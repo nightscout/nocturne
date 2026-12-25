@@ -18,10 +18,13 @@ afterEach(async () => {
 });
 
 describe("UPKEEP_TIMEOUTS", () => {
-  it.each(["connectMs", "statementMs"] as const)("holds a %s that is on and under the sweep interval", (limit) => {
-    expect(UPKEEP_TIMEOUTS[limit]).toBeGreaterThan(0);
-    expect(UPKEEP_TIMEOUTS[limit]).toBeLessThan(SWEEP_INTERVAL_MS);
-  });
+  it.each(["connectMs", "statementMs"] as const)(
+    "holds a %s that is on and under the sweep interval",
+    (limit) => {
+      expect(UPKEEP_TIMEOUTS[limit]).toBeGreaterThan(0);
+      expect(UPKEEP_TIMEOUTS[limit]).toBeLessThan(SWEEP_INTERVAL_MS);
+    }
+  );
 });
 
 describe("withUpkeepConnection", () => {
@@ -57,8 +60,8 @@ describe("withUpkeepConnection", () => {
           server!.setMode("mute");
           await client.query("SELECT 2");
         },
-        SHORT,
-      ),
+        SHORT
+      )
     ).rejects.toThrow(/timeout/i);
 
     expect(server.queries).toContain("SELECT 1");
@@ -94,7 +97,7 @@ describe("withUpkeepConnection", () => {
     await expect(
       withUpkeepConnection(server.url, async () => {
         throw new Error("the delete failed");
-      }),
+      })
     ).rejects.toThrow("the delete failed");
 
     await vi.waitFor(() => expect(server!.open()).toBe(0));
@@ -104,7 +107,11 @@ describe("withUpkeepConnection", () => {
     server = await startFakePostgres("answering");
 
     await withUpkeepConnection(server.url, async (client) => {
-      await Promise.all([client.query("SELECT 1"), client.query("SELECT 2"), client.query("SELECT 3")]);
+      await Promise.all([
+        client.query("SELECT 1"),
+        client.query("SELECT 2"),
+        client.query("SELECT 3"),
+      ]);
     });
 
     expect(server.accepted()).toBe(1);
@@ -114,7 +121,9 @@ describe("withUpkeepConnection", () => {
     server = await startFakePostgres("answering");
 
     await withUpkeepConnection(server.url, async () => {
-      expect(server!.queries.some((sql) => /CREATE TABLE IF NOT EXISTS chat_state_cache/i.test(sql))).toBe(true);
+      expect(
+        server!.queries.some((sql) => /CREATE TABLE IF NOT EXISTS chat_state_cache/i.test(sql))
+      ).toBe(true);
     });
   });
 });

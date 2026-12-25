@@ -187,11 +187,6 @@ public class V4WriteScopeGatingTests
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
             ["MigrationController"] = NotDataCategory.SuperuserAttribute,
-            ["StateSpanMaintenanceController"] = NotDataCategory.SuperuserAttribute,
-
-            // CompatibilityController repeats [RequireSuperuser] per action rather than carrying it on
-            // the class.
-            ["CompatibilityController"] = NotDataCategory.SuperuserAttribute,
             ["RejectedUploadsController"] = NotDataCategory.TenantSettingsScope,
 
             ["DevAdminController"] = NotDataCategory.DevelopmentOnly,
@@ -219,13 +214,11 @@ public class V4WriteScopeGatingTests
             // checked in the action.
             ["WrappedLinksController"] = NotDataCategory.IdentityAndDelegation,
 
-            ["GlookoXtConnectController"] = NotDataCategory.TenantSettingsScope,
             ["MyFitnessPalSettingsController"] = NotDataCategory.TenantSettingsScope,
             // Which temporary targets and overrides Loop Analysis counts as exercise: one definition
             // for the whole tenant, applied to every member's analysis.
             ["ExerciseAdjustmentsController"] = NotDataCategory.TenantSettingsScope,
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
-            ["AppBuildsController"] = NotDataCategory.TenantSettingsScope,
 
             ["CareLinkConnectController"] = NotDataCategory.ConnectorHandlerGuard,
 
@@ -275,10 +268,6 @@ public class V4WriteScopeGatingTests
     private static readonly IReadOnlyDictionary<string, string> GateExemptWriteActions =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            // The rest of DiscrepancyController is [RequireSuperuser]; the ingest route is deliberately
-            // [AllowAnonymous], so there is no credential whose scopes could be checked.
-            ["DiscrepancyController.IngestDiscrepancy"] = NotDataCategory.AnonymousByDeclaration,
-
             // The caller's own notification bookkeeping: MarkAsRead / MarkAllAsRead set read_at,
             // DismissNotification sets the archive flags. Each is confined to a row whose UserId is
             // the caller's subject (InAppNotificationService checks it, and the mark-all repository

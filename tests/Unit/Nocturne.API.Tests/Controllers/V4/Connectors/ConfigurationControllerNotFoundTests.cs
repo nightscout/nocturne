@@ -56,10 +56,6 @@ public class ConfigurationControllerNotFoundTests
     [Fact]
     public async Task SaveConfiguration_UnknownConnector_AnswersANotFoundTheWebAppCanRead()
     {
-        _configService
-            .Setup(s => s.GetBoundKeysAsync("nope", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyDictionary<string, Type>?)null);
-
         var result = await BuildController().SaveConfiguration(
             "nope", JsonDocument.Parse("{}"), CancellationToken.None);
 

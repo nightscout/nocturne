@@ -33,6 +33,12 @@ public sealed record PeopleQuery(string? Search, IReadOnlyList<PeopleFilter>? Fi
     [JsonIgnore]
     public bool HasDefaultOrder =>
         Sort is null && !AllFilters.Any(f => f.Kind is PeopleFilterKind.Fact or PeopleFilterKind.Flagged);
+
+    /// <summary>Whether the query sorts or filters by the people's goals, so a read of it judges them whether or not it was asked for goals.</summary>
+    [JsonIgnore]
+    public bool NeedsGoals =>
+        Sort is { } sort && PeopleSort.GoalColumns.Contains(sort.Column)
+        || AllFilters.Any(f => f.Kind is PeopleFilterKind.GoalNotMet or PeopleFilterKind.NoGoals);
 }
 
 /// <summary>The kinds of <see cref="PeopleFilter"/>. Each names the fields of the filter it reads.</summary>
@@ -66,6 +72,15 @@ public enum PeopleFilterKind
 
     /// <summary>In <see cref="PeopleFilter.GroupId"/>, a group the viewer is staff of.</summary>
     InGroup,
+
+    /// <summary>
+    /// With at least one goal in force judged not met. A person whose goals are still being read, or could not be, is not
+    /// kept, nor is one whose reports the viewer may not read.
+    /// </summary>
+    GoalNotMet,
+
+    /// <summary>With no goal in force. A person whose goals could not be read, or whose reports the viewer may not read, is not kept.</summary>
+    NoGoals,
 }
 
 /// <summary>
@@ -140,6 +155,12 @@ public enum PeopleSortColumn
 
     /// <summary>Carbs on board now.</summary>
     Cob,
+
+    /// <summary>How many of the person's goals in force are met. A person with no judged goal has no value.</summary>
+    GoalsMet,
+
+    /// <summary>How many of the person's goals in force are judged not met. A person with no judged goal has no value.</summary>
+    GoalsNotMet,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PeopleSortDirection>))]
@@ -152,13 +173,14 @@ public enum PeopleSortDirection
 
 /// <summary>
 /// An order of people by one column. A person with no value in it comes last, either way. Ties of a Review column go by
-/// time in range ascending, then time below range descending, then time above range descending, then by name.
+/// time in range ascending, then time below range descending, then time above range descending, then by name; ties of any
+/// other column go by name.
 /// </summary>
 public sealed record PeopleSort(
     [property: Required] PeopleSortColumn Column,
     [property: Required] PeopleSortDirection Direction)
 {
-    /// <summary>The columns of the Review lens, which only the review read has the figures of.</summary>
+    /// <summary>The columns of the Review lens that only the review read has the figures of.</summary>
     public static readonly IReadOnlySet<PeopleSortColumn> ReviewColumns = new HashSet<PeopleSortColumn>
     {
         PeopleSortColumn.TimeInRange,
@@ -183,5 +205,15 @@ public sealed record PeopleSort(
         PeopleSortColumn.PumpBattery,
         PeopleSortColumn.Iob,
         PeopleSortColumn.Cob,
+    };
+
+    /// <summary>
+    /// The columns of the Review lens the overview read has the figures of: a goal is judged over its own days, not the
+    /// review period.
+    /// </summary>
+    public static readonly IReadOnlySet<PeopleSortColumn> GoalColumns = new HashSet<PeopleSortColumn>
+    {
+        PeopleSortColumn.GoalsMet,
+        PeopleSortColumn.GoalsNotMet,
     };
 }

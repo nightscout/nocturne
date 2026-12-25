@@ -253,7 +253,8 @@
               value={cohort.foodIds ?? []}
               disabled={foodsScope != null || catalogue.length === 0}
               onValueChange={(ids: string[]) =>
-                setCohort(i, { foodIds: ids.length > 0 ? ids : undefined })}
+                setCohort(i, { foodIds: ids.length > 0 ? ids : undefined })
+              }
             >
               <Select.Trigger
                 id="event-foods-{i}"
@@ -277,7 +278,8 @@
               value={cohort.foodCategory ?? ANY_CATEGORY}
               disabled={categoryScope != null || categories.length === 0}
               onValueChange={(category: string) =>
-                setCohort(i, { foodCategory: category === ANY_CATEGORY ? undefined : category })}
+                setCohort(i, { foodCategory: category === ANY_CATEGORY ? undefined : category })
+              }
             >
               <Select.Trigger
                 id="event-food-category-{i}"
@@ -296,9 +298,9 @@
             </Select.Root>
           </div>
           {#if foodsScope != null}
-            <span class="mb-2 text-xs text-muted-foreground"
-              >({missingScopeReason(foodsScope)})</span
-            >
+            <span class="mb-2 text-xs text-muted-foreground">
+              ({missingScopeReason(foodsScope)})
+            </span>
           {/if}
         {/if}
         <div class="space-y-1.5">
@@ -316,9 +318,9 @@
             }}
           >
             {#each weekdays as { day, label } (day)}
-              <ToggleGroup.Item value={String(day)} aria-label="Cohort {i + 1} {label}"
-                >{label}</ToggleGroup.Item
-              >
+              <ToggleGroup.Item value={String(day)} aria-label="Cohort {i + 1} {label}">
+                {label}
+              </ToggleGroup.Item>
             {/each}
           </ToggleGroup.Root>
         </div>
@@ -363,9 +365,9 @@
         value={String(minutesBefore)}
         onValueChange={(value) => update({ minutesBefore: Number(value) })}
       >
-        <Select.Trigger id="event-before" class="w-28" size="sm"
-          >{minutesBefore ?? "–"} min</Select.Trigger
-        >
+        <Select.Trigger id="event-before" class="w-28" size="sm">
+          {minutesBefore ?? "–"} min
+        </Select.Trigger>
         <Select.Content>
           {#each limits?.minutesBeforeChoices ?? [] as minutes (minutes)}
             <Select.Item value={String(minutes)} label="{minutes} min">{minutes} min</Select.Item>
@@ -380,14 +382,14 @@
         value={String(minutesAfter)}
         onValueChange={(value) => update({ minutesAfter: Number(value) })}
       >
-        <Select.Trigger id="event-after" class="w-28" size="sm"
-          >{minutesAfter == null ? "–" : minutesAfter / 60} h</Select.Trigger
-        >
+        <Select.Trigger id="event-after" class="w-28" size="sm">
+          {minutesAfter == null ? "–" : minutesAfter / 60} h
+        </Select.Trigger>
         <Select.Content>
           {#each limits?.minutesAfterChoices ?? [] as minutes (minutes)}
-            <Select.Item value={String(minutes)} label="{minutes / 60} h"
-              >{minutes / 60} h</Select.Item
-            >
+            <Select.Item value={String(minutes)} label="{minutes / 60} h">
+              {minutes / 60} h
+            </Select.Item>
           {/each}
         </Select.Content>
       </Select.Root>
@@ -402,9 +404,9 @@
       />
       <Label for="event-isolated" variant="option">{options.isolatedOnly}</Label>
       {#if filterScope.has(ISOLATED_ONLY)}
-        <span class="text-xs text-muted-foreground"
-          >({missingScopeReason(filterScope.get(ISOLATED_ONLY) ?? "")})</span
-        >
+        <span class="text-xs text-muted-foreground">
+          ({missingScopeReason(filterScope.get(ISOLATED_ONLY) ?? "")})
+        </span>
       {/if}
     </div>
     {#if hasRise}
@@ -417,9 +419,9 @@
         />
         <Label for="event-cluster" variant="option">{options.requireCorroboration}</Label>
         {#if filterScope.has(REQUIRE_CORROBORATION)}
-          <span class="text-xs text-muted-foreground"
-            >({missingScopeReason(filterScope.get(REQUIRE_CORROBORATION) ?? "")})</span
-          >
+          <span class="text-xs text-muted-foreground">
+            ({missingScopeReason(filterScope.get(REQUIRE_CORROBORATION) ?? "")})
+          </span>
         {/if}
       </div>
     {/if}

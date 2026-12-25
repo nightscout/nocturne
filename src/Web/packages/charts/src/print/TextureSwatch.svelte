@@ -50,6 +50,15 @@
   {:else if shape === "dot"}
     <circle cx="8" cy="6" r="3" fill={paint} />
   {:else}
-    <rect x="0.5" y="0.5" width="15" height="11" rx="2" fill={paint} stroke="var(--border)" class={patternClass(texture)} />
+    <rect
+      x="0.5"
+      y="0.5"
+      width="15"
+      height="11"
+      rx="2"
+      fill={paint}
+      stroke="var(--border)"
+      class={patternClass(texture)}
+    />
   {/if}
 </svg>

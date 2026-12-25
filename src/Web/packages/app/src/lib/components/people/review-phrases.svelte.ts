@@ -27,10 +27,12 @@ export function changeLabel(change: Change, periodDays: number): string {
  * alone.
  */
 export function rangesLabel(percentages: TimeInRangePercentages, reliable: boolean): string {
-  const bands =
-    `Very low ${wholePercent(percentages.veryLow ?? 0)}, low ${wholePercent(percentages.low ?? 0)}, ` +
-    `in range ${wholePercent(percentages.target ?? 0)}, high ${wholePercent(percentages.high ?? 0)}, ` +
-    `very high ${wholePercent(percentages.veryHigh ?? 0)}`;
+  const veryLow = wholePercent(percentages.veryLow ?? 0);
+  const low = wholePercent(percentages.low ?? 0);
+  const target = wholePercent(percentages.target ?? 0);
+  const high = wholePercent(percentages.high ?? 0);
+  const veryHigh = wholePercent(percentages.veryHigh ?? 0);
+  const bands = `Very low ${veryLow}, low ${low}, in range ${target}, high ${high}, very high ${veryHigh}`;
   return reliable ? bands : `${bands}. Limited data`;
 }
 
@@ -112,7 +114,9 @@ export function profileLabel(
  * case inside a line.
  */
 export function belowLabel(mgdl: number, inline = false): string {
-  return inline ? `below ${bgText(mgdl)}` : `Below ${bgText(mgdl)}`;
+  // @wc-include
+  if (inline) return `below ${bgText(mgdl)}`;
+  return `Below ${bgText(mgdl)}`;
 }
 
 /**
@@ -120,5 +124,7 @@ export function belowLabel(mgdl: number, inline = false): string {
  * lower case inside a line.
  */
 export function aboveLabel(mgdl: number, inline = false): string {
-  return inline ? `above ${bgText(mgdl)}` : `Above ${bgText(mgdl)}`;
+  // @wc-include
+  if (inline) return `above ${bgText(mgdl)}`;
+  return `Above ${bgText(mgdl)}`;
 }

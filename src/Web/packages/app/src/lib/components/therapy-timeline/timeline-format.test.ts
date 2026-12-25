@@ -1,7 +1,6 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { ProfileAttribute } from "#lib/api/index.js";
 import {
-  attributeLabel,
   attributeUnit,
   attributeValue,
   fractionOf,
@@ -10,6 +9,7 @@ import {
   spanLength,
   versionLabel,
 } from "./timeline-format";
+import { attributeLabel } from "./timeline-labels.svelte";
 
 vi.mock("mode-watcher", () => ({
   setMode: vi.fn(),

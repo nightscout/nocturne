@@ -48,7 +48,10 @@ const stored: MyFitnessPalMatchingSettings = {
   enableMatchNotifications: true,
 };
 
-function openPage(connector: string, query: RemoteQueryStub<unknown> = remoteQuery(() => stored)) {
+async function openPage(
+  connector: string,
+  query: RemoteQueryStub<unknown> = remoteQuery(() => stored)
+) {
   page.params = { connector };
   server.query = query;
   return render(ConnectorPage);
@@ -63,7 +66,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
 
   it("shows the switch and window the read returned", async () => {
     const read = deferredQuery<MyFitnessPalMatchingSettings>();
-    openPage("myfitnesspal", read.query);
+    await openPage("myfitnesspal", read.query);
     read.settle(stored);
 
     await expect.element(browser.getByLabelText("Tell me about a possible match")).toBeChecked();
@@ -73,7 +76,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it("saves a changed percent tolerance and leaves the rest as read", async () => {
-    openPage("myfitnesspal");
+    await openPage("myfitnesspal");
 
     await browser.getByLabelText("Carb tolerance in percent").fill("25");
     await browser.getByTestId("myfitnesspal-matching-save").click();
@@ -86,7 +89,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it("saves a changed grams tolerance and leaves the rest as read", async () => {
-    openPage("myfitnesspal");
+    await openPage("myfitnesspal");
 
     await browser.getByLabelText("Carb tolerance in grams").fill("12");
     await browser.getByTestId("myfitnesspal-matching-save").click();
@@ -96,7 +99,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it("saves a change with the other fields as they were read", async () => {
-    openPage("myfitnesspal");
+    await openPage("myfitnesspal");
 
     await browser.getByLabelText("Tell me about a possible match").click();
     await browser.getByLabelText("Match window in minutes").fill("60");
@@ -112,7 +115,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it("refuses a window outside the bounds before saving", async () => {
-    openPage("myfitnesspal");
+    await openPage("myfitnesspal");
 
     await browser.getByLabelText("Match window in minutes").fill("0");
 
@@ -123,7 +126,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
     ["Carb tolerance in percent", "0", "100"],
     ["Carb tolerance in grams", "0", "1000"],
   ])("shows %s with its own range from %s to %s", async (label, min, max) => {
-    openPage("myfitnesspal");
+    await openPage("myfitnesspal");
 
     const field = browser.getByLabelText(label);
     await expect.element(field).toHaveAttribute("min", min);
@@ -138,7 +141,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
     ["Carb tolerance in grams", "-1"],
     ["Carb tolerance in grams", ""],
   ])("refuses %s of %j before saving", async (label, text) => {
-    openPage("myfitnesspal");
+    await openPage("myfitnesspal");
 
     await browser.getByLabelText(label).fill(text);
 
@@ -151,7 +154,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
     ["Carb tolerance in grams", "0"],
     ["Carb tolerance in grams", "1000"],
   ])("accepts %s of %j at the bounds", async (label, text) => {
-    openPage("myfitnesspal");
+    await openPage("myfitnesspal");
 
     await browser.getByLabelText(label).fill(text);
 
@@ -159,7 +162,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it("shows the server's message and offers no save when the read fails", async () => {
-    openPage(
+    await openPage(
       "myfitnesspal",
       remoteQueryError({
         status: 503,
@@ -169,13 +172,13 @@ describe("MyFitnessPal match settings on the connector page", () => {
 
     await expect
       .element(browser.getByTestId("myfitnesspal-matching-read-error"))
-      .toHaveTextContent("Settings could not be read and have not been changed. Try again.");
+      .toMatchTextContent("Settings could not be read and have not been changed. Try again.");
     await expect.element(browser.getByTestId("myfitnesspal-matching-save")).not.toBeInTheDocument();
   });
 
   it("tells a reader without the settings scope why, shows no card and reads nothing", async () => {
     server.scopes = ["glucose.read"];
-    openPage("myfitnesspal");
+    await openPage("myfitnesspal");
 
     await expect.element(browser.getByTestId("myfitnesspal-matching-read-only")).toBeVisible();
     await expect.element(browser.getByTestId("myfitnesspal-matching")).not.toBeInTheDocument();
@@ -183,7 +186,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it("does not show the card on another connector's page", async () => {
-    openPage("dexcom");
+    await openPage("dexcom");
 
     await expect.element(browser.getByTestId("myfitnesspal-matching")).not.toBeInTheDocument();
   });

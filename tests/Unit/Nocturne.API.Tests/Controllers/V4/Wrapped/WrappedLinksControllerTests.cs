@@ -61,7 +61,7 @@ public class WrappedLinksControllerTests
     private void Answer(WrappedLinkResult result) =>
         _links.Setup(l => l.CreateAsync(
                 It.IsAny<WrappedLinkKind>(), It.IsAny<int>(), It.IsAny<WrappedSlideKind?>(), It.IsAny<WrappedLinkUploads>(),
-                It.IsAny<WrappedCaller>(), It.IsAny<CancellationToken>()))
+                It.IsAny<WrappedCaller>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
 
     private static void ShouldBeProblem(ActionResult? result, int status, string code)
@@ -74,7 +74,7 @@ public class WrappedLinksControllerTests
     private void NothingWasMade() =>
         _links.Verify(l => l.CreateAsync(
             It.IsAny<WrappedLinkKind>(), It.IsAny<int>(), It.IsAny<WrappedSlideKind?>(), It.IsAny<WrappedLinkUploads>(),
-            It.IsAny<WrappedCaller>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<WrappedCaller>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), Times.Never);
 
     [Fact]
     public async Task ANewLinkIs201AndAudited()
@@ -110,7 +110,7 @@ public class WrappedLinksControllerTests
         _links.Verify(l => l.CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.BestDay, It.IsAny<WrappedLinkUploads>(),
             It.Is<WrappedCaller>(c => c.SubjectId == _subject && c.HasAccount && !c.HistoryClamped),
-            It.IsAny<CancellationToken>()));
+            It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class WrappedLinksControllerTests
 
         _links.Verify(l => l.CreateAsync(
             WrappedLinkKind.Story, 2026, null, It.IsAny<WrappedLinkUploads>(),
-            It.Is<WrappedCaller>(c => c.Scopes.SetEquals(direct)), It.IsAny<CancellationToken>()));
+            It.Is<WrappedCaller>(c => c.Scopes.SetEquals(direct)), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]

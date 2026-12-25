@@ -36,7 +36,7 @@ public class MyLifeLegacyIdTests
     public void Treatment()
     {
         var result = new MyLifeEventProcessor().MapRecords(
-            [Event(MyLifeEventType.BolusNormal, "2", """{"AmountOfBolus":2}""")], false, false, 0);
+            [Event(MyLifeEventType.BolusNormal, "2", """{"AmountOfBolus":2}""")], false);
 
         result.Boluses.Single().LegacyId.Should().Be("mylife_treatment_480c028120260e10475225aa7f0cbc092c35353a");
     }
@@ -45,7 +45,7 @@ public class MyLifeLegacyIdTests
     public void SiteChange()
     {
         var result = new MyLifeEventProcessor().MapRecords(
-            [Event(MyLifeEventType.NeedlePriming)], false, false, 0);
+            [Event(MyLifeEventType.NeedlePriming)], false);
 
         result.DeviceEvents.Select(e => e.LegacyId).Should().Equal(
             "mylife_treatment_acd4ece366be2da0e3c3a018f484aafd24553734",
@@ -67,7 +67,7 @@ public class MyLifeLegacyIdTests
     [Fact]
     public void TempBasal()
     {
-        MyLifeStateSpanMapper.MapTempBasals([Event(MyLifeEventType.BasalRate, info: """{"BasalRate": 1.2}""")], false, 0)
+        MyLifeStateSpanMapper.MapTempBasals([Event(MyLifeEventType.BasalRate, info: """{"BasalRate": 1.2}""")])
             .Single().LegacyId.Should().Be("97c1d8dd72c8ede45cde2b15cd66a49f14c6853d");
     }
 }

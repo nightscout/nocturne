@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -46,6 +47,30 @@ public class GlookoAuthTokenProviderRetryTests
 
         token.Should().BeNull();
         handler.SignInCount.Should().Be(1, "retrying a rejected credential cannot help and risks lockout");
+    }
+
+    /// <summary>
+    ///     A user recorded 422 for right credentials, so the request is not sent again and the person is
+    ///     not sent to their password. The recorded body is the V2 sign-in's.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASignInAnsweredWith422_IsSentOnce_AndDoesNotBlameTheCredentials(bool useV3Api)
+    {
+        var handler = new ScriptedHandler(
+            _ => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+            {
+                Content = new StringContent("The change you wanted was rejected (422)")
+            });
+        using var httpClient = new HttpClient(handler);
+        var (provider, config) = ProviderFor(httpClient, useV3Api, maxRetryAttempts: 3);
+
+        var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
+
+        token.Should().BeNull();
+        handler.SignInCount.Should().Be(1);
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <summary>
@@ -111,7 +136,14 @@ public class GlookoAuthTokenProviderRetryTests
         ScriptedHandler handler, bool useV3Api = false, int maxRetryAttempts = 3)
     {
         using var httpClient = new HttpClient(handler);
+        var (provider, config) = ProviderFor(httpClient, useV3Api, maxRetryAttempts);
 
+        return await provider.GetValidTokenAsync(config, CancellationToken.None);
+    }
+
+    private static (GlookoAuthTokenProvider Provider, GlookoConnectorConfiguration Config) ProviderFor(
+        HttpClient httpClient, bool useV3Api, int maxRetryAttempts)
+    {
         var tenantAccessor = ResolvedTenant.Accessor();
 
         var retryDelay = new Mock<IRetryDelayStrategy>();
@@ -135,7 +167,7 @@ public class GlookoAuthTokenProviderRetryTests
             MaxRetryAttempts = maxRetryAttempts
         };
 
-        return await provider.GetValidTokenAsync(config, CancellationToken.None);
+        return (provider, config);
     }
 
     private static HttpResponseMessage SignInSuccess()

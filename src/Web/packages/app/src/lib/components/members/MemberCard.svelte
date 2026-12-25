@@ -1,6 +1,7 @@
 <script lang="ts" module>
   export interface MemberChanges {
-    access?: { roleIds: string[]; permissions: string[] };
+    roleIds?: string[];
+    permissions?: string[];
     limitTo24Hours?: boolean;
     /** The new end instant, or null to remove the end. */
     accessEndsAt?: string | null;
@@ -42,7 +43,12 @@
   } from "#lib/components/members/access-end.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import FormError from "#lib/forms/FormError.svelte";
-  import { MemberReasonKind, type TenantMemberDto, type TenantRoleDto } from "@nocturne/api-client";
+  import {
+    MemberAboveCaller,
+    MemberReasonKind,
+    type TenantMemberDto,
+    type TenantRoleDto,
+  } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -106,8 +112,26 @@
   const fromTeamReasonId = $derived(`member-from-team-${member.subjectId}`);
   const canEdit = $derived(canEditRoles && !accessFromTeamOnly);
   const showsFromTeamReason = $derived(accessFromTeamOnly && (canEditRoles || canManage));
+
+  /**
+   * The API says the member holds more than the caller could give, so it refuses their removal and
+   * a change of their end date or 24-hour limit. Roles and direct permissions are still edited one
+   * by one, unless what is above the caller is the member's history: then the API refuses those
+   * too.
+   */
+  const readsMoreHistory = $derived(member.aboveCaller === MemberAboveCaller.History);
+  const viewOnly = $derived(outlastsCaller || readsMoreHistory);
+  const showsAboveReason = $derived(
+    !!member.aboveCaller && canManage && !isSelf && !outlastsCaller && !accessFromTeamOnly
+  );
+  const aboveReasonId = $derived(`member-above-${member.subjectId}`);
+
   const describedBy = $derived(
-    [outlastsCaller ? outlastsReasonId : null, showsFromTeamReason ? fromTeamReasonId : null]
+    [
+      outlastsCaller ? outlastsReasonId : null,
+      showsFromTeamReason ? fromTeamReasonId : null,
+      showsAboveReason ? aboveReasonId : null,
+    ]
       .filter(Boolean)
       .join(" ") || undefined
   );
@@ -152,14 +176,16 @@
     })
   );
 
-  const isAccessDirty = $derived(
-    JSON.stringify([...editingRoleIds].sort()) !== JSON.stringify([...originalRoleIds].sort()) ||
-      JSON.stringify([...editingPermissions].sort()) !==
-        JSON.stringify([...originalPermissions].sort())
+  const areRolesDirty = $derived(
+    JSON.stringify([...editingRoleIds].sort()) !== JSON.stringify([...originalRoleIds].sort())
+  );
+  const arePermissionsDirty = $derived(
+    JSON.stringify([...editingPermissions].sort()) !==
+      JSON.stringify([...originalPermissions].sort())
   );
   const isLimitDirty = $derived(editingLimitTo24Hours !== originalLimitTo24Hours);
   const isEndDirty = $derived(editingEndDay !== originalEndDay);
-  const isDirty = $derived(isAccessDirty || isLimitDirty || isEndDirty);
+  const isDirty = $derived(areRolesDirty || arePermissionsDirty || isLimitDirty || isEndDirty);
 
   function isOwnerRole(roleId: string | undefined): boolean {
     return (
@@ -211,9 +237,8 @@
 
   function handleSave() {
     onSave({
-      access: isAccessDirty
-        ? { roleIds: editingRoleIds, permissions: editingPermissions }
-        : undefined,
+      roleIds: areRolesDirty ? editingRoleIds : undefined,
+      permissions: arePermissionsDirty ? editingPermissions : undefined,
       limitTo24Hours: isLimitDirty ? editingLimitTo24Hours : undefined,
       accessEndsAt: isEndDirty
         ? editingEndDay === ""
@@ -324,6 +349,17 @@
             This member's access lasts longer than yours.
           </p>
         {/if}
+        {#if showsAboveReason}
+          <p id={aboveReasonId} class="text-xs text-muted-foreground">
+            {#if readsMoreHistory}
+              This member can see more history than you can give. You cannot change their access or
+              remove them.
+            {:else}
+              This member has a permission that you cannot give. You cannot remove them or change
+              their end date or 24-hour limit.
+            {/if}
+          </p>
+        {/if}
         {#if showsFromTeamReason}
           <p id={fromTeamReasonId} class="text-xs text-muted-foreground">
             This member has access only through a team. To change it, stop the team's access to this
@@ -346,7 +382,7 @@
         {#if canEdit}
           <Button variant="outline" size="sm" onclick={toggleExpand}>
             <Settings2 class="mr-1.5 h-3.5 w-3.5" />
-            {isExpanded ? "Close" : outlastsCaller ? "View" : "Edit"}
+            {isExpanded ? "Close" : viewOnly ? "View" : "Edit"}
           </Button>
         {/if}
         {#if canManage && !isSelf && !outlastsCaller && !accessFromTeamOnly}
@@ -357,7 +393,8 @@
                 variant="outline-destructive"
                 size="sm"
                 aria-label="Remove member"
-                disabled={isSaving}
+                aria-describedby={showsAboveReason ? aboveReasonId : undefined}
+                disabled={isSaving || showsAboveReason}
               >
                 {#if isSaving}
                   <Loader2 class="h-3.5 w-3.5 animate-spin" />
@@ -367,8 +404,11 @@
               </Button>
             {/snippet}
             {#snippet description()}
-              Remove {member.name ?? "this member"} from the tenant? They will lose access to all tenant
-              data.
+              {#if member.name}
+                Remove {member.name} from the tenant? They will lose access to all tenant data.
+              {:else}
+                Remove this member from the tenant? They will lose access to all tenant data.
+              {/if}
             {/snippet}
           </ConfirmDialog>
         {/if}
@@ -383,7 +423,7 @@
         to change them for you.
       </p>
     </Card.Content>
-  {:else if isExpanded && canEdit && outlastsCaller}
+  {:else if isExpanded && canEdit && viewOnly}
     <Card.Content class="space-y-4 border-t pt-4">
       <div class="space-y-2">
         <Label>Permissions from roles</Label>
@@ -423,9 +463,11 @@
                 id="member-role-{member.subjectId}-{role.id}"
                 checked={editingRoleIds.includes(role.id ?? "")}
                 disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
-                aria-describedby={isOwnerRole(role.id) && ownerBlockedByEnd
-                  ? `member-owner-reason-${member.subjectId}`
-                  : undefined}
+                aria-describedby={
+                  isOwnerRole(role.id) && ownerBlockedByEnd
+                    ? `member-owner-reason-${member.subjectId}`
+                    : undefined
+                }
                 onCheckedChange={() => toggleRole(role.id ?? "")}
               />
               <label
@@ -483,6 +525,7 @@
             <PermissionCategorySelector
               bind:selected={editingPermissions}
               grantedByRoles={rolePermissions}
+              lockedAtoms={member.lockedPermissions}
             />
           </div>
         </Collapsible.Content>
@@ -494,6 +537,8 @@
         <Checkbox
           id="member-limit-24h-{member.subjectId}"
           checked={editingLimitTo24Hours}
+          disabled={showsAboveReason}
+          aria-describedby={showsAboveReason ? aboveReasonId : undefined}
           onCheckedChange={(checked: boolean) => {
             editingLimitTo24Hours = checked === true;
           }}
@@ -520,8 +565,9 @@
           ceiling={callerAccessEndsAt}
           forMember
           hasStoredEnd={originalEndDay !== ""}
+          disabled={showsAboveReason}
         />
-        {#if canRemoveEnd}
+        {#if canRemoveEnd && !showsAboveReason}
           <Button variant="outline" size="sm" onclick={() => (editingEndDay = "")}>
             Remove the end date
           </Button>

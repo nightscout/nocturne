@@ -34,6 +34,7 @@ public class NightscoutBackfillReconcileTests
 
     private const string NewId = "65f1a2b3c4d5e6f7a8b9c0d1";
     private const string GoneId = "65f1a2b3c4d5e6f7a8b9c0d2";
+    private const string KeptId = "65f1a2b3c4d5e6f7a8b9c0d3";
 
     [Fact]
     public async Task A_cgm_reading_backfilled_below_the_cursor_goes_to_the_recent_path()
@@ -181,12 +182,14 @@ public class NightscoutBackfillReconcileTests
         result.Success.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task An_hourly_full_reconcile_reads_entries_72_hours_back_and_records_it()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(1)]
+    public async Task An_hourly_full_reconcile_reads_entries_72_hours_back_and_records_it(int hoursSinceTheLast)
     {
         var harness = new Harness
         {
-            LastFullReconcile = Now.AddHours(-2),
+            LastFullReconcile = Now.AddHours(-hoursSinceTheLast),
             Entries = [Sgv("sgv-new", Now.AddMinutes(-2)), Sgv("sgv-edited", Now.AddDays(-2))],
         };
 
@@ -282,6 +285,20 @@ public class NightscoutBackfillReconcileTests
         harness.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>The source holds it, so its stored row is not missing though the document could not be read.</summary>
+    [Fact]
+    public async Task An_entry_that_cannot_be_read_is_not_missing()
+    {
+        var harness = FullReconcileWithAGoneEntry(
+            moved: $$"""{"_id":"{{GoneId}}","type":"sgv","sgv":120,"date":{{new DateTimeOffset(Now.AddDays(-2)).ToUnixTimeMilliseconds()}},"created_at":[]}""");
+
+        var result = await harness.SyncAsync(SyncDataType.Glucose);
+
+        result.ItemsUnreadable.Should().Be(1);
+        harness.Lookups.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_source_that_cannot_find_what_it_just_returned_deletes_nothing()
     {
@@ -330,7 +347,9 @@ public class NightscoutBackfillReconcileTests
 
         await harness.SyncAsync(SyncDataType.Glucose);
 
-        harness.Lookups.Should().BeEmpty();
+        harness.Lookups.Should().Equal(
+            stored.Where(s => s.Key != NewId).OrderBy(s => s.Value).Take(10).Select(s => s.Key),
+            "a list found none, so the oldest are searched for alone");
         harness.Deleted.Should().BeEmpty();
     }
 
@@ -365,6 +384,38 @@ public class NightscoutBackfillReconcileTests
         harness.FullReconcileRecorded.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// After an outage longer than the 72 hours a full reconcile covers, the full reconcile of a family a crawl has
+    /// reached reads the recent window below its resume point, as a partial one does. Over that range it deletes what the source no longer has and keeps
+    /// what it serves, below the crawl too, as a partial one does.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.Glucose, true)]
+    [InlineData(SyncDataType.Glucose, false)]
+    [InlineData(SyncDataType.Activity, true)]
+    [InlineData(SyncDataType.Activity, false)]
+    public async Task After_an_outage_a_full_reconcile_deletes_what_a_partial_one_over_its_range_deletes(SyncDataType type, bool full)
+    {
+        var syncFrom = Now.AddHours(-100);
+        var served = new Dictionary<string, DateTime> { [NewId] = Now.AddMinutes(-2), [KeptId] = syncFrom.AddHours(-5) };
+        var stored = new Dictionary<string, DateTime>(served) { [GoneId] = syncFrom.AddHours(-10) };
+        var glucose = type == SyncDataType.Glucose;
+        var harness = new Harness
+        {
+            SyncFrom = syncFrom,
+            ReachedThrough = syncFrom.AddMinutes(5),
+            LastFullReconcile = full ? null : Now.AddMinutes(-10),
+            Entries = glucose ? [.. served.Select(s => Sgv(s.Key, s.Value))] : [],
+            Activities = glucose ? [] : [.. served.Select(s => Workout(s.Key, s.Value))],
+            Stored = glucose ? stored : [],
+            StoredActivities = glucose ? [] : stored,
+        };
+
+        (await harness.SyncAsync(type)).Success.Should().BeTrue();
+
+        (glucose ? harness.Deleted : harness.DeletedActivities).Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
+    }
+
     private static Harness FullReconcileWithAGoneEntry(
         string[]? alsoUpstream = null, bool lookupFindsNothing = false, bool lookupFails = false, string? moved = null) => new()
         {
@@ -387,6 +438,42 @@ public class NightscoutBackfillReconcileTests
         harness.RecentEntries.Should().BeEmpty();
     }
 
+    /// <summary>Device status keeps no identifier copies, so one an API v3 client uploaded is crawled as any other.</summary>
+    [Fact]
+    public async Task A_device_status_with_an_identifier_of_its_own_is_crawled()
+    {
+        var harness = new Harness
+        {
+            DeviceStatuses =
+            [
+                $$"""{"_id":"ds-v3","identifier":"0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f","device":"openaps://phone","created_at":"{{Now.AddMinutes(-2):yyyy-MM-dd'T'HH:mm:ss.fff'Z'}}"}""",
+            ],
+        };
+
+        await harness.SyncAsync(SyncDataType.DeviceStatus);
+
+        harness.CrawledStatuses.Select(d => d.Id).Should().Equal("ds-v3");
+        harness.RecentStatuses.Should().BeEmpty();
+    }
+
+    /// <summary>An empty <c>identifier</c> names no other record, so the crawl publishes the activity that carries it.</summary>
+    [Fact]
+    public async Task Activity_with_an_empty_identifier_is_crawled()
+    {
+        var harness = new Harness
+        {
+            Activities =
+            [
+                $$"""{"_id":"act-empty","identifier":"","type":"exercise","duration":30,"created_at":"{{Now.AddMinutes(-2):yyyy-MM-dd'T'HH:mm:ss.fff'Z'}}"}""",
+            ],
+        };
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.CrawledActivities.Select(a => a.Id).Should().Equal("act-empty");
+        harness.RecentActivities.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_device_status_uploaded_late_below_the_cursor_goes_to_the_recent_path()
     {
@@ -402,6 +489,72 @@ public class NightscoutBackfillReconcileTests
         harness.RecentStatuses.Select(d => d.Id).Should().Equal("ds-late");
         harness.LowerBounds("devicestatus").Should().ContainSingle().Which.Should().Be($"{From.AddHours(-14):o}",
             "the created_at read already reaches past the reconcile window, so it is not extended");
+    }
+
+    private static Harness WithAStoredStatusTheReadLacks(bool lookupFails = false, bool lookupFindsNothing = false, string[]? alsoUpstream = null) => new()
+    {
+        DeviceStatuses = [Status(NewId, Now.AddMinutes(-2)), Status(KeptId, Now.AddHours(-3))],
+        StoredStatuses = { [NewId] = Now.AddMinutes(-2), [KeptId] = Now.AddHours(-3), [GoneId] = Now.AddHours(-4) },
+        LookupFails = lookupFails,
+        LookupFindsNothing = lookupFindsNothing,
+        AlsoUpstream = alsoUpstream ?? [],
+    };
+
+    [Fact]
+    public async Task A_device_status_the_source_no_longer_has_is_deleted_once_a_lookup_confirms_it()
+    {
+        var harness = WithAStoredStatusTheReadLacks();
+
+        (await harness.SyncAsync(SyncDataType.DeviceStatus)).Success.Should().BeTrue();
+
+        harness.DeletedStatuses.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
+        harness.DeletedFrom.Should().Equal("nightscout-connector");
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.LowerBounds("devicestatus").First().Should().Be($"{From.AddHours(-14):o}", "following deletes reads no further back");
+    }
+
+    [Fact]
+    public async Task A_device_status_a_lookup_finds_or_cannot_answer_for_is_not_deleted()
+    {
+        Harness[] harnesses =
+        [
+            WithAStoredStatusTheReadLacks(alsoUpstream: [GoneId]),
+            WithAStoredStatusTheReadLacks(lookupFails: true),
+            WithAStoredStatusTheReadLacks(lookupFindsNothing: true),
+        ];
+
+        foreach (var harness in harnesses)
+        {
+            (await harness.SyncAsync(SyncDataType.DeviceStatus)).Success.Should().BeTrue();
+            harness.DeletedStatuses.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task A_device_status_the_source_holds_under_its_identifier_is_not_deleted()
+    {
+        var harness = WithAStoredStatusTheReadLacks();
+        harness.HeldUnderIdentifier.Add(GoneId);
+
+        await harness.SyncAsync(SyncDataType.DeviceStatus);
+
+        harness.DeletedStatuses.Should().BeEmpty();
+        harness.IdentifierLookupUrls.Should().ContainSingle().Which.Should().Contain("find[created_at][$lte]=",
+            "a device status is asked for by its identifier only near its time");
+    }
+
+    /// <summary>A site that clears old device statuses to free space must not empty the store too.</summary>
+    [Fact]
+    public async Task More_missing_device_statuses_than_a_sync_may_look_up_deletes_none()
+    {
+        var harness = WithAStoredStatusTheReadLacks();
+        for (var i = 0; i < 30; i++)
+            harness.StoredStatuses[$"75f1a2b3c4d5e6f7a8b9{i:x4}"] = Now.AddHours(-5).AddMinutes(i);
+
+        (await harness.SyncAsync(SyncDataType.DeviceStatus)).Success.Should().BeTrue();
+
+        harness.DeletedStatuses.Should().BeEmpty();
+        harness.Lookups.Should().HaveCount(10, "the oldest are searched for as moved, which deletes none");
     }
 
     [Fact]
@@ -585,6 +738,20 @@ public class NightscoutBackfillReconcileTests
         harness.DeletedActivities.Should().BeEmpty();
     }
 
+    /// <summary>The source holds it, so its stored row is not missing though the document could not be read.</summary>
+    [Fact]
+    public async Task An_activity_that_cannot_be_read_is_not_missing()
+    {
+        var harness = FullReconcileWithAGoneActivity(
+            moved: Workout(GoneId, Now.AddDays(-2)).Replace("\"type\":\"exercise\"", "\"type\":[]"));
+
+        var result = await harness.SyncAsync(SyncDataType.Activity);
+
+        result.ItemsUnreadable.Should().Be(1);
+        harness.Lookups.Should().BeEmpty();
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_source_that_cannot_find_an_activity_it_just_returned_deletes_none()
     {
@@ -744,6 +911,12 @@ public class NightscoutBackfillReconcileTests
         public string[] DeviceStatuses { get; init; } = [];
         public string[] Activities { get; init; } = [];
         public bool RecentWriteFails { get; init; }
+
+        /// <summary>The start the sync asks for.</summary>
+        public DateTime SyncFrom { get; init; } = From;
+
+        /// <summary>When set, how far earlier crawls of entries and activity reached.</summary>
+        public DateTime? ReachedThrough { get; init; }
         public bool CrawlWriteFails { get; init; }
 
         /// <summary>
@@ -757,6 +930,9 @@ public class NightscoutBackfillReconcileTests
 
         /// <summary>The activity ids this connector holds, each with its stored time.</summary>
         public Dictionary<string, DateTime> StoredActivities { get; init; } = [];
+
+        /// <summary>The device status ids this connector holds, each with its stored time.</summary>
+        public Dictionary<string, DateTime> StoredStatuses { get; init; } = [];
 
         /// <summary>Ids a lookup finds although the read did not return them.</summary>
         public string[] AlsoUpstream { get; init; } = [];
@@ -785,6 +961,7 @@ public class NightscoutBackfillReconcileTests
         public HashSet<string> HeldUnderIdentifier { get; } = [];
         public List<IReadOnlySet<string>> Deleted { get; } = [];
         public List<IReadOnlySet<string>> DeletedActivities { get; } = [];
+        public List<IReadOnlySet<string>> DeletedStatuses { get; } = [];
         public List<string> DeletedFrom { get; } = [];
         public List<DateTime?> FullReconcileRecorded { get; } = [];
         public List<DateTime?> ActivityFullReconcileRecorded { get; } = [];
@@ -807,7 +984,7 @@ public class NightscoutBackfillReconcileTests
 
         public Task<SyncResult> SyncAsync(SyncDataType type, DateTime? to = null) =>
             NewService().SyncDataAsync(
-                new SyncRequest { From = From, To = to, DataTypes = [type] },
+                new SyncRequest { From = SyncFrom, To = to, DataTypes = [type] },
                 new NightscoutConnectorConfiguration { Url = Url, ApiSecret = "secret" },
                 CancellationToken.None);
 
@@ -816,25 +993,32 @@ public class NightscoutBackfillReconcileTests
         {
             var url = Uri.UnescapeDataString(request.RequestUri!.ToString());
             Urls.Add(url);
-            var lookup = Regex.Match(url, @"/api/v1/(entries|activity)\.json\?.*find\[_id\]=(.+)$");
+            var lookup = Regex.Match(url, @"/api/v1/(entries|activity|devicestatus)\.json\?.*find\[_id\]=(.+)$");
             if (lookup.Success)
             {
-                var (isActivity, id) = (lookup.Groups[1].Value == "activity", lookup.Groups[2].Value);
+                var (collection, id) = (lookup.Groups[1].Value, lookup.Groups[2].Value);
                 Lookups.Add(id);
                 LookupUrls.Add(url);
                 if (LookupFails)
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
                 var found = !LookupFindsNothing
                             && (AlsoUpstream.Contains(id)
-                                || (isActivity ? Activities : Entries).Any(doc => doc.Contains($"\"_id\":\"{id}\"", StringComparison.Ordinal)));
+                                || (collection == "activity" ? Activities : collection == "entries" ? Entries : DeviceStatuses).Any(doc => doc.Contains($"\"_id\":\"{id}\"", StringComparison.Ordinal)));
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(
-                        found ? $"[{(isActivity ? Workout(id, Now) : Sgv(id, Now))}]" : "[]", Encoding.UTF8, "application/json"),
+                        found ? $"[{Document(collection, id)}]" : "[]", Encoding.UTF8, "application/json"),
                 });
             }
 
-            var byIdentifier = Regex.Match(url, @"/api/v1/(entries|activity)\.json\?.*find\[identifier\]=(.+)$");
+            // The searches of every date before a delete: every id a harness holds is found before them.
+            if (Regex.IsMatch(url, @"/api/v1/(entries|activity|devicestatus)\.json\?.*find\[(_id|identifier)\]\[\$(in|regex)\]"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+                });
+
+            var byIdentifier = Regex.Match(url, @"/api/v1/(entries|activity|devicestatus)\.json\?.*find\[identifier\]=(.+)$");
             if (byIdentifier.Success)
             {
                 IdentifierLookupUrls.Add(url);
@@ -842,8 +1026,7 @@ public class NightscoutBackfillReconcileTests
                 {
                     Content = new StringContent(
                         !HeldUnderIdentifier.Contains(byIdentifier.Groups[2].Value) ? "[]"
-                            : byIdentifier.Groups[1].Value == "activity" ? $"[{Workout("65f1a2b3c4d5e6f7a8b9c0d9", Now)}]"
-                            : $"[{Sgv("65f1a2b3c4d5e6f7a8b9c0d9", Now)}]",
+                            : $"[{Document(byIdentifier.Groups[1].Value, "65f1a2b3c4d5e6f7a8b9c0d9")}]",
                         Encoding.UTF8, "application/json"),
                 });
             }
@@ -860,6 +1043,13 @@ public class NightscoutBackfillReconcileTests
                 Content = new StringContent($"[{string.Join(",", docs)}]", Encoding.UTF8, "application/json"),
             });
         }
+
+        private static string Document(string collection, string id) => collection switch
+        {
+            "activity" => Workout(id, Now),
+            "entries" => Sgv(id, Now),
+            _ => Status(id, Now),
+        };
 
         private IEnumerable<string> AroundOnly(string url)
         {
@@ -930,6 +1120,19 @@ public class NightscoutBackfillReconcileTests
                 .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => ids.Count);
 
             var device = new Mock<IDevicePublisher>();
+            device
+                .Setup(p => p.GetStoredDeviceStatusIdsAsync(
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string _, DateTime from, DateTime to, CancellationToken _) =>
+                    StoredStatuses.Where(s => s.Value >= from && s.Value <= to).ToDictionary(s => s.Key, s => s.Value));
+            device
+                .Setup(p => p.DeleteDeviceStatusesAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+                .Callback<string, IReadOnlySet<string>, CancellationToken>((source, ids, _) =>
+                {
+                    DeletedFrom.Add(source);
+                    DeletedStatuses.Add(ids);
+                })
+                .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => ids.Count);
             device
                 .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Now);
@@ -1021,6 +1224,11 @@ public class NightscoutBackfillReconcileTests
                     recorded?.Add(state.Resume.TryGetValue(key, out var at) ? at : null);
                 },
             };
+            if (ReachedThrough is { } reached)
+            {
+                state.Resume["Glucose.Through"] = reached;
+                state.Resume["Activity.Through"] = reached;
+            }
             if (LastFullReconcile is { } last)
             {
                 state.Resume["EntriesFullReconcile"] = last;

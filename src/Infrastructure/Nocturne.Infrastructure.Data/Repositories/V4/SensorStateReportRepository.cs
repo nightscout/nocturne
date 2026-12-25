@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -52,7 +53,7 @@ public class SensorStateReportRepository
     /// does; it only decides what to insert, and returns no row.
     /// </summary>
     protected override async Task<UpsertSplit> SplitUpsertsAsync(
-        NocturneDbContext ctx, List<SensorStateReportEntity> entities, CancellationToken ct)
+        NocturneDbContext ctx, List<SensorStateReportEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
     {
         var seen = new HashSet<Guid>();
         var first = entities.Where(e => e.CorrelationId is not { } id || seen.Add(id)).ToList();
@@ -81,20 +82,39 @@ public class SensorStateReportRepository
     public async Task<ArrivedSensorStateReport?> GetNewestAsync(
         string device, string dataSource, DateTime since, DateTime asOf, CancellationToken ct = default)
     {
+        var storedDevice = ColumnText.DeviceOrApp(device);
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var newest = await ctx.SensorStateReports
+        var newest = await NewestFirst(
+                ctx.SensorStateReports.Where(e => e.DataSource == dataSource && e.Device == storedDevice), since, asOf)
+            .FirstOrDefaultAsync(ct);
+        return newest?.ToArrived();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ArrivedSensorStateReport>> GetWindowAsync(
+        DateTime since, DateTime asOf, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = await NewestFirst(ctx.SensorStateReports, since, asOf).ToListAsync(ct);
+        return [.. rows.Select(r => r.ToArrived())];
+    }
+
+    private static IQueryable<ArrivedRow> NewestFirst(IQueryable<SensorStateReportEntity> reports, DateTime since, DateTime asOf) =>
+        reports
             .AsNoTracking()
-            .Where(e => e.DataSource == dataSource && e.Device == device
-                        && e.Timestamp >= since
-                        && e.SysCreatedAt >= since && e.SysCreatedAt <= asOf)
-            .Select(e => new { Entity = e, ArrivedAt = e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt })
+            .Where(e => e.Timestamp >= since && e.SysCreatedAt >= since && e.SysCreatedAt <= asOf)
+            .Select(e => new ArrivedRow { Entity = e, ArrivedAt = e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt })
             .OrderByDescending(r => r.ArrivedAt)
             .ThenBy(r => r.Entity.State == null ? 1 : r.Entity.State == Ok ? 2 : 0)
-            .ThenBy(r => r.Entity.Id)
-            .FirstOrDefaultAsync(ct);
-        return newest is null
-            ? null
-            : new ArrivedSensorStateReport(SensorStateReportMapper.ToDomainModel(newest.Entity), newest.ArrivedAt);
+            .ThenBy(r => r.Entity.Id);
+
+    private sealed class ArrivedRow
+    {
+        public required SensorStateReportEntity Entity { get; init; }
+
+        public required DateTime ArrivedAt { get; init; }
+
+        public ArrivedSensorStateReport ToArrived() => new(SensorStateReportMapper.ToDomainModel(Entity), ArrivedAt);
     }
 
     /// <inheritdoc />

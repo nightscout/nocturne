@@ -23,9 +23,9 @@ public interface ISummaryService
     List<SummarySgv> ProcessSgvs(List<Entry> sgvs, int hours);
 
     /// <summary>
-    /// Extracts insulin and carb treatments and processes temp basals.
+    /// Extracts insulin and carb treatments and processes temp basals against
+    /// <paramref name="profileData"/>.
     /// </summary>
-    /// <param name="profileData">Current profile data for basal processing</param>
     SummaryTreatments ProcessTreatments(
         List<Treatment> treatments,
         ProfileData? profileData,

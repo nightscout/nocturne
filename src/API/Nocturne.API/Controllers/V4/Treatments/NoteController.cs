@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -36,6 +37,13 @@ public class NoteController(INoteRepository repo)
     /// <inheritdoc/>
     /// <remarks>Notes are the V4 form of a legacy text treatment (Note/Announcement/Question).</remarks>
     public override string WriteScope => Scope.TreatmentsReadWrite;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Notes are free text, so <see cref="ShareDataCategories"/> hides them from every share, also
+    /// from one that shows treatments.
+    /// </remarks>
+    protected override bool RecordsWithheld => HttpContext.IsShareAccess();
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Note", "notes");
@@ -77,7 +85,11 @@ public class NoteController(INoteRepository repo)
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var deleted = await ((INoteRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = (INoteRepository)Repository;
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(Note),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
     }
 }

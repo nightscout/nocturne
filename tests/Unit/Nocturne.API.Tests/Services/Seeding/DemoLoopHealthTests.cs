@@ -35,7 +35,7 @@ public class DemoLoopHealthTests
         IReadOnlyList<DemoTimeStep> Steps,
         IReadOnlyList<Entry> Readings,
         IReadOnlyList<Aid.ApsSnapshot> Snapshots,
-        IReadOnlyList<Aid.ApsLoopCycle> Cycles,
+        IReadOnlyList<Aid.ApsSuggestedLoopCycle> Cycles,
         IReadOnlyList<(Treatment Source, Aid.TempBasal Temp, Aid.TempBasalOrigin Default)> Temps,
         LoopHealthRange Health);
 
@@ -119,13 +119,13 @@ public class DemoLoopHealthTests
     private static long Mills(DateTime local) => new DateTimeOffset(local).ToUnixTimeMilliseconds();
 
     /// <summary>
-    /// The row <see cref="ApsSnapshotRepository.GetLoopCyclesAsync"/> reads, with the two keys it
+    /// The row <see cref="ApsSnapshotRepository.GetSuggestedLoopCyclesAsync"/> reads, with the two keys it
     /// reads out of the stored suggestion in SQL read here from the same JSON.
     /// </summary>
-    private static Aid.ApsLoopCycle Cycle(Aid.ApsSnapshot snapshot)
+    private static Aid.ApsSuggestedLoopCycle Cycle(Aid.ApsSnapshot snapshot)
     {
         using var suggested = snapshot.SuggestedJson is { } json ? JsonDocument.Parse(json) : null;
-        return ApsSnapshotRepository.ToLoopCycle(new ApsSnapshotRepository.LoopCycleColumns
+        return ApsSnapshotRepository.ToSuggestedLoopCycle(new ApsSnapshotRepository.LoopCycleColumns
         {
             Id = snapshot.Id,
             Timestamp = snapshot.Timestamp,

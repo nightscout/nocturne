@@ -19,7 +19,7 @@
             "state": "active",
             "excursion": 1
           },
-          "next_change_at": "2026-04-01T12:11:00Z"
+          "next_change_at": "2026-04-01T12:12:00Z"
         }
       ]
     },
@@ -63,7 +63,7 @@
             "excursion": 1,
             "hysteresis_started_at": "2026-04-01T12:30:00Z"
           },
-          "next_change_at": "2026-04-01T12:21:00Z",
+          "next_change_at": "2026-04-01T12:22:00Z",
           "clock_anomaly": [
             {
               "fact": "hysteresis_started_at",
@@ -90,7 +90,7 @@
           "tracker": {
             "state": "idle"
           },
-          "next_change_at": "2026-04-01T12:38:00Z"
+          "next_change_at": "2026-04-01T12:39:00Z"
         }
       ]
     },
@@ -110,7 +110,7 @@
           "tracker": {
             "state": "idle"
           },
-          "next_change_at": "2026-04-01T13:11:00Z"
+          "next_change_at": "2026-04-01T13:12:00Z"
         }
       ]
     }

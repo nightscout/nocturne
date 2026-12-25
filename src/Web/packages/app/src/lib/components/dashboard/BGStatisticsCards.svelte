@@ -9,6 +9,7 @@
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatGlucoseDelta, getUnitLabel, relativeAge, time } from "#lib/utils/formatting.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { currentGlucoseChange } from "#lib/stores/current-glucose-status.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import WebSocketStatus from "#lib/components/WebSocketStatus.svelte";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
@@ -26,7 +27,7 @@
   const realtimeStore = getRealtimeStore();
 
   // Use realtime store values as fallback when props not provided
-  const rawBgDelta = $derived(bgDelta ?? realtimeStore.bgDelta);
+  const rawBgDelta = $derived(bgDelta ?? currentGlucoseChange(realtimeStore.currentEntry));
   const units = $derived(glucoseUnits.current);
   const displayBgDelta = $derived(formatGlucoseDelta(rawBgDelta, units));
   const unitLabel = $derived(getUnitLabel(units));

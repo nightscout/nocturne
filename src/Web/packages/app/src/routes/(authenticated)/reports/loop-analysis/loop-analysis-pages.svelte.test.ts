@@ -511,7 +511,7 @@ describe("Loop Analysis pages", () => {
     await expect.element(page.getByText(/These values are outside the limits/)).toBeVisible();
     await expect
       .element(page.getByText(/These values are outside the limits/))
-      .toHaveTextContent(/After the event/);
+      .toMatchTextContent(/After the event/);
   });
 
   it("drops from the URL a cohort whose events the viewer cannot read", async () => {

@@ -2,7 +2,6 @@ import { browser } from "$app/env";
 import { createAuthenticatedFetch } from "./auth-interceptor";
 import { initialReadsStash, takeInitialRead } from "#lib/stores/initial-reads.js";
 import {
-  ApsSnapshotClient,
   BGCheckClient,
   BolusClient,
   CarbIntakeClient,
@@ -13,7 +12,6 @@ import {
   DeviceEventClient,
   NoteClient,
   NotificationsClient,
-  ProfileClient,
   SensorGlucoseClient,
   TrackerLegacyFallbacksClient,
   TrackersClient,
@@ -73,18 +71,25 @@ function browserHttp(): Http {
   return http;
 }
 
-export const apsSnapshotClient = () => new ApsSnapshotClient("", browserHttp());
 export const bgCheckClient = () => new BGCheckClient("", browserHttp());
 export const bolusClient = () => new BolusClient("", browserHttp());
 export const carbIntakeClient = () => new CarbIntakeClient("", browserHttp());
 export const clockFaceAlertsClient = () => new ClockFaceAlertsClient("", browserHttp());
 export const clockFaceDataClient = () => new ClockFaceDataClient("", browserHttp());
-export const clockFacesClient = () => new ClockFacesClient("", browserHttp());
+
+/** The clock's client for one screen; `ClockFacesController.ScreenHeader` says why it is a header. */
+export const clockFacesClient = (screen: string) => {
+  const { fetch } = browserHttp();
+  return new ClockFacesClient("", {
+    fetch: (url, init) =>
+      fetch(url, { ...init, headers: { ...init?.headers, "X-Clock-Screen": screen } }),
+  });
+};
+
 export const currentTherapyStateClient = () => new CurrentTherapyStateClient("", browserHttp());
 export const deviceEventClient = () => new DeviceEventClient("", browserHttp());
 export const noteClient = () => new NoteClient("", browserHttp());
 export const notificationsClient = () => new NotificationsClient("", browserHttp());
-export const profileClient = () => new ProfileClient("", browserHttp());
 export const sensorGlucoseClient = () => new SensorGlucoseClient("", browserHttp());
 export const trackerLegacyFallbacksClient = () =>
   new TrackerLegacyFallbacksClient("", browserHttp());

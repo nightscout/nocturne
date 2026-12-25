@@ -6,7 +6,8 @@ using Xunit;
 namespace Nocturne.Connectors.Core.Tests.Services;
 
 /// <summary>
-/// A connector leaves a record's id to the publish, which stamps one only where none is set, and
+/// A connector leaves a record's id to the publish, which stamps one only where none is set, takes the
+/// correlation id of a group from <c>ConnectorLegacyIds.GroupOf</c>, which gives the same one at every sync, and
 /// builds its stored keys through <c>ConnectorLegacyIds</c>, so the prefix comes from its registration
 /// rather than a literal spelled again at each site.
 /// </summary>
@@ -19,22 +20,6 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 [Trait("Category", "Guard")]
 public partial class ConnectorRecordIdentityRuleTests
 {
-    /// <summary>
-    /// Ids a connector mints itself, each set before the publish because another record of the same
-    /// batch refers to it, or because the type is one the publish does not stamp.
-    /// </summary>
-    private static readonly Dictionary<string, (int Count, string Reason)> MintsIds = new()
-    {
-        ["Nocturne.Connectors.Glooko/Mappers/GlookoV4TreatmentMapper.cs"] = (2,
-            "a decomposition batch's id is the correlation id of the bolus and carb intake it groups"),
-        ["Nocturne.Connectors.MyLife/Mappers/Handlers/BolusHandler.cs"] = (1,
-            "a decomposition batch's id is the correlation id of the bolus, carb intake and calculation it groups"),
-        ["Nocturne.Connectors.Tidepool/Mappers/TidepoolV4TreatmentMapper.cs"] = (1,
-            "a decomposition batch's id is the correlation id of the bolus and carb intake it groups"),
-        ["Nocturne.Connectors.Tandem/Mappers/TandemBolusMapper.cs"] = (1,
-            "the correlation id of a bolus with its carb intake and calculation"),
-    };
-
     [GeneratedRegex(@"\bGuid\.CreateVersion7\s*\(")]
     private static partial Regex MintsAnId();
 
@@ -52,19 +37,6 @@ public partial class ConnectorRecordIdentityRuleTests
 
         offences.Should().BeEmpty(
             "the publish stamps a record's id, and ConnectorLegacyIds builds its key from the registered prefix");
-    }
-
-    [Fact]
-    public void EveryAllowedMintStillExists()
-    {
-        var texts = SourcesOutsideCore().ToDictionary(Relative, File.ReadAllText);
-
-        foreach (var (file, (count, _)) in MintsIds)
-        {
-            texts.Should().ContainKey(file, "an allowlist entry names a file that no longer exists");
-            MintsAnId().Matches(texts[file]).Count.Should().Be(count,
-                $"{file} mints exactly the ids its allowlist entry gives a reason for");
-        }
     }
 
     [Fact]
@@ -92,11 +64,8 @@ public partial class ConnectorRecordIdentityRuleTests
     private static IEnumerable<(string File, string Reason)> OffencesIn(
         string file, string text, IReadOnlyCollection<string> prefixes)
     {
-        var allowed = MintsIds.TryGetValue(file, out var entry) ? entry.Count : 0;
-        var mints = MintsAnId().Matches(text);
-        if (mints.Count > allowed)
-            foreach (var _ in mints.Skip(allowed))
-                yield return (file, "mints an id: Guid.CreateVersion7(");
+        foreach (Match _ in MintsAnId().Matches(text))
+            yield return (file, "mints an id: Guid.CreateVersion7(");
 
         var literal = new Regex($@"""(?<prefix>{string.Join('|', prefixes.Select(Regex.Escape))})_");
         foreach (Match match in literal.Matches(text))

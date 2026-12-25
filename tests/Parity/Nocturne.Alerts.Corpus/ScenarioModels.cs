@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Alerts.Corpus;
 
@@ -123,6 +124,9 @@ public sealed record ScenarioRule
     /// <summary>The rules it silences while open; replay reads it (engine-semantics.md §6.5.6).</summary>
     public List<Guid>? Supersedes { get; init; }
 
+    /// <summary>What <see cref="Supersedes"/> compares; replay reads it, and absent is compared with none.</summary>
+    public AlertRuleSeverity? Severity { get; init; }
+
     /// <summary>Its repeat policy in the engine's wire shape (engine-semantics.md §6.5.7); absent repeats nothing.</summary>
     public JsonElement? Renotify { get; init; }
 }
@@ -143,7 +147,11 @@ public sealed record ScenarioSupersession
 {
     public Dictionary<Guid, List<Guid>> Supersedes { get; init; } = [];
 
+    public Dictionary<Guid, AlertRuleSeverity> Severities { get; init; } = [];
+
     public List<Guid> Open { get; init; } = [];
+
+    public List<Guid> Muted { get; init; } = [];
 }
 
 /// <summary>
@@ -174,19 +182,24 @@ public sealed record ScenarioContext
     [JsonPropertyName("aps_determination")] public ScenarioApsDetermination? ApsDetermination { get; init; }
     [JsonPropertyName("glucose_series")] public List<ScenarioSeriesPoint>? GlucoseSeries { get; init; }
     [JsonPropertyName("active_alerts")] public List<ScenarioActiveAlert>? ActiveAlerts { get; init; }
+    [JsonPropertyName("active_alerts_unknown")] public bool? ActiveAlertsUnknown { get; init; }
     [JsonPropertyName("last_aps_cycle_at")] public DateTime? LastApsCycleAt { get; init; }
     [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
     [JsonPropertyName("pump_battery_percent")] public decimal? PumpBatteryPercent { get; init; }
     [JsonPropertyName("active_temp_basal")] public ScenarioTempBasal? ActiveTempBasal { get; init; }
+    [JsonPropertyName("active_temp_basal_unknown")] public bool? ActiveTempBasalUnknown { get; init; }
     [JsonPropertyName("uploader_battery_percent")] public decimal? UploaderBatteryPercent { get; init; }
     [JsonPropertyName("transmitter_voltage_a")] public decimal? TransmitterVoltageA { get; init; }
     [JsonPropertyName("transmitter_voltage_b")] public decimal? TransmitterVoltageB { get; init; }
     [JsonPropertyName("transmitter_resistance")] public decimal? TransmitterResistance { get; init; }
     [JsonPropertyName("transmitter_days")] public decimal? TransmitterDays { get; init; }
     [JsonPropertyName("active_override")] public ScenarioStartedSpan? ActiveOverride { get; init; }
+    [JsonPropertyName("active_override_unknown")] public bool? ActiveOverrideUnknown { get; init; }
     [JsonPropertyName("active_pump_suspension")] public ScenarioStartedSpan? ActivePumpSuspension { get; init; }
+    [JsonPropertyName("active_pump_suspension_unknown")] public bool? ActivePumpSuspensionUnknown { get; init; }
     [JsonPropertyName("sensitivity_ratio")] public decimal? SensitivityRatio { get; init; }
     [JsonPropertyName("active_do_not_disturb")] public ScenarioDoNotDisturb? ActiveDoNotDisturb { get; init; }
+    [JsonPropertyName("active_do_not_disturb_unknown")] public bool? ActiveDoNotDisturbUnknown { get; init; }
     [JsonPropertyName("has_ever_aps_cycled")] public bool HasEverApsCycled { get; init; }
     [JsonPropertyName("has_ever_pump_snapshot")] public bool HasEverPumpSnapshot { get; init; }
     [JsonPropertyName("has_ever_uploader_snapshot")] public bool HasEverUploaderSnapshot { get; init; }
@@ -195,14 +208,20 @@ public sealed record ScenarioContext
     [JsonPropertyName("glucose_bucket")] public string? GlucoseBucket { get; init; }
     [JsonPropertyName("target_low")] public decimal? TargetLow { get; init; }
     [JsonPropertyName("target_high")] public decimal? TargetHigh { get; init; }
+    [JsonPropertyName("target_range_holds_until")] public DateTime? TargetRangeHoldsUntil { get; init; }
     [JsonPropertyName("last_carb_at")] public DateTime? LastCarbAt { get; init; }
     [JsonPropertyName("last_fluid_at")] public DateTime? LastFluidAt { get; init; }
     [JsonPropertyName("last_bolus_at")] public DateTime? LastBolusAt { get; init; }
     [JsonPropertyName("tenant_time_zone_id")] public string? TenantTimeZoneId { get; init; }
     [JsonPropertyName("active_pump_modes")] public List<ScenarioPumpMode>? ActivePumpModes { get; init; }
+    [JsonPropertyName("active_pump_modes_unknown")] public bool? ActivePumpModesUnknown { get; init; }
     [JsonPropertyName("active_state_spans")] public List<ScenarioStateSpan>? ActiveStateSpans { get; init; }
+    [JsonPropertyName("active_state_spans_unknown")] public List<ScenarioStateSpanKey>? ActiveStateSpansUnknown { get; init; }
+    [JsonPropertyName("overrun_state_spans")] public List<ScenarioStateSpanKey>? OverrunStateSpans { get; init; }
     [JsonPropertyName("active_trackers")] public List<ScenarioTrackerReference>? ActiveTrackers { get; init; }
+    [JsonPropertyName("active_trackers_unknown")] public bool? ActiveTrackersUnknown { get; init; }
     [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
+    [JsonPropertyName("sleep_session_unknown")] public bool? SleepSessionUnknown { get; init; }
     [JsonPropertyName("sensor_state")] public ScenarioSensorState? SensorState { get; init; }
 }
 
@@ -234,7 +253,8 @@ public sealed record ScenarioActiveAlert(
     [property: JsonPropertyName("alert_id")] Guid AlertId,
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("triggered_at")] DateTime TriggeredAt,
-    [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt);
+    [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt,
+    [property: JsonPropertyName("unacknowledged_since")] DateTime? UnacknowledgedSince = null);
 
 public sealed record ScenarioTempBasal(
     [property: JsonPropertyName("rate")] decimal Rate,
@@ -252,6 +272,11 @@ public sealed record ScenarioDoNotDisturb(
 public sealed record ScenarioPumpMode(
     [property: JsonPropertyName("mode")] string Mode,
     [property: JsonPropertyName("started_at")] DateTime StartedAt);
+
+/// <summary>As <see cref="ScenarioStateSpan"/>, with no span: a key that has no answer.</summary>
+public sealed record ScenarioStateSpanKey(
+    [property: JsonPropertyName("category")] string Category,
+    [property: JsonPropertyName("state")] string? State = null);
 
 /// <summary>Category uses the PascalCase wire form of StateSpanCategory (<c>"Override"</c>, <c>"Sleep"</c>, …).</summary>
 public sealed record ScenarioStateSpan(
@@ -376,7 +401,18 @@ public sealed record ExpectedMetPoint(
     [property: JsonPropertyName("value")] decimal Value,
     [property: JsonPropertyName("limit")] decimal? Limit = null,
     [property: JsonPropertyName("limit_fact")] string? LimitFact = null,
-    [property: JsonPropertyName("limit_offset")] decimal? LimitOffset = null);
+    [property: JsonPropertyName("limit_offset")] decimal? LimitOffset = null)
+{
+    /// <summary>The points in the corpus shape, or null when there is none.</summary>
+    public static List<ExpectedMetPoint>? From(IReadOnlyList<AlertMetPoint> points) =>
+        points.Count == 0
+            ? null
+            : points.Select(p => new ExpectedMetPoint(
+                p.LeafId, Wire(p.Kind), p.Curve is { } curve ? Wire(curve) : null, p.OffsetMinutes, p.Value, p.Limit,
+                p.LimitFact is { } fact ? Wire(fact) : null, p.LimitOffset)).ToList();
+
+    private static string Wire<TEnum>(TEnum value) where TEnum : struct, Enum => JsonSerializer.Serialize(value).Trim('"');
+}
 
 public sealed record ExpectedClockAnomaly(
     [property: JsonPropertyName("fact")] string Fact,

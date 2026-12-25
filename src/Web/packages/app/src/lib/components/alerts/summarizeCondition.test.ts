@@ -692,17 +692,16 @@ describe("summarizeCondition", () => {
   it("gives wuchale a chip it can extract for every state of every leaf", () => {
     const both = [true, false];
     const stateSpans = Object.values(StateSpanCategory).flatMap((category) =>
-      both.map(
-        (is_active): ConditionNode => ({
-          type: "state_span_active",
-          state_span_active: { category, is_active },
-        })
-      )
+      both.map((is_active): ConditionNode => ({
+        type: "state_span_active",
+        state_span_active: { category, is_active },
+      }))
     );
     const pumpModes = Object.values(PumpModeState).flatMap((mode) =>
-      both.map(
-        (is_active): ConditionNode => ({ type: "pump_state", pump_state: { mode, is_active } })
-      )
+      both.map((is_active): ConditionNode => ({
+        type: "pump_state",
+        pump_state: { mode, is_active },
+      }))
     );
     const alertStates = ["firing", "unacknowledged", "acknowledged", "other"].map(
       (state): ConditionNode => ({
@@ -713,18 +712,18 @@ describe("summarizeCondition", () => {
     const trends = ["falling_fast", "falling", "flat", "rising", "rising_fast", "other"].map(
       (bucket): ConditionNode => ({ type: "trend", trend: { bucket } })
     );
-    const sleep = both.map(
-      (is_active): ConditionNode => ({
-        type: "sleep_session_active",
-        sleep_session_active: { is_active },
-      })
-    );
-    const buckets = Object.values(GlucoseBucket).map(
-      (bucket): ConditionNode => ({ type: "glucose_bucket", glucose_bucket: { buckets: [bucket] } })
-    );
-    const sensorStates = Object.values(SensorState).map(
-      (state): ConditionNode => ({ type: "sensor_state", sensor_state: { states: [state] } })
-    );
+    const sleep = both.map((is_active): ConditionNode => ({
+      type: "sleep_session_active",
+      sleep_session_active: { is_active },
+    }));
+    const buckets = Object.values(GlucoseBucket).map((bucket): ConditionNode => ({
+      type: "glucose_bucket",
+      glucose_bucket: { buckets: [bucket] },
+    }));
+    const sensorStates = Object.values(SensorState).map((state): ConditionNode => ({
+      type: "sensor_state",
+      sensor_state: { states: [state] },
+    }));
     const defaults = LEAF_FACTS.map((fact) => defaultPayload(fact.kind));
     const nodes = [
       ...defaults,

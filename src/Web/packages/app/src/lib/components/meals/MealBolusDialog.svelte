@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { randomUUID } from "#lib/utils/index.js";
   import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
   import type { MealEvent, Bolus, BolusType, PatientInsulin } from "#lib/api/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import BolusFormFields from "#lib/components/treatments/edit-dialog/BolusFormFields.svelte";
+  import RequestFields from "#lib/components/entries/RequestFields.svelte";
+  import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import {
     create as createBolusForm,
@@ -31,6 +34,9 @@
 
   let mode = $state<"list" | "edit">("list");
   let editingBolus = $state<Bolus | null>(null);
+  /** The id of the bolus being added, kept so that a save after a lost answer adds no second bolus. */
+  let newBolusId = $state(randomUUID());
+  let newBolusAttempted = $state(false);
   let isSaving = $state(false);
   let deletingBolusId = $state<string | null>(null);
   const deletion = useToastSubmission("Failed to delete bolus");
@@ -108,6 +114,8 @@
         isBasalInsulin: false,
       };
     } else {
+      newBolusId = randomUUID();
+      newBolusAttempted = false;
       editForm = {
         insulin: null,
         bolusType: undefined,
@@ -160,6 +168,7 @@
     class="hidden"
     {...activeForm.enhance(async ({ submit }) => {
       const submitted = await saving.run(submit);
+      newBolusAttempted = true;
       if (submitted && activeForm.result) {
         realtimeStore?.noteTreatmentWrite();
         toast.success(editingBolus ? "Bolus updated" : "Bolus added");
@@ -173,32 +182,22 @@
   >
     {#if editingBolus?.id}
       <input {...updateBolusForm.fields.id.as("hidden", editingBolus.id)} />
-      {#if editingBolus.timestamp}
-        <input {...updateBolusForm.fields.request.timestamp.as("hidden", editingBolus.timestamp)} />
-      {/if}
-      <input {...updateBolusForm.fields.request.insulin.as("hidden", editForm.insulin ?? 0)} />
-      <input {...updateBolusForm.fields.request.automatic.as("hidden", editForm.automatic)} />
-      {#if editForm.programmed != null}
-        <input {...updateBolusForm.fields.request.programmed.as("hidden", editForm.programmed)} />
-      {/if}
-      {#if editForm.delivered != null}
-        <input {...updateBolusForm.fields.request.delivered.as("hidden", editForm.delivered)} />
-      {/if}
-      {#if editForm.duration != null}
-        <input {...updateBolusForm.fields.request.duration.as("hidden", editForm.duration)} />
-      {/if}
-      {#if editForm.insulinType}
-        <input {...updateBolusForm.fields.request.insulinType.as("hidden", editForm.insulinType)} />
-      {/if}
-      {#if editForm.patientInsulinId}
-        <input
-          {...updateBolusForm.fields.request.patientInsulinId.as(
-            "hidden",
-            editForm.patientInsulinId
-          )}
-        />
-      {/if}
+      <RequestFields
+        fields={updateBolusForm.fields.request}
+        request={toUpdateRequest.bolus({
+          ...editingBolus,
+          insulin: editForm.insulin ?? 0,
+          programmed: editForm.programmed,
+          delivered: editForm.delivered,
+          duration: editForm.duration,
+          automatic: editForm.automatic,
+          insulinType: editForm.insulinType,
+          insulinContext: { patientInsulinId: editForm.patientInsulinId },
+        })}
+      />
     {:else}
+      <input {...createBolusForm.fields.recordId.as("hidden", newBolusId)} />
+      <input {...createBolusForm.fields.isRepeat.as("hidden", newBolusAttempted)} />
       <input
         {...createBolusForm.fields.timestamp.as(
           "hidden",
@@ -346,7 +345,7 @@
       {/if}
     {:else}
       <div class="space-y-4">
-        <BolusFormFields bind:form={editForm} {patientInsulins} />
+        <BolusFormFields bind:form={editForm} {patientInsulins} typeLocked={editingBolus != null} />
       </div>
 
       <div class="flex justify-end gap-2 pt-4">

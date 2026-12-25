@@ -16,6 +16,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// it is; the served <c>origin</c> and <c>originEvidence</c> echo fields change, and AAPS ignores them. A row that
     /// holds the origin already does not match, so running it again changes nothing.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets origin and origin_evidence of the AAPS FAKE_EXTENDED and SUPERBOLUS temp basals from their kept type. These are echo fields AAPS ignores; rate, duration, insulin and the identity columns are untouched.")]
     public partial class BackfillTempBasalOriginFromAapsType : Migration
     {
         internal const int PageSize = 20_000;

@@ -1,3 +1,8 @@
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Translations;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.API.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -10,11 +15,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Tests.Filters;
 
@@ -60,6 +68,36 @@ public class RefusalFilterTests
         problem.Extensions.Should().NotContainKey(ProblemCodeExtensions.CodeExtension);
     }
 
+    [Theory]
+    [MemberData(nameof(TypedInputRefusals))]
+    public void ATypedInputRefusal_Is400WithItsText(Exception refusal, string text)
+    {
+        var problem = ProblemOf(Run(refusal), 400);
+
+        problem.Title.Should().Be("Bad Request");
+        problem.Detail.Should().Be(text);
+    }
+
+    public static TheoryData<Exception, string> TypedInputRefusals => new()
+    {
+        { new FoodNameRequiredException(), "Name is required" },
+        { new ContributionRejectedException("The path is taken."), "The path is taken." },
+        { new TranslationDraftLimitExceededException("At most 5000 drafts per locale."), "At most 5000 drafts per locale." },
+        { new InvalidVerificationRequestException("'password' is both submitted and stored."), "'password' is both submitted and stored." },
+        {
+            new ReplayWindowTooLargeException(TimeSpan.FromDays(90), TimeSpan.FromDays(7)),
+            "Replay window of 2160.0 hours exceeds the maximum of 168.0 hours."
+        },
+        {
+            new ReplayStepLimitException(Guid.NewGuid(), "Night low", new InvalidOperationException("engine")),
+            "The rule \"Night low\" changes too often between two readings to replay."
+        },
+        {
+            new ReplayStepLimitException(Guid.NewGuid(), new string('n', 5000), new InvalidOperationException("engine")),
+            $"The rule \"{new string('n', 100)}\" changes too often between two readings to replay."
+        },
+    };
+
     [Fact]
     public void AConflictRefusal_Is409WithItsText()
     {
@@ -70,6 +108,17 @@ public class RefusalFilterTests
     }
 
     [Fact]
+    public void AHistoryClampRefusal_Is409WithItsText()
+    {
+        var refusal = new HistoryClampRefusalException();
+
+        var problem = ProblemOf(Run(refusal), 409);
+
+        problem.Title.Should().Be("Conflict");
+        problem.Detail.Should().Be(refusal.Message);
+    }
+
+    [Fact]
     public void MissingSecretEncryption_IsTheCoded400WithAFixedDetail()
     {
         var problem = ProblemOf(Run(new SecretEncryptionNotConfiguredException()), 400);
@@ -77,6 +126,18 @@ public class RefusalFilterTests
         problem.Title.Should().Be("Bad Request");
         problem.Detail.Should().Be(V4Problems.SecretEncryptionNotConfiguredDetail);
         problem.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(V4Problems.SecretEncryptionNotConfiguredCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AContendedTeamWrite_IsTheCoded409WithAFixedDetail(bool envelope)
+    {
+        var problem = ProblemOf(Run(new TeamWriteContendedException("probe", 5), envelope: envelope), 409);
+
+        problem.Title.Should().Be("Conflict");
+        problem.Detail.Should().Be("The team changed at the same time. Try again.");
+        problem.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(TeamProblemCodes.ChangedMeanwhile);
     }
 
     [Fact]

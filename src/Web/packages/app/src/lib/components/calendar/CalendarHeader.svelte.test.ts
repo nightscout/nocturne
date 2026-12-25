@@ -20,7 +20,7 @@ const MONTH_NAMES = [
 
 describe("CalendarHeader", () => {
   it("renders the Calendar title", async () => {
-    render(CalendarHeader, {
+    await render(CalendarHeader, {
       viewDate: new Date(2025, 5, 15), // June 2025
       viewMode: "tir",
       isCurrentMonth: true,
@@ -37,7 +37,7 @@ describe("CalendarHeader", () => {
   });
 
   it("shows the current month and year", async () => {
-    render(CalendarHeader, {
+    await render(CalendarHeader, {
       viewDate: new Date(2025, 5, 15), // June
       viewMode: "tir",
       isCurrentMonth: true,
@@ -55,7 +55,7 @@ describe("CalendarHeader", () => {
   });
 
   it("hides Today button when viewing current month", async () => {
-    render(CalendarHeader, {
+    await render(CalendarHeader, {
       viewDate: new Date(),
       viewMode: "tir",
       isCurrentMonth: true,
@@ -72,7 +72,7 @@ describe("CalendarHeader", () => {
   });
 
   it("shows Today button when not viewing current month", async () => {
-    render(CalendarHeader, {
+    await render(CalendarHeader, {
       viewDate: new Date(2024, 0, 1),
       viewMode: "tir",
       isCurrentMonth: false,
@@ -91,7 +91,7 @@ describe("CalendarHeader", () => {
   it("calls previousMonth when left arrow clicked", async () => {
     const prev = vi.fn();
 
-    render(CalendarHeader, {
+    await render(CalendarHeader, {
       viewDate: new Date(2025, 5, 15),
       viewMode: "tir",
       isCurrentMonth: false,
@@ -111,7 +111,7 @@ describe("CalendarHeader", () => {
   });
 
   it("renders TIR and Profile toggle options", async () => {
-    render(CalendarHeader, {
+    await render(CalendarHeader, {
       viewDate: new Date(2025, 5, 15),
       viewMode: "tir",
       isCurrentMonth: true,
@@ -129,7 +129,7 @@ describe("CalendarHeader", () => {
   });
 
   it("renders glucose color legend", async () => {
-    render(CalendarHeader, {
+    await render(CalendarHeader, {
       viewDate: new Date(2025, 5, 15),
       viewMode: "tir",
       isCurrentMonth: true,
@@ -161,7 +161,7 @@ describe("CalendarHeader", () => {
 
   it("shows profile mode explanation when in profile view", async () => {
     await atWidth(1024, async () => {
-      render(CalendarHeader, {
+      await render(CalendarHeader, {
         viewDate: new Date(2025, 5, 15),
         viewMode: "profile",
         isCurrentMonth: true,
@@ -181,7 +181,7 @@ describe("CalendarHeader", () => {
 
   it("shows click instruction", async () => {
     await atWidth(1024, async () => {
-      render(CalendarHeader, {
+      await render(CalendarHeader, {
         viewDate: new Date(2025, 5, 15),
         viewMode: "tir",
         isCurrentMonth: true,
@@ -200,7 +200,7 @@ describe("CalendarHeader", () => {
 
   it("hides the explanation and click instruction on a narrow header", async () => {
     await atWidth(390, async () => {
-      render(CalendarHeader, {
+      await render(CalendarHeader, {
         viewDate: new Date(2025, 5, 15),
         viewMode: "profile",
         isCurrentMonth: true,
@@ -232,7 +232,7 @@ describe("CalendarHeader", () => {
     };
 
     it("is off when the preference is off", async () => {
-      render(CalendarHeader, {
+      await render(CalendarHeader, {
         ...base,
         viewMode: "tir",
         showTirPercent: false,
@@ -243,7 +243,7 @@ describe("CalendarHeader", () => {
     });
 
     it("reflects an enabled preference", async () => {
-      render(CalendarHeader, {
+      await render(CalendarHeader, {
         ...base,
         viewMode: "tir",
         showTirPercent: true,
@@ -255,7 +255,7 @@ describe("CalendarHeader", () => {
 
     it("reports the new value when clicked", async () => {
       const setShowTirPercent = vi.fn();
-      render(CalendarHeader, {
+      await render(CalendarHeader, {
         ...base,
         viewMode: "tir",
         showTirPercent: false,
@@ -268,7 +268,7 @@ describe("CalendarHeader", () => {
     });
 
     it("is absent from the profile view, which has no bar to label", async () => {
-      render(CalendarHeader, {
+      await render(CalendarHeader, {
         ...base,
         viewMode: "profile",
         showTirPercent: true,

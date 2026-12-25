@@ -43,7 +43,7 @@ public enum ProfileActivationOrigin
 /// treatments; a connector's rows carry their upstream key in <see cref="SyncIdentifier"/> instead.
 /// </remarks>
 [JsonSchemaFlatten]
-public class ProfileActivation : V4RecordBase, IDeviceAttributed
+public class ProfileActivation : V4RecordBase, IDeviceAttributed, ISyncIdentified
 {
     /// <summary>
     /// The <see cref="IV4Record.AdditionalProperties"/> key an activation's notes are kept under, the

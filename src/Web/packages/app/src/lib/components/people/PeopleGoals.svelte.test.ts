@@ -7,6 +7,8 @@ import {
   GoalOutcome,
   GoalUncheckableReason,
   PeopleColumn,
+  PeopleSortColumn,
+  PeopleSortDirection,
   TenantOverviewGoalsState,
   type GoalView,
   type TenantOverviewGoals,
@@ -92,7 +94,7 @@ function reviewOf(people: TenantOverviewItem[], days: ReviewDays = 14): ReviewSt
 /** The Review lens's default columns, and the Goals column the viewer switches on. */
 const WITH_GOALS = withColumn("review", DEFAULT_COLUMNS.review, PeopleColumn.Goals, true);
 
-function renderReview(goals: TenantOverviewGoals | undefined, days: ReviewDays = 14) {
+async function renderReview(goals: TenantOverviewGoals | undefined, days: ReviewDays = 14) {
   const people = crowdWith(goals);
   return render(PeopleRoster, {
     props: { people, review: reviewOf(people, days), columns: WITH_GOALS },
@@ -108,7 +110,7 @@ beforeEach(async () => {
 describe("the Review lens", () => {
   it("shows no Goals column until the viewer switches it on", async () => {
     const people = crowdWith(goalsOf([missed, met], { met: 1, judged: 2 }));
-    render(PeopleRoster, { props: { people, review: reviewOf(people, 14) } });
+    await render(PeopleRoster, { props: { people, review: reviewOf(people, 14) } });
 
     await expect.element(row("Amy").getByTestId("review-bar")).toBeVisible();
     expect(page.getByRole("columnheader", { name: "Goals" }).elements()).toHaveLength(0);
@@ -129,7 +131,7 @@ describe("the Review lens", () => {
         )
       ),
     };
-    render(PeopleRoster, {
+    await render(PeopleRoster, {
       props: { people, review, columns: [PeopleColumn.Goals, PeopleColumn.Gmi, PeopleColumn.Wear] },
     });
 
@@ -139,29 +141,50 @@ describe("the Review lens", () => {
     expect(cells[1]?.getAttribute("aria-colspan")).toBe("2");
     await expect
       .element(amy.getByTestId("review-notice"))
-      .toHaveTextContent("No readings in this period.");
+      .toMatchTextContent("No readings in this period.");
   });
 
   it("names a Goals column", async () => {
-    renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
+    await renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
 
     await expect.element(page.getByRole("columnheader", { name: "Goals" })).toBeVisible();
   });
 
+  it("sorts by goals not met from the heading, the most first, and marks a sort by goals met as its own", async () => {
+    const people = crowdWith(goalsOf([missed, met], { met: 1, judged: 2 }));
+    const onSort = vi.fn();
+    const props = { people, review: reviewOf(people), columns: WITH_GOALS, onSort };
+    const screen = await render(PeopleRoster, { props });
+    const heading = page.getByRole("columnheader", { name: "Goals" });
+    await expect.element(heading).not.toHaveAttribute("aria-sort");
+
+    await page.getByRole("button", { name: "Goals, sort by goals not met" }).click();
+    expect(onSort).toHaveBeenLastCalledWith({
+      column: PeopleSortColumn.GoalsNotMet,
+      direction: PeopleSortDirection.Descending,
+    });
+
+    await screen.rerender({
+      ...props,
+      sort: { column: PeopleSortColumn.GoalsMet, direction: PeopleSortDirection.Ascending },
+    });
+    await expect.element(heading).toHaveAttribute("aria-sort", "ascending");
+  });
+
   it("states the met count in the Goals column, and leaves the time in ranges bar as it is", async () => {
-    renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
+    await renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
 
     const amy = row("Amy");
     await expect
       .element(amy.getByRole("img", { name: "1 of 2 goals met." }))
-      .toHaveTextContent("1 of 2");
+      .toMatchTextContent("1 of 2");
     await expect.element(amy.getByTestId("review-bar")).toBeVisible();
     expect(amy.getByTestId("goal-pin").elements()).toHaveLength(0);
     expect(amy.getByText("54%").elements()).toHaveLength(0);
   });
 
   it("says that each goal uses its own days, on the column and on the count", async () => {
-    renderReview(goalsOf([missed, met], { met: 1, judged: 2 }), 30);
+    await renderReview(goalsOf([missed, met], { met: 1, judged: 2 }), 30);
     const note = "Each goal uses its own number of days, not the period of this list.";
 
     await expect
@@ -193,11 +216,11 @@ describe("the Review lens", () => {
         )
       ),
     };
-    render(PeopleRoster, { props: { people, review, columns: WITH_GOALS } });
+    await render(PeopleRoster, { props: { people, review, columns: WITH_GOALS } });
 
     const amy = row("Amy");
     const notice = amy.getByTestId("review-notice");
-    await expect.element(notice).toHaveTextContent("No readings in this period.");
+    await expect.element(notice).toMatchTextContent("No readings in this period.");
     expect(notice.element().closest("[role=cell]")?.getAttribute("aria-colspan")).toBe(
       String(WITH_GOALS.indexOf(PeopleColumn.Goals))
     );
@@ -207,19 +230,19 @@ describe("the Review lens", () => {
     );
     expect(spanned, "the row's cells span every column the headings name").toBe(WITH_GOALS.length);
     await expect.element(amy.getByRole("img", { name: /^1 of 2 goals met\./ })).toBeVisible();
-    await expect.element(row("Ben").getByTestId("goals-count")).toHaveTextContent("None set");
+    await expect.element(row("Ben").getByTestId("goals-count")).toMatchTextContent("None set");
   });
 
   it("says None set for a person with no goals", async () => {
-    renderReview(goalsOf([missed], { judged: 1 }));
+    await renderReview(goalsOf([missed], { judged: 1 }));
 
     const ben = row("Ben");
     await expect.element(ben.getByTestId("review-bar")).toBeVisible();
-    await expect.element(ben.getByTestId("goals-count")).toHaveTextContent("None set");
+    await expect.element(ben.getByTestId("goals-count")).toMatchTextContent("None set");
   });
 
   it("keeps the met count of the goals' own days on a period of other days", async () => {
-    renderReview(goalsOf([missed], { judged: 1 }), 30);
+    await renderReview(goalsOf([missed], { judged: 1 }), 30);
 
     await expect.element(row("Amy").getByRole("img", { name: "0 of 1 goal met." })).toBeVisible();
   });
@@ -232,7 +255,7 @@ describe("the Review lens", () => {
       uncheckable: GoalUncheckableReason.MissingScope,
       missingScope: "therapy.read",
     });
-    renderReview(goalsOf([missed, met, unchecked], { met: 1, judged: 2, notJudged: 1 }));
+    await renderReview(goalsOf([missed, met, unchecked], { met: 1, judged: 2, notJudged: 1 }));
 
     const amy = row("Amy");
     await expect
@@ -248,20 +271,22 @@ describe("the Review lens", () => {
       ...missed,
       progress: makeProgress({ outcome: GoalOutcome.TooLittleData, coverage: 40 }),
     };
-    renderReview(goalsOf([thin], { notJudged: 1 }));
+    await renderReview(goalsOf([thin], { notJudged: 1 }));
 
-    await expect.element(row("Amy").getByTestId("goals-count")).toHaveTextContent("Not judged");
+    await expect.element(row("Amy").getByTestId("goals-count")).toMatchTextContent("Not judged");
   });
 
   it("shows the goals as loading while the API reads the figures", async () => {
     const waiting = { ...missed, progress: undefined };
-    renderReview(goalsOf([waiting], { state: TenantOverviewGoalsState.Pending, notJudged: 1 }));
+    await renderReview(
+      goalsOf([waiting], { state: TenantOverviewGoalsState.Pending, notJudged: 1 })
+    );
 
     await expect.element(row("Amy").getByText("Loading goals")).toBeInTheDocument();
   });
 
   it("shows no figure for goals that did not load", async () => {
-    renderReview(
+    await renderReview(
       goalsOf([{ ...missed, progress: undefined }], {
         state: TenantOverviewGoalsState.Failed,
         notJudged: 1,
@@ -274,7 +299,7 @@ describe("the Review lens", () => {
   });
 
   it("uses no outcome or severity colour for a missed goal", async () => {
-    renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
+    await renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
 
     const cell = row("Amy").getByTestId("review-goals");
     await expect.element(cell).toBeVisible();
@@ -288,7 +313,7 @@ describe("the Review lens", () => {
 
   it("states the goals count on a narrow screen with its label", async () => {
     await page.viewport(390, 800);
-    renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
+    await renderReview(goalsOf([missed, met], { met: 1, judged: 2 }));
 
     const cell = row("Amy").getByTestId("review-goals");
     await expect.element(cell.getByText("Goals", { exact: true })).toBeVisible();
@@ -297,7 +322,7 @@ describe("the Review lens", () => {
 
   it("says None set on a narrow screen for a person with no goals", async () => {
     await page.viewport(390, 800);
-    renderReview(goalsOf([missed], { judged: 1 }));
+    await renderReview(goalsOf([missed], { judged: 1 }));
 
     await expect
       .element(row("Ben").getByTestId("review-goals").getByText("None set"))
@@ -305,7 +330,7 @@ describe("the Review lens", () => {
   });
 
   it("shows a failure, not a blank, for a person whose reads failed", async () => {
-    renderReview(goalsOf([], { state: TenantOverviewGoalsState.Failed }));
+    await renderReview(goalsOf([], { state: TenantOverviewGoalsState.Failed }));
 
     await expect
       .element(row("Amy").getByTestId("goals-count"))
@@ -315,27 +340,27 @@ describe("the Review lens", () => {
 
 describe("the person panel's goals", () => {
   it("lists each goal with its value, distance and change", async () => {
-    render(PersonGoals, { props: { goals: goalsOf([missed, met], { met: 1, judged: 2 }) } });
+    await render(PersonGoals, { props: { goals: goalsOf([missed, met], { met: 1, judged: 2 }) } });
 
     const goals = page.getByTestId("person-goal");
     expect(goals.elements()).toHaveLength(2);
-    await expect.element(goals.nth(0)).toHaveTextContent("Time in consensus range");
-    await expect.element(goals.nth(0)).toHaveTextContent("At least 70%");
-    await expect.element(goals.nth(0).getByTestId("goal-figure")).toHaveTextContent(/^54$/);
+    await expect.element(goals.nth(0)).toMatchTextContent("Time in consensus range");
+    await expect.element(goals.nth(0)).toMatchTextContent("At least 70%");
+    await expect.element(goals.nth(0).getByTestId("goal-figure")).toMatchTextContent(/^54$/);
     await expect
       .element(goals.nth(0).getByTestId("goal-standing"))
-      .toHaveTextContent(/^Not met, 16 points below · Down 12 points$/);
+      .toMatchTextContent(/^Not met, 16 points below · Down 12 points$/);
     await expect
       .element(goals.nth(0))
-      .toHaveTextContent("16 points below the goal. Down 12 points from the previous 14 days.");
+      .toMatchTextContent("16 points below the goal. Down 12 points from the previous 14 days.");
     await expect
       .element(goals.nth(0).getByTestId("goal-pin"))
       .toHaveAttribute("data-head", "hollow");
-    await expect.element(goals.nth(1)).toHaveTextContent("At most 4%");
-    await expect.element(goals.nth(1).getByTestId("goal-figure")).toHaveTextContent(/^2\.5$/);
+    await expect.element(goals.nth(1)).toMatchTextContent("At most 4%");
+    await expect.element(goals.nth(1).getByTestId("goal-figure")).toMatchTextContent(/^2\.5$/);
     await expect
       .element(goals.nth(1).getByTestId("goal-standing"))
-      .toHaveTextContent(/^Met · Down 1 point$/);
+      .toMatchTextContent(/^Met · Down 1 point$/);
     await expect
       .element(goals.nth(1).getByTestId("goal-pin"))
       .toHaveAttribute("data-head", "filled");
@@ -343,7 +368,7 @@ describe("the person panel's goals", () => {
   });
 
   it("says that the goals did not load, not None set, for a read that failed with no goals", async () => {
-    render(PersonGoals, {
+    await render(PersonGoals, {
       props: { goals: goalsOf([], { state: TenantOverviewGoalsState.Failed }) },
     });
 
@@ -352,7 +377,7 @@ describe("the person panel's goals", () => {
   });
 
   it("says None set for a person with no goals", async () => {
-    render(PersonGoals, { props: { goals: goalsOf([]) } });
+    await render(PersonGoals, { props: { goals: goalsOf([]) } });
 
     await expect.element(page.getByText("None set")).toBeVisible();
     expect(page.getByTestId("person-goal").elements()).toHaveLength(0);
@@ -364,13 +389,13 @@ describe("the person panel's goals", () => {
       progress: undefined,
       uncheckable: GoalUncheckableReason.HistoryLimited,
     });
-    render(PersonGoals, {
+    await render(PersonGoals, {
       props: { goals: goalsOf([limited(missed), limited(met)], { notJudged: 2 }) },
     });
 
     await expect
       .element(page.getByTestId("person-goals-limited"))
-      .toHaveTextContent("24 hours only. Progress over a period is not available.");
+      .toMatchTextContent("24 hours only. Progress over a period is not available.");
     expect(page.getByText("24 hours only.", { exact: false }).elements()).toHaveLength(1);
     expect(page.getByTestId("person-goal").elements()).toHaveLength(2);
     expect(page.getByTestId("goal-standing").elements()).toHaveLength(0);
@@ -379,7 +404,9 @@ describe("the person panel's goals", () => {
     await expect
       .element(page.getByTestId("goal-pin").first())
       .toHaveAttribute("data-head", "dashed");
-    await expect.element(page.getByTestId("person-goal").first()).toHaveTextContent("At least 70%");
+    await expect
+      .element(page.getByTestId("person-goal").first())
+      .toMatchTextContent("At least 70%");
   });
 
   it("shows a reader without a fact's scope no progress for that goal, and the progress of the others", async () => {
@@ -392,25 +419,25 @@ describe("the person panel's goals", () => {
       uncheckable: GoalUncheckableReason.MissingScope,
       missingScope: "therapy.read",
     });
-    render(PersonGoals, {
+    await render(PersonGoals, {
       props: { goals: goalsOf([missed, unchecked], { judged: 1, notJudged: 1 }) },
     });
 
     const goals = page.getByTestId("person-goal");
-    await expect.element(goals.nth(0).getByTestId("goal-figure")).toHaveTextContent(/^54$/);
+    await expect.element(goals.nth(0).getByTestId("goal-figure")).toMatchTextContent(/^54$/);
     await expect
       .element(goals.nth(1).getByTestId("goal-standing"))
-      .toHaveTextContent("Progress is not available.");
+      .toMatchTextContent("Progress is not available.");
     expect(goals.nth(1).getByTestId("goal-figure").elements()).toHaveLength(0);
     expect(goals.nth(1).getByTestId("goal-pin-fill").elements()).toHaveLength(0);
     await expect
       .element(page.getByTestId("goals-not-judged"))
-      .toHaveTextContent("1 goal is not judged");
+      .toMatchTextContent("1 goal is not judged");
   });
 
   it("says the progress is loading while the API reads the figures, and that it did not load when it failed", async () => {
     const waiting = { ...missed, progress: undefined };
-    const view = render(PersonGoals, {
+    const view = await render(PersonGoals, {
       props: {
         goals: goalsOf([waiting], { state: TenantOverviewGoalsState.Pending, notJudged: 1 }),
       },
@@ -433,20 +460,20 @@ describe("the person panel's goals", () => {
         change: undefined,
       }),
     };
-    render(PersonGoals, { props: { goals: goalsOf([thin], { notJudged: 1 }) } });
+    await render(PersonGoals, { props: { goals: goalsOf([thin], { notJudged: 1 }) } });
 
     await expect
       .element(page.getByTestId("goal-standing"))
-      .toHaveTextContent(/^Too little data, 40% covered$/);
+      .toMatchTextContent(/^Too little data, 40% covered$/);
     await expect
       .element(page.getByTestId("person-goal"))
-      .toHaveTextContent("Too little data. The sensor data covers 40% of the last 14 days.");
+      .toMatchTextContent("Too little data. The sensor data covers 40% of the last 14 days.");
     expect(page.getByTestId("person-goal").element().textContent).not.toMatch(/Met|Not met/);
     await expect.element(page.getByTestId("goal-pin")).toHaveAttribute("data-head", "dashed");
   });
 
   it("opens each goal on the person's own Goals page", async () => {
-    render(PersonGoals, {
+    await render(PersonGoals, {
       props: {
         goals: goalsOf([missed, met], { met: 1, judged: 2 }),
         siteHref: "https://amy.nocturne.test/",
@@ -464,14 +491,14 @@ describe("the person panel's goals", () => {
   });
 
   it("links no goal for a person with no site to open", async () => {
-    render(PersonGoals, { props: { goals: goalsOf([missed], { judged: 1 }) } });
+    await render(PersonGoals, { props: { goals: goalsOf([missed], { judged: 1 }) } });
 
     await expect.element(page.getByTestId("person-goal")).toBeVisible();
     expect(page.getByTestId("person-goal-link").elements()).toHaveLength(0);
   });
 
   it("says the reader has no access when the read carries no goals", async () => {
-    render(PersonGoals, { props: { goals: undefined } });
+    await render(PersonGoals, { props: { goals: undefined } });
 
     await expect
       .element(page.getByText("You do not have access to this person's reports."))

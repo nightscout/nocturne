@@ -55,7 +55,9 @@ public class IobResult
     [JsonIgnore]
     public double? DeviceBasaliob { get; set; }
 
-    /// <summary>Most recent <see cref="Bolus"/>.</summary>
+    /// <summary>
+    /// The newest bolus that still acts, or whose action time is unknown, as Nightscout names it; null when none does.
+    /// </summary>
     public Bolus? LastBolus { get; set; }
 
     /// <summary>Source of the IOB calculation (e.g., "iob", "openaps").</summary>
@@ -66,6 +68,14 @@ public class IobResult
     /// <summary>Whether <see cref="Iob"/> is a device's own total rather than a calculation, zero included.</summary>
     [JsonIgnore]
     public bool ReportedByDevice { get; set; }
+
+    /// <summary>The algorithm behind a device's own total; null for a calculation and for a pump's total.</summary>
+    [JsonIgnore]
+    public AidAlgorithm? DeviceAlgorithm { get; set; }
+
+    /// <summary>The last instant a device's own total holds, in Unix milliseconds; null for a calculation.</summary>
+    [JsonIgnore]
+    public long? DeviceHoldsUntil { get; set; }
 
     /// <summary>Timestamp of the IOB calculation (Unix milliseconds).</summary>
     public long? Mills { get; set; }
@@ -87,6 +97,13 @@ public class IobResult
     /// reports it. Null on a calculated result.
     /// </summary>
     public double? TreatmentIob { get; set; }
+
+    /// <summary>
+    /// Whether a calculated <see cref="Iob"/> counts an extended bolus as given at its start, because its parts or
+    /// length are not known (<see cref="Bolus.ImmediateInsulin"/>, <see cref="Bolus.Duration"/>).
+    /// </summary>
+    [JsonIgnore]
+    public bool ExtendedBolusCountedWhole { get; set; }
 
     /// <summary>
     /// <see cref="Iob"/> by Nightscout's <c>utils.toFixed</c>: "0" for zero, else

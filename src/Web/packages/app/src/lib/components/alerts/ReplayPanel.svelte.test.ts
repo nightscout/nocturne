@@ -21,20 +21,20 @@ describe("ReplayPanel", () => {
   });
 
   it("asks the user to try again when the replay fails for no stated reason", async () => {
-    render(ReplayPanel, {});
+    await render(ReplayPanel, {});
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Failed to run replay. Try again.");
+      .toMatchTextContent("Failed to run replay. Try again.");
   });
 
   it("shows the reason the server gave for refusing the replay", async () => {
     replayFailure.error = { status: 400, body: { message: "The window is longer than 7 days." } };
 
-    render(ReplayPanel, {});
+    await render(ReplayPanel, {});
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("The window is longer than 7 days.");
+      .toMatchTextContent("The window is longer than 7 days.");
   });
 });

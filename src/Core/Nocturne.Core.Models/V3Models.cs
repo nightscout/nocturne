@@ -50,12 +50,12 @@ public class V3QueryParameters
     public List<V3FilterCriteria> FilterCriteria { get; set; } = new();
 
     /// <summary>
-    /// If-Modified-Since header value
+    /// The <c>if-modified-since</c> query parameter of a search
     /// </summary>
     public DateTimeOffset? IfModifiedSince { get; set; }
 
     /// <summary>
-    /// If-None-Match header value (ETag)
+    /// The <c>if-none-match</c> query parameter of a search (an ETag)
     /// </summary>
     public string? IfNoneMatch { get; set; }
 }

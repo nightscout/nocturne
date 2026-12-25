@@ -47,7 +47,7 @@ public class SourceOwnedDataRepositoryTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private SourceOwnedDataRepository Repository() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), User(), _changes.Object);
+        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), User(), Mock.Of<IStatusOverrideKeeper>(), _changes.Object);
 
     private NocturneDbContext Context() => _db.CreateContext(_tenant);
 
@@ -344,8 +344,9 @@ public class SourceOwnedDataRepositoryTests : IDisposable
 
         var stats = await Repository().StatsBySourceAsync(Source, Now.AddHours(-24), CancellationToken.None);
 
-        stats.Single(s => s.DataType == SourceDataTypes.Boluses).Should().Be(
-            new SourceTypeStats(SourceDataTypes.Boluses, 2, 1));
+        var boluses = stats.Single(s => s.DataType == SourceDataTypes.Boluses);
+        (boluses.Count, boluses.CountLast24Hours).Should().Be((2, 1));
+        boluses.Latest.Should().BeCloseTo(Now.AddHours(-1), TimeSpan.FromMilliseconds(1));
         var spans = stats.Single(s => s.DataType == SourceDataTypes.StateSpans);
         spans.Count.Should().Be(1);
         spans.CountLast24Hours.Should().Be(0);
@@ -402,6 +403,36 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         rows.Single(r => r.LegacyId == "mine").ByUser.Should().BeFalse();
         rows.Single(r => r.LegacyId == "theirs").ByUser.Should().BeTrue();
         (await db.MutationAuditLog.CountAsync(a => a.Action == "allow_reimport")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ALongNameCountsPurgesAndReleasesTheSpansStoredUnderItsCut()
+    {
+        var device = "loop://".PadRight(80, 'x');
+        SeedSpan(device[..50], Now);
+        SeedSpan(Other, Now);
+        await using (var seed = Context())
+        {
+            seed.RecreationBlocks.Add(new RecreationBlockEntity
+            {
+                TenantId = _tenant,
+                RecordTable = seed.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!,
+                KeyKind = RecreationBlockKind.LegacyId,
+                Key = "erased",
+                DataSource = device[..50],
+                DeletedAt = Now,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var counts = await Repository().CountsBySourceAsync(device, CancellationToken.None);
+        await Repository().SoftDeleteAsync(RecordSelector.ForSource(device), CancellationToken.None);
+        await Repository().AllowReimportAsync(RecordSelector.ForSource(device), CancellationToken.None);
+
+        counts[SourceDataTypes.StateSpans].Should().Be(1);
+        await using var db = Context();
+        (await db.StateSpans.Select(s => s.Source).ToListAsync()).Should().Equal(Other);
+        (await db.RecreationBlocks.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]

@@ -11,9 +11,14 @@ export function reportGlucoseStops(
   t: ReportThresholds,
   mode: Exclude<LineColorMode, typeof LineColorMode.Single>,
   yScale: (value: number) => number,
-  height: number,
+  height: number
 ): GradientStop[] {
   const f = t.mgdlPerUnit;
-  const mgdl = { veryLow: t.veryLow * f, low: t.low * f, high: t.high * f, veryHigh: t.veryHigh * f };
+  const mgdl = {
+    veryLow: t.veryLow * f,
+    low: t.low * f,
+    high: t.high * f,
+    veryHigh: t.veryHigh * f,
+  };
   return lineStopsFor(mode, mgdl, (value) => yScale(value / f), height) ?? [];
 }

@@ -177,9 +177,17 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     {
         public List<Profile> Created { get; } = [];
 
+        public List<Profile> Updated { get; } = [];
+
         public Task OnCreatedAsync(IReadOnlyList<Profile> items, CancellationToken ct = default)
         {
             Created.AddRange(items);
+            return Task.CompletedTask;
+        }
+
+        public Task OnUpdatedAsync(Profile item, CancellationToken ct = default)
+        {
+            Updated.Add(item);
             return Task.CompletedTask;
         }
     }
@@ -251,8 +259,7 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
         CreatePath path, string storedId, bool underServedId)
     {
         var client = CreateAuthenticatedClient();
-        (await client.PostAsJsonAsync("/api/v1/profile", Document(storedId, TimeSpan.FromHours(3), "Default", "Weekend")))
-            .StatusCode.Should().Be(HttpStatusCode.OK);
+        await SendAsync(CreatePath.SocketDbAdd, client, Document(storedId, TimeSpan.FromHours(3), "Default", "Weekend"));
 
         await SendAsync(path, client, Document(underServedId ? ServedAs(storedId) : storedId, TimeSpan.FromHours(2), "Default"));
 
@@ -266,8 +273,7 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     public async Task AResentDocument_UnderTheIdADeletedOneWasServedAs_RecreatesNothing(CreatePath path, string deletedId)
     {
         var client = await SeedAsync();
-        (await client.PostAsJsonAsync("/api/v1/profile", Document(deletedId, TimeSpan.FromHours(5), "Default")))
-            .StatusCode.Should().Be(HttpStatusCode.OK);
+        await SendAsync(CreatePath.SocketDbAdd, client, Document(deletedId, TimeSpan.FromHours(5), "Default"));
         (await client.DeleteAsync($"/api/v1/profile/{ServedAs(deletedId)}")).StatusCode.Should().Be(HttpStatusCode.OK);
 
         await SendAsync(path, client, Document(ServedAs(deletedId), TimeSpan.FromHours(1), "Default"));
@@ -282,8 +288,7 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     public async Task APutUnderTheIdADeletedDocumentWasServedAs_IsRefused_AndInsertsNoCopy(string deletedId)
     {
         var client = await SeedAsync();
-        (await client.PostAsJsonAsync("/api/v1/profile", Document(deletedId, TimeSpan.FromHours(5), "Default")))
-            .StatusCode.Should().Be(HttpStatusCode.OK);
+        await SendAsync(CreatePath.SocketDbAdd, client, Document(deletedId, TimeSpan.FromHours(5), "Default"));
         (await client.DeleteAsync($"/api/v1/profile/{ServedAs(deletedId)}")).StatusCode.Should().Be(HttpStatusCode.OK);
         var sent = Document(ServedAs(deletedId), TimeSpan.FromHours(1), "Default");
 
@@ -554,7 +559,7 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     [InlineData(CreatePath.V3Array)]
     public async Task AResentDocument_WhoseRowHadALegacyIdWithNoColon_AndWasErased_RecreatesNothing(CreatePath path)
     {
-        const string plain = "plainid";
+        const string plain = "5f8d0c1e8a7b4c3d9e5f0a04";
         var client = CreateAuthenticatedClient();
         await CreateV4RowAsync(client, plain);
         (await client.PostAsJsonAsync("/api/v1/profile", Document(Kept, TimeSpan.FromHours(3), "Default")))
@@ -812,7 +817,9 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
             : await service.ReplaceProfilesAsync([withStores, last], RemoteControlStamp.DocumentTime);
 
         written.Should().HaveCount(2);
-        events.Created.Should().ContainSingle().Which.Should().BeSameAs(last);
+        events.Created.Should().ContainSingle("the document is new here, and its two versions are written as one")
+            .Which.Store.Keys.Should().Equal(["Default"], "the event carries the document as stored, the last version");
+        events.Updated.Should().BeEmpty();
         (await StoredStoresAsync())[Kept].Should().Equal("Default");
 
         var noStore = Version("Default");
@@ -822,7 +829,8 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
             scope.ServiceProvider, (IDataEventSink<Profile>)announced);
         var kept = Version("Default");
         await second.CreateProfilesAsync([kept, noStore]);
-        announced.Created.Should().ContainSingle().Which.Should().BeSameAs(kept);
+        announced.Created.Should().BeEmpty("the document is stored, so a create of it settles as an update");
+        announced.Updated.Should().ContainSingle().Which.Store.Keys.Should().Equal(["Default"]);
     }
 
     [Fact]

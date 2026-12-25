@@ -83,11 +83,6 @@ internal sealed class TempBasalEntityConfiguration : IEntityTypeConfiguration<Te
     public void Configure(EntityTypeBuilder<TempBasalEntity> entity)
     {
         entity
-            .HasIndex(e => e.Timestamp)
-            .HasDatabaseName("ix_temp_basals_start_timestamp")
-            .IsDescending();
-
-        entity
             .HasOne<DeviceEntity>()
             .WithMany()
             .HasForeignKey(e => e.DeviceId)

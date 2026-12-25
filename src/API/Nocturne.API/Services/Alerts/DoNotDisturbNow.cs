@@ -5,8 +5,11 @@ using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Services.Alerts;
 
-/// <summary>A tenant zone id a caller already read, so the read is not repeated. Null means none is set.</summary>
-public readonly record struct KnownZone(string? Id);
+/// <summary>
+/// A tenant zone id a caller already read, so the read is not repeated. Null means none is set, or, when
+/// <paramref name="Unread"/>, that the read failed.
+/// </summary>
+public readonly record struct KnownZone(string? Id, bool Unread = false);
 
 /// <summary>Whether a failed tenant zone read throws or reads the schedule in UTC.</summary>
 public enum ZoneFailure
@@ -23,11 +26,13 @@ public enum ZoneFailure
 /// <param name="ScheduleActive">The recurring schedule is in effect.</param>
 /// <param name="ManualWindow">The earliest-started manual all-scope window in effect, or null.</param>
 /// <param name="ZoneId">The zone id the schedule was read in. Null when none is set, the read failed, or the schedule is off and no zone was handed in, so none was read.</param>
+/// <param name="ZoneUnread">The schedule was read in UTC because the zone read failed, so whether it is in effect is a guess.</param>
 public sealed record DoNotDisturbState(
     DndResolution Resolution,
     bool ScheduleActive,
     DndWindowSnapshot? ManualWindow,
-    string? ZoneId)
+    string? ZoneId,
+    bool ZoneUnread = false)
 {
     public bool ManualActive => ManualWindow is not null;
 
@@ -69,11 +74,10 @@ public sealed class DoNotDisturbNow(
         CancellationToken ct = default)
     {
         settings ??= await alertSettings.GetAsync(ct);
-        var zoneId = knownZone is { } known ? known.Id
-            : settings.DndScheduleEnabled ? await ReadZoneAsync(zoneFailure, ct)
-            : null;
+        var zone = knownZone
+            ?? (settings.DndScheduleEnabled ? await ReadZoneAsync(zoneFailure, ct) : default);
 
-        var scheduled = settings.Resolve(nowUtc, zoneId);
+        var scheduled = settings.Resolve(nowUtc, zone.Id);
         var snapshots = await windows.GetUnexpiredSnapshotsAsync(nowUtc, ct);
         var resolution = DndWindowResolver.Resolve(snapshots, nowUtc, receiptGated: false, scheduled);
 
@@ -81,19 +85,19 @@ public sealed class DoNotDisturbNow(
             .Where(w => w.Scope == DndScope.All && w.IsActiveAt(nowUtc))
             .MinBy(w => w.StartedAt);
 
-        return new DoNotDisturbState(resolution, scheduled is not null, manual, zoneId);
+        return new DoNotDisturbState(resolution, scheduled is not null, manual, zone.Id, zone.Unread && settings.DndScheduleEnabled);
     }
 
-    private async Task<string?> ReadZoneAsync(ZoneFailure zoneFailure, CancellationToken ct)
+    private async Task<KnownZone> ReadZoneAsync(ZoneFailure zoneFailure, CancellationToken ct)
     {
         try
         {
-            return await therapySettings.GetTimezoneAsync(ct: ct);
+            return new KnownZone(await therapySettings.GetTimezoneAsync(ct: ct));
         }
         catch (Exception ex) when (zoneFailure == ZoneFailure.FallBackToUtc && CallerCancellation.IsNot(ex, ct))
         {
             logger.LogWarning(ex, "Failed to resolve tenant timezone for DND scheduling; scheduled window will fall back to UTC");
-            return null;
+            return new KnownZone(null, Unread: true);
         }
     }
 }

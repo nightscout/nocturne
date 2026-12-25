@@ -195,6 +195,13 @@ public class ConnectorRegistrationAttribute(
     public ConnectorStateSlots KeptOutPurgeClears { get; set; } = ConnectorStateSlots.Resume;
 
     /// <summary>
+    ///     Whether the source can give the answer the connector reads as refused credentials when the
+    ///     credentials are right, or is not known to give it for wrong ones. A <c>ConnectorSignInHold</c>
+    ///     then asks once more before it waits for the person.
+    /// </summary>
+    public bool RefusalIsUnproven { get; set; }
+
+    /// <summary>
     ///     Supported data types for this connector.
     /// </summary>
     public SyncDataType[] SupportedDataTypes { get; set; } = [SyncDataType.Glucose];

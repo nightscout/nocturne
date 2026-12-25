@@ -23,7 +23,7 @@ function bands(container: HTMLElement) {
 
 describe("TemporaryTargetTrack", () => {
   it("draws one band per temporary target across its span", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       from,
       to,
       spans: [span("eating-soon", 0, 45, 72, 72), span("range", 60, 120, 90, 110)],
@@ -37,7 +37,7 @@ describe("TemporaryTargetTrack", () => {
   });
 
   it("still draws a single-value target, which has no height", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       from,
       to,
       spans: [span("eating-soon", 0, 45, 72, 72)],
@@ -50,7 +50,7 @@ describe("TemporaryTargetTrack", () => {
   });
 
   it("draws a higher target higher, at the same height as a glucose rule", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       from,
       to,
       spans: [span("low", 0, 30, 72, 72), span("high", 30, 60, 200, 200)],
@@ -65,7 +65,7 @@ describe("TemporaryTargetTrack", () => {
   });
 
   it("skips targets outside the chart's x domain", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       from,
       to,
       spans: [span("inside", 0, 45, 90, 90), span("after", 150, 180, 90, 90)],
@@ -75,7 +75,7 @@ describe("TemporaryTargetTrack", () => {
   });
 
   it("draws nothing without temporary targets", async () => {
-    const { container } = render(Harness, { from, to, spans: [] });
+    const { container } = await render(Harness, { from, to, spans: [] });
     expect(bands(container)).toHaveLength(0);
   });
 });

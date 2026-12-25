@@ -171,6 +171,13 @@ public class SleepSession
     public string? OriginalId { get; set; }
 
     /// <summary>
+    /// The connector that publishes the session, as itself or as an activity (<see cref="Activity.DataSource"/>). It is
+    /// not a field of the sleep session API.
+    /// </summary>
+    [JsonIgnore]
+    public string? DataSource { get; set; }
+
+    /// <summary>
     /// Source-specific metadata (stored as JSON).
     /// </summary>
     [JsonPropertyName("metadata")]

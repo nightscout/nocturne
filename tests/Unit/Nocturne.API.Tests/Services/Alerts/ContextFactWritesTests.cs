@@ -163,7 +163,6 @@ public class ContextFactWritesTests
     }
 
     [Theory]
-    [InlineData(typeof(StateSpan), ContextFactWrites.StateSpans)]
     [InlineData(typeof(TrackerDefinition), ContextFactWrites.Trackers)]
     [InlineData(typeof(TrackerInstance), ContextFactWrites.Trackers)]
     [InlineData(typeof(SleepSession), ContextFactWrites.Sleep)]
@@ -173,6 +172,11 @@ public class ContextFactWritesTests
     [InlineData(typeof(TenantAlertSettingsSnapshot), ContextFactWrites.DoNotDisturb)]
     public void AWriteOfAStoreWithNoV4RecordMovesOnlyItsFact(Type recordType, string fact) =>
         ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts.Should().BeEquivalentTo([fact]);
+
+    [Fact]
+    public void AStateSpanWriteAlsoMovesTheTempBasalASuspensionIs() =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(StateSpan)])).Facts
+            .Should().BeEquivalentTo([ContextFactWrites.StateSpans, ContextFactWrites.Insulin]);
 
     [Fact]
     public void AnUnknownFactIsNeverWaitedFor() =>

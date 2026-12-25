@@ -28,7 +28,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
         var repo = scope.ServiceProvider.GetRequiredService<IApsSnapshotRepository>();
         await SeedAsync(repo);
 
-        var cycles = await repo.GetLoopCyclesAsync(Start, Start.AddMinutes(20));
+        var cycles = await repo.GetSuggestedLoopCyclesAsync(Start, Start.AddMinutes(20));
 
         cycles.Select(c => c.Timestamp).Should().BeInAscendingOrder("rows seeded newest-first come back oldest-first")
             .And.Equal(
@@ -46,6 +46,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
         capped.LimitReason.Should().Be(CappedReason);
 
         var held = cycles[2];
+        held.ClosedLoop.Should().BeFalse();
         held.HasReason.Should().BeTrue();
         held.SuggestedChange.Should().BeFalse("it asked for neither a temp nor a microbolus");
         held.LimitReason.Should().BeNull("its reason names no limit");
@@ -73,7 +74,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
         var repo = new ApsSnapshotRepository(
             new TestNocturneDbContextFactory(ctx), new SystemAuditContext(), NullLogger<ApsSnapshotRepository>.Instance);
 
-        (await repo.GetLoopCyclesAsync(Start, Start.AddMinutes(20))).Should().HaveCount(6);
+        (await repo.GetSuggestedLoopCyclesAsync(Start, Start.AddMinutes(20))).Should().HaveCount(6);
 
         var select = statements.All.Should().ContainSingle(s => s.StartsWith("SELECT"),
             "the cycles in the window and one beyond each end come in one round trip").Subject;
@@ -87,6 +88,30 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
         System.Text.RegularExpressions.Regex.Matches(select, @"jsonb_extract_path_text\([a-z0-9]+\.suggested_json, 'reason'\)")
             .Count.Should().Be(3, "each part of the union reads the reason once per row: {0}", select);
         System.Text.RegularExpressions.Regex.Matches(select, @"\?\|").Count.Should().Be(3, "and tests the keys once: {0}", select);
+    }
+
+    [Fact]
+    public async Task The_plain_read_returns_the_same_cycles_and_never_opens_the_suggestion()
+    {
+        var tenant = Guid.NewGuid();
+        using (var scope = await fixture.BeginTenantScopeAsync(tenant))
+            await SeedAsync(scope.ServiceProvider.GetRequiredService<IApsSnapshotRepository>());
+
+        await using var conn = new NpgsqlConnection(fixture.AppConnectionString);
+        await conn.OpenAsync();
+        await conn.PinTenantAsync(tenant);
+        var statements = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, statements);
+        var repo = new ApsSnapshotRepository(
+            new TestNocturneDbContextFactory(ctx), new SystemAuditContext(), NullLogger<ApsSnapshotRepository>.Instance);
+
+        var plain = await repo.GetLoopCyclesAsync(Start, Start.AddMinutes(20));
+
+        statements.All.Should().ContainSingle(s => s.StartsWith("SELECT"))
+            .Which.Should().NotContain("suggested_json");
+        plain.Should().HaveCount(6).And.BeEquivalentTo(
+            await repo.GetSuggestedLoopCyclesAsync(Start, Start.AddMinutes(20)),
+            options => options.WithStrictOrdering().ExcludingMissingMembers());
     }
 
     private static async Task SeedAsync(IApsSnapshotRepository repo)
@@ -110,7 +135,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
             },
             new ApsSnapshot
             {
-                Timestamp = Start.AddMinutes(5), AidAlgorithm = AidAlgorithm.AndroidAps, Enacted = false,
+                Timestamp = Start.AddMinutes(5), AidAlgorithm = AidAlgorithm.AndroidAps, Enacted = false, ClosedLoop = false,
                 DataSource = "loop-cycle-test",
                 SuggestedJson = "{\"reason\":\"Eventual BG 110 > 100, temp 2.4 >~ req 2.3U/hr. \",\"bg\":110}",
             },

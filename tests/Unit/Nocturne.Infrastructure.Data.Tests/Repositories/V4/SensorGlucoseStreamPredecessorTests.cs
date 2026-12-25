@@ -44,7 +44,7 @@ public class SensorGlucoseStreamPredecessorTests : IDisposable
             new TestNocturneDbContextFactory(_context),
             DeduplicationModules.Linker(dedupContext.AsFactory()),
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance);
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
     }
 
     public void Dispose()

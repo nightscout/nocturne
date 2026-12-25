@@ -106,7 +106,7 @@ public class GoogleHealthTests : IDisposable
             .ReturnsAsync(Array.Empty<ConnectorFoodEntry>());
         var nutrition = new GoogleHealthNutritionWriter(
             foods.Object, Mock.Of<IConnectorFoodEntryService>(), Mock.Of<IMealMatchingService>(), Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(), Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(),
+            Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(), Mock.Of<ITenantAccessor>(), new AuditContext(),
             new FakeTimeProvider(now), NullLogger<GoogleHealthNutritionWriter>.Instance);
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
             Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), nutrition, Records(db), SleepSessions(db), TenantOf(db), new FakeTimeProvider(now), NullLogger<GoogleHealthReadingWriter>.Instance);
@@ -925,7 +925,7 @@ public class GoogleHealthTests : IDisposable
     }
 
     [Fact]
-    public async Task Status_reads_the_error_code_off_the_stored_reason_and_its_data_types_off_the_detail()
+    public async Task Status_reads_the_error_code_and_its_data_types_off_the_stored_reason_and_never_off_the_detail()
     {
         var store = new TestConnectorStore();
         var service = Service(store, new StubHandler(_ => throw new InvalidOperationException("No Google request expected")), Guid.NewGuid());
@@ -949,7 +949,11 @@ public class GoogleHealthTests : IDisposable
         var labelled = await service.StatusAsync(default);
         Assert.Equal("rate_limited", labelled.ErrorCode);
         Assert.Equal(ConnectorSyncReason.GoogleHealthRateLimited, labelled.ErrorReason);
-        Assert.Equal(["steps"], labelled.ErrorDataTypes);
+        Assert.Empty(labelled.ErrorDataTypes);
+
+        store.State.Vendor[GoogleHealthState.FailedTypes] =
+            GoogleHealthFailedTypes.Of(ConnectorSyncReason.GoogleHealthRateLimited, ["steps"])!;
+        Assert.Equal(["steps"], (await service.StatusAsync(default)).ErrorDataTypes);
 
         await store.Configurations.UpdateHealthStateAsync("GoogleHealth", lastSyncAttempt: at,
             lastSuccessfulSync: null, lastErrorMessage: "account_mismatch",
@@ -957,6 +961,7 @@ public class GoogleHealthTests : IDisposable
         var mismatch = await service.StatusAsync(default);
         Assert.Equal("account_mismatch", mismatch.ErrorCode);
         Assert.Equal(ConnectorSyncReason.GoogleHealthAccountMismatch, mismatch.ErrorReason);
+        Assert.Empty(mismatch.ErrorDataTypes);
     }
 
     [Fact]
@@ -1832,10 +1837,13 @@ public class GoogleHealthTests : IDisposable
         });
         var service = Service(store, handler, Guid.NewGuid());
         await ConnectAsync(service);
+        store.State.Vendor[GoogleHealthState.FailedTypes] =
+            GoogleHealthFailedTypes.Of(ConnectorSyncReason.GoogleHealthAccountMismatch, ["steps"])!;
 
         var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
 
         Assert.Equal("account_mismatch", error.Message);
+        Assert.False(store.State.Vendor.ContainsKey(GoogleHealthState.FailedTypes));
         Assert.Equal("refresh-1", store.Secrets["refreshToken"]);
         Assert.Contains(revoked, body => body.Contains("refresh-2", StringComparison.Ordinal));
     }
@@ -2577,7 +2585,7 @@ public class GoogleHealthTests : IDisposable
     private static GoogleHealthNutritionWriter Nutrition() => new(
         Mock.Of<IConnectorFoodEntryRepository>(), Mock.Of<IConnectorFoodEntryService>(), Mock.Of<IMealMatchingService>(),
         Mock.Of<ICarbIntakeRepository>(r => r.GetWrittenByAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyList<CarbIntake>>(Array.Empty<CarbIntake>())), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
-        Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance);
+        Mock.Of<ITenantAccessor>(), new AuditContext(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance);
 
     private static SleepSessionRepository SleepSessions(NocturneDbContext db) => new(db.AsFactory(), time: TimeProvider.System);
 }

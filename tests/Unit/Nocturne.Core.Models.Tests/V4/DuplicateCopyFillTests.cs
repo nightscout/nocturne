@@ -62,11 +62,13 @@ public class DuplicateCopyFillTests
             Mgdl = 118,
             Quality = SensorGlucoseQuality.Valid,
             SensorStatus = "G7:Errors/info2",
+            OutsideSensorRange = SensorRangeSide.Above,
             Noise = 2,
         }]);
 
         primary.Quality.Should().BeNull();
         primary.SensorStatus.Should().BeNull();
+        primary.OutsideSensorRange.Should().BeNull("the copy says it of its own value");
         primary.Noise.Should().Be(2);
     }
 

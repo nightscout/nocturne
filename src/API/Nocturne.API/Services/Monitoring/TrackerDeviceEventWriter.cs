@@ -24,6 +24,19 @@ public sealed class TrackerDeviceEventWriter(
     IPatientDeviceStamper deviceStamper,
     ILogger<TrackerDeviceEventWriter> logger)
 {
+    private const string StartSuffix = ":start";
+
+    /// <summary>The sync identifier of the event that records the manual start of <paramref name="runId"/>.</summary>
+    public static string StartKey(Guid runId) => $"{runId}{StartSuffix}";
+
+    /// <summary>The run whose manual start <paramref name="deviceEvent"/> records, or null when it records none.</summary>
+    public static Guid? RunStartedBy(DeviceEvent deviceEvent) =>
+        deviceEvent is { DataSource: DataSources.Tracker, SyncIdentifier: { } key }
+        && key.EndsWith(StartSuffix, StringComparison.Ordinal)
+        && Guid.TryParse(key.AsSpan(0, key.Length - StartSuffix.Length), out var runId)
+            ? runId
+            : null;
+
     /// <summary>
     /// Writes the device event <paramref name="eventType"/> names at <paramref name="at"/>, keyed on
     /// <paramref name="syncIdentifier"/>. Writes nothing for no name, or for a name with no device
@@ -35,16 +48,17 @@ public sealed class TrackerDeviceEventWriter(
     /// the start or completion it records is already committed, and failing the request would invite a
     /// retry that starts a second run.
     /// </remarks>
-    public async Task WriteAsync(
+    /// <returns>The event's id, or null when none was written.</returns>
+    public async Task<Guid?> WriteAsync(
         string? eventType, DateTime at, string? notes, string syncIdentifier, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(eventType))
-            return;
+            return null;
 
         if (!TreatmentTypeMaps.DeviceEventTypeMap.TryGetValue(eventType.Trim(), out var type))
         {
             logger.LogDebug("Tracker event type {EventType} is not a device event; none written", eventType);
-            return;
+            return null;
         }
 
         var deviceEvent = new DeviceEvent
@@ -58,11 +72,12 @@ public sealed class TrackerDeviceEventWriter(
         try
         {
             await deviceStamper.StampAsync([deviceEvent], DeviceAttributionCategories.DeviceEvent(type), batchSource: null, ct);
-            await deviceEvents.CreateAsync(deviceEvent, WriteOrigin.Live, ct);
+            return (await deviceEvents.CreateAsync(deviceEvent, WriteOrigin.Live, ct)).Id;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Tracker device event {SyncIdentifier} was not written", syncIdentifier);
+            return null;
         }
     }
 }

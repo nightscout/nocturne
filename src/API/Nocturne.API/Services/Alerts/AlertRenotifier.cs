@@ -11,11 +11,12 @@ namespace Nocturne.API.Services.Alerts;
 /// Sends an open alert again once the engine decided its quiet is over: a lapsed snooze
 /// (<see cref="IAlertSnoozeService.ResumeAsync"/>), a released silence
 /// (<see cref="AlertSupersessionCheck"/>, docs/alerts/engine-semantics.md §6.5.6) or a repeat
-/// interval that passed (<see cref="AlertRepeatCheck"/>, §6.5.7).
+/// interval that passed (<see cref="AlertRepeatCheck"/>, §6.5.7), or an acknowledgement that a long
+/// gap ended (<see cref="AcknowledgementEndedHandler"/>, §6.5.8), whose evaluation has recorded the send already.
 /// </summary>
 /// <remarks>
-/// The quiet is ended through the caller's write: with null when Do Not Disturb covers the rule,
-/// which sends nothing, and otherwise with the instant of the send, which the same write records as
+/// The quiet is ended through the caller's write: with null and the suppression reason when Do Not
+/// Disturb covers the rule, which sends nothing, and otherwise with the instant of the send, which the same write records as
 /// the instance's latest send and holds the excursion's opening owed, so a run that dies after it is
 /// finished by the sweep. A write another run won first sends nothing. A repeat is not written at all
 /// when Do Not Disturb covers the rule: it stays due, and its level does not climb while nothing is
@@ -23,7 +24,11 @@ namespace Nocturne.API.Services.Alerts;
 /// the channels of the members who did not mute. An excursion that ended while
 /// the alert was sent has its close owed again before the opening is settled, so the sweep finishes
 /// a run that dies between; the caller runs that close
-/// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>).
+/// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>). A quiet that ends under Do Not
+/// Disturb marks an instance no channel has had, such as one that opened silent, as suppressed in the same write, or every
+/// alarm that sounds would take it up and its rule would silence others (docs/alerts/engine-semantics.md
+/// §6.5.6). A <c>recorded</c> send has cleared the mark already and has no quiet left to end, so it is
+/// marked before its opening is settled.
 /// </remarks>
 internal sealed class AlertRenotifier(
     ITenantAccessor tenantAccessor,
@@ -40,29 +45,18 @@ internal sealed class AlertRenotifier(
         Guid excursionId,
         Guid instanceId,
         DateTime now,
-        Func<DateTime?, Task<QuietEnd>> end,
+        Func<DateTime?, string?, Task<QuietEnd>> end,
         CancellationToken ct,
-        bool repeat = false)
+        bool repeat = false,
+        bool recorded = false)
     {
         var tenantId = tenantAccessor.TenantId;
 
-        // Same freshness bar as the sweep's snooze context: a stale value would describe a patient
-        // who may have moved on, so the re-notification carries no reading instead.
         var latest = (await AlertReadings.SelectAsync(canonicalGlucose, now, ct)).Selected;
-        var fresh = latest is not null && AlertReadings.HasValue(latest)
-                    && now - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
-            ? latest
-            : null;
-        var trend = fresh is null ? default : await ReadingTrend.ForAsync(fresh, canonicalGlucose, ct);
-        var baseContext = new SensorContext
-        {
-            LatestValue = fresh?.Mgdl.ToDecimal(),
-            LatestTimestamp = fresh?.Timestamp,
-            TrendRate = trend.Rate,
-            TrendBucket = trend.Bucket,
-            LastReadingAt = latest?.Timestamp,
-            LatestSource = fresh is null ? null : ReadingSource.Of(fresh),
-        };
+        var baseContext = await CanonicalAlertEvaluator.ContextOfAsync(
+            await AlertReadings.UsableAsync(canonicalGlucose, latest, lastSignalAt: null, ct),
+            reading => ReadingTrend.ForAsync(reading, canonicalGlucose, ct),
+            freshAt: now);
 
         // The enricher is only consulted for the active DND scopes. If the store cannot be read the
         // alert is delivered: missing a still-standing alert is the worse error.
@@ -91,15 +85,21 @@ internal sealed class AlertRenotifier(
             logger.LogInformation(
                 "DND (scope {Scope}) covers rule {RuleName}; alert instance {InstanceId} is not re-notified",
                 scope, rule.Name, instanceId);
-            await end(null);
+            var reason = DndSuppressionGate.SuppressionReason(scope);
+            if (recorded)
+                await repository.MarkInstanceSuppressedAsync(instanceId, reason, ct);
+            await end(null, reason);
             return Renotification.NotSent;
         }
 
         var inputs = await RuleSendInputs.ReadAsync(rule.Id, tenantId, repository, ruleRepository, ct);
         var payload = AlertPayloads.Build(
-            rule, baseContext, tenantId, excursionId, instanceId, inputs.Tenant, inputs.ActiveExcursionCount, now);
+            rule,
+            // A send with no value has no reading to give the time of, so it carries its own.
+            baseContext.LatestValue is null ? baseContext with { LatestTimestamp = null } : baseContext,
+            tenantId, excursionId, instanceId, inputs.Tenant, inputs.ActiveExcursionCount, now);
 
-        var ended = await end(now);
+        var ended = await end(now, null);
         if (ended == QuietEnd.Lost)
         {
             logger.LogInformation(

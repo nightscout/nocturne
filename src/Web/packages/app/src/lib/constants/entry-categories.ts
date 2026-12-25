@@ -6,6 +6,7 @@ import {
   type Note,
   type DeviceEvent,
   type BasalInjection,
+  type StateSpan,
 } from "#lib/api/index.js";
 
 export const ENTRY_CATEGORIES = {
@@ -50,16 +51,41 @@ export const ENTRY_CATEGORIES = {
 export type EntryCategoryId = keyof typeof ENTRY_CATEGORIES;
 
 /**
- * The English category names the backend's `TreatmentLogFilter` puts in each record's search text.
- * Not display copy: the app shows `entryCategoryName`.
+ * The kinds the Treatment Log lists beside the entries: they can be deleted there, not added or
+ * edited.
  */
-const CATEGORY_SEARCH_NAMES: Record<EntryCategoryId, string> = {
+export const SPAN_CATEGORIES = {
+  override: {
+    id: "override" as const,
+    colorClass: "text-muted-foreground",
+    badge: "secondary" as const,
+  },
+  temporaryTarget: {
+    id: "temporaryTarget" as const,
+    colorClass: "text-muted-foreground",
+    badge: "secondary" as const,
+  },
+} as const;
+
+export const LOG_CATEGORIES = { ...ENTRY_CATEGORIES, ...SPAN_CATEGORIES } as const;
+
+export type LogCategoryId = keyof typeof LOG_CATEGORIES;
+
+/**
+ * The English category names the backend's `TreatmentLogFilter` puts in each record's search text.
+ * Not display copy: the app shows `entryCategoryName`, and `categoriesNamed` finds a category by
+ * it.
+ */
+// @wc-ignore
+const CATEGORY_SEARCH_NAMES: Record<LogCategoryId, string> = {
   bolus: "Insulin",
   carbs: "Carbs",
   bgCheck: "BG checks",
   note: "Notes",
   deviceEvent: "Device events",
   basalInjection: "Long-acting injection",
+  override: "Overrides",
+  temporaryTarget: "Temporary targets",
 };
 
 /** Discriminated union for all v4 record types displayed in the entries table */
@@ -71,9 +97,27 @@ export type EntryRecord =
   | { kind: "deviceEvent"; data: DeviceEvent }
   | { kind: "basalInjection"; data: BasalInjection };
 
-/** Get the category style for an entry record */
-export function getEntryStyle(kind: EntryCategoryId) {
-  return ENTRY_CATEGORIES[kind];
+export type SpanRecord = { kind: keyof typeof SPAN_CATEGORIES; data: StateSpan };
+
+/** A row of the Treatment Log. */
+export type LogRecord = EntryRecord | SpanRecord;
+
+export function isEntryRecord(record: LogRecord): record is EntryRecord {
+  return Object.hasOwn(ENTRY_CATEGORIES, record.kind);
+}
+
+/** When a record of the log was taken, or started. */
+export function recordMills(record: LogRecord): number | undefined {
+  return isEntryRecord(record) ? record.data.mills : record.data.startMills;
+}
+
+export function recordSource(record: LogRecord): string | undefined {
+  return isEntryRecord(record) ? record.data.dataSource || record.data.app : record.data.source;
+}
+
+/** Get the category style for a record */
+export function getEntryStyle(kind: LogCategoryId) {
+  return LOG_CATEGORIES[kind];
 }
 
 /** Merge and sort multiple record types into a single timeline */
@@ -96,8 +140,21 @@ export function mergeEntryRecords(params: {
   return records.sort((a, b) => (b.data.mills ?? 0) - (a.data.mills ?? 0));
 }
 
+/** The Treatment Log's rows: the entries with the overrides and temporary targets among them. */
+export function mergeLogRecords(
+  entries: EntryRecord[],
+  spans: { overrides?: StateSpan[]; temporaryTargets?: StateSpan[] }
+): LogRecord[] {
+  const records: LogRecord[] = [
+    ...entries,
+    ...(spans.overrides ?? []).map((data) => ({ kind: "override" as const, data })),
+    ...(spans.temporaryTargets ?? []).map((data) => ({ kind: "temporaryTarget" as const, data })),
+  ];
+  return records.sort((a, b) => (recordMills(b) ?? 0) - (recordMills(a) ?? 0));
+}
+
 /** Count records by category */
-export function countEntryRecords(records: EntryRecord[]): Record<EntryCategoryId | "all", number> {
+export function countLogRecords(records: LogRecord[]): Record<LogCategoryFilter, number> {
   const counts = {
     all: records.length,
     bolus: 0,
@@ -106,25 +163,29 @@ export function countEntryRecords(records: EntryRecord[]): Record<EntryCategoryI
     note: 0,
     deviceEvent: 0,
     basalInjection: 0,
+    override: 0,
+    temporaryTarget: 0,
   };
   for (const r of records) counts[r.kind]++;
   return counts;
 }
 
-export type EntryCategoryFilter = EntryCategoryId | "all";
+export type LogCategoryFilter = LogCategoryId | "all";
 
 /** The Treatment Log's filter: one category (or all) and a free-text search. */
-export interface EntryFilter {
-  category: EntryCategoryFilter;
+export interface LogFilter {
+  category: LogCategoryFilter;
   search: string;
+  /** The categories whose shown name matches the search, which keeps all their records. */
+  named?: readonly LogCategoryId[];
 }
 
-export function isEntryCategoryFilter(value: string | null): value is EntryCategoryFilter {
-  return value === "all" || (value !== null && Object.hasOwn(ENTRY_CATEGORIES, value));
+export function isLogCategoryFilter(value: string | null): value is LogCategoryFilter {
+  return value === "all" || (value !== null && Object.hasOwn(LOG_CATEGORIES, value));
 }
 
 /** The backend's name for each filter category, for the Treatment Log stats endpoint. */
-export const TREATMENT_LOG_CATEGORY: Record<EntryCategoryFilter, TreatmentLogCategory> = {
+export const TREATMENT_LOG_CATEGORY: Record<LogCategoryFilter, TreatmentLogCategory> = {
   all: TreatmentLogCategory.All,
   bolus: TreatmentLogCategory.Bolus,
   carbs: TreatmentLogCategory.Carbs,
@@ -132,6 +193,8 @@ export const TREATMENT_LOG_CATEGORY: Record<EntryCategoryFilter, TreatmentLogCat
   note: TreatmentLogCategory.Note,
   deviceEvent: TreatmentLogCategory.DeviceEvent,
   basalInjection: TreatmentLogCategory.BasalInjection,
+  override: TreatmentLogCategory.Override,
+  temporaryTarget: TreatmentLogCategory.TemporaryTarget,
 };
 
 /**
@@ -139,7 +202,7 @@ export const TREATMENT_LOG_CATEGORY: Record<EntryCategoryFilter, TreatmentLogCat
  * the records behind the stats card, so the rows and the card's figures cover the same records; a
  * change to one must be made to the other.
  */
-export function filterEntryRecords(records: EntryRecord[], filter: EntryFilter): EntryRecord[] {
+export function filterLogRecords(records: LogRecord[], filter: LogFilter): LogRecord[] {
   let filtered = records;
 
   if (filter.category !== "all") {
@@ -149,6 +212,7 @@ export function filterEntryRecords(records: EntryRecord[], filter: EntryFilter):
   const query = filter.search.trim().toLowerCase();
   if (query) {
     filtered = filtered.filter((r) => {
+      if (filter.named?.includes(r.kind)) return true;
       const searchable: string[] = [CATEGORY_SEARCH_NAMES[r.kind]];
 
       switch (r.kind) {
@@ -173,11 +237,19 @@ export function filterEntryRecords(records: EntryRecord[], filter: EntryFilter):
             searchable.push(r.data.insulinContext.insulinName);
           if (r.data.notes) searchable.push(r.data.notes);
           break;
+        case "override":
+        case "temporaryTarget":
+          if (r.data.givenName) searchable.push(r.data.givenName);
+          if (r.data.state) searchable.push(r.data.state);
+          if (r.data.source) searchable.push(r.data.source);
+          break;
       }
 
-      if (r.data.dataSource) searchable.push(r.data.dataSource);
-      if (r.data.app) searchable.push(r.data.app);
-      if (r.data.device) searchable.push(r.data.device);
+      if (isEntryRecord(r)) {
+        if (r.data.dataSource) searchable.push(r.data.dataSource);
+        if (r.data.app) searchable.push(r.data.app);
+        if (r.data.device) searchable.push(r.data.device);
+      }
 
       return searchable.join(" ").toLowerCase().includes(query);
     });

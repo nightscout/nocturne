@@ -170,8 +170,8 @@ public class NightscoutWriteBackSinkTests
     public async Task OnCreatedAsync_SendsNothing_WhileTheCircuitBreakerIsOpen()
     {
         for (var i = 0; i < 5; i++)
-            Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+            Breaker.RecordFailure(Guid.Empty);
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
 
         var handler = new RecordingHttpMessageHandler();
         var sut = CreateSink(handler);
@@ -185,7 +185,7 @@ public class NightscoutWriteBackSinkTests
     public async Task OnCreatedAsync_ResumesSending_OnceTheRecoveryWindowElapses()
     {
         for (var i = 0; i < 5; i++)
-            Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+            Breaker.RecordFailure(Guid.Empty);
 
         var handler = new RecordingHttpMessageHandler();
         var sut = CreateSink(handler);
@@ -210,26 +210,41 @@ public class NightscoutWriteBackSinkTests
 
         await act.Should().NotThrowAsync();
         handler.RequestCount.Should().Be(5);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
+    }
+
+    /// <summary>A document Nightscout will not take is no reason to hold back the next one, of any collection.</summary>
+    [Fact]
+    public async Task ADocumentRefusedWith400_IsNoFailureOfTheUpstream()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.BadRequest);
+        var sut = CreateSink(handler);
+
+        for (var i = 0; i < 5; i++)
+        {
+            await sut.OnCreatedAsync(Entries(1));
+            await sut.OnUpdatedAsync(Entries(1)[0]);
+        }
+
+        handler.RequestCount.Should().BeGreaterThanOrEqualTo(10);
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
     }
 
     /// <summary>
-    /// Pins current behaviour: a 4xx counts toward the breaker exactly like a 5xx.
+    /// Pins current behaviour: another 4xx counts toward the breaker exactly like a 5xx.
     /// An endpoint the legacy instance does not implement (404) therefore trips the shared breaker
     /// and suspends write-back for every collection, not just the failing one.
     /// </summary>
-    [Theory]
-    [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.NotFound)]
-    public async Task OnCreatedAsync_ClientErrorsAlsoTripTheBreaker(HttpStatusCode status)
+    [Fact]
+    public async Task OnCreatedAsync_ANotFoundAlsoTripsTheBreaker()
     {
-        var handler = new RecordingHttpMessageHandler(status);
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.NotFound);
         var sut = CreateSink(handler);
 
         for (var i = 0; i < 5; i++)
             await sut.OnCreatedAsync(Entries(1));
 
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue(
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue(
             "this pins CURRENT behaviour, not desired behaviour: a 4xx is a permanent "
             + "client-side fault, yet it trips the shared breaker exactly like a 5xx. "
             + "Invert this assertion if failure classification is ever narrowed to 5xx "
@@ -252,7 +267,7 @@ public class NightscoutWriteBackSinkTests
         };
 
         await act.Should().NotThrowAsync();
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
     }
 
     /// <summary>
@@ -274,7 +289,7 @@ public class NightscoutWriteBackSinkTests
         }
 
         handler.RequestCount.Should().Be(0);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
     }
 
     [Fact]
@@ -289,7 +304,7 @@ public class NightscoutWriteBackSinkTests
         for (var i = 0; i < 5; i++)
             await sut.OnCreatedAsync(Entries(1));
 
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
     }
 
     /// <summary>
@@ -312,7 +327,7 @@ public class NightscoutWriteBackSinkTests
         }
 
         handler.RequestCount.Should().Be(0);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
     }
 
     [Fact]
@@ -330,24 +345,24 @@ public class NightscoutWriteBackSinkTests
             await act.Should().ThrowAsync<NullReferenceException>();
         }
 
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
     }
 
     [Fact]
     public async Task OnCreatedAsync_ASuccessfulSendClosesABreakerThatWasNearlyTripped()
     {
         for (var i = 0; i < 4; i++)
-            Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+            Breaker.RecordFailure(Guid.Empty);
 
         var handler = new RecordingHttpMessageHandler();
         var sut = CreateSink(handler);
 
         await sut.OnCreatedAsync(Entries(1));
 
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
         for (var i = 0; i < 4; i++)
-            Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+            Breaker.RecordFailure(Guid.Empty);
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
     }
 
     [Fact]
@@ -397,7 +412,7 @@ public class NightscoutWriteBackSinkTests
             + "once per call, before batching, so a large create keeps hammering an "
             + "unreachable Nightscout for every remaining batch. Change this to 5 if the "
             + "breaker is ever re-checked inside the batch loop");
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
     }
 
     /// <summary>
@@ -817,13 +832,33 @@ public class NightscoutWriteBackSinkTests
     public async Task TreatmentEdit_OfACopyUnderItsIdentifierAsItsId_AsksWhetherThatIsAnObjectId(bool heldAsObjectId)
     {
         const string legacyId = "65a1b2c3d4e5f60718293a4b";
-        var copy = $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}"}]""";
+        var copy = $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}","created_at":"1970-01-01T00:00:00.000Z","eventType":"Correction Bolus"}]""";
         var handler = Upstream(copy, byId: heldAsObjectId ? copy : "[]");
 
         await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
 
         handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, heldAsObjectId ? HttpMethod.Put : HttpMethod.Post);
         handler.Uris[1].PathAndQuery.Should().Be($"/api/v1/treatments.json?find[_id]={legacyId}&count=1");
+        IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = legacyId, ["identifier"] = legacyId });
+    }
+
+    /// <summary>
+    /// Up to 15.0.6 a POST upserts by time and event type, so one that moved either would insert a second document
+    /// under the <c>_id</c> of the first, and is refused. The copy, which only write-back creates, goes first.
+    /// </summary>
+    [Theory]
+    [InlineData("1970-01-01T00:01:00.000Z", "Correction Bolus")]
+    [InlineData("1970-01-01T00:00:00.000Z", "Meal Bolus")]
+    public async Task TreatmentEdit_ThatMovedACopyUnderAStringId_RemovesItFirst(string createdAt, string eventType)
+    {
+        const string legacyId = "65a1b2c3d4e5f60718293a4b";
+        var handler = Upstream(
+            $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}","created_at":"{{createdAt}}","eventType":"{{eventType}}"}]""", byId: "[]");
+
+        await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
+
+        handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, HttpMethod.Delete, HttpMethod.Post);
+        handler.Uris[2].Query.Should().Contain(legacyId);
         IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = legacyId, ["identifier"] = legacyId });
     }
 
@@ -882,12 +917,12 @@ public class NightscoutWriteBackSinkTests
             ThrowFor = n => throws && n == failingRead + 1 ? new HttpRequestException("connection refused") : null,
         };
         for (var i = 0; i < 4; i++)
-            Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+            Breaker.RecordFailure(Guid.Empty);
 
         await TreatmentSink(handler).OnUpdatedAsync(Edit("syn-3a7c0e9f1b2d4c6e"));
 
         handler.Methods.Should().HaveCount(failingRead + 1).And.OnlyContain(m => m == HttpMethod.Get);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
     }
 
     [Fact]
@@ -900,7 +935,7 @@ public class NightscoutWriteBackSinkTests
         await sut.OnUpdatedAsync(Edit("syn-3a7c0e9f1b2d4c6e"));
 
         handler.Methods.Should().ContainSingle().Which.Should().Be(HttpMethod.Get);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
         Breaker.IsPaused(Guid.Empty, NightscoutCircuitBreaker.Fingerprint(_config.ApiSecret)).Should().BeTrue();
     }
 
@@ -925,7 +960,7 @@ public class NightscoutWriteBackSinkTests
                 : null,
         };
         for (var i = 0; i < 4; i++)
-            Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+            Breaker.RecordFailure(Guid.Empty);
         var sut = new NightscoutDeviceStatusWriteBackSink(
             new HttpClient(handler),
             CreateLoader(_config).Object,
@@ -943,9 +978,9 @@ public class NightscoutWriteBackSinkTests
         handler.RequestCount.Should().Be(4);
         handler.Bodies.Skip(1).Select(b => JsonSerializer.Deserialize<JsonElement>(b)[0].GetProperty("identifier").GetString())
             .Should().Equal("loop_status_1", "loop_status_2", "loop_status_3");
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
-        Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse("the refusal for a status already upstream reset the failure count");
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
+        Breaker.RecordFailure(Guid.Empty);
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse("the refusal for a status already upstream reset the failure count");
     }
 
     [Fact]
@@ -953,7 +988,7 @@ public class NightscoutWriteBackSinkTests
     {
         var handler = new RecordingHttpMessageHandler { RespondTo = (_, _) => DuplicateKey() };
         for (var i = 0; i < 4; i++)
-            Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+            Breaker.RecordFailure(Guid.Empty);
         var sut = new NightscoutDeviceStatusWriteBackSink(
             new HttpClient(handler),
             CreateLoader(_config).Object,
@@ -962,9 +997,9 @@ public class NightscoutWriteBackSinkTests
             NullLogger<NightscoutDeviceStatusWriteBackSink>.Instance);
 
         await sut.OnCreatedAsync(new DeviceStatus { Id = "loop_status_1", Device = "loop" });
-        Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+        Breaker.RecordFailure(Guid.Empty);
 
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
     }
 
     /// <summary>
@@ -1019,7 +1054,7 @@ public class NightscoutWriteBackSinkTests
     {
         var handler = new RecordingHttpMessageHandler(HttpStatusCode.InternalServerError);
         for (var i = 0; i < 4; i++)
-            Breaker.RecordFailure(Guid.Empty, NightscoutBreakerTraffic.WriteBack);
+            Breaker.RecordFailure(Guid.Empty);
         var sut = new NightscoutDeviceStatusWriteBackSink(
             new HttpClient(handler),
             CreateLoader(_config).Object,
@@ -1030,7 +1065,7 @@ public class NightscoutWriteBackSinkTests
         await sut.OnCreatedAsync(new[] { new DeviceStatus { Id = "a", Device = "loop" }, new DeviceStatus { Id = "b", Device = "loop" } });
 
         handler.RequestCount.Should().Be(1);
-        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
     }
 
     private const string RecordUuid = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";

@@ -71,19 +71,20 @@
         style:--d="1600ms"
         style:--left="{fineX(scale, value) * 100}%"
       >
-        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64"
-          >{shownText(value, view.unit)}</span
-        >
+        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">
+          {shownText(value, view.unit)}
+        </span>
       </div>
       <div
         data-card-labels
         class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each ticksEvery(scale, mgdl ? 10 : 1).filter((v) => v !== value) as v (v)}<span
-            class="left-(--left)"
-            style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span
-          >{/each}
+        {#each ticksEvery(scale, mgdl ? 10 : 1).filter((v) => v !== value) as v (v)}
+          <span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">
+            {shownText(v, view.unit)}
+          </span>
+        {/each}
       </div>
     </div>
     <p
@@ -91,11 +92,11 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1900ms"
     >
-      From {shownText(all.lo, view.unit)} to {shownText(all.hi, view.unit)}
-      {view.unitLabel}, there are
-      {numberText(never.of ?? 0)} values. You got {numberText(never.seen ?? 0)} of them.
-      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each column is one
-      value near it, as tall as the count of readings that showed it. The dots are a sample of your readings.
+      From {shownText(all.lo, view.unit)} to {shownText(all.hi, view.unit)} {view.unitLabel}, there
+      are {numberText(never.of ?? 0)} values. You got {numberText(never.seen ?? 0)} of them.
+      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each column is
+      one value near it, as tall as the count of readings that showed it. The dots are a sample of
+      your readings.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.DateMatch && slide.dateMatch}
@@ -114,19 +115,18 @@
         class="date-ticks text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each [1, 10, 20, 31] as d (d)}<span
-            class="left-(--left)"
-            style:--left="{((d - 0.5) / 31) * 100}%">{d}</span
-          >{/each}
+        {#each [1, 10, 20, 31] as d (d)}
+          <span class="left-(--left)" style:--left="{((d - 0.5) / 31) * 100}%">{d}</span>
+        {/each}
       </div>
       <div
         data-card-labels
         class="month-letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}<span
-            >{monthText(m, "narrow")}</span
-          >{/each}
+        {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}
+          <span>{monthText(m, "narrow")}</span>
+        {/each}
       </div>
     </div>
     <p
@@ -134,10 +134,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      Like {shownText(match.example?.value ?? 0, view.unit)}
-      {view.unitLabel} on {dayMonthText(example)}: day {example.getDate()}, month {example.getMonth() +
-        1}. Each dot is one day of your year, a month to a row. The bright ones are the days it
-      happened.
+      Like {shownText(match.example?.value ?? 0, view.unit)} {view.unitLabel} on
+      {dayMonthText(example)}: day {example.getDate()}, month {example.getMonth() + 1}. Each dot is
+      one day of your year, a month to a row. The bright ones are the days it happened.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Milestone && slide.milestone}
@@ -175,9 +174,9 @@
     {#if mgdl}
       <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
         Your glucose read the same both ways
-        <em
-          ><span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times</em
-        >.
+        <em>
+          <span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times
+        </em>.
       </p>
     {:else}
       <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
@@ -197,18 +196,21 @@
           data-card-labels
           class="lit-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise left-(--left)"
           style:--d="1600ms"
-          style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span
+          style:--left="{fineX(scale, v) * 100}%"
         >
+          {shownText(v, view.unit)}
+        </span>
       {/each}
       <div
         data-card-labels
         class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each ticksOn(scale, REPEAT_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span
-            class="left-(--left)"
-            style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span
-          >{/each}
+        {#each ticksOn(scale, REPEAT_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}
+          <span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">
+            {shownText(v, view.unit)}
+          </span>
+        {/each}
       </div>
     </div>
     {#if mgdl}
@@ -219,9 +221,9 @@
       >
         Like {formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))}.
         {#if (scale.fold ?? 1) > 1}
-          Each column is {shownText(columnWidth(scale), view.unit)}
-          {view.unitLabel} wide, as tall as the count of readings in it. The bright part of a column is
-          the readings that read the same from each end.
+          Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall
+          as the count of readings in it. The bright part of a column is the readings that read the
+          same from each end.
         {:else}
           Each column is one value in {view.unitLabel}, as tall as the count of readings that showed
           it. The bright columns are the values that read the same from each end.
@@ -234,9 +236,9 @@
         style:--d="1900ms"
       >
         {#if (scale.fold ?? 1) > 1}
-          Each column is {shownText(columnWidth(scale), view.unit)}
-          {view.unitLabel} wide, as tall as the count of readings in it. The bright part of a column is
-          the readings with the same digit two times.
+          Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall
+          as the count of readings in it. The bright part of a column is the readings with the same
+          digit two times.
         {:else}
           Each column is one value in {view.unitLabel}, as tall as the count of readings that showed
           it. The bright columns are the values with the same digit two times.
@@ -276,14 +278,10 @@
     >
       Each bright dash is a run of readings with no change, at its time of day.
       {#if example}
-        The longest: {numberText(example.length ?? 0)} readings at {shownText(
-          example.value ?? 0,
-          view.unit
-        )}
-        {view.unitLabel}, from
-        {clockText(example.minute ?? 0, view.hour12)} on {weekdayDateText(
-          dateOfDay(view, example.day)
-        )}.
+        The longest: {numberText(example.length ?? 0)} readings at
+        {shownText(example.value ?? 0, view.unit)} {view.unitLabel}, from
+        {clockText(example.minute ?? 0, view.hour12)} on
+        {weekdayDateText(dateOfDay(view, example.day))}.
       {/if}
     </p>
   </SlideBody>
@@ -311,16 +309,16 @@
         class="x-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        At {hourText(0, view.hour12)}, {glucoseText(NOON.lo, view.unit)} to {glucoseText(
-          NOON.hi,
-          view.unit
-        )}
+        At {hourText(0, view.hour12)}, {glucoseText(NOON.lo, view.unit)} to
+        {glucoseText(NOON.hi, view.unit)}
         {view.unitLabel}
       </span>
       <span
         class="y-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
-        style:--d="1500ms">At {hourText(12, view.hour12)}</span
+        style:--d="1500ms"
       >
+        At {hourText(12, view.hour12)}
+      </span>
     </div>
     <p
       data-card-note

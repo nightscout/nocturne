@@ -48,7 +48,7 @@ export async function mintDemoSession(
     "X-Forwarded-Proto": getOriginalProto(event.request),
     ...clientAddressHeaders(event),
   };
-  const forwardedHost = getEffectiveHost(event.request, event.cookies);
+  const forwardedHost = getEffectiveHost(event.locals);
   if (forwardedHost) extraHeaders["X-Forwarded-Host"] = forwardedHost;
 
   try {

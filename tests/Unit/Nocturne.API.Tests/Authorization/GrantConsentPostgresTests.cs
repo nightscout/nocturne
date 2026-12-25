@@ -6,7 +6,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Auth;
-using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -133,11 +133,9 @@ public class GrantConsentPostgresTests(GrantConsentPostgresTests.Database databa
     private static async Task RemoveMembershipAsync(SuppliedContextFactory contexts, Seeded seeded)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, seeded.Tenant);
-        var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
-        var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Subject, CancellationToken.None))!;
         var revocation = new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
-        await unit.CommitAsync(token => MembershipRemoval.StageAsync(
-            unit, members, revocation, seeded.Tenant, member, MembershipEndHow.Removed, DateTime.UtcNow, token));
+        await unit.CommitAsync(token => MembershipRemovals.StageAsync(
+            unit, revocation, seeded.Tenant, seeded.Subject, DateTime.UtcNow, token));
     }
 
     private async Task<List<OAuthGrantEntity>> GrantsAsync(Seeded seeded)

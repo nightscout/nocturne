@@ -18,16 +18,19 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// recomputed in the transaction of every change to either: a reading written, moved, deleted or
 /// restored, and a duplicate flag moved (<see cref="DuplicateGroupPrimaries.SetPrimariesAsync"/>). A
 /// change too wide to recompute inline, a device change and an attribution back-stamp request the
-/// tenant's history walk instead (<see cref="ISensorGlucoseRepository.RecomputeStreamsRequestedJob"/>), and a
-/// daily walk (<see cref="ISensorGlucoseRepository.RecomputeStreamsJob"/>) repairs whatever a path missed.
+/// tenant's history walk instead (<see cref="ISensorGlucoseRepository.RecomputeStreamsRequestedJob"/>, or
+/// <see cref="ISensorGlucoseRepository.RecomputeStreamsRepairJob"/> for a repair), and a daily walk
+/// (<see cref="ISensorGlucoseRepository.RecomputeStreamsJob"/>) repairs whatever a path missed.
 /// </para>
 /// <para>
 /// A reading that becomes canonical (<see cref="SensorGlucoseEntity.IsSecondaryStream"/> true to false) has
 /// its <c>SysUpdatedAt</c> stamped in the statement that flips it, so a modified-since reader is sent it.
-/// An inline recompute and a requested walk stamp; so does a daily walk while the tenant's requested walk is
-/// due or held. Otherwise the daily walk and a repair write the flag only. A reading that becomes secondary
-/// is never stamped. The stamp is the database clock (<see cref="HistoryHorizon.StampAsync"/>), one per
-/// write, so a promotion and the rows deleted beside it carry one clock.
+/// An inline recompute, a requested walk and the daily walk stamp. A repair and the walk it requests write
+/// the flag only, except a walk page that reads the tenant's requested walk as due or held, which stamps.
+/// Nothing here pushes a realtime event: a caller on a path a person starts publishes the readings its
+/// recompute made canonical. A reading that becomes secondary is never stamped. The stamp is the
+/// database clock (<see cref="HistoryHorizon.StampAsync"/>), one per write, so a promotion and the rows
+/// deleted beside it carry one clock.
 /// </para>
 /// <para>
 /// Every recompute holds the tenant's stream lock (<see cref="LockAsync"/>) from before it reads the
@@ -112,7 +115,7 @@ internal static class GlucoseStreamFlags
 
     /// <summary>
     /// Until the result is disposed, <see cref="AfterRowsChangedAsync"/> writes the flags of a repair
-    /// without stamping, and requests the daily walk in place of the requested one.
+    /// without stamping, and requests the repair walk in place of the requested one.
     /// </summary>
     public static IDisposable WithoutStamping()
     {
@@ -262,14 +265,14 @@ internal static class GlucoseStreamFlags
 
     /// <summary>
     /// Requests the tenant's history walk in the caller's transaction: the one that stamps what it makes
-    /// canonical when <paramref name="stamp"/>, else the daily one. PostgreSQL only.
+    /// canonical when <paramref name="stamp"/>, else the repair one, which does not. PostgreSQL only.
     /// </summary>
     public static Task RequestHistoryAsync(NocturneDbContext ctx, bool stamp, CancellationToken ct) =>
         ctx.Database.IsNpgsql()
             ? JobLedgerRepository.RequestInTransactionAsync(
                 ctx,
                 // Stryker disable once Conditional : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
-                stamp ? ISensorGlucoseRepository.RecomputeStreamsRequestedJob : ISensorGlucoseRepository.RecomputeStreamsJob,
+                stamp ? ISensorGlucoseRepository.RecomputeStreamsRequestedJob : ISensorGlucoseRepository.RecomputeStreamsRepairJob,
                 ct)
             : Task.CompletedTask;
 

@@ -93,6 +93,18 @@ public class AlertDeliveryEndpointTests
     }
 
     [Fact]
+    public async Task MarkFailed_that_the_relay_could_not_send_is_counted_against_the_relay()
+    {
+        var deliveryId = Guid.NewGuid();
+        var request = new MarkFailedRequest { Error = "relay down", RelayFault = true };
+
+        await CreateController().MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
+
+        _deliveryServiceMock.Verify(s => s.MarkRelayFailedAsync(deliveryId, "relay down", It.IsAny<CancellationToken>()), Times.Once);
+        _deliveryServiceMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task MarkFailed_for_an_account_the_relay_holds_no_link_for_tells_its_member()
     {
         var deliveryId = Guid.NewGuid();

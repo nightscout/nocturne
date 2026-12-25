@@ -25,13 +25,12 @@ public class ShareDataCategoriesGuardTests
         // Configuration that applies to all of history rather than to rows of it: therapy and
         // profile schedules, alert and tracker setup, devices and connector settings.
         "alert_condition_not_true", "alert_condition_timers", "alert_custom_sounds", "alert_rule_channels", "alert_tracker_state",
-        "app_build_links",
         "basal_schedules", "carb_ratio_schedules", "client_devices", "clock_faces", "coach_mark_states",
         "connector_configurations", "data_source_metadata", "devices", "notification_bell_mutes", "patient_devices",
         "patient_insulins", "patient_records", "sensitivity_schedules", "settings", "target_range_schedules",
         "tenant_alert_settings", "tenant_data_retention_config", "therapy_settings", "timezone_timeline",
         "tracker_definitions", "tracker_notification_thresholds", "tracker_presets", "translation_drafts",
-        "user_food_favorites", "ui_settings", "myfitnesspal_matching_settings",
+        "user_food_favorites", "ui_settings", "myfitnesspal_matching_settings", "glucose_processing_settings",
 
         // The uploader's push token and remote-command settings: a description of the device, which the profile
         // document serves whole, no readings.

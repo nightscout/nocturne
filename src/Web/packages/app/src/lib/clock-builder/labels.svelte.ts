@@ -1,4 +1,6 @@
 import { DashboardVisibility } from "@nocturne/api-client";
+import type { ClockElement } from "#lib/api/index.js";
+import { elementInfo } from "./types.js";
 import type {
   ChartFeatureKey,
   ClockElementType,
@@ -9,7 +11,41 @@ import type {
   TrackerShowValue,
 } from "./types.js";
 
+/** The name a clock starts with. */
+export function newClockName(): string {
+  return "New clock";
+}
+
+/** The label a new text element starts with. */
+export function newTextElement(): string {
+  return "Label";
+}
+
+export function backgroundImageRefused(): string {
+  return "Enter an image address that starts with https://.";
+}
+
 function elementNames(): Record<ClockElementType, string> {
+  return {
+    sg: "Glucose",
+    delta: "Change",
+    arrow: "Trend arrow",
+    age: "Reading age",
+    summary: "Time in range",
+    forecast: "Forecast",
+    iob: "Insulin on board",
+    cob: "Carbs on board",
+    basal: "Basal rate",
+    tracker: "One tracker",
+    trackers: "All trackers",
+    time: "Time",
+    text: "Text",
+    chart: "Glucose chart",
+  };
+}
+
+/** What the canvas shows in place of an element with no value, where space is short. */
+function shortElementNames(): Partial<Record<ClockElementType, string>> {
   return {
     // @wc-include
     sg: "BG",
@@ -17,7 +53,6 @@ function elementNames(): Record<ClockElementType, string> {
     arrow: "Arrow",
     age: "Age",
     summary: "Summary",
-    forecast: "Forecast",
     // @wc-include
     iob: "IOB",
     // @wc-include
@@ -25,28 +60,7 @@ function elementNames(): Record<ClockElementType, string> {
     basal: "Basal",
     tracker: "Tracker",
     trackers: "Trackers",
-    time: "Time",
-    text: "Text",
     chart: "Chart",
-  };
-}
-
-function elementDescriptions(): Record<ClockElementType, string> {
-  return {
-    sg: "Blood glucose",
-    delta: "Change",
-    arrow: "Trend",
-    age: "Reading age",
-    summary: "Time in range",
-    forecast: "Predicted BG",
-    iob: "Insulin on board",
-    cob: "Carbs on board",
-    basal: "Basal rate",
-    tracker: "Single tracker",
-    trackers: "All trackers",
-    time: "Current time",
-    text: "Custom text",
-    chart: "Full glucose chart",
   };
 }
 
@@ -108,10 +122,8 @@ function chartFeatureLabels(): Record<ChartFeatureKey, string> {
   return {
     showBolus: "Bolus markers",
     showCarbs: "Carb markers",
-    // @wc-include
-    showIob: "IOB track",
-    // @wc-include
-    showCob: "COB track",
+    showIob: "Insulin on board track",
+    showCob: "Carbs on board track",
     showBasal: "Basal track",
     showPredictions: "Predictions",
     showDeviceEvents: "Device events",
@@ -124,8 +136,15 @@ export function elementName(type: ClockElementType): string {
   return elementNames()[type];
 }
 
-export function elementDescription(type: ClockElementType): string {
-  return elementDescriptions()[type];
+export function shortElementName(type: ClockElementType): string {
+  return shortElementNames()[type] ?? elementName(type);
+}
+
+/** What names an element on the canvas, where a chart or an icon has no words of its own. */
+export function canvasElementName(element: ClockElement): string {
+  const info = elementInfo(element.type);
+  const name = info ? elementName(info.type) : (element.type ?? "");
+  return element.type === "text" && element.text ? `${name}: ${element.text}` : name;
 }
 
 export function elementGroupName(id: ElementGroupId): string {

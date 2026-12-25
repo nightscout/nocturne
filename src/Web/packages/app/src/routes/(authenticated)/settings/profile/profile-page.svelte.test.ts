@@ -5,9 +5,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as appState } from "$app/state";
 
 interface TherapyFixture {
+  id?: string;
   profileName: string;
   isDefault?: boolean;
-  isExternallyManaged?: boolean;
+  /** Where the server says the profile comes from; entered by hand when left out. */
+  source?: "Entered" | "Synced" | "Imported";
+  updatedRecently?: boolean;
+  /** The app that sends a profile whose version in force was entered here. */
+  sentOverBy?: string;
   enteredBy?: string;
   dataSource?: string;
   createdAt?: string;
@@ -19,6 +24,28 @@ interface TherapyFixture {
 }
 
 let therapySettings: TherapyFixture[] = [];
+/** The insulin action time the server says is in use. */
+let actionTime: { source: string; hours?: number; primaryInsulinName?: string } | undefined;
+/** What the server names as the default, when it is not the marked profile. */
+let namedDefault: { name?: string } | undefined;
+/** What the server says of each profile, where a test needs more than the default being refused. */
+let standingOverrides: Record<string, Partial<ProfileStanding>> = {};
+const madeDefault: string[] = [];
+let refuseDelete = false;
+
+const defaultName = () =>
+  namedDefault ? namedDefault.name : therapySettings.find((s) => s.isDefault)?.profileName;
+
+const standings = (): ProfileStanding[] =>
+  therapySettings.map(({ profileName }) => ({
+    profileName,
+    deleteRefusal:
+      profileName === defaultName()
+        ? ProfileDeletionRefusal.DefaultProfile
+        : ProfileDeletionRefusal.None,
+    canMakeDefault: profileName !== defaultName(),
+    ...standingOverrides[profileName],
+  }));
 const deleted: string[] = [];
 
 // Hoisted above every declaration in this file, so the factory may only reach out to the
@@ -27,17 +54,36 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   getProfileSummary: () =>
     remoteQuery(() => ({
       therapySettings,
+      actionTime,
+      origins: therapySettings.map(
+        ({ profileName, source = "Entered", updatedRecently, enteredBy, sentOverBy }) => ({
+          profileName,
+          source,
+          sourceName: sentOverBy ?? enteredBy,
+          valuesEnteredHere: source === "Entered" || sentOverBy !== undefined,
+          isEditable: source === "Entered",
+          updatedRecently: updatedRecently ?? false,
+        })
+      ),
+      defaultProfileName: defaultName(),
+      standings: standings(),
       basalSchedules: [],
       carbRatioSchedules: [],
       sensitivitySchedules: [],
       targetRangeSchedules: [],
     })),
-  setDefaultProfile: () => Promise.resolve(),
+  setDefaultProfile: (name: string) => {
+    madeDefault.push(name);
+    return Promise.resolve();
+  },
   deleteProfileByName: (name: string) => {
+    if (refuseDelete)
+      return Promise.reject({ status: 409, body: { message: "Refused by the server." } });
     deleted.push(name);
     return Promise.resolve();
   },
-  createTargetRangeSchedule: () => Promise.resolve(),
+  editProfile: () => Promise.resolve(),
+  copyProfile: () => Promise.resolve(),
   getRawMmolSchedules: () => remoteQuery(() => []),
   dismissRawMmolIsf: () => Promise.resolve(),
   getTargetRangeScheduleById: () => remoteQuery(() => undefined),
@@ -46,6 +92,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   updateSensitivitySchedule: () => Promise.resolve(),
 }));
 
+import { ProfileDeletionRefusal, type ProfileStanding } from "#lib/api/index.js";
 import ProfilePage from "./+page.svelte";
 
 const therapy = (overrides: TherapyFixture): TherapyFixture => ({
@@ -53,6 +100,7 @@ const therapy = (overrides: TherapyFixture): TherapyFixture => ({
   units: "mg/dL",
   timezone: "UTC",
   dia: 5,
+  id: `id-${overrides.profileName}`,
   carbsHr: 20,
   delay: 20,
   ...overrides,
@@ -69,9 +117,228 @@ const deleteButton = () => page.getByRole("button", { name: "Delete", exact: tru
 
 beforeEach(() => {
   therapySettings = [];
+  namedDefault = undefined;
+  standingOverrides = {};
+  refuseDelete = false;
+  madeDefault.length = 0;
+  actionTime = undefined;
   deleted.length = 0;
   (appState.url as URL).search = "";
   (appState.data as { dataSourceLabels?: unknown }).dataSourceLabels = [];
+  permissions(["*"]);
+});
+
+const permissions = (scopes: string[]) => {
+  (appState.data as { effectivePermissions?: string[] }).effectivePermissions = scopes;
+};
+
+const CHANGES = /^(Edit |Set (a|the) (carb ratio|insulin|basal|target))/;
+const copyButton = () => page.getByRole("button", { name: "Copy to my own profile" });
+
+describe("settings/profile editing", () => {
+  it("offers every value of a hand-entered profile, and no copy", async () => {
+    therapySettings = [therapy({ profileName: "Mine", isDefault: true })];
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeVisible();
+    expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(5);
+    expect(copyButton().elements()).toHaveLength(0);
+    expect(page.getByTestId("profile-read-only").elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["Synced", "Loop", /Managed by Loop.*Change these settings in Loop/],
+    [
+      "Synced",
+      undefined,
+      /Managed by another app.*Change these settings in the app that sent them/,
+    ],
+    ["Imported", undefined, /Imported from Nightscout.*copy the profile/],
+  ] as const)(
+    "offers no change of a %s profile from %s, and a copy instead",
+    async (source, enteredBy, text) => {
+      therapySettings = [therapy({ profileName: "Default", isDefault: true, source, enteredBy })];
+
+      await render(ProfilePage, {});
+
+      await expect.element(page.getByTestId("profile-read-only")).toMatchTextContent(text);
+      expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
+      await copyButton().click();
+      await expect.element(page.getByRole("radio", { name: /^Yes/ })).toBeChecked();
+    }
+  );
+
+  it.each([
+    ["the profile itself", { updatedRecently: true }, {}],
+    ["the default profile", {}, { updatedRecently: true }],
+  ])("does not offer the copy as default while %s had a recent update", async (_, own, other) => {
+    therapySettings = [
+      therapy({ profileName: "Old", source: "Synced", ...own }),
+      therapy({ profileName: "Loop", source: "Synced", isDefault: true, ...other }),
+    ];
+    select("Old");
+
+    await render(ProfilePage, {});
+    await copyButton().click();
+
+    await expect.element(page.getByTestId("copy-not-default")).toBeVisible();
+    expect(page.getByRole("radio").elements()).toHaveLength(0);
+  });
+
+  it("offers neither a change nor a copy to a reader who cannot write therapy settings", async () => {
+    permissions(["therapy.read"]);
+    therapySettings = [
+      therapy({ profileName: "Mine" }),
+      therapy({ profileName: "Loop", source: "Synced", isDefault: true }),
+    ];
+    const view = await render(ProfilePage, {});
+    await expect.element(page.getByTestId("profile-read-only")).toBeVisible();
+    expect(copyButton().elements()).toHaveLength(0);
+    await view.unmount();
+
+    select("Mine");
+    await render(ProfilePage, {});
+    await expect.element(page.getByText("No carb ratio set")).toBeVisible();
+    expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
+  });
+
+  it("shows the profile's insulin action time beside the one of the primary insulin in use", async () => {
+    therapySettings = [therapy({ profileName: "Mine", isDefault: true, dia: 4 })];
+    actionTime = { source: "PrimaryInsulin", hours: 5.5, primaryInsulinName: "Fiasp" };
+
+    await render(ProfilePage, {});
+
+    const card = page.getByTestId("profile-action-time");
+    await expect.element(card).toMatchTextContent(/4 hours/);
+    await expect.element(card).toMatchTextContent(/action time of Fiasp, 5\.5 hours/);
+  });
+
+  it("opens one editor at a time, so a save cannot make the person's other edit out of date", async () => {
+    therapySettings = [therapy({ profileName: "Mine", isDefault: true })];
+    await render(ProfilePage, {});
+
+    await page.getByRole("button", { name: "Set the basal rates" }).click();
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeDisabled();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeEnabled();
+  });
+
+  it("says when the values of an app's profile are the ones entered here", async () => {
+    therapySettings = [
+      therapy({
+        profileName: "Default",
+        isDefault: true,
+        source: "Synced",
+        dataSource: "manual",
+        sentOverBy: "Loop",
+      }),
+    ];
+    await render(ProfilePage, {});
+
+    await expect
+      .element(page.getByTestId("profile-read-only"))
+      .toMatchTextContent(/Managed by Loop/);
+    await expect.element(page.getByTestId("profile-values-entered-here")).toBeVisible();
+    expect(page.getByText(/Manual/).elements()).toHaveLength(0);
+  });
+
+  it("sends an owner with no profile to enter one", async () => {
+    await render(ProfilePage, {});
+
+    await expect
+      .element(page.getByRole("link", { name: "Enter a profile" }))
+      .toHaveAttribute("href", "/setup/therapy");
+  });
+});
+
+describe("settings/profile for a reader", () => {
+  it.each([
+    ["the default profile", "Default"],
+    ["another profile", "Weekend"],
+  ])("offers no write action with therapy.read on %s", async (_, selected) => {
+    permissions(["therapy.read"]);
+    therapySettings = [
+      therapy({ profileName: "Default", isDefault: true, carbsHr: undefined }),
+      therapy({ profileName: "Weekend", carbsHr: undefined }),
+    ];
+    select(selected);
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("Select a profile to view its settings.")).toBeVisible();
+    await expect.element(page.getByText("Default", { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText("Not set").first()).toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
+    expect(page.getByText(/delete this one/).elements()).toHaveLength(0);
+    expect(
+      page.getByRole("link", { name: "Set the carbs absorbed per hour" }).elements()
+    ).toHaveLength(0);
+  });
+
+  it("offers a writer the default, the switch and the delete", async () => {
+    permissions(["therapy.readwrite"]);
+    therapySettings = [
+      therapy({ profileName: "Default", isDefault: true }),
+      therapy({ profileName: "Weekend" }),
+    ];
+    select("Weekend");
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByRole("button", { name: "Make default" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Switch…" }).elements()).toHaveLength(3);
+    await expect.element(deleteButton()).toBeEnabled();
+  });
+});
+
+describe("settings/profile default", () => {
+  it.each([
+    ["no profile has the mark", {}],
+    ["another profile has the mark", { isDefault: true }],
+  ])("opens and marks the profile the server names when %s", async (_, first) => {
+    therapySettings = [
+      therapy({ profileName: "Weekend", carbsHr: 11, ...first }),
+      therapy({ profileName: "Night", carbsHr: 22 }),
+    ];
+    namedDefault = { name: "Night" };
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("22 g/hr").first()).toBeVisible();
+    expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Make default" }).elements()).toHaveLength(1);
+    await expect
+      .element(page.getByRole("link", { name: /Night/ }).getByText("Default", { exact: true }))
+      .toBeVisible();
+    await expect.element(deleteButton()).toBeDisabled();
+  });
+
+  it("opens the exact name, not a differently-cased one", async () => {
+    therapySettings = [
+      therapy({ profileName: "Night", carbsHr: 11 }),
+      therapy({ profileName: "night", carbsHr: 22 }),
+    ];
+    namedDefault = { name: "night" };
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("22 g/hr").first()).toBeVisible();
+    expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
+  });
+
+  it("opens no profile and lists them when the server names none", async () => {
+    therapySettings = [therapy({ profileName: "Night", isDefault: true, carbsHr: 11 })];
+    namedDefault = {};
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("Select a profile to view its settings.")).toBeVisible();
+    await expect.element(page.getByRole("link", { name: /Night/ })).toBeVisible();
+    expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
+    expect(deleteButton().elements()).toHaveLength(0);
+  });
 });
 
 describe("settings/profile delete", () => {
@@ -82,7 +349,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeEnabled();
   });
@@ -94,7 +361,7 @@ describe("settings/profile delete", () => {
     ];
     select("default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeDisabled();
     await expect
@@ -104,11 +371,81 @@ describe("settings/profile delete", () => {
 
   it("blocks deleting the only profile and says why", async () => {
     therapySettings = [therapy({ profileName: "Default", isDefault: true })];
+    standingOverrides = { Default: { deleteRefusal: ProfileDeletionRefusal.OnlyProfile } };
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeDisabled();
-    await expect.element(page.getByText(/only profile\. Deleting it would leave/)).toBeVisible();
+    await expect
+      .element(page.getByText(/only profile\. Add or sync another profile first/))
+      .toBeVisible();
+  });
+
+  it("follows the server's answer, not the mark on the profile", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day" }),
+      therapy({ profileName: "Night", isDefault: true }),
+    ];
+    namedDefault = { name: "Day" };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(deleteButton()).toBeEnabled();
+  });
+
+  it("says when a profile becomes the default, and lets the current default be kept", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day" }),
+      therapy({ profileName: "Night", isDefault: true }),
+    ];
+    namedDefault = { name: "Day" };
+    standingOverrides = {
+      Day: { canMakeDefault: true },
+      Night: {
+        deleteRefusal: ProfileDeletionRefusal.DefaultLater,
+        defaultFrom: "2027-01-05T12:00:00Z",
+      },
+    };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(deleteButton()).toBeDisabled();
+    await expect
+      .element(page.getByText(/becomes your default profile on .*2027.*Make another profile/))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Keep as default" }).click();
+    await vi.waitFor(() => expect(madeDefault).toEqual(["Day"]));
+  });
+
+  it("does not offer a delete when the server says nothing of the profile", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day", isDefault: true }),
+      therapy({ profileName: "Night" }),
+    ];
+    standingOverrides = { Night: { deleteRefusal: undefined } };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(deleteButton()).toBeDisabled();
+  });
+
+  it("shows the server's reason when the delete is refused after all", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day", isDefault: true }),
+      therapy({ profileName: "Night" }),
+    ];
+    select("Night");
+    refuseDelete = true;
+
+    await render(ProfilePage, {});
+    await deleteButton().click();
+    await page.getByRole("button", { name: "Delete profile" }).click();
+
+    await expect.element(page.getByText("Refused by the server.")).toBeVisible();
+    expect(deleted).toEqual([]);
   });
 
   /**
@@ -119,7 +456,7 @@ describe("settings/profile delete", () => {
     therapySettings = [
       therapy({
         profileName: "Default",
-        isExternallyManaged: true,
+        source: "Synced",
         enteredBy: "Loop",
         dataSource: "nightscout-connector",
       }),
@@ -127,7 +464,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
     await deleteButton().click();
 
     await expect
@@ -138,12 +475,12 @@ describe("settings/profile delete", () => {
 
   it("falls back to the entering app when no data source is recorded", async () => {
     therapySettings = [
-      therapy({ profileName: "Default", isExternallyManaged: true, enteredBy: "Loop" }),
+      therapy({ profileName: "Default", source: "Synced", enteredBy: "Loop" }),
       therapy({ profileName: "default", isDefault: true }),
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
     await deleteButton().click();
 
     await expect.element(page.getByText(/Loop will send this profile again/)).toBeVisible();
@@ -156,7 +493,7 @@ describe("settings/profile delete", () => {
     ];
     select("Manual");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
     await deleteButton().click();
 
     await expect.element(page.getByText(/Delete the profile/)).toBeVisible();
@@ -170,7 +507,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
     await deleteButton().click();
     await page.getByRole("button", { name: "Delete profile" }).click();
 
@@ -179,12 +516,12 @@ describe("settings/profile delete", () => {
 
   it("shows which source a profile was synced from", async () => {
     therapySettings = [
-      therapy({ profileName: "Default", dataSource: "nightscout-connector" }),
+      therapy({ profileName: "Default", source: "Synced", dataSource: "nightscout-connector" }),
       therapy({ profileName: "default", isDefault: true }),
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(page.getByText(/Synced from Nightscout Connector/)).toBeVisible();
   });
@@ -196,7 +533,7 @@ describe("settings/profile delete", () => {
     therapySettings = [
       therapy({
         profileName: "Default",
-        isExternallyManaged: true,
+        source: "Synced",
         enteredBy: "Glooko",
         dataSource: "glooko-connector",
       }),
@@ -204,7 +541,7 @@ describe("settings/profile delete", () => {
     ];
     select("Default");
 
-    const { container } = render(ProfilePage, {});
+    const { container } = await render(ProfilePage, {});
 
     await expect.element(page.getByText(/Synced from Glooko/)).toBeVisible();
     expect(container.textContent).not.toMatch(/Entered by Glooko/);
@@ -213,12 +550,17 @@ describe("settings/profile delete", () => {
 
   it("names the entering app beside a source that is a different name", async () => {
     therapySettings = [
-      therapy({ profileName: "Default", enteredBy: "Loop", dataSource: "nightscout-connector" }),
+      therapy({
+        profileName: "Default",
+        source: "Synced",
+        enteredBy: "Loop",
+        dataSource: "nightscout-connector",
+      }),
       therapy({ profileName: "default", isDefault: true }),
     ];
     select("Default");
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect
       .element(page.getByText(/Entered by Loop · Synced from Nightscout Connector/))
@@ -228,7 +570,7 @@ describe("settings/profile delete", () => {
   it("says carbs per hour is not set, with no unit, when the profile has none", async () => {
     therapySettings = [therapy({ profileName: "Default", isDefault: true, carbsHr: undefined })];
 
-    const { container } = render(ProfilePage, {});
+    const { container } = await render(ProfilePage, {});
 
     await expect.element(page.getByText("Not set").first()).toBeVisible();
     await expect
@@ -241,7 +583,7 @@ describe("settings/profile delete", () => {
   it("shows the carbs per hour a profile has, with its unit", async () => {
     therapySettings = [therapy({ profileName: "Default", isDefault: true, carbsHr: 30 })];
 
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect.element(page.getByText("30 g/hr").first()).toBeVisible();
     expect(page.getByText("Not set").elements()).toHaveLength(0);

@@ -155,7 +155,11 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
             (tx, ct) => tx.StartInstanceAsync(
                 definition.Id, OwnerId, startTreatmentId: "change", startedAt: at ?? Now, cancellationToken: ct),
             CancellationToken.None,
-            afterCommit: WriteStartEventAsync);
+            afterCommit: async result =>
+            {
+                await WriteStartEventAsync(result.Started!);
+                return result;
+            });
 
     private Task<TrackerSuccessionResult> StartEventAsync(
         TrackerRepository repository, TrackerDefinition definition, DateTime at, DateTime scheduledAt) =>
@@ -172,7 +176,11 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
                 definition.Id, OwnerId, startedAt: at, scheduledAt: scheduledAt, cancellationToken: ct),
             CancellationToken.None,
             alreadyStarted: TrackerService.IsSameEventStart(startTreatmentId: null, scheduledAt),
-            afterCommit: WriteStartEventAsync);
+            afterCommit: async result =>
+            {
+                await WriteStartEventAsync(result.Started!);
+                return result;
+            });
 
     private async Task<int> RunCountAsync(Guid tenant, Guid definitionId)
     {
@@ -227,7 +235,7 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant);
         var fault = new FirstTransactionFault(TransactionFault.AfterCommit, () =>
             Repository(tenant).ExecuteUnderDefinitionLockAsync(
-                definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, "change", ct), revert => revert is null));
+                definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, "change", cancellationToken: ct), revert => revert is null));
 
         var result = await StartAsync(Repository(tenant, fault), definition);
 

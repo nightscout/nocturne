@@ -82,7 +82,7 @@ internal static class EffectiveProfileSwitch
             OriginalCustomizedName = span.OriginalCustomizedName ?? span.OriginalProfileName,
             OriginalPercentage = span.OriginalPercentage ?? 100,
             OriginalTimeshift = (int)(span.OriginalTimeshift ?? 0),
-            OriginalDuration = (int)(span.OriginalDuration ?? 0),
+            OriginalDuration = span.OriginalDuration ?? 0,
             OriginalEnd = span.OriginalEnd ?? startMills,
         };
 }

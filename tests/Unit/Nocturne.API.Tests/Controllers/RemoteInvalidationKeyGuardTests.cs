@@ -37,6 +37,23 @@ public class RemoteInvalidationKeyGuardTests
             "a key that resolves to no [RemoteQuery] is dropped by the generator and never refreshed");
     }
 
+    [Theory]
+    [InlineData("GetInsulins")]
+    [InlineData("GetInsulinActionTime")]
+    [InlineData("GetActivationStatus")]
+    public void AWriteThatCanChangeTheInsulinActionTimeInUse_RefreshesTheProfileSummary(string changed)
+    {
+        var writes = NocturneDocumentControllers()
+            .SelectMany(ControllerActionReflection.GetActionMethods)
+            .Where(method => InvalidatesOf(method).Contains(changed))
+            .ToList();
+
+        writes.Should().NotBeEmpty();
+        writes.Where(method => !InvalidatesOf(method).Contains("Profile_GetProfileSummary"))
+            .Select(method => method.Name)
+            .Should().BeEmpty("the summary's ActionTime is what the profile page says is in use");
+    }
+
     [Fact]
     public void NoRemoteActionName_EndsInAsync()
     {

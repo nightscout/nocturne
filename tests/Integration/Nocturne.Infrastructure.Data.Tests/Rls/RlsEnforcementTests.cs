@@ -43,6 +43,7 @@ public class RlsEnforcementTests
         var act = () => DatabaseInitializationExtensions.VerifyRlsAsync(
             conn,
             tenantScopedTables,
+            "nocturne_migrator",
             NullLogger.Instance);
 
         await act.Should().NotThrowAsync(
@@ -59,7 +60,7 @@ public class RlsEnforcementTests
         await using var conn = await _fx.OpenMigratorConnectionAsync();
 
         var verify = () => DatabaseInitializationExtensions.VerifyRlsAsync(
-            conn, _fx.TenantScopedTableNames.ToArray(), NullLogger.Instance);
+            conn, _fx.TenantScopedTableNames.ToArray(), "nocturne_migrator", NullLogger.Instance);
 
         try
         {

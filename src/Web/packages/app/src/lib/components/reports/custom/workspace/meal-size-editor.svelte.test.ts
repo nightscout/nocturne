@@ -6,7 +6,7 @@ import MealSizeEditor from "./MealSizeEditor.svelte";
 describe("a range of one value", () => {
   it("keeps a number typed with a decimal point while it is still being typed", async () => {
     const onchange = vi.fn();
-    render(MealSizeEditor, {
+    await render(MealSizeEditor, {
       id: "g",
       min: undefined,
       max: undefined,
@@ -27,7 +27,7 @@ describe("a range of one value", () => {
 
   it("keeps a value outside the limits until the field is left, then brings it within them", async () => {
     const onchange = vi.fn();
-    render(MealSizeEditor, {
+    await render(MealSizeEditor, {
       id: "g",
       min: undefined,
       max: undefined,

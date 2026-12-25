@@ -14,7 +14,7 @@ describe("describeError", () => {
 
   it("keeps the message of any other abort", () => {
     expect(describeError(new DOMException("The user aborted a request.", "AbortError"))).toBe(
-      "The user aborted a request.",
+      "The user aborted a request."
     );
   });
 });

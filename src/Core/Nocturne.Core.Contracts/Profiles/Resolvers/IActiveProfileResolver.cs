@@ -9,12 +9,6 @@ namespace Nocturne.Core.Contracts.Profiles.Resolvers;
 public interface IActiveProfileResolver
 {
     /// <summary>
-    /// Returns the name of the stored profile the activation applying at the given time names, or null
-    /// if none applies. The store read then is <see cref="GetProfileNameAsync"/>.
-    /// </summary>
-    Task<string?> GetActiveProfileNameAsync(long timeMills, CancellationToken ct = default);
-
-    /// <summary>
     /// Returns the name of the stored profile read at the given time: the one the activation applying
     /// then names, when the profile store in force holds it, else
     /// <see cref="GetDefaultProfileNameAsync"/>.
@@ -26,19 +20,6 @@ public interface IActiveProfileResolver
     /// "Default" when there is no stored profile.
     /// </summary>
     Task<string> GetDefaultProfileNameAsync(long timeMills, CancellationToken ct = default);
-
-    /// <summary>
-    /// Returns the percentage and timeshift to apply to the active profile's schedules at the given
-    /// time, or null when there are none to apply: no activation, or one whose schedules already
-    /// have them applied.
-    /// </summary>
-    Task<CircadianAdjustment?> GetCircadianAdjustmentAsync(long timeMills, CancellationToken ct = default);
-
-    /// <summary>
-    /// Returns the schedules to read in place of the stored profile's at the given time, or null when
-    /// they come from the store; see <see cref="ResolvedProfileActivation.Schedules"/>.
-    /// </summary>
-    Task<ProfileActivationSnapshot?> GetActiveSchedulesAsync(long timeMills, CancellationToken ct = default);
 
     /// <summary>
     /// Returns [fromMs, toMs) cut wherever the stored profile read (<see cref="GetProfileNameAsync"/>)
@@ -115,7 +96,7 @@ public record CircadianAdjustment(double Percentage, long TimeshiftMs)
 /// <param name="ProfileName">The stored profile read; see <see cref="IActiveProfileResolver.GetProfileNameAsync"/>.</param>
 /// <param name="StartMills">The first Unix millisecond of the stretch.</param>
 /// <param name="EndMills">The Unix millisecond the stretch stops before, or null when it runs to the end of the range read.</param>
-/// <param name="Adjustment">The activation's percentage and timeshift, or null; see <see cref="IActiveProfileResolver.GetCircadianAdjustmentAsync"/>.</param>
+/// <param name="Adjustment">The activation's percentage and timeshift, or null when there are none to apply; see <see cref="ResolvedProfileActivation.Scaling"/>.</param>
 /// <param name="Schedules">The schedules to read in place of the store's; see <see cref="ResolvedProfileActivation.Schedules"/>.</param>
 /// <param name="AppliedAdjustment">
 /// The activation's percentage and timeshift when <paramref name="Schedules"/> already has them applied

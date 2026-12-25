@@ -176,7 +176,7 @@ public partial class TeamAccessEndPostgresTests
         OwnerDecision? approved = null;
 
         Func<Task> approve = async () => approved = await ApproveStaffAsync(site, team, site.Owner, staff);
-        Func<Task> stop = () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct);
+        Func<Task> stop = () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct);
         await RaceAsync(
             site, holder => holder.LockTeamAccessAsync(site.Tenant, Ct), approveFirst ? approve : stop, approveFirst ? stop : approve);
 

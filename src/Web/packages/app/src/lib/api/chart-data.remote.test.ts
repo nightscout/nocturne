@@ -19,4 +19,17 @@ describe("getChartData", () => {
       expect.objectContaining({ includeHealthSeries: false })
     );
   });
+
+  it("stamps the answer with the time the read began", async () => {
+    vi.useFakeTimers({ now: 1000 });
+    getDashboardChartData.mockImplementationOnce(async () => {
+      vi.setSystemTime(5000);
+      return {};
+    });
+
+    const { readAt } = await getChartData({ startTime: 0, endTime: 1, intervalMinutes: 5 });
+
+    expect(readAt).toBe(1000);
+    vi.useRealTimers();
+  });
 });

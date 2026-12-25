@@ -39,7 +39,11 @@ describe("alertTemplateMessage", () => {
   it("says there is no reading for an alert about readings stopping", () => {
     const message = alertTemplateMessage(
       TEMPLATE,
-      payload({ glucoseValue: undefined, trend: undefined, alertType: AlertConditionType.SignalLoss }),
+      payload({
+        glucoseValue: undefined,
+        trend: undefined,
+        alertType: AlertConditionType.SignalLoss,
+      })
     );
 
     expect(bodyOf(message)[2]).toBe("no reading");
@@ -48,7 +52,7 @@ describe("alertTemplateMessage", () => {
   it("keeps each parameter to what Meta accepts: no line break or tab, at most four spaces in a row, never empty", () => {
     const message = alertTemplateMessage(
       TEMPLATE,
-      payload({ subjectName: "Alex\r\nSmith", ruleName: "Low\t\tat      night" }),
+      payload({ subjectName: "Alex\r\nSmith", ruleName: "Low\t\tat      night" })
     );
 
     expect(bodyOf(message).slice(0, 2)).toEqual(["Alex Smith", "Low at    night"]);
@@ -70,15 +74,18 @@ describe("alertTemplateMessage", () => {
     AlertPayloadKind.Held,
     AlertPayloadKind.HeldClosed,
     AlertPayloadKind.ForecastOff,
+    AlertPayloadKind.OpenState,
   ])(
     "has no template for a %s notice, which has no reading to state or alert to acknowledge",
     (kind) => {
       expect(alertTemplateMessage(TEMPLATE, payload({ kind }))).toBeNull();
-    },
+    }
   );
 
   it("gives the quick reply the Acknowledge button's action, for the alert's tenant and excursion", () => {
-    const button = alertTemplateMessage(TEMPLATE, payload())?.components?.find((c) => c.type === "button");
+    const button = alertTemplateMessage(TEMPLATE, payload())?.components?.find(
+      (c) => c.type === "button"
+    );
     const parameter = button?.type === "button" ? button.parameters[0] : undefined;
     const action = parameter?.type === "payload" ? readTemplatePayload(parameter.payload) : null;
 
@@ -95,7 +102,10 @@ describe("readTemplatePayload", () => {
     });
   });
 
-  it.each(["Acknowledge", "", "nocturne|", "nocturne||value", "nocturne|snooze_alert|abc:def"])("reads nothing from %j", (payload) => {
-    expect(readTemplatePayload(payload)).toBeNull();
-  });
+  it.each(["Acknowledge", "", "nocturne|", "nocturne||value", "nocturne|snooze_alert|abc:def"])(
+    "reads nothing from %j",
+    (payload) => {
+      expect(readTemplatePayload(payload)).toBeNull();
+    }
+  );
 });

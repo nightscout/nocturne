@@ -41,12 +41,6 @@ public static class DelegatedConfigurationGuard
         property.GetCustomAttribute<ConnectorPropertyAttribute>()?.SendsRecords == true;
 
     /// <summary>
-    ///     Whether <paramref name="config"/> has a <see cref="ConnectorPropertyAttribute.SendsRecords"/>
-    ///     property that is on.
-    /// </summary>
-    public static bool IsSendingRecords(object config) => IsSendingRecords(Properties(config), config);
-
-    /// <summary>
     ///     The keys of <paramref name="proposed"/> a delegated credential may not save over
     ///     <paramref name="stored"/>. A save replaces the stored document, so both are bound over
     ///     <paramref name="baseline"/> and compared value by value.
@@ -96,6 +90,12 @@ public static class DelegatedConfigurationGuard
             .Select(ConnectorConfigurationBinder.GetBoundKeyName)
             .ToList();
     }
+
+    /// <summary>
+    ///     Whether <paramref name="config"/> on its own, with nothing stored, has the connector carry
+    ///     something to its destination.
+    /// </summary>
+    public static bool Carries(object config) => Carries(Properties(config), config, holdsStoredSecret: false);
 
     private static List<PropertyInfo> Properties(object baseline) =>
         baseline.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)

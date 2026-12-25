@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
@@ -32,14 +33,14 @@ public class EntryDecomposerPulledRecordTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
         _context = _db.CreateContext();
         var factory = new TestNocturneDbContextFactory(_context);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var sink = new Mock<IDataEventSink<Entry>>();
         sink.Setup(s => s.OnUpdatedAsync(It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
             .Callback<Entry, CancellationToken>((entry, _) => _updated.Add((entry.DataSource, NightscoutPull.IsUnderWay)))
             .Returns(Task.CompletedTask);
         _decomposer = EntryDecomposerDoubles.Build(
             sensorGlucose: new SensorGlucoseRepository(
-                factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, entrySink: sink.Object),
+                factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, entrySink: sink.Object),
             meterGlucose: new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance, entrySink: sink.Object),
             calibration: new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
             audit: audit);

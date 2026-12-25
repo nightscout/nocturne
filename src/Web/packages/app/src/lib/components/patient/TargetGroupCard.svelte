@@ -1,35 +1,43 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import Users from "@lucide/svelte/icons/users";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { FormError } from "#lib/forms/index.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { bgRange } from "#lib/utils/formatting.js";
   import { targetGroupDescription, targetGroupLabel } from "#lib/utils/target-group-text.svelte.js";
-  import type { DiabetesPopulation } from "@nocturne/api-client";
+  import type { ClinicalTargets, DiabetesPopulation } from "@nocturne/api-client";
   import {
     getTargetGroup,
     setTargetGroup,
   } from "#lib/api/generated/patientRecords.generated.remote.js";
-  import {
-    createTargetRangeSchedule,
-    getProfileSummary,
-  } from "#lib/api/generated/profiles.generated.remote.js";
+  import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
+
+  const canWrite = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
+  );
 
   /** The default profile, whose target range the offer writes. */
   const profiles = getProfileSummary(undefined);
   const defaultProfile = $derived.by(() => {
-    const settings = profiles.current?.therapySettings ?? [];
-    return settings.find((ts) => ts.isDefault) ?? settings[0];
+    const name = profiles.current?.defaultProfileName;
+    if (name == null) return undefined;
+    return profiles.current?.therapySettings?.find((ts) => ts.profileName === name);
   });
   const profileName = $derived(defaultProfile?.profileName ?? undefined);
-  /** Another app manages the profile, so its target range does not change here. */
-  const readOnly = $derived(defaultProfile?.isExternallyManaged === true);
+  /** The profile was not entered here, so its target range does not change here. */
+  const readOnly = $derived(
+    profiles.current?.origins?.find((o) => o.profileName === profileName)?.isEditable !== true
+  );
 
   const setting = getTargetGroup();
   const group = $derived(setting.current?.group ?? setting.current?.default);
   const choices = $derived(setting.current?.choices ?? []);
+  const inForce = $derived(choices.find((choice) => choice.group === group));
 
   let saving = $state(false);
   let error = $state<string | undefined>(undefined);
@@ -57,24 +65,36 @@
   async function useConsensusRange() {
     const low = offered?.targetLow;
     const high = offered?.targetHigh;
-    if (low == null || high == null || profileName === undefined) return;
+    if (low == null || high == null || defaultProfile?.id === undefined) return;
     saving = true;
     error = undefined;
     try {
-      await createTargetRangeSchedule({
-        profileName,
-        timestamp: new Date().toISOString(),
-        dataSource: "manual",
-        entries: [{ time: "00:00", low, high }],
+      await editProfile({
+        profileName: defaultProfile.profileName ?? "",
+        versionId: defaultProfile.id,
+        glucoseUnits: "mg/dl",
+        targetRange: [{ time: "00:00", low, high }],
       });
       picked = undefined;
     } catch (err) {
+      if (errorStatus(err) === 409) await profiles.refresh().catch(() => {});
       error = describeSubmitError(err, "We could not save the target range.");
     } finally {
       saving = false;
     }
   }
 </script>
+
+{#snippet texts(group: DiabetesPopulation, targets: ClinicalTargets | undefined)}
+  <span class="text-sm font-medium">
+    {targetGroupLabel(group)}
+  </span>
+  {#if targets}
+    <span class="text-sm text-muted-foreground">
+      {targetGroupDescription(targets)}
+    </span>
+  {/if}
+{/snippet}
 
 <Card.Root id="target-group">
   <Card.Header>
@@ -89,28 +109,27 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
-    <RadioGroup.Root
-      class="grid gap-2 @3xl:grid-cols-2"
-      aria-label="Target group"
-      value={group === undefined ? undefined : String(group)}
-      disabled={saving}
-      onValueChange={choose}
-    >
-      {#each choices as choice (choice.group)}
-        {#if choice.group !== undefined}
-          <RadioGroup.Card value={String(choice.group)} data-testid="target-group-{choice.group}">
-            <span class="text-sm font-medium">
-              {targetGroupLabel(choice.group)}
-            </span>
-            {#if choice.targets}
-              <span class="text-sm text-muted-foreground">
-                {targetGroupDescription(choice.targets)}
-              </span>
-            {/if}
-          </RadioGroup.Card>
-        {/if}
-      {/each}
-    </RadioGroup.Root>
+    {#if canWrite}
+      <RadioGroup.Root
+        class="grid gap-2 @3xl:grid-cols-2"
+        aria-label="Target group"
+        value={group === undefined ? undefined : String(group)}
+        disabled={saving}
+        onValueChange={choose}
+      >
+        {#each choices as choice (choice.group)}
+          {#if choice.group !== undefined}
+            <RadioGroup.Card value={String(choice.group)} data-testid="target-group-{choice.group}">
+              {@render texts(choice.group, choice.targets)}
+            </RadioGroup.Card>
+          {/if}
+        {/each}
+      </RadioGroup.Root>
+    {:else if inForce?.group !== undefined}
+      <p class="flex flex-col gap-1" data-testid="target-group-in-force">
+        {@render texts(inForce.group, inForce.targets)}
+      </p>
+    {/if}
 
     {#if offered?.targetLow != null && offered?.targetHigh != null}
       <div class="flex flex-wrap items-center gap-3" data-testid="target-group-suggestion">
@@ -128,15 +147,26 @@
           </Button>
           <p class="basis-full text-xs text-muted-foreground">
             {#if readOnly}
-              Another app manages your default profile, “{profileName}”, so its target range cannot
-              change here.
+              Your default profile, “{profileName}”, was not entered in Nocturne, so its target
+              range cannot change here. Change it in the app that manages the profile, or
+              <a
+                class="underline underline-offset-2"
+                href={resolve("/(authenticated)/settings/profile")}
+              >
+                copy the profile
+              </a>.
             {:else}
-              This range becomes the target range of your default profile, “{profileName}”.
+              This range becomes the target range of your default profile, “{profileName}”, from
+              now. An app that imports its settings from Nocturne can dose with it.
             {/if}
           </p>
-        {:else if profiles.current}
+        {:else if profiles.current?.therapySettings?.length === 0}
           <p class="basis-full text-xs text-muted-foreground">
             You have no profile, so there is no target range to change.
+          </p>
+        {:else if profiles.current || profiles.error}
+          <p class="basis-full text-xs text-muted-foreground">
+            We could not find your default profile, so its target range cannot change here.
           </p>
         {/if}
       </div>

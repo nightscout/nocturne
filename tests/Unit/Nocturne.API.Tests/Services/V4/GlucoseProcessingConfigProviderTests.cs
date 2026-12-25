@@ -3,254 +3,84 @@ using Moq;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.V4;
 
+[Trait("Category", "Unit")]
 public class GlucoseProcessingConfigProviderTests
 {
-    private readonly Mock<ISettingsRepository> _settingsRepository;
-    private readonly GlucoseProcessingConfigProvider _sut;
+    private readonly Mock<IGlucoseProcessingSettingsRepository> _repository = new();
     private readonly SettableTenantAccessor _tenantAccessor = SettableTenantAccessor.Resolved(Guid.NewGuid());
+    private readonly GlucoseProcessingConfigProvider _sut;
 
-    public GlucoseProcessingConfigProviderTests()
-    {
-        _settingsRepository = new Mock<ISettingsRepository>();
-        _sut = new GlucoseProcessingConfigProvider(_settingsRepository.Object, _tenantAccessor);
-    }
+    public GlucoseProcessingConfigProviderTests() =>
+        _sut = new GlucoseProcessingConfigProvider(_repository.Object, _tenantAccessor);
 
-    // --- SetPreferredProcessingAsync ---
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task SetPreferredProcessing_WhenNoExisting_CreatesNewSetting()
-    {
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("preferredGlucoseProcessing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Settings?)null);
-
-        await _sut.SetPreferredProcessingAsync(GlucoseProcessing.Smoothed);
-
-        _settingsRepository.Verify(
-            x => x.CreateSettingsAsync(
-                It.Is<IEnumerable<Settings>>(s =>
-                    s.Single().Key == "preferredGlucoseProcessing" &&
-                    (string)s.Single().Value! == "Smoothed" &&
-                    s.Single().IsActive),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-
-        _settingsRepository.Verify(
-            x => x.UpdateSettingsAsync(It.IsAny<string>(), It.IsAny<Settings>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
+    private static GlucoseProcessingSettings Stored(GlucoseProcessing? preferred, params string[] matches) =>
+        new(preferred, [.. matches.Select(match =>
+            new GlucoseProcessingSourceDefault { Match = match, Field = "device", Processing = GlucoseProcessing.Smoothed })]);
 
     [Fact]
-    [Trait("Category", "Unit")]
-    public async Task SetPreferredProcessing_WhenExisting_UpdatesSetting()
+    public async Task BothValuesAreReadTogetherOncePerScope()
     {
-        var existing = new Settings { Id = "abc-123", Key = "preferredGlucoseProcessing", Value = "Unsmoothed" };
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("preferredGlucoseProcessing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existing);
+        _repository.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Stored(GlucoseProcessing.Unsmoothed, "xDrip"));
 
-        await _sut.SetPreferredProcessingAsync(GlucoseProcessing.Smoothed);
-
-        _settingsRepository.Verify(
-            x => x.UpdateSettingsAsync("abc-123", It.Is<Settings>(s => (string)s.Value! == "Smoothed"), It.IsAny<CancellationToken>()),
-            Times.Once);
-
-        _settingsRepository.Verify(
-            x => x.CreateSettingsAsync(It.IsAny<IEnumerable<Settings>>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task SetPreferredProcessing_WithNull_WhenExisting_UpdatesToNull()
-    {
-        var existing = new Settings { Id = "abc-123", Key = "preferredGlucoseProcessing", Value = "Smoothed" };
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("preferredGlucoseProcessing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existing);
-
-        await _sut.SetPreferredProcessingAsync(null);
-
-        _settingsRepository.Verify(
-            x => x.UpdateSettingsAsync("abc-123", It.Is<Settings>(s => s.Value == null), It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task SetPreferredProcessing_WithNull_WhenNoExisting_DoesNotCreate()
-    {
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("preferredGlucoseProcessing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Settings?)null);
-
-        await _sut.SetPreferredProcessingAsync(null);
-
-        _settingsRepository.Verify(
-            x => x.CreateSettingsAsync(It.IsAny<IEnumerable<Settings>>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-
-        _settingsRepository.Verify(
-            x => x.UpdateSettingsAsync(It.IsAny<string>(), It.IsAny<Settings>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    // --- SetSourceDefaultsAsync ---
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task SetSourceDefaults_WhenNoExisting_CreatesNewSetting()
-    {
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("glucoseProcessingSourceDefaults", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Settings?)null);
-
-        var defaults = new List<GlucoseProcessingSourceDefault>
+        for (var i = 0; i < 2; i++)
         {
-            new() { Match = "Dexcom", Field = "device", Processing = GlucoseProcessing.Smoothed },
-        };
+            (await _sut.GetPreferredProcessingAsync()).Should().Be(GlucoseProcessing.Unsmoothed);
+            (await _sut.GetSourceDefaultsAsync()).Select(rule => rule.Match).Should().Equal("xDrip");
+        }
 
-        await _sut.SetSourceDefaultsAsync(defaults);
-
-        _settingsRepository.Verify(
-            x => x.CreateSettingsAsync(
-                It.Is<IEnumerable<Settings>>(s =>
-                    s.Single().Key == "glucoseProcessingSourceDefaults" &&
-                    ((string)s.Single().Value!).Contains("\"match\":\"Dexcom\"") &&
-                    ((string)s.Single().Value!).Contains("\"processing\":") &&
-                    s.Single().IsActive),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+        _repository.Verify(r => r.GetAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    [Trait("Category", "Unit")]
-    public async Task SetSourceDefaults_WhenExisting_UpdatesSetting()
+    public async Task AfterTheScopeSwitchesTenant_ReadsThatTenantsSettings()
     {
-        var existing = new Settings { Id = "def-456", Key = "glucoseProcessingSourceDefaults", Value = "[]" };
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("glucoseProcessingSourceDefaults", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existing);
-
-        var defaults = new List<GlucoseProcessingSourceDefault>
-        {
-            new() { Match = "Libre", Field = "device", Processing = GlucoseProcessing.Unsmoothed },
-        };
-
-        await _sut.SetSourceDefaultsAsync(defaults);
-
-        _settingsRepository.Verify(
-            x => x.UpdateSettingsAsync(
-                "def-456",
-                It.Is<Settings>(s => ((string)s.Value!).Contains("\"match\":\"Libre\"")),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-
-        _settingsRepository.Verify(
-            x => x.CreateSettingsAsync(It.IsAny<IEnumerable<Settings>>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task SetSourceDefaults_WithEmptyList_UpdatesToEmptyArray()
-    {
-        var existing = new Settings { Id = "ghi-789", Key = "glucoseProcessingSourceDefaults", Value = "[{\"match\":\"x\"}]" };
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("glucoseProcessingSourceDefaults", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existing);
-
-        await _sut.SetSourceDefaultsAsync([]);
-
-        _settingsRepository.Verify(
-            x => x.UpdateSettingsAsync(
-                "ghi-789",
-                It.Is<Settings>(s => (string)s.Value! == "[]"),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    // --- Reads, once per scope ---
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task GetSourceDefaults_ReadsTheSettingOncePerScope()
-    {
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("glucoseProcessingSourceDefaults", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Settings { Key = "glucoseProcessingSourceDefaults", Value = "[]" });
-
-        await _sut.GetSourceDefaultsAsync();
-        await _sut.GetSourceDefaultsAsync();
-
-        _settingsRepository.Verify(
-            x => x.GetSettingsByKeyAsync("glucoseProcessingSourceDefaults", It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task GetPreferredProcessing_ReadsAnUnsetSettingOncePerScope()
-    {
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("preferredGlucoseProcessing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Settings?)null);
-
-        (await _sut.GetPreferredProcessingAsync()).Should().BeNull();
-        (await _sut.GetPreferredProcessingAsync()).Should().BeNull();
-
-        _settingsRepository.Verify(
-            x => x.GetSettingsByKeyAsync("preferredGlucoseProcessing", It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task GetPreferredProcessing_AfterTheScopeSwitchesTenant_ReadsThatTenantsSetting()
-    {
-        _settingsRepository
-            .SetupSequence(x => x.GetSettingsByKeyAsync("preferredGlucoseProcessing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Settings { Key = "preferredGlucoseProcessing", Value = "Smoothed" })
-            .ReturnsAsync(new Settings { Key = "preferredGlucoseProcessing", Value = "Unsmoothed" });
+        _repository.SetupSequence(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Stored(GlucoseProcessing.Smoothed, "xDrip"))
+            .ReturnsAsync(Stored(GlucoseProcessing.Unsmoothed, "Juggluco"));
 
         (await _sut.GetPreferredProcessingAsync()).Should().Be(GlucoseProcessing.Smoothed);
         _tenantAccessor.SetTenant(new TenantContext(Guid.NewGuid(), "other", "Other", true, false));
 
         (await _sut.GetPreferredProcessingAsync()).Should().Be(GlucoseProcessing.Unsmoothed);
+        (await _sut.GetSourceDefaultsAsync()).Select(rule => rule.Match).Should().Equal("Juggluco");
     }
 
     [Fact]
-    [Trait("Category", "Unit")]
-    public async Task GetSourceDefaults_ACallerMutatingTheResult_DoesNotChangeTheCachedRules()
+    public async Task ACallerMutatingTheRules_DoesNotChangeTheCachedOnes()
     {
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("glucoseProcessingSourceDefaults", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Settings { Key = "glucoseProcessingSourceDefaults", Value = "[]" });
+        _repository.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Stored(null));
 
-        (await _sut.GetSourceDefaultsAsync()).Add(new GlucoseProcessingSourceDefault { Match = "xDrip", Field = "device", Processing = GlucoseProcessing.Smoothed });
+        (await _sut.GetSourceDefaultsAsync()).Add(
+            new GlucoseProcessingSourceDefault { Match = "xDrip", Field = "device", Processing = GlucoseProcessing.Smoothed });
 
         (await _sut.GetSourceDefaultsAsync()).Should().BeEmpty();
     }
 
     [Fact]
-    [Trait("Category", "Unit")]
-    public async Task GetPreferredProcessing_AfterASetInTheSameScope_ReturnsTheNewValue()
+    public async Task EachSaveInTheSameScope_IsStoredAndReadBack()
     {
-        _settingsRepository
-            .Setup(x => x.GetSettingsByKeyAsync("preferredGlucoseProcessing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Settings { Id = "abc-123", Key = "preferredGlucoseProcessing", Value = "Unsmoothed" });
+        var stored = Stored(null);
+        _repository.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => stored);
+        _repository.Setup(r => r.SavePreferredAsync(It.IsAny<GlucoseProcessing?>(), It.IsAny<CancellationToken>()))
+            .Callback((GlucoseProcessing? preferred, CancellationToken _) => stored = stored with { Preferred = preferred })
+            .Returns(Task.CompletedTask);
+        _repository.Setup(r => r.SaveSourceDefaultsAsync(It.IsAny<IReadOnlyList<GlucoseProcessingSourceDefault>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<GlucoseProcessingSourceDefault> rules, CancellationToken _) => stored = stored with { SourceDefaults = rules })
+            .Returns(Task.CompletedTask);
+        (await _sut.GetPreferredProcessingAsync()).Should().BeNull();
 
-        (await _sut.GetPreferredProcessingAsync()).Should().Be(GlucoseProcessing.Unsmoothed);
         await _sut.SetPreferredProcessingAsync(GlucoseProcessing.Smoothed);
+        (await _sut.GetPreferredProcessingAsync()).Should().Be(GlucoseProcessing.Smoothed);
 
+        await _sut.SetSourceDefaultsAsync([.. Stored(null, "Libre").SourceDefaults]);
+        (await _sut.GetSourceDefaultsAsync()).Select(rule => rule.Match).Should().Equal("Libre");
         (await _sut.GetPreferredProcessingAsync()).Should().Be(GlucoseProcessing.Smoothed);
     }
 }

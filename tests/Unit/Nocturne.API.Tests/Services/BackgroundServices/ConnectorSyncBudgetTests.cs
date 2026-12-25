@@ -1,7 +1,12 @@
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
@@ -73,10 +78,55 @@ public class ConnectorSyncBudgetTests
     [Fact]
     public void FromConfiguration_WithNothingSet_RunsOnTheDefault()
     {
-        var budget = ConnectorSyncBudget.FromConfiguration(new ConfigurationBuilder().Build());
+        var budget = ConnectorSyncBudget.FromConfiguration(new ConfigurationBuilder().Build(), out var refused);
 
         budget.Slots.Should().Be(ConnectorSyncBudget.DefaultSlots);
+        refused.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData("hunter2")]
+    [InlineData("5.5")]
+    [InlineData("0")]
+    [InlineData("-3")]
+    public void FromConfiguration_WithASettingItCannotUse_RunsOnTheDefaultAndNamesTheKey(string text)
+    {
+        var budget = ConnectorSyncBudget.FromConfiguration(Slots(text), out var refused);
+
+        budget.Slots.Should().Be(ConnectorSyncBudget.DefaultSlots);
+        refused.Should().Equal("Connectors:Settings:SyncSlots");
+    }
+
+    [Theory]
+    [InlineData("1", 1)]
+    [InlineData("0x10", 16)]
+    [InlineData("", ConnectorSyncBudget.DefaultSlots)]
+    public void FromConfiguration_WithASettingItCanUse_RefusesNothing(string text, int slots)
+    {
+        ConnectorSyncBudget.FromConfiguration(Slots(text), out var refused).Slots.Should().Be(slots);
+        refused.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheHostStartsOnABadSettingAndWarnsWithoutItsValue()
+    {
+        using var logs = new ListLoggerProvider();
+        var services = new ServiceCollection().AddLogging(logging => logging.AddProvider(logs));
+        services.AddConnectorInfrastructure(Slots("hunter2"));
+        await using var host = services.BuildServiceProvider();
+
+        var warning = services.Single(service => service.ImplementationType?.Name == "RefusedConnectorSettingsWarning");
+        await ((IHostedService)ActivatorUtilities.CreateInstance(host, warning.ImplementationType!)).StartAsync(CancellationToken.None);
+
+        host.GetRequiredService<ConnectorSyncBudget>().Slots.Should().Be(ConnectorSyncBudget.DefaultSlots);
+        logs.Logger.WarningEvents.Select(entry => entry.Properties["SettingKey"]).Should().Equal("Connectors:Settings:SyncSlots");
+        logs.Logger.Text.Should().NotContain(text => text.Contains("hunter2"));
+    }
+
+    private static IConfiguration Slots(string text) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection([new KeyValuePair<string, string?>("Connectors:Settings:SyncSlots", text)])
+            .Build();
 
     [Theory]
     [InlineData("Connectors:Settings:SyncSlots")]
@@ -87,7 +137,7 @@ public class ConnectorSyncBudgetTests
             .AddInMemoryCollection([new KeyValuePair<string, string?>(key, "6")])
             .Build();
 
-        var budget = ConnectorSyncBudget.FromConfiguration(configuration);
+        var budget = ConnectorSyncBudget.FromConfiguration(configuration, out _);
 
         budget.Slots.Should().Be(6);
     }

@@ -13,7 +13,7 @@
 </script>
 
 {#if applied}
-  <span class={className} data-testid="loop-analysis-exercise-definition"
-    >{exerciseDefinition(applied)}</span
-  >
+  <span class={className} data-testid="loop-analysis-exercise-definition">
+    {exerciseDefinition(applied)}
+  </span>
 {/if}

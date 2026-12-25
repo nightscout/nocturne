@@ -90,7 +90,7 @@ function dayOfWeek(day: string): number {
 
 describe("YearHeatmap", () => {
   it("lays out one cell per day of a leap year, including the leap day", async () => {
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
 
     const cells = await waitForCells(container, 366);
 
@@ -102,7 +102,7 @@ describe("YearHeatmap", () => {
     [yearData, "2 days with data"],
     [new Map([[2024, yearData.get(2024)?.slice(0, 1) ?? []]]), "1 day with data"],
   ])("counts the days with data in the year heading", async (data, text) => {
-    const { container } = render(Harness, { yearData: data });
+    const { container } = await render(Harness, { yearData: data });
     await waitForCells(container, 366);
 
     await expect.element(page.getByText(text, { exact: true })).toBeVisible();
@@ -110,7 +110,7 @@ describe("YearHeatmap", () => {
 
   it("navigates the leap day and 31 December cells to their dates", async () => {
     const navigated: string[] = [];
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       yearData,
       onNavigate: (date: string) => navigated.push(date),
     });
@@ -123,7 +123,7 @@ describe("YearHeatmap", () => {
   });
 
   it("shows the complete day summary when the leap day is hovered", async () => {
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     const cells = await waitForCells(container, 366);
 
     await userEvent.hover(cells[timeDay.count(START_OF_2024, FEB_29)]);
@@ -144,7 +144,7 @@ describe("YearHeatmap", () => {
   });
 
   it("links every month and week to its report route", async () => {
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     await waitForCells(container, 366);
 
     const hrefs = Array.from(container.querySelectorAll("a[href]")).map(
@@ -171,7 +171,7 @@ describe("YearHeatmap", () => {
     ["de-DE", 1],
   ])("runs %s week columns and their links from day %i for seven days", async (region, first) => {
     regionFormat.current = region;
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     await waitForCells(container, 366);
 
     const links = weekLinks(container);
@@ -187,7 +187,7 @@ describe("YearHeatmap", () => {
     ["en-GB", 3],
   ])("puts Thursday 29 February in row %i under %s", async (region, row) => {
     regionFormat.current = region;
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     const cells = await waitForCells(container, 366);
 
     const y = Number(cells[timeDay.count(START_OF_2024, FEB_29)].getAttribute("y"));
@@ -196,7 +196,7 @@ describe("YearHeatmap", () => {
 
   it("labels each column with its start date, never repeating or going backwards", async () => {
     regionFormat.current = "en-GB";
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     await waitForCells(container, 366);
 
     const links = weekLinks(container);
@@ -214,7 +214,7 @@ describe("YearHeatmap", () => {
 
   it("keeps 31 December in print layout and exposes its complete data", async () => {
     const navigated: string[] = [];
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       yearData,
       onNavigate: (date: string) => navigated.push(date),
     });
@@ -250,7 +250,7 @@ describe("YearHeatmap", () => {
       }
     );
     try {
-      const { container } = render(Harness, { yearData, yearIndex: 1 });
+      const { container } = await render(Harness, { yearData, yearIndex: 1 });
       expect(dayCells(container)).toHaveLength(0);
       document.documentElement.classList.add(PRINT_LAYOUT_CLASS);
       await waitForCells(container, 335);
@@ -269,7 +269,7 @@ function scroller(container: HTMLElement): HTMLElement {
 describe("YearHeatmap month scrolling", () => {
   it("opens scrolled to the latest weeks and steps back one month at a time", async () => {
     document.body.style.width = "400px";
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     await waitForCells(container, 366);
     const el = scroller(container);
     const previous = page.getByRole("button", { name: "Previous month" });
@@ -302,7 +302,7 @@ describe("YearHeatmap month scrolling", () => {
 
   it("disables previous at the start of the year", async () => {
     document.body.style.width = "400px";
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     await waitForCells(container, 366);
     const el = scroller(container);
     await vi.waitFor(() => expect(el.scrollLeft).toBeGreaterThan(0));
@@ -315,7 +315,7 @@ describe("YearHeatmap month scrolling", () => {
 
   it("hides the buttons when the heatmap fits", async () => {
     document.body.style.width = "8000px";
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     await waitForCells(container, 366);
 
     await vi.waitFor(() =>
@@ -327,7 +327,7 @@ describe("YearHeatmap month scrolling", () => {
 
 describe("YearHeatmap summary", () => {
   it("describes the heatmap for a screen reader, with the year it shows", async () => {
-    const { container } = render(Harness, { yearData });
+    const { container } = await render(Harness, { yearData });
     await waitForCells(container, 366);
 
     const summary = container.querySelector("[data-testid='chart-summary']");

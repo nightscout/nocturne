@@ -1,16 +1,15 @@
-import type { V4GlucoseReading } from "@nocturne/api-client";
+import type { V4SummaryResponse } from "@nocturne/api-client";
 import {
   formatGlucoseValue,
   getUnitLabel,
   glucoseTileFill,
   glucoseTileVariant,
+  isReadingStale,
+  pastRangeText,
 } from "@nocturne/ui/glucose";
 import { paintGlucoseIcon } from "@nocturne/ui/glucose-icon";
 import { relativeAge } from "@nocturne/ui/relative-time";
 import { readTileColours, type Display, type Settings } from "../lib/settings";
-
-/** The web app's staleness threshold, so both agree on "old". */
-const STALE_MS = 10 * 60 * 1000;
 
 const ICON_SIZES = [16, 32] as const;
 
@@ -29,19 +28,22 @@ function iconImage(size: number, text: string, fill: string, ink: string): Image
  * extension's pages has stored the theme's tile colours, the value goes on the badge instead.
  */
 export async function showReading(
-  reading: V4GlucoseReading | undefined,
+  summary: V4SummaryResponse,
   display: Display,
-  settings: Settings,
+  settings: Settings
 ): Promise<void> {
+  const reading = summary.current;
   if (!settings.toolbarGlucose || reading?.sgv == null || reading.mills == null) {
     await showNoReading();
     return;
   }
 
-  const text = String(formatGlucoseValue(reading.sgv, display.units));
-  const stale = Date.now() - reading.mills > STALE_MS;
+  const word = pastRangeText(reading.outsideSensorRange);
+  const text = word ?? String(formatGlucoseValue(reading.sgv, display.units));
+  const shown = word ?? `${text} ${getUnitLabel(display.units)}`;
+  const stale = isReadingStale(reading.mills, Date.now(), summary.staleAfterMills);
   const age = relativeAge(reading.mills, navigator.language);
-  await chrome.action.setTitle({ title: `Nocturne: ${text} ${getUnitLabel(display.units)}, ${age}` });
+  await chrome.action.setTitle({ title: `Nocturne: ${shown}, ${age}` });
 
   const colours = await readTileColours();
   if (!colours) {
@@ -50,11 +52,16 @@ export async function showReading(
     return;
   }
 
-  const { fill } = glucoseTileFill(glucoseTileVariant(reading.status), { stale, disconnected: false });
+  const { fill } = glucoseTileFill(glucoseTileVariant(reading.status), {
+    stale,
+    disconnected: false,
+  });
   const colour = colours[fill];
   await chrome.action.setBadgeText({ text: "" });
   await chrome.action.setIcon({
-    imageData: Object.fromEntries(ICON_SIZES.map((size) => [size, iconImage(size, text, colour.fill, colour.ink)])),
+    imageData: Object.fromEntries(
+      ICON_SIZES.map((size) => [size, iconImage(size, text, colour.fill, colour.ink)])
+    ),
   });
 }
 

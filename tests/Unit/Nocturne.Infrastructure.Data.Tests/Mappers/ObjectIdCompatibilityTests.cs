@@ -25,7 +25,7 @@ public class ObjectIdCompatibilityTests
         var unwrapped = MongoIdUtils.UnwrapObjectId(wrappedId);
 
         unwrapped.Should().Be("59dabbb7c7d5afdddbc992f4");
-        MongoIdUtils.IsValidMongoId(unwrapped).Should().BeTrue();
+        MongoObjectId.IsObjectIdAnyCase(unwrapped).Should().BeTrue();
     }
 
     [Fact]

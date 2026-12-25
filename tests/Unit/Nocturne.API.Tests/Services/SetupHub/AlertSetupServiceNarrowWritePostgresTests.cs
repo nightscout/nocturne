@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
+using Nocturne.Alerts.Corpus;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Alerts;
@@ -210,6 +211,49 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
 
         (await StoredColumnsAsync(setup.Tenant, rule)).Should().Be($"{conditionType},{severity},{reason}");
+    }
+
+    [Fact]
+    public async Task A_setup_save_keeps_every_reason_to_review_the_rule()
+    {
+        var setup = await CreateAsync();
+        var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
+        await StoreColumnAsync(setup.Tenant, rule, "severity", "normal");
+        await StoreColumnAsync(setup.Tenant, rule, "review_reason", AlertRuleReviewReasons.LegacyThresholdImplausible);
+
+        for (var save = 0; save < 2; save++)
+        {
+            await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+
+            (await PersonRepository(setup.Tenant).GetStarterRulesAsync(CancellationToken.None))[StarterAlertKind.Low].ShownReviewReasons
+                .Should().BeEquivalentTo(AlertRuleReviewReasons.SeverityUnrecognized, AlertRuleReviewReasons.LegacyThresholdImplausible);
+        }
+    }
+
+    [NativeFact]
+    public async Task A_starter_rule_that_reads_a_rule_that_is_gone_is_not_turned_on()
+    {
+        var setup = await CreateAsync();
+        var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.NoReadings);
+        await using (var db = Context(setup.Tenant))
+        {
+            var stored = await db.AlertRules.SingleAsync(r => r.Id == rule);
+            stored.ConditionType = AlertConditionType.AlertState;
+            stored.ConditionParams = $$"""{"schema_version":2,"alert_id":"{{Guid.CreateVersion7()}}","state":"firing"}""";
+            await db.SaveChangesAsync();
+        }
+
+        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await using (var db = Context(setup.Tenant))
+        {
+            (await db.AlertRules.SingleAsync(r => r.Id == rule)).IsEnabled = false;
+            await db.SaveChangesAsync();
+        }
+        var act = () => setup.Service.SaveAsync(Caller, null, Request(66), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InputRefusedException>();
+        await using var read = Context(setup.Tenant);
+        (await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == rule)).IsEnabled.Should().BeFalse();
     }
 
     [Theory]

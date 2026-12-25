@@ -22,6 +22,8 @@ public static class DeviceStatusExtrasMapper
             TenantId = model.TenantId,
             CorrelationId = model.CorrelationId,
             Timestamp = model.Timestamp,
+            Device = model.Device,
+            UtcOffset = model.UtcOffset,
             ExtrasJson = model.Extras is { Count: > 0 }
                 ? JsonSerializer.Serialize(model.Extras)
                 : null,
@@ -41,6 +43,8 @@ public static class DeviceStatusExtrasMapper
             TenantId = entity.TenantId,
             CorrelationId = entity.CorrelationId,
             Timestamp = entity.Timestamp,
+            Device = entity.Device,
+            UtcOffset = entity.UtcOffset,
             Extras = MapperHelpers.DeserializeJson<Dictionary<string, object?>>(
                 entity.ExtrasJson
             ),
@@ -58,6 +62,8 @@ public static class DeviceStatusExtrasMapper
     {
         entity.CorrelationId = model.CorrelationId;
         entity.Timestamp = model.Timestamp;
+        entity.Device = model.Device;
+        entity.UtcOffset = model.UtcOffset;
         entity.ExtrasJson = model.Extras is { Count: > 0 }
             ? JsonSerializer.Serialize(model.Extras)
             : null;

@@ -16,7 +16,8 @@
     chart: Snippet<[boolean]>;
     /**
      * Whether the instance already has data on hand (server-loaded glucose or a realtime
-     * value/history). When true the chart shows and the empty-state check is skipped entirely, so a
+     * value/history), or the viewer may not read glucose, so that finding none says nothing about
+     * the instance. When true the chart shows and the empty-state check is skipped entirely, so a
      * populated dashboard fires no status query.
      */
     bypass: boolean;

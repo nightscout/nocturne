@@ -94,6 +94,24 @@ public class SubjectUnclaimedTeamRowsPostgresTests(SubjectUnclaimedTeamRowsPostg
     }
 
     [Fact]
+    public async Task A_holder_whose_deletion_row_is_refused_keeps_the_identity()
+    {
+        var scene = await SceneAsync();
+        var (holder, identity) = await HolderAsync(scene, "refused");
+
+        await using (await RowRefusal.OfSubjectDeletedAsync(database.MigratorConnectionString, holder))
+        {
+            var take = () => scene.Subjects.TakeUnclaimedOidcIdentityAsync(identity, scene.Taker, null, Ct);
+
+            await take.Should().ThrowAsync<DbUpdateException>();
+        }
+
+        (await ExistsAsync(holder)).Should().BeTrue();
+        (await scene.Subjects.GetOidcIdentitiesAsync(holder, Ct)).Should().ContainSingle().Which.Id.Should().Be(identity);
+        (await scene.Subjects.GetOidcIdentitiesAsync(scene.Taker, Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_holder_a_team_member_row_names_is_kept()
     {
         var scene = await SceneAsync();

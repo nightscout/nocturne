@@ -44,6 +44,17 @@ public class ConnectorTimeZone
         catch (JsonException) { return null; }
     }
 
+    /// <summary>A zone <paramref name="source"/> named, under its IANA id where it has one.</summary>
+    public static ConnectorTimeZone Of(string zoneId, ConnectorTimeZoneSource source) =>
+        new() { Id = TimeZoneHelper.ToIanaIdOrNull(zoneId) ?? zoneId, Source = source };
+
+    /// <summary>The connector's fixed offset setting.</summary>
+    public static ConnectorTimeZone OfOffset(TimeSpan offset) => new()
+    {
+        Id = $"UTC{(offset < TimeSpan.Zero ? '-' : '+')}{offset.Duration():hh':'mm}",
+        Source = ConnectorTimeZoneSource.ConnectorOffset,
+    };
+
     /// <summary>An IANA zone id, or <c>UTC+05:30</c> for a fixed offset.</summary>
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;

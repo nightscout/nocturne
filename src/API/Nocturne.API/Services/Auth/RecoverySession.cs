@@ -40,13 +40,6 @@ public sealed class RecoverySession(
     private static readonly IReadOnlyCollection<LoginCodePurpose> Purposes = [LoginCodePurpose.RecoverySession];
 
     /// <summary>
-    /// Starts a session for <paramref name="subjectId"/> on the request's tenant and hands it to the
-    /// caller (<see cref="IssueAsync"/>, <see cref="Present"/>).
-    /// </summary>
-    public async Task StartAsync(HttpContext http, Guid subjectId, CancellationToken ct) =>
-        Present(http, await IssueAsync(http, subjectId, ct));
-
-    /// <summary>
     /// Writes a session for <paramref name="subjectId"/> on the request's tenant and returns its
     /// code, without handing it to the caller. A session the member already had is ended
     /// (<see cref="LoginCodeService.SupersededBy"/>). Split from <see cref="Present"/> so a caller
@@ -61,6 +54,22 @@ public sealed class RecoverySession(
             http.GetClientAddress(), http.Request.Headers.UserAgent.ToString(),
             AuthAuditActor.From(http.GetAuthContext()), ct);
         return issued.Code;
+    }
+
+    /// <summary>
+    /// <see cref="IssueAsync"/> for a session bought with a code that <paramref name="spend"/> spends on the
+    /// session's own unit, first: one commit spends the code and stores the session, or neither
+    /// (<see cref="ILoginCodeService.IssueJudgedAsync"/>). Null when it answers false.
+    /// </summary>
+    public async Task<string?> IssueSpendingAsync(
+        HttpContext http, Guid subjectId, Func<DbUnitOfWork, CancellationToken, Task<bool>> spend, CancellationToken ct)
+    {
+        await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
+        var issued = await loginCodes.IssueJudgedAsync(
+            unit.Context, subjectId, LoginCodePurpose.RecoverySession, token => spend(unit, token),
+            http.GetClientAddress(), http.Request.Headers.UserAgent.ToString(),
+            AuthAuditActor.From(http.GetAuthContext()), ct);
+        return issued?.Code;
     }
 
     /// <summary>Hands the session <paramref name="code"/> names to the caller in its cookie.</summary>

@@ -9,14 +9,19 @@ namespace Nocturne.Core.Contracts.Auth;
 /// </summary>
 public interface ITrustedDeviceRepository
 {
-    /// <summary>Stores a device and returns its id.</summary>
-    Task<Guid> CreateAsync(NewTrustedDevice device, CancellationToken ct);
+    /// <summary>
+    /// Stores a device and returns its id, or null, storing nothing, when <paramref name="basis"/> no longer holds.
+    /// </summary>
+    Task<Guid?> CreateAsync(NewTrustedDevice device, DeviceTrustBasis basis, CancellationToken ct);
 
     /// <summary>The device whose cookie token hashes to <paramref name="tokenHash"/>, or null.</summary>
     Task<TrustedDeviceRecord?> FindByTokenHashAsync(string tokenHash, CancellationToken ct);
 
-    /// <summary>Records that device <paramref name="deviceId"/> stood in for a code at <paramref name="now"/>.</summary>
-    Task MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct);
+    /// <summary>
+    /// Records that device <paramref name="deviceId"/> stood in for a code at <paramref name="now"/>, and
+    /// returns whether it is still stored: false when a removal came first.
+    /// </summary>
+    Task<bool> MarkUsedAsync(Guid deviceId, DateTime now, CancellationToken ct);
 
     /// <summary>The subject's devices, most recently trusted first.</summary>
     Task<IReadOnlyList<TrustedDeviceRecord>> ListAsync(Guid subjectId, CancellationToken ct);
@@ -25,8 +30,7 @@ public interface ITrustedDeviceRepository
     Task<bool> RemoveAsync(Guid deviceId, Guid subjectId, CancellationToken ct);
 
     /// <summary>
-    /// Removes every device the subject holds, except the one whose token hashes to
-    /// <paramref name="keepTokenHash"/> when that is given, and returns how many were removed.
+    /// Removes every device the subject holds and returns how many were removed.
     /// </summary>
-    Task<int> RemoveAllAsync(Guid subjectId, string? keepTokenHash, CancellationToken ct);
+    Task<int> RemoveAllAsync(Guid subjectId, CancellationToken ct);
 }

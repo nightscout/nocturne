@@ -37,6 +37,36 @@ public class OpenApsServiceTests
         Assert.Equal("OpenAPS Offline", result.EventType);
     }
 
+    [Fact]
+    public void FindOfflineMarker_WithALengthPastTheLastDate_ShouldReturnMarker()
+    {
+        var currentTime = new DateTime(2015, 12, 5, 19, 5, 0, DateTimeKind.Utc);
+        var marker = new Treatment
+        {
+            EventType = "OpenAPS Offline",
+            Mills = ((DateTimeOffset)currentTime.AddMinutes(-30)).ToUnixTimeMilliseconds(),
+            Duration = long.MaxValue / 60_000.0,
+        };
+
+        Assert.Same(marker, _openApsService.FindOfflineMarker([marker], currentTime));
+    }
+
+    /// <summary>AAPS cuts <c>duration</c> to whole minutes beside the exact length.</summary>
+    [Fact]
+    public void FindOfflineMarker_InTheLastSecondsOfTheExactLength_ShouldReturnMarker()
+    {
+        var currentTime = new DateTime(2015, 12, 5, 19, 5, 0, DateTimeKind.Utc);
+        var marker = new Treatment
+        {
+            EventType = "OpenAPS Offline",
+            Mills = ((DateTimeOffset)currentTime.AddSeconds(-80)).ToUnixTimeMilliseconds(),
+            Duration = 1,
+            DurationInMilliseconds = 90_000,
+        };
+
+        Assert.Same(marker, _openApsService.FindOfflineMarker([marker], currentTime));
+    }
+
     [Parity]
     [Fact]
     public void FindOfflineMarker_WithExpiredOfflineMarker_ShouldReturnNull()

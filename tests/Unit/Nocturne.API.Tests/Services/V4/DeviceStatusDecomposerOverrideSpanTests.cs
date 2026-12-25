@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.TestDoubles;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -15,6 +17,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -31,6 +34,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly StateSpanRepository _spans;
     private readonly DeviceStatusDecomposer _decomposer;
+    private readonly List<(string Action, object? Id, DateTime? End)> _sent = [];
 
     public DeviceStatusDecomposerOverrideSpanTests()
     {
@@ -38,7 +42,8 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         _context = _db.CreateContext();
         _spans = new StateSpanRepository(
             _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new SystemAuditContext(),
-            NullLogger<StateSpanRepository>.Instance);
+            NullLogger<StateSpanRepository>.Instance,
+            new SubscribersPublisher(new StateSpanRecordChangeSubscriber(RecordingBroadcast())));
 
         _decomposer = DeviceStatusDecomposerDoubles.Build(
             aps: MicrosecondPrecision<IApsSnapshotRepository>.Wrap(new ApsSnapshotRepository(
@@ -46,6 +51,25 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
                 NullLogger<ApsSnapshotRepository>.Instance)),
             stateSpans: new StateSpanService(
                 MicrosecondPrecision<IStateSpanRepository>.Wrap(_spans), NullLogger<StateSpanService>.Instance));
+    }
+
+    private ISignalRBroadcastService RecordingBroadcast()
+    {
+        static object? Prop(object payload, string name) => payload.GetType().GetProperty(name)!.GetValue(payload);
+        void Send(string action, object payload)
+        {
+            var doc = (StateSpan)Prop(payload, "doc")!;
+            _sent.Add((action, doc.Id, doc.EndTimestamp));
+        }
+
+        var broadcast = new Mock<ISignalRBroadcastService>();
+        broadcast.Setup(b => b.BroadcastStorageCreateAsync(It.IsAny<string>(), It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => Send("create", payload)).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageUpdateAsync(It.IsAny<string>(), It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => Send("update", payload)).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageDeleteAsync(It.IsAny<string>(), It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => _sent.Add(("delete", Prop(payload, "id"), null))).Returns(Task.CompletedTask);
+        return broadcast.Object;
     }
 
     public void Dispose()
@@ -60,13 +84,13 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
 
     private static DeviceStatus Snapshot(
         int slot, string? overrideName, double? duration = null, double multiplier = 0.8) => new()
-    {
-        Id = $"ds-{slot}",
-        Mills = new DateTimeOffset(At(slot)).ToUnixTimeMilliseconds(),
-        CreatedAt = At(slot).AddSeconds(13).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-        Device = "loop://iPhone",
-        Loop = new LoopStatus(),
-        Override = overrideName is null
+        {
+            Id = $"ds-{slot}",
+            Mills = new DateTimeOffset(At(slot)).ToUnixTimeMilliseconds(),
+            CreatedAt = At(slot).AddSeconds(13).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            Device = "loop://iPhone",
+            Loop = new LoopStatus(),
+            Override = overrideName is null
             ? new OverrideStatus { Active = false }
             : new OverrideStatus
             {
@@ -76,7 +100,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
                 Duration = duration,
                 CurrentCorrectionRange = new CorrectionRange { MinValue = 100 + slot, MaxValue = 120 },
             },
-    };
+        };
 
     /// <summary>A snapshot whose override restates its full duration from the status time.</summary>
     private static DeviceStatus Restating(int slot, double duration)
@@ -133,6 +157,39 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
             OriginalId = $"treatment-{slot}",
             Metadata = metadata,
         }, WriteOrigin.Live);
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_AStatusThatEndsAnOverride_SendsItsEnd()
+    {
+        await _decomposer.DecomposeBatchAsync([Snapshot(0, "Exercise")], null, WriteOrigin.Live);
+        _sent.Clear();
+
+        await _decomposer.DecomposeBatchAsync([Snapshot(3, null)], null, WriteOrigin.Live);
+
+        _sent.Should().Equal(("update", "ds-0", At(3)));
+    }
+
+    /// <summary>
+    /// Loop's treatment copy of an override starts first and is the one shown. A status ends only its own hidden copy,
+    /// and the shown one ends with it.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeAsync_AStatusThatEndsTheHiddenCopyOfALoopOverride_SendsTheShownCopysEnd_AndDeletesTheHiddenOne()
+    {
+        await TreatmentOverrideAsync(0, "E Exercise", 0.8);
+        await _decomposer.DecomposeBatchAsync([Snapshot(1, "Exercise")], null, WriteOrigin.Live);
+        var seeded = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        seeded.Values.Should().HaveCount(2).And.OnlyContain(s => s.EndTimestamp == null);
+        await DuplicateGroups.LinkAsync(
+            _context, RecordType.StateSpan, seeded["treatment-0"].Id, seeded["ds-1"].Id);
+        _sent.Clear();
+
+        await _decomposer.DecomposeBatchAsync([Snapshot(3, null)], null, WriteOrigin.Live);
+
+        _sent.Should().Equal(("update", "treatment-0", At(3)), ("delete", "ds-1", null));
+        var stored = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        stored.Values.Should().HaveCount(2).And.OnlyContain(s => s.EndTimestamp == At(3));
     }
 
     [Fact]
@@ -675,6 +732,145 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         span.EndTimestamp.Should().BeNull();
     }
 
+    /// <summary>
+    /// The store ended the old phone's override at the iPhone's. A late iPhone status then ends it earlier, at
+    /// the start it moves the iPhone's override back to, so the end is the status's and not the store's.
+    /// </summary>
+    [Fact]
+    public async Task DeleteStoredAsync_StatusThatMovedASpanBack_LeavesTheEndItGaveAnotherUploadersSpan()
+    {
+        var oldPhone = Snapshot(5, "Exercise");
+        oldPhone.Device = "loop://Old iPhone";
+        await DecomposeEachAsync([Snapshot(10, "Sleep"), oldPhone]);
+        var ended = (await OverrideSpansAsync()).Single(s => s.Source == "loop://Old iPhone");
+        ended.EndTimestamp.Should().Be(At(10));
+        ended.SupersededById.Should().NotBeNull();
+
+        await DecomposeEachAsync([Snapshot(9, "Sleep")]);
+        var spans = await OverrideSpansAsync();
+        spans.Single(s => s.Source == "loop://iPhone").StartTimestamp.Should().Be(At(9));
+        ended = spans.Single(s => s.Source == "loop://Old iPhone");
+        ended.EndTimestamp.Should().Be(At(9));
+        ended.SupersededById.Should().BeNull();
+
+        await _decomposer.DeleteStoredAsync("ds-9", WriteOrigin.Live);
+
+        spans = await OverrideSpansAsync();
+        spans.Single(s => s.Source == "loop://iPhone").StartTimestamp.Should().Be(At(10));
+        spans.Single(s => s.Source == "loop://Old iPhone").EndTimestamp.Should().Be(At(9));
+    }
+
+    /// <summary>
+    /// A person extended the first override over a status that opened a span of its own, whose key the extended span
+    /// cannot take. It goes on from the end of that span, and goes with its status when that span covers the rest.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteStoredAsync_NextStatusHasItsOwnSpan_StartsTheSpanWhereThatOneEnds(bool ownSpanEnds)
+    {
+        await DecomposeEachAsync(ownSpanEnds
+            ? [Snapshot(0, "Exercise"), Snapshot(1, "Sleep"), Snapshot(2, null), Snapshot(3, null)]
+            : [Snapshot(0, "Exercise"), Snapshot(1, "Sleep")]);
+        await EndAtAsync("ds-0", At(6));
+
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        var spans = await OverrideSpansAsync();
+        var own = spans.Should().ContainSingle(s => s.OriginalId == "ds-1").Subject;
+        own.StartTimestamp.Should().Be(At(1));
+        own.EndTimestamp.Should().Be(ownSpanEnds ? At(2) : null);
+        spans.Should().HaveCount(ownSpanEnds ? 2 : 1);
+        if (ownSpanEnds)
+        {
+            var extended = spans.Should().ContainSingle(s => s.OriginalId == "ds-2").Subject;
+            extended.StartTimestamp.Should().Be(At(2));
+            extended.EndTimestamp.Should().Be(At(6));
+        }
+    }
+
+    [Fact]
+    public async Task DeleteStoredAsync_StatusWithNoDevice_DoesNotGiveItsSpanToAnotherDevicesStatus()
+    {
+        var named = Snapshot(0, "Exercise");
+        var unnamed = JsonSerializer.Deserialize<DeviceStatus>("""{"device":null}""")
+            ?? throw new InvalidOperationException("the status did not deserialize");
+        (unnamed.Id, unnamed.Mills, unnamed.CreatedAt) = (named.Id, named.Mills, named.CreatedAt);
+        (unnamed.Loop, unnamed.Override) = (named.Loop, named.Override);
+        unnamed.Device.Should().BeNull("the status names no device");
+        await DecomposeEachAsync([unnamed, Snapshot(1, null)]);
+        await EndAtAsync("ds-0", null);
+
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A person extended the override over a later one, of another device's status or of a treatment, that has no
+    /// status of this device. Moved into the time of that one, the extended span would end it while it runs.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task DeleteStoredAsync_LaterOverrideCoversTheNextStatus_LeavesThatOneAsItIs(bool ofAStatus, bool ends)
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise"), Snapshot(3, "Exercise"), Snapshot(5, "Exercise")]);
+        if (ofAStatus)
+        {
+            var otherPhone = Snapshot(1, "Sleep");
+            otherPhone.Device = "loop://Old iPhone";
+            await DecomposeEachAsync([otherPhone]);
+        }
+        else
+        {
+            await TreatmentOverrideAsync(1, "Run", 0.5);
+        }
+
+        var later = ofAStatus ? "ds-1" : "treatment-1";
+        await EndAtAsync("ds-0", At(6));
+        await EndAtAsync(later, ends ? At(4) : null);
+
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        var spans = await OverrideSpansAsync();
+        var covering = spans.Should().ContainSingle(s => s.OriginalId == later).Subject;
+        covering.StartTimestamp.Should().Be(At(1));
+        covering.EndTimestamp.Should().Be(ends ? At(4) : null);
+        spans.Should().HaveCount(ends ? 2 : 1);
+        if (ends)
+        {
+            var extended = spans.Should().ContainSingle(s => s.OriginalId == "ds-5").Subject;
+            extended.StartTimestamp.Should().Be(At(5));
+            extended.EndTimestamp.Should().Be(At(6));
+        }
+    }
+
+    /// <summary>A person moved the start of the next status's own span later, so its key is taken and its time is not.</summary>
+    [Fact]
+    public async Task DeleteStoredAsync_NextStatusKeyIsTakenByASpanThatStartsLater_TakesTheStatusAfterIt()
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise"), Snapshot(1, "Sleep"), Snapshot(2, "Sleep")]);
+        await EndAtAsync("ds-0", At(6));
+        await EndAtAsync("ds-1", At(4));
+        (await _context.StateSpans.Where(s => s.LegacyId == "ds-1")
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.StartTimestamp, At(3)))).Should().Be(1);
+
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        (await OverrideSpansAsync()).Select(s => (s.OriginalId, s.StartTimestamp, s.EndTimestamp))
+            .Should().Equal(("ds-2", At(2), (DateTime?)At(6)), ("ds-1", At(3), (DateTime?)At(4)));
+    }
+
+    private async Task EndAtAsync(string originalId, DateTime? end)
+    {
+        (await _context.StateSpans.Where(s => s.LegacyId == originalId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndTimestamp, end))).Should().Be(1);
+        _context.ChangeTracker.Clear();
+    }
+
     [Fact]
     public async Task DeleteStoredAsync_StatusInsideSpan_LeavesSpan()
     {
@@ -857,6 +1053,45 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         span.EndTimestamp.Should().Be(At(13));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task DecomposeAsync_LongDeviceName_FoldsAsAShortOneDoes(bool batch, bool newestFirst)
+    {
+        var statuses = Ordered(ExerciseThenSleep(), newestFirst);
+        foreach (var status in statuses)
+            status.Device = LongDevice;
+
+        if (batch)
+            await _decomposer.DecomposeBatchAsync(statuses, null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(statuses);
+
+        (await OverrideSpansAsync()).Select(s => (s.Source, s.StartTimestamp, s.EndTimestamp)).Should().Equal(
+            (LongDevice[..50], At(0), At(4)),
+            (LongDevice[..50], At(6), null));
+    }
+
+    [Fact]
+    public async Task DeleteStoredAsync_LongDeviceName_MovesItsSpanToTheNextStatusThenDeletesIt()
+    {
+        List<DeviceStatus> statuses = [Snapshot(0, "Exercise"), Snapshot(1, "Exercise")];
+        foreach (var status in statuses)
+            status.Device = LongDevice;
+        await DecomposeEachAsync(statuses);
+
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(1));
+
+        await _decomposer.DeleteStoredAsync("ds-1", WriteOrigin.Live);
+
+        (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    private static readonly string LongDevice = "loop://".PadRight(80, 'x');
+
     /// <summary>
     /// A status with no device reads every device's statuses, and a device's own statuses are still
     /// read beside it: another device's later statuses do not crowd out this device's contrary status.
@@ -881,5 +1116,216 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
 
         (await OverrideSpansAsync()).Should().ContainSingle(s => s.Source == "loop://iPhone")
             .Which.EndTimestamp.Should().Be(At(12));
+    }
+
+    /// <summary>The delete, with the mark a person's request leaves on it, which the system's own does not.</summary>
+    private async Task DeleteAsAPersonAsync(string id)
+    {
+        (await _spans.DeleteStateSpanAsync(id, WriteOrigin.Live)).Should().NotBeEmpty();
+        await _context.StateSpans.IgnoreQueryFilters().Where(s => s.LegacyId == id && s.DeletedAt != null)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), true));
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, 7200.0)]
+    [InlineData(true, 7200.0)]
+    public async Task AnOverrideAPersonDeleted_IsNotOpenedAgainByTheStatusesThatStillReportIt(bool batch, double? duration)
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise", duration), Snapshot(1, "Exercise", duration)]);
+        await DeleteAsAPersonAsync("ds-0");
+
+        var later = new[] { 0, 1, 2, 3, 4 }.Select(slot => Snapshot(slot, "Exercise", duration)).ToList();
+        if (batch)
+            await _decomposer.DecomposeBatchAsync(later, source: null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(later);
+
+        (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, 1.0)]
+    [InlineData("Sleep", 0.8)]
+    [InlineData("Exercise", 0.5)]
+    public async Task AnOverrideAPersonDeleted_OpensWhenItStartsAgainAfterAContraryStatus(string? between, double multiplier)
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise"), Snapshot(1, "Exercise")]);
+        await DeleteAsAPersonAsync("ds-0");
+
+        await DecomposeEachAsync(
+            [Snapshot(2, "Exercise"), Snapshot(3, between, multiplier: multiplier), Snapshot(4, "Exercise"), Snapshot(5, "Exercise")]);
+
+        var spans = await OverrideSpansAsync();
+        spans[^1].StartTimestamp.Should().Be(At(4));
+        spans[^1].EndTimestamp.Should().BeNull();
+        spans.Should().HaveCount(between is null ? 1 : 2);
+    }
+
+    [Fact]
+    public async Task AnOverrideAPersonDeleted_LeavesAnotherOneToOpen()
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise"), Snapshot(1, "Exercise")]);
+        await DeleteAsAPersonAsync("ds-0");
+
+        await DecomposeEachAsync([Snapshot(2, "Sleep")]);
+
+        (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(2));
+    }
+
+    [Fact]
+    public async Task AnOverrideAPersonDeleted_OpensWhenItIsReportedPastItsDeclaredEnd()
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise", duration: 600), Snapshot(1, "Exercise", duration: 300)]);
+        await DeleteAsAPersonAsync("ds-0");
+
+        await DecomposeEachAsync([Snapshot(2, "Exercise", duration: 1), Snapshot(4, "Exercise", duration: 600)]);
+
+        (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(4));
+    }
+
+    [Fact]
+    public async Task AnOverrideAPersonDeleted_StaysDeletedWhileEachStatusMovesItsDeclaredEnd()
+    {
+        await DecomposeEachAsync([Restating(0, 600)]);
+        await DeleteAsAPersonAsync("ds-0");
+
+        await DecomposeEachAsync(Enumerable.Range(1, 6).Select(slot => Restating(slot, 600)));
+
+        (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOverrideAPersonDeleted_IsNotOpenedByItsOlderStatusesThatArriveLate(bool batch)
+    {
+        await DecomposeEachAsync([Snapshot(6, "Exercise"), Snapshot(7, "Exercise")]);
+        await DeleteAsAPersonAsync("ds-6");
+
+        var older = Enumerable.Range(0, 6).Select(slot => Snapshot(slot, slot < 2 ? "Sleep" : "Exercise")).Reverse().ToList();
+        if (batch)
+            await _decomposer.DecomposeBatchAsync(older, source: null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(older);
+
+        var span = (await OverrideSpansAsync()).Should().ContainSingle().Subject;
+        span.StartTimestamp.Should().Be(At(0));
+        span.EndTimestamp.Should().Be(At(2));
+    }
+
+    [Fact]
+    public async Task AnOverrideAPersonDeleted_DoesNotHoldBackAnotherDevicesOwn()
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise")]);
+        await DeleteAsAPersonAsync("ds-0");
+
+        var other = Snapshot(1, "Exercise");
+        other.Device = "loop://iPad";
+        await _decomposer.DecomposeBatchAsync([Snapshot(2, "Exercise"), other], source: null, WriteOrigin.Live);
+
+        (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(1));
+    }
+
+    [Fact]
+    public async Task AnOverrideTheSystemDeleted_IsOpenedAgainByTheNextStatus()
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise")]);
+        (await _spans.DeleteStateSpanAsync("ds-0", WriteOrigin.Live)).Should().ContainSingle();
+
+        await DecomposeEachAsync([Snapshot(1, "Exercise")]);
+
+        (await OverrideSpansAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AnOverrideWhoseStatusAClientDeleted_IsOpenedAgainByTheNextStatus()
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise")]);
+        await DeleteAsAPersonAsync("ds-0");
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        await DecomposeEachAsync([Snapshot(1, "Exercise")]);
+
+        (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(1));
+    }
+
+    /// <summary>
+    /// Loop reports the override of its treatment only on a bolus decision, and none on the cycles between.
+    /// </summary>
+    [Fact]
+    public async Task ATreatmentOverrideAPersonDeleted_IsNotOpenedByTheStatusesThatReportIt()
+    {
+        await TreatmentOverrideAsync(0, "E Exercise", 0.8, endSlot: 6);
+        await DeleteAsAPersonAsync("treatment-0");
+
+        await DecomposeEachAsync([Snapshot(1, "Exercise"), Snapshot(2, null), Snapshot(3, "Exercise")]);
+        (await OverrideSpansAsync()).Should().BeEmpty();
+
+        await DecomposeEachAsync([Snapshot(8, "Exercise")]);
+        (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(8));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnIndefiniteTreatmentOverrideAPersonDeleted_HoldsBackNoStatusPastTheNextTreatmentOverride(bool batch)
+    {
+        await TreatmentOverrideAsync(0, "E Exercise", 0.8);
+        await DeleteAsAPersonAsync("treatment-0");
+        await DecomposeEachAsync([Snapshot(1, "Exercise")]);
+        (await OverrideSpansAsync()).Should().BeEmpty();
+
+        await TreatmentOverrideAsync(2, "S Sleep", 0.9, endSlot: 4);
+        if (batch)
+            await _decomposer.DecomposeBatchAsync([Snapshot(1, "Exercise"), Snapshot(6, "Exercise")], source: null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync([Snapshot(6, "Exercise")]);
+
+        (await OverrideSpansAsync()).Select(s => s.StartTimestamp).Should().Equal(At(2), At(6));
+    }
+
+    [Fact]
+    public async Task AnOverrideAPersonDeleted_StaysDeletedWhenItsStatusesAreOfAnOpenApsApp_OrSayNothingOfIt()
+    {
+        var active = new OverrideStatus { Active = true, Name = "Exercise" };
+        await DecomposeEachAsync([OpenAps(0, active)]);
+        await DeleteAsAPersonAsync("ds-0");
+
+        await DecomposeEachAsync([OpenAps(1, active), OpenAps(2, new OverrideStatus()), OpenAps(3, active)]);
+
+        (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    private static DeviceStatus OpenAps(int slot, OverrideStatus reported)
+    {
+        var status = Snapshot(slot, "Exercise");
+        status.Loop = null;
+        status.OpenAps = new OpenApsStatus();
+        status.Override = reported;
+        return status;
+    }
+
+    /// <summary>A client that edits a status sends back what it read.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplaceAsync_OfAnOpenApsStatusAsItWasRead_KeepsTheOverrideItSent(bool deleted)
+    {
+        await DecomposeEachAsync(
+            [.. Enumerable.Range(0, 2).Select(slot => OpenAps(slot, new OverrideStatus { Active = true, Name = "Exercise" }))]);
+        if (deleted)
+            await DeleteAsAPersonAsync("ds-0");
+        var id = deleted ? "ds-0" : "ds-1";
+        var row = await _context.ApsSnapshots.AsNoTracking().SingleAsync(a => a.LegacyId == id);
+        var read = DeviceStatusProjectionService.ProjectFromSnapshots(
+            ApsSnapshotMapper.ToDomainModel(row), null, null, (await OverrideSpansAsync()).SingleOrDefault(), null);
+
+        await _decomposer.ReplaceAsync(id, read, WriteOrigin.Live);
+        await DecomposeEachAsync([OpenAps(2, new OverrideStatus { Active = true, Name = "Exercise" })]);
+
+        (await _context.ApsSnapshots.AsNoTracking().SingleAsync(a => a.LegacyId == id)).OverrideJson.Should().Be(row.OverrideJson);
+        (await OverrideSpansAsync()).Should().HaveCount(deleted ? 0 : 1);
     }
 }

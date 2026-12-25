@@ -81,7 +81,7 @@ public class TreatmentClassificationTests : IDisposable
         ["Exercise"] = ["|span", "|span", "|span", "Bolus+CarbIntake|span", "|span", "|span", "|span", "Bolus+CarbIntake|span"],
         ["External Insulin"] = ["Bolus", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Bolus+Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Carbs"] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
-        ["OpenAPS Offline"] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
+        ["OpenAPS Offline"] = ["|span", "Bolus", "CarbIntake", "Bolus+CarbIntake", "|span", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Temp Basal Start"] = ["TempBasal", "TempBasal", "TempBasal", "Bolus+CarbIntake+TempBasal", "Note+TempBasal", "Note+TempBasal", "Note+TempBasal", "Bolus+CarbIntake+Note+TempBasal"],
         ["TempBasal"] = ["TempBasal", "TempBasal", "TempBasal", "Bolus+CarbIntake+TempBasal", "Note+TempBasal", "Note+TempBasal", "Note+TempBasal", "Bolus+CarbIntake+Note+TempBasal"],
         [""] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],

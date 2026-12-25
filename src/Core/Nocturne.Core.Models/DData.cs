@@ -129,7 +129,7 @@ public class DData
 
 /// <summary>
 /// The <see cref="DData"/> Nightscout serves for a point in time (<c>dataloader.update</c> with
-/// <c>frame: true</c>): glucose oldest first, an empty <c>entries</c> list and the frame's
+/// <c>frame: true</c>): every dated list oldest first, an empty <c>entries</c> list and the frame's
 /// <see cref="Page"/>.
 /// </summary>
 public class DDataFrame : DData

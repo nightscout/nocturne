@@ -30,10 +30,12 @@ public class FluidIntakeEntity
 
     [Column("device")]
     [MaxLength(RecordColumnLengths.HealthSampleLabel)]
+    [FitToColumn]
     public string? Device { get; set; }
 
     [Column("entered_by")]
     [MaxLength(RecordColumnLengths.HealthSampleLabel)]
+    [FitToColumn]
     public string? EnteredBy { get; set; }
 
     [Column("utc_offset")]

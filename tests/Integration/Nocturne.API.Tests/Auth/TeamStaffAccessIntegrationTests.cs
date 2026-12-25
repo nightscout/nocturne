@@ -196,6 +196,11 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         (await refusedApproval.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be("team_staff_decision_not_owner");
         (await managingOnSite.PutAsJsonAsync($"/api/v4/member-invites/team-access/{teamId}/staff-rule", new { staffRule = TeamStaffRule.OwnerApproves }))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var refusedStop = await managingOnSite.DeleteAsync($"/api/v4/member-invites/team-access/{teamId}");
+        refusedStop.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await refusedStop.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be("team_access_not_owner");
+        (await TeamAccessAsync(managingOnSite, teamId)).GetProperty("onlyOwnersMayStop").GetBoolean().Should().BeTrue();
+        (await TeamAccessAsync(ownerOnSite, teamId)).GetProperty("onlyOwnersMayStop").GetBoolean().Should().BeFalse();
 
         (await ownerOnSite.PostAsync($"/api/v4/member-invites/team-access/{Guid.NewGuid()}/staff/{staff}/approve", null))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);

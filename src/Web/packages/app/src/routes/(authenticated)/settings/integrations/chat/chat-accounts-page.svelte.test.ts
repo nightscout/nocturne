@@ -1,0 +1,163 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import type { ChatIdentityLinkResponse } from "@nocturne/api-client";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+
+const held = vi.hoisted(() => ({
+  links: [] as unknown[],
+  config: {} as Record<string, unknown>,
+  setDefault: vi.fn(),
+  initiateDiscordLink: vi.fn(),
+  initiateRelayDiscord: vi.fn(),
+}));
+
+vi.mock("#lib/api/generated/chatIdentities.generated.remote.js", () => ({
+  getLinks: () => remoteQuery(() => held.links),
+  setDefault: held.setDefault,
+  updateLink: vi.fn(),
+  revokeLink: vi.fn(),
+}));
+
+vi.mock("./discord.remote", () => ({
+  getDiscordConfig: () => remoteQuery(() => held.config),
+  initiateDiscordLink: held.initiateDiscordLink,
+  initiateRelayDiscord: held.initiateRelayDiscord,
+}));
+
+import ChatAccountsPage from "./+page.svelte";
+
+const link = (platform: string, over: Partial<ChatIdentityLinkResponse> = {}) => ({
+  id: `link-${platform}`,
+  platform,
+  platformUserId: `${platform}-user`,
+  label: `label-${platform}`,
+  displayName: `On ${platform}`,
+  isDefault: false,
+  isOwnedByCaller: true,
+  ...over,
+});
+
+const relay = (over: Record<string, unknown> = {}) => ({
+  withdrawn: false,
+  connectCode: "K7Q2.M9XD",
+  canAddBot: false,
+  unheldUserIds: [],
+  ...over,
+});
+
+/** The row of a link, found by the display name it shows. */
+const row = (platform: string) =>
+  page
+    .getByTestId("chat-account")
+    .filter({ has: page.getByText(`On ${platform}`, { exact: true }) });
+
+beforeEach(() => {
+  held.links = [];
+  held.config = { discordApplicationId: null, isOauthConfigured: false, relay: null };
+  held.setDefault.mockReset().mockResolvedValue(undefined);
+  held.initiateDiscordLink.mockReset();
+  held.initiateRelayDiscord.mockReset();
+});
+
+describe("the chat accounts page", () => {
+  it.each([
+    ["discord", "Discord"],
+    ["slack", "Slack"],
+    ["telegram", "Telegram"],
+    ["whatsapp", "WhatsApp"],
+  ])("shows a %s link with its own platform's name and logo", async (platform, name) => {
+    held.links = [link(platform)];
+    await render(ChatAccountsPage, {});
+
+    const account = row(platform);
+    await expect.element(account).toMatchTextContent(`· ${name} ${platform}-user`);
+    expect(account.element().querySelector("img")?.getAttribute("src")).toBe(
+      `/logos/${platform}.png`
+    );
+  });
+
+  it("sets the default on the platform account of the row", async () => {
+    held.links = [link("discord", { isDefault: true }), link("telegram")];
+    await render(ChatAccountsPage, {});
+
+    await expect.element(row("discord").getByText("Default", { exact: true })).toBeVisible();
+    await expect.element(row("discord").getByTitle("Set as default")).not.toBeInTheDocument();
+    await row("telegram").getByTitle("Set as default").click();
+
+    expect(held.setDefault).toHaveBeenCalledExactlyOnceWith("link-telegram");
+  });
+
+  it("names both ways to link when there is no link yet", async () => {
+    await render(ChatAccountsPage, {});
+
+    await expect.element(page.getByText("To link Discord, use the Discord section")).toBeVisible();
+    await expect.element(page.getByText("send /connect to the Nocturne bot")).toBeVisible();
+  });
+
+  it("says why the default could not be set", async () => {
+    held.setDefault.mockRejectedValue({ status: 409, body: { message: "That link is gone." } });
+    held.links = [link("telegram")];
+    await render(ChatAccountsPage, {});
+
+    await row("telegram").getByTitle("Set as default").click();
+
+    await expect.element(page.getByRole("alert")).toMatchTextContent("That link is gone.");
+  });
+
+  it("offers no change on the link of another member", async () => {
+    held.links = [link("slack", { isOwnedByCaller: false, platformUserId: undefined })];
+    await render(ChatAccountsPage, {});
+
+    await expect.element(row("slack")).toMatchTextContent("· Slack");
+    await expect.element(row("slack").getByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("warns about a missing relay link only on a Discord account", async () => {
+    held.links = [
+      link("discord", { platformUserId: "1100" }),
+      link("telegram", { platformUserId: "1100" }),
+    ];
+    held.config.relay = relay({ unheldUserIds: ["1100"] });
+    await render(ChatAccountsPage, {});
+
+    await expect.element(row("discord")).toMatchTextContent("Nocturne Relay has no link");
+    await expect.element(row("telegram")).not.toMatchTextContent("Nocturne Relay has no link");
+  });
+});
+
+describe("the Discord section", () => {
+  it("starts the link, and says why it could not", async () => {
+    held.config.isOauthConfigured = true;
+    held.initiateDiscordLink.mockResolvedValue({ error: "Not configured here." });
+    await render(ChatAccountsPage, {});
+
+    await page.getByRole("button", { name: "Link my Discord account" }).click();
+
+    await expect.element(page.getByRole("alert")).toMatchTextContent("Not configured here.");
+    expect(held.initiateRelayDiscord).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Link my Discord account", "link"],
+    ["Add to a Discord server", "install"],
+  ])("goes through the relay for %s", async (name, purpose) => {
+    held.config.relay = relay({ canAddBot: true });
+    held.initiateRelayDiscord.mockResolvedValue({ refused: "busy" });
+    await render(ChatAccountsPage, {});
+
+    await page.getByRole("button", { name }).click();
+
+    await expect.element(page.getByRole("alert")).toMatchTextContent("Nocturne Relay is busy.");
+    expect(held.initiateRelayDiscord).toHaveBeenCalledExactlyOnceWith(purpose);
+  });
+
+  it("offers the invite of the server's own Discord application", async () => {
+    held.config.discordApplicationId = "1100000000000000001";
+    await render(ChatAccountsPage, {});
+
+    await expect
+      .element(page.getByRole("link", { name: "Open Discord invite" }))
+      .toHaveAttribute("href", expect.stringContaining("client_id=1100000000000000001"));
+  });
+});

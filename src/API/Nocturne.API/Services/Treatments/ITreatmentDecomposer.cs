@@ -36,6 +36,17 @@ internal interface ITreatmentDecomposer
         TreatmentDecomposition? into = null);
 
     /// <summary>
+    /// Writes <paramref name="treatments"/> as edits of the treatments stored under their ids, as
+    /// <see cref="DecomposeBatchAsync"/> writes them, except that no part of a stored treatment is claimed: each
+    /// part keeps the sync key it holds, and a part an edit adds takes the key of the stored ones. The carbs half a
+    /// first pre-bolus split adds has nothing stored under its own id, so it takes the key of the meal it was split
+    /// from (<see cref="Treatment.PreBolusMealId"/>).
+    /// </summary>
+    Task<TreatmentDecomposition> EditBatchAsync(
+        IReadOnlyList<Treatment> treatments, WriteOrigin origin, TreatmentDecomposition? into = null,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Gives each treatment that carries no <c>_id</c> the id it is stored under, or will be, as
     /// decomposition keys it: its <c>syncIdentifier</c>, else a synthetic id. Settled once, the id is kept.
     /// </summary>
@@ -51,10 +62,22 @@ internal interface ITreatmentDecomposer
     Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>
+    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
+
+    /// <inheritdoc cref="ITreatmentService.FoldRestoredPumpEventsAsync"/>
+    Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
+
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.FoldPumpSuspensionsAsync"/>
+    Task FoldPumpSuspensionsAsync(IReadOnlyList<DeviceEvent> stored, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.MovePumpSuspensionsAsync"/>
+    Task MovePumpSuspensionsAsync(IReadOnlyCollection<DeviceEvent> redated, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes all v4 records that were decomposed from a legacy Treatment with the given ID, and
@@ -92,13 +115,24 @@ internal interface ITreatmentDecomposer
     /// <inheritdoc cref="ITreatmentService.DeleteFromSourceAsync"/>
     Task<int> DeleteFromSourceAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default);
 
+    /// <summary>The rows <see cref="BulkDeleteAsync"/> would delete; none for a find it refuses.</summary>
+    Task<IReadOnlyList<StoredTreatmentRow>> GetRowsInWindowAsync(string? find, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetStoredIdsFromSourceAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> GetLegacyIdsFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetKeptDosesAsync"/>
+    Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetOpenSpansFromSourceAsync"/>
     Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetClosedSpansFromSourceAsync"/>
+    Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpansFromSourceAsync(
+        string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.RekeyClientIdRecordsAsync"/>
     Task<int> RekeyClientIdRecordsAsync(

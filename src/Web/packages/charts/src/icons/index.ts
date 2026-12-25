@@ -27,4 +27,5 @@ export { default as PodIcon } from "./PodIcon.svelte";
 export { default as BolusIcon } from "./BolusIcon.svelte";
 export { default as CarbsIcon } from "./CarbsIcon.svelte";
 export * from "./marker-shapes.js";
+export { renewalIcons } from "./renewal-icons.js";
 export type { IconProps } from "./types.js";

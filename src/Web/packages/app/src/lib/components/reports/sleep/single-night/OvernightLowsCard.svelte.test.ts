@@ -11,7 +11,7 @@ describe("OvernightLowsCard", () => {
   it("says a night with only brief dips had no lows of fifteen minutes, not no low readings", async () => {
     // A dip shorter than fifteen minutes reaches the chart as time below range but is not a low
     // event, so the report sends an empty list.
-    render(OvernightLowsCard, { lows: [] });
+    await render(OvernightLowsCard, { lows: [] });
 
     await expect
       .element(
@@ -23,7 +23,7 @@ describe("OvernightLowsCard", () => {
   });
 
   it("explains what counts as a low alongside the list", async () => {
-    render(OvernightLowsCard, {
+    await render(OvernightLowsCard, {
       lows: [
         {
           startAt: "2026-09-01T02:10:00Z",
@@ -40,7 +40,7 @@ describe("OvernightLowsCard", () => {
   });
 
   it("names each low's time span, severity, duration, stage and lowest reading", async () => {
-    render(OvernightLowsCard, {
+    await render(OvernightLowsCard, {
       lows: [
         {
           startAt: "2026-09-01T02:10:00Z",
@@ -64,7 +64,7 @@ describe("OvernightLowsCard", () => {
   });
 
   it("keeps REM in capitals in the stage phrase", async () => {
-    render(OvernightLowsCard, {
+    await render(OvernightLowsCard, {
       lows: [
         {
           startAt: "2026-09-01T02:10:00Z",
@@ -81,7 +81,7 @@ describe("OvernightLowsCard", () => {
   });
 
   it("shows a low read from a single fifteen-minute reading with its span and duration", async () => {
-    render(OvernightLowsCard, {
+    await render(OvernightLowsCard, {
       lows: [
         {
           startAt: "2026-09-01T03:00:00Z",
@@ -102,7 +102,7 @@ describe("OvernightLowsCard", () => {
   });
 
   it("omits the stage when no stage covered the lowest reading", async () => {
-    render(OvernightLowsCard, {
+    await render(OvernightLowsCard, {
       lows: [
         {
           startAt: "2026-09-01T02:10:00Z",

@@ -27,7 +27,7 @@ export async function mintRealtimeTicket<TAdmission>(
 ): Promise<Response> {
   const secret = INSTANCE_KEY;
   const apiBaseUrl = getApiBaseUrl();
-  const effectiveHost = getEffectiveHost(event.request, event.cookies);
+  const effectiveHost = getEffectiveHost(event.locals);
 
   // Fail closed: without the signing secret, the API URL, or a resolvable host
   // we cannot mint a trustworthy ticket. This is a deployment fault, not a

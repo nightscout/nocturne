@@ -18,7 +18,7 @@ const props = {
 
 describe("SecurityCredentialCard", () => {
   it("keeps the title as written and does not repeat it in the empty state", async () => {
-    render(SecurityCredentialCard, { ...props, credentials: [] });
+    await render(SecurityCredentialCard, { ...props, credentials: [] });
 
     await expect.element(page.getByText("Authenticator apps")).toBeVisible();
     await expect
@@ -27,13 +27,13 @@ describe("SecurityCredentialCard", () => {
   });
 
   it("names a credential that has no label without the title", async () => {
-    render(SecurityCredentialCard, { ...props, credentials: [{ id: "a" }] });
+    await render(SecurityCredentialCard, { ...props, credentials: [{ id: "a" }] });
 
     await expect.element(page.getByText("Unnamed credential")).toBeVisible();
   });
 
   it("states the maximum once it is reached", async () => {
-    render(SecurityCredentialCard, {
+    await render(SecurityCredentialCard, {
       ...props,
       credentials: [{ id: "a", label: "One" }],
       maxCredentials: 1,
@@ -43,7 +43,7 @@ describe("SecurityCredentialCard", () => {
   });
 
   it("gives the reason it was handed for a credential that cannot be removed", async () => {
-    render(SecurityCredentialCard, {
+    await render(SecurityCredentialCard, {
       ...props,
       credentials: [{ id: "a", label: "One" }],
       canRemove: false,

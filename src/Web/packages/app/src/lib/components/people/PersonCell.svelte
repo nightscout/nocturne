@@ -33,7 +33,10 @@
       <p class="relative truncate text-sm font-medium" title={name}>{name}</p>
     </PersonSelect>
     <FlagTrigger {person} />
-    {#if alerts && ((person.activeAlertCount ?? 0) > 0 || (alertsLock && person.activeAlertCount == null))}
+    {#if
+      alerts &&
+      ((person.activeAlertCount ?? 0) > 0 || (alertsLock && person.activeAlertCount == null))
+    }
       <PersonAlerts {person} />
     {/if}
     {#if limitedData}
