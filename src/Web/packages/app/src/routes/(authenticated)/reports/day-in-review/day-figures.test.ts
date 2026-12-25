@@ -31,6 +31,16 @@ const noReadings = {
 describe("day in review figures", () => {
   beforeEach(() => applyPreferences({ glucoseUnits: "mg/dl", regionFormat: "" }));
 
+  it("says HIGH for a median that is past the range of the sensor, and for no other figure", () => {
+    const high = {
+      ...day,
+      median: 401,
+      percentiles: { outsideSensorRange: { p50: SensorRangeSide.Above } },
+    };
+    expect(glucoseFigure(high, "median")).toBe("HIGH");
+    expect(glucoseFigure(high, "mean")).toBe("126 mg/dL");
+  });
+
   it("writes the day's figures in the viewer's unit", () => {
     expect(glucoseFigure(day, "mean")).toBe("126 mg/dL");
     expect(glucoseFigure(day, "standardDeviation")).toBe("36 mg/dL");

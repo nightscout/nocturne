@@ -223,7 +223,7 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ReadsBolusesADayBeforeTheChart_AndCarbsEightHoursBefore_UnderTheLimitOfTheSeries()
+    public async Task ExecuteAsync_ReadsBolusesAndCarbsFromADayBeforeTheChart_UnderTheLimitOfTheSeries()
     {
         await _stage.ExecuteAsync(
             new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 }, CancellationToken.None);
@@ -233,7 +233,7 @@ public class DataFetchStageTests
             start.AddHours(-24), EndTime.ToUtcDateTime(), null, null, SeriesWindow.TreatmentLimit, 0, true,
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockCarbIntakeRepo.Verify(r => r.GetAsync(
-            start.AddHours(-8), EndTime.ToUtcDateTime(), null, null, SeriesWindow.TreatmentLimit, 0, true,
+            start.AddHours(-24), EndTime.ToUtcDateTime(), null, null, SeriesWindow.TreatmentLimit, 0, true,
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 

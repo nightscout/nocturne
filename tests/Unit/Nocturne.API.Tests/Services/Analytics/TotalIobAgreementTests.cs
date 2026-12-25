@@ -603,8 +603,8 @@ public class TotalIobAgreementTests
             ddata.Object, NullLogger<PropertiesService>.Instance, Reader(now),
             Mock.Of<IAr2Service>(), Mock.Of<IDeviceAgeService>(), Mock.Of<ITherapySettingsResolver>(), Mock.Of<ICarbRatioResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ICobCalculator>(),
             Mock.Of<IBasalRateResolver>(),
-            new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()), new OpenApsService(), TimeProvider.System,
-            Options.Create(new DbSizeOptions()));
+            new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()), new OpenApsService(),
+            Mock.Of<IDeviceStatusExtrasRepository>(), Mock.Of<ITenantGlucoseUnits>(), TimeProvider.System, Options.Create(new DbSizeOptions()));
 
         var properties = await service.GetPropertiesAsync(["iob"], CancellationToken.None);
 

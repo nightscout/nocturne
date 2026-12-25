@@ -536,6 +536,7 @@ public class DeviceStatusDecomposerTests : IDisposable
     [InlineData("""{"device":"xDrip+","uploader":{"battery":65}}""", true)]
     [InlineData("""{"device":"xDrip+","uploaderBattery":65,"uploader":{"battery":65}}""", true)]
     [InlineData("""{"device":"xDrip+","uploader":{"battery":65},"uploaderBattery":65}""", true)]
+    [InlineData("""{"device":"xDrip+","uploader":null,"uploaderBattery":65}""", true)]
     public async Task DecomposeAsync_RecordsWhetherTheUploadCarriedAnUploaderKey(string json, bool hasKey)
     {
         var ds = System.Text.Json.JsonSerializer.Deserialize<DeviceStatus>(json)!;
@@ -551,6 +552,42 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     #endregion
+
+    /// <summary>What is read, written back and read again keeps the keys of the upload, and no battery moves.</summary>
+    [Theory]
+    [InlineData("""{"uploaderBattery":65,"isCharging":true}""")]
+    [InlineData("""{"uploader":{"battery":65}}""")]
+    [InlineData("""{"uploader":{"battery":1,"name":"phone"},"uploaderBattery":65}""")]
+    [InlineData("""{"uploader":{},"uploaderBattery":65}""")]
+    [InlineData("""{"uploader":"GG-Host","uploaderBattery":81}""")]
+    [InlineData("""{"uploader":null,"uploaderBattery":65}""")]
+    [InlineData("""{"uploader":null}""")]
+    public async Task TheUploaderKeysOfAnUpload_SurviveEachReadAndWriteBack(string sent)
+    {
+        var shape = JsonNode.Parse(sent)!.AsObject();
+        var body = JsonNode.Parse(sent)!.AsObject();
+        body["_id"] = "6500000000000000000000e1";
+        body["date"] = 1700000000000;
+        body["device"] = "phone";
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var status = NightscoutJsonBody.ReadObject<DeviceStatus>(JsonSerializer.SerializeToElement(body))!;
+            var written = await _decomposer.DecomposeBatchAsync([status], null, WriteOrigin.Live);
+            var snapshot = written.CreatedRecords.Concat(written.UpdatedRecords).OfType<V4Models.UploaderSnapshot>().FirstOrDefault()
+                ?? V4UploaderOf(await _context.UploaderSnapshots.AsNoTracking().SingleAsync());
+            body = NightscoutJsonBody.ToServed(DeviceStatusProjectionService.ProjectFromSnapshots(null, null, snapshot, null, null));
+
+            foreach (var key in new[] { "uploader", "uploaderBattery", "isCharging" })
+            {
+                body.ContainsKey(key).Should().Be(shape.ContainsKey(key), $"{key} in pass {pass}");
+                JsonNode.DeepEquals(body[key], shape[key]).Should().BeTrue($"{key} is {body[key]?.ToJsonString()} in pass {pass}");
+            }
+        }
+
+        static V4Models.UploaderSnapshot V4UploaderOf(Nocturne.Infrastructure.Data.Entities.V4.UploaderSnapshotEntity entity) =>
+            Nocturne.Infrastructure.Data.Mappers.V4.UploaderSnapshotMapper.ToDomainModel(entity);
+    }
 
     #region Override → StateSpan
 
@@ -1715,7 +1752,7 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeAsync_UploaderWithBothObjectAndBatteryField_UploaderObjectTakesPriority()
+    public async Task DecomposeAsync_UploaderWithBothObjectAndBatteryField_TheBatteryFieldTakesPriority()
     {
         var ds = new DeviceStatus
         {
@@ -1729,7 +1766,7 @@ public class DeviceStatusDecomposerTests : IDisposable
         var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
 
         var uploader = result.CreatedRecords[0].Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
-        uploader.Battery.Should().Be(90);
+        uploader.Battery.Should().Be(75);
         uploader.Name.Should().Be("Pixel");
     }
 
@@ -3916,6 +3953,20 @@ public class DeviceStatusDecomposerTests : IDisposable
         stored.PredictedIobJson.Should().Be("[120,115,110]");
         Canonical(projected.OpenAps!.Suggested).Should().Be(originalSuggested);
         Canonical(projected.OpenAps.Enacted).Should().Be(originalEnacted);
+    }
+
+    [Fact]
+    public async Task PredBgsSentAsAnArray_AreStoredAndServedAsSent()
+    {
+        using var body = JsonDocument.Parse("""
+            {"device":"openaps://rig","created_at":"2023-11-14T12:00:00Z","openaps":{"suggested":{"bg":130,"timestamp":"2023-11-14T12:00:00Z","predBGs":[130,131,null,132]}}}
+            """);
+        var uploaded = (DeviceStatus)NightscoutUploadBody.ReadObject(body.RootElement, typeof(DeviceStatus))!;
+
+        var (_, projected) = await DecomposeAndProject(uploaded);
+
+        JsonSerializer.SerializeToElement(projected.OpenAps!.Suggested, CanonicalJson)
+            .GetProperty("predBGs").GetRawText().Should().Be("[130,131,null,132]");
     }
 
     [Fact]
