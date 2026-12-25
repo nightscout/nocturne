@@ -1,6 +1,8 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import type { UnansweredDays, UnreadableBasalProgram } from "@nocturne/api-client";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { formatMediumDateRange } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
@@ -53,6 +55,10 @@
     heldByAnotherSource = 0,
     class: className = "",
   }: Props = $props();
+
+  const listed = $derived(
+    canOpenReport("/reports/data-quality/rejected-uploads", reportViewer(page.data))
+  );
 
   /** The start of the day in the browser's zone, which is the zone it is written in. */
   const startOf = (day: string) => new Date(`${day}T00:00:00`);
@@ -150,7 +156,11 @@
     ])}
   </p>
 {/if}
-{#if refused > 0}
+{#if refused > 0 && !listed}
+  <p class={className}>
+    {plural(refused, ["# record could not be stored.", "# records could not be stored."])}
+  </p>
+{:else if refused > 0}
   <p class={className}>
     {plural(refused, [
       "# record could not be stored. It is listed under",
