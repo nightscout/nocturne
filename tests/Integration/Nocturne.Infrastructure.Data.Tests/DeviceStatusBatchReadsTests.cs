@@ -302,6 +302,59 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task AReportThatStatesNoSensorStateDoesNotReplaceTheOlderState()
+    {
+        await using var store = await OpenAsync();
+        var reports = Reports(store);
+        await reports.BulkCreateAsync([Report(At(5), SensorState.Error), Readings(At(6), battery: 71)], WriteOrigin.Live);
+
+        var newest = await reports.GetNewestAsync(CareLinkDevice, CareLinkSource, At(0), Later);
+        var window = await reports.GetWindowAsync(At(0), Later);
+
+        newest!.Report.State.Should().Be(SensorState.Error);
+        window.Should().ContainSingle().Which.Report.State.Should().Be(SensorState.Error);
+    }
+
+    [Fact]
+    public async Task GetLastReadingsAsync_FindsEachReadingOnItsOwnAtAnyAge()
+    {
+        await using var store = await OpenAsync();
+        var reports = Reports(store);
+        await reports.BulkCreateAsync(
+        [
+            Readings(At(0), battery: 90, lifeLeft: 500),
+            Readings(At(5), lifeLeft: 400),
+            Readings(At(7), battery: 71, source: "nightscout"),
+            Readings(At(8), lifeLeft: 300),
+            Report(At(9), SensorState.Ok),
+        ], WriteOrigin.Live);
+        var deleted = Readings(At(10), battery: 1, lifeLeft: 1);
+        await reports.BulkCreateAsync([deleted], WriteOrigin.Live);
+        await reports.DeleteByCorrelationIdAsync(deleted.CorrelationId!.Value, WriteOrigin.Live);
+
+        var last = await reports.GetLastReadingsAsync();
+
+        last.TransmitterBatteryPercent.Should().Be(new SensorReading(71, At(7)));
+        last.SensorLifeLeftMinutes.Should().Be(new SensorReading(300, At(8)));
+    }
+
+    [Fact]
+    public async Task GetLastReadingsAsync_AReadingDatedAheadDoesNotOutrankANewerOne()
+    {
+        await using var store = await OpenAsync();
+        var reports = Reports(store);
+        var now = DateTime.UtcNow;
+        await reports.BulkCreateAsync([Readings(now.AddDays(2), battery: 90)], WriteOrigin.Live);
+        await reports.BulkCreateAsync([Readings(now.AddDays(1), battery: 71)], WriteOrigin.Live);
+
+        var last = await reports.GetLastReadingsAsync();
+
+        last.TransmitterBatteryPercent!.Value.Should().Be(71);
+        last.TransmitterBatteryPercent.ArrivedAt.Should().BeCloseTo(now, TimeSpan.FromMinutes(1), "it arrived when it was stored");
+        last.SensorLifeLeftMinutes.Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetNewestAsync_OrdersByArrivalNotTimestamp()
     {
         await using var store = await OpenAsync();
@@ -851,6 +904,17 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         ReportedValue = state == SensorState.Ok ? "NO_ERROR_MESSAGE" : "WARM_UP",
         DataSource = dataSource,
         Device = device,
+    };
+
+    private static SensorStateReport Readings(
+        DateTime at, int? battery = null, int? lifeLeft = null, string source = CareLinkSource) => new()
+    {
+        CorrelationId = Guid.CreateVersion7(),
+        Timestamp = at,
+        TransmitterBatteryPercent = battery,
+        SensorLifeLeftMinutes = lifeLeft,
+        DataSource = source,
+        Device = CareLinkDevice,
     };
 
     private static StateSpan Span(string name, DateTime start, DateTime? end, string originalId, string? source = null) => new()

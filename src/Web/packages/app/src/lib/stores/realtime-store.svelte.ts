@@ -156,7 +156,8 @@ export type ListRead = "loaded" | "failed" | "refused";
 /**
  * The reads a page can draw an empty state from. `trackers` is the definitions and the running
  * instances, which are read and drawn together. `glucose` is the readings, which the entries array
- * holds; `therapyState` is the reservoir, link battery, their time, and the chart thresholds.
+ * holds; `therapyState` is the reservoir, link battery, their time, the sensor's own readings, and
+ * the chart thresholds.
  */
 export const READ_LISTS = [
   "notifications",
@@ -231,6 +232,15 @@ const STATUS_RECORD_TYPES: readonly string[] = [
   "pumpSnapshot",
   "stateSpan",
 ];
+
+/** What the CGM sensor last reported of itself. Each value has its own time, null when unknown. */
+export interface SensorReadings {
+  transmitterBatteryPercent: number | null;
+  transmitterBatteryMills: number | null;
+  /** The life left as the sensor counts it, not what the recorded sensor starts say. */
+  lifeLeftMinutes: number | null;
+  lifeLeftMills: number | null;
+}
 
 /** The reads the store keeps the outcome of itself. */
 type StoreRead = Exclude<ReadList, keyof StoreLists>;
@@ -385,6 +395,12 @@ export class RealtimeStore {
       this.currentReservoir = answer.state?.reservoir ?? null;
       this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
       this.pumpValuesMills = answer.state?.pumpValuesMills ?? null;
+      this.sensorReadings = {
+        transmitterBatteryPercent: answer.state?.transmitterBatteryPercent ?? null,
+        transmitterBatteryMills: answer.state?.transmitterBatteryMills ?? null,
+        lifeLeftMinutes: answer.state?.sensorLifeLeftMinutes ?? null,
+        lifeLeftMills: answer.state?.sensorLifeLeftMills ?? null,
+      };
       this.chartThresholds = answer.state?.thresholds ?? null;
       this.markLoaded("therapyState");
     };
@@ -566,6 +582,9 @@ export class RealtimeStore {
    * while the pump is silent.
    */
   pumpValuesMills = $state<number | null>(null);
+
+  /** The sensor's last readings, held while it is silent; undefined until the therapy state's first load. */
+  sensorReadings = $state.raw<SensorReadings | undefined>(undefined);
 
   /** Glucose thresholds in force now, from the current therapy state; null until its first load. */
   chartThresholds = $state.raw<ChartThresholdsDto | null>(null);

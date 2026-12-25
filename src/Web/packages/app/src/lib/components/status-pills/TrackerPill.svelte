@@ -10,7 +10,15 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { reachedUrgency } from "#lib/components/trackers/schedule.js";
-  import { ageHoursSince, formatAge, formatLifespan } from "#lib/components/trackers/age.svelte.js";
+  import {
+    ageHoursSince,
+    formatAge,
+    formatLifespan,
+    formatTimeLeft,
+  } from "#lib/components/trackers/age.svelte.js";
+  import type { SensorReadings } from "#lib/stores/realtime-store.svelte.js";
+  import { serverTime } from "#lib/stores/current-glucose-status.svelte.js";
+  import { reportedAge, withReportedAge } from "./reported-value.svelte";
   import { alertLevelPrefix, trackerPillClasses } from "./tracker-pill-style.svelte";
   import { alertLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
 
@@ -21,6 +29,8 @@
     definition?: TrackerDefinitionDto;
     /** Epoch milliseconds the reached level is judged against. */
     now: number;
+    /** What the CGM sensor last reported of itself, which only a sensor's tracker shows. */
+    sensorReadings?: SensorReadings;
     /** Additional CSS classes */
     class?: string;
     /** Callback when complete button is clicked */
@@ -32,7 +42,14 @@
     ) => void;
   }
 
-  let { instance, definition, now, class: className, onComplete }: TrackerPillProps = $props();
+  let {
+    instance,
+    definition,
+    now,
+    sensorReadings,
+    class: className,
+    onComplete,
+  }: TrackerPillProps = $props();
 
   let popoverOpen = $state(false);
 
@@ -68,12 +85,43 @@
   const label = $derived(instance.definitionName ?? definition?.name ?? "Tracker");
   const ageDisplay = $derived(formatAge(ageHours));
 
+  const category = $derived(
+    instance.category ?? definition?.category ?? TrackerCategory.Custom
+  );
+
+  const sensorRows = $derived.by(() => {
+    if (category !== TrackerCategory.Sensor || !sensorReadings) return [];
+    const { lifeLeftMinutes, lifeLeftMills, transmitterBatteryPercent, transmitterBatteryMills } =
+      sensorReadings;
+    const at = serverTime(now);
+    const rows: { label: string; value: string }[] = [];
+    if (lifeLeftMinutes !== null) {
+      rows.push({
+        label: "Reported by the sensor",
+        value: withReportedAge(
+          formatTimeLeft(lifeLeftMinutes / 60),
+          reportedAge(lifeLeftMills, at)
+        ),
+      });
+    }
+    if (transmitterBatteryPercent !== null) {
+      rows.push({
+        label: "Transmitter battery",
+        value: withReportedAge(
+          `${transmitterBatteryPercent}%`,
+          reportedAge(transmitterBatteryMills, at)
+        ),
+      });
+    }
+    return rows;
+  });
+
   function handleComplete() {
     popoverOpen = false;
     onComplete?.(
       instance.id!,
       label,
-      instance.category ?? definition?.category ?? TrackerCategory.Custom,
+      category,
       (instance.definitionId ?? definition?.id ?? "").toString()
     );
   }
@@ -149,6 +197,12 @@
           </span>
         </div>
       {/if}
+      {#each sensorRows as row (row.label)}
+        <div class="flex justify-between items-center gap-2 text-sm">
+          <span class="text-muted-foreground">{row.label}</span>
+          <span class="text-right font-medium">{row.value}</span>
+        </div>
+      {/each}
       {#if instance.startNotes}
         <hr class="border-border my-2" />
         <div class="text-sm">

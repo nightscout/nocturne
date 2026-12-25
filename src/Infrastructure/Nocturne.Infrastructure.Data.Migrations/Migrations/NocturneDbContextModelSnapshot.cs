@@ -12398,6 +12398,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("reported_value");
 
+                    b.Property<int?>("SensorLifeLeftMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("sensor_life_left_minutes");
+
                     b.Property<string>("State")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -12422,6 +12426,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
+
+                    b.Property<int?>("TransmitterBatteryPercent")
+                        .HasColumnType("integer")
+                        .HasColumnName("transmitter_battery_percent");
 
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")

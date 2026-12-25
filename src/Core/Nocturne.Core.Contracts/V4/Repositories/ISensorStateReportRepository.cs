@@ -4,14 +4,14 @@ using Nocturne.Core.Contracts.V4;
 namespace Nocturne.Core.Contracts.V4.Repositories;
 
 /// <summary>
-/// Repository for <see cref="SensorStateReport"/> records, the sensor states device statuses
-/// reported. A status's row is keyed by its correlation id, as its <see cref="DeviceStatusExtras"/>
+/// Repository for <see cref="SensorStateReport"/> records, what device statuses reported about the
+/// CGM sensor. A status's row is keyed by its correlation id, as its <see cref="DeviceStatusExtras"/>
 /// row is: a create whose correlation id a stored row holds, live or deleted by the user, is skipped.
 /// </summary>
 public interface ISensorStateReportRepository : IBulkCreateRepository<SensorStateReport>
 {
     /// <summary>
-    /// The newest live report of <paramref name="device"/> under <paramref name="dataSource"/> stored by
+    /// The newest live report that states a sensor state, mapped or not, of <paramref name="device"/> under <paramref name="dataSource"/> stored by
     /// <paramref name="asOf"/>, whose timestamp and arrival are both at or after <paramref name="since"/>,
     /// with its arrival; null when there is none.
     /// </summary>
@@ -26,6 +26,13 @@ public interface ISensorStateReportRepository : IBulkCreateRepository<SensorStat
     /// </remarks>
     Task<ArrivedSensorStateReport?> GetNewestAsync(
         string device, string dataSource, DateTime since, DateTime asOf, CancellationToken ct = default);
+
+    /// <summary>
+    /// The last transmitter battery and sensor life the live reports state, at any age and from any device
+    /// and source. Each is looked for on its own, since a status may state only one of them, and newest is by
+    /// arrival, as for <see cref="GetNewestAsync"/>.
+    /// </summary>
+    Task<LastSensorReadings> GetLastReadingsAsync(CancellationToken ct = default);
 
     /// <summary>
     /// The live reports of every device <see cref="GetNewestAsync"/> can find for a <c>since</c> at or after
@@ -45,6 +52,14 @@ public interface ISensorStateReportRepository : IBulkCreateRepository<SensorStat
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByCorrelationIdAsync(Guid correlationId, WriteOrigin origin, CancellationToken ct = default);
 }
+
+/// <summary>The last known readings of the sensor's hardware, each null when none was ever reported.</summary>
+/// <param name="TransmitterBatteryPercent">The transmitter's battery, in percent.</param>
+/// <param name="SensorLifeLeftMinutes">The life the sensor said it had left, in minutes.</param>
+public sealed record LastSensorReadings(SensorReading? TransmitterBatteryPercent, SensorReading? SensorLifeLeftMinutes);
+
+/// <summary>A value with when it arrived (<see cref="ArrivedSensorStateReport.ArrivedAt"/>).</summary>
+public sealed record SensorReading(int Value, DateTime ArrivedAt);
 
 /// <summary>A report of a sensor warming up: when, and the source that reported it.</summary>
 /// <param name="Timestamp">When the report is dated.</param>

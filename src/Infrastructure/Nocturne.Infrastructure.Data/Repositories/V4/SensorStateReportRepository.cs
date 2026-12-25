@@ -102,6 +102,7 @@ public class SensorStateReportRepository
     private static IQueryable<ArrivedRow> NewestFirst(IQueryable<SensorStateReportEntity> reports, DateTime since, DateTime asOf) =>
         reports
             .AsNoTracking()
+            .Where(e => e.ReportedField != string.Empty)
             .Where(e => e.Timestamp >= since && e.SysCreatedAt >= since && e.SysCreatedAt <= asOf)
             .Select(e => new ArrivedRow { Entity = e, ArrivedAt = e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt })
             .OrderByDescending(r => r.ArrivedAt)
@@ -116,6 +117,29 @@ public class SensorStateReportRepository
 
         public ArrivedSensorStateReport ToArrived() => new(SensorStateReportMapper.ToDomainModel(Entity), ArrivedAt);
     }
+
+    /// <inheritdoc />
+    public async Task<LastSensorReadings> GetLastReadingsAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var reports = ctx.SensorStateReports.AsNoTracking();
+        return new LastSensorReadings(
+            await NewestArrived(reports.Where(e => e.TransmitterBatteryPercent != null))
+                .Select(e => new SensorReading(e.TransmitterBatteryPercent!.Value, EF.Functions.Least(e.Timestamp, e.SysCreatedAt)))
+                .FirstOrDefaultAsync(ct),
+            await NewestArrived(reports.Where(e => e.SensorLifeLeftMinutes != null))
+                .Select(e => new SensorReading(e.SensorLifeLeftMinutes!.Value, EF.Functions.Least(e.Timestamp, e.SysCreatedAt)))
+                .FirstOrDefaultAsync(ct));
+    }
+
+    /// <summary>
+    /// Newest arrival first, spelt as the two partial indexes on the readings are, so that neither read
+    /// sorts a tenant's whole history.
+    /// </summary>
+    private static IQueryable<SensorStateReportEntity> NewestArrived(IQueryable<SensorStateReportEntity> reports) =>
+        reports
+            .OrderByDescending(e => EF.Functions.Least(e.Timestamp, e.SysCreatedAt))
+            .ThenByDescending(e => e.Id);
 
     /// <inheritdoc />
     public async Task<int> DeleteByCorrelationIdAsync(Guid correlationId, WriteOrigin origin, CancellationToken ct = default)

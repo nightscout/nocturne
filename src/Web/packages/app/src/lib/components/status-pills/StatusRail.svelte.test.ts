@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { LegacyConsumableKind, RailItemId } from "@nocturne/api-client";
 
@@ -21,6 +21,7 @@ const { now, store, settings } = vi.hoisted(() => {
       currentReservoir: 120 as number | null,
       currentLinkBatteryVoltage: null as number | null,
       pumpValuesMills: Date.now() as number | null,
+      sensorReadings: undefined as unknown,
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
@@ -124,6 +125,23 @@ describe("StatusRail", () => {
       (button) => button.getAttribute("data-testid") ?? "tracker-pill"
     );
   }
+
+  it("shows the sensor's own readings in the details of the sensor tracker", async () => {
+    store.sensorReadings = {
+      transmitterBatteryPercent: 71,
+      transmitterBatteryMills: now,
+      lifeLeftMinutes: 104 * 60,
+      lifeLeftMills: now,
+    };
+    onTestFinished(() => void (store.sensorReadings = undefined));
+    await render(CurrentBGDisplay);
+
+    await page.getByTestId(DESKTOP).getByRole("button", { name: /Sensor/ }).click();
+
+    const details = page.getByTestId("tracker-pill-popover");
+    await expect.element(details.getByText("Transmitter battery")).toBeVisible();
+    await expect.element(details.getByText("4d 8h left")).toBeVisible();
+  });
 
   it("shows a legacy age after the tracker pills, on desktop and mobile", async () => {
     store.legacyFallbacks = [SITE_FALLBACK];

@@ -31,6 +31,26 @@ public class SensorStateReportMapperTests
     }
 
     [Theory]
+    [InlineData(71, 6240)]
+    [InlineData(null, null)]
+    public void TheReadingsRoundTripThroughACreateAndAnUpdate(int? battery, int? lifeLeft)
+    {
+        var report = new SensorStateReport
+        {
+            Timestamp = DateTime.UtcNow, TransmitterBatteryPercent = battery, SensorLifeLeftMinutes = lifeLeft,
+        };
+        var updated = new SensorStateReportEntity { TransmitterBatteryPercent = 1, SensorLifeLeftMinutes = 1 };
+
+        SensorStateReportMapper.UpdateEntity(updated, report);
+
+        foreach (var entity in new[] { SensorStateReportMapper.ToEntity(report), updated })
+        {
+            SensorStateReportMapper.ToDomainModel(entity).Should().Match<SensorStateReport>(r =>
+                r.TransmitterBatteryPercent == battery && r.SensorLifeLeftMinutes == lifeLeft);
+        }
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("Bogus")]

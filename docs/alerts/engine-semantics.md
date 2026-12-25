@@ -942,8 +942,10 @@ in §3 plus:
   does not recognise, and it replaces the older state, since the sensor has moved on from what it
   said before: the engine then sees the sensor's state absent (a `sensor_state` leaf reads unknown
   and the glucose leaves are not held), never the older state and never a state name it does not
-  know. A status that states neither field (or an empty CareLink value) writes
-  none, as it says nothing new. The host reads the state only from these reports. A newest report
+  know. A status that states neither field (or an empty CareLink value) says nothing new of the
+  state: it writes a report only for a transmitter battery or a sensor life left it states, and that
+  report names no field, so the reads of the state skip it and the older state stands. The host reads
+  the state only from these reports. A newest report
   whose state this build cannot read is no state in the same way. An entry is added only from a real
   upload. CareLink's: `NO_ERROR_MESSAGE` ok, `WARM_UP` warming up, `CALIBRATION_REQUIRED`
   calibration needed, `SENSOR_ERROR` and `CHANGE_SENSOR` error, `SENSOR_END_OF_LIFE` expired.

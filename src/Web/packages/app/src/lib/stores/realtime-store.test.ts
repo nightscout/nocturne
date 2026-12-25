@@ -502,6 +502,26 @@ describe("RealtimeStore reservoir freshness", () => {
     store.destroy();
   });
 
+  it("holds what the sensor last reported, null where it reported nothing", async () => {
+    api.getCurrentTherapyState.mockResolvedValue({
+      transmitterBatteryPercent: 0,
+      transmitterBatteryMills: 1_000,
+    });
+    const store = makeStore();
+    expect(store.sensorReadings).toBeUndefined();
+
+    store.handleCreate(deviceStatus("ds-1"));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(store.sensorReadings).toEqual({
+      transmitterBatteryPercent: 0,
+      transmitterBatteryMills: 1_000,
+      lifeLeftMinutes: null,
+      lifeLeftMills: null,
+    });
+    store.destroy();
+  });
+
   it("clears the reservoir when the pump stops reporting a numeric level", async () => {
     const store = makeStore();
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: undefined });

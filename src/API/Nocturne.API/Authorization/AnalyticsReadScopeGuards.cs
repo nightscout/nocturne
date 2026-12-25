@@ -525,8 +525,8 @@ internal static class ErroneousReadingsReadScopeGuard
 }
 
 /// <summary>
-/// Per-category read scopes for the "right now" therapy state: the pump mode and the pump's
-/// reservoir and battery readings are the device category, the sensitivity adjustment is read off the
+/// Per-category read scopes for the "right now" therapy state: the pump mode, the pump's reservoir
+/// and battery readings and the CGM sensor's own readings are the device category, the sensitivity adjustment is read off the
 /// active therapy profile, and the thresholds follow glucose as in <see cref="ChartDataReadScopeGuard"/>.
 /// Glucose alone admits the caller because the dashboard sparkline draws its band from these
 /// thresholds for any viewer of the glucose series.
@@ -559,6 +559,10 @@ internal static class CurrentTherapyStateReadScopeGuard
             data.PumpBatteryPercent = null;
             data.PumpBatteryVoltage = null;
             data.LinkBatteryVoltage = null;
+            data.TransmitterBatteryPercent = null;
+            data.TransmitterBatteryMills = null;
+            data.SensorLifeLeftMinutes = null;
+            data.SensorLifeLeftMills = null;
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))

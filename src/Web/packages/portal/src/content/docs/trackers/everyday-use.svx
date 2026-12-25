@@ -145,6 +145,12 @@ the same Complete box as the trackers page.
 
 <Screenshot id="tracker-pill-popover" />
 
+If your CGM reports them, the details of a sensor tracker also show the life
+that the sensor says is left and the battery of its transmitter. The sensor
+counts its life on its own, so it can differ from the time remaining of the
+tracker. A large difference can mean that a sensor start is not recorded. A
+value older than 10 minutes shows its age. CareLink sends both values.
+
 Trackers also appear on the **Calendar**, and the glucose chart can mark when a
 tracker is due. Turn that on or off from the chart legend.
 

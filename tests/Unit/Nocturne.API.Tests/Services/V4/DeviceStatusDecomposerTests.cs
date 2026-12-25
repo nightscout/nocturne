@@ -3343,6 +3343,67 @@ public class DeviceStatusDecomposerTests : IDisposable
         SensorStateReports().Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task ASensorsReadingsAreWrittenWithItsState()
+    {
+        var ds = CareLinkStatus("carelink-1", "NO_ERROR_MESSAGE");
+        ds.Cgm!.TransmitterBattery = 71;
+        ds.Cgm.SessionTimeRemaining = 6240;
+
+        await _decomposer.DecomposeBatchAsync([ds], "carelink-connector", WriteOrigin.Live);
+
+        SensorStateReports().Should().ContainSingle().Which.Should().Match<V4Models.SensorStateReport>(r =>
+            r.State == SensorState.Ok && r.TransmitterBatteryPercent == 71 && r.SensorLifeLeftMinutes == 6240);
+    }
+
+    [Theory]
+    [InlineData(71, null)]
+    [InlineData(null, 6240)]
+    public async Task ASensorReadingWithNoStateWritesAReportThatNamesNoField(int? battery, int? lifeLeft)
+    {
+        await _decomposer.DecomposeBatchAsync([SensorReadings(battery, lifeLeft)], "any-app", WriteOrigin.Live);
+
+        SensorStateReports().Should().ContainSingle().Which.Should().Match<V4Models.SensorStateReport>(r =>
+            r.State == null && r.ReportedField == "" && r.ReportedValue == ""
+            && r.TransmitterBatteryPercent == battery && r.SensorLifeLeftMinutes == lifeLeft
+            && r.DataSource == "any-app" && r.Device == "CareLink MiniMed 780G");
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, 0)]
+    [InlineData(100, 576000, 100, 576000)]
+    [InlineData(140, 60, null, 60)]
+    [InlineData(101, 60, null, 60)]
+    [InlineData(-1, 60, null, 60)]
+    [InlineData(50, -1, 50, null)]
+    [InlineData(50, 65535, 50, null)]
+    [InlineData(50, 576001, 50, null)]
+    public async Task ASensorReadingThatCannotBeTrueIsLeftOut(int battery, int lifeLeft, int? storedBattery, int? storedLifeLeft)
+    {
+        await _decomposer.DecomposeBatchAsync([SensorReadings(battery, lifeLeft)], "any-app", WriteOrigin.Live);
+
+        var report = SensorStateReports().Single();
+        report.TransmitterBatteryPercent.Should().Be(storedBattery);
+        report.SensorLifeLeftMinutes.Should().Be(storedLifeLeft);
+    }
+
+    [Fact]
+    public async Task AStatusWhoseOnlySensorReadingsCannotBeTrueWritesNoReport()
+    {
+        await _decomposer.DecomposeBatchAsync([SensorReadings(255, 65535)], "any-app", WriteOrigin.Live);
+
+        SensorStateReports().Should().BeEmpty();
+    }
+
+    private static DeviceStatus SensorReadings(int? battery, int? lifeLeft) => new()
+    {
+        Id = "sensor-1",
+        Mills = 1700000000000,
+        Device = "CareLink MiniMed 780G",
+        Cgm = new CgmStatus { TransmitterBattery = battery, SessionTimeRemaining = lifeLeft },
+        Uploader = new UploaderStatus { Battery = 80 },
+    };
+
     private List<V4Models.SensorStateReport> SensorStateReports() =>
         [.. _context.SensorStateReports.AsEnumerable().Select(Nocturne.Infrastructure.Data.Mappers.V4.SensorStateReportMapper.ToDomainModel)];
 

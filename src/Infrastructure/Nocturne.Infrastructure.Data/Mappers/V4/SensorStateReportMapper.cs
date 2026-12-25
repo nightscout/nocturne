@@ -16,6 +16,8 @@ public static class SensorStateReportMapper
             State = model.State?.ToString(),
             ReportedField = model.ReportedField,
             ReportedValue = model.ReportedValue,
+            TransmitterBatteryPercent = model.TransmitterBatteryPercent,
+            SensorLifeLeftMinutes = model.SensorLifeLeftMinutes,
         }.WithHeaderFrom(model);
 
     /// <summary>Convert database entity to domain model.</summary>
@@ -29,6 +31,8 @@ public static class SensorStateReportMapper
                 : null,
             ReportedField = entity.ReportedField,
             ReportedValue = entity.ReportedValue,
+            TransmitterBatteryPercent = entity.TransmitterBatteryPercent,
+            SensorLifeLeftMinutes = entity.SensorLifeLeftMinutes,
         }.WithHeaderFrom(entity);
 
     /// <summary>Update existing entity with data from domain model.</summary>
@@ -38,5 +42,7 @@ public static class SensorStateReportMapper
         entity.State = model.State?.ToString();
         entity.ReportedField = model.ReportedField;
         entity.ReportedValue = model.ReportedValue;
+        entity.TransmitterBatteryPercent = model.TransmitterBatteryPercent;
+        entity.SensorLifeLeftMinutes = model.SensorLifeLeftMinutes;
     }
 }

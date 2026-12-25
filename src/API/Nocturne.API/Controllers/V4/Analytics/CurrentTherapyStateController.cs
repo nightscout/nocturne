@@ -17,7 +17,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// <summary>
 /// The current therapy values for the dashboard: the active pump operational mode, the insulin
 /// sensitivity as a percentage of the profile baseline, the latest pump reservoir and battery reading,
-/// and the glucose thresholds in force now.
+/// the CGM transmitter's battery and the sensor life left, and the glucose thresholds in force now.
 /// </summary>
 [ApiController]
 [Tags("Analytics")]
@@ -28,6 +28,7 @@ public class CurrentTherapyStateController : ControllerBase
     private readonly IStateSpanService _stateSpanService;
     private readonly ISensitivityResolver _sensitivityResolver;
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
+    private readonly ISensorStateReportRepository _sensorStateReports;
     private readonly ITargetRangeResolver _targetRangeResolver;
     private readonly InsulinDeliveryReader _insulinDelivery;
 
@@ -35,25 +36,28 @@ public class CurrentTherapyStateController : ControllerBase
         IStateSpanService stateSpanService,
         ISensitivityResolver sensitivityResolver,
         IPumpSnapshotRepository pumpSnapshotRepository,
+        ISensorStateReportRepository sensorStateReports,
         ITargetRangeResolver targetRangeResolver,
         InsulinDeliveryReader insulinDelivery)
     {
         _stateSpanService = stateSpanService;
         _sensitivityResolver = sensitivityResolver;
         _pumpSnapshotRepository = pumpSnapshotRepository;
+        _sensorStateReports = sensorStateReports;
         _targetRangeResolver = targetRangeResolver;
         _insulinDelivery = insulinDelivery;
     }
 
     /// <summary>
-    /// Get the current pump mode, sensitivity adjustment, and latest pump
-    /// reservoir/battery reading for the active tenant. The pump values are the last ones known, at any
-    /// age: a client must show how old they are, or stop showing them as current.
+    /// Get the current pump mode, sensitivity adjustment, latest pump reservoir/battery reading, and
+    /// latest CGM transmitter battery and sensor life left for the active tenant. The pump and sensor
+    /// values are the last ones known, at any age: a client must show how old they are, or stop showing them as current.
     /// </summary>
     /// <remarks>
     /// Nothing here ends when the pump or its uploader stops reporting. `pumpValuesMills` dates the
-    /// reservoir and the batteries, and `pumpLastReportedMills` dates the mode. Neither moves until there is
-    /// new data. The server applies no age limit of its own.
+    /// reservoir and the batteries of the pump, `pumpLastReportedMills` dates the mode, and
+    /// `transmitterBatteryMills` and `sensorLifeLeftMills` date the sensor values. None moves until there
+    /// is new data. The server applies no age limit of its own.
     /// </remarks>
     [HttpGet]
     [RequireScope(Scope.GlucoseRead, Scope.DevicesRead, Scope.TherapyRead)]
@@ -67,6 +71,7 @@ public class CurrentTherapyStateController : ControllerBase
             : (null, null);
         var sensitivityPercent = await _sensitivityResolver.GetCurrentSensitivityPercentAsync(cancellationToken);
         var latestPump = await _pumpSnapshotRepository.GetLatestAsync(asOf: null, cancellationToken);
+        var sensor = await _sensorStateReports.GetLastReadingsAsync(cancellationToken);
         var thresholds = await ChartThresholdsBuilder.BuildAsync(
             _targetRangeResolver,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -83,6 +88,10 @@ public class CurrentTherapyStateController : ControllerBase
                 LinkBatteryVoltage = LinkBatteryVoltage(latestPump),
                 PumpValuesMills = latestPump is null ? null : ChartDataService.PumpContactMills(latestPump),
                 PumpLastReportedMills = await PumpLastReportedAsync(latestPump, pumpModeStart, cancellationToken),
+                TransmitterBatteryPercent = sensor.TransmitterBatteryPercent?.Value,
+                TransmitterBatteryMills = sensor.TransmitterBatteryPercent?.ArrivedAt.ToMills(),
+                SensorLifeLeftMinutes = sensor.SensorLifeLeftMinutes?.Value,
+                SensorLifeLeftMills = sensor.SensorLifeLeftMinutes?.ArrivedAt.ToMills(),
                 Thresholds = thresholds,
             },
             grantedScopes));
@@ -197,6 +206,30 @@ public class CurrentTherapyStateResponse
     /// pump never reported.
     /// </summary>
     public long? PumpLastReportedMills { get; set; }
+
+    /// <summary>
+    /// The CGM transmitter's battery in percent (0 to 100), as last reported, for example by CareLink for a
+    /// Guardian 4 transmitter. Null when none was reported.
+    /// </summary>
+    public int? TransmitterBatteryPercent { get; set; }
+
+    /// <summary>
+    /// When <see cref="TransmitterBatteryPercent"/> was reported, in Unix milliseconds. Null when there is no
+    /// percentage.
+    /// </summary>
+    public long? TransmitterBatteryMills { get; set; }
+
+    /// <summary>
+    /// The minutes of life the CGM sensor itself last said it had left at <see cref="SensorLifeLeftMills"/>.
+    /// It does not follow from the recorded sensor starts, so it can disagree with a sensor's age. Null when
+    /// none was reported.
+    /// </summary>
+    public int? SensorLifeLeftMinutes { get; set; }
+
+    /// <summary>
+    /// When <see cref="SensorLifeLeftMinutes"/> was reported, in Unix milliseconds. Null when there is none.
+    /// </summary>
+    public long? SensorLifeLeftMills { get; set; }
 
     /// <summary>
     /// The glucose colouring band and the personal target in force now, as the chart data
