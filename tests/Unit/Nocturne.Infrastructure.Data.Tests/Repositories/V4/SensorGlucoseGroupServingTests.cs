@@ -63,6 +63,20 @@ public class SensorGlucoseGroupServingTests : IDisposable
         served.Direction.Should().Be(GlucoseDirection.Flat, "the device's reading lacks it and the relay's copy has it");
     }
 
+    /// <summary>An edit is written onto the reading it read, under that reading's own id.</summary>
+    [Fact]
+    public async Task A_by_id_read_leaves_the_reading_it_was_given_as_it_is_stored()
+    {
+        var (_, device) = await SeedGroupAsync();
+        var read = (await _repo.GetByIdAsync(device.Id))!;
+        var legacyId = read.LegacyId;
+
+        await _repo.GetServedForEntriesAsync(read);
+
+        read.LegacyId.Should().Be(legacyId).And.NotBe(RelayLegacyId);
+        read.Direction.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_reading_in_no_group_is_served_as_itself()
     {
@@ -109,7 +123,7 @@ public class SensorGlucoseGroupServingTests : IDisposable
     }
 
     [Fact]
-    public async Task A_primary_that_is_also_the_groups_identity_is_filled_in_place()
+    public async Task A_primary_that_is_also_the_groups_identity_is_served_filled_under_its_own_id()
     {
         var device = Reading(DataSources.DexcomConnector, 121, direction: null, "device-reading");
         var relay = Reading(DataSources.GlookoConnector, 118, "Flat", RelayLegacyId, isDuplicate: true);
@@ -118,9 +132,8 @@ public class SensorGlucoseGroupServingTests : IDisposable
 
         var served = await _repo.GetServedForEntriesAsync(read);
 
-        served.Should().BeNull("the reading is served under its own identity");
-        read.Direction.Should().Be(GlucoseDirection.Flat);
-        read.LegacyId.Should().Be("device-reading");
+        served!.Direction.Should().Be(GlucoseDirection.Flat);
+        served.LegacyId.Should().Be("device-reading");
     }
 
     [Fact]
