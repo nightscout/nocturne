@@ -134,10 +134,11 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task The_total_of_the_day_counts_the_meal_once_after_the_repair()
+    public async Task A_copy_whose_writer_is_not_known_is_deleted_and_v1_serves_the_meal_once()
     {
         await StoreFirstAsync();
         await StoreCopyAsync(Meal(NewId()));
+        await ExecuteAsync("UPDATE carb_intakes SET writer_grant_id = NULL; UPDATE boluses SET writer_grant_id = NULL; DELETE FROM mutation_audit_log;");
 
         await RunJobAsync();
 
@@ -174,6 +175,10 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
     [InlineData("UPDATE boluses SET sys_created_at = (SELECT sys_created_at FROM boluses WHERE id = @copyDose) - interval '50 minutes' WHERE id = @dose", "one late upload brought both boluses")]
     [InlineData("INSERT INTO boluses (id, tenant_id, correlation_id, insulin, automatic, timestamp) SELECT gen_random_uuid(), tenant_id, correlation_id, 1, false, timestamp FROM carb_intakes WHERE id = @copy", "the copy brought a second bolus")]
     [InlineData("INSERT INTO boluses (id, tenant_id, correlation_id, insulin, automatic, timestamp, sys_created_at, writer_grant_id, data_source, insulin_type, insulin_context) SELECT gen_random_uuid(), tenant_id, correlation_id, insulin, false, timestamp, sys_created_at, writer_grant_id, data_source, insulin_type, insulin_context FROM boluses WHERE id = @copyDose", "the copy brought the bolus twice")]
+    [InlineData("UPDATE boluses SET deleted_at = now() WHERE id = @copyDose", "carbs alone can be food logged late")]
+    [InlineData("UPDATE boluses SET is_duplicate = true WHERE id = @copyDose", "its bolus is another source's")]
+    [InlineData("INSERT INTO carb_intakes (id, tenant_id, correlation_id, carbs, timestamp) SELECT gen_random_uuid(), tenant_id, correlation_id, 45, timestamp FROM boluses WHERE id = @copyDose", "its bolus belongs to other carbs too")]
+    [InlineData("UPDATE carb_intakes SET writer_grant_id = NULL WHERE id = @copy; UPDATE boluses SET writer_grant_id = NULL WHERE id = @copyDose; INSERT INTO mutation_audit_log (id, tenant_id, entity_type, entity_id, action, actor_subject_id, created_at) SELECT gen_random_uuid(), tenant_id, 'CarbIntake', id, 'create', gen_random_uuid(), now() FROM carb_intakes WHERE id = @copy", "a signed-in person logged it")]
     [InlineData("INSERT INTO bolus_calculations (id, tenant_id, correlation_id, carb_input, timestamp) SELECT gen_random_uuid(), tenant_id, correlation_id, 30, timestamp FROM carb_intakes WHERE id = @copy", "v1 would go on serving the calculation's carbs")]
     [InlineData("INSERT INTO treatment_foods (id, tenant_id, carb_intake_id, portions, carbs, time_offset_minutes) SELECT gen_random_uuid(), tenant_id, id, 1, 30, 0 FROM carb_intakes WHERE id = @copy", "a person recorded food on it")]
     [InlineData("WITH calculation AS (INSERT INTO bolus_calculations (id, tenant_id, carb_input, timestamp) SELECT gen_random_uuid(), tenant_id, 30, timestamp FROM boluses WHERE id = @copyDose RETURNING id) UPDATE boluses SET bolus_calculation_id = (SELECT id FROM calculation) WHERE id = @copyDose", "v1 would go on serving the calculation its bolus names")]

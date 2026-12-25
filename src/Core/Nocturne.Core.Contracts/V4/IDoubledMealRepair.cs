@@ -6,11 +6,14 @@ namespace Nocturne.Core.Contracts.V4;
 /// </summary>
 public interface IDoubledMealRepair
 {
+    /// <summary>The times at which the caller's tenant holds the same carbs from two uploads, the second a late one.</summary>
+    Task<IReadOnlyList<DateTime>> FindMomentsAsync(CancellationToken ct = default);
+
     /// <summary>
-    /// Deletes the proven copies the caller's tenant holds, each in a transaction of its own: its carbs, with the bolus
-    /// it brought. The first row of the meal stays. A second run finds nothing to delete.
+    /// Deletes the proven copies at <paramref name="moment"/>, all in one transaction: the carbs of each, with the bolus
+    /// it brought. The first row of the meal stays.
     /// </summary>
-    Task<DoubledMealRepairResult> RepairAsync(CancellationToken ct = default);
+    Task<DoubledMealRepairResult> RepairAsync(DateTime moment, CancellationToken ct = default);
 }
 
 /// <param name="CarbIntakes">The copies' carbs deleted.</param>
