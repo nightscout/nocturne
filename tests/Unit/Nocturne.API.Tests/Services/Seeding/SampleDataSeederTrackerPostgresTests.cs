@@ -435,9 +435,8 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         rules.Single(r => r.Id == managedOld).Name.Should().Be("Low");
         (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == referenced && e.StartedAt == OldHistoryAt)).Should().Be(1);
         (await db.AlertExcursions.CountAsync(e => e.AlertRuleId == managedOld && e.StartedAt == OldHistoryAt)).Should().Be(1);
-        excursions.Verify(e => e.ForceCloseAsync(referenced, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()), Times.Once);
-        foreach (var untouched in new[] { managedOld, kept, managed, referencer })
-            excursions.Verify(e => e.ForceCloseAsync(untouched, It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()), Times.Never);
+        excursions.Verify(e => e.CloseDisabledAsync(referenced, It.IsAny<CancellationToken>()), Times.Once);
+        excursions.VerifyNoOtherCalls();
     }
 
     [Fact]

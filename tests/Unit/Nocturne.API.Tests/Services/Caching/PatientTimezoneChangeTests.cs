@@ -114,6 +114,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
     private void VerifyReacted(int times, int patientRecordClears = 0)
     {
         _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.PatientRecord, It.IsAny<CancellationToken>()), Times.Exactly(patientRecordClears));
+        _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Exactly(patientRecordClears));
         _reresolver.Verify(r => r.AfterProfilesChangedAsync(It.IsAny<CancellationToken>()), Times.Exactly(times));
         _tenantCache.VerifyNoOtherCalls();
     }

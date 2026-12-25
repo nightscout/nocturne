@@ -6,7 +6,8 @@ namespace Nocturne.Core.Models;
 /// <summary>
 /// A title, subtitle or action label of an in-app notification that the backend names and the web
 /// app words. The backend has no copy layer, so it stores the wire value and the web app maps it
-/// to text; a value that is not a member renders as it is.
+/// to text; a value that is not a member renders as it is. A label worded with values takes them from
+/// the notification's metadata (<see cref="NotificationParameters"/>).
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<NotificationLabel>))]
 public enum NotificationLabel
@@ -80,6 +81,18 @@ public enum NotificationLabel
     /// </summary>
     [EnumMember(Value = "alert_forecast_off_subtitle"), JsonStringEnumMemberName("alert_forecast_off_subtitle")]
     AlertForecastOffSubtitle,
+
+    [EnumMember(Value = "alert_open_exercise_subtitle"), JsonStringEnumMemberName("alert_open_exercise_subtitle")]
+    AlertOpenExerciseSubtitle,
+
+    [EnumMember(Value = "alert_open_exercise_silent_subtitle"), JsonStringEnumMemberName("alert_open_exercise_silent_subtitle")]
+    AlertOpenExerciseSilentSubtitle,
+
+    [EnumMember(Value = "alert_open_pump_connection_subtitle"), JsonStringEnumMemberName("alert_open_pump_connection_subtitle")]
+    AlertOpenPumpConnectionSubtitle,
+
+    [EnumMember(Value = "alert_open_pump_connection_silent_subtitle"), JsonStringEnumMemberName("alert_open_pump_connection_silent_subtitle")]
+    AlertOpenPumpConnectionSilentSubtitle,
 
     [EnumMember(Value = "alert_channel_stopped"), JsonStringEnumMemberName("alert_channel_stopped")]
     AlertChannelStopped,
@@ -175,6 +188,24 @@ public enum NotificationLabel
 
     [EnumMember(Value = "membership_denied"), JsonStringEnumMemberName("membership_denied")]
     MembershipDenied,
+
+    [EnumMember(Value = "membership_requested"), JsonStringEnumMemberName("membership_requested")]
+    MembershipRequested,
+
+    [EnumMember(Value = "meal_match_suggested"), JsonStringEnumMemberName("meal_match_suggested")]
+    MealMatchSuggested,
+
+    [EnumMember(Value = "meal_match_suggested_subtitle"), JsonStringEnumMemberName("meal_match_suggested_subtitle")]
+    MealMatchSuggestedSubtitle,
+
+    [EnumMember(Value = "alert_resolved_after_subtitle"), JsonStringEnumMemberName("alert_resolved_after_subtitle")]
+    AlertResolvedAfterSubtitle,
+
+    [EnumMember(Value = "edit_alert"), JsonStringEnumMemberName("edit_alert")]
+    EditAlert,
+
+    [EnumMember(Value = "open_team"), JsonStringEnumMemberName("open_team")]
+    OpenTeam,
 }
 
 public static class NotificationLabelExtensions

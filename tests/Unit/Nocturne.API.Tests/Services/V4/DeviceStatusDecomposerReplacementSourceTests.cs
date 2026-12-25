@@ -1,19 +1,21 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.V4;
 
 /// <summary>
-/// A device status replaced by its id keeps the data source each of its snapshots was stored with, and a
-/// snapshot the replacement adds takes the source of the stored status.
+/// A device status replaced by its id keeps the data source and the patient device each of its snapshots was
+/// stored with, and a snapshot the replacement adds takes the source of the stored status.
 /// </summary>
 [Trait("Category", "Unit")]
 public class DeviceStatusDecomposerReplacementSourceTests : IDisposable
@@ -60,6 +62,27 @@ public class DeviceStatusDecomposerReplacementSourceTests : IDisposable
         await decomposer.ReplaceAsync(CareLinkStatusId, CareLinkStatus("SENSOR_ERROR"), WriteOrigin.Live);
 
         _context.UploaderSnapshots.AsNoTracking().Single().DataSource.Should().Be("carelink-connector");
+    }
+
+    [Fact]
+    public async Task AReplacementThatResolvesNoDevice_LeavesThePumpLinkedToTheDeviceItHad()
+    {
+        var decomposer = Decomposer();
+        var status = CareLinkStatus("WARM_UP");
+        status.Pump = new PumpStatus { Reservoir = 120 };
+        await decomposer.DecomposeBatchAsync([status], "carelink-connector", WriteOrigin.Live);
+        var device = new PatientDeviceEntity { Id = Guid.CreateVersion7(), DeviceCategory = "InsulinPump", Manufacturer = "Medtronic", Model = "780G" };
+        _context.PatientDevices.Add(device);
+        await _context.SaveChangesAsync();
+        await _context.PumpSnapshots.ExecuteUpdateAsync(s => s.SetProperty(p => p.PatientDeviceId, device.Id));
+        _context.ChangeTracker.Clear();
+        var edited = CareLinkStatus("WARM_UP");
+        edited.Pump = new PumpStatus { Reservoir = 70 };
+
+        await decomposer.ReplaceAsync(CareLinkStatusId, edited, WriteOrigin.Live);
+
+        var pump = _context.PumpSnapshots.AsNoTracking().Single();
+        (pump.Reservoir, pump.PatientDeviceId).Should().Be((70d, device.Id));
     }
 
     [Fact]
@@ -154,7 +177,7 @@ public class DeviceStatusDecomposerReplacementSourceTests : IDisposable
     private DeviceStatusDecomposer Decomposer()
     {
         var factory = new TestNocturneDbContextFactory(_context);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         return DeviceStatusDecomposerDoubles.Stored(
             factory,
             audit,

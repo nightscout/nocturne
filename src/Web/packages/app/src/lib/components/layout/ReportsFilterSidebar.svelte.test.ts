@@ -7,22 +7,8 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
   getV4ApiLimits: () => remoteQuery(() => ({ maxDateSpanDays: 366 })),
 }));
 
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import Harness from "./ReportsFilterSidebar.test-harness.svelte";
-
-/**
- * Resolves when the sheet has slid in. A click checks its target on pointerdown only, so a button
- * that moves before mouseup takes no click.
- */
-async function sheetOpened() {
-  const sheet = page.getByRole("dialog");
-  await expect.element(sheet).toBeVisible();
-  await Promise.all(
-    sheet
-      .element()
-      .getAnimations()
-      .map((animation) => animation.finished)
-  );
-}
 
 describe("ReportsFilterSidebar", () => {
   it("seeds the default range's preset and dates from the resolved range", async () => {
@@ -57,7 +43,7 @@ describe("ReportsFilterSidebar", () => {
     await expect.element(page.getByLabelText("Report filter", { exact: true })).toBeVisible();
     expect(log).toEqual(["begin"]);
 
-    await sheetOpened();
+    await overlayFocused();
     await page.getByRole("button", { name: "Apply filters" }).click();
     await expect.poll(() => log).toEqual(["begin", "apply"]);
   });
@@ -66,7 +52,7 @@ describe("ReportsFilterSidebar", () => {
     const log: string[] = [];
     await render(Harness, { props: { extensionLog: log } });
 
-    await sheetOpened();
+    await overlayFocused();
     await page.getByRole("button", { name: "Reset" }).click();
     await expect.poll(() => log).toEqual(["begin", "reset"]);
   });

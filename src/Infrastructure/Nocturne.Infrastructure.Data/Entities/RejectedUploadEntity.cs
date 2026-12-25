@@ -25,7 +25,7 @@ public class RejectedUploadEntity : ITenantScoped, IAuditable
     public string RecordType { get; set; } = string.Empty;
 
     /// <summary>
-    /// SHA-256 of the record's client id, or of its payload when it has none: what makes a resend
+    /// SHA-256 of a treatment's client id, or of its payload when it has none, and of the cause of another record: what makes a resend
     /// the same rejected upload.
     /// </summary>
     [Column("identity")]

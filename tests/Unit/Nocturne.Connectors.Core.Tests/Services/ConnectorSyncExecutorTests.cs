@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -76,6 +77,8 @@ public class ConnectorSyncExecutorTests
             .AddSingleton(tenant.Object)
             .AddSingleton<IConnectorConfigurationLoader<AcmeConfiguration>>(new AcmeLoader())
             .AddSingleton(service)
+            .AddSingleton(new StoredSignInHolds().Open())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
             .BuildServiceProvider();
 
         await new ConnectorSyncExecutor<CallRecordingService, AcmeConfiguration>()
@@ -171,6 +174,8 @@ public class ConnectorSyncExecutorTests
         using var provider = new ServiceCollection()
             .AddSingleton<IConnectorConfigurationLoader<AcmeConfiguration>>(new AcmeLoader(config))
             .AddSingleton(service)
+            .AddSingleton(new StoredSignInHolds().Open())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
             .BuildServiceProvider();
 
         var result = await new ConnectorSyncExecutor<CallRecordingService, AcmeConfiguration>()
@@ -178,6 +183,126 @@ public class ConnectorSyncExecutorTests
 
         result.Reason.Should().Be(ConnectorSyncReason.TurnedOff);
         service.Call.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AManualSync_RunsAHeldConnector_EndsTheHold_AndClearsItsError()
+    {
+        var stored = await HeldAsync();
+        var health = new Mock<IConnectorConfigurationService>();
+
+        var result = await ManualSyncOfAsync(stored, health, _ => new SyncResult { Success = true });
+
+        result.Success.Should().BeTrue();
+        stored.Rows.Should().BeEmpty();
+        health.Verify(h => h.UpdateHealthStateAsync(
+            "AcmePump", null, null, string.Empty, null, DateTime.MinValue, true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AManualSyncThatCouldNotSignIn_EndsTheHoldAndLeavesTheError()
+    {
+        var stored = await HeldAsync();
+        var health = new Mock<IConnectorConfigurationService>(MockBehavior.Strict);
+
+        await ManualSyncOfAsync(stored, health,
+            _ => new SyncResult { Success = false, Reason = ConnectorSyncReason.SignInUnavailable });
+
+        stored.Rows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AManualSyncOfAConnectorThatIsNotHeld_WritesNoHealth()
+    {
+        var health = new Mock<IConnectorConfigurationService>(MockBehavior.Strict);
+
+        var result = await ManualSyncOfAsync(new StoredSignInHolds(), health, _ => new SyncResult { Success = true });
+
+        result.Success.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task AManualSyncTheSourceRefuses_HoldsTheConnector(bool tokenProviderSaysSo, bool runReportsSuccess)
+    {
+        var stored = new StoredSignInHolds();
+
+        await ManualSyncOfAsync(stored, new Mock<IConnectorConfigurationService>(MockBehavior.Strict), cache =>
+        {
+            if (tokenProviderSaysSo)
+                cache.SetSignInFailure("AcmePump", Guid.Empty, ConnectorSyncReason.SignInCredentialsRefused);
+            return new SyncResult
+            {
+                Success = runReportsSuccess,
+                Reason = tokenProviderSaysSo ? null : ConnectorSyncReason.SignInSecretRefused,
+            };
+        });
+
+        (await stored.Open().FindAsync(new AcmeConfiguration(), default))!.InForce.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AManualSyncThatThrowsAfterARefusal_HoldsTheConnector()
+    {
+        var stored = new StoredSignInHolds();
+
+        var act = () => ManualSyncOfAsync(stored, new Mock<IConnectorConfigurationService>(MockBehavior.Strict), cache =>
+        {
+            cache.SetSignInFailure("AcmePump", Guid.Empty, ConnectorSyncReason.SignInCredentialsRefused);
+            throw new HttpRequestException("later request failed");
+        });
+
+        await act.Should().ThrowAsync<HttpRequestException>();
+        stored.Rows.Should().ContainKey("AcmePump");
+    }
+
+    [Fact]
+    public async Task ARefusalOfAnEarlierRun_IsNotReadAsOneOfThisRun()
+    {
+        var stored = new StoredSignInHolds();
+        var cache = new ConnectorTokenCache(TimeProvider.System);
+        cache.SetSignInFailure("AcmePump", Guid.Empty, ConnectorSyncReason.SignInCredentialsRefused);
+
+        await ManualSyncOfAsync(stored, new Mock<IConnectorConfigurationService>(MockBehavior.Strict),
+            _ => new SyncResult { Success = true }, cache);
+
+        stored.Rows.Should().BeEmpty();
+    }
+
+    private static async Task<StoredSignInHolds> HeldAsync()
+    {
+        var stored = new StoredSignInHolds();
+        await stored.Open().StartIfRefusedAsync(
+            new AcmeConfiguration(), ConnectorSyncReason.SignInCredentialsRefused, earlier: null);
+        return stored;
+    }
+
+    private static async Task<SyncResult> ManualSyncOfAsync(
+        StoredSignInHolds stored,
+        Mock<IConnectorConfigurationService> health,
+        Func<IConnectorTokenCache, SyncResult> sync,
+        IConnectorTokenCache? cache = null)
+    {
+        cache ??= new ConnectorTokenCache(TimeProvider.System);
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConnectorConfigurationLoader<AcmeConfiguration>>(new AcmeLoader())
+            .AddSingleton(new ScriptedService(() => sync(cache)))
+            .AddSingleton(stored.Open())
+            .AddSingleton(cache)
+            .AddKeyedSingleton(ConnectorServiceKeys.Configuration, health.Object)
+            .BuildServiceProvider();
+
+        return await new ConnectorSyncExecutor<ScriptedService, AcmeConfiguration>()
+            .ExecuteSyncAsync(provider, new SyncRequest(), CancellationToken.None);
+    }
+
+    private sealed class ScriptedService(Func<SyncResult> sync) : StubService<AcmeConfiguration>
+    {
+        public override Task<SyncResult> SyncDataAsync(
+            SyncRequest request, AcmeConfiguration config, CancellationToken cancellationToken,
+            ISyncProgressReporter? progressReporter = null) => Task.FromResult(sync());
     }
 
     private static async Task<(SyncResult Result, ManualSyncService Service)> ManualSyncAsync(
@@ -220,6 +345,8 @@ public class ConnectorSyncExecutorTests
         using var provider = new ServiceCollection()
             .AddSingleton<IConnectorConfigurationLoader<ManualSyncConfiguration>>(loader)
             .AddSingleton(service)
+            .AddSingleton(new StoredSignInHolds().Open())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
             .BuildServiceProvider();
 
         var result = await new ConnectorSyncExecutor<ManualSyncService, ManualSyncConfiguration>()

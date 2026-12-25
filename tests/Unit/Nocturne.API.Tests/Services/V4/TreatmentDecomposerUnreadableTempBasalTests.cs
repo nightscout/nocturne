@@ -84,6 +84,59 @@ public class TreatmentDecomposerUnreadableTempBasalTests
     }
 
     [Fact]
+    public void A_percent_of_zero_basal_says_nothing_about_the_scheduled_rate()
+    {
+        var written = Written(Sent("\"percent\":-100,\"rate\":0,\"duration\":30"));
+
+        (written.Rate, written.ScheduledRate).Should().Be((0d, null));
+    }
+
+    [Theory]
+    [InlineData("\"rate\":\"0,8\",\"duration\":0", null, null, null, 0d)]
+    [InlineData("\"duration\":0", 0.8, null, 0d, 0d)]
+    [InlineData("\"duration\":\"30 min\"", 0.8, 30d, null, 30d)]
+    public void An_edit_without_a_readable_rate_ends_the_temp_where_it_says_and_calls_no_unknown_rate_zero(
+        string fields, double? storedRate, double? storedMinutes, double? rate, double? minutes)
+    {
+        var written = Written(Sent(fields), Row(storedRate, storedMinutes));
+
+        (written.Rate, Minutes(written)).Should().Be((rate, minutes));
+    }
+
+    [Fact]
+    public void A_suspend_reason_stands_against_an_echoed_origin_the_stored_temp_never_had()
+    {
+        var written = Written(
+            Sent("\"reason\":\"suspend\",\"absolute\":1.2,\"duration\":30,\"basalOrigin\":\"Algorithm\",\"originEvidence\":\"Reported\""),
+            Row(1.2, 30));
+
+        (written.Origin, written.Rate).Should().Be((V4Models.TempBasalOrigin.Suspended, 0d));
+    }
+
+    [Fact]
+    public void A_temp_copied_from_another_server_with_its_origin_is_new_here()
+    {
+        var written = Written(
+            Sent("\"absolute\":0.8,\"duration\":30,\"basalOrigin\":\"Algorithm\",\"originEvidence\":\"Uploader\""));
+
+        (written.Rate, Minutes(written), written.OriginEvidence, written.ApsSnapshotId)
+            .Should().Be((0.8, 30d, V4Models.TempBasalOriginEvidence.Uploader, null));
+    }
+
+    [Fact]
+    public void An_edited_percent_is_no_longer_the_temp_the_loop_snapshot_confirmed()
+    {
+        var stored = Row(0.64, 30, percent: -20, scheduled: 0.8);
+        (stored.Origin, stored.OriginEvidence, stored.ApsSnapshotId) =
+            (V4Models.TempBasalOrigin.Algorithm, V4Models.TempBasalOriginEvidence.Snapshot, Guid.CreateVersion7());
+
+        var written = Written(
+            Sent("\"percent\":-50,\"duration\":30,\"basalOrigin\":\"Algorithm\",\"originEvidence\":\"Snapshot\""), stored);
+
+        (written.OriginEvidence, written.ApsSnapshotId).Should().Be((V4Models.TempBasalOriginEvidence.Uploader, null));
+    }
+
+    [Fact]
     public void A_suspend_of_unreadable_length_withholds_no_basal_from_the_insulin_on_board()
     {
         const long at = Start + 3 * 60 * 60 * 1000;

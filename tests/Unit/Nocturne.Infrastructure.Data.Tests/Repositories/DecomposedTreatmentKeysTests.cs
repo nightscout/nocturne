@@ -173,6 +173,28 @@ public class DecomposedTreatmentKeysTests : IDisposable
     };
 
     [Fact]
+    public async Task AnErasedRecordCountsAsDeleted()
+    {
+        await using (var db = _db.CreateContext(_tenant))
+            await StoreAsync(_tenant, Block(db.Model.FindEntityType(typeof(BolusEntity))!.GetTableName()!, "erased"),
+                Block(db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "erased-span"));
+
+        (await Keys(_tenant).GetDeletedLegacyIdsAsync(["erased", "erased-span", "absent"]))
+            .Should().BeEquivalentTo(["erased", "erased-span"]);
+    }
+
+    [Fact]
+    public async Task ADeletedSpanOfARetiredCategoryDoesNotCountAsADeletedRecord()
+    {
+        var retired = Override("retired-span", Connector);
+        retired.Category = "RetiredCategory";
+        await DeleteAsync(_tenant, retired, byUser: true);
+        await DeleteAsync(_tenant, Override("deleted-span", Connector), byUser: true);
+
+        (await Keys(_tenant).GetDeletedLegacyIdsAsync(["retired-span", "deleted-span"])).Should().Equal("deleted-span");
+    }
+
+    [Fact]
     public async Task ARekeyMovesOnlyTheSourcesLiveRowsInTheTenant()
     {
         await StoreAsync(_tenant, Bolus("client", Connector), Carbs("client", Uploader), Override("client", Connector));
@@ -206,6 +228,21 @@ public class DecomposedTreatmentKeysTests : IDisposable
             ("client", Connector, true, true), ("first", Connector, true, true), ("second", Connector, true, true),
         ]);
         (await BolusesAsync(_otherTenant)).Should().Equal(("client", Connector, true, true));
+    }
+
+    [Fact]
+    public async Task ATreatmentOfWhichOnePartIsStillLiveMovesWhole()
+    {
+        await StoreAsync(_tenant, Bolus("client", Connector));
+        await DeleteAsync(_tenant, Carbs("client", Connector), byUser: true);
+
+        await Keys(_tenant).RekeyClientIdsAsync(Connector, [new ClientIdEquivalent("client", "server", Stamp.ToMills())]);
+
+        (await BolusesAsync(_tenant)).Should().Equal(
+            [("server", Connector, false, false)], "a dose left under the client id is stored again under the server's and counts twice");
+        await using var db = _db.CreateContext(_tenant);
+        (await db.CarbIntakes.IncludingDeleted().Select(c => new { c.LegacyId, Deleted = c.DeletedAt != null }).ToListAsync())
+            .Should().Equal(new { LegacyId = (string?)"server", Deleted = true });
     }
 
     [Fact]

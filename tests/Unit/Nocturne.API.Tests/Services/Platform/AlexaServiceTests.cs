@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -251,6 +252,143 @@ public class AlexaServiceTests
 
         Assert.Equal(LaunchText, result?.Response.OutputSpeech?.Text);
         Assert.Equal("Welcome to Nightscout", result?.Response.Card?.Title);
+    }
+
+    [Fact]
+    public async Task ProcessRequestAsync_LaunchRequestWithAnIntent_AnswersTheIntent()
+    {
+        LatestEntry(120, "Flat", minutesAgo: 5);
+
+        var result = await _alexaService.ProcessRequestAsync(
+            new AlexaRequest
+            {
+                Request = new AlexaRequestDetails
+                {
+                    Type = "LaunchRequest",
+                    Locale = "en-US",
+                    Intent = new AlexaIntent
+                    {
+                        Name = "MetricNow",
+                        Slots = new() { ["metric"] = ResolvedMetric("bg", "bg") },
+                    },
+                },
+            },
+            CancellationToken.None);
+
+        Assert.Equal("120 and holding as of 5 minutes ago.", Speech(result!));
+    }
+
+    [Fact]
+    public async Task ProcessRequestAsync_AnUnhandledRequestType_AnswersNothing()
+    {
+        var result = await _alexaService.ProcessRequestAsync(
+            new AlexaRequest { Request = new AlexaRequestDetails { Type = "System.ExceptionEncountered" } },
+            CancellationToken.None);
+
+        Assert.Null(result);
+    }
+
+    [Theory]
+    [InlineData("InsulinRemaining", "Insulin Remaining", "You have 33.25 units remaining")]
+    [InlineData("PumpBattery", "Pump Battery", "Your pump battery is at 80 percent")]
+    [InlineData("UploaderBattery", "Uploader Battery", "Your uploader battery is at 64%")]
+    public async Task TheIntentsOfOlderSkills_AnswerWithoutASlot(string intent, string title, string speech)
+    {
+        DeviceStatuses(new DeviceStatus
+        {
+            Mills = MillsAgo(1),
+            Pump = new PumpStatus { Reservoir = 33.25, Battery = new PumpBattery { Percent = 80 } },
+        });
+        Properties(("upbat", new Dictionary<string, object> { ["display"] = "64%" }));
+
+        var result = await Intent(intent);
+
+        Assert.Equal(title, result.Response.Card?.Title);
+        Assert.Equal(speech, Speech(result));
+    }
+
+    [Theory]
+    [InlineData(1.4, "Your pump battery is at 1.4 volts")]
+    [InlineData(null, UnknownValueText)]
+    public async Task MetricNow_PumpBattery_ReadsZeroPercentAsNoLevel(double? voltage, string speech)
+    {
+        DeviceStatuses(new DeviceStatus
+        {
+            Mills = MillsAgo(1),
+            Pump = new PumpStatus { Battery = new PumpBattery { Percent = 0, Voltage = voltage } },
+        });
+
+        Assert.Equal(speech, Speech(await MetricNow(ResolvedMetric("pump battery", "pump battery"))));
+    }
+
+    private static JsonObject LoopProperty(int minutesAgo, params double[] values) =>
+        new()
+        {
+            ["lastLoop"] = new JsonObject
+            {
+                ["predicted"] = new JsonObject
+                {
+                    ["startDate"] = Iso(minutesAgo),
+                    ["values"] = new JsonArray([.. values.Select(v => JsonValue.Create(v))]),
+                },
+            },
+        };
+
+    [Fact]
+    public async Task MetricNow_LoopForecast_SpeaksTheRangeOfTheNextHalfHour()
+    {
+        Properties(("loop", LoopProperty(2, 120, 118, 110, 101, 95, 90, 60, 300)));
+
+        var result = await MetricNow(ResolvedMetric("loop forecast", "loop forecast"));
+
+        Assert.Equal("Loop Forecast", result.Response.Card?.Title);
+        Assert.Equal(
+            "According to the loop forecast you are expected to be between 90 and 120 over the next in 28 minutes",
+            Speech(result));
+    }
+
+    [Fact]
+    public async Task MetricNow_LoopForecast_OfOneValue_SpeaksAround()
+    {
+        Properties(("loop", LoopProperty(0, 100, 100)));
+
+        Assert.Equal(
+            "According to the loop forecast you are expected to be around 100 over the next in 10 minutes",
+            Speech(await MetricNow(ResolvedMetric("loop forecast", "loop forecast"))));
+    }
+
+    [Fact]
+    public async Task MetricNow_LoopForecast_ThatHasEnded_IsUnavailable()
+    {
+        Properties(("loop", LoopProperty(45, 120, 118, 110, 101, 95, 90)));
+
+        Assert.Equal(
+            "Unable to forecast with the data that is available",
+            Speech(await MetricNow(ResolvedMetric("loop forecast", "loop forecast"))));
+    }
+
+    [Theory]
+    [InlineData(111, "The OpenAPS Eventual BG is 111")]
+    [InlineData(null, UnknownValueText)]
+    public async Task MetricNow_OpenApsForecast_SpeaksTheEventualGlucose(int? eventual, string speech)
+    {
+        Properties(("openaps", new JsonObject { ["lastEventualBG"] = eventual }));
+
+        Assert.Equal(speech, Speech(await MetricNow(ResolvedMetric("openaps forecast", "openaps forecast"))));
+    }
+
+    [Fact]
+    public async Task MetricNow_DbSize_SpeaksTheSizeAndItsShare()
+    {
+        Properties(("dbsize", new Dictionary<string, object>
+        {
+            ["dataPercentage"] = 12,
+            ["details"] = new Dictionary<string, object> { ["dataSize"] = 245.5 },
+        }));
+
+        Assert.Equal(
+            "245.5 MiB. That is 12% of available database space.",
+            Speech(await MetricNow(ResolvedMetric("db size", "db size"))));
     }
 
     [Fact]

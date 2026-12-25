@@ -6,6 +6,7 @@ using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts.Engines;
 
@@ -312,6 +313,9 @@ internal static class RustEnvelopeMapper
             ActiveStateSpansUnknown = ctx.ActiveStateSpansUnknown.Count == 0
                 ? null
                 : ctx.ActiveStateSpansUnknown.Select(k => new WireStateSpanKey(WireEnum(k.Category), k.State)).ToList(),
+            OverrunStateSpans = ctx.OverrunStateSpans.Count == 0
+                ? null
+                : ctx.OverrunStateSpans.Select(k => new WireStateSpanKey(WireEnum(k.Category), k.State)).ToList(),
             ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ? true : null,
             ActiveTrackers = ctx.ActiveTrackers.Count == 0
                 ? null
@@ -343,9 +347,11 @@ internal static class RustEnvelopeMapper
     /// <summary>
     /// The engine's <c>met_by</c> as typed points. An entry whose kind, curve or limit fact this host
     /// has no member for is dropped: it can only come from an engine newer than the host, and the payload
-    /// member is optional.
+    /// member is optional. <paramref name="latestOutside"/> is the side of the reading the evaluation read
+    /// (<see cref="SensorContext.LatestOutsideSensorRange"/>).
     /// </summary>
-    public static IReadOnlyList<AlertMetPoint> MetByFromWire(IReadOnlyList<RustMetPoint>? wire)
+    public static IReadOnlyList<AlertMetPoint> MetByFromWire(
+        IReadOnlyList<RustMetPoint>? wire, SensorRangeSide? latestOutside)
     {
         if (wire is null || wire.Count == 0)
             return [];
@@ -370,7 +376,8 @@ internal static class RustEnvelopeMapper
             }
             points.Add(new AlertMetPoint(
                 point.LeafId, kind, curve, point.OffsetMinutes, point.Value, point.Limit, limitFact,
-                limitFact is null ? null : point.LimitOffset));
+                limitFact is null ? null : point.LimitOffset,
+                kind == AlertConditionType.CarbsRequired ? null : latestOutside));
         }
         return points;
     }
@@ -500,6 +507,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("active_pump_modes_unknown")] public bool? ActivePumpModesUnknown { get; init; }
         [JsonPropertyName("active_state_spans")] public List<WireStateSpan>? ActiveStateSpans { get; init; }
         [JsonPropertyName("active_state_spans_unknown")] public List<WireStateSpanKey>? ActiveStateSpansUnknown { get; init; }
+        [JsonPropertyName("overrun_state_spans")] public List<WireStateSpanKey>? OverrunStateSpans { get; init; }
         [JsonPropertyName("active_trackers")] public List<WireTrackerReference>? ActiveTrackers { get; init; }
         [JsonPropertyName("active_trackers_unknown")] public bool? ActiveTrackersUnknown { get; init; }
         [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }

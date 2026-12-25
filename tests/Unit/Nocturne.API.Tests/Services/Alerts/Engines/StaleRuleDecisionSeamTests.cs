@@ -78,6 +78,20 @@ public class StaleRuleDecisionSeamTests
     }
 
     [NativeFact]
+    public async Task An_evaluation_of_a_rule_deleted_since_the_pass_read_it_changes_nothing()
+    {
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(T0);
+        var engine = EngineTestHarness.BuildRustEngine(time, new InMemoryTrackerRepository([]));
+
+        var evaluation = await engine.EvaluateRuleAsync(
+            Snapshot(Rule()), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Should().Be(new ExcursionTransition(ExcursionTransitionType.None));
+        evaluation.AutoResolved.Should().BeFalse();
+    }
+
+    [NativeFact]
     public async Task A_pre_edit_evaluation_sets_no_hold()
     {
         var rule = Rule();
@@ -273,6 +287,22 @@ public class StaleRuleDecisionSeamTests
         state.Should().BeEquivalentTo(new { State = "hysteresis", NextChangeKnown = true, NextChangeAt = (DateTime?)T0.AddTicks(1) });
     }
 
+    /// <summary>The sweep leaves the rule alone until the recorded change, so a later one would delay the alert.</summary>
+    [NativeFact]
+    public async Task A_signal_loss_due_before_the_target_range_ends_is_the_next_change()
+    {
+        var rule = SignalLoss();
+        var time = StartedAt(T0);
+        var store = new InMemoryTrackerRepository([rule]);
+
+        await EngineTestHarness.BuildRustEngine(time, store).EvaluateRuleAsync(
+            Snapshot(rule), RecentReading() with { TargetRangeHoldsUntil = T0.AddHours(8) },
+            AlertEngineOptions.Default, CancellationToken.None);
+
+        var state = await store.GetTrackerStateAsync(RuleId);
+        state.Should().BeEquivalentTo(new { NextChangeKnown = true, NextChangeAt = (DateTime?)T0.AddMinutes(10) });
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
@@ -361,6 +391,29 @@ public class StaleRuleDecisionSeamTests
     }
 
     /// <summary>
+    /// The other process read a newer reading and found the signal present, so the loss this one would
+    /// open on did not last from then.
+    /// </summary>
+    [NativeFact]
+    public async Task An_opening_whose_run_would_start_before_another_process_found_the_child_false_is_not_written()
+    {
+        var rule = LowFor10Minutes();
+        rule.ConditionParams =
+            """{"schema_version":2,"minutes":10,"child":{"type":"signal_loss","signal_loss":{"timeout_minutes":15}}}""";
+        var (engine, store, _) = await RunningAsync(
+            rule, RunPath, timers => timers.SetNotTrueAsync(RuleId, RunPath, T0.AddMinutes(-1), CancellationToken.None));
+        await store.Timers.SetNotTrueAsync(RuleId, RunPath, T0.AddMinutes(-30), CancellationToken.None);
+        var reading = Glucose(120) with { LatestTimestamp = T0.AddMinutes(-40), LastReadingAt = T0.AddMinutes(-40) };
+
+        var evaluation = await engine.EvaluateRuleAsync(
+            Snapshot(rule), reading, AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Type.Should().Be(ExcursionTransitionType.None);
+        (await store.Timers.GetAllForRuleAsync(RuleId, CancellationToken.None)).FirstTrue[RunPath]
+            .Should().BeOnOrAfter(T0.AddMinutes(-1));
+    }
+
+    /// <summary>
     /// Another process that only recorded a timer has not decided the rule, so the opening this one
     /// made is not lost with its stale read.
     /// </summary>
@@ -409,6 +462,19 @@ public class StaleRuleDecisionSeamTests
         locks.Taken.Should().Be(1);
     }
 
+    [NativeFact]
+    public async Task An_alert_opens_while_its_smart_snooze_has_a_run_stored()
+    {
+        var rule = LowFor10Minutes();
+        var (engine, store, _) = await RunningAsync(rule, RunPath, _ => Task.CompletedTask);
+        await store.Timers.SetFirstTrueAsync(RuleId, "snooze[0].sustained", T0.AddMinutes(-3), CancellationToken.None);
+
+        var evaluation = await engine.EvaluateRuleAsync(
+            Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
+    }
+
     /// <summary>A rule whose timers never stand still is undecided, which the orchestrator reports as failed.</summary>
     [NativeFact]
     public async Task An_evaluation_whose_timers_move_every_time_fails_and_writes_nothing()
@@ -427,13 +493,15 @@ public class StaleRuleDecisionSeamTests
         (await store.GetTrackerStateAsync(RuleId)).Should().BeNull();
     }
 
-    [NativeFact]
-    public async Task A_sweep_auto_resolve_decided_from_a_run_another_process_ended_closes_nothing()
+    private static AlertRule ResolvedAfter10Minutes()
     {
         var rule = Rule();
         rule.AutoResolveParams = """{"schema_version":2,"type":"sustained","sustained":{"minutes":10,"child":{"type":"threshold","threshold":{"operator":"<","value":90}}}}""";
-        var (engine, store, _) = await RunningAsync(
-            rule, "auto_resolve", timers => timers.SetNotTrueAsync(RuleId, "auto_resolve", T0.AddMinutes(-1), CancellationToken.None));
+        return rule;
+    }
+
+    private static async Task<Guid> OpenAlertAsync(InMemoryTrackerRepository store, DateTime? nextChange = null)
+    {
         var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5), null, null);
         await store.UpsertTrackerStateAsync(new AlertTrackerState
         {
@@ -441,12 +509,57 @@ public class StaleRuleDecisionSeamTests
             State = "active",
             ActiveExcursionId = excursion.Id,
             UpdatedAt = T0.AddMinutes(-5),
+            NextChangeKnown = nextChange is not null,
+            NextChangeAt = nextChange,
         });
+        return excursion.Id;
+    }
+
+    [NativeFact]
+    public async Task A_sweep_auto_resolve_decided_from_a_run_another_process_ended_closes_nothing()
+    {
+        var rule = ResolvedAfter10Minutes();
+        var (engine, store, _) = await RunningAsync(
+            rule, "auto_resolve", timers => timers.SetNotTrueAsync(RuleId, "auto_resolve", T0.AddMinutes(-1), CancellationToken.None));
+        var excursion = await OpenAlertAsync(store);
 
         var resolved = await engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(60), CancellationToken.None);
 
         resolved.Type.Should().Be(ExcursionTransitionType.None);
-        (await store.GetExcursionAsync(excursion.Id))!.EndedAt.Should().BeNull();
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task A_sweep_auto_resolve_whose_timers_moved_without_ending_the_run_still_closes()
+    {
+        var rule = ResolvedAfter10Minutes();
+        var (engine, store, _) = await RunningAsync(
+            rule, "auto_resolve", timers => timers.SetFirstTrueAsync(RuleId, "auto_resolve", T0.AddMinutes(-11), CancellationToken.None));
+        var excursion = await OpenAlertAsync(store);
+
+        var resolved = await engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(60), CancellationToken.None);
+
+        resolved.Should().Be(new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, excursion, ExcursionCloseReason.AutoResolve, T0));
+    }
+
+    /// <summary>The recorded change was read from timers this pass moved, so the sweep evaluates the rule again.</summary>
+    [NativeFact]
+    public async Task A_sweep_auto_resolve_that_ends_a_run_leaves_the_next_change_unknown()
+    {
+        var rule = ResolvedAfter10Minutes();
+        var (engine, store, _) = await RunningAsync(rule, "auto_resolve", _ => Task.CompletedTask);
+        var excursion = await OpenAlertAsync(store, nextChange: T0.AddMinutes(30));
+
+        await engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(120), CancellationToken.None);
+
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(new
+        {
+            State = "active",
+            ActiveExcursionId = (Guid?)excursion,
+            NextChangeKnown = false,
+            NextChangeAt = (DateTime?)null,
+        });
     }
 
     [NativeFact]
@@ -532,6 +645,26 @@ public class StaleRuleDecisionSeamTests
         locks.Taken.Should().Be(2, "the first decision was dropped and the second written");
     }
 
+    /// <summary>
+    /// A run that starts ahead of the clock holds the rule with no fact to name, so only the start of the
+    /// hold says that the other process recorded it first.
+    /// </summary>
+    [NativeFact]
+    public async Task A_hold_another_process_recorded_first_keeps_its_start()
+    {
+        var rule = LowFor10Minutes();
+        var heldElsewhere = Tracked(held: true);
+        heldElsewhere.HeldFacts = null;
+        var (locks, store, time) = await WrittenElsewhereAsync(rule, Tracked(), heldElsewhere);
+        await store.Timers.SetFirstTrueAsync(RuleId, RunPath, T0.AddMinutes(30), CancellationToken.None);
+
+        var evaluation = await EngineTestHarness.BuildRustEngine(time, locks).EvaluateRuleAsync(
+            Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.ConditionUnknown.Should().BeTrue();
+        (await store.GetTrackerStateAsync(RuleId))!.HeldSince.Should().Be(T0.AddMinutes(-1));
+    }
+
     [NativeTheory]
     [InlineData("opened")]
     [InlineData("awaiting re-arm")]
@@ -571,6 +704,139 @@ public class StaleRuleDecisionSeamTests
         evaluation.AutoResolveTransition.Should().BeNull();
         (await store.GetTrackerStateAsync(RuleId))!.State.Should().Be("hysteresis");
         locks.Taken.Should().Be(1);
+    }
+
+    /// <summary>
+    /// A rule with an open excursion, off unless <paramref name="enabled"/>, whose next change or hold
+    /// another process records as each of the first <paramref name="times"/> transition locks is taken.
+    /// </summary>
+    private static async Task<(ExcursionTracker Tracker, EditAtLockRepository Locks, InMemoryTrackerRepository Store, Guid Excursion)>
+        OpenAsync(string state, bool held, bool enabled = true, int times = 1)
+    {
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(T0);
+        var rule = Low();
+        rule.IsEnabled = enabled;
+        var store = new InMemoryTrackerRepository([rule]);
+        var excursion = (await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-10), null, null)).Id;
+        DateTime? started = state == "hysteresis" ? T0.AddMinutes(-3) : null;
+        await store.UpsertTrackerStateAsync(Tracked(state, excursion, hysteresisStartedAt: started));
+        var written = 0;
+        var locks = new EditAtLockRepository(store, () =>
+        {
+            var other = Tracked(state, excursion, nextChange: !held, held: held, hysteresisStartedAt: started);
+            other.UpdatedAt = T0.AddMinutes(-4).AddSeconds(written++);
+            return store.UpsertTrackerStateAsync(other);
+        }, times);
+        return (EngineTestHarness.BuildRustTracker(time, locks), locks, store, excursion);
+    }
+
+    private static Task<ExcursionTransition> CloseAsync(ExcursionTracker tracker, string close) => close switch
+    {
+        "deleted" => tracker.ForceCloseAsync(RuleId, ExcursionCloseReason.RuleDisabled, CancellationToken.None),
+        "turned off" => tracker.CloseDisabledAsync(RuleId, CancellationToken.None),
+        "hysteresis" => tracker.CloseElapsedHysteresisAsync(RuleId, CancellationToken.None),
+        "evaluated" => tracker.ProcessEvaluationAsync(RuleId, conditionMet: false, null, CancellationToken.None),
+        _ => throw new ArgumentOutOfRangeException(nameof(close), close, null),
+    };
+
+    /// <summary>
+    /// The other process recorded only a next change or a hold, which closes nothing, so the close this
+    /// one made is not lost.
+    /// </summary>
+    [NativeTheory]
+    [InlineData("deleted", "active", false, ExcursionCloseReason.RuleDisabled)]
+    [InlineData("deleted", "active", true, ExcursionCloseReason.RuleDisabled)]
+    [InlineData("turned off", "active", false, ExcursionCloseReason.RuleDisabled)]
+    [InlineData("hysteresis", "hysteresis", false, ExcursionCloseReason.Hysteresis)]
+    [InlineData("evaluated", "hysteresis", false, ExcursionCloseReason.Hysteresis)]
+    public async Task A_close_is_still_made_when_another_process_moved_only_the_next_change_or_the_hold(
+        string close, string state, bool held, ExcursionCloseReason reason)
+    {
+        var (tracker, locks, store, excursion) = await OpenAsync(state, held, enabled: close != "turned off");
+
+        var transition = await CloseAsync(tracker, close);
+
+        transition.Should().Be(new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, excursion, reason, T0));
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(
+            new { State = "idle", ActiveExcursionId = (Guid?)null });
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().Be(T0);
+        locks.Taken.Should().Be(2, "the first decision was dropped and the second written");
+    }
+
+    /// <summary>
+    /// A rule whose excursion is open, which another process moves to <paramref name="after"/> as the
+    /// first transition lock is taken.
+    /// </summary>
+    private static async Task<(ExcursionTracker Tracker, EditAtLockRepository Locks, InMemoryTrackerRepository Store, Guid Excursion)>
+        OpenThenMovedAsync(string before, Func<Guid, AlertTrackerState> after, bool enabled = true)
+    {
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(T0);
+        var rule = Low();
+        rule.IsEnabled = enabled;
+        var store = new InMemoryTrackerRepository([rule]);
+        var excursion = (await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-10), null, null)).Id;
+        await store.UpsertTrackerStateAsync(Tracked(before, excursion, hysteresisStartedAt: StartOf(before)));
+        var locks = new EditAtLockRepository(store, () => store.UpsertTrackerStateAsync(after(excursion)));
+        return (EngineTestHarness.BuildRustTracker(time, locks), locks, store, excursion);
+    }
+
+    private static DateTime? StartOf(string state) => state == "hysteresis" ? T0.AddMinutes(-3) : null;
+
+    [NativeTheory]
+    [InlineData("deleted", "active", "hysteresis")]
+    [InlineData("deleted", "hysteresis", "active")]
+    [InlineData("turned off", "active", "hysteresis")]
+    public async Task A_close_is_still_made_when_another_process_moved_the_rule_into_or_out_of_hysteresis(
+        string close, string before, string after)
+    {
+        var (tracker, locks, store, excursion) = await OpenThenMovedAsync(
+            before, id => Tracked(after, id, hysteresisStartedAt: StartOf(after)), enabled: close != "turned off");
+
+        var transition = await CloseAsync(tracker, close);
+
+        transition.Should().Be(new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, excursion, ExcursionCloseReason.RuleDisabled, T0));
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(
+            new { State = "idle", ActiveExcursionId = (Guid?)null });
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().Be(T0);
+        locks.Taken.Should().Be(2, "the first decision was dropped and the second written");
+    }
+
+    [NativeFact]
+    public async Task A_close_of_an_excursion_another_process_closed_reports_nothing()
+    {
+        var (tracker, locks, store, excursion) = await OpenThenMovedAsync("active", _ => Tracked());
+
+        var transition = await CloseAsync(tracker, "deleted");
+
+        transition.Should().Be(new ExcursionTransition(ExcursionTransitionType.None));
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().BeNull("the other process reports its own close");
+        locks.Taken.Should().Be(1);
+    }
+
+    [NativeFact]
+    public async Task An_elapsed_hysteresis_that_another_process_ended_leaves_the_alert_open()
+    {
+        var (tracker, _, store, excursion) = await OpenThenMovedAsync("hysteresis", id => Tracked("active", id));
+
+        await CloseAsync(tracker, "hysteresis");
+
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(
+            new { State = "active", ActiveExcursionId = (Guid?)excursion });
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task A_close_whose_rule_moves_every_time_fails_rather_than_reads_as_nothing_to_close()
+    {
+        var (tracker, locks, store, excursion) = await OpenAsync("active", held: false, times: int.MaxValue);
+
+        await tracker.Invoking(t => CloseAsync(t, "deleted")).Should().ThrowAsync<InvalidOperationException>();
+
+        locks.Taken.Should().Be(ExcursionTransitionWriter.MaxEvaluations);
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().BeNull();
     }
 
     private static async Task ShouldStayActiveAsync(Fixture fixture)

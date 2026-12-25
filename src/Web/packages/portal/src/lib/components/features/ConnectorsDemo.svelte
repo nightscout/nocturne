@@ -66,9 +66,7 @@
     );
   }
 
-  let filtered = $derived(
-    query ? CONNECTORS.filter((c) => matches(c, query)) : CONNECTORS,
-  );
+  let filtered = $derived(query ? CONNECTORS.filter((c) => matches(c, query)) : CONNECTORS);
 
   let activeMatches = $derived(filtered.filter((c) => !c.comingSoon).length);
   let comingSoonMatches = $derived(filtered.filter((c) => c.comingSoon).length);
@@ -79,9 +77,7 @@
   style:--demo-h="{height}px"
 >
   <!-- Search bar -->
-  <div
-    class="px-4.5 py-3.5 border-b border-white/8 flex items-center gap-3 bg-card/20 shrink-0"
-  >
+  <div class="px-4.5 py-3.5 border-b border-white/8 flex items-center gap-3 bg-card/20 shrink-0">
     <Search class="size-5 text-muted-foreground shrink-0" />
     <!-- eslint-disable-next-line no-restricted-syntax -- the demo's search bar is a borderless headline-size field in its own header row, which no Input size or variant draws -->
     <input
@@ -108,7 +104,9 @@
           {plural(activeMatches, ["# match", "# matches"])}
         </span>
         {#if comingSoonMatches > 0}
-          <span class="text-muted-foreground px-2.5 py-1 rounded-full bg-muted/30 border border-border">
+          <span
+            class="text-muted-foreground px-2.5 py-1 rounded-full bg-muted/30 border border-border"
+          >
             {comingSoonMatches} coming soon
           </span>
         {/if}
@@ -116,7 +114,9 @@
         <span class="text-brand px-2.5 py-1 rounded-full bg-brand/15 border border-brand/30">
           {activeMatches} live
         </span>
-        <span class="text-muted-foreground px-2.5 py-1 rounded-full bg-muted/30 border border-border">
+        <span
+          class="text-muted-foreground px-2.5 py-1 rounded-full bg-muted/30 border border-border"
+        >
           {comingSoonMatches} coming soon
         </span>
       {/if}
@@ -130,8 +130,12 @@
     {#each filtered as c (c.file)}
       {@const isMatch = !!query && matches(c, query)}
       <svelte:element
-        this={c.comingSoon && c.issue ? 'a' : 'div'}
-        href={c.comingSoon && c.issue ? `https://github.com/nightscout/nocturne/issues/${c.issue}` : undefined}
+        this={c.comingSoon && c.issue ? "a" : "div"}
+        href={
+          c.comingSoon && c.issue
+            ? `https://github.com/nightscout/nocturne/issues/${c.issue}`
+            : undefined
+        }
         target={c.comingSoon && c.issue ? "_blank" : undefined}
         rel={c.comingSoon && c.issue ? "noopener noreferrer" : undefined}
         class="flex items-center gap-2.5 px-3 py-2.5 rounded-lg border transition-all duration-200
@@ -145,11 +149,13 @@
           src="/logos/{c.file}"
           alt={c.name}
           class="size-5 rounded object-cover shrink-0 {c.comingSoon ? 'grayscale' : ''}"
-          onerror={(e) => { if (e.currentTarget instanceof HTMLImageElement) e.currentTarget.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff30' stroke-width='1.5'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3C/svg%3E"; }}
+          onerror={(e) => {
+            if (e.currentTarget instanceof HTMLImageElement)
+              e.currentTarget.src =
+                "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff30' stroke-width='1.5'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3C/svg%3E";
+          }}
         />
-        <span class="text-sm text-foreground font-medium truncate"
-          >{c.name}</span
-        >
+        <span class="text-sm text-foreground font-medium truncate">{c.name}</span>
         {#if c.comingSoon}
           <Clock class="size-3.5 text-muted-foreground shrink-0 ml-auto" />
         {:else if isMatch}

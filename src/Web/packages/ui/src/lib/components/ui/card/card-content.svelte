@@ -1,11 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
   import { cn, type WithElementRef } from "../../../utils";
-  import {
-    cardContentVariants,
-    type CardContentSize,
-    type CardContentVariant,
-  } from "./index.js";
+  import { cardContentVariants, type CardContentSize, type CardContentVariant } from "./index.js";
 
   let {
     ref = $bindable(null),

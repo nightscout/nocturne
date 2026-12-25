@@ -187,12 +187,14 @@ public sealed class RelayConnectionState(TimeProvider time)
 /// </summary>
 /// <remarks>
 /// The heartbeat sends a ping and nothing else, so nothing slow (the database, a token check) can
-/// hold a ping past the relay's idle limit.
+/// hold a ping past the relay's idle limit. The reads wait on <paramref name="onEntitlement"/>, as on
+/// <see cref="IRelayChatSink.Inbound"/>, so it must not wait: a pong or an answer behind it would come
+/// too late, and a live socket would be taken for a dead one.
 /// </remarks>
 public sealed class RelaySocketSession(
     WebSocket socket,
     RelayConnectionState state,
-    Func<string, CancellationToken, Task> onEntitlement,
+    Action<string> onEntitlement,
     string instanceId,
     TimeProvider time,
     ILogger logger,
@@ -328,8 +330,8 @@ public sealed class RelaySocketSession(
     /// <returns>The relay's close code, or null when it sent none or this side closed the socket first.</returns>
     public async Task<int?> RunAsync(CancellationToken ct)
     {
-        // An entitlement call in progress must not keep a session that ended here from returning: the
-        // worker opens the next socket only then.
+        // A receive can outlive the abort of its socket, and must not keep a session that ended here from
+        // returning: the worker opens the next socket only then.
         using var session = CancellationTokenSource.CreateLinkedTokenSource(_ended.Token);
         // Not a link to ct: a send that the stop aborts must find the stop already recorded.
         using var stop = ct.Register(() =>
@@ -363,8 +365,8 @@ public sealed class RelaySocketSession(
     }
 
     /// <summary>
-    /// Ends the session from this side. The abort alone does not: a receive can outlive it, and until
-    /// that returns the chat would hand this session out.
+    /// Ends the session from this side. The abort alone does not: until the receive returns, the chat
+    /// would hand this session out.
     /// </summary>
     /// <param name="log">Logs why. Only the first of several ends that meet logs, and none while <see cref="_stopping"/>.</param>
     private async Task EndHereAsync(Action log)
@@ -420,7 +422,7 @@ public sealed class RelaySocketSession(
                 while (!result.EndOfMessage);
 
                 if (result.MessageType == WebSocketMessageType.Text)
-                    await HandleAsync(buffer.AsMemory(0, length), ct);
+                    Handle(buffer.AsMemory(0, length));
             }
 
             return (int?)socket.CloseStatus;
@@ -437,7 +439,7 @@ public sealed class RelaySocketSession(
         }
     }
 
-    private async Task HandleAsync(ReadOnlyMemory<byte> frame, CancellationToken ct)
+    private void Handle(ReadOnlyMemory<byte> frame)
     {
         Frame? message;
         JsonElement root;
@@ -492,7 +494,7 @@ public sealed class RelaySocketSession(
                 break;
 
             case RelayProtocol.Frames.Entitlement when message.Entitlement is { } token:
-                await onEntitlement(token, ct);
+                onEntitlement(token);
                 break;
         }
     }

@@ -12,14 +12,15 @@ using static Nocturne.Infrastructure.Data.Services.Deduplication.LinkedRecordTyp
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 
 /// <summary>
-/// Keeps the current tenant's duplicate groups right after insert-time linking: merges the groups it
-/// left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
+/// Keeps the current tenant's duplicate groups right after insert-time linking: links the records it
+/// missed (<see cref="MissedLinks"/>), merges the groups it left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
 /// and audits the stored duplicate flags against the links. A reconcile batch and an audit announce the
 /// types whose shown copy they changed once their changes commit (<see cref="RepickAnnouncement"/>), and a merge
 /// or a re-pick of device events tells the trackers (<see cref="TrackerRepicks"/>).
 /// </summary>
 public sealed class DuplicateReconciler(
     INocturneDbContextFactory contexts,
+    IDuplicateLinker linker,
     ILogger<DuplicateReconciler> logger,
     IRecordChangePublisher? changes = null,
     IDeviceEventReactor? reactor = null)
@@ -422,7 +423,7 @@ public sealed class DuplicateReconciler(
             unlinked.ToDictionary(u => u.CanonicalId));
 
     /// <summary>
-    /// The primaries <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, CancellationToken)"/> must see to decide every pair touching
+    /// The primaries <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, List{Guid}, CancellationToken)"/> must see to decide every pair touching
     /// a candidate whose neighbour range is <paramref name="minTs"/> to <paramref name="maxTs"/>.
     /// </summary>
     private static async Task<NeighbourPrimaries> LoadNeighbourPrimariesAsync(
@@ -474,7 +475,7 @@ public sealed class DuplicateReconciler(
     }
 
     /// <summary>
-    /// The union-find, wide pass and re-pointing behind <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, CancellationToken)"/>, over
+    /// The union-find, wide pass and re-pointing behind <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, List{Guid}, CancellationToken)"/>, over
     /// <paramref name="primaries"/> ordered by source timestamp.
     /// </summary>
     /// <param name="db">The context the record criteria and group sources are read through and the merges written through.</param>
@@ -1067,6 +1068,16 @@ public sealed class DuplicateReconciler(
         await SetCursorAsync(db, new ReconcileCursor(last.SysCreatedAt, last.Id), ct);
 
         return new ReconciledBatch(merged, batch.Count < batchSize, repicked, outranked);
+    }
+
+    /// <inheritdoc />
+    /// <remarks><see cref="MissedLinks"/> says how.</remarks>
+    public Task<MissedLinksResult> LinkMissedAsync(
+        DateTimeOffset? checkedThrough, int batchSize, int maxBatches, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return new MissedLinks(contexts, linker, logger, changes, reactor)
+            .RunAsync(checkedThrough?.UtcDateTime, now, now - CommitVisibilityLag, batchSize, maxBatches, cancellationToken);
     }
 
     /// <summary>

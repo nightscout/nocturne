@@ -105,6 +105,19 @@ public sealed class OidcClientSecretsTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingAnUnreadableSecretMakesTheProviderWork()
+    {
+        var id = await CreateAsync();
+        await StartAsync(_otherRing);
+        var service = Service(_otherRing);
+
+        await service.UpdateProviderAsync((await service.GetProviderByIdAsync(id))!, removeClientSecret: true);
+
+        (await RowAsync(id)).Should().BeEquivalentTo(new { ClientSecretEncrypted = (byte[]?)null, ClientSecretUnreadable = false });
+        (await service.GetProviderByIdAsync(id)).Should().BeEquivalentTo(new { ClientSecret = (string?)null, ClientSecretUnreadable = false });
+    }
+
+    [Fact]
     public async Task AProviderWithoutASecretIsNotUnreadable()
     {
         var id = await CreateAsync(secret: null);

@@ -37,6 +37,11 @@ public class DexcomConnectorService
 
     public override string ServiceName => "Dexcom Share";
 
+    protected override bool RefusesSession(HttpRequestException ex) => ex is DexcomSessionEndedException;
+
+    protected override string AccessRefusedMessage =>
+        "Dexcom Share accepted the sign-in but did not accept the new session.";
+
     /// <summary>
     ///     Fetches SensorGlucose records from the Dexcom Share API; null when the fetch failed.
     /// </summary>
@@ -60,7 +65,7 @@ public class DexcomConnectorService
         ResolveActiveTypes(request, config).Contains(SyncDataType.Glucose);
 
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, DexcomConnectorConfiguration config) =>
-        WindowResumesFrom(request, ResumeFamily.Glucose);
+        [ResumeFamily.Glucose];
 
     /// <summary>
     ///     Performs sync, publishing SensorGlucose records directly to the V4 data store.
@@ -82,7 +87,13 @@ public class DexcomConnectorService
         try
         {
             var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, ConcreteWindowStart(request, ResumeFamily.Glucose), cancellationToken);
+                config, session, ConcreteGaplessWindowStart(request, ResumeFamily.Glucose), cancellationToken);
+
+            if (sensorGlucose == null)
+            {
+                RecordFetchFailure(result, SyncDataType.Glucose, activeTypes);
+                return result;
+            }
 
             if (sensorGlucose == null)
             {
@@ -146,6 +157,12 @@ public class DexcomConnectorService
             new StringContent("{}", Encoding.UTF8, "application/json"),
             cancellationToken
         );
+
+        if (!response.IsSuccessStatusCode
+            && DexcomAuthTokenProvider.ReadJsonString(
+                await response.Content.ReadAsStringAsync(cancellationToken), DexcomConstants.ErrorCodeProperty) is { } code
+            && DexcomConstants.EndedSessionCodes.Contains(code))
+            throw new DexcomSessionEndedException(code, response.StatusCode);
 
         await response.EnsureSuccessWithBodyAsync(cancellationToken);
 

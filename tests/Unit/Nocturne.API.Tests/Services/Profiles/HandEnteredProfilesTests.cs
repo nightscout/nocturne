@@ -67,7 +67,7 @@ public class HandEnteredProfilesTests : IDisposable
     private async Task<TherapySettings> StoreAsync(
         string name = "Default", string? dataSource = DataSources.ManualEntry, double daysOld = 60,
         double? arrivedDaysAgo = null, bool isDefault = false, bool managed = false, double carbRatio = 10,
-        double isf = 50, string time = "00:00", double low = 100)
+        double isf = 50, string time = "00:00", double low = 100, double dia = 5)
     {
         var at = DaysAgo(daysOld);
         var correlation = Guid.CreateVersion7();
@@ -82,7 +82,7 @@ public class HandEnteredProfilesTests : IDisposable
         var uploaded = dataSource != DataSources.ManualEntry;
         var settings = TherapySettingsMapper.ToEntity(Stamp(new TherapySettings
         {
-            ProfileName = name, Units = uploaded ? "mmol" : "mg/dL", Dia = 5, CarbsHr = 25, Timezone = "Australia/Sydney",
+            ProfileName = name, Units = uploaded ? "mmol" : "mg/dL", Dia = dia, CarbsHr = 25, Timezone = "Australia/Sydney",
             IsDefault = isDefault, IsExternallyManaged = managed, EnteredBy = uploaded ? "Loop" : null,
             LoopSettings = uploaded ? new LoopProfileSettings { DeviceToken = "token" } : null,
             AdditionalProperties = uploaded ? new() { [ProfileUploaderFields.DeviceTokenKey] = "token" } : null,
@@ -115,7 +115,8 @@ public class HandEnteredProfilesTests : IDisposable
     private static ProfileEdit Edit(
         TherapySettings version, string units = "mg/dl", List<TherapyEntryInput>? basal = null,
         List<TherapyEntryInput>? carbRatio = null, List<TherapyEntryInput>? sensitivity = null,
-        List<TargetEntryInput>? targets = null) => new(version.Id, units, basal, carbRatio, sensitivity, targets);
+        List<TargetEntryInput>? targets = null, double? dia = null) =>
+        new(version.Id, units, basal, carbRatio, sensitivity, targets, dia);
 
     private static List<TherapyEntryInput> One(double value) => [new("00:00", value)];
 
@@ -150,6 +151,54 @@ public class HandEnteredProfilesTests : IDisposable
 
         (await _db.TherapySettings.AsNoTracking().SingleAsync(t => t.IsDefault)).Id.Should().Be(
             stored.Id, "moving the flag would change which profile the versions before this one read");
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(0)]
+    public async Task AnEditOfTheActionTimeAlone_StoresACompleteVersion_AndTheOneBeforeKeepsItsOwn(double before)
+    {
+        var stored = await StoreAsync(dia: before);
+
+        var written = await Service().EditAsync("Default", Edit(stored, dia: 3.5), default);
+
+        written!.Dia.Should().Be(3.5);
+        written.CarbsHr.Should().Be(25);
+        (await RowsAsync<TherapySettingsEntity>()).Select(t => t.Dia).Should().Equal(before, 3.5);
+        var basal = await RowsAsync<BasalScheduleEntity>();
+        var carbRatio = await RowsAsync<CarbRatioScheduleEntity>();
+        var sensitivity = await RowsAsync<SensitivityScheduleEntity>();
+        var targets = await RowsAsync<TargetRangeScheduleEntity>();
+        new V4TimeSeriesEntityBase[] { basal[1], carbRatio[1], sensitivity[1], targets[1] }
+            .Should().OnlyContain(r => r.CorrelationId == written.CorrelationId && r.Timestamp == Now.UtcDateTime);
+        BasalScheduleMapper.ToDomainModel(basal[1]).Entries.Single().Value.Should().Be(0.8);
+        CarbRatioScheduleMapper.ToDomainModel(carbRatio[1]).Entries.Single().Value.Should().Be(10);
+        SensitivityScheduleMapper.ToDomainModel(sensitivity[1]).Entries.Single().Value.Should().Be(50);
+        TargetRangeScheduleMapper.ToDomainModel(targets[1]).Entries.Single().Low.Should().Be(100);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(48.1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public async Task AnActionTimeNoInsulinHas_IsRefused_AlsoBesideAGoodSchedule(double dia)
+    {
+        var stored = await StoreAsync();
+
+        await Service().Awaiting(s => s.EditAsync("Default", Edit(stored, carbRatio: One(12), dia: dia), default))
+            .Should().ThrowAsync<InputRefusedException>();
+
+        (await _db.TherapySettings.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ACopyOfAProfileWithANegativeActionTime_HasNone()
+    {
+        await StoreAsync("Loop", dataSource: null, dia: -1);
+
+        (await Service().CopyAsync("Loop", "Mine", makeDefault: false, default))!.Dia.Should().Be(0);
     }
 
     [Theory]
@@ -192,7 +241,7 @@ public class HandEnteredProfilesTests : IDisposable
         ProfileEdit[] edits =
         [
             Edit(stored, basal: One(1)), Edit(stored, carbRatio: One(1)), Edit(stored, sensitivity: One(40)),
-            Edit(stored, targets: [new("00:00", 90, 110)]),
+            Edit(stored, targets: [new("00:00", 90, 110)]), Edit(stored, dia: 4),
         ];
 
         foreach (var edit in edits)
@@ -288,6 +337,19 @@ public class HandEnteredProfilesTests : IDisposable
             .Entries.Select(e => e.Value).Should().Equal(50, 54);
         var target = TargetRangeScheduleMapper.ToDomainModel((await RowsAsync<TargetRangeScheduleEntity>())[^1]).Entries.Single();
         (target.Low, target.High).Should().Be((100, 120));
+    }
+
+    [Fact]
+    public async Task AnEditOfAStoredBlock_ReplacesItsValue_AndKeepsWhatTheFormDoesNotShow()
+    {
+        var stored = await StoreAsync(isf: 50);
+
+        await Service().EditAsync("Default", Edit(stored, sensitivity: One(40), targets: [new("00:00", 90, 110)]), default);
+
+        SensitivityScheduleMapper.ToDomainModel((await RowsAsync<SensitivityScheduleEntity>())[^1]).Entries.Single().Value.Should().Be(40);
+        CarbRatioScheduleMapper.ToDomainModel((await RowsAsync<CarbRatioScheduleEntity>())[^1]).Entries.Single().Value.Should().Be(10);
+        var target = TargetRangeScheduleMapper.ToDomainModel((await RowsAsync<TargetRangeScheduleEntity>())[^1]).Entries.Single();
+        (target.Low, target.High, target.VeryHigh).Should().Be((90, 110, 300));
     }
 
     [Fact]

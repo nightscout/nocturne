@@ -12,7 +12,7 @@ namespace Nocturne.Core.Models.Basal;
 /// callers that care about visual deduplication can post-process.
 ///
 /// Closed-form integration (no time-step sampling): each segment is one schedule entry's tenure
-/// within one local day, inside one assignment's overlap with the window, so total cost is O(assignments × entries × days).
+/// within one local day at one UTC offset, inside one assignment's overlap with the window, so total cost is O(assignments × entries × days).
 /// For typical inputs (1 assignment, 4 entries, 90 days) that's ~360 segments — bounded and tiny.
 /// </remarks>
 public static class BasalCalculator
@@ -76,8 +76,9 @@ public static class BasalCalculator
 
     /// <summary>
     /// The instants strictly inside (<paramref name="fromMills"/>, <paramref name="toMills"/>) the rate can
-    /// change, in order: each entry's start, and local midnight, where the day's last entry gives way to
-    /// its earliest when none starts there. A start the clock repeats in autumn counts once, the first time.
+    /// change, in order: each entry's start; local midnight, where the day's last entry gives way to its
+    /// earliest when none starts there; and each clock change. A start the clock repeats in autumn counts
+    /// both times, and one it skips in spring falls at the clock change.
     /// </summary>
     private static SortedSet<long> Boundaries(
         long fromMills,
@@ -86,22 +87,29 @@ public static class BasalCalculator
         TimeZoneInfo tz,
         long timeshiftMs)
     {
-        // Span one local day before fromMills and one after toMills to capture boundaries that
-        // straddle midnight after timeshift.
-        var firstLocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(fromMills.ToUtcDateTime(), tz)).AddDays(-1);
-        var lastLocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(toMills.ToUtcDateTime(), tz)).AddDays(1);
-        var starts = entries.Select(e => e.Seconds).Append(0).Distinct().ToList();
+        const long day = TimeSpan.MillisecondsPerDay;
+        var starts = entries.Select(e => e.Seconds * 1000L).Append(0).Distinct().ToList();
+        var (from, to) = (fromMills + timeshiftMs, toMills + timeshiftMs);
 
         var boundaries = new SortedSet<long>();
-        for (var day = firstLocalDate; day <= lastLocalDate; day = day.AddDays(1))
+        for (var cursor = from; cursor < to;)
         {
-            foreach (var seconds in starts)
+            var offset = TimeZoneHelper.OffsetMills(tz, cursor);
+            var offsetEnds = TimeZoneHelper.OffsetHoldsUntil(tz, cursor, to);
+            if (cursor > from)
+                boundaries.Add(cursor - timeshiftMs);
+
+            var local = cursor + offset;
+            for (var midnight = local - (local % day + day) % day - offset; midnight < offsetEnds; midnight += day)
             {
-                var local = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified).AddSeconds(seconds);
-                var boundary = TimeZoneHelper.LocalToUtc(local, tz).ToMills() - timeshiftMs;
-                if (boundary > fromMills && boundary < toMills)
-                    boundaries.Add(boundary);
+                foreach (var start in starts)
+                {
+                    var boundary = midnight + start;
+                    if (boundary > cursor && boundary < offsetEnds)
+                        boundaries.Add(boundary - timeshiftMs);
+                }
             }
+            cursor = offsetEnds;
         }
         return boundaries;
     }

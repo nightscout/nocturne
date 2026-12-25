@@ -80,7 +80,8 @@ public class WrappedServiceTests
 
             var insulin = new InsulinDeliveryReader(
                 Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITempBasalRepository>(),
-                Mock.Of<IBasalInjectionRepository>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IBasalSegmentService>(),
+                Mock.Of<IBasalInjectionRepository>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                Mock.Of<IBasalSegmentService>(),
                 Mock.Of<IStatisticsService>(), new CategoryReadContext(), Time);
             var reader = new WrappedDataReader(
                 Glucose.Object, insulin, Mock.Of<IDeviceEventRepository>(), Mock.Of<IStepCountService>(),

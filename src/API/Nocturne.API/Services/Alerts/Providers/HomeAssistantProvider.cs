@@ -44,7 +44,7 @@ internal sealed class HomeAssistantProvider(
         var group = TenantAwareHub.FormatTenantGroup(tenantId.ToString(), $"ha:{destination}");
 
         await hubContext.Clients.Group(group)
-            .SendCoreAsync("alert_dispatch", new object[] { payload }, ct);
+            .SendEventAsync(HubEvent.AlertDispatch, new object[] { payload }, ct);
 
         logger.LogDebug(
             "HA alert dispatched to instance {Destination} for alert instance {InstanceId}",

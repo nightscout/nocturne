@@ -5,6 +5,9 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Alerts;
 
 /// <summary>An entry of an alarm's timeline as an alert read returns it.</summary>
+/// <param name="Kind">What happened, or <see cref="AlertTimelineEntryKind.Seen"/> for a receipt.</param>
+/// <param name="At">When it happened; for a receipt, when the actor saw the alarm.</param>
+/// <param name="ActorKind">What kind of actor did it; <see cref="AlertActorKind.System"/> for what Nocturne did.</param>
 /// <param name="ActorId">
 /// The actor as <see cref="AlertActor.Id"/> names it, for merging entries; never returned to a
 /// caller, since a clock face's id is its public link.

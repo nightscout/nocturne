@@ -31,6 +31,12 @@ public interface IPredictionService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sets <see cref="GlucosePredictionResponse.IsEstimate"/> of a live <paramref name="forecast"/> this source gave,
+    /// for a caller that shows it. Apart from the forecast, so an alert that reads one waits for no read it does not use.
+    /// </summary>
+    Task MarkEstimateAsync(GlucosePredictionResponse forecast, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The therapy setting whose absence refuses every forecast now, with no forecast run; null when
     /// none is missing or the source never refuses for a setting. A forecast can still fail for
     /// another reason, such as too few readings.

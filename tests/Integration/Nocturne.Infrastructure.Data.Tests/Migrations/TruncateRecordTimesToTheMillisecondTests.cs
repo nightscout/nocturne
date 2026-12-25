@@ -83,6 +83,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("sensor_glucose", "upstream_fingerprint", "text"),
         ("sensor_glucose", "quality", "character varying(16)"),
         ("sensor_glucose", "sensor_status", "character varying(64)"),
+        ("sensor_glucose", "moved", "boolean NOT NULL DEFAULT false"),
         ("meter_glucose", "upstream_fingerprint", "text"),
         ("calibrations", "upstream_fingerprint", "text"),
         ("heart_rates", "upstream_fingerprint", "text"),
@@ -93,6 +94,8 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("sensor_glucose", "write_back_sent_fingerprint", "text"),
         ("meter_glucose", "write_back_sent_fingerprint", "text"),
         ("calibrations", "write_back_sent_fingerprint", "text"),
+        ("meter_glucose", "moved", "boolean NOT NULL DEFAULT false"),
+        ("calibrations", "moved", "boolean NOT NULL DEFAULT false"),
         ("state_spans", "write_back_sent_fingerprint", "text"),
         ("state_spans", "reopened_into_window", "boolean NOT NULL DEFAULT false"),
         ("heart_rates", "write_back_sent_fingerprint", "text"),
@@ -109,6 +112,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
         ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
         ("temp_basals", "reported_percent", "double precision"),
+        ("bolus_calculations", "insulin_recommendation_for_correction", "double precision"),
     ];
 
     /// <summary>

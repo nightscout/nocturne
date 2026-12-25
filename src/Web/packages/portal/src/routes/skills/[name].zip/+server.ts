@@ -1,7 +1,7 @@
-import { error } from '@sveltejs/kit';
-import { SKILLS } from '#lib/skills/catalogue.js';
-import { zip } from '#lib/skills/zip.js';
-import type { EntryGenerator, RequestHandler } from './$types';
+import { error } from "@sveltejs/kit";
+import { SKILLS } from "#lib/skills/catalogue.js";
+import { zip } from "#lib/skills/zip.js";
+import type { EntryGenerator, RequestHandler } from "./$types";
 
 export const prerender = true;
 
@@ -15,5 +15,5 @@ export const GET: RequestHandler = ({ params }) => {
     { path: `${skill.name}/`, data: new Uint8Array() },
     { path: `${skill.name}/SKILL.md`, data: new TextEncoder().encode(skill.source) },
   ]);
-  return new Response(archive, { headers: { 'Content-Type': 'application/zip' } });
+  return new Response(archive, { headers: { "Content-Type": "application/zip" } });
 };

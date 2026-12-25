@@ -14,6 +14,7 @@
     CUSTOM_COLOR_OPTION,
     DEFAULT_ELEMENT_COLOR,
     elementInfo,
+    elementSize,
     FONT_VALUES,
     FONT_WEIGHT_VALUES,
     type InternalElement,
@@ -50,13 +51,11 @@
   <h5 class="text-sm font-medium">Text style</h5>
 
   <div class="space-y-2">
-    <p class="text-sm font-medium" aria-hidden="true">
-      Size: {element.size || info?.defaultSize || 20}
-    </p>
+    <p class="text-sm font-medium" aria-hidden="true">Size: {elementSize(element)}</p>
     <Slider
       thumbLabels={["Size"]}
       type="single"
-      value={element.size || info?.defaultSize || 20}
+      value={elementSize(element)}
       onValueChange={(v: number) => onUpdateElement({ size: v })}
       min={info?.minSize ?? 10}
       max={info?.maxSize ?? 100}

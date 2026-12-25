@@ -188,7 +188,7 @@ public class RecordDatasetTests
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
                 TargetRangeResolvers.Over(Profiles.Object, TargetRanges.Object),
                 new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
-                    MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time),
+                    Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time),
                 NullLogger<RangeAnalyticsReader>.Instance);
         }
 
@@ -465,6 +465,43 @@ public class RecordDatasetTests
         layer.Rows.Where(r => r[y] is not null).Select(r => (double)r[y]!).Should().Equal(0.8, 0.8, 1.5);
     }
 
+    private static BasalPoint Change(int at, double? rate, double? scheduled = null, BasalDeliveryOrigin origin = BasalDeliveryOrigin.Algorithm) =>
+        new() { Timestamp = at, Rate = rate, ScheduledRate = scheduled, Origin = origin };
+
+    /// <summary>Below, at and twice above a schedule that steps from 0.8 to 1.2 U/h.</summary>
+    [Fact]
+    public void Basal_delivery_says_how_far_and_how_often_the_rate_left_the_schedule()
+    {
+        List<BasalPoint> series = [Change(0, 0.8, 0.8), Change(1, 1.5, 0.8), Change(2, 0, 1.2), Change(3, 2.0, 1.2)];
+
+        BasalDeliveryDataset.FactsOf(series, therapy: true).Select(f => (f.Label, f.Value)).Should().Equal(
+            ("Lowest delivered", "0"), ("Highest delivered", "2"), ("Scheduled", "0.8-1.2"), ("Above schedule", "2"), ("Below schedule", "1"));
+        BasalDeliveryDataset.Summarise(series, Now.AddHours(-1), Now, therapy: true, []).Should()
+            .Contain("Delivered rate from 0 to 2 U/h.")
+            .And.Contain("Scheduled rate from 0.8 to 1.2 U/h.")
+            .And.Contain("above the schedule: 2. Below it: 1.");
+    }
+
+    [Theory]
+    [InlineData(0.8, false)]
+    [InlineData(null, true)]
+    public void Basal_delivery_gives_no_figure_of_a_schedule_the_reader_may_not_see_or_that_is_not_stored(double? scheduled, bool therapy)
+    {
+        List<BasalPoint> series = [Change(0, 1.0, scheduled)];
+
+        BasalDeliveryDataset.FactsOf(series, therapy).Select(f => f.Label).Should().Equal("Lowest delivered", "Highest delivered");
+        BasalDeliveryDataset.Summarise(series, Now.AddHours(-1), Now, therapy, therapy ? [] : ["scheduled"]).Should()
+            .NotContain("Scheduled rate").And.NotContain("above the schedule");
+    }
+
+    [Fact]
+    public void Basal_delivery_within_its_budget_keeps_two_changes_of_one_slot()
+    {
+        const int minute = 60_000;
+
+        BasalDeliveryDataset.Thin([Change(0, 1.0), Change(5 * minute, 1.5)], 0, intervalMinutes: 11).Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task Basal_delivery_with_no_known_rate_has_no_basal_records()
     {
@@ -472,6 +509,40 @@ public class RecordDatasetTests
 
         layer.Rows.Should().BeEmpty();
         layer.Summary.Should().Contain("No basal records in this period.");
+    }
+
+    [Fact]
+    public async Task Basal_delivery_gives_the_rate_beside_the_schedule_and_counts_the_changes_by_origin()
+    {
+        BasalPoint[] series =
+        [
+            new() { Timestamp = 0, Rate = 0.8, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Algorithm },
+            new() { Timestamp = 20_000, Rate = 1.0, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Scheduled },
+            new() { Timestamp = 40_000, Rate = 1.5, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Algorithm },
+        ];
+
+        var output = await DeliveryOf(series);
+
+        output.Rows.Select(r => (r["delivered"], r["scheduled"])).Should().Equal((0.8, 1.0), (1.0, 1.0), (1.5, 1.0));
+        output.Sentence.Should().Be("Changes by origin: Algorithm 2, Scheduled 1.");
+        output.Context.Should().EndWith("3 rate changes.");
+    }
+
+    [Fact]
+    public async Task Basal_delivery_with_no_change_says_there_are_no_records()
+    {
+        (await DeliveryOf()).Sentence.Should().Be("No basal records in this period.");
+    }
+
+    private static Task<ReportDatasetOutput> DeliveryOf(params BasalPoint[] series)
+    {
+        var chart = new Mock<IChartDataService>();
+        chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([.. series]);
+        var services = new ServiceCollection().AddSingleton(chart.Object).BuildServiceProvider();
+        var request = new ReportDatasetRequest(
+            new BasalDeliveryParameters(), ReportPanelKind.Chart, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(1), false,
+            new HashSet<string> { Scope.TreatmentsRead, Scope.TherapyRead }, services, new ReportReadLog(), Zone: TimeZoneInfo.Utc);
+        return new BasalDeliveryDataset().RunAsync(request, CancellationToken.None);
     }
 
     [Fact]
@@ -848,7 +919,7 @@ public class RecordDatasetTests
         panel.Fields.Select(f => f.Name).Should().NotContain(DailySummaryDataset.TreatmentFields);
         panel.Rows.Select(r => r["date"]).Should().Equal("2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29");
         panel.Summary.Should().StartWith("Daily summary over local days 2026-10-26 to 2026-10-29.")
-            .And.EndWith("Fields omitted: totalInsulin, totalBolus, totalBasal, basalEstimated, totalCarbs (scope not granted).");
+            .And.EndWith("Fields omitted: totalInsulin, totalBolus, totalBasal, basalEstimated, basalScheduleMissingHours, totalCarbs (scope not granted).");
         readLog.Datasets.Should().Equal("glucose");
     }
 
@@ -1165,6 +1236,52 @@ public class RecordDatasetTests
         row["basalEstimated"].Should().Be(false);
         harness.BasalScheduleReads.Should().Be(0);
         readLog.Datasets.Should().NotContain("profiles");
+    }
+
+    /// <summary>One temp basal of an hour on 28 October, with no basal schedule in force at any time.</summary>
+    private static Harness PumpWithNoSchedule()
+    {
+        var harness = new Harness();
+        harness.Temps.Setup(t => t.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TempBasal
+            {
+                StartTimestamp = new DateTime(2026, 10, 28, 10, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2026, 10, 28, 11, 0, 0, DateTimeKind.Utc),
+                Rate = 2,
+            }]);
+        return harness;
+    }
+
+    [Fact]
+    public async Task Statistics_say_how_long_the_insulin_figures_leave_out()
+    {
+        var (runner, context, _) = PumpWithNoSchedule().Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "from": "2026-10-28T00:00:00Z", "to": "2026-10-29T00:00:00Z" }, "panels": [
+              { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles", "bindings": { "columns": ["tdd", "basalScheduleMissingHours"] } } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        panel.Rows.Single()["tdd"].Should().Be(2.0);
+        panel.Rows.Single()["basalScheduleMissingHours"].Should().Be(13.0, "a loop's time before its first record is not known to be a pump's");
+        panel.Summary.Should().Contain("Basal schedule missing for 13 h.");
+    }
+
+    [Fact]
+    public async Task Daily_summary_says_how_long_each_days_insulin_leaves_out()
+    {
+        var (runner, context, _) = PumpWithNoSchedule().Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "from": "2026-10-27T00:00:00Z", "to": "2026-10-29T00:00:00Z" }, "panels": [
+              { "dataset": { "name": "daily_summary" }, "kind": "table", "bindings": { "columns": ["date", "basalScheduleMissingHours"] } } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        var rows = panel.Rows.ToDictionary(r => (string)r["date"]!, r => r["basalScheduleMissingHours"]);
+        rows["2026-10-27"].Should().Be(0.0);
+        rows["2026-10-28"].Should().Be(13.0);
+        panel.Summary.Should().Contain("Basal schedule missing for 13 h over 1 day.");
     }
 
     [Fact]

@@ -243,7 +243,21 @@ public class NightscoutTreatmentWriteBackSink(
     }
 
     protected override IEnumerable<WriteBackSentRecord> SentRecords(Treatment item) =>
-        [new(item.LegacyId, item.RecordId, [.. PreBolusSplit.ForWriteBack(item).Select(AsPulled)])];
+        [
+            item.IsHalfOfItsId
+                ? new(null, item.RecordId, [Sent(item, IsEdit(item)), WriteBackFingerprint.UnsentHalf]) { Rows = item.CarriedRows ?? [] }
+                : new(item.LegacyId, item.RecordId, [.. PreBolusSplit.ForWriteBack(item).Select(document => Sent(document, IsEdit(item)))])
+                {
+                    Rows = item.CarriedRows,
+                },
+        ];
+
+    /// <summary>
+    /// The fingerprint a row keeps of <paramref name="document"/>. An edit of a record that keeps no fields takes those
+    /// of the document it replaces (<see cref="Replacement"/>), which are not known when it is kept.
+    /// </summary>
+    private static string Sent(Treatment document, bool edit) =>
+        edit && !document.KeepsUploadedRest ? KeptFieldsFingerprint.Without(AsPulled(document)) : AsPulled(document);
 
     /// <summary>
     /// The <see cref="WriteBackFingerprint"/> of <paramref name="document"/> as it is sent and read back:

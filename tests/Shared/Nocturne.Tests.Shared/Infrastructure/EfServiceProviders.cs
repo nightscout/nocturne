@@ -21,7 +21,10 @@ public static class EfServiceProviders
 {
     public const int Limit = 20;
 
-    /// <summary>The providers with options that read the same one class may make.</summary>
+    /// <summary>
+    /// The providers with options that read the same EF may keep from one maker. Not one, because EF tells apart
+    /// options it describes alike: it compares the order in which the extensions were added.
+    /// </summary>
     public const int EqualForOneMaker = 2;
 
     [ModuleInitializer]
@@ -42,7 +45,7 @@ public static class EfServiceProviders
         return type is null ? "code with no test class on its stack" : $"{type.Namespace}.{type.Name}";
     }
 
-    private static string Describe(IDictionary<string, string> options) =>
+    internal static string Describe(IDictionary<string, string> options) =>
         string.Join(", ", options.OrderBy(option => option.Key, StringComparer.Ordinal)
             .Select(option => $"{option.Key}={option.Value}"));
 
@@ -74,10 +77,7 @@ public static class EfServiceProviders
         public void OnNext(KeyValuePair<string, object?> raised)
         {
             if (raised.Value is ServiceProviderDebugInfoEventData made)
-                Log.Admit(
-                    MakerOf(new StackTrace()),
-                    Describe(made.NewDebugInfo),
-                    [.. made.CachedDebugInfos.Select(Describe)]);
+                Log.Admit(MakerOf(new StackTrace()), made.NewDebugInfo, [.. made.CachedDebugInfos]);
         }
 
         public void OnCompleted()
@@ -91,35 +91,44 @@ public static class EfServiceProviders
 }
 
 /// <summary>Who made each provider of a process, and which one is too many (<see cref="EfServiceProviders"/>).</summary>
+/// <remarks>
+/// Threads that ask for one provider at once each build it, and EF keeps one. All hosts are one maker, since a
+/// host starts on a thread with no test class on its stack, and hosts of several classes start at once. So a build
+/// counts only once EF keeps it, which shows in the next event: EF lists the very instance it described the
+/// provider with when it was built.
+/// </remarks>
 public sealed class EfServiceProviderLog
 {
-    private readonly List<(string Maker, string Options)> _made = [];
+    private readonly List<(string Maker, IDictionary<string, string> Options)> _made = [];
 
-    /// <param name="held">
-    /// The options of the providers EF already keeps. Threads that ask for one provider at once each build it,
-    /// and EF keeps one, so a class is refused only when EF keeps as many as the class may make.
-    /// </param>
+    /// <param name="options">The instance EF describes the new provider with.</param>
+    /// <param name="held">The instances that describe the providers EF already keeps.</param>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="maker"/> already made its share of providers with these <paramref name="options"/>, or EF
-    /// keeps all it allows.
+    /// EF keeps more than <paramref name="maker"/>'s share of providers with options that read like
+    /// <paramref name="options"/>, or all it allows.
     /// </exception>
-    public void Admit(string maker, string options, IReadOnlyList<string> held)
+    public void Admit(
+        string maker, IDictionary<string, string> options, IReadOnlyCollection<IDictionary<string, string>> held)
     {
+        var described = EfServiceProviders.Describe(options);
         lock (_made)
         {
-            if (_made.Count(made => made == (maker, options)) >= EfServiceProviders.EqualForOneMaker
-                && held.Count(kept => kept == options) >= EfServiceProviders.EqualForOneMaker)
+            var kept = _made.Where(made => held.Any(one => ReferenceEquals(one, made.Options)))
+                .Select(made => (made.Maker, Options: EfServiceProviders.Describe(made.Options)))
+                .ToList();
+
+            if (kept.Count(made => made == (maker, described)) > EfServiceProviders.EqualForOneMaker)
                 throw new InvalidOperationException(
                     $"{maker} makes EF Core build a service provider for each context, and a process may hold "
                     + $"{EfServiceProviders.Limit}. Use one instance of a query or materialization interceptor, or "
-                    + $"an interceptor of commands. See {nameof(EfServiceProviders)}. Options: {options}");
+                    + $"an interceptor of commands. See {nameof(EfServiceProviders)}. Options: {described}");
 
             if (held.Count >= EfServiceProviders.Limit)
                 throw new InvalidOperationException(
                     $"EF Core holds the {EfServiceProviders.Limit} service providers a process may have, and {maker} "
                     + $"asks for one more. See {nameof(EfServiceProviders)}. The makers, the first provider left out:"
-                    + string.Concat(_made.Select(made => $"\n  {made.Maker}: {made.Options}"))
-                    + $"\nRefused: {options}");
+                    + string.Concat(kept.Select(made => $"\n  {made.Maker}: {made.Options}"))
+                    + $"\nRefused: {described}");
 
             _made.Add((maker, options));
         }

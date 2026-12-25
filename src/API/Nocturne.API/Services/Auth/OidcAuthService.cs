@@ -240,10 +240,12 @@ public class OidcAuthService : IOidcAuthService
             new(true, null, null, s, p, c, providerRefreshToken);
     }
 
-    /// <param name="callbackIssuer">
-    /// The <c>iss</c> the callback carried (RFC 9207). Nocturne Relay always sends it, and a relay
-    /// sign-in whose callback names another issuer, or none, is refused: a mix-up between providers.
-    /// </param>
+    /// <summary>
+    /// Checks what the callback carried and exchanges its code for who signed in at the provider.
+    /// <paramref name="callbackIssuer"/> is the <c>iss</c> the callback carried (RFC 9207). Nocturne Relay always
+    /// sends it, and a relay sign-in whose callback names another issuer, or none, is refused: a mix-up between
+    /// providers.
+    /// </summary>
     private async Task<CallbackParseResult> ValidateCallbackAndParseIdTokenAsync(
         string code, string state, string expectedState, string callbackPath, string? callbackIssuer,
         string? providerUser = null)

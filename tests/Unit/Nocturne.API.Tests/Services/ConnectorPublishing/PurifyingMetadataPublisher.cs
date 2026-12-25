@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.ProfileActivations;
@@ -66,7 +67,7 @@ internal static class PurifyingMetadataPublisher
                 ? new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution())
                 : ProfileActivationTestDeps.Writer(activationContext),
             Mock.Of<IBasalScheduleRepository>(),
-            new TestAuditActor(),
+            new AuditContext(),
             new PublishSkipTally(),
             Processing,
             NullLogger<MetadataPublisher>.Instance);

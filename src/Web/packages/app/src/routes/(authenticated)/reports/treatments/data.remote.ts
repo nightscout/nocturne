@@ -1,6 +1,6 @@
 /**
  * Remote functions for treatments report page. Data comes from V4 decomposed endpoints (boluses,
- * carb intakes, BG checks, notes, device events).
+ * carb intakes, BG checks, notes, device events) and the state spans.
  */
 import { z } from "zod";
 import { getRequestEvent, form, command, query } from "$app/server";
@@ -17,6 +17,7 @@ import {
   UpdateBasalInjectionRequestSchema,
 } from "@nocturne/api-client/schemas";
 import { DateRangeSchema, resolveReportRange } from "#lib/api/report-range.js";
+import type { LogCategoryId } from "#lib/constants/entry-categories.js";
 import { entryNotDeleted } from "#lib/api/remote-messages.svelte.js";
 
 async function fetchEntries(startDate: string, endDate: string) {
@@ -28,6 +29,8 @@ async function fetchEntries(startDate: string, endDate: string) {
     noteResponse,
     deviceEventResponse,
     basalInjectionResponse,
+    overrideResponse,
+    temporaryTargets,
   ] = await Promise.all([
     apiClient.bolus.getAll(startDate, endDate, 10000),
     apiClient.carbIntake.getAll(startDate, endDate, 10000),
@@ -35,6 +38,8 @@ async function fetchEntries(startDate: string, endDate: string) {
     apiClient.note.getAll(startDate, endDate, 10000),
     apiClient.deviceEvent.getAll(startDate, endDate, 10000),
     apiClient.basalInjection.getAll(startDate, endDate, 10000),
+    apiClient.stateSpans.getOverrides(startDate, endDate, 10000),
+    apiClient.stateSpans.getTemporaryTargetRuns(startDate, endDate, 10000),
   ]);
 
   return {
@@ -44,12 +49,14 @@ async function fetchEntries(startDate: string, endDate: string) {
     notes: noteResponse.data ?? [],
     deviceEvents: deviceEventResponse.data ?? [],
     basalInjections: basalInjectionResponse.data ?? [],
+    overrides: overrideResponse.data ?? [],
+    temporaryTargets,
   };
 }
 
 /**
  * Get all v4 entry types for the treatments page. Fetches boluses, carb intakes, BG checks, notes,
- * device events and basal injections in parallel.
+ * device events, basal injections, overrides and temporary targets in parallel.
  */
 export const getTreatmentsData = query(DateRangeSchema.optional(), async (input) => {
   const { startDate, endDate, dayCount } = await resolveReportRange(input);
@@ -65,37 +72,52 @@ export const getTreatmentsData = query(DateRangeSchema.optional(), async (input)
   };
 });
 
+const LOG_KINDS = [
+  "bolus",
+  "carbs",
+  "bgCheck",
+  "note",
+  "deviceEvent",
+  "basalInjection",
+  "override",
+  "temporaryTarget",
+] as const satisfies LogCategoryId[];
+
+async function deleteRecord(
+  { apiClient }: App.Locals,
+  kind: LogCategoryId,
+  id: string
+): Promise<void> {
+  switch (kind) {
+    case "bolus":
+      return apiClient.bolus.delete(id);
+    case "carbs":
+      return apiClient.carbIntake.delete(id);
+    case "bgCheck":
+      return apiClient.bGCheck.delete(id);
+    case "note":
+      return apiClient.note.delete(id);
+    case "deviceEvent":
+      return apiClient.deviceEvent.delete(id);
+    case "basalInjection":
+      return apiClient.basalInjection.delete(id);
+    case "override":
+    case "temporaryTarget":
+      return apiClient.stateSpans.deleteStateSpan(id);
+  }
+}
+
 /** Delete a single entry form (v4: dispatches to the correct endpoint by kind) */
 export const deleteEntryForm = form(
   z.object({
     entryId: z.string().min(1),
-    entryKind: z.enum(["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]),
+    entryKind: z.enum(LOG_KINDS),
   }),
   async ({ entryId, entryKind }, issue) => {
     const { locals } = getRequestEvent();
-    const { apiClient } = locals;
 
     try {
-      switch (entryKind) {
-        case "bolus":
-          await apiClient.bolus.delete(entryId);
-          break;
-        case "carbs":
-          await apiClient.carbIntake.delete(entryId);
-          break;
-        case "bgCheck":
-          await apiClient.bGCheck.delete(entryId);
-          break;
-        case "note":
-          await apiClient.note.delete(entryId);
-          break;
-        case "deviceEvent":
-          await apiClient.deviceEvent.delete(entryId);
-          break;
-        case "basalInjection":
-          await apiClient.basalInjection.delete(entryId);
-          break;
-      }
+      await deleteRecord(locals, entryKind, entryId);
 
       return {
         success: true,
@@ -113,38 +135,17 @@ export const bulkDeleteEntries = command(
   z.array(
     z.object({
       id: z.string(),
-      kind: z.enum(["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]),
+      kind: z.enum(LOG_KINDS),
     })
   ),
   async (items) => {
     const { locals } = getRequestEvent();
-    const { apiClient } = locals;
-
     const deletedIds: string[] = [];
     const failedIds: string[] = [];
 
     for (const item of items) {
       try {
-        switch (item.kind) {
-          case "bolus":
-            await apiClient.bolus.delete(item.id);
-            break;
-          case "carbs":
-            await apiClient.carbIntake.delete(item.id);
-            break;
-          case "bgCheck":
-            await apiClient.bGCheck.delete(item.id);
-            break;
-          case "note":
-            await apiClient.note.delete(item.id);
-            break;
-          case "deviceEvent":
-            await apiClient.deviceEvent.delete(item.id);
-            break;
-          case "basalInjection":
-            await apiClient.basalInjection.delete(item.id);
-            break;
-        }
+        await deleteRecord(locals, item.kind, item.id);
         deletedIds.push(item.id);
       } catch (err) {
         console.error(`Error deleting ${item.kind} ${item.id}:`, err);

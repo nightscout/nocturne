@@ -5,6 +5,7 @@ using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Networks;
+using System.Text.Json.Nodes;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -135,6 +136,10 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage)
         // Fetch JWT token for V3 API authentication
         await FetchJwtTokenAsync(cancellationToken);
     }
+
+    /// <summary>Stores <paramref name="document"/> as it is, a string <c>_id</c> a later release refuses included.</summary>
+    public Task InsertAsync(string collection, JsonObject document) =>
+        _mongoClient!.GetDatabase("nightscout").GetCollection<BsonDocument>(collection).InsertOneAsync(BsonDocument.Parse(document.ToJsonString()));
 
     /// <summary>
     /// Fetches a JWT token from the Nightscout authorization endpoint for V3 API access.

@@ -832,6 +832,64 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
+    /// Write-back sends a meal as one document, whoever wrote its carbs. An edit of it there changes the carbs a person
+    /// added in Nocturne and leaves them theirs, so the app of the bolus cannot take them back with it.
+    /// </summary>
+    [Theory]
+    [InlineData("insulin")]
+    [InlineData("carbs")]
+    public async Task AnUpstreamEditOfAMeal_LeavesTheCarbsAPersonAddedTheirs(string field)
+    {
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var bolus = Meal(legacyId, UniqueSlot());
+        (bolus.EventType, bolus.Carbs) = ("Correction Bolus", null);
+        await CreateAsync(upstream, bolus);
+        Guid carbsId;
+        await using (var scope = OpenTenantScope())
+        {
+            var stored = (await scope.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(legacyId))!;
+            carbsId = (await scope.ServiceProvider.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+                new CarbIntake { Timestamp = stored.Timestamp, Carbs = 30, CorrelationId = stored.CorrelationId }, WriteOrigin.Live)).Id;
+        }
+
+        Treatment served;
+        await using (var scope = OpenTenantScope())
+            served = (await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(legacyId))!;
+        served.Carbs.Should().Be(30);
+        await UpdateAsync(upstream, legacyId, served);
+        var copy = Held(upstream).Should().ContainSingle().Subject;
+        copy[field] = field == "insulin" ? 3.5 : 55;
+        var writes = upstream.Writes.Count;
+
+        await PullAsync(upstream, [copy]);
+
+        var expected = (LegacyId: (string?)null, Carbs: field == "carbs" ? 55.0 : 30.0);
+        (await CarbsAsync()).Should().Be(expected);
+        (await BolusesAsync(legacyId)).Should().ContainSingle().Which.Amount.Should().Be(field == "insulin" ? 3.5 : 2);
+        var again = await PullAsync(upstream, [copy]);
+        again.Created.Concat(again.Updated).Should().BeEmpty();
+        upstream.Writes.Count.Should().Be(writes);
+
+        await using (var scope = OpenTenantScope())
+        {
+            bolus.Id = legacyId;
+            bolus.IsValid = false;
+            await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync([bolus]);
+        }
+
+        (await BolusesAsync(legacyId)).Should().BeEmpty();
+        (await CarbsAsync()).Should().Be(expected);
+
+        async Task<(string? LegacyId, double Carbs)> CarbsAsync()
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            var row = await db.CarbIntakes.AsNoTracking().SingleAsync(c => c.Id == carbsId);
+            return (row.LegacyId, row.Carbs);
+        }
+    }
+
+    /// <summary>
     /// <c>isValid: false</c> ends as it does on a record write-back never sent: the upload names the
     /// record by its id, so the record is deleted. Write-back sends no delete, and the next pull stores
     /// nothing.
@@ -976,7 +1034,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var held = Held(upstream).Single();
         ((double)held["insulin"]!).Should().Be(5);
         (await BolusesAsync(legacyId)).Should().ContainSingle()
-            .Which.Should().Be(new StoredRow(5, Uploader, true, FingerprintOf(held)));
+            .Which.Should().Be(new StoredRow(5, Uploader, true, KeptFieldsFingerprint.Without(FingerprintOf(held))));
         var again = await PullAsync(upstream, [held]);
         again.Updated.Should().BeEmpty();
     }
@@ -1820,6 +1878,101 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var again = await PullAsync(upstream, [copy]);
         again.Created.Should().BeEmpty();
         again.Updated.Should().BeEmpty();
+    }
+
+    /// <summary>A bolus of 2.5 U created through v4, which has no legacy id, as write-back sent it to <paramref name="upstream"/>.</summary>
+    private async Task<Guid> SentUnkeyedBolusAsync(DateTimeOffset slot, HttpMessageHandler upstream)
+    {
+        var created = await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new { timestamp = slot, insulin = 2.5 });
+        created.IsSuccessStatusCode.Should().BeTrue();
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await using (var scope = OpenTenantScope())
+        {
+            var treatment = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id.ToString());
+            await WriteBack(upstream, scope.ServiceProvider).OnCreatedAsync([treatment!]);
+        }
+
+        return id;
+    }
+
+    /// <summary>
+    /// A person's edit is saved and written back after a pull planned the copy it read and before it stores it. The edit
+    /// stays, whether the copy was the echo or had been edited upstream, which the edit replaced there.
+    /// </summary>
+    [Theory]
+    [InlineData(2.5)]
+    [InlineData(3.0)]
+    public async Task AnEditWrittenBackBetweenThePlanAndTheWriteOfAPull_Stays(double read)
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        upstream.Documents.Single().Document["insulin"] = read;
+        var pulled = Pulled([
+            .. Copied(upstream),
+            new JsonObject { ["_id"] = MongoObjectId.NewObjectId(), ["eventType"] = "Correction Bolus", ["insulin"] = 1, ["created_at"] = At(slot.AddMinutes(10)) },
+        ]);
+
+        await using (var scope = OpenTenantScope())
+        {
+            var service = ActivatorUtilities.CreateInstance<TreatmentService>(
+                scope.ServiceProvider, (IDataEventSink<Treatment>)WriteBack(upstream, scope.ServiceProvider));
+            TreatmentRepublish selected;
+            using (NightscoutPull.Begin())
+                selected = await service.SelectForRepublishAsync(DataSources.NightscoutConnector, pulled);
+
+            await UpdateAsync(upstream, MongoObjectId.FromGuid(id), new Treatment
+            {
+                Id = MongoObjectId.FromGuid(id),
+                EventType = "Correction Bolus",
+                Insulin = 4,
+                CreatedAt = At(slot),
+            });
+
+            var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(
+                ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service));
+            (await publisher.PublishTreatmentsAsync(
+                [.. selected.Decompose, .. selected.Echoes], DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        var row = await BolusRowAsync(id);
+        row.Amount.Should().Be(4);
+        row.DataSource.Should().NotBe(DataSources.NightscoutConnector);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Boluses.CountAsync(b => b.Timestamp == slot.UtcDateTime)).Should().Be(1);
+    }
+
+    /// <summary>
+    /// v0.2.3 left a copy of a dose under its record's uuid, and the copy write-back keeps current is under that uuid's
+    /// prefix. One pull of both follows the current one, in either order: the old one is no edit made upstream.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACopyUnderAnOlderNameOfTheRecord_IsNoUpstreamEdit(bool oldFirst)
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+
+        var current = Held(upstream).Should().ContainSingle().Subject;
+        var old = (JsonObject)current.DeepClone();
+        old["_id"] = MongoObjectId.NewObjectId();
+        old["identifier"] = id.ToString();
+        old["insulin"] = 2;
+        JsonObject[] both = oldFirst ? [old, current] : [current, old];
+
+        foreach (var insulin in new[] { 2.5, 2.5, 3, 3 })
+        {
+            current["insulin"] = insulin;
+            await PullAsync(upstream, both);
+
+            var row = await BolusRowAsync(id);
+            row.Amount.Should().Be(insulin);
+            row.DataSource.Should().NotBe(DataSources.NightscoutConnector);
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            (await db.Boluses.CountAsync(b => b.Timestamp == slot.UtcDateTime)).Should().Be(1);
+        }
     }
 
     /// <summary>

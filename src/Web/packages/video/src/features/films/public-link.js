@@ -1,4 +1,7 @@
-/** What the link shares, as quoted here, comes from src/fixtures/features/public-link.json; re-capturing means re-reading it. */
+/**
+ * What the link shares, as quoted here, comes from src/fixtures/features/public-link.json;
+ * re-capturing means re-reading it.
+ */
 const CARD = '[data-testid="public-access-card"]';
 
 export default {

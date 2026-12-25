@@ -5,6 +5,7 @@ import {
   glucoseTileFill,
   glucoseTileVariant,
   isReadingStale,
+  pastRangeText,
 } from "@nocturne/ui/glucose";
 import { paintGlucoseIcon } from "@nocturne/ui/glucose-icon";
 import { relativeAge } from "@nocturne/ui/relative-time";
@@ -29,7 +30,7 @@ function iconImage(size: number, text: string, fill: string, ink: string): Image
 export async function showReading(
   summary: V4SummaryResponse,
   display: Display,
-  settings: Settings,
+  settings: Settings
 ): Promise<void> {
   const reading = summary.current;
   if (!settings.toolbarGlucose || reading?.sgv == null || reading.mills == null) {
@@ -37,10 +38,12 @@ export async function showReading(
     return;
   }
 
-  const text = String(formatGlucoseValue(reading.sgv, display.units));
+  const word = pastRangeText(reading.outsideSensorRange);
+  const text = word ?? String(formatGlucoseValue(reading.sgv, display.units));
+  const shown = word ?? `${text} ${getUnitLabel(display.units)}`;
   const stale = isReadingStale(reading.mills, Date.now(), summary.staleAfterMills);
   const age = relativeAge(reading.mills, navigator.language);
-  await chrome.action.setTitle({ title: `Nocturne: ${text} ${getUnitLabel(display.units)}, ${age}` });
+  await chrome.action.setTitle({ title: `Nocturne: ${shown}, ${age}` });
 
   const colours = await readTileColours();
   if (!colours) {
@@ -49,11 +52,16 @@ export async function showReading(
     return;
   }
 
-  const { fill } = glucoseTileFill(glucoseTileVariant(reading.status), { stale, disconnected: false });
+  const { fill } = glucoseTileFill(glucoseTileVariant(reading.status), {
+    stale,
+    disconnected: false,
+  });
   const colour = colours[fill];
   await chrome.action.setBadgeText({ text: "" });
   await chrome.action.setIcon({
-    imageData: Object.fromEntries(ICON_SIZES.map((size) => [size, iconImage(size, text, colour.fill, colour.ink)])),
+    imageData: Object.fromEntries(
+      ICON_SIZES.map((size) => [size, iconImage(size, text, colour.fill, colour.ink)])
+    ),
   });
 }
 

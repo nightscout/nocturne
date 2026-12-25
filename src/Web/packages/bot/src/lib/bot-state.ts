@@ -7,5 +7,7 @@ import type pg from "pg";
  * owns and ends.
  */
 export function createBotState(source: string | pg.Pool) {
-  return typeof source === "string" ? createPostgresState({ url: source }) : createPostgresState({ client: source });
+  return typeof source === "string"
+    ? createPostgresState({ url: source })
+    : createPostgresState({ client: source });
 }

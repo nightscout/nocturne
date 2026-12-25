@@ -5,10 +5,14 @@ namespace Nocturne.Core.Models.V4;
 /// </summary>
 public static class DeviceCatalog
 {
+    /// <summary>Not <see cref="DeviceRenewals.Site"/>: a pod has its cannula built in, so a cannula change is another pump's.</summary>
     private static readonly DeviceEventType[] PodResets =
         [DeviceEventType.PodChange, DeviceEventType.PodActivated, DeviceEventType.SiteChange];
+
+    /// <summary>Not <see cref="DeviceRenewals.Site"/>: a pump with an infusion set has no pod, so a pod event is another pump's.</summary>
     private static readonly DeviceEventType[] SiteResets = [DeviceEventType.SiteChange, DeviceEventType.CannulaChange];
-    private static readonly DeviceEventType[] ReservoirResets = [DeviceEventType.InsulinChange, DeviceEventType.ReservoirChange];
+
+    private static readonly DeviceEventType[] ReservoirResets = [.. DeviceRenewals.Reservoir.Order()];
 
     /// <summary>A pod, patch or cartridge: the site, the insulin and a sealed battery in one disposable.</summary>
     private static PumpComponent Pod(int graceHours) => new()

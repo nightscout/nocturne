@@ -832,6 +832,8 @@ public sealed record TeamGroupMembersRequest(
 
 public sealed record TeamNameRequest([property: MinLength(1), MaxLength(TeamEntity.NameMaxLength)] string Name);
 
+/// <param name="Label">A note that tells the link from the team's others; null for none.</param>
+/// <param name="ExpiresInDays">How many days from now the link works, 1 to 90.</param>
 /// <param name="MaxUses">How many people the link may add; null for no cap.</param>
 public sealed record CreateTeamInviteRequest(
     [property: MaxLength(TeamsController.MaxLabelLength)] string? Label, int ExpiresInDays = 7, int? MaxUses = 1);
@@ -893,6 +895,9 @@ public sealed record ApproveTeamAccessRequest(
 /// <summary>The access an approval made.</summary>
 public sealed record TeamAccessGiven(Guid AccessId, Guid TenantId);
 
+/// <param name="TeamId">The team the invite is for.</param>
+/// <param name="TeamName">The team's name.</param>
+/// <param name="CreatedByName">The manager who made the invite.</param>
 /// <param name="AlreadyMember">Whether the caller is already a member, so accepting changes nothing.</param>
 /// <param name="Kind">What accepting makes the caller, a <see cref="TeamMemberKind"/> value.</param>
 public sealed record TeamInviteDetails(

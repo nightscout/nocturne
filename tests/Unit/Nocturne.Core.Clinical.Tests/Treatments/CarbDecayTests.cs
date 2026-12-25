@@ -112,6 +112,52 @@ public class CarbDecayTests
         Assert.Equal(50.0 / 10 * 30 / 60, result.RawCarbImpact!.Value, 9);
     }
 
+    /// <summary>Beside 4 U the delay is 1.69 minutes, and beside 3 U it is 1.27.</summary>
+    [Theory]
+    [InlineData(4, 72)]
+    [InlineData(3, 71)]
+    public async Task TheDelay_IsRoundedToTheNearestMinute(double units, int gone)
+    {
+        var result = await CobAsync(Snapshot([(0, 50)], [(0, 10)]), [Carbs(30, 40)], [BolusOf(60, units)]);
+
+        Assert.Equal(Now + gone * Minute, result.DecayedBy);
+    }
+
+    [Fact]
+    public async Task ACarbRatioThatChangesDuringTheDay_IsReadAtTheTimeOfTheMeal()
+    {
+        List<Bolus> boluses = [BolusOf(60, 12)];
+        var allDay = await CobAsync(Snapshot([(0, 50)], [(0, 10)]), [Carbs(30, 40)], boluses);
+        // Eaten at 14:40. The ratio is another one earlier in the day and at the reading.
+        var fromTwoToThree = await CobAsync(
+            Snapshot([(0, 50)], [(0, 40), (ThreePm - 3600, 10), (ThreePm, 20)]), [Carbs(30, 40)], boluses);
+
+        Assert.Equal(allDay.DecayedBy, fromTwoToThree.DecayedBy);
+        Assert.Equal(allDay.Cob, fromTwoToThree.Cob);
+    }
+
+    [Fact]
+    public async Task InsulinWithheld_DoesNotMakeCarbsGoFaster()
+    {
+        // 15 g eaten 30 minutes ago end 20 minutes from now, with 10 g left, and the suspend changes nothing.
+        var snapshot = Snapshot([(0, 50)], [(0, 10)]);
+        var calculator = Calculator(snapshot, _ => CarbsPerHour);
+        List<TempBasal> suspended =
+        [
+            new()
+            {
+                StartTimestamp = BolusOf(120, 0).Timestamp, EndTimestamp = BolusOf(0, 0).Timestamp,
+                Rate = 0, ScheduledRate = 3, Origin = TempBasalOrigin.Suspended,
+            },
+        ];
+
+        var single = await calculator.CalculateFromTreatmentsAsync([Carbs(30, 15)], [], suspended, PumpSuspensions.None, Now);
+        var chart = calculator.FromCarbIntakes([Carbs(30, 15)], [], suspended, snapshot, (temp, _) => temp.ScheduledRate, Now);
+
+        Assert.Equal((10.0, Now + 20 * Minute), (Math.Round(single!.Cob, 9), single.DecayedBy!.Value));
+        Assert.Equal((10.0, Now + 20 * Minute), (Math.Round(chart!.Cob, 9), chart.DecayedBy!.Value));
+    }
+
     /// <summary>The COB of a single reading, which the chart's calculation from a snapshot must give too.</summary>
     private static async Task<CobResult> CobAsync(TherapySnapshot snapshot, List<CarbIntake> carbs, List<Bolus>? boluses = null)
     {

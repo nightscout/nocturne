@@ -112,8 +112,18 @@ public class DDataService : IDDataService
             },
             DDataCollections.All,
             cancellationToken);
-        frame.Sgvs = frame.Sgvs.OrderBy(e => e.Mills).ToList();
+        frame.Sgvs = [.. frame.Sgvs.OrderBy(e => e.Mills)];
+        frame.Mbgs = [.. frame.Mbgs.OrderBy(e => e.Mills)];
+        frame.Cals = [.. frame.Cals.OrderBy(e => e.Mills)];
+        frame.Activity = [.. frame.Activity.OrderBy(a => a.Mills)];
+        frame.DeviceStatus = [.. frame.DeviceStatus.OrderBy(status => status.Mills)];
+        frame.Treatments = OldestFirst(frame.Treatments);
+        frame.ProfileTreatments = OldestFirst(frame.ProfileTreatments);
+        frame.TempBasalTreatments = OldestFirst(frame.TempBasalTreatments);
+        frame.TempTargetTreatments = OldestFirst(frame.TempTargetTreatments);
         return frame;
+
+        static List<Treatment> OldestFirst(List<Treatment> treatments) => [.. treatments.OrderBy(t => t.Mills)];
     }
 
     private async Task<T> LoadDDataAsync<T>(
@@ -358,12 +368,14 @@ public class DDataService : IDDataService
                 baseT.Duration.HasValue
                 && baseT.Duration > 0
                 && baseT.Mills < endT.Mills
-                && baseT.Mills + (baseT.Duration * 60000) > endT.Mills
-            ) // Duration in minutes, convert to ms
+                && baseT.LengthInMilliseconds > endT.Mills - baseT.Mills
+            )
             {
                 var newDurationMs = endT.Mills - baseT.Mills;
                 var newDurationMins = newDurationMs / 60000.0; // Convert back to minutes
                 baseT.Duration = newDurationMins;
+                if (baseT.DurationInMilliseconds is not null)
+                    baseT.DurationInMilliseconds = newDurationMs;
 
                 if (!string.IsNullOrEmpty(endT.Profile))
                 {

@@ -1,6 +1,7 @@
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1483,7 +1484,7 @@ public class PropertiesServiceTests
         var ddata = CreateTestDData();
         ddata.DeviceStatus = new List<DeviceStatus>
         {
-            // Two reports from the same phone: only the newest should be listed.
+            // Two reports from the same phone, listed newest first.
             new DeviceStatus
             {
                 Device = "phone-a",
@@ -1511,18 +1512,17 @@ public class PropertiesServiceTests
         var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
 
         var upbat = Assert.IsType<Dictionary<string, object>>(result["upbat"]);
-        var devices = Assert.IsType<List<Dictionary<string, object?>>>(upbat["devices"]);
+        var devices = JsonSerializer.SerializeToElement(upbat["devices"]);
 
-        Assert.Equal(2, devices.Count);
-
-        // Weakest battery first.
-        Assert.Equal("phone-b", devices[0]["device"]);
-        Assert.Equal(40, devices[0]["value"]);
-
-        Assert.Equal("phone-a", devices[1]["device"]);
-        Assert.Equal(85, devices[1]["value"]);
-        Assert.Equal(true, devices[1]["isCharging"]);
-        Assert.Equal(4.1, devices[1]["voltage"]);
+        devices.EnumerateObject().Select(d => d.Name).Should().BeEquivalentTo("phone-a", "phone-b");
+        var phone = devices.GetProperty("phone-a");
+        phone.GetProperty("uri").GetString().Should().Be("phone-a");
+        phone.GetProperty("statuses").EnumerateArray()
+            .Select(s => s.GetProperty("mills").GetInt64()).Should().Equal(now, now - 60_000);
+        var min = phone.GetProperty("min");
+        min.GetProperty("value").GetDouble().Should().Be(85);
+        min.GetProperty("voltage").GetDouble().Should().Be(4.1);
+        min.GetProperty("voltageDisplay").GetString().Should().Be("4.100v");
     }
 
     [Fact]
@@ -1558,9 +1558,7 @@ public class PropertiesServiceTests
         Assert.Equal(75, upbat["level"]);
         Assert.Equal("72%", upbat["display"]);
 
-        var devices = Assert.IsType<List<Dictionary<string, object?>>>(upbat["devices"]);
-        Assert.Single(devices);
-        Assert.Equal("phone-a", devices[0]["device"]);
+        Assert.IsType<Dictionary<string, object>>(upbat["devices"]).Keys.Should().Equal("phone-a");
     }
 
     [Theory]
@@ -1705,6 +1703,41 @@ public class PropertiesServiceTests
         Assert.Equal("45%", upbat["display"]);
     }
 
+    [Theory]
+    [InlineData(31, "current", null)]
+    [InlineData(30, "warn", 1)]
+    [InlineData(21, "warn", 1)]
+    [InlineData(20, "urgent", 2)]
+    [InlineData(1, "urgent", 2)]
+    [InlineData(0, "current", null)]
+    public async Task GetAllPropertiesAsync_UpbatStatus_IsTheClassOfTheWeakestUploader(
+        int battery, string status, int? notification)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var ddata = CreateTestDData();
+        ddata.DeviceStatus =
+        [
+            new() { Id = "0123456789abcdef01234567", Device = "openaps://rig", Mills = now - 60_000, Uploader = new() { Battery = battery } },
+            new() { Id = "b", Device = "", Mills = now - 60_000, Uploader = new() { Battery = 90 } },
+            new() { Id = "c", Device = "old", Mills = now - 31 * 60_000, Uploader = new() { Battery = 1 } },
+        ];
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ddata);
+
+        var upbat = JsonSerializer.SerializeToElement(
+            (await _service.GetAllPropertiesAsync(CancellationToken.None))["upbat"]);
+
+        upbat.GetProperty("status").GetString().Should().Be(status);
+        var min = upbat.GetProperty("min");
+        min.GetProperty("battery").GetInt32().Should().Be(battery);
+        (min.TryGetProperty("notification", out var level) ? level.GetInt32() : (int?)null).Should().Be(notification);
+        var devices = upbat.GetProperty("devices");
+        devices.EnumerateObject().Select(d => d.Name).Should().BeEquivalentTo("openaps://rig", "uploader");
+        devices.GetProperty("openaps://rig").GetProperty("name").GetString().Should().Be("rig");
+        devices.GetProperty("openaps://rig").GetProperty("statuses")[0].GetProperty("_id").GetString().Should().Be("0123456789abcdef01234567");
+    }
+
     [Fact]
     public async Task GetAllPropertiesAsync_UpbatOmitsLevel_ForZeroPercentWithNoVoltage()
     {
@@ -1789,6 +1822,44 @@ public class PropertiesServiceTests
         var upbat = Assert.IsType<Dictionary<string, object>>(result["upbat"]);
         Assert.Equal(expected, upbat["display"]);
         Assert.Equal($"Battery: {expected}", upbat["displayLine"]);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_ACharger_IsShownOnUpbatAndOnThePumpsUploader()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var ddata = CreateTestDData();
+        ddata.DeviceStatus =
+        [
+            new DeviceStatus
+            {
+                Device = "phone-a",
+                Mills = now - 60_000,
+                Uploader = new UploaderStatus { Battery = 64, IsCharging = true },
+                Pump = new PumpStatus { Reservoir = 50 },
+            },
+        ];
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ddata);
+
+        var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
+
+        Assert.Equal("64%⚡", Assert.IsType<Dictionary<string, object>>(result["upbat"])["display"]);
+        Assert.Equal("64%⚡", (string?)Assert.IsType<JsonObject>(result["pump"])["uploader"]!["display"]);
+    }
+
+    [Fact]
+    public async Task GetPropertiesAsync_Bage_AsksForDaysAndHours()
+    {
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateTestDData());
+
+        await _service.GetPropertiesAsync(["bage"], CancellationToken.None);
+
+        _mockDeviceAgeService.Verify(x => x.GetBatteryAgeAsync(
+            It.Is<DeviceAgePreferences>(p => p.Display == "days"), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]

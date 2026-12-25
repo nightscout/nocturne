@@ -82,6 +82,8 @@ export default defineConfig({
       // Before `@sveltejs/kit`, which would otherwise match it as a prefix and point it into the
       // stub. The param matchers (src/params) are real code the client imports.
       "@sveltejs/kit/params": fileURLToPath(import.meta.resolve("@sveltejs/kit/params")),
+      // What Kit's own client code imports, for the tests that run it.
+      "@sveltejs/kit/internal": fileURLToPath(import.meta.resolve("@sveltejs/kit/internal")),
       "@sveltejs/kit": fileURLToPath(new URL("./src/lib/test-stubs/sveltekit.ts", import.meta.url)),
     },
   },

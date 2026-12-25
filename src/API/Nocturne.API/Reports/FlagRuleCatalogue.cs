@@ -8,6 +8,10 @@ using Nocturne.Core.Models.Identity;
 namespace Nocturne.API.Reports;
 
 /// <summary>A suggested flag rule: a fact, its range and a value, which the editor offers first.</summary>
+/// <param name="Dataset">The reports dataset that holds the fact.</param>
+/// <param name="Field">The field of <paramref name="Dataset"/> that is the fact.</param>
+/// <param name="Days">How many of the last days the fact is read over; null for a fact read as it is now.</param>
+/// <param name="Comparison">Whether the rule flags a figure above or below <paramref name="Value"/>.</param>
 /// <param name="Value">In the fact's unit.</param>
 public sealed record FlagRulePreset(
     [property: Required] string Dataset,

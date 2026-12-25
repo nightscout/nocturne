@@ -357,6 +357,17 @@ public class TreatmentDecomposerUnreadDoseTests : IDisposable
         (await KeptAsync(Document("Meal Bolus", insulin: 2, carbs: 45, at: Later))).Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_treatment_that_keeps_two_unread_doses_is_named_with_the_time_of_the_later_one()
+    {
+        await PullAsync(Document("Meal Bolus", insulin: 2, carbs: 30));
+        await PullAsync(Document("Meal Bolus", carbs: 45, unread: UnreadDoses.Insulin, at: Later));
+        var unread = Document("Meal Bolus", unread: UnreadDoses.Insulin | UnreadDoses.Carbs, at: Later + 600_000);
+        await PullAsync(unread);
+
+        (await KeptAsync(unread)).Should().Be(new StoredTreatmentKey(Key, Time(Later)));
+    }
+
     /// <summary>The create gives the treatment its row's uuid as id, which no row is stored under.</summary>
     [Fact]
     public async Task The_row_kept_for_a_treatment_the_create_renamed_is_named_by_the_id_it_is_stored_under()

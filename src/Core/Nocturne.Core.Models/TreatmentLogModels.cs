@@ -26,6 +26,10 @@ public enum TreatmentLogCategory
 
     /// <summary>Long-acting insulin injections.</summary>
     BasalInjection,
+
+    Override,
+
+    TemporaryTarget,
 }
 
 /// <summary>
@@ -53,6 +57,12 @@ public class TreatmentLogCounts
 
     /// <summary>Kept long-acting insulin injections.</summary>
     public int BasalInjection { get; set; }
+
+    /// <summary>Kept overrides.</summary>
+    public int Override { get; set; }
+
+    /// <summary>Kept temporary targets.</summary>
+    public int TemporaryTarget { get; set; }
 }
 
 /// <summary>

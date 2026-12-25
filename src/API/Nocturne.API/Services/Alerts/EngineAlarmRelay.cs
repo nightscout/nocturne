@@ -18,21 +18,8 @@ using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.Alerts;
 
-/// <summary>
-/// The AlarmHub events that carry the alert engine's alarms. They are not the legacy <c>alarm</c>,
-/// <c>urgent_alarm</c> and <c>clear_alarm</c>, so the bridge relays them to the Socket.IO
-/// <c>/alarm</c> namespace alone: the web app shows engine alerts as in-app notifications and keeps
-/// its alarm overlay for alarms raised through v2 notifications.
-/// </summary>
-public static class EngineAlarmEvents
-{
-    public const string Alarm = "engine_alarm";
-    public const string UrgentAlarm = "engine_urgent_alarm";
-    public const string ClearAlarm = "engine_clear_alarm";
-}
-
-/// <summary>An engine alarm as AlarmHub sends it: one of the <see cref="EngineAlarmEvents"/> and its Nightscout notify.</summary>
-public sealed record EngineAlarm(string EventName, NotificationBase Notify);
+/// <summary>An engine alarm as AlarmHub sends it: its <see cref="HubEvent"/> and its Nightscout notify.</summary>
+public sealed record EngineAlarm(HubEvent Event, NotificationBase Notify);
 
 /// <summary>A sounding excursion and the Nightscout level its alarm has: 2 for a critical rule, 1 for a warning.</summary>
 public sealed record SoundingAlarm(Guid ExcursionId, int Level);
@@ -68,8 +55,8 @@ public interface IEngineAlarmRelay
     /// The open alarm of a warning or critical rule that a display shows <paramref name="subjectId"/>, or
     /// null: one that sounds before one that does not, then the most severe, then the newest. An
     /// acknowledged, snoozed or suppressed alarm is given as silenced, and so is one this subject muted.
+    /// <paramref name="subjectId"/> is null when the caller has no account.
     /// </summary>
-    /// <param name="subjectId">Whose mutes apply; null when the caller has no account.</param>
     Task<V4AlarmState?> DisplayedAlarmAsync(Guid? subjectId, CancellationToken ct);
 }
 
@@ -97,7 +84,7 @@ internal sealed class EngineAlarmRelay(
         {
             var useMmol = payload.GlucoseValue is not null && await glucoseUnits.UsesMmolAsync(ct);
             var alarm = Map(payload, useMmol, timeProvider.GetUtcNow())!;
-            await broadcastService.BroadcastEngineAlarmAsync(alarm.EventName, alarm.Notify);
+            await broadcastService.BroadcastEngineAlarmAsync(alarm.Event, alarm.Notify);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -122,7 +109,7 @@ internal sealed class EngineAlarmRelay(
 
             if (await Alarming(db, timeProvider.GetUtcNow().UtcDateTime).AnyAsync(ct)) return;
 
-            await broadcastService.BroadcastEngineAlarmAsync(EngineAlarmEvents.ClearAlarm, new NotificationBase
+            await broadcastService.BroadcastEngineAlarmAsync(HubEvent.EngineClearAlarm, new NotificationBase
             {
                 Clear = true,
                 Title = "All Clear",
@@ -178,6 +165,7 @@ internal sealed class EngineAlarmRelay(
             ScopeClass = AlertRuleMapper.Readable(top.ScopeClass),
             RuleName = top.RuleName,
             GlucoseValue = fresh?.Mgdl.ToDecimal(),
+            OutsideSensorRange = fresh?.OutsideSensorRange,
             Trend = null,
             TrendRate = null,
             ReadingTimestamp = fresh?.Timestamp ?? now.UtcDateTime,
@@ -369,14 +357,18 @@ internal sealed class EngineAlarmRelay(
 
         // NIGHTSCOUT-COMPAT: Nightscout clients show an alarm's title and message as sent, so the
         // backend renders them, in the tenant's units.
-        var message = payload.GlucoseValue is { } mgdl
-            ? useMmol
-                ? $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L"
-                : $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.MgDl).ToString("0", CultureInfo.InvariantCulture)} mg/dL"
-            : payload.RuleName;
+        var message = payload switch
+        {
+            { GlucoseValue: null } => payload.RuleName,
+            { OutsideSensorRange: { } side } => $"BG Now: {side.ToShownText()}",
+            { GlucoseValue: { } mgdl } when useMmol =>
+                $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L",
+            { GlucoseValue: { } mgdl } =>
+                $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.MgDl).ToString("0", CultureInfo.InvariantCulture)} mg/dL",
+        };
 
         return new EngineAlarm(
-            critical ? EngineAlarmEvents.UrgentAlarm : EngineAlarmEvents.Alarm,
+            critical ? HubEvent.EngineUrgentAlarm : HubEvent.EngineAlarm,
             new NotificationBase
             {
                 Level = LevelOf(payload.Severity),

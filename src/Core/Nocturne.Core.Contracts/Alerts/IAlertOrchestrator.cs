@@ -34,6 +34,7 @@ public interface IAlertOrchestrator
     /// sweep does. Such a pass leaves a rule to a later pass on the same reading too, and never stops
     /// another pass itself.
     /// </param>
+    /// <param name="ct">Stops the pass.</param>
     Task<AlertPassOutcome> EvaluateRulesAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
         IReadOnlySet<Guid> enabledRuleIds,

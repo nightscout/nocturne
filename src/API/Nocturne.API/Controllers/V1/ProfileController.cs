@@ -145,8 +145,9 @@ public class ProfileController : ControllerBase
     /// </summary>
     /// <param name="count">Maximum number of profiles to return (default: 10)</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>List of profiles matching the find query, newest first</returns>
+    /// <returns>List of profiles matching the find query, newest first or as <c>sort</c> asks</returns>
     [HttpGet("/api/v1/profiles")]
+    [LegacyQuery("profile", Sorts = true)]
     [NightscoutEndpoint("/api/v1/profiles")]
     [ProducesResponseType(typeof(Profile[]), 200)]
     [RequireScope(Scope.TherapyRead)]
@@ -170,7 +171,9 @@ public class ProfileController : ControllerBase
                 ct: cancellationToken
             );
 
-            return Ok(profiles.Where(find.Matches).Take(pageSize).ToArray());
+            var ordered = LegacyReadSort.Of(HttpContext?.Request, "profile").Descending ? profiles : profiles.Reverse();
+
+            return Ok(ordered.Where(find.Matches).Take(pageSize).ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -230,13 +233,11 @@ public class ProfileController : ControllerBase
                 profiles,
                 cancellationToken
             );
-            if (body.ValueKind == System.Text.Json.JsonValueKind.Object && createdProfiles.Count == 0)
+            if (body.ValueKind == System.Text.Json.JsonValueKind.Object && createdProfiles is { Count: 0, Rejected.Count: 0 })
                 return BadRequest(ProfileUpdate.NothingToWriteMessage);
 
-            var result = createdProfiles.ToArray();
-
-            _logger.LogDebug("Created {Count} profiles", result.Length);
-            return Ok(result);
+            _logger.LogDebug("Created {Count} profiles", createdProfiles.Count);
+            return Ok(createdProfiles.Rejected.Count == 0 ? createdProfiles.ToArray() : UploadEcho.InSubmittedOrder(createdProfiles));
         }
         catch (JsonException ex)
         {

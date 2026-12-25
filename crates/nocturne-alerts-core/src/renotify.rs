@@ -194,6 +194,8 @@ fn read_steps(list: &[Value], issues: &mut Vec<ParseError>) -> Vec<EscalationSte
         issues.push(ParseError::new(RENOTIFY_ROOT, Reason::TooMany(STEPS)));
     }
     let mut steps: Vec<EscalationStep> = Vec::with_capacity(list.len());
+    let mut last_after: Option<u32> = None;
+    let mut last_level: Option<u8> = None;
     for (i, item) in list.iter().enumerate() {
         let path = format!("{RENOTIFY_ROOT}.{STEPS}[{i}]");
         let Value::Object(o) = item else {
@@ -221,18 +223,23 @@ fn read_steps(list: &[Value], issues: &mut Vec<ParseError>) -> Vec<EscalationSte
             issues,
         )
         .and_then(|n| u8::try_from(n).ok());
-        let (Some(after), Some(level)) = (after, level) else {
-            continue;
-        };
-        if let Some(before) = steps.last() {
-            if after <= before.after {
-                issues.push(ParseError::new(path.clone(), Reason::NotIncreasing(AFTER)));
-            }
-            if level <= before.level {
-                issues.push(ParseError::new(path.clone(), Reason::NotIncreasing(LEVEL)));
-            }
+        if let Some(after) = after
+            && last_after
+                .replace(after)
+                .is_some_and(|before| after <= before)
+        {
+            issues.push(ParseError::new(path.clone(), Reason::NotIncreasing(AFTER)));
         }
-        steps.push(EscalationStep { after, level });
+        if let Some(level) = level
+            && last_level
+                .replace(level)
+                .is_some_and(|before| level <= before)
+        {
+            issues.push(ParseError::new(path, Reason::NotIncreasing(LEVEL)));
+        }
+        if let (Some(after), Some(level)) = (after, level) {
+            steps.push(EscalationStep { after, level });
+        }
     }
     steps
 }
@@ -370,6 +377,25 @@ mod tests {
             [
                 ("renotify.steps[2]".into(), "not_increasing", Some("after")),
                 ("renotify.steps[2]".into(), "not_increasing", Some("level")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_step_with_one_bad_number_still_increases_by_the_other() {
+        let codes = |steps: Value| codes(&json!({ "interval_minutes": 5, "steps": steps }));
+        assert_eq!(
+            codes(json!([{ "after": 2, "level": 1 }, { "after": 2 }])),
+            [
+                ("renotify.steps[1]".into(), "field_missing", Some("level")),
+                ("renotify.steps[1]".into(), "not_increasing", Some("after")),
+            ]
+        );
+        assert_eq!(
+            codes(json!([{ "after": 0, "level": 3 }, { "after": 2, "level": 3 }])),
+            [
+                ("renotify.steps[0]".into(), "out_of_range", Some("after")),
+                ("renotify.steps[1]".into(), "not_increasing", Some("level")),
             ]
         );
     }

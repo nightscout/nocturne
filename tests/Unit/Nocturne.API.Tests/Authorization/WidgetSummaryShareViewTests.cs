@@ -96,6 +96,7 @@ public class WidgetSummaryShareViewTests
         ["V4LoopStatus.WarnFromMills"] = Devices,
         ["V4LoopStatus.UrgentFromMills"] = Devices,
         ["V4LoopStatus.EventualBg"] = DevicesAndGlucose,
+        ["V4LoopStatus.EventualBgIsEstimate"] = DevicesAndGlucose,
         ["V4LoopStatus.Iob"] = OnBoard,
         ["V4LoopStatus.Cob"] = OnBoard,
         ["V4LoopStatus.Enacted"] = Devices,

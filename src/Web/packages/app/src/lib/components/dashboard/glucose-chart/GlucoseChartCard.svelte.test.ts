@@ -517,6 +517,24 @@ describe("GlucoseChartCard glucose axis", () => {
     expect(Math.max(...glucoseTicks(plot))).toBe(400);
   });
 
+  it.each([true, false])("says when the forecast is an estimate: %s", async (isEstimate) => {
+    const now = Date.now();
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: "mg/dl",
+        glucoseData: [{ time: now - 5 * MINUTE, sgv: 401 }],
+        showPredictions: true,
+        externalPredictionData: { ...callersForecast(now), isEstimate },
+        onready: () => {},
+      },
+    });
+
+    const plot = page.getByTestId("glucose-plot").element();
+    await vi.waitFor(() => expect(plot.querySelector("path.stroke-pred-main")).not.toBeNull());
+    expect(page.getByTestId("forecast-estimate").elements()).toHaveLength(isEstimate ? 1 : 0);
+  });
+
   it("draws no forecast and holds no axis for one when the chart's options show none", async () => {
     const now = Date.now();
     const { container } = await render(Harness, {

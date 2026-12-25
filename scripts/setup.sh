@@ -242,7 +242,7 @@ api_inputs() {
 api_outputs() {
   cd "$REPO_ROOT/src/Web/packages"
   [ -d app/src/lib/api/generated ] && sha256sum app/src/lib/api/api-client.generated.ts \
-    api-client/src/{nocturne-api-client,schemas,known-oauth-clients}.ts api-client/src/openapi.json
+    api-client/src/{nocturne-api-client,schemas,known-oauth-clients,credential-routes}.ts api-client/src/openapi.json
 }
 
 step_api() {

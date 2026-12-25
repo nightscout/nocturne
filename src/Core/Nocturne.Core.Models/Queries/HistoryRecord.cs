@@ -7,4 +7,8 @@ namespace Nocturne.Core.Models.Queries;
 /// </summary>
 /// <param name="Record">The record as stored.</param>
 /// <param name="Deleted">Whether the row is soft-deleted.</param>
-public readonly record struct HistoryRecord<T>(T Record, bool Deleted);
+public readonly record struct HistoryRecord<T>(T Record, bool Deleted)
+{
+    /// <summary>Whether the row is deleted because its reading moved to the table of another type.</summary>
+    public bool Moved { get; init; }
+}

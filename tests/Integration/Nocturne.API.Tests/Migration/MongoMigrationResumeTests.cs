@@ -199,6 +199,37 @@ public class MongoMigrationResumeTests : ApiIntegrationTestBase, IClassFixture<M
         (await StoredAsync(collection)).Should().BeEquivalentTo(stored);
     }
 
+    /// <summary>The copy an older write-back left under a uuid gives way to the one sent since, wherever each lies.</summary>
+    [Theory]
+    [InlineData("profile")]
+    [InlineData("food")]
+    public async Task AnOlderCopyOfADocumentWriteBackSentSince_IsNotImported(string collection)
+    {
+        const string uuid = "0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09";
+        await SeedAsync(collection);
+        var source = Source.GetCollection<BsonDocument>(collection);
+        var older = await source.Find(d => d["_id"] == ObjectIdOf(1)).SingleAsync();
+        await source.DeleteOneAsync(d => d["_id"] == ObjectIdOf(1));
+        older["_id"] = uuid.ToUpperInvariant();
+        var sent = older.DeepClone().AsBsonDocument;
+        sent["_id"] = ObjectId.Parse("0194f6a07c1e7d3a9b2f5e4d");
+        sent["identifier"] = uuid;
+        if (collection == "food")
+            sent["carbs"] = 20;
+        else
+            sent["store"]["Day"]["dia"] = 6;
+        await source.InsertManyAsync([older, sent]);
+
+        await StartAsync(collection);
+        await RunToEndAsync();
+
+        await using var db = Database();
+        if (collection == "food")
+            (await db.Foods.Select(f => f.Carbs).ToListAsync()).Should().BeEquivalentTo([10d, 20d]);
+        else
+            (await db.TherapySettings.Select(t => t.Dia).ToListAsync()).Should().BeEquivalentTo(new double?[] { 5, 6 });
+    }
+
     /// <summary>
     /// The store is held while a batch waits to be written, and the host stops there. The batch was not stored, so
     /// the run may not count it as read or as failed.

@@ -217,7 +217,9 @@ fn span_key() -> impl Strategy<Value = (&'static str, Option<&'static str>)> + C
     (select(categories), option::of(select(vec!["a", "b"])))
 }
 
-fn unread_state_spans() -> BoxedStrategy<Value> {
+/// Keys the host has no answer for, some of which a span of `state_spans` can
+/// also have.
+fn state_span_keys() -> BoxedStrategy<Value> {
     vec(
         span_key().prop_map(|(category, state)| json!({ "category": category, "state": state })),
         0..=3,
@@ -340,6 +342,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         half_present(started_at()),
         half_present(pump_modes(0)),
         half_present(state_spans()),
+        half_present(state_span_keys()),
         half_present(alerts()),
         half_present(trackers()),
     );
@@ -357,7 +360,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         any::<bool>(),
         any::<bool>(),
         any::<bool>(),
-        option::weighted(0.7, unread_state_spans()),
+        option::weighted(0.7, state_span_keys()),
         any::<bool>(),
         any::<bool>(),
     );
@@ -385,7 +388,16 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                 (iob, cob, reservoir, lower_bound, upper_bound, floor, temp, carb, bolus, fluid),
                 (site, sensor, cycle, enacted, pump_battery, uploader_battery, sensitivity),
                 (voltage_a, voltage_b, resistance, days),
-                (suspension, override_, dnd, pump_modes, state_spans, alerts, trackers),
+                (
+                    suspension,
+                    override_,
+                    dnd,
+                    pump_modes,
+                    state_spans,
+                    spans_overrun,
+                    alerts,
+                    trackers,
+                ),
                 (
                     (
                         aps_cycled,
@@ -470,6 +482,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("active_pump_modes_unknown", Some(pump_modes_unread.into())),
                     ("active_state_spans", state_spans),
                     ("active_state_spans_unknown", state_spans_unread),
+                    ("overrun_state_spans", spans_overrun),
                     ("active_trackers", trackers),
                     ("active_trackers_unknown", Some(trackers_unread.into())),
                     ("sleep_session_active", Some(asleep.into())),

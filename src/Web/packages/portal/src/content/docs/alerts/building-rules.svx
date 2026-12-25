@@ -162,6 +162,7 @@ you what the message is:
 | `repeat_unevaluable` | The rule runs, but its repeat settings cannot run until it is edited, so it sends each alert one time. As for `unevaluable`. |
 | `no_level_zero_channel` | The rule runs, but no channel at level 0 sends. The first alert goes to the lowest level with a channel that sends (see [Repeat](#repeat)). As for `unevaluable`. |
 | `forecast_off` | The rule uses the glucose forecast, and there is no forecast because a therapy setting is not set. `MissingSetting` gives the setting by its wire name, for example `insulin_action_time` or `sensitivity`. As for `unevaluable`. |
+| `open_state` | The rule uses an exercise or a pump connection problem that has no recorded end and started more than 24 hours ago (see [State active](/docs/alerts/conditions#state-active)). `OpenState` gives the `Category` of the state, and `RuleCannotAlert` is true when the rule cannot send alerts until the state is known. As for `unevaluable`. |
 | `held` | The rule has waited 24 hours for missing data. As for `unevaluable`, and `HeldFacts` lists each missing data source as `Fact` and `Reason`. |
 | `held_closed` | As `held`, for a rule with an open alert, which Nocturne closes because its data stayed missing for 24 hours. |
 
@@ -169,6 +170,13 @@ The other fields are the same for every kind: `RuleName`, `Severity`,
 `AlertType`, `ExcursionId`, `InstanceId`, `TenantId`, `SubjectName` and
 `ActiveExcursionCount`. A receiver that does not know a value of `Kind` must
 not show the message as a glucose alert.
+
+`OutsideSensorRange` is there when glucose was past what the sensor can measure:
+`Below` for LOW and `Above` for HIGH. `GlucoseValue` is then a stand-in, not a
+measurement, so show LOW or HIGH in its place. `TrendRate` is null when it shows
+no change, because the sensor cannot know that. An item of `MetBy` has the field
+too. For a glucose condition its `Value` is then a stand-in. For a forecast or
+eventual glucose condition its `Value` is only an estimate.
 
 `Level` is the level of the message, from 0 to 9 (see [Repeat](#repeat)). The
 first message of an alert is level 0. If no channel at or below the level of

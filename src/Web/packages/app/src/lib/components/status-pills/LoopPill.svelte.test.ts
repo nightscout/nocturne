@@ -46,6 +46,12 @@ describe("LoopPill last enacted action", () => {
     await expect.element(page.getByText("0.3U (temp basal canceled)")).toBeVisible();
   });
 
+  it("marks the eventual glucose of a loop that started past the sensor's range as an estimate", async () => {
+    await render(LoopPill, { data: { ...loop({}), eventualBG: 390, eventualIsEstimate: true } });
+
+    await expect.element(page.getByText(/eventual ≈390 mg\/dL/)).toBeVisible();
+  });
+
   it("gives the IOB, COB and eventual glucose as items of their own", async () => {
     await render(LoopPill, {
       data: {

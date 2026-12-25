@@ -262,8 +262,7 @@ public class EntryReadServiceHistoryTests
         });
 
     private EntryReadService CreateSut() =>
-        new(_sgRepo.Object, _mgRepo.Object, _calRepo.Object, new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
-            Mock.Of<IDecomposedEntryKeys>(), NullLogger<EntryReadService>.Instance);
+        new(_sgRepo.Object, _mgRepo.Object, _calRepo.Object, new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), NullLogger<EntryReadService>.Instance);
 
     private static HistoryRecord<T> Live<T>(T record) => new(record, Deleted: false);
 

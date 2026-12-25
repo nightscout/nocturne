@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Profiles;
@@ -63,15 +64,15 @@ public class DataSourceServiceStatsTests : IDisposable
     private NocturneDbContext NewContext() => _db.CreateContext(TenantId);
 
     private DataSourceService CreateService(NocturneDbContext context, ISourceOwnedDataReader? reader = null) => new(
-        reader ?? new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
-        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
+        reader ?? new SourceOwnedDataRepository(context.AsFactory(), new AuditContext(), Mock.Of<IStatusOverrideKeeper>()),
+        new SourceOwnedDataRepository(context.AsFactory(), new AuditContext(), Mock.Of<IStatusOverrideKeeper>()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,
         Mock.Of<IRemoteControlRegistrationPurge>(),
-        new TestAuditActor(),
+        new AuditContext(),
         _connectorConfig.Object,
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),
         [],
@@ -218,9 +219,31 @@ public class DataSourceServiceStatsTests : IDisposable
         stats.TotalTreatments.Should().Be(8);
         stats.TreatmentsLast24Hours.Should().Be(8);
         stats.TypeBreakdown.Select(t => (t.Key, t.Value)).Should().Equal(
-            ("Glucose", 1L), ("ManualBG", 1L), ("Boluses", 1L), ("CarbIntake", 1L), ("BolusCalculations", 1L),
-            ("Notes", 1L), ("DeviceEvents", 1L), ("BGChecks", 1L), ("TempBasals", 1L), ("StateSpans", 1L),
-            ("DeviceStatus", 1L), ("BasalInjections", 1L));
+            ("Glucose", 1L), ("ManualBG", 1L), ("Calibrations", 1L), ("Boluses", 1L), ("CarbIntake", 1L),
+            ("BolusCalculations", 1L), ("DeviceEvents", 1L), ("BGChecks", 1L), ("Notes", 1L), ("DeviceStatus", 3L),
+            ("TempBasals", 1L), ("BasalInjections", 1L), ("StateSpans", 2L));
+    }
+
+    [Fact]
+    public async Task Stats_SayWhetherGlucoseOrATreatmentEverArrived()
+    {
+        var at = DateTime.UtcNow.AddDays(-90);
+        SeedApsSnapshot("status-only", Rig, at);
+        SeedBolus("treatment", null, at);
+        using (var db = NewContext())
+        {
+            db.AddRange(
+                new SensorGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = "sensor", Timestamp = at, Mgdl = 100 },
+                new MeterGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = "meter", Timestamp = at, Mgdl = 100 });
+            db.SaveChanges();
+        }
+
+        (await StatsFor("sensor")).HasGlucoseOrTreatment.Should().BeTrue();
+        (await StatsFor("meter")).HasGlucoseOrTreatment.Should().BeTrue();
+        (await StatsFor("treatment")).HasGlucoseOrTreatment.Should().BeTrue();
+        var statusOnly = await StatsFor("status-only");
+        statusOnly.TotalItems.Should().Be(1);
+        statusOnly.HasGlucoseOrTreatment.Should().BeFalse();
     }
 
     private void SeedBolus(string? dataSource, string? device, DateTime timestamp)
@@ -273,7 +296,7 @@ public class DataSourceServiceStatsTests : IDisposable
         SeedApsSnapshot("held-connector", null, DateTime.UtcNow.AddHours(-1));
         await using var ctx = NewContext();
         var reader = new Mock<SourceOwnedDataRepository>(
-            ctx.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>(), null!, null!) { CallBase = true };
+            ctx.AsFactory(), new AuditContext(), Mock.Of<IStatusOverrideKeeper>(), null!, null!) { CallBase = true };
         reader
             .Setup(r => r.SourcesWithStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string> { "held-connector" });

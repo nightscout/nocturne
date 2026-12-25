@@ -1,17 +1,17 @@
 import { describe, it, expect } from "vitest";
-import type { SensorGlucose, GlucoseCluster } from "#lib/api/index.js";
+import type { GlucoseCluster, SensorIntegrityReading } from "#lib/api/index.js";
 import { buildDayBuckets } from "./buckets";
 
-const entry = (mills: number, mgdl = 100, utcOffset?: number): SensorGlucose => ({
+const entry = (mills: number, startsRun = false): SensorIntegrityReading => ({
   mills,
-  mgdl,
-  utcOffset,
+  mgdl: 100,
+  startsRun,
 });
 
 const iso = (value: string) => Date.parse(value);
 
 describe("buildDayBuckets", () => {
-  it("buckets on the patient zone when the first reading has no utcOffset", () => {
+  it("buckets on the patient zone", () => {
     // 2026-09-10T15:00:00Z is 2026-09-11 01:00 in Sydney (AEST, +10).
     const buckets = buildDayBuckets(
       [entry(iso("2026-09-10T15:00:00Z"))],
@@ -25,21 +25,25 @@ describe("buildDayBuckets", () => {
     expect(buckets[0].dateMs).toBe(iso("2026-09-09T14:00:00Z"));
     expect(buckets[0].points).toHaveLength(0);
     expect(buckets[1].dateMs).toBe(iso("2026-09-10T14:00:00Z"));
-    expect(buckets[1].points).toEqual([{ x: 60, y: 100 }]);
+    expect(buckets[1].points).toEqual([
+      { time: new Date("2026-09-10T15:00:00Z"), startsRun: false, x: 60, y: 100 },
+    ]);
     expect(buckets[1].label).toContain("11");
   });
 
   it("keeps a 23:30 local reading on that local day, not the next", () => {
     // 2026-09-11T03:30:00Z is 2026-09-10 23:30 in Toronto (EDT, -4).
     const buckets = buildDayBuckets(
-      [entry(iso("2026-09-11T03:30:00Z"), 100, 0)],
+      [entry(iso("2026-09-11T03:30:00Z"), true)],
       [],
       [],
       ["2026-09-10", "2026-09-11"],
       "America/Toronto"
     );
 
-    expect(buckets[0].points).toEqual([{ x: 1410, y: 100 }]);
+    expect(buckets[0].points).toEqual([
+      { time: new Date("2026-09-11T03:30:00Z"), startsRun: true, x: 1410, y: 100 },
+    ]);
     expect(buckets[1].points).toHaveLength(0);
   });
 

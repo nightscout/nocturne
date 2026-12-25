@@ -478,6 +478,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             ["spans.GetStateSpansAroundAsync"] = 1,
             ["spans.GetStateSpansAroundPastClampAsync"] = 1,
             ["spans.GetStateSpansKeyedOrEndingPastClampAsync"] = 1,
+            ["spans.GetDeletedOverridesAsync"] = 1,
             ["spans.UpdateStateSpansAsync"] = 1,
             ["spans.UpsertStateSpansAsync"] = 1,
             ["loop.AfterSnapshotsWrittenAsync"] = 1,

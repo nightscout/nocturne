@@ -403,7 +403,21 @@ public class SleepSessionRepository : ISleepSessionRepository
         CancellationToken cancellationToken = default)
     {
         await using var lease = await OpenAsync(cancellationToken);
-        var sessions = FromSourceApp(lease.Context, source, sourceApp).AsNoTracking();
+        return await DescribeAsync(FromSourceApp(lease.Context, source, sourceApp), since, last24Hours, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<SleepSessionStats?> DescribeDataSourceAsync(
+        string dataSource, DateTime? since, DateTime last24Hours, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return await DescribeAsync(FromDataSource(lease.Context, dataSource), since, last24Hours, cancellationToken);
+    }
+
+    private static async Task<SleepSessionStats?> DescribeAsync(
+        IQueryable<SleepSessionEntity> sessions, DateTime? since, DateTime last24Hours, CancellationToken cancellationToken)
+    {
+        sessions = sessions.AsNoTracking();
         if (since is { } from)
             sessions = sessions.Where(s => s.StartTime >= from);
         return await sessions
@@ -428,6 +442,16 @@ public class SleepSessionRepository : ISleepSessionRepository
     }
 
     /// <inheritdoc />
+    public async Task<int> DeleteDataSourceAsync(
+        string dataSource, IAuditContext auditContext, string scope, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        var ctx = lease.Context;
+        return await AnnouncedAsync(lease, _changes, await ctx.AuditedSoftDeleteAsync(
+            FromDataSource(ctx, dataSource), auditContext, scope, ct: cancellationToken));
+    }
+
+    /// <inheritdoc />
     public async Task<int> AllowSourceAppReimportAsync(
         SleepSource source, string sourceApp, IAuditContext auditContext, string scope,
         CancellationToken cancellationToken = default)
@@ -440,6 +464,23 @@ public class SleepSessionRepository : ISleepSessionRepository
         await ctx.ReleaseAsync<SleepSessionEntity>(RecordSelector.ForSource(source.ToString()), cancellationToken);
         return released;
     }
+
+    /// <inheritdoc />
+    public async Task<int> AllowDataSourceReimportAsync(
+        string dataSource, IAuditContext auditContext, string scope, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        var ctx = lease.Context;
+        var released = await ctx.AuditedAllowReimportAsync(
+            FromDataSource(ctx, dataSource), auditContext, scope, cancellationToken);
+        // A block does not keep the connector either: the release covers every session stored from an activity.
+        await ctx.ReleaseAsync<SleepSessionEntity>(
+            RecordSelector.ForSource(ActivityStateSpanMapper.StoredSleepSessionSource), cancellationToken);
+        return released;
+    }
+
+    private static IQueryable<SleepSessionEntity> FromDataSource(NocturneDbContext ctx, string dataSource) =>
+        ctx.SleepSessions.Where(s => s.DataSource == dataSource);
 
     private static IQueryable<SleepSessionEntity> FromSourceApp(
         NocturneDbContext ctx, SleepSource source, string sourceApp)

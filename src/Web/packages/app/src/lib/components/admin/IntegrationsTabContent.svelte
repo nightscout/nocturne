@@ -13,6 +13,7 @@
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
+  import { ConfirmRequest, ConfirmRequestDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Info from "@lucide/svelte/icons/info";
   import Bot from "@lucide/svelte/icons/bot";
@@ -137,10 +138,18 @@
     }
   }
 
+  const request = new ConfirmRequest();
+
   async function handleDelete(platform: PlatformSettingsSummary) {
     const category = platform.category ?? "";
     const displayName = platformCategoryName(category);
-    if (!confirm(`Remove all ${displayName} credentials? This cannot be undone.`)) return;
+    const confirmed = await request.ask({
+      title: `Remove all ${displayName} credentials?`,
+      description: "This cannot be undone.",
+      confirmLabel: "Remove",
+      destructive: true,
+    });
+    if (!confirmed) return;
 
     const state = states[category];
     if (!state) return;
@@ -309,3 +318,5 @@
     {/each}
   </div>
 </Tabs.Content>
+
+<ConfirmRequestDialog {request} />

@@ -115,7 +115,7 @@ public class NightscoutWriteBackUnauthorizedTests
 
         await sut.OnCreatedAsync(Entries());
 
-        _breaker.IsOpen(Tenant, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+        _breaker.IsWriteBackOpen(Tenant).Should().BeFalse();
     }
 
     [Fact]

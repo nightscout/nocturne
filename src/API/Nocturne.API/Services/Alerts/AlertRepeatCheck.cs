@@ -51,7 +51,10 @@ internal sealed class AlertRepeatCheck(
         }
     }
 
-    /// <param name="refused">The rules whose stored policy the engine refused in this check, each warned of once.</param>
+    /// <summary>
+    /// Repeats <paramref name="alert"/> when it is due. <paramref name="refused"/> collects the rules whose stored policy
+    /// the engine refused in this check, so that each is warned of once.
+    /// </summary>
     private async Task RepeatIfDueAsync(RepeatCandidate alert, HashSet<Guid> refused, CancellationToken ct)
     {
         if (AlertRenotify.FromStored(alert.Renotify) is not { } renotify)

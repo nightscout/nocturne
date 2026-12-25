@@ -1,4 +1,7 @@
-/** Tracker ages quoted here come from src/fixtures/features/trackers.json; re-capturing means re-reading them. */
+/**
+ * Tracker ages quoted here come from src/fixtures/features/trackers.json; re-capturing means
+ * re-reading them.
+ */
 const TABS = '[role="tablist"]';
 
 export default {
@@ -55,7 +58,10 @@ export default {
           note: "Then set the time. Type 6, and change the unit to hours.",
         },
         {
-          do: [{ click: '[data-testid="threshold-side-0"]' }, { click: '[role="option"][data-value="before"]' }],
+          do: [
+            { click: '[data-testid="threshold-side-0"]' },
+            { click: '[role="option"][data-value="before"]' },
+          ],
           note: "Count from the end: 6 hours before it ends.",
         },
         {

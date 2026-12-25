@@ -174,8 +174,8 @@ public sealed class ClockFaceDataService(
     /// <summary>
     /// Only what the forecast track draws, as <see cref="Drawn"/> does for the chart: each curve a
     /// chart's display mode draws, cut at the widest <see cref="ClockChartConfig.PredictionMinutes"/>
-    /// among the charts that draw it, counted from the minute the chart is drawn at, and the time they
-    /// start at. A point is kept when it falls at or before that moment, as the track keeps it. The
+    /// among the charts that draw it, counted from the minute the chart is drawn at, the time they
+    /// start at and whether they are an estimate. A point is kept when it falls at or before that moment, as the track keeps it. The
     /// loop's state behind the curves (IOB, COB, sensitivity, algorithm, the reading it started from)
     /// is not drawn and stays at its default.
     /// </summary>
@@ -202,6 +202,7 @@ public sealed class ClockFaceDataService(
         {
             Timestamp = forecast.Timestamp,
             IntervalMinutes = forecast.IntervalMinutes,
+            IsEstimate = forecast.IsEstimate,
             Predictions = new PredictionCurves
             {
                 Default = Cut(ForecastCurve.Default, forecast.Predictions.Default),
@@ -357,7 +358,9 @@ public sealed class ClockFaceDataService(
 
         try
         {
-            return await predictions.GetPredictionsAsync(profileId: null, asOf: null, ct);
+            var forecast = await predictions.GetPredictionsAsync(profileId: null, asOf: null, ct);
+            await predictions.MarkEstimateAsync(forecast, ct);
+            return forecast;
         }
         catch (InvalidOperationException ex)
         {
@@ -379,7 +382,7 @@ public sealed class ClockFaceDataService(
         var minutesFromStart = Math.Max(0, (now - forecast.Timestamp).TotalMinutes) + minutesAhead;
         var index = (int)Math.Round(minutesFromStart / interval, MidpointRounding.AwayFromZero);
         return curve is not null && index < curve.Count
-            ? new ClockForecastDto { MinutesAhead = minutesAhead, Mgdl = curve[index] }
+            ? new ClockForecastDto { MinutesAhead = minutesAhead, Mgdl = curve[index], IsEstimate = forecast.IsEstimate }
             : null;
     }
 

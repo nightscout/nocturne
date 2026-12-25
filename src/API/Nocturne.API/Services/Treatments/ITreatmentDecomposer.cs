@@ -69,7 +69,7 @@ internal interface ITreatmentDecomposer
     Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken ct = default);
 
@@ -114,6 +114,9 @@ internal interface ITreatmentDecomposer
 
     /// <inheritdoc cref="ITreatmentService.DeleteFromSourceAsync"/>
     Task<int> DeleteFromSourceAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>The rows <see cref="BulkDeleteAsync"/> would delete; none for a find it refuses.</summary>
+    Task<IReadOnlyList<StoredTreatmentRow>> GetRowsInWindowAsync(string? find, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetStoredIdsFromSourceAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> GetLegacyIdsFromSourceAsync(

@@ -90,6 +90,7 @@ public class ResponseCachePolicyTests
     [InlineData(typeof(StatisticsController), nameof(StatisticsController.GetPeriodComparison), 60)]
     [InlineData(typeof(StatisticsController), nameof(StatisticsController.GetWeekdayAverages), 60)]
     [InlineData(typeof(SensorIntegrityController), nameof(SensorIntegrityController.Analyze), 60)]
+    [InlineData(typeof(SensorIntegrityController), nameof(SensorIntegrityController.GetTrace), 60)]
     [InlineData(typeof(CgmComparisonController), nameof(CgmComparisonController.Compare), 60)]
     [InlineData(typeof(ChartDataController), nameof(ChartDataController.GetBasalSeries), 60)]
     public void ClampNarrowedReads_KeepTheirWindowInTheCallersCacheOnly(Type controller, string action, int seconds)

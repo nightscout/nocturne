@@ -23,6 +23,7 @@ public sealed record CustomReportSignalAvailability(
     [property: Required] IReadOnlyList<CustomReportSignalPresence> Signals);
 
 /// <summary>One signal's availability.</summary>
+/// <param name="Signal">The id of the signal in the workspace.</param>
 /// <param name="State">
 /// <c>data</c>: one of its sources has a record in the range the caller can read. <c>none</c>: none has.
 /// <c>noAccess</c>: the caller holds the scopes of none of its cells, or of none of its sources, so nothing was read.
@@ -33,6 +34,7 @@ public sealed record CustomReportSignalPresence([property: Required] string Sign
 /// Records a signal draws. Its query reads one indexed row at most, under the caller's own context, so row level
 /// security decides what it sees.
 /// </summary>
+/// <param name="Id">A name for the source, unique among <see cref="ReportDataSources"/>.</param>
 /// <param name="Scopes">
 /// The read scopes a caller must hold for the source to be asked about: those its records are served under, as the
 /// datasets that draw it check them. A signal may draw a source its own cell does not need (insulin on board draws
@@ -202,11 +204,13 @@ internal static class ReportDataSources
 /// <summary>Whether each workspace signal has data in a range, for the request's caller.</summary>
 public interface ICustomReportSignalAvailability
 {
+    /// <param name="hours">The length of the range, which ends now, in hours; brought within 1 and the longest range the workspace takes.</param>
     /// <param name="granted">
     /// The caller's read scopes: a signal none of whose cells they satisfy is not read, nor a source whose scopes they do
     /// not hold (<see cref="ReportDataSource.Scopes"/>).
     /// </param>
     /// <param name="historyClamped">The caller reads only the last 24 hours, so the range is cut to them as a run cuts it.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
     Task<CustomReportSignalAvailability> ForRangeAsync(int hours, IReadOnlySet<string> granted, bool historyClamped, CancellationToken cancellationToken);
 }
 

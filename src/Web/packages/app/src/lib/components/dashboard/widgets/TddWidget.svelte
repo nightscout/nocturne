@@ -7,6 +7,8 @@
   import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { StatisticsPart } from "#lib/api/index.js";
   import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
 
   // Toggle between the last 24 hours and the 90-day average
@@ -40,7 +42,9 @@
       {@const total = delivery?.tdd ?? 0}
       {@const carbs = view?.treatmentSummary?.dailyCarbs ?? 0}
 
-      {#if total > 0 || carbs > 0}
+      {#if view?.withheldParts?.includes(StatisticsPart.Treatments)}
+        <NotAvailable />
+      {:else if total > 0 || carbs > 0}
         {@const segmentData = [
           { key: "Bolus", value: bolus, color: "var(--iob-bolus)" },
           { key: "Auto", value: auto, color: "var(--iob-temporary)" },
@@ -97,8 +101,14 @@
         />
       {:else}
         <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
-          <p class="text-xs">
-            {showAverage ? "No data for 90-day average" : "No data in the last 24h"}
+          <p class="text-center text-xs">
+            {#if view?.hasSufficientData === false}
+              There are too few glucose readings to calculate the total daily dose
+            {:else if showAverage}
+              No data for 90-day average
+            {:else}
+              No data in the last 24h
+            {/if}
           </p>
         </div>
       {/if}

@@ -100,6 +100,7 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
             new { carbRatio = new[] { new { time = "00:00", value = 12 } } },
             new { sensitivity = new[] { new { time = "00:00", value = 50 } } },
             new { targetRange = new[] { new { time = "00:00", low = 100, high = 130 } } },
+            new { dia = 4.5 },
         ];
 
         foreach (var edit in edits)
@@ -115,9 +116,11 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
         ValueOf(NewestOf(summary, "basalSchedules", "Default")).Should().Be(0.9);
         ValueOf(NewestOf(summary, "carbRatioSchedules", "Default")).Should().Be(12);
         ValueOf(NewestOf(summary, "sensitivitySchedules", "Default")).Should().Be(50);
-        summary["carbRatioSchedules"]!.AsArray().Should().HaveCount(5);
+        summary["carbRatioSchedules"]!.AsArray().Should().HaveCount(6);
         ValueOf(summary["carbRatioSchedules"]!.AsArray()[^1]!.AsObject()).Should().Be(10);
         summary["defaultProfileName"]!.GetValue<string>().Should().Be("Default");
+        NewestOf(summary, "therapySettings", "Default")["dia"]!.GetValue<double>().Should().Be(4.5);
+        ActionTimeOf(summary).Should().Be(("Profile", 4.5));
 
         var document = await CurrentV1Async(CreateAuthenticatedClient());
         document["defaultProfile"]!.GetValue<string>().Should().Be("Default");
@@ -127,6 +130,37 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
         store["sens"]![0]!["value"]!.GetValue<double>().Should().Be(50);
         store["target_low"]![0]!["value"]!.GetValue<double>().Should().Be(100);
         store["target_high"]![0]!["value"]!.GetValue<double>().Should().Be(130);
+        store["dia"]!.GetValue<double>().Should().Be(4.5);
+
+        (await _person.PostAsJsonAsync("/api/v4/patient-record/insulins", new
+        {
+            name = "Rapid",
+            insulinCategory = "RapidActing",
+            role = "Bolus",
+            dia = 5.5,
+            isCurrent = true,
+            isPrimary = true,
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        ActionTimeOf(await SummaryAsync(_person)).Should().Be(("PrimaryInsulin", 5.5));
+    }
+
+    private static (string Source, double Hours) ActionTimeOf(JsonObject summary) =>
+        (summary["actionTime"]!["source"]!.GetValue<string>(), summary["actionTime"]!["hours"]!.GetValue<double>());
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2)]
+    public async Task AnActionTimeOfZeroOrLess_IsABadRequest(double dia)
+    {
+        await EnterAsync();
+
+        (await _person.PostAsJsonAsync("/api/v4/profile/edit", new
+        {
+            profileName = "Default",
+            versionId = NewestOf(await SummaryAsync(_person), "therapySettings", "Default")["id"]!.GetValue<string>(),
+            glucoseUnits = "mg/dl",
+            dia,
+        })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]

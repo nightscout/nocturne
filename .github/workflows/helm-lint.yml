@@ -7,6 +7,7 @@ on:
       - "deploy/helm/**"
       - "scripts/test-helm-bootstrap-password-handling.sh"
       - "docs/postgres/bootstrap-roles.sql"
+      - "src/Web/packages/app/entrypoint.sh"
       - ".github/workflows/helm-lint.yml"
       - ".github/workflows/helm-publish.yml"
   pull_request:
@@ -14,6 +15,7 @@ on:
       - "deploy/helm/**"
       - "scripts/test-helm-bootstrap-password-handling.sh"
       - "docs/postgres/bootstrap-roles.sql"
+      - "src/Web/packages/app/entrypoint.sh"
       - ".github/workflows/helm-lint.yml"
       - ".github/workflows/helm-publish.yml"
   workflow_dispatch:

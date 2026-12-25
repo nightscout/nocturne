@@ -12,10 +12,6 @@
   } = $props();
 </script>
 
-<span
-  bind:this={ref}
-  class={cn("text-xs text-muted-foreground", className)}
-  {...restProps}
->
+<span bind:this={ref} class={cn("text-xs text-muted-foreground", className)} {...restProps}>
   {@render children?.()}
 </span>

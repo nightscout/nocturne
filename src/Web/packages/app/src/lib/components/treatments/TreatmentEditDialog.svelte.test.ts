@@ -1,7 +1,7 @@
-import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 
 const { createInsulin } = vi.hoisted(() => ({ createInsulin: vi.fn() }));
 
@@ -21,11 +21,12 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
 }));
 
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
+import { BolusType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { toUpdateEntryInput } from "#routes/(authenticated)/reports/treatments/entry-request.js";
 
-async function renderDialog(record: EntryRecord | null, onSave = vi.fn()) {
-  await render(TreatmentEditDialog, {
+async function openWith(record: EntryRecord | null, onSave = vi.fn()) {
+  await renderDialog(TreatmentEditDialog, {
     props: { open: true, record, onClose: vi.fn(), onSave },
   });
   return onSave;
@@ -41,7 +42,7 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("titles an existing record as an edit and shows its carbs fields", async () => {
-    await renderDialog({
+    await openWith({
       kind: "carbs",
       data: { id: "c1", mills, carbs: 45, absorptionTime: 180, dataSource: "manual" },
     });
@@ -55,7 +56,7 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("titles a record without an id as an add", async () => {
-    await renderDialog({ kind: "carbs", data: { mills, carbs: 0 } });
+    await openWith({ kind: "carbs", data: { mills, carbs: 0 } });
 
     await expect.element(page.getByText("Add record")).toBeVisible();
     await expect.element(page.getByText("Log a new record.")).toBeVisible();
@@ -63,7 +64,7 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("saves the edited carbs fields", async () => {
-    const onSave = await renderDialog({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
+    const onSave = await openWith({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
 
     await page.getByLabelText("Absorption time (min)").fill("120");
     await page.getByRole("button", { name: "Save changes" }).click();
@@ -97,7 +98,7 @@ describe("TreatmentEditDialog", () => {
 
   it("links an unlinked bolus to the insulin chosen in the picker", async () => {
     insulinsCurrent = [fiasp, humalog];
-    const onSave = await renderDialog({
+    const onSave = await openWith({
       kind: "bolus",
       data: { id: "b1", mills, insulin: 2, insulinType: "FIASP" },
     });
@@ -121,7 +122,7 @@ describe("TreatmentEditDialog", () => {
 
   it("relinks a linked bolus to another insulin", async () => {
     insulinsCurrent = [fiasp, humalog];
-    const onSave = await renderDialog({
+    const onSave = await openWith({
       kind: "bolus",
       data: {
         id: "b1",
@@ -140,8 +141,32 @@ describe("TreatmentEditDialog", () => {
     expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-humalog" });
   });
 
+  it("shows the type of a stored bolus, and lets only a new one take another", async () => {
+    const reason = page.getByText("Nocturne cannot save a new type for a stored bolus.");
+    const { rerender } = await renderDialog(TreatmentEditDialog, {
+      props: {
+        open: true,
+        record: { kind: "bolus", data: { id: "b1", mills, insulin: 2, bolusType: BolusType.Dual } },
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+      },
+    });
+
+    const type = page.getByLabelText("Bolus type");
+    await expect.element(type).toHaveTextContent("Dual");
+    await expect.element(type).toBeDisabled();
+    await expect.element(type).toHaveAccessibleDescription(/cannot save a new type/);
+    await expect.element(reason).toBeVisible();
+
+    await rerender({
+      record: { kind: "bolus", data: { mills, insulin: 2, bolusType: BolusType.Dual } },
+    });
+    await expect.element(type).toBeEnabled();
+    await expect.element(reason).not.toBeInTheDocument();
+  });
+
   it("says no record is selected when given none", async () => {
-    await renderDialog(null);
+    await openWith(null);
 
     await expect.element(page.getByText("No record selected")).toBeVisible();
     await expect
@@ -150,7 +175,7 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("opens the add-insulin form from a bolus's insulin picker", async () => {
-    await renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+    await openWith({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
 
     await page.getByText("Select insulin...").click();
     await page.getByRole("option", { name: "Add new insulin..." }).click();
@@ -166,7 +191,7 @@ describe("TreatmentEditDialog", () => {
       status: 400,
       body: { message: "That insulin already exists" },
     });
-    await renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+    await openWith({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
 
     await page.getByText("Select insulin...").click();
     await page.getByRole("option", { name: "Add new insulin..." }).click();
@@ -182,7 +207,7 @@ describe("TreatmentEditDialog", () => {
 
   describe("the new insulin's action time", () => {
     async function openAddInsulin() {
-      await renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+      await openWith({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
       await page.getByText("Select insulin...").click();
       await page.getByRole("option", { name: "Add new insulin..." }).click();
       await page.getByText("Select category").click();

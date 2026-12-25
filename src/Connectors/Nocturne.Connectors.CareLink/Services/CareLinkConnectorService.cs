@@ -130,30 +130,34 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Resolves the offset the sync reads pump times with, and logs how it was found. Null when
-    ///     neither the payload's server time nor the tenant's time zone gives one: the records that
+    ///     neither the payload's two times nor the tenant's time zone gives one: the records that
     ///     carry a pump time are then not published, since any offset would be a guess, and the run
     ///     fails with the reason so the tenant's connector does not read as healthy.
     /// </summary>
     private async Task<CareLinkPumpOffset?> ResolvePumpOffsetAsync(
         CareLinkData data, SyncResult result, CancellationToken ct)
     {
+        var hasServerTime = CareLinkPumpOffset.HasServerTime(data.CurrentServerTime);
+        var pumpTimeReads = UploaderTimestamp.TryParse(data.MedicalDeviceTime, out _);
+        var missing = hasServerTime ? "pump time that reads" : "server time";
+
         (TenantZone? Zone, bool ReadFailed) tenantZone = (null, false);
-        if (!CareLinkPumpOffset.HasServerTime(data.CurrentServerTime))
+        if (hasServerTime != pumpTimeReads)
             tenantZone = await ReadTenantZoneAsync(ct);
 
         var offset = CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, tenantZone.Zone);
         if (offset is null)
         {
-            var reason = !UploaderTimestamp.TryParse(data.MedicalDeviceTime, out _)
+            var reason = !hasServerTime && !pumpTimeReads
                 ? "its pump time does not read"
                 : tenantZone.ReadFailed
                     ? "the tenant's time zone could not be read"
                     : "the tenant has no time zone for that time";
             _logger.LogWarning(
-                "[{ConnectorSource}] The CareLink payload has no server time and {Reason} (pump time '{PumpTime}'); skipping the records that carry a pump time",
-                ConnectorSource, reason, data.MedicalDeviceTime);
+                "[{ConnectorSource}] The CareLink payload has no {Missing} and {Reason}; skipping the records that carry a pump time",
+                ConnectorSource, missing, reason);
             result.Success = false;
-            result.Errors.Add($"The CareLink payload has no server time and {reason}, so the records that carry a pump time were not stored");
+            result.Errors.Add($"The CareLink payload has no {missing} and {reason}, so the records that carry a pump time were not stored");
             return null;
         }
 
@@ -162,8 +166,8 @@ public class CareLinkConnectorService
             ConnectorSource, offset.Ms / 60_000, offset.Source, offset.ResidualMinutes, data.PumpCommunicationState);
         if (offset.Source is CareLinkPumpOffsetSource.TenantZone)
             _logger.LogWarning(
-                "[{ConnectorSource}] The CareLink payload has no server time; its pump times were read with the tenant's time zone",
-                ConnectorSource);
+                "[{ConnectorSource}] The CareLink payload has no {Missing}; its pump times were read with the tenant's time zone",
+                ConnectorSource, missing);
         return offset;
     }
 
@@ -202,15 +206,7 @@ public class CareLinkConnectorService
             if (response.IsSuccessStatusCode)
                 return await DeserializeResponseAsync<CareLinkUserInfo>(response, cancellationToken);
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch user info", ConnectorSource);
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch user info", ConnectorSource);
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch user info", ConnectorSource);
         }
@@ -230,31 +226,9 @@ public class CareLinkConnectorService
         SyncResult result,
         CancellationToken cancellationToken)
     {
-        CareLinkData? data;
-        try
-        {
-            data = isCarePartner
-                ? await FetchAsCarePartnerAsync(config, cancellationToken)
-                : await FetchAsPatientAsync(config, userInfo, cancellationToken);
-        }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogError(ex, "[{ConnectorSource}] Failed to fetch CareLink data", ConnectorSource);
-            RecordError(result, ex, $"Data fetch failed: {ex.Message}");
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogError(ex, "[{ConnectorSource}] Failed to fetch CareLink data", ConnectorSource);
-            RecordError(result, ex, $"Data fetch failed: {ex.Message}");
-            return null;
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogError(ex, "[{ConnectorSource}] Failed to fetch CareLink data", ConnectorSource);
-            RecordError(result, ex, $"Data fetch failed: {ex.Message}");
-            return null;
-        }
+        var data = isCarePartner
+            ? await FetchAsCarePartnerAsync(config, cancellationToken)
+            : await FetchAsPatientAsync(config, userInfo, cancellationToken);
 
         if (data == null)
         {
@@ -539,7 +513,9 @@ public class CareLinkConnectorService
 
         try
         {
-            var iana = CareLinkTimezoneResolver.ResolveIana(data.ClientTimeZoneName);
+            var pumpOffset = CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, tenantZone: null);
+            var iana = CareLinkTimezoneResolver.ResolveIana(
+                data.ClientTimeZoneName, pumpOffset?.Ms, data.CurrentServerTime);
             if (iana is null)
             {
                 if (!string.IsNullOrWhiteSpace(data.ClientTimeZoneName))
@@ -633,23 +609,15 @@ public class CareLinkConnectorService
             var monitorResponse = await AuthenticatedGetAsync(
                 $"https://{host}{CareLinkConstants.Endpoints.MonitorData}", ct);
             if (monitorResponse.IsSuccessStatusCode)
-                return await DeserializeResponseAsync<CareLinkData>(monitorResponse, ct);
+                return await ReadDataAsync(monitorResponse, ct);
 
             NoteEndpointFailure(ConnectorFaults.ReasonOf(monitorResponse.StatusCode));
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogDebug(ex, "[{ConnectorSource}] Monitor endpoint unavailable", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogDebug(ex, "[{ConnectorSource}] Monitor endpoint unavailable", ConnectorSource);
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogDebug(ex, "[{ConnectorSource}] Monitor endpoint unavailable", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
+            if (ex is not JsonException)
+                NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
         }
 
         return null;
@@ -665,6 +633,30 @@ public class CareLinkConnectorService
         if (cause is not null && RequestFailure == ConnectorSyncReason.FetchFailed)
             NoteRequestFailure(cause);
     }
+
+    /// <summary>
+    ///     Reads a data payload without the null elements of its arrays, so <see cref="HasReadings"/> and the
+    ///     mappers see records only.
+    /// </summary>
+    private async Task<CareLinkData?> ReadDataAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var data = await DeserializeResponseAsync<CareLinkData>(response, ct);
+        if (data is null)
+            return null;
+
+        data.Sgs = NonNull(data.Sgs, "sensor glucose");
+        data.Markers = NonNull(data.Markers, "marker");
+        if (data.NotificationHistory is { } history)
+        {
+            history.ActiveNotifications = NonNull(history.ActiveNotifications, "active notification");
+            history.ClearedNotifications = NonNull(history.ClearedNotifications, "cleared notification");
+        }
+
+        return data;
+    }
+
+    private List<T> NonNull<T>(List<T>? records, string recordType) where T : class =>
+        [.. ConnectorFaults.NonNullRecords(records, _logger, ConnectorSource, recordType)];
 
     private static bool HasReadings(CareLinkData? data) =>
         data?.Sgs?.Count > 0 || data?.LastSG != null;
@@ -713,21 +705,9 @@ public class CareLinkConnectorService
                 return null;
             }
 
-            return await DeserializeResponseAsync<CareLinkData>(response, ct);
+            return await ReadDataAsync(response, ct);
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogDebug(ex, "[{ConnectorSource}] BLE endpoint fetch failed", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogDebug(ex, "[{ConnectorSource}] BLE endpoint fetch failed", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogDebug(ex, "[{ConnectorSource}] BLE endpoint fetch failed", ConnectorSource);
             NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
@@ -753,21 +733,9 @@ public class CareLinkConnectorService
                 return null;
             }
 
-            return await DeserializeResponseAsync<CareLinkData>(response, ct);
+            return await ReadDataAsync(response, ct);
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Connect endpoint failed", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Connect endpoint failed", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Connect endpoint failed", ConnectorSource);
             NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
@@ -803,22 +771,12 @@ public class CareLinkConnectorService
                 if (response.IsSuccessStatusCode)
                 {
                     _cachedBleVersion = version;
-                    return await DeserializeResponseAsync<CareLinkData>(response, ct);
+                    return await ReadDataAsync(response, ct);
                 }
 
                 NoteEndpointFailure(ConnectorFaults.ReasonOf(response.StatusCode));
             }
-            catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-            {
-                _logger.LogDebug(ex, "[{ConnectorSource}] Versioned endpoint {Version} failed", ConnectorSource, version);
-                NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            }
-            catch (JsonException ex)
-            {
-                _logger.LogDebug(ex, "[{ConnectorSource}] Versioned endpoint {Version} failed", ConnectorSource, version);
-                NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
             {
                 _logger.LogDebug(ex, "[{ConnectorSource}] Versioned endpoint {Version} failed", ConnectorSource, version);
                 NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
@@ -851,8 +809,9 @@ public class CareLinkConnectorService
                 return null;
             }
 
-            var patients = await DeserializeResponseAsync<List<CareLinkPatientLink>>(response, ct);
-            if (patients == null || patients.Count == 0)
+            var patients = NonNull(
+                await DeserializeResponseAsync<List<CareLinkPatientLink>>(response, ct), "linked patient");
+            if (patients.Count == 0)
             {
                 _logger.LogWarning("[{ConnectorSource}] No linked patients found", ConnectorSource);
                 return null;
@@ -869,19 +828,7 @@ public class CareLinkConnectorService
                 string.Join(", ", patients.Select(p => p.Username)));
             return null;
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
             NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));

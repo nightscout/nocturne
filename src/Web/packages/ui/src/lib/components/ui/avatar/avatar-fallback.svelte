@@ -9,8 +9,8 @@
     ...restProps
   }: AvatarPrimitive.FallbackProps & {
     /**
-     * primary: a person's initials, tinted with the primary colour.
-     * wash: initials over a painted wash the caller places inside; the fallback is its positioning context.
+     * primary: a person's initials, tinted with the primary colour. wash: initials over a painted
+     * wash the caller places inside; the fallback is its positioning context.
      */
     variant?: "default" | "primary" | "wash";
   } = $props();

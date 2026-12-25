@@ -133,9 +133,14 @@ public record MemberHistoryActor(MemberHistoryActorKind Kind, Guid? SubjectId, s
 /// One change to a member's access. A field is null when it does not apply to the kind or the row
 /// no longer records it.
 /// </summary>
+/// <param name="Id">The id of the row the change was read from.</param>
 /// <param name="At">When the change was recorded.</param>
+/// <param name="Kind">What the change did.</param>
 /// <param name="Member">The member the change was made to. Null for a change to a role's permissions, a team's access or its switch.</param>
+/// <param name="Actor">Who made the change.</param>
 /// <param name="Role">The role as recorded: its slug, for a member's role and for a tenant role's permission change.</param>
+/// <param name="Permission">The permission given or taken, for a change of one permission.</param>
+/// <param name="HistoryLimit">The limit in force after the change.</param>
 /// <param name="Gained">The permissions a role's change added.</param>
 /// <param name="Lost">The permissions a role's change removed.</param>
 /// <param name="AccessEndsAt">The instant a member's access ends after an <see cref="MemberHistoryKind.AccessEndSet"/> change, or a team's access ends, in UTC.</param>

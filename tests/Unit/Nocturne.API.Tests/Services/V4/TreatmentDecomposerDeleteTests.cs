@@ -558,13 +558,13 @@ public class TreatmentDecomposerDeleteTests : IDisposable
     /// evaluated and a table that lost nothing moves no fact.
     /// </summary>
     [Fact]
-    public async Task BulkDelete_AnnouncesEveryTableThatLostRowsOnceNamingNoRecord()
+    public async Task BulkDelete_AnnouncesEveryTableThatLostRowsOnceNamingItsRecords()
     {
         SeedEveryTable();
 
         await BulkDeleteAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly([.. DecomposedModels, typeof(StateSpan)]);
+        _published.ShouldHaveDeletedOneOfEach([.. DecomposedModels, typeof(StateSpan)]);
     }
 
     [Fact]
@@ -578,7 +578,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
 
         await BulkDeleteAsync(_userAuditContext);
 
-        _published.ShouldHaveAnnouncedOnly(typeof(Nocturne.Core.Models.V4.Bolus));
+        _published.ShouldHaveDeletedOneOfEach(typeof(Nocturne.Core.Models.V4.Bolus));
     }
 
     /// <summary>

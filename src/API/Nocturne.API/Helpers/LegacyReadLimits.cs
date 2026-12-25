@@ -96,6 +96,9 @@ public static class LegacyReadLimits
     public static int ClampMergedPage(int count, int skip) =>
         Math.Min(count, MaxMergedCount - Math.Min(skip, MaxMergedCount));
 
+    /// <summary>The treatments a read returns when it names no count: more when it searches.</summary>
+    public static int DefaultTreatmentCount(string? find) => string.IsNullOrEmpty(find) ? 100 : 1000;
+
     /// <summary>
     /// Clamp a caller-supplied v1 <c>count</c> to <see cref="MaxCount"/>.
     /// </summary>

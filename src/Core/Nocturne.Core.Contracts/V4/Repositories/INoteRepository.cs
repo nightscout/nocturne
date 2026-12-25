@@ -16,16 +16,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IV4Repository{T}"/>
 public interface INoteRepository : ILegacyKeyedRepository<Note>, ISyncKeyedRepository<Note>, IRepeatableCreateRepository<Note>
 {
-    /// <summary>
-    /// Retrieve a page of <see cref="Note"/> records filtered by time range, device, source, and origin.
-    /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
+    /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<Note>> GetAsync(
         DateTime? from,
         DateTime? to,
@@ -37,9 +28,10 @@ public interface INoteRepository : ILegacyKeyedRepository<Note>, ISyncKeyedRepos
         CancellationToken ct = default
     );
 
-    /// <summary>Delete <see cref="Note"/> records matching the given data source and sync identifier.</summary>
-    /// <param name="dataSource">The external data source name.</param>
-    /// <param name="syncIdentifier">The external sync identifier (e.g., UUID from the uploading system).</param>
+    /// <summary>
+    /// Delete <see cref="Note"/> records matching the given data source and sync identifier (the uploading system's
+    /// own, such as a UUID).
+    /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
@@ -53,7 +45,6 @@ public interface INoteRepository : ILegacyKeyedRepository<Note>, ISyncKeyedRepos
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>Retrieve all <see cref="Note"/> records sharing the same correlation identifier.</summary>
-    /// <param name="correlationId">Correlation ID linking related records.</param>
     Task<IEnumerable<Note>> GetByCorrelationIdAsync(
         Guid correlationId,
         CancellationToken ct = default

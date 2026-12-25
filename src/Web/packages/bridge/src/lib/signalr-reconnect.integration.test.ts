@@ -28,10 +28,8 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
         negotiateVersion: 1,
         connectionId: req.url,
         connectionToken: "test-token",
-        availableTransports: [
-          { transport: "WebSockets", transferFormats: ["Text"] },
-        ],
-      }),
+        availableTransports: [{ transport: "WebSockets", transferFormats: ["Text"] }],
+      })
     );
   });
   const sockets = new WebSocketServer({ server: http });
@@ -57,7 +55,7 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
               type: 3,
               invocationId: message.invocationId,
               result: { success: true, collections: [] },
-            }) + "\x1e",
+            }) + "\x1e"
           );
         }
       }
@@ -66,43 +64,30 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   const downstream = createServer();
-  const relay = new SocketIOServer(
-    downstream,
-    {},
-    "nocturne.test",
-    "test",
-    "test-key",
-    url,
-  );
+  const relay = new SocketIOServer(downstream, {}, "nocturne.test", "test", "test-key", url);
   relay.isCurrentTenant = async (_slug, id) => id === TENANT_ID;
   relay.holdsTenantNow = (_slug, id) => id === TENANT_ID;
   await relay.start();
-  await new Promise<void>((resolve) =>
-    downstream.listen(0, "127.0.0.1", resolve),
-  );
-  const consumer = connectClient(
-    `http://127.0.0.1:${(downstream.address() as AddressInfo).port}`,
-    {
-      autoConnect: false,
-      transports: ["websocket"],
-      extraHeaders: { "X-Forwarded-Host": "test.nocturne.test" },
-      auth: {
-        token: signHandshakeTicket("test-key", "test.nocturne.test", TENANT_ID, {
-          tenantRelay: true,
-          categories: ["entries"],
-          historyClamped: false,
-        }),
-      },
+  await new Promise<void>((resolve) => downstream.listen(0, "127.0.0.1", resolve));
+  const consumer = connectClient(`http://127.0.0.1:${(downstream.address() as AddressInfo).port}`, {
+    autoConnect: false,
+    transports: ["websocket"],
+    extraHeaders: { "X-Forwarded-Host": "test.nocturne.test" },
+    auth: {
+      token: signHandshakeTicket("test-key", "test.nocturne.test", TENANT_ID, {
+        tenantRelay: true,
+        categories: ["entries"],
+        historyClamped: false,
+      }),
     },
-  );
+  });
   const received = {
     create: vi.fn(),
     urgent_alarm: vi.fn(),
     clear_alarm: vi.fn(),
     configChanged: vi.fn(),
   };
-  for (const [event, handler] of Object.entries(received))
-    consumer.on(event, handler);
+  for (const [event, handler] of Object.entries(received)) consumer.on(event, handler);
   const translator = new MessageTranslator(relay, "test");
   const handleAnnouncement = vi.spyOn(translator, "handleAnnouncement");
   const handleNotification = vi.spyOn(translator, "handleNotification");
@@ -117,9 +102,7 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
   });
   const emit = (hub: string, target: string, payload: object) => {
     for (const socket of active.get(hub) ?? []) {
-      socket.send(
-        JSON.stringify({ type: 1, target, arguments: [payload] }) + "\x1e",
-      );
+      socket.send(JSON.stringify({ type: 1, target, arguments: [payload] }) + "\x1e");
     }
   };
   try {
@@ -146,7 +129,7 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
           "/hubs/data:Subscribe",
           "/hubs/alarms:Subscribe",
           "/hubs/config:SubscribeAll",
-        ]),
+        ])
       );
     });
     emit("/hubs/data", "create", {
@@ -174,14 +157,12 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
     emit("/hubs/config", "configChanged", { key: "threshold" });
     await vi.waitFor(() => {
       expect(received.create).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ colName: "entries", doc: { sgv: 120 } }),
+        expect.objectContaining({ colName: "entries", doc: { sgv: 120 } })
       );
       expect(received.urgent_alarm).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ level: 2, message: "HIGH" }),
+        expect.objectContaining({ level: 2, message: "HIGH" })
       );
-      expect(received.clear_alarm).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining(clear),
-      );
+      expect(received.clear_alarm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(clear));
       expect(handleAnnouncement).toHaveBeenCalledExactlyOnceWith(announcement);
       expect(handleNotification).toHaveBeenCalledExactlyOnceWith({
         ...announcement,
@@ -193,8 +174,7 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
     });
 
     available = false;
-    for (const connections of active.values())
-      for (const socket of connections) socket.terminate();
+    for (const connections of active.values()) for (const socket of connections) socket.terminate();
     await vi.waitFor(() => expect(client.isConnected()).toBe(false));
     await client.disconnect();
     const attemptsAtShutdown = negotiations;
@@ -204,8 +184,7 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
     consumer.disconnect();
     await client.disconnect();
     await relay.stop();
-    for (const connections of active.values())
-      for (const socket of connections) socket.terminate();
+    for (const connections of active.values()) for (const socket of connections) socket.terminate();
     await new Promise<void>((resolve) => sockets.close(() => resolve()));
     await new Promise<void>((resolve) => http.close(() => resolve()));
   }

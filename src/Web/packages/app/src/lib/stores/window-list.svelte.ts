@@ -15,8 +15,11 @@ export interface WindowListOptions<T> {
   name: string;
   /** The most rows the list holds, and the most a read asks for. */
   cap: number;
-  /** Answers the newest rows between two ISO times, at most `limit` of them. */
-  read(from: string, to: string, limit: number): Promise<T[]>;
+  /**
+   * Answers the newest rows between two ISO times, at most `limit` of them, or that the reader may
+   * not see any, which is the same as a refusal.
+   */
+  read(from: string, to: string, limit: number): Promise<T[] | "refused">;
   /**
    * The read a list starts from, or starts again from, where it is not {@link read} over the last
    * day. `from` gives the start of the first one.
@@ -94,8 +97,11 @@ export abstract class WindowList<T extends { mills?: number }> {
     return this.gap !== null;
   }
 
-  /** Whether the latest read was refused, so asking again soon is of no use. */
-  refused = false;
+  /**
+   * Whether the latest read was refused. Asking again soon is then of no use, and an empty list
+   * does not say that there are no rows.
+   */
+  refused = $state(false);
 
   /** When the latest read that answered was asked for; null until one answers. */
   private coveredTo: number | null = null;

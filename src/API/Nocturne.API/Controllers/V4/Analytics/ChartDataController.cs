@@ -127,7 +127,9 @@ public class ChartDataController : ControllerBase
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;
 
-        return Ok(await _chartDataService.GetBasalSeriesWithAxisAsync(startTime, endTime, cancellationToken));
+        var response = await _chartDataService.GetBasalSeriesWithAxisAsync(startTime, endTime, cancellationToken);
+        response.Points = ChartDataReadScopeGuard.NarrowBasalSeries(response.Points, HttpContext.GetGrantedScopes());
+        return Ok(response);
     }
 
     /// <summary>

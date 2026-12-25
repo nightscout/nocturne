@@ -58,8 +58,22 @@ public class PreBolusSplitTests
         PreBolusSplit.Split(Meal(insulin, preBolus: 15), meal => meal.Id = "m1").Should().HaveCount(records);
 
     [Theory]
+    [InlineData(1440d)]
+    [InlineData(-1440d)]
+    public void Carbs_eaten_up_to_a_whole_day_from_the_bolus_are_stored_at_the_time_they_were_eaten(double preBolus)
+    {
+        var records = PreBolusSplit.Split(Meal(insulin: 2, preBolus), meal => meal.Id = "m1");
+
+        records.Select(r => (r.Mills, r.Insulin, r.Carbs)).Should().Equal(
+            (1_790_000_000_000, 2d, null),
+            (1_790_000_000_000 + (long)preBolus * 60_000, null, 30d));
+    }
+
+    [Theory]
     [InlineData(2d, null)]
     [InlineData(2d, 0d)]
+    [InlineData(2d, 1441d)]
+    [InlineData(2d, -1441d)]
     public void A_meal_split_does_not_change_is_compared_as_sent(double? insulin, double? preBolus)
     {
         var meal = Meal(insulin, preBolus);

@@ -745,16 +745,15 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// one, and leaving it would keep publicly-obtainable credentials alive against that
     /// tenant across every reset. That holds for an owner's membership too, so the removal
     /// does not refuse a last owner. It holds the owner lock of each tenant and names the
-    /// ones it leaves without an owner, which is logged.
+    /// ones it leaves without an owner, which is logged. <paramref name="leftOwnerless"/> is not
+    /// logged: it is the site of a demo clinic person whose owner this is, left without an owner
+    /// on purpose.
     /// </para>
     /// <para>
     /// <c>subjects</c> and <c>tenant_members</c> are not tenant-scoped, so these reads see
     /// every tenant — which is what makes the cleanup complete.
     /// </para>
     /// </remarks>
-    /// <param name="leftOwnerless">
-    /// The site of a demo clinic person whose owner this is: it is left without an owner on purpose, so it is not logged.
-    /// </param>
     private async Task RetireDemoSubjectAsync(Guid? subjectId, CancellationToken ct, Guid? leftOwnerless = null)
     {
         if (subjectId is null)

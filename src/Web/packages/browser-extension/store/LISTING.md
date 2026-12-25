@@ -51,17 +51,17 @@ Upload `artifacts/nocturne-chrome-<version>.zip`.
 
 ### Store listing
 
-| Field                | Value                                                     |
-| -------------------- | --------------------------------------------------------- |
-| Category             | Lifestyle, or Productivity if the dashboard has no better fit |
-| Language             | English (United States)                                   |
-| Store icon (128x128) | `static/icons/icon-128.png`                               |
+| Field                | Value                                                                 |
+| -------------------- | --------------------------------------------------------------------- |
+| Category             | Lifestyle, or Productivity if the dashboard has no better fit         |
+| Language             | English (United States)                                               |
+| Store icon (128x128) | `static/icons/icon-128.png`                                           |
 | Screenshots          | `images/screenshot-popup.png`, `images/screenshot-options-chrome.png` |
-| Small promo tile     | `images/promo-small.png`                                  |
-| Official URL         | getnocturne.dev, once the domain is verified in Search Console |
-| Homepage URL         | https://getnocturne.dev/docs/browser-extension            |
-| Support URL          | https://github.com/nightscout/nocturne/issues             |
-| Mature content       | No                                                        |
+| Small promo tile     | `images/promo-small.png`                                              |
+| Official URL         | getnocturne.dev, once the domain is verified in Search Console        |
+| Homepage URL         | https://getnocturne.dev/docs/browser-extension                        |
+| Support URL          | https://github.com/nightscout/nocturne/issues                         |
+| Mature content       | No                                                                    |
 
 ### Privacy practices
 
@@ -72,13 +72,13 @@ Upload `artifacts/nocturne-chrome-<version>.zip`.
 
 **Permission justifications:**
 
-| Permission | Justification |
-| ---------- | ------------- |
-| `storage` | Keeps the address of the connected Nocturne site, its sign-in tokens, the display settings that the site sends, and the person's three notification and toolbar settings. |
-| `alarms` | Wakes the background service worker once a minute to reconnect to the site and get the notifications and alerts that it missed. |
-| `notifications` | Shows the alerts and notifications from the person's Nocturne site as browser notifications, with buttons to acknowledge an alert. |
+| Permission                                                                 | Justification                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storage`                                                                  | Keeps the address of the connected Nocturne site, its sign-in tokens, the display settings that the site sends, and the person's three notification and toolbar settings.                                                                                                             |
+| `alarms`                                                                   | Wakes the background service worker once a minute to reconnect to the site and get the notifications and alerts that it missed.                                                                                                                                                       |
+| `notifications`                                                            | Shows the alerts and notifications from the person's Nocturne site as browser notifications, with buttons to acknowledge an alert.                                                                                                                                                    |
 | Host permission (`optional_host_permissions`: `https://*/*`, `http://*/*`) | Each person hosts their own Nocturne site, at an address that is different for each person. The extension asks for access to one site, the one that the person types, when they connect it. It gets no access to any other site. `http://` is for a site on the person's own network. |
-| Remote code | No. All code is in the package. |
+| Remote code                                                                | No. All code is in the package.                                                                                                                                                                                                                                                       |
 
 **Data usage:** select these types of data:
 
@@ -114,19 +114,19 @@ it.
 
 ### Listing
 
-| Field          | Value |
-| -------------- | ----- |
-| Add-on URL     | `nocturne` |
+| Field          | Value                                                                                                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add-on URL     | `nocturne`                                                                                                                                                                                                                |
 | Summary        | (250 characters at most) Your current glucose on the toolbar, with the alerts and notifications from your own Nocturne site as Firefox notifications. Connect with a short code. The add-on sends data only to your site. |
-| Description    | The long description above |
-| Categories     | Alerts & Updates |
-| Tags           | diabetes, glucose, cgm, nightscout, health |
-| Support site   | https://github.com/nightscout/nocturne/issues |
-| Homepage       | https://getnocturne.dev/docs/browser-extension |
-| License        | GNU Affero General Public License v3.0 |
-| Privacy policy | The text of https://getnocturne.dev/docs/browser-extension-privacy |
-| Icon           | `static/icons/icon-128.png` |
-| Screenshots    | `images/screenshot-popup.png`, `images/screenshot-options-firefox.png` |
+| Description    | The long description above                                                                                                                                                                                                |
+| Categories     | Alerts & Updates                                                                                                                                                                                                          |
+| Tags           | diabetes, glucose, cgm, nightscout, health                                                                                                                                                                                |
+| Support site   | https://github.com/nightscout/nocturne/issues                                                                                                                                                                             |
+| Homepage       | https://getnocturne.dev/docs/browser-extension                                                                                                                                                                            |
+| License        | GNU Affero General Public License v3.0                                                                                                                                                                                    |
+| Privacy policy | The text of https://getnocturne.dev/docs/browser-extension-privacy                                                                                                                                                        |
+| Icon           | `static/icons/icon-128.png`                                                                                                                                                                                               |
+| Screenshots    | `images/screenshot-popup.png`, `images/screenshot-options-firefox.png`                                                                                                                                                    |
 
 ### Data collection
 

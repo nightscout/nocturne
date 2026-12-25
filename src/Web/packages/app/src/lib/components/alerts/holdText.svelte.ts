@@ -56,7 +56,7 @@ function factName(fact: KnownFact): string {
     case "transmitter":
       return "Transmitter data";
     case "state_spans":
-      return "Pump mode and override data";
+      return "Pump mode, override and other state data";
     case "device_ages":
       return "Site and sensor change data";
     case "trackers":

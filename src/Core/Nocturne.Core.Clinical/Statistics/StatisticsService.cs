@@ -2,6 +2,7 @@ using System.Globalization;
 using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Schedules;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Repositories;
@@ -163,7 +164,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <summary>
-    /// Calculate Glycemic Risk Index (GRI) - composite risk score from 0-100
+    /// Calculate Glycemia Risk Index (GRI) - composite risk score from 0-100
     /// Based on: Klonoff DC, et al. J Diabetes Sci Technol. 2023
     /// Hypo component = VLow% + (0.8 × Low%), Hyper component = VHigh% + (0.5 × High%)
     /// Formula: GRI = (3.0 × Hypo) + (1.6 × Hyper)
@@ -174,7 +175,6 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     {
         var percentages = timeInRange.Percentages;
 
-        // Consensus component definitions and their GRI weights
         const double lowWeight = 0.8;
         const double highWeight = 0.5;
         const double hypoWeight = 3.0;
@@ -802,6 +802,17 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         };
     }
 
+    /// <inheritdoc/>
+    public BasicGlucoseStats CalculateBasicStats(IReadOnlyCollection<SensorGlucose> readings)
+    {
+        var stats = CalculateBasicStats(ExtractGlucoseValues(readings));
+        SensorRangeSide? SideAt(double mgdl) =>
+            readings.FirstOrDefault(r => r.Mgdl == mgdl && r.OutsideSensorRange is not null)?.OutsideSensorRange;
+        stats.MinOutsideSensorRange = SideAt(stats.Min);
+        stats.MaxOutsideSensorRange = SideAt(stats.Max);
+        return stats;
+    }
+
     /// <summary>
     /// Calculate the mean (average) of a collection of values
     /// </summary>
@@ -869,18 +880,22 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var mean = valuesList.Average();
 
+        // CONGA, the lability index, GVI and the fluctuation figures compare readings in time, and would
+        // count the step between two sources' readings of one moment as a change of glucose.
+        var instants = GlucoseCadence.Instants(InTimeOrder(entriesList.Where(e => e.Mills > 0)), Consensus);
+
         var mage = CalculateMAGE(valuesList);
-        var conga = CalculateCONGA(valuesList, 2);
+        var conga = CalculateCONGA(instants, hours: 2);
         var adrr = CalculateADRR(entriesList, timeZone);
-        var labilityIndex = CalculateLabilityIndex(entriesList);
+        var labilityIndex = CalculateLabilityIndex(instants);
         var jIndex = CalculateJIndex(valuesList, mean);
         var hbgi = CalculateHBGI(valuesList);
         var lbgi = CalculateLBGI(valuesList);
-        var gvi = CalculateGVI(entriesList);
+        var gvi = CalculateGVI(instants);
         var pgs = CalculatePGS(CalculateTimeInRange(entriesList).Percentages.Target, gvi, mean);
 
         // Calculate Mean Total Daily Change and Time in Fluctuation
-        var (meanTotalDailyChange, timeInFluctuation) = CalculateFluctuationMetrics(entriesList);
+        var (meanTotalDailyChange, timeInFluctuation) = CalculateFluctuationMetrics(instants);
 
         return new GlycemicVariability
         {
@@ -925,31 +940,23 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <summary>
     /// Calculate Mean Total Daily Change and Time in Fluctuation metrics
     /// </summary>
-    private (double MeanTotalDailyChange, double TimeInFluctuation) CalculateFluctuationMetrics(
-        IReadOnlyList<SensorGlucose> entries
+    private static (double MeanTotalDailyChange, double TimeInFluctuation) CalculateFluctuationMetrics(
+        List<SensorGlucose> instants
     )
     {
-        if (entries.Count < 2)
-        {
-            return (0, 0);
-        }
-
-        // Sort entries by time
-        var sortedEntries = InTimeOrder(entries.Where(e => e.Mgdl > 0 && e.Mills > 0));
-
-        if (sortedEntries.Count < 2)
+        if (instants.Count < 2)
         {
             return (0, 0);
         }
 
         double totalChange = 0;
         int fluctuationCount = 0;
-        int totalReadings = sortedEntries.Count;
+        int totalReadings = instants.Count;
 
-        for (int i = 1; i < sortedEntries.Count; i++)
+        for (int i = 1; i < instants.Count; i++)
         {
-            var prev = sortedEntries[i - 1];
-            var curr = sortedEntries[i];
+            var prev = instants[i - 1];
+            var curr = instants[i];
 
             var prevGlucose = prev.Mgdl;
             var currGlucose = curr.Mgdl;
@@ -966,8 +973,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         }
 
         // Calculate number of days in dataset
-        var firstTime = sortedEntries.First().Mills;
-        var lastTime = sortedEntries.Last().Mills;
+        var firstTime = instants.First().Mills;
+        var lastTime = instants.Last().Mills;
         var numDays = Math.Max(1, (lastTime - firstTime) / (24.0 * 60 * 60 * 1000));
 
         var meanTotalDailyChange = totalChange / numDays;
@@ -1027,31 +1034,32 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <summary>
-    /// Calculate CONGA (Continuous Overlapping Net Glycemic Action)
-    /// Standard deviation of summated difference between current observation and previous observation
+    /// Continuous overlapping net glycemic action (McDonnell et al., Diabetes Technol Ther 2005;7:253): the standard
+    /// deviation of the differences between readings <paramref name="hours"/> apart, zero for fewer than two such pairs.
+    /// The partner of a reading is the one nearest to that lag, within half of
+    /// <see cref="GlucoseCadence.DefaultCadenceMinutes"/>, so a reading whose partner is lost in a gap is left out.
     /// </summary>
-    /// <param name="values">Collection of glucose values</param>
-    /// <param name="hours">Number of hours for the window</param>
-    /// <returns>CONGA value, or 0 if insufficient data</returns>
-    private double CalculateCONGA(IEnumerable<double> values, int hours = 2)
+    private static double CalculateCONGA(List<SensorGlucose> readings, int hours)
     {
-        var valuesList = values.ToList();
-        const int interval = 5; // 5-minute intervals
-        var pointsPerHour = 60 / interval;
-        var windowSize = hours * pointsPerHour;
-
-        if (valuesList.Count < windowSize)
-            return 0;
+        const double toleranceMs = GlucoseCadence.DefaultCadenceMinutes / 2 * 60_000;
+        var lagMs = hours * 3_600_000L;
 
         var differences = new List<double>();
-        for (int i = 0; i <= valuesList.Count - windowSize; i++)
+        var partner = 0;
+        foreach (var reading in readings)
         {
-            var diff = valuesList[i + windowSize - 1] - valuesList[i];
-            differences.Add(Math.Pow(diff, 2));
+            var target = reading.Mills + lagMs;
+            while (partner + 1 < readings.Count
+                && Math.Abs(readings[partner + 1].Mills - target) < Math.Abs(readings[partner].Mills - target))
+            {
+                partner++;
+            }
+
+            if (Math.Abs(readings[partner].Mills - target) <= toleranceMs)
+                differences.Add(readings[partner].Mgdl - reading.Mgdl);
         }
 
-        var meanSquaredDiff = differences.Average();
-        return Math.Sqrt(meanSquaredDiff);
+        return GlucoseStatistics.StandardDeviation(differences);
     }
 
     /// <summary>
@@ -1093,23 +1101,22 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <summary>
     /// Calculate Lability Index
     /// </summary>
-    /// <param name="entries">Collection of glucose entries with timestamps</param>
-    /// <returns>Lability Index value, or 0 for fewer than two entries</returns>
-    private double CalculateLabilityIndex(IEnumerable<SensorGlucose> entries)
+    /// <param name="instants">One reading per moment, in time order</param>
+    /// <returns>Lability Index value, or 0 for fewer than two moments</returns>
+    private static double CalculateLabilityIndex(List<SensorGlucose> instants)
     {
-        var entriesList = entries.ToList();
-        if (entriesList.Count < 2)
+        if (instants.Count < 2)
             return 0;
 
         double totalChange = 0;
-        for (int i = 1; i < entriesList.Count; i++)
+        for (int i = 1; i < instants.Count; i++)
         {
-            var prev = entriesList[i - 1].Mgdl;
-            var curr = entriesList[i].Mgdl;
+            var prev = instants[i - 1].Mgdl;
+            var curr = instants[i].Mgdl;
             totalChange += Math.Pow(curr - prev, 2);
         }
 
-        return Math.Sqrt(totalChange / (entriesList.Count - 1));
+        return Math.Sqrt(totalChange / (instants.Count - 1));
     }
 
     /// <summary>
@@ -1190,25 +1197,20 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// Measures the distance traveled by the glucose line if stretched out
     /// GVI = 1.0-1.2: low variability (non-diabetic), GVI = 1.2-1.5: modest variability, GVI > 1.5: high glycemic variability
     /// </summary>
-    /// <param name="entries">Collection of glucose entries with timestamps</param>
-    /// <returns>GVI value, or 1.0 when no pair of entries is close enough together to measure</returns>
-    private double CalculateGVI(IEnumerable<SensorGlucose> entries)
+    /// <param name="instants">One reading per moment, in time order</param>
+    /// <returns>GVI value, or 1.0 when no pair of moments is close enough together to measure</returns>
+    private static double CalculateGVI(List<SensorGlucose> instants)
     {
-        var entriesList = entries.ToList();
-
         double actualDistance = 0;
         double idealTime = 0;
 
-        for (int i = 0; i < entriesList.Count - 1; i++)
+        for (int i = 0; i < instants.Count - 1; i++)
         {
-            var currentEntry = entriesList[i];
-            var nextEntry = entriesList[i + 1];
+            var currentEntry = instants[i];
+            var nextEntry = instants[i + 1];
 
             var currentValue = currentEntry.Mgdl;
             var nextValue = nextEntry.Mgdl;
-
-            if (currentValue <= 0 || nextValue <= 0)
-                continue;
 
             var currentTime = currentEntry.Mills;
             var nextTime = nextEntry.Mills;
@@ -1368,6 +1370,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var zones = GlucoseStatistics.ExcludingZones(thresholds);
         var zoneMinutes = new double[zones.ZoneCount];
         double targetMinutes = 0, tightTargetMinutes = 0;
+        double belowSensorMinutes = 0, aboveSensorMinutes = 0;
         var (instantMinutes, _) = GlucoseCadence.ReadingMinutes(instants);
         for (var i = 0; i < totalReadings; i++)
         {
@@ -1379,6 +1382,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 targetMinutes += minutes;
             if (v >= thresholds.TightTargetBottom && v <= thresholds.TightTargetTop)
                 tightTargetMinutes += minutes;
+            if (instants[i].OutsideSensorRange is { } side)
+            {
+                if (side == SensorRangeSide.Below)
+                    belowSensorMinutes += minutes;
+                else
+                    aboveSensorMinutes += minutes;
+            }
         }
 
         var durations = new TimeInRangeDurations
@@ -1449,6 +1459,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             RangeStats = rangeStats,
             AverageDailyMinutes = AverageDailyMinutesFrom(durations, coveredDays),
             AverageDailyEpisodes = AverageDailyEpisodesFrom(episodes, coveredDays),
+            OutsideSensorRange = belowSensorMinutes + aboveSensorMinutes > 0
+                ? new SensorRangeShare(
+                    GlucoseCadence.PercentOfCovered(belowSensorMinutes, coveredMinutes),
+                    GlucoseCadence.PercentOfCovered(aboveSensorMinutes, coveredMinutes))
+                : null,
         }, coveredMinutes);
     }
 
@@ -2395,10 +2410,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// The <see cref="PumpSuspensions"/> of a window starting at <paramref name="windowStart"/>, read over
     /// the time its temp basals are read over (<see cref="TempBasalReadStart"/> to <paramref name="to"/>) as
     /// <see cref="IStateSpanRepository.GetByCategories"/> reads them, so a suspension still open when the
-    /// read starts is among them. Each one still open is <see cref="PumpSuspensions.ResumedBy"/> the
+    /// read starts is among them. Each one still open or expired is <see cref="PumpSuspensions.ResumedBy"/> the
     /// deliveries in its <see cref="PumpSuspensions.ResumeWindows"/> window, read over that window
     /// whatever window the caller asked for. A suspension whose window ends at or before the temp basal
-    /// read start stays at its cap, which is before anything the caller reads, and reads no deliveries.
+    /// read start stays at its cap or end, which is before anything the caller reads, and reads no deliveries.
     /// </summary>
     /// <remarks>
     /// The temp basal read takes the whole window: the repository cannot filter by rate, and any number
@@ -2550,9 +2565,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// pump accepts a temp longer than <see cref="TempBasal.MaxDuration"/>, so no record with no end
     /// delivers past it, even where its own stream's next record comes days later after an upload
     /// gap. A mirror whose earlier records are not in the input reads
-    /// as a successor, so a reader fetches with lookback before the window. A record with no end and no
-    /// rate says neither how much nor how long, so it hides nothing that is known: it also ends where the pump next
-    /// suspends or resumes, and it keeps only the time that no other record and no suspension covers.
+    /// as a successor, so a reader fetches with lookback before the window.
+    /// </para>
+    /// <para>
+    /// A record with no known rate (<see cref="TempBasalOriginExtensions.DeliveredRate"/>) does not say how much was
+    /// delivered, so it keeps only the time that no record of a known rate covers, whatever their ranks. It still ends
+    /// the record before it in its stream, and a record with no end as any other start does. One with no end does not
+    /// say how long either, so it also ends where the pump next suspends or resumes, and leaves a suspension its time.
     /// </para>
     /// <para>
     /// A patient wears one pump, so where streams overlap only one of them describes its delivery.
@@ -2603,11 +2622,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .ToList();
         var result = new List<TempBasal>();
         var covered = IntervalSet.Empty;
+        var endedUnknown = new List<List<(TempBasal Temp, long End)>>();
         var openUnknown = new List<(TempBasal Temp, long End)>();
         for (var rank = 0; rank < streams.Count; rank++)
         {
             var sorted = streams[rank].Temps;
             var own = new List<MillsInterval>(sorted.Count);
+            var ownUnknown = new List<(TempBasal Temp, long End)>();
             for (var i = 0; i < sorted.Count; i++)
             {
                 var tb = sorted[i];
@@ -2615,14 +2636,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var bound = tb.EndMills is null
                     ? Math.Min(untilMills, OpenEndBound(streams, rank, tb.StartMills))
                     : untilMills;
-                var isOpenUnknown = tb.EndMills is null && tb.DeliveredRate() is null;
-                if (isOpenUnknown)
+                var isUnknown = tb.DeliveredRate() is null;
+                if (isUnknown && tb.EndMills is null)
                     bound = Math.Min(bound, suspensions.NextRecordedChange(tb.StartMills));
                 var declaredEnd = tb.EndMills ?? Math.Max(bound, tb.StartMills);
                 var end = last ? declaredEnd : Math.Min(declaredEnd, sorted[i + 1].StartMills);
-                if (isOpenUnknown)
+                if (isUnknown)
                 {
-                    openUnknown.Add((tb, end));
+                    (tb.EndMills is null ? openUnknown : ownUnknown).Add((tb, end));
                     continue;
                 }
 
@@ -2630,6 +2651,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 own.Add(new MillsInterval(tb.StartMills, end));
             }
             covered = covered.Union(IntervalSet.Of(own));
+            endedUnknown.Add(ownUnknown);
+        }
+
+        foreach (var stream in endedUnknown.Where(s => s.Count > 0))
+        {
+            foreach (var (temp, end) in stream)
+                covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
+            covered = covered.Union(IntervalSet.Of(stream.Select(u => new MillsInterval(u.Temp.StartMills, u.End))));
         }
 
         foreach (var suspension in suspensions.Until(untilMills))
@@ -3188,7 +3217,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {
             var hour = LocalHourOfDay(b.Mills, tz);
-            manualBolus[hour] += b.Insulin;
+            AddBolusAcrossHourOfDay(b, tz, manualBolus);
             manualBolusCounts[hour]++;
             counts[hour]++;
             bolusDays.Add(LocalSlotBinning.LocalDay(b.Mills, tz));
@@ -3197,7 +3226,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         foreach (var ab in algorithmBoluses.Where(ab => ab.Insulin > 0))
         {
             var hour = LocalHourOfDay(ab.Mills, tz);
-            automaticBolus[hour] += ab.Insulin;
+            AddBolusAcrossHourOfDay(ab, tz, automaticBolus);
             counts[hour]++;
             bolusDays.Add(LocalSlotBinning.LocalDay(ab.Mills, tz));
         }
@@ -3306,6 +3335,18 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             insulinBuckets[localStart.Hour] += rate * sliceMs / LocalSlotBinning.HourMs;
             localDays.Add(DateOnly.FromDateTime(localStart));
         });
+    }
+
+    /// <summary>
+    /// Adds a bolus's insulin to the local hours of day it was given in (<see cref="BolusDelivery"/>). All of it is
+    /// added, also what is given after the window or not yet, since every total counts a bolus whole where it starts.
+    /// </summary>
+    private static void AddBolusAcrossHourOfDay(Bolus bolus, TimeZoneInfo tz, double[] insulinBuckets)
+    {
+        var delivery = BolusDelivery.Of(bolus);
+        insulinBuckets[LocalHourOfDay(delivery.StartMills, tz)] += delivery.AtStart;
+        LocalSlotBinning.Distribute(delivery.StartMills, delivery.EndMills, tz, 60, (localStart, sliceMs) =>
+            insulinBuckets[localStart.Hour] += delivery.Extended * sliceMs / delivery.ExtendedMs);
     }
 
     private static int LocalHourOfDay(long mills, TimeZoneInfo tz) => LocalSlotBinning.LocalTime(mills, tz).Hour;
@@ -3506,7 +3547,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var sortedEntries = InTimeOrder(entries.Where(entry => entry.Mgdl > 0));
 
-        var basicStats = CalculateBasicStats(glucoseValues);
+        var basicStats = CalculateBasicStats(sortedEntries);
         var timeInRange = CalculateTimeInRange(sortedEntries, thresholds);
         var glycemicVariability = figuresOnly
             ? CalculateSpread(glucoseValues)

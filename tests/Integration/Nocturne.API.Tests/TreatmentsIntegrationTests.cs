@@ -63,8 +63,12 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         var at = DistinctTime();
         var meal = new Dictionary<string, object>
         {
-            ["eventType"] = eventType, ["enteredBy"] = "Trio", ["created_at"] = at,
-            ["carbs"] = carbs, ["fat"] = fat, ["protein"] = protein,
+            ["eventType"] = eventType,
+            ["enteredBy"] = "Trio",
+            ["created_at"] = at,
+            ["carbs"] = carbs,
+            ["fat"] = fat,
+            ["protein"] = protein,
         };
         if (insulin > 0)
             meal["insulin"] = insulin;
@@ -178,7 +182,10 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         var at = DistinctTime();
         var alarm = new Dictionary<string, object>
         {
-            ["eventType"] = eventType, ["enteredBy"] = "Trio", ["notes"] = "Pump alarm", ["created_at"] = at,
+            ["eventType"] = eventType,
+            ["enteredBy"] = "Trio",
+            ["notes"] = "Pump alarm",
+            ["created_at"] = at,
         };
         if (eventType == "Note")
             alarm["isAnnouncement"] = true;
@@ -931,8 +938,12 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         // An AAPS that already holds the temp basal as a bolus (see Treatment.Insulin) edits it as one
         var phantom = await client.PatchAsJsonAsync($"/api/v3/treatments/{created}", new Dictionary<string, object>
         {
-            ["eventType"] = "Meal Bolus", ["insulin"] = 1.25 * 4_250 / 3_600_000, ["type"] = "NORMAL",
-            ["date"] = mills, ["app"] = "AAPS", ["identifier"] = created,
+            ["eventType"] = "Meal Bolus",
+            ["insulin"] = 1.25 * 4_250 / 3_600_000,
+            ["type"] = "NORMAL",
+            ["date"] = mills,
+            ["app"] = "AAPS",
+            ["identifier"] = created,
         });
         phantom.StatusCode.Should().Be(HttpStatusCode.OK, await phantom.Content.ReadAsStringAsync());
 
@@ -956,7 +967,8 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         var stored = (await TreatmentsAtAsync(createdAt)).Should().ContainSingle().Which;
         stored.EventType.Should().Be("Temp Basal");
         stored.Notes.Should().BeNull();
-        stored.Duration.Should().BeApproximately(4_250 / 60_000.0, 1e-6, "both PATCHes cut the temp basal to 4.25 s");
+        stored.Duration.Should().Be(0, "AAPS cuts the minutes to whole ones, and reads back what it sent");
+        stored.DurationInMilliseconds.Should().Be(4_250, "both PATCHes cut the temp basal to 4.25 s");
     }
 
     /// <summary>The reads AAPS takes a temp basal from; see <see cref="Treatment.Insulin"/>.</summary>
@@ -1021,7 +1033,10 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
 
         var resend = await client.PatchAsJsonAsync($"/api/v3/treatments/{identifier}", new Dictionary<string, object>
         {
-            ["eventType"] = "Meal Bolus", ["carbs"] = 65, ["app"] = "AAPS", ["identifier"] = identifier,
+            ["eventType"] = "Meal Bolus",
+            ["carbs"] = 65,
+            ["app"] = "AAPS",
+            ["identifier"] = identifier,
         });
         resend.StatusCode.Should().Be(HttpStatusCode.OK, await resend.Content.ReadAsStringAsync());
 

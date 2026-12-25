@@ -46,7 +46,10 @@
         deviceEvent.eventType = enumValue(DeviceEventType, v) ?? deviceEvent.eventType;
       }}
     >
-      <Select.Trigger id="device-event-type">
+      <Select.Trigger
+        id="device-event-type"
+        aria-describedby={readOnly ? "device-event-read-only" : undefined}
+      >
         {getDeviceEventTypeLabel(deviceEvent.eventType ?? DeviceEventType.SiteChange)}
       </Select.Trigger>
       <Select.Content>
@@ -58,7 +61,11 @@
   </div>
 
   {#if readOnly}
-    <p class="text-sm text-muted-foreground" data-testid="device-event-read-only">
+    <p
+      id="device-event-read-only"
+      class="text-sm text-muted-foreground"
+      data-testid="device-event-read-only"
+    >
       This device event has a type that this version does not know. You cannot change it.
     </p>
   {/if}

@@ -7,7 +7,7 @@ import {
 } from "@nocturne/api-client";
 import { daysText } from "#lib/utils/count-phrases.svelte.js";
 import { plural } from "#lib/utils/plural.js";
-import { canonicalDirection } from "@nocturne/ui/glucose";
+import { canonicalDirection, shownDirection } from "@nocturne/ui/glucose";
 import { ruleReasonPhrase } from "./flag-rule-text.svelte.js";
 
 function durationText(minutes: number): string {
@@ -20,7 +20,7 @@ function durationText(minutes: number): string {
 type Trend = "none" | "risingFast" | "rising" | "steady" | "falling" | "fallingFast";
 
 /** Grouped as `deltaColorClass` groups directions: fast, regular, flat. */
-function trendOf(direction: string | undefined): Trend {
+function trendOf(direction: string | null | undefined): Trend {
   switch (canonicalDirection(direction)) {
     case Direction.TripleUp:
     case Direction.DoubleUp:
@@ -42,7 +42,9 @@ function trendOf(direction: string | undefined): Trend {
 }
 
 function outOfRangePhrase(person: TenantOverviewItem): string {
-  const trend = trendOf(person.latest?.direction);
+  const trend = trendOf(
+    shownDirection(person.latest?.direction, person.latest?.outsideSensorRange)
+  );
   switch (person.status) {
     case GlucoseStatus.UrgentLow:
       switch (trend) {

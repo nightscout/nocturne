@@ -50,8 +50,10 @@ public interface IDataSourceService
     /// <returns>List of uploader apps with setup instructions</returns>
     List<UploaderApp> GetUploaderApps();
 
-    /// <param name="baseUrl">Base URL for API endpoint info</param>
-    /// <returns>Complete services overview</returns>
+    /// <summary>
+    /// The active data sources, the available connectors, the uploader apps and the API endpoints,
+    /// described with <paramref name="baseUrl"/>.
+    /// </summary>
     Task<ServicesOverview> GetServicesOverviewAsync(
         string baseUrl,
         bool isAuthenticated,
@@ -62,10 +64,14 @@ public interface IDataSourceService
     /// Delete all data from a specific data source.
     /// This is a destructive operation that cannot be undone.
     /// </summary>
+    /// <param name="dataSourceId">
+    /// A connector's data source id, or the id or device string of a source that has stored data.
+    /// </param>
     /// <param name="allowReimport">
     /// Leave the source free to send its records again, including those of earlier deletes. Otherwise
     /// a resync skips every deleted record.
     /// </param>
+    /// <param name="cancellationToken">Stops the delete.</param>
     /// <returns>Result containing number of entries and treatments deleted</returns>
     Task<DataSourceDeleteResult> DeleteDataSourceDataAsync(
         string dataSourceId,
@@ -76,11 +82,10 @@ public interface IDataSourceService
     /// <summary>
     /// Deletes every record the credentials <paramref name="grantIds"/> inserted, whatever handle it
     /// carries, through the same steps as <see cref="DeleteDataSourceDataAsync"/>. The caller decides
-    /// whether the reader may delete them (<see cref="IConnectionService.DeleteRecordsAsync"/>).
+    /// whether the reader may delete them (<see cref="IConnectionService.DeleteRecordsAsync"/>). With
+    /// <paramref name="allowReimport"/> the credentials are free to send their records again, including
+    /// those of earlier deletes.
     /// </summary>
-    /// <param name="allowReimport">
-    /// Leave the credentials free to send their records again, including those of earlier deletes.
-    /// </param>
     Task<DataSourceDeleteResult> DeleteWrittenDataAsync(
         IReadOnlyCollection<Guid> grantIds,
         bool allowReimport = false,
@@ -108,6 +113,7 @@ public interface IDataSourceService
     /// As for <see cref="DeleteDataSourceDataAsync"/>; a connector that was enabled is enabled again, so
     /// its next sync re-imports the history. Otherwise the connector is left disabled.
     /// </param>
+    /// <param name="cancellationToken">Stops the delete.</param>
     Task<DataSourceDeleteResult> DeleteConnectorDataAsync(
         string connectorId,
         bool allowReimport = false,
@@ -116,32 +122,30 @@ public interface IDataSourceService
 
     /// <summary>
     /// Whether the connector holds any record, by reads an index serves: a row of its data source id,
-    /// or a record its <see cref="IConnectorDataPurge"/> describes. A cheap test before
+    /// or a record its <c>IConnectorDataPurge</c> describes. A cheap test before
     /// <see cref="GetConnectorDataSummaryAsync"/>, which counts every record table.
     /// </summary>
     Task<bool> ConnectorHoldsDataAsync(string connectorId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The connectors that hold a record of any type timed from <paramref name="since"/> on, by their data
-    /// source id. Unlike <see cref="GetDataSourceStatsAsync"/> it leaves no type out: heart rate, steps,
-    /// weight, sleep and food entries count too.
+    /// source id.
     /// </summary>
     Task<IReadOnlySet<string>> ConnectorsWithRecordsSinceAsync(
         DateTime since, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Get a summary of data counts for a specific connector.
+    /// Get a summary of data counts for a specific connector (e.g., "dexcom", "glooko").
     /// </summary>
-    /// <param name="connectorId">The connector ID (e.g., "dexcom", "glooko")</param>
-    /// <returns>Summary of data counts by type</returns>
     Task<ConnectorDataSummary> GetConnectorDataSummaryAsync(
         string connectorId,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>
-    /// Get statistics for each data source aggregated across all tables (V4 glucose repos,
-    /// treatments, device status, state spans, etc.).
+    /// The statistics of each data source over every type it stores
+    /// (<see cref="ISourceOwnedDataReader.StatsBySourceAsync"/>), with the records its connector's
+    /// <c>IConnectorDataPurge</c> describes.
     /// </summary>
     /// <returns>The statistics of every data source asked for, all zero for one with no rows.</returns>
     Task<IReadOnlyDictionary<string, DataSourceStats>> GetDataSourceStatsAsync(

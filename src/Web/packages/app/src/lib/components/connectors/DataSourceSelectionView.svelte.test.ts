@@ -23,6 +23,23 @@ const props = {
 };
 
 describe("DataSourceSelectionView", () => {
+  it.each([
+    ["with the data sources", {}],
+    ["while it loads", { isLoading: true }],
+    ["after a failed load", { loadError: "unavailable" }],
+  ])("leaves the page title and intro to the page %s", async (_, state) => {
+    const { container } = await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [{ id: "dexcom", name: "Dexcom", available: true }],
+      uploaderApps: [xdrip],
+      ...state,
+    });
+
+    expect(container.childElementCount).toBeGreaterThan(0);
+    expect(page.getByRole("heading", { level: 1 }).elements()).toHaveLength(0);
+    expect(page.getByText(/Choose a cloud service/).elements()).toHaveLength(0);
+  });
+
   it("does not offer Google Health, which is set up on its own page", async () => {
     await render(DataSourceSelectionView, {
       ...props,

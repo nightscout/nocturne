@@ -33,7 +33,9 @@ public class WriteBackFingerprintTests
     [InlineData("\"direction\":\"Flat\"", "\"direction\":\"SingleUp\"")]
     [InlineData("\"trend\":4", "\"trend\":3")]
     [InlineData("\"trendRate\":0.5", "\"trendRate\":1.5")]
+    [InlineData("\"trendRate\":-0.5", "\"trendRate\":-1.5")]
     [InlineData("\"delta\":2", "\"delta\":3")]
+    [InlineData("\"delta\":-3", "\"delta\":-5")]
     [InlineData("\"noise\":1", "\"noise\":2")]
     [InlineData("\"filtered\":1", "\"filtered\":2")]
     [InlineData("\"unfiltered\":1", "\"unfiltered\":2")]
@@ -48,6 +50,18 @@ public class WriteBackFingerprintTests
     {
         Entry(before).Should().NotBe(Entry(after));
         Entry(before).Should().Be(Entry(before));
+    }
+
+    /// <summary>A relative temporary basal can carry no rate, so its percent alone tells two of them apart.</summary>
+    [Theory]
+    [InlineData(-50, -30)]
+    [InlineData(30, 50)]
+    public void A_changed_percent_of_a_temp_basal_changes_its_fingerprint(double before, double after)
+    {
+        TempBasal(before).Should().NotBe(TempBasal(after));
+
+        static string TempBasal(double percent) => WriteBackFingerprint.Of(
+            new Treatment { Mills = 1764576000000, EventType = "Temp Basal", Duration = 30, Percent = percent });
     }
 
     [Fact]
@@ -230,6 +244,9 @@ public class WriteBackFingerprintTests
         var written = WriteBackFingerprint.Applied(null, ["y"], Now, recordAccepted: true);
         written.Should().Be(WriteBackFingerprint.Accepted(null, ["y"], Now));
         WriteBackFingerprint.SendAccepted(written).Should().BeTrue();
+
+        WriteBackFingerprint.SendAccepted(WriteBackFingerprint.Applied("w", ["y"], Now, recordAccepted: false))
+            .Should().BeTrue("upstream accepted a send after the pull planned the edit");
     }
 
     /// <summary>
@@ -366,6 +383,12 @@ public class WriteBackFingerprintTests
         WriteBackFingerprint.MayBeSent(stored, "an upstream edit", lostAt - TimeSpan.FromSeconds(1)).Should().BeTrue();
         WriteBackFingerprint.MayBeSent(stored, "an upstream edit", lostAt).Should().BeFalse();
         SendsOf(stored).Should().BeEquivalentTo(new[] { new[] { $"s{WriteBackFingerprint.MaxEarlierSends + 1}" } });
+
+        var oneMoreLost = WriteBackFingerprint.Accepted(
+            stored, ["last"], Now + TimeSpan.FromSeconds(WriteBackFingerprint.MaxEarlierSends + 2));
+        WriteBackFingerprint.MayBeSent(oneMoreLost, "an upstream edit", lostAt)
+            .Should().BeTrue("the send let go last was replaced a second later");
+        WriteBackFingerprint.MayBeSent(oneMoreLost, "an upstream edit", lostAt + TimeSpan.FromSeconds(1)).Should().BeFalse();
     }
 
     [Fact]

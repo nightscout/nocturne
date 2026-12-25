@@ -729,6 +729,45 @@ fn a_run_that_only_a_hold_preceded_starts_where_its_fact_did() {
     assert!(!opened(&beside, &ctx(1, None), &ctx(1, Some(-15))));
 }
 
+/// Another rule's alert fires since 11:45, and this rule, which could not read
+/// it at 12:00, first sees it at 12:20: its own 30 minutes run from then, not
+/// from the other alert's trigger.
+#[test]
+fn a_run_over_another_alert_starts_where_this_rule_first_saw_it() {
+    let parent = "00000000-0000-0000-0000-0000000000aa";
+    let mut rule = rule(
+        "sustained",
+        json!({ "minutes": 30, "child": { "type": "alert_state",
+            "alert_state": { "alert_id": parent, "state": "firing", "for_minutes": 10 } } }),
+    );
+    rule.enabled_at = Some(base() - TimeDelta::hours(1));
+    let firing: SensorContext = serde_json::from_value(json!({
+        "active_alerts": [{ "alert_id": parent, "state": "firing",
+            "triggered_at": base() - TimeDelta::minutes(15) }],
+    }))
+    .unwrap();
+    let unread: SensorContext =
+        serde_json::from_value(json!({ "active_alerts_unknown": true })).unwrap();
+
+    let mut state = EngineState::new();
+    let mut opened = |ctx: &SensorContext, minutes: i64| {
+        let e = evaluate_rule(
+            &rule,
+            ctx,
+            base() + TimeDelta::minutes(minutes),
+            &mut state,
+            false,
+        )
+        .evaluation
+        .unwrap();
+        e.transition.kind == TransitionType::ExcursionOpened
+    };
+    assert!(!opened(&unread, 0));
+    assert!(!opened(&firing, 20));
+    assert!(!opened(&firing, 49));
+    assert!(opened(&firing, 50));
+}
+
 /// The rule is reported blind 24 hours after it went blind, whatever closed its
 /// excursion in between.
 #[test]

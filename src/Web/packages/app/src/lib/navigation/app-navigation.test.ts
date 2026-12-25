@@ -220,12 +220,8 @@ describe("trackers, community and legacy", () => {
     expect(hrefs("community")).toEqual(["/community"]);
   });
 
-  it("files the Nightscout move and the compatibility pages under Legacy", () => {
-    expect(hrefs("legacy")).toEqual([
-      "/settings/migration",
-      "/compatibility",
-      "/compatibility/test",
-    ]);
+  it("files the Nightscout move under Legacy", () => {
+    expect(hrefs("legacy")).toEqual(["/settings/migration"]);
   });
 });
 

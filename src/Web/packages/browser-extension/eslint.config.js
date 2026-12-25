@@ -7,7 +7,10 @@ export default [
       allow: ["layout"],
       // The same allowances @nocturne/app makes for these components.
       contracts: [
-        { pattern: "^Card(Header|Content|Footer)$", allow: ["layout", "spacing", "border-t", "border-b"] },
+        {
+          pattern: "^Card(Header|Content|Footer)$",
+          allow: ["layout", "spacing", "border-t", "border-b"],
+        },
         { pattern: "^CardTitle$", allow: ["layout", "typography", "gap"] },
       ],
     },

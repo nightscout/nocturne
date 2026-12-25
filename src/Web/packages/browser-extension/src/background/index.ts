@@ -83,11 +83,14 @@ const reconcileNotifications = singleFlightWithRerun(readAndReconcile);
 async function disconnect(link: Link | null): Promise<void> {
   await stopRealtime();
   await notifier.clearAll();
-  await showNoReading(link?.needsRelink ? "Nocturne: connect the site again" : "Nocturne: not connected");
+  await showNoReading(
+    link?.needsRelink ? "Nocturne: connect the site again" : "Nocturne: not connected"
+  );
 }
 
 async function tick(): Promise<void> {
-  if (!(await chrome.alarms.get(TICK_ALARM))) await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 1 });
+  if (!(await chrome.alarms.get(TICK_ALARM)))
+    await chrome.alarms.create(TICK_ALARM, { periodInMinutes: 1 });
 
   const link = await readLink();
   if (!link || link.needsRelink) {
@@ -106,7 +109,8 @@ function tickOnce(): Promise<void> {
 }
 
 chrome.runtime.onInstalled.addListener((details) => {
-  if (details.reason === chrome.runtime.OnInstalledReason.INSTALL) void chrome.runtime.openOptionsPage();
+  if (details.reason === chrome.runtime.OnInstalledReason.INSTALL)
+    void chrome.runtime.openOptionsPage();
   run(tickOnce);
 });
 chrome.runtime.onStartup.addListener(() => run(tickOnce));
@@ -117,7 +121,9 @@ chrome.runtime.onMessage.addListener((message: unknown) => {
   if (message === REFRESH_MESSAGE) run(tickOnce);
 });
 if (NOTIFICATION_FEATURES.buttons) {
-  chrome.notifications.onButtonClicked.addListener((toast, index) => run(() => notifier.pressButton(toast, index)));
+  chrome.notifications.onButtonClicked.addListener((toast, index) =>
+    run(() => notifier.pressButton(toast, index))
+  );
 }
 chrome.notifications.onClicked.addListener((toast) => run(() => notifier.open(toast)));
 
@@ -130,8 +136,10 @@ onLinkChanged((link, previous) => {
     if (link && !link.needsRelink) await tickOnce();
   });
 });
-onSettingsChanged(() => run(async () => {
-  if (await readLink()) await refreshReading();
-}));
+onSettingsChanged(() =>
+  run(async () => {
+    if (await readLink()) await refreshReading();
+  })
+);
 
 run(tickOnce);

@@ -387,10 +387,10 @@ public class LegacyReadCountCapTests
             .ToArray();
         var timeQuery = new Mock<ITimeQueryService>();
         timeQuery
-            .Setup(x => x.ExecuteTimeQueryAsync(It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.ExecuteTimeQueryAsync(It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ReadSortField>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(entries);
         timeQuery
-            .Setup(x => x.ExecuteSliceQueryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.ExecuteSliceQueryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<ReadSortField>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(entries);
         var controller = new TimeQueryController(timeQuery.Object, Mock.Of<ILogger<TimeQueryController>>())
         {

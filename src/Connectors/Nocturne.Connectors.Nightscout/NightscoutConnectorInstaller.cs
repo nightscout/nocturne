@@ -20,21 +20,13 @@ public class NightscoutConnectorInstaller()
     public const string RealtimeHttpClientName = "NightscoutRealtime";
 
     /// <summary>
-    ///     A direct singleton of the startup config. The connector service and write-back sinks go
-    ///     through <see cref="IConnectorRegistration{TConfig}"/> /
-    ///     <see cref="IConnectorConfigurationLoader{TConfig}"/>, but the compatibility proxy stack —
-    ///     RequestForwardingService, CompatibilityController,
-    ///     CompatibilityProxyHealthCheck — still injects
-    ///     <see cref="NightscoutConnectorConfiguration"/> directly. Migrating those to the loader
-    ///     pattern is what would let the config registration go.
-    ///     The write-back breaker is registered here too: the compatibility proxy and the transition
-    ///     status endpoint read it on an instance that turns the connector off.
+    ///     The write-back breaker is registered on an instance that turns the connector off too: the
+    ///     transition status endpoint reads it there.
     /// </summary>
     protected override void InstallUnconditional(
         IServiceCollection services,
         NightscoutConnectorConfiguration config)
     {
-        services.AddSingleton(config);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<NightscoutCircuitBreaker>();
         services.AddSingleton<IConnectorWriteBackPauses>(sp => sp.GetRequiredService<NightscoutCircuitBreaker>());

@@ -81,7 +81,7 @@ public class PatientRecordRepository : IPatientRecordRepository
     public async Task SetCarbAbsorptionRateAsync(int? gramsPerHour, CancellationToken ct = default)
     {
         if (gramsPerHour is <= 0)
-            throw new ArgumentException("Carbs absorbed per hour needs a value above zero.");
+            throw new InputRefusedException("Carbs absorbed per hour needs a value above zero.");
 
         await ChangeAsync(add: gramsPerHour is not null, e => e.CarbAbsorptionRate = gramsPerHour, ct);
     }
@@ -103,7 +103,7 @@ public class PatientRecordRepository : IPatientRecordRepository
     public async Task SetTargetGroupAsync(DiabetesPopulation? group, CancellationToken ct = default)
     {
         if (group is { } chosen && !TargetGroups.Choices.Contains(chosen))
-            throw new ArgumentException("The target group is not one a person can choose.");
+            throw new InputRefusedException("The target group is not one a person can choose.");
 
         await ChangeAsync(add: group is not null, e => e.TargetGroup = group, ct);
     }

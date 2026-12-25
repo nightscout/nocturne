@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Services.Jobs;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -193,6 +194,60 @@ public class OAuthCodeCleanupJobTests : IDisposable
         await RunAsync(_tenantA);
 
         (await RemainingAsync(_tenantA)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_DeletesTheTenantsRefreshTokensExpiredBeyondTheBuffer()
+    {
+        await using (var db = _db.CreateContext(_tenantA))
+        {
+            var grant = new OAuthGrantEntity
+            {
+                Id = Guid.CreateVersion7(),
+                SubjectId = _subjectId,
+                Scopes = ["glucose.read"],
+                GrantType = "app",
+            };
+            db.OAuthGrants.Add(grant);
+            db.OAuthRefreshTokens.AddRange(
+                new OAuthRefreshTokenEntity { GrantId = grant.Id, TokenHash = "long-expired", ExpiresAt = LongAgo },
+                new OAuthRefreshTokenEntity { GrantId = grant.Id, TokenHash = "just-expired", ExpiresAt = DateTime.UtcNow.AddMinutes(-1) },
+                new OAuthRefreshTokenEntity { GrantId = grant.Id, TokenHash = "live", ExpiresAt = DateTime.UtcNow.AddDays(1) });
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(_tenantA);
+
+        await using var check = _db.CreateContext(_tenantA);
+        (await check.OAuthRefreshTokens.Select(t => t.TokenHash).ToListAsync())
+            .Should().BeEquivalentTo("just-expired", "live");
+    }
+
+    [Fact]
+    public async Task RunAsync_DeletesRefreshTokensInBatchesUntilOneComesBackShort()
+    {
+        var started = DateTimeOffset.UtcNow;
+        var cutoff = started.UtcDateTime - OAuthCodeCleanupJob.RetentionBuffer;
+        var tokens = new Mock<IOAuthTokenRepository>(MockBehavior.Strict);
+        tokens.Setup(t => t.DeleteExpiredCodesAsync(_tenantA, cutoff, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ExpiredCodeDeletion(0, 0));
+        tokens.SetupSequence(t => t.DeleteExpiredRefreshTokensAsync(
+                _tenantA, cutoff, OAuthCodeCleanupJob.RefreshTokenBatchSize, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OAuthCodeCleanupJob.RefreshTokenBatchSize)
+            .ReturnsAsync(OAuthCodeCleanupJob.RefreshTokenBatchSize)
+            .ReturnsAsync(3);
+        await using var services = new ServiceCollection()
+            .AddSingleton(tokens.Object)
+            .AddSingleton(Mock.Of<IOAuthClientRepository>())
+            .BuildServiceProvider();
+
+        await new OAuthCodeCleanupJob(NullLogger<OAuthCodeCleanupJob>.Instance)
+            .RunAsync(JobRuns.For(_tenantA, services, started), CancellationToken.None);
+
+        tokens.Verify(
+            t => t.DeleteExpiredRefreshTokensAsync(
+                _tenantA, cutoff, OAuthCodeCleanupJob.RefreshTokenBatchSize, It.IsAny<CancellationToken>()),
+            Times.Exactly(3));
     }
 
     [Fact]

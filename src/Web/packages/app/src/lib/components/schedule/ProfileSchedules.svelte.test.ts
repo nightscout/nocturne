@@ -34,4 +34,21 @@ describe("ProfileSchedules", () => {
     await expect.element(page.getByRole("button", { name: "Set the basal rates" })).toBeEnabled();
     await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeEnabled();
   });
+
+  it("locks the insulin action time with the schedules, and shows its card only when it is given", async () => {
+    const view = await render(ProfileSchedules, { profileName: "Mine", versionId: "v1" });
+    expect(page.getByTestId("profile-action-time").elements()).toHaveLength(0);
+
+    await view.rerender({ actionTime: {} });
+    const setTime = page.getByRole("button", { name: "Set the insulin action time" });
+    await page.getByRole("button", { name: "Set the basal rates" }).click();
+    await expect.element(setTime).toBeDisabled();
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    await setTime.click();
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeDisabled();
+    await view.rerender({ profileName: "Weekend", versionId: "w1" });
+    await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeEnabled();
+    await expect.element(setTime).toBeEnabled();
+  });
 });

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Legacy;
@@ -9,6 +10,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -30,6 +32,7 @@ public class FoodService : IFoodService
     private readonly IDataEventSink<Food> _events;
     private readonly IAuditContext _auditContext;
     private readonly ILogger<FoodService> _logger;
+    private readonly IRejectedUploadRecorder? _rejected;
 
     /// <summary>
     /// Initializes a new instance of <see cref="FoodService"/>.
@@ -39,13 +42,15 @@ public class FoodService : IFoodService
     /// <param name="events">The event sink for broadcasting create/update/delete events.</param>
     /// <param name="auditContext">The scope's audit actor, attributed to the system for the deletes an <c>isValid: false</c> upload makes.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="rejected">Keeps the foods that were refused; none in tests that do not look.</param>
     /// <exception cref="ArgumentNullException">Thrown when any required parameter is <see langword="null"/>.</exception>
     public FoodService(
         IFoodRepository food,
         IDocumentProcessingService documentProcessingService,
         IDataEventSink<Food> events,
         IAuditContext auditContext,
-        ILogger<FoodService> logger
+        ILogger<FoodService> logger,
+        IRejectedUploadRecorder? rejected = null
     )
     {
         _food =
@@ -58,6 +63,7 @@ public class FoodService : IFoodService
             ?? throw new ArgumentNullException(nameof(events));
         _auditContext = auditContext ?? throw new ArgumentNullException(nameof(auditContext));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _rejected = rejected;
     }
 
     /// <inheritdoc />
@@ -99,11 +105,14 @@ public class FoodService : IFoodService
         var foodList = foods.Where(f => f != null).ToList();
         _logger.LogDebug("Creating {Count} food records", foodList.Count);
 
-        var processed = ProcessFoodDocuments(foodList).ToList();
+        var (processed, refused) = await RefuseUnstorableAsync(ProcessFoodDocuments(foodList).ToList());
         if (!processed.Any(f => f.IsValid == false))
-            return [.. await PersistCreatedAsync(processed, cancellationToken)];
+            return new BulkWrite<Food>(
+                processed.Count == 0 ? [] : await PersistCreatedAsync(processed, cancellationToken), 0)
+            { Rejected = refused };
 
-        return await CreateWithInvalidAsync(processed, announce: true, cancellationToken);
+        var written = await CreateWithInvalidAsync(processed, announce: true, cancellationToken);
+        return new BulkWrite<Food>(written, written.SkippedDeleted) { Invalidated = written.Invalidated, Rejected = refused };
 
         IEnumerable<Food> ProcessFoodDocuments(IEnumerable<Food> documents)
         {
@@ -215,22 +224,34 @@ public class FoodService : IFoodService
     }
 
     /// <inheritdoc />
-    public async Task ImportFoodAsync(IReadOnlyList<Food> foods, CancellationToken cancellationToken = default)
+    public async Task<int> ImportFoodAsync(IReadOnlyList<Food> foods, CancellationToken cancellationToken = default)
     {
         if (foods.Count == 0)
-            return;
+            return 0;
 
         _documentProcessingService.PurifyDocuments(foods);
 
-        await CreateWithInvalidAsync([.. foods], announce: false, cancellationToken);
+        var (storable, refused) = await RefuseUnstorableAsync(foods);
+        if (storable.Count > 0)
+            await CreateWithInvalidAsync(storable, announce: false, cancellationToken);
+        return refused.Count;
+    }
+
+    /// <summary>Leaves out the foods <see cref="UnstorableText"/> refuses and keeps the cause in the rejected uploads.</summary>
+    private async Task<(List<Food> Storable, IReadOnlyList<BulkWriteRejection<Food>> Refused)> RefuseUnstorableAsync(
+        IReadOnlyList<Food> foods)
+    {
+        var split = UnstorableText.Split(foods, UnstorableText.ReasonFor);
+        await UnstorableText.RecordAsync(split.Refused, UnstorableText.Of, _rejected);
+        return split;
     }
 
     /// <summary>
     /// Creates <paramref name="processed"/>, settling the foods sent with <c>isValid: false</c> by
     /// <see cref="InvalidUploads{TUpload}"/>: one whose id a live food holds deletes it, and one whose id
-    /// no food holds is stored already deleted. A food is named only by its id.
+    /// no food holds is stored already deleted. A food is named only by its id. <paramref name="announce"/> says
+    /// whether the writes and deletes are broadcast and told to <see cref="IDataEventSink{T}"/>.
     /// </summary>
-    /// <param name="announce">Whether the writes and deletes are broadcast and told to <see cref="IDataEventSink{T}"/>.</param>
     /// <returns>Each food as stored, or as given where it wrote nothing.</returns>
     private async Task<BulkWrite<Food>> CreateWithInvalidAsync(
         List<Food> processed, bool announce, CancellationToken cancellationToken)
@@ -354,6 +375,7 @@ public class FoodService : IFoodService
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Updating food record with ID: {Id}", id);
 
+        await UnstorableText.RefuseEditAsync(food, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
         var updatedFood = await _food.UpdateFoodAsync(id, food, cancellationToken);
 
         if (updatedFood != null)

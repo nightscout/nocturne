@@ -173,6 +173,32 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
     }
 
     /// <summary>
+    /// The evaluation decided on the old conditions, in another process, so only the transition lock is
+    /// shared. A save that did not wait would leave the edited rule quiet under that hold.
+    /// </summary>
+    [Fact]
+    public async Task An_edit_waits_for_an_evaluation_in_progress_and_clears_the_hold_it_sets()
+    {
+        var (controller, tenant, rule, _) = await CreateAsync();
+        var evaluating = new AlertTrackerRepository(new SuppliedContextFactory(() => Context(tenant, new Failure())));
+
+        Task? save = null;
+        await evaluating.ExecuteInTransactionAsync(async (tracker, ct) =>
+        {
+            await tracker.LockRuleAsync(rule, ct);
+            save = controller.UpdateRule(rule, EditedConditions(), CancellationToken.None);
+            await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, save);
+            var state = (await tracker.GetTrackerStateAsync(rule, ct))!;
+            state.AwaitingRearm = true;
+            await tracker.UpsertTrackerStateAsync(state, ct);
+            return true;
+        });
+        await save!;
+
+        (await StoredAsync(tenant, rule)).Should().Be((60, true, false));
+    }
+
+    /// <summary>
     /// Read last-wins ignoring case, the request says 70, the stored value. The store re-orders
     /// the keys to <c>{"Value":70,"value":60,…}</c>, which the engines read as 60, so the edit is real.
     /// </summary>

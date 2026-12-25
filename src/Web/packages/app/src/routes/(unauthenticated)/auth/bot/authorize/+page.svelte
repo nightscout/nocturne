@@ -14,6 +14,8 @@
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
 
   // Read state token from URL
   const stateToken = $derived(page.url.searchParams.get("state") ?? "");
@@ -41,8 +43,11 @@
     return "confirm" as const;
   });
 
+  const retryReason = $derived(linkRetryMessage(pendingQuery?.error));
+
   const errorMessage = $derived.by(() => {
     if (!stateToken) return "Missing state token.";
+    if (retryReason) return retryReason;
     if (pendingError)
       return "This link is expired or invalid. Run /connect in your chat app again.";
     return "";
@@ -102,9 +107,17 @@
     <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
   </div>
 {:else if mode === "error"}
-  <div class="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center">
-    <h1 class="text-2xl font-bold">Cannot complete this link</h1>
+  <div
+    class="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center"
+    aria-live="polite"
+  >
+    <h1 class="text-2xl font-bold">
+      {retryReason ? "Could not open the link" : "Cannot complete this link"}
+    </h1>
     <p class="text-destructive max-w-md">{errorMessage}</p>
+    {#if retryReason}
+      <RetryLinkButton query={pendingQuery} />
+    {/if}
   </div>
 {:else if mode === "slug-prompt"}
   <div class="flex flex-col items-center justify-center min-h-screen gap-4 p-6">

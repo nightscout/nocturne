@@ -15,7 +15,16 @@ const holder = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/summaries.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getSummary: () => remoteQuery(() => holder.state?.current, { refresh: holder.refresh }),
+    getSummary: () => remoteQuery(() => holder.state?.current, { set: () => {} }),
+  };
+});
+vi.mock("#lib/api/summary-read.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    readSummary: remoteCommand(async () => {
+      await holder.refresh();
+      return holder.state?.current ?? {};
+    }),
   };
 });
 
@@ -30,6 +39,8 @@ const source = $state({
   statusRevision: 0,
   glucoseFailed: false,
   readFailed: (list: string) => list === "glucose" && source.glucoseFailed,
+  glucoseRefused: false,
+  readRefused: (list: string) => list === "glucose" && source.glucoseRefused,
 });
 
 const roots: Array<() => void> = [];
@@ -70,6 +81,7 @@ beforeEach(() => {
   source.currentEntry = null;
   source.currentBG = 0;
   source.glucoseFailed = false;
+  source.glucoseRefused = false;
 });
 
 afterEach(() => {
@@ -89,6 +101,37 @@ describe("displayedGlucose", () => {
 
     expect(pair.readFailed).toBe(true);
     expect(pair.value).toBeNull();
+  });
+
+  it("says the viewer may not read the readings while the store's glucose read is refused", () => {
+    const pair = mount();
+    expect(pair.readRefused).toBe(false);
+
+    source.glucoseRefused = true;
+    flushSync();
+
+    expect(pair.readRefused).toBe(true);
+    expect(pair.readFailed).toBe(false);
+  });
+
+  it("has no status for a reading without a value, whatever the server says of a 0", () => {
+    const pair = mount();
+    reading(1000, 0);
+    summaryLands(1000, GlucoseStatus.UrgentLow);
+
+    expect(pair.value).toBeNull();
+    expect(pair.status).toBeUndefined();
+  });
+
+  it("does not say the readings are refused when there is no store", () => {
+    let pair!: ReturnType<typeof displayedGlucose>;
+    roots.push(
+      $effect.root(() => {
+        pair = displayedGlucose(null);
+      })
+    );
+
+    expect(pair.readRefused).toBe(false);
   });
 
   it("does not say the readings failed when there is no store", () => {

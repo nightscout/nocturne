@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -6,6 +7,7 @@ using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -26,7 +28,7 @@ internal sealed class SqliteTreatmentStore : IDisposable
         Context = _db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(Context);
         var linker = Mock.Of<IDuplicateLinker>();
-        var audit = new SystemAuditContext();
+        var audit = new AuditContext { IsSystem = true };
         var basalRates = new Mock<IBasalRateResolver>();
         basalRates.Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns(async (long _, long _, CancellationToken _) =>
@@ -35,12 +37,27 @@ internal sealed class SqliteTreatmentStore : IDisposable
                     await act();
                 return (Func<long, double?>)(_ => null);
             });
+        basalRates.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyList<long> times, CancellationToken _) =>
+            {
+                if (WhileSettling is { } act)
+                    await act();
+                return new double?[times.Count];
+            });
         TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
+        var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes);
+        var carbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);
+        var treatments = new Mock<ITreatmentService>();
+        treatments
+            .Setup(t => t.DeleteFromSourceAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string source, IReadOnlySet<string> ids, CancellationToken ct) =>
+                await boluses.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct)
+                + await carbIntakes.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct));
         Publisher = new TreatmentPublisher(
-            Mock.Of<ITreatmentService>(),
+            treatments.Object,
             TestLegacyRepositories.Of(
-                boluses: new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes),
-                carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes),
+                boluses: boluses,
+                carbIntakes: carbIntakes,
                 bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
                 tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),

@@ -29,17 +29,23 @@
 
   <div class="coach-step-buttons">
     {#if !isFirst}
-      <button type="button" class="coach-btn coach-btn--ghost" onclick={onback}>{ctx.labels.back}</button>
+      <button type="button" class="coach-btn coach-btn--ghost" onclick={onback}>
+        {ctx.labels.back}
+      </button>
     {/if}
 
     {#if isLast && action}
-      <a href={action.href} class="coach-btn coach-btn--primary" onclick={oncomplete}
-        >{action.label}</a
-      >
+      <a href={action.href} class="coach-btn coach-btn--primary" onclick={oncomplete}>
+        {action.label}
+      </a>
     {:else if !isLast}
-      <button type="button" class="coach-btn coach-btn--primary" onclick={onnext}>{ctx.labels.next}</button>
+      <button type="button" class="coach-btn coach-btn--primary" onclick={onnext}>
+        {ctx.labels.next}
+      </button>
     {:else}
-      <button type="button" class="coach-btn coach-btn--primary" onclick={oncomplete}>{ctx.labels.gotIt}</button>
+      <button type="button" class="coach-btn coach-btn--primary" onclick={oncomplete}>
+        {ctx.labels.gotIt}
+      </button>
     {/if}
   </div>
 </div>

@@ -30,6 +30,7 @@
     DialogTitle,
     DialogTrigger,
   } from "#lib/components/ui/dialog/index.js";
+  import { ConfirmRequest, ConfirmRequestDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import Upload from "@lucide/svelte/icons/upload";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Play from "@lucide/svelte/icons/play";
@@ -128,18 +129,20 @@
     }
   }
 
+  const request = new ConfirmRequest();
+
   async function handleDelete(sound: CustomAlarmSound) {
     const users = profiles.filter((profile) => profile.audio?.soundId === sound.id);
-    const warning =
-      users.length > 0
-        ? deleteUsedSoundWarning(
-            sound.name,
-            users.map((profile) => profile.name ?? unnamedLabel())
-          )
-        : `Delete "${sound.name}"? This cannot be undone.`;
-    if (!confirm(warning)) {
-      return;
-    }
+    const confirmed = await request.ask({
+      title: `Delete "${sound.name}"?`,
+      description:
+        users.length > 0
+          ? deleteUsedSoundWarning(users.map((profile) => profile.name ?? unnamedLabel()))
+          : "This cannot be undone.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return;
 
     error = null;
     try {
@@ -331,3 +334,5 @@
     </div>
   {/if}
 </div>
+
+<ConfirmRequestDialog {request} />

@@ -10,7 +10,7 @@ namespace Nocturne.Core.Contracts.Analytics;
 /// basal series construction, treatment categorization, and state span mapping.
 /// </summary>
 /// <seealso cref="IEntryService"/>
-/// <seealso cref="ITreatmentService"/>
+/// <seealso cref="Treatments.ITreatmentService"/>
 /// <seealso cref="Treatments.IIobCalculator"/>
 public interface IChartDataService
 {
@@ -21,6 +21,7 @@ public interface IChartDataService
     /// <param name="endTime">End of the time range in Unix milliseconds</param>
     /// <param name="intervalMinutes">Interval for IOB/COB series sampling (1-60)</param>
     /// <param name="includeHealthSeries">Whether to load the heart-rate and step series; when false both are empty</param>
+    /// <param name="cancellationToken">Stops the build.</param>
     /// <returns>Fully populated dashboard chart data DTO</returns>
     Task<DashboardChartData> GetDashboardChartDataAsync(
         long startTime,
@@ -31,12 +32,9 @@ public interface IChartDataService
     );
 
     /// <summary>
-    /// Build the basal delivery series for a given time range without running the
-    /// full IOB/COB compute pipeline.
+    /// Build the basal delivery series from <paramref name="startTime"/> to <paramref name="endTime"/>, in
+    /// Unix milliseconds, without running the full IOB/COB compute pipeline.
     /// </summary>
-    /// <param name="startTime">Start of the time range in Unix milliseconds</param>
-    /// <param name="endTime">End of the time range in Unix milliseconds</param>
-    /// <returns>Basal delivery points covering the requested window</returns>
     Task<List<BasalPoint>> GetBasalSeriesAsync(
         long startTime,
         long endTime,
@@ -45,7 +43,8 @@ public interface IChartDataService
 
     /// <summary>
     /// <see cref="GetBasalSeriesAsync"/> with the upper limit of the axis it is drawn on, the one
-    /// <see cref="DashboardChartData.MaxBasalRate"/> holds.
+    /// <see cref="DashboardChartData.MaxBasalRate"/> holds. As on the dashboard chart, there is no point when no rate
+    /// is known and nothing shows that the person is on a pump.
     /// </summary>
     Task<BasalSeriesResponse> GetBasalSeriesWithAxisAsync(
         long startTime,
@@ -54,11 +53,10 @@ public interface IChartDataService
     );
 
     /// <summary>
-    /// Build the basal delivery spans overlapping a time range, as the dashboard chart draws them,
-    /// without running the full IOB/COB compute pipeline.
+    /// Build the basal delivery spans overlapping <paramref name="startTime"/> to
+    /// <paramref name="endTime"/>, in Unix milliseconds, as the dashboard chart draws them, without running
+    /// the full IOB/COB compute pipeline.
     /// </summary>
-    /// <param name="startTime">Start of the time range in Unix milliseconds</param>
-    /// <param name="endTime">End of the time range in Unix milliseconds</param>
     /// <returns>Unclipped delivery spans: one that began before the range is returned whole</returns>
     Task<List<BasalDeliverySpanDto>> GetBasalDeliverySpansAsync(
         long startTime,

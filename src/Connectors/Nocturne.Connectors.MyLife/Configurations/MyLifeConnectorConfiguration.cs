@@ -21,6 +21,7 @@ namespace Nocturne.Connectors.MyLife.Configurations;
     HistoryReachUnit = HistoryReachUnit.Months,
     HistoryReachAmount = ConnectorRunLimits.DefaultInitialSyncMonths,
     SupportsManualSync = true,
+    RefusalIsUnproven = true,
     DefaultActiveThresholdMinutes = 180,
     DefaultStaleThresholdMinutes = 360,
     SupportedDataTypes = [

@@ -32,6 +32,8 @@ export interface PredictionData {
   cob: number | null;
   sensitivityRatio: number | null;
   intervalMinutes: number;
+  /** The forecast starts from a reading past the sensor's range. */
+  isEstimate?: boolean;
   curves: PredictionCurves;
 }
 

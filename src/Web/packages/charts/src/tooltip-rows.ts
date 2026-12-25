@@ -33,7 +33,9 @@ export function glucoseTooltipRow(
   if (isForecast(hovered)) {
     const { sgv } = hovered;
     return {
-      label: chart.labels.forecast,
+      label: chart.view.predictionData?.isEstimate
+        ? chart.labels.forecastEstimate
+        : chart.labels.forecast,
       value: readingValue(chart, { sgv }),
       color: "var(--pred-main)",
     };

@@ -27,7 +27,7 @@ public sealed record ProfileSpanMetadata
     public const string UploadedTimeshiftKey = "uploadedTimeshift";
     public const string TimeshiftUnitKey = "timeshiftUnit";
     public const string ProfileJsonKey = "profileJson";
-    public const string DurationInMillisecondsKey = "durationInMilliseconds";
+    public const string DurationInMillisecondsKey = UploadedLength.ExactKey;
 
     /// <summary>
     /// The <c>eventType</c> a span was uploaded under, kept only when it is not "Profile Switch": an

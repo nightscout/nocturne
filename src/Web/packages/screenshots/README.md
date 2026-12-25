@@ -79,7 +79,7 @@ a route on a dev server that has only just started. For a long-running dev serve
 points to the dev server, many young calls point to a refetch loop in the app.
 
 The other is the app, and the tell is `renderer is not answering` alongside the skeletons:
-the page's main thread is pegged, so the queries only *look* outstanding — nothing is left to
+the page's main thread is pegged, so the queries only _look_ outstanding — nothing is left to
 notice them landing. Restarting clears nothing, and a route that behaves on an empty tenant and
 hangs on a seeded one is pointing at a render loop rather than at the capture. Check whether the
 renderer answers at all before reaching for the dev server.
@@ -91,11 +91,11 @@ an enrolled authenticator — declares an `arrange`. It is handed the seeded ten
 calls the real API as that tenant's owner, and it runs **once per entry**, not once per theme: the
 arrangement lives on the server, and both themes photograph the same one. An `arrange` may reach no
 dev-only shortcut that production lacks: if the app cannot be put into the state through its own
-API, the screenshot is describing something users cannot reach either. (Standing up a *signed-in
-browser* is the exception, and the one the runner already makes for every owner session.)
+API, the screenshot is describing something users cannot reach either. (Standing up a _signed-in
+browser_ is the exception, and the one the runner already makes for every owner session.)
 
 Whatever `arrange` returns fills `{key}` holes in `route`. A hole that nothing filled fails the run.
-A route that is *only* a hole may resolve to a full URL on another origin, which is how the public
+A route that is _only_ a hole may resolve to a full URL on another origin, which is how the public
 share view — served from `{token}.share.{base-domain}` — is reached. An arrangement that exists only
 for the state it leaves on the server returns an empty map.
 

@@ -36,4 +36,10 @@ public interface ITombstoneStore
         Func<CancellationToken, Task<bool>> deleteLive,
         Func<CancellationToken, Task<IReadOnlyList<StoredTombstone>>> tombstones,
         CancellationToken ct);
+
+    /// <summary>
+    /// Whether <paramref name="id"/> names a document of <paramref name="collection"/> that was erased: the id it was
+    /// stored under, or the one a read served its record by (<see cref="MongoObjectId.FromGuid"/>).
+    /// </summary>
+    Task<bool> IsErasedAsync(V3Collection collection, string id, CancellationToken ct);
 }

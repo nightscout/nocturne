@@ -63,13 +63,13 @@ When the repository secrets below are set, a tag push uploads both packages and 
 for review. The stores publish them when the review passes. A store whose secrets are not set
 is skipped with a warning, and its package is in the workflow artifact for a manual upload.
 
-| Secret | Where to get it |
-| ------ | --------------- |
-| `CWS_PUBLISHER_ID` | Chrome Web Store developer dashboard, account page |
-| `CWS_EXTENSION_ID` | The item id in the dashboard, after the first upload |
+| Secret                               | Where to get it                                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `CWS_PUBLISHER_ID`                   | Chrome Web Store developer dashboard, account page                                                   |
+| `CWS_EXTENSION_ID`                   | The item id in the dashboard, after the first upload                                                 |
 | `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` | A Google Cloud OAuth client (type: desktop app) in a project with the Chrome Web Store API turned on |
-| `CWS_REFRESH_TOKEN` | A refresh token for that client with the `https://www.googleapis.com/auth/chromewebstore` scope |
-| `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` | https://addons.mozilla.org/developers/addon/api/key/ |
+| `CWS_REFRESH_TOKEN`                  | A refresh token for that client with the `https://www.googleapis.com/auth/chromewebstore` scope      |
+| `AMO_JWT_ISSUER`, `AMO_JWT_SECRET`   | https://addons.mozilla.org/developers/addon/api/key/                                                 |
 
 ## What the Firefox review looks at
 

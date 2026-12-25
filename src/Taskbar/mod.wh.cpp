@@ -211,8 +211,9 @@ struct GPoint { double tMs = 0; double v = 0; };  // v is in the display unit
 struct GlucoseSnapshot {
     bool valid = false;     // a read was attempted
     bool ok = false;        // file parsed and has at least one reading
-    double current = 0; std::wstring trend; double delta = 0; bool hasDelta = false;
+    double current = 0; std::wstring pastRange; std::wstring trend; double delta = 0; bool hasDelta = false;
     std::vector<GPoint> readings, predicted;
+    bool predictedIsEstimate = false; // the forecast starts from a reading past the sensor's range
     double currentMills = 0;          // current.mills (latest reading time), drives staleness
     double staleAfterMills = 0;       // the server's stale age; 0 when the summary has none
     double iob = 0, cob = 0;          // loop status (units / grams)
@@ -515,6 +516,13 @@ static GlucoseSnapshot ReadOneGlucoseFile(const std::wstring& path) {
     if (auto* cur = d.get("current"); cur && cur->type == JsonValue::Obj) {
         if (auto* p = cur->get("sgv"); p && p->isNum()) s.current = ToDisplayUnit(p->num);
         if (auto* p = cur->get("direction"); p && p->isStr()) s.trend = Widen(p->str);
+        // Glucose was past what the sensor can measure: sgv is a stand-in, so the CGM's word is shown.
+        // A flat arrow beside it would say that glucose holds still, which the sensor cannot know.
+        if (auto* p = cur->get("outsideSensorRange"); p && p->isStr()) {
+            if (p->str == "Below") s.pastRange = L"LOW";
+            else if (p->str == "Above") s.pastRange = L"HIGH";
+            if (!s.pastRange.empty() && s.trend == L"Flat") s.trend.clear();
+        }
         if (auto* p = cur->get("delta"); p && p->isNum()) { s.delta = ToDisplayUnit(p->num); s.hasDelta = true; }
         if (auto* p = cur->get("mills"); p && p->isNum()) s.currentMills = p->num;
     }
@@ -538,6 +546,7 @@ static GlucoseSnapshot ReadOneGlucoseFile(const std::wstring& path) {
     // startMills + i*intervalMills, value values[i] (converted to the display unit).
     if (auto* pr = d.get("predictions"); pr && pr->type == JsonValue::Obj) {
         const JsonValue* vals = pr->get("values");
+        if (auto* p = pr->get("isEstimate"); p && p->type == JsonValue::Bool) s.predictedIsEstimate = p->b;
         double startMills = 0, intervalMills = 0;
         if (auto* p = pr->get("startMills"); p && p->isNum()) startMills = p->num;
         if (auto* p = pr->get("intervalMills"); p && p->isNum()) intervalMills = p->num;
@@ -936,7 +945,7 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
 
         if (auto cv = root.FindName(L"CurrentValue").try_as<Controls::TextBlock>()) {
             cv.Visibility(g_settings.showCurrentValue ? Visibility::Visible : Visibility::Collapsed);
-            cv.Text(s.ok ? FormatValue(s.current) : L"--");
+            cv.Text(!s.ok ? std::wstring(L"--") : s.pastRange.empty() ? FormatValue(s.current) : s.pastRange);
             cv.Foreground(MakeBrush(s.ok ? StateColor(s.current, rLo, rHi) : tc));
         }
         if (auto ta = root.FindName(L"TrendArrow").try_as<Controls::TextBlock>()) {
@@ -1028,8 +1037,11 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
             for (auto& p : s.predicted) pred.Append(Point{(float)MapX(sc, p.tMs), (float)MapY(sc, p.v)});
         }
         setLine(L"SparkPredicted", pred);
-        if (auto pl = root.FindName(L"SparkPredicted").try_as<Shapes::Polyline>())
+        if (auto pl = root.FindName(L"SparkPredicted").try_as<Shapes::Polyline>()) {
             pl.Stroke(MakeBrush(g_settings.colorPredicted));
+            // The tile has no room for a word, so an estimate is drawn fainter.
+            pl.Opacity(s.predictedIsEstimate ? 0.45 : 0.9);
+        }
 
         if (auto dot = root.FindName(L"CurrentDot").try_as<Shapes::Ellipse>()) {
             dot.Visibility(Visibility::Visible);

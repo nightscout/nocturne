@@ -32,6 +32,9 @@ public sealed class ImportedRows
     public void NoteRetyped(Type model, string legacyId, bool retyped) =>
         Set(Of(model, legacyId) with { Retyped = retyped });
 
+    /// <summary>Whether the treatment <paramref name="legacyId"/> was last read without the part this table holds of it.</summary>
+    public bool IsRetyped(Type model, string legacyId) => Of(model, legacyId).Retyped;
+
     /// <summary>Whether the row under <paramref name="legacyId"/> was last written with another record.</summary>
     public bool HoldsAnother(Type model, string legacyId) => Of(model, legacyId).Record is not null;
 

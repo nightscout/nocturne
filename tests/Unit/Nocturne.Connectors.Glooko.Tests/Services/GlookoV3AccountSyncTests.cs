@@ -141,6 +141,7 @@ public class GlookoV3AccountSyncTests
         {
             (Utc("08:00", offset), 250.0), (Utc("08:05", offset), 121.0), (Utc("08:10", offset), 56.0),
         });
+        account.Of<SensorGlucose>().Should().OnlyContain(g => g.Direction == null, "the graph sends no trend");
         account.Of<BGCheck>().Select(g => (g.Timestamp, Math.Round(g.Mgdl))).Should().BeEquivalentTo(new[]
         {
             (Utc("07:00", offset), 250.0), (Utc("07:10", offset), 121.0), (Utc("07:20", offset), 54.0),
@@ -161,8 +162,26 @@ public class GlookoV3AccountSyncTests
         });
         var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
         food.ConsumedAt.UtcDateTime.Should().Be(Utc("12:00", offset));
-        (food.Carbs, food.Protein, food.Fat).Should().Be((60m, 20m, 5m));
+        (food.Carbs, food.Protein, food.Fat, food.Servings).Should().Be((60m, 20m, 5m, 1m));
         food.Food.Should().BeEquivalentTo(new { Name = "Rice", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g" });
+    }
+
+    [Theory]
+    [InlineData("2", 2, "2 x 150 g")]
+    [InlineData("0.5", 0.5, "0.5 x 150 g")]
+    [InlineData("0", 1, "150 g")]
+    [InlineData("null", 1, "150 g")]
+    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions, string description)
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Histories] = Meals.Replace("\"numberOfServings\":1", $"\"numberOfServings\":{sent}");
+
+        await account.SyncAsync();
+
+        var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
+        food.Servings.Should().Be((decimal)portions);
+        food.ServingDescription.Should().Be(description);
+        food.Food!.Portion.Should().Be(150);
     }
 
     [Theory]

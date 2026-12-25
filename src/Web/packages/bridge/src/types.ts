@@ -1,4 +1,4 @@
-import { Server as SocketIOServerClass } from 'socket.io';
+import { Server as SocketIOServerClass } from "socket.io";
 
 export interface BridgeConfig {
   signalr: {
@@ -16,7 +16,7 @@ export interface BridgeConfig {
       methods?: string[];
       credentials?: boolean;
     };
-    transports?: ('websocket' | 'polling')[];
+    transports?: ("websocket" | "polling")[];
     pingTimeout?: number;
     pingInterval?: number;
   };
@@ -25,15 +25,18 @@ export interface BridgeConfig {
     format?: string;
   };
   instanceKey: string;
-  /** Base domain the bridge runs under (e.g. "nocturne.run"). Required at
-   *  runtime: the bridge discovers active tenants from the API, opens a SignalR
-   *  connection per tenant, and routes Socket.IO clients to tenant rooms keyed by
-   *  the Host they connect on. Kept optional in the type because it is sourced
-   *  from the environment; setupBridge throws when it is absent. */
+  /**
+   * Base domain the bridge runs under (e.g. "nocturne.run"). Required at runtime: the bridge
+   * discovers active tenants from the API, opens a SignalR connection per tenant, and routes
+   * Socket.IO clients to tenant rooms keyed by the Host they connect on. Kept optional in the type
+   * because it is sourced from the environment; setupBridge throws when it is absent.
+   */
   baseDomain?: string;
-  /** The least time between two reads of the API's tenant list (default 5000 ms). The list is read
-   *  again when a socket is admitted for a tenant the bridge holds no relay for, when a connection
-   *  arrives on an apex that serves no tenant, and before a lost relay reconnects. */
+  /**
+   * The least time between two reads of the API's tenant list (default 5000 ms). The list is read
+   * again when a socket is admitted for a tenant the bridge holds no relay for, when a connection
+   * arrives on an apex that serves no tenant, and before a lost relay reconnects.
+   */
   tenantRefreshIntervalMs?: number;
 }
 
@@ -52,7 +55,7 @@ export interface CompleteBridgeConfig {
       methods: string[];
       credentials: boolean;
     };
-    transports: ('websocket' | 'polling')[];
+    transports: ("websocket" | "polling")[];
     pingTimeout: number;
     pingInterval: number;
   };
@@ -85,7 +88,7 @@ export interface ClientInfo {
 }
 
 /** The Socket.IO event an alarm goes out as, named by the SignalR event it arrived on. */
-export type AlarmEvent = 'alarm' | 'urgent_alarm';
+export type AlarmEvent = "alarm" | "urgent_alarm";
 
 /** An alarm as the bridge relays it: every field passes through from the API. */
 export interface AlarmData {

@@ -34,6 +34,15 @@ public class DeviceStatusExtras
     public DateTime Timestamp { get; set; }
 
     /// <summary>
+    /// The status's own <c>device</c>, for a status with no snapshot to carry it. Empty when it was sent without
+    /// one; null on a row stored before it was kept.
+    /// </summary>
+    public string? Device { get; set; }
+
+    /// <summary>The status's UTC offset in minutes; null on a row stored before it was kept.</summary>
+    public int? UtcOffset { get; set; }
+
+    /// <summary>
     /// Catch-all dictionary of uncaptured sub-objects, stored as JSONB.
     /// </summary>
     public Dictionary<string, object?>? Extras { get; set; }

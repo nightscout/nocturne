@@ -14,6 +14,9 @@ public interface IGuestLinkService
     /// active links are read under the creator's membership lock, in the transaction that stores the link. That lock
     /// orders the count because a creator makes links to their own data only.
     /// </summary>
+    /// <param name="dataOwnerSubjectId">
+    /// Whose data the link reads, and whose active links are counted.
+    /// </param>
     /// <param name="creator">
     /// Who makes the link, with the latest it may expire: the end of what they may give, so a link cannot
     /// outlast the membership of the person who made it. The link is stored with the earliest of its normal
@@ -21,10 +24,18 @@ public interface IGuestLinkService
     /// (<see cref="IOAuthGrantRepository.CreateMadeAsync"/>), so no end leaves the link its normal lifetime only
     /// while the creator's access has no end.
     /// </param>
+    /// <param name="label">The name the link is stored with.</param>
+    /// <param name="baseUrl">The origin the link's URL is built on.</param>
     /// <param name="creatorScopes">What the creator may give, as <paramref name="caller"/> judges it again.</param>
     /// <param name="caller">
     /// The creator to read again under their lock; null for one held to no membership, whose access is the request's.
     /// </param>
+    /// <param name="scopes">
+    /// What the link may read, which must be within <paramref name="creatorScopes"/>. Null or empty gives
+    /// the default guest scopes the creator holds.
+    /// </param>
+    /// <param name="limitTo24Hours">Whether the link reads only the last 24 hours.</param>
+    /// <param name="ct">Stops the write.</param>
     /// <exception cref="CallerAccessLoweredException">The creator holds less than the request read.</exception>
     /// <exception cref="InputRefusedException">The data owner has the most active links they can have.</exception>
     /// <exception cref="MemberAccessChangedException">The creator was removed before the link was stored.</exception>

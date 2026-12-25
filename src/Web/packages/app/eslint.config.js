@@ -189,6 +189,12 @@ export default [
     },
   },
   {
+    // The browser's own dialogs are not translated and look like no other question of the app. Ask with
+    // ConfirmDialog, or ConfirmRequest where a handler waits for the answer.
+    files: ["src/**/*.{ts,svelte}"],
+    rules: { "no-alert": "error" },
+  },
+  {
     // Theme cards preview the palettes of themes that are not active, which the
     // active theme's tokens cannot express.
     files: ["src/routes/(authenticated)/settings/appearance/+page.svelte"],

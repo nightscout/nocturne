@@ -1,3 +1,4 @@
+import { metadataText } from "#lib/utils/notification-metadata.js";
 import { AlertChannelState, ChannelType } from "@nocturne/api-client";
 import type { AlertChannelNotSent, CreateAlertRuleChannelRequest } from "@nocturne/api-client";
 import { formatMediumDate } from "#lib/utils/formatting.js";
@@ -101,14 +102,6 @@ export function channelNotSentMessage(
     return `${name} did not get the test alert. Nocturne Relay does not send alerts now.`;
   }
   return `${name} did not get the test alert.`;
-}
-
-function metadataText(
-  metadata: Record<string, unknown> | undefined,
-  key: string
-): string | undefined {
-  const value = metadata?.[key];
-  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 /**

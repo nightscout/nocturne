@@ -37,6 +37,8 @@
 
   let draft = $state<RelayFallbackChannelDto[] | null>(null);
   let saving = $state(false);
+  // The read can fail after an earlier answer, which then stays on the card.
+  const loaded = $derived(fallbackQuery.current !== undefined);
   const channels = $derived(draft ?? fallbackQuery.current?.channels ?? []);
 
   function memberName(subjectId: string | undefined): string {
@@ -63,9 +65,11 @@
   async function save(): Promise<void> {
     if (!draft) return;
     saving = true;
+    const sent = $state.snapshot(draft);
     try {
-      await updateRelayFallback({ channels: draft });
-      draft = null;
+      await updateRelayFallback({ channels: sent });
+      // What was changed since the save began is not saved yet.
+      if (JSON.stringify(draft) === JSON.stringify(sent)) draft = null;
       toast.success("Fallback channels saved");
     } catch (err) {
       toast.error(describeSubmitError(err, "Could not save the fallback channels. Try again."));
@@ -84,7 +88,15 @@
       If a channel that uses Nocturne Relay cannot send an alert, the alert goes to these channels.
       The owners of this site also get it in the app.
     </p>
-    {#if channels.length === 0}
+    {#if !loaded}
+      {#if fallbackQuery.error}
+        <p class="text-sm text-destructive" role="alert">
+          Could not load the fallback channels. Reload the page to try again.
+        </p>
+      {:else}
+        <p class="text-sm text-muted-foreground" role="status">Loading fallback channels…</p>
+      {/if}
+    {:else if channels.length === 0}
       <p class="text-sm" data-testid="relay-fallback-default">
         No fallback channel is set. The owners of this site get the alert in the app.
       </p>
@@ -104,11 +116,7 @@
               This channel uses the web app of this server. It can stop when Nocturne Relay stops.
             </p>
           {/if}
-          {#if !canEdit}
-            <p class="text-xs text-muted-foreground">
-              {type === ChannelType.InApp ? memberName(channel.destination) : channel.destination}
-            </p>
-          {:else if type === ChannelType.InApp}
+          {#if canEdit && type === ChannelType.InApp}
             <Label size="sm" for="relay-fallback-member-{i}">Recipient</Label>
             <Select.Root
               type="single"
@@ -126,7 +134,7 @@
                 {/each}
               </Select.Content>
             </Select.Root>
-          {:else if isChannelKind(type)}
+          {:else if canEdit && isChannelKind(type)}
             {@const error = destinationError(findChannelMeta(type), channel.destination)}
             <Label size="sm" for="relay-fallback-dest-{i}">
               {channelDestinationLabel(type) ?? "Destination"}
@@ -159,7 +167,7 @@
         {/if}
       </div>
     {/each}
-    {#if canEdit}
+    {#if canEdit && loaded}
       <div class="flex flex-wrap items-center gap-2">
         {#if channels.length < MAX_CHANNELS}
           {#each allowed as type (type)}

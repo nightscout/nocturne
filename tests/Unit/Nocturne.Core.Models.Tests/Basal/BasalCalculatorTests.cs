@@ -286,27 +286,6 @@ public class BasalCalculatorTests
             "the 02:30 entry should activate at the end of the DST gap");
     }
 
-    [Fact]
-    public void Dst_fall_back_ambiguous_local_hour_uses_first_occurrence()
-    {
-        // 2026-11-01 02:00 EDT → 01:00 EST. Local 01:30 happens twice.
-        // A schedule entry at 01:30 should activate at the FIRST occurrence (01:30 EDT = 05:30 UTC),
-        // not the second (01:30 EST = 06:30 UTC).
-        var novSundayMidnight = new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(); // 00:00 EDT = 04:00 UTC
-        var window = new BasalWindow(novSundayMidnight, novSundayMidnight + DayMs);
-        var assignment = Assign(0, long.MaxValue,
-            [Entry("00:00", 0.5), Entry("01:30", 1.0), Entry("03:00", 0.7)],
-            tz: "America/New_York");
-
-        var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
-
-        // First occurrence of 01:30 EDT = 05:30 UTC
-        var firstOccurrenceUtc = new DateTimeOffset(2026, 11, 1, 5, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
-        var firstOccurrenceSeg = segs.FirstOrDefault(s => s.StartMills == firstOccurrenceUtc);
-        firstOccurrenceSeg.UnitsPerHour.Should().Be(1.0,
-            "the 01:30 entry should activate at the first (DST-active) occurrence");
-    }
-
     // ─── timeshift edge cases ──────────────────────────────────────────────────
 
     [Fact]
@@ -409,5 +388,67 @@ public class BasalCalculatorTests
             .ToList();
 
         segs.Select(s => (s.StartMills, s.UnitsPerHour)).Should().Equal((gapEnd - HourMs, 0.5), (gapEnd, 1.0));
+    }
+
+    /// <summary>
+    /// The clocks change once in the two days: back at 01:00 UTC-4 in New York, back over midnight in Havana,
+    /// back by half an hour on Lord Howe Island, and forward in New York.
+    /// </summary>
+    [Theory]
+    [InlineData("America/New_York", "2026-10-31T12:00Z", 0)]
+    [InlineData("America/New_York", "2026-10-31T12:00Z", 3)]
+    [InlineData("America/New_York", "2026-10-31T12:00Z", -3)]
+    [InlineData("America/Havana", "2020-10-31T12:00Z", 0)]
+    [InlineData("Australia/Lord_Howe", "2026-04-04T00:00Z", 0)]
+    [InlineData("America/New_York", "2026-03-07T12:00Z", 0)]
+    public void Across_a_clock_change_every_window_start_reads_the_entry_a_lookup_reads(
+        string timezone, string from, int timeshiftHours)
+    {
+        const long step = 15 * 60_000L;
+        List<ScheduleEntry> entries =
+            [Entry("00:00", 0.5), Entry("00:30", 0.6), Entry("01:30", 1.0), Entry("01:45", 1.1), Entry("08:00", 0.7), Entry("23:30", 0.9)];
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(timezone);
+        var first = DateTimeOffset.Parse(from, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+        var end = first + 36 * HourMs;
+        zone.GetUtcOffset(DateTimeOffset.FromUnixTimeMilliseconds(first))
+            .Should().NotBe(zone.GetUtcOffset(DateTimeOffset.FromUnixTimeMilliseconds(end)), "the clocks change in between");
+
+        for (var start = first; start < end; start += step)
+        {
+            var segs = BasalCalculator.BuildSegments(
+                new BasalWindow(start, end),
+                [Assign(0, long.MaxValue, entries, timeshiftMs: timeshiftHours * HourMs, tz: timezone)]).ToList();
+
+            for (var t = start; t < end; t += step)
+            {
+                var second = ScheduleEntryTime.SecondsOfDay(t + timeshiftHours * HourMs, zone);
+                ScheduleEntryTime.TryEntryAt(entries, second, e => e.TimeAsSeconds!.Value, out var expected);
+                segs.Single(s => s.StartMills <= t && t < s.EndMills).UnitsPerHour
+                    .Should().Be(expected.Value, "from {0} at {1}", start, t);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("2026-11-01T05:00Z", 0.5 * 0.5 + 0.5 * 1.0 + 0.5 * 0.5 + 6.5 * 1.0)]
+    [InlineData("2026-11-01T06:10Z", 0.5 * 20 / 60 + 6.5 * 1.0)]
+    public void In_the_hour_the_clocks_repeat_each_entry_starts_twice(string from, double expectedUnits)
+    {
+        var clockChange = new DateTimeOffset(2026, 11, 1, 6, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var start = DateTimeOffset.Parse(from, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+        (long, double)[] steps =
+        [
+            (clockChange - HourMs, 0.5), (clockChange - HourMs / 2, 1.0), (clockChange, 0.5), (clockChange + HourMs / 2, 1.0),
+        ];
+
+        var segs = BasalCalculator.BuildSegments(
+            new BasalWindow(start, clockChange + 7 * HourMs),
+            [Assign(0, long.MaxValue, [Entry("00:00", 0.5), Entry("01:30", 1.0), Entry("08:00", 0.7)], tz: "America/New_York")])
+            .ToList();
+
+        var inForceAtStart = steps.Last(s => s.Item1 <= start).Item2;
+        segs.Select(s => (s.StartMills, s.UnitsPerHour))
+            .Should().Equal([(start, inForceAtStart), .. steps.Where(s => s.Item1 > start)]);
+        segs.Sum(s => s.Units).Should().BeApproximately(expectedUnits, 1e-9);
     }
 }

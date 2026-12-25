@@ -14,8 +14,12 @@ const store = vi.hoisted(() => {
     now,
     connectionUnavailable: false,
     glucoseFailed: false,
+    glucoseRefused: false,
     readFailed(...lists: string[]) {
       return this.glucoseFailed && lists.includes("glucose");
+    },
+    readRefused(list: string) {
+      return this.glucoseRefused && list === "glucose";
     },
   };
 });

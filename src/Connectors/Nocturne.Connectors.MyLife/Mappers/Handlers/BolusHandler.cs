@@ -31,26 +31,15 @@ internal sealed class BolusHandler : IMyLifeHandler
         var isCalculated = MyLifeMapperHelpers.IsCalculatedBolus(info);
         var carbs = MyLifeMapperHelpers.ResolveBolusCarbs(info);
 
-        // Check for consolidated carbs from nearby carb correction events
-        if (
-            context.BolusCarbMatches.TryGetValue(
-                MyLifeMapperHelpers.BuildEventKey(ev),
-                out var matchedCarbs
-            )
-        )
-        {
-            carbs = matchedCarbs;
-        }
-
         var hasCarbs = carbs is > 0;
 
         // Generate a correlation ID to link related records, with a DecompositionBatch for FK
         Guid? correlationId = null;
-        if (hasCarbs || isCalculated)
+        if (hasCarbs || isCalculated || context.BolusesWithEntry.Contains(MyLifeMapperHelpers.BuildEventKey(ev)))
         {
             var batch = new DecompositionBatch
             {
-                Id = LegacyIds.GroupOf(MyLifeMapperHelpers.BuildEventKey(ev)),
+                Id = GroupOf(ev),
                 Source = LegacyIds.Prefix,
                 SourceRecordId = MyLifeMapperHelpers.BuildEventKey(ev),
             };
@@ -101,6 +90,9 @@ internal sealed class BolusHandler : IMyLifeHandler
 
         return results;
     }
+
+    /// <summary>The correlation id of the records of the bolus and of the carbs that belong to it.</summary>
+    internal static Guid GroupOf(MyLifeEvent bolus) => LegacyIds.GroupOf(MyLifeMapperHelpers.BuildEventKey(bolus));
 
     /// <summary>The insulin in U, or null when the event gives none that can be read. Its carbs are stored all the same.</summary>
     internal static double? AmountOf(MyLifeEvent ev) =>

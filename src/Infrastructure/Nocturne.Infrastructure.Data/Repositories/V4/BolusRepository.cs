@@ -49,6 +49,44 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <inheritdoc />
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
 
+    /// <inheritdoc />
+    protected override async Task<int> SaveWriteAsync(
+        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct)
+    {
+        await JoinCalculationsAsync(ctx, [written], ct);
+        return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, ct);
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnBulkSavedAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, IReadOnlyList<DateTime> vacatedAt,
+        List<Guid> promoted, CancellationToken ct)
+    {
+        if (await JoinCalculationsAsync(ctx, written, ct))
+            await ctx.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Puts each calculation that one of <paramref name="written"/> names, and that is in no group, in the group of that
+    /// bolus. v1 and v3 serve a calculation with the dose of its group, and a client that stores one through V4 names no
+    /// group for it: served apart, its carbs would count again beside those of the meal.
+    /// </summary>
+    /// <returns>Whether any was, for the caller to save.</returns>
+    private static async Task<bool> JoinCalculationsAsync(
+        NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, CancellationToken ct)
+    {
+        var groups = written.Where(b => b is { BolusCalculationId: not null, CorrelationId: not null })
+            .DistinctBy(b => b.BolusCalculationId)
+            .ToDictionary(b => b.BolusCalculationId!.Value, b => b.CorrelationId);
+        if (groups.Count == 0)
+            return false;
+
+        Guid[] ids = [.. groups.Keys];
+        await ctx.BolusCalculations.Where(c => ids.Contains(c.Id) && c.CorrelationId == null)
+            .ForEachAsync(c => c.CorrelationId = groups[c.Id], ct);
+        return ctx.ChangeTracker.Entries<BolusCalculationEntity>().Any(e => e.State == EntityState.Modified);
+    }
+
     /// <summary>
     /// Gets bolus records based on filter criteria.
     /// Hides the non-primary copies of duplicate groups.

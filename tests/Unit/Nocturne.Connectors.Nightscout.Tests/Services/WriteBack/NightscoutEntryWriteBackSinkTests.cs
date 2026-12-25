@@ -189,16 +189,17 @@ public class NightscoutEntryWriteBackSinkTests
 
     /// <summary>Up to 15.0.6 a delete by path casts the id, and would miss the copy held under the string of it.</summary>
     [Theory]
-    [InlineData("identifier")]
-    [InlineData("string id")]
-    public async Task A_moved_copy_under_a_string_id_is_deleted_as_a_string(string foundBy)
+    [InlineData("identifier", Id)]
+    [InlineData("string id", Id)]
+    [InlineData("identifier", "3f2504e0-4f89-41d3-9a0c-0305e82c3301")]
+    public async Task A_moved_copy_under_a_string_id_is_deleted_as_a_string(string foundBy, string id)
     {
-        var held = Held(date: At - 60_000, identifier: Id);
+        var held = Held(id, date: At - 60_000, identifier: id);
         var upstream = foundBy == "identifier" ? new HeldUpstream { ByIdentifier = held } : new HeldUpstream { ByStringId = held };
 
-        await Sink(upstream).OnUpdatedAsync(Edited());
+        await Sink(upstream).OnUpdatedAsync(Edited(id));
 
-        upstream.Writes.Should().Equal("POST /api/v1/entries", $"DELETE /api/v1/entries/?find[_id][$in][0]={Id}");
+        upstream.Writes.Should().Equal("POST /api/v1/entries", $"DELETE /api/v1/entries/?find[_id][$in][0]={id}");
     }
 
     [Fact]

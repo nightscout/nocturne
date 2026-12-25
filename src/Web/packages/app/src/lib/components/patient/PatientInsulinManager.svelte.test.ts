@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 
 const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
   deleteInsulin: vi.fn().mockResolvedValue(undefined),
@@ -130,6 +131,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Custom insulin");
       await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
 
@@ -187,6 +189,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await expect.element(page.getByLabelText("Concentration")).toHaveValue(null);
       await page.getByLabelText("Brand / name").fill("Own mix");
       await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
@@ -214,6 +217,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Formulation").click();
       await page.getByRole("option", { name: /Humalog U200/ }).click();
       await page.getByLabelText("Concentration").fill("");
@@ -256,6 +260,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
 
       await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
@@ -270,6 +275,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
       await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
       await page.getByLabelText("Formulation").click();
@@ -295,6 +301,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("F");
       await page.getByRole("checkbox", { name: ownLabel }).click();
       await page.getByLabelText("Brand / name").fill("Fiasp");
@@ -327,6 +334,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Edit insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Fiasp 2");
 
       await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
@@ -418,6 +426,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Humalog");
 
       await expect.element(page.getByText(offer)).toBeVisible();
@@ -427,6 +436,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
 
       await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
@@ -437,6 +447,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Humalog");
       await page.getByRole("button", { name: "Use Humalog (Insulin Lispro)" }).click();
 
@@ -455,6 +466,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Humalog");
       await page.getByRole("button", { name: "Keep as my own" }).click();
 
@@ -499,6 +511,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Humalog");
       await expect.element(page.getByText(offer)).toBeVisible();
       await page.getByLabelText("Category").click();
@@ -515,6 +528,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       await page.getByLabelText("Brand / name").fill("Humalog");
       await page.getByRole("button", { name: "Keep as my own" }).click();
       await page.getByLabelText("Brand / name").fill("Humalog KwikPen");
@@ -535,6 +549,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Edit insulin" }).click();
+      await overlayFocused();
       await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
       await expect.element(page.getByText(/This name is in the catalog/)).not.toBeInTheDocument();
 
@@ -560,6 +575,7 @@ describe("PatientInsulinManager", () => {
       await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
+      await overlayFocused();
       const save = page.getByRole("button", { name: "Add Insulin", exact: true });
       const end = page.getByLabelText("End date");
       await page.getByLabelText("Start date").fill("2026-03-10");

@@ -74,16 +74,54 @@ public class ConnectorWatermarkBoundTests : IAsyncLifetime
         (await ReadAsync(f => Boluses(f).GetLatestTimestampAsync("tandem", Bound))).Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_record_a_person_moved_leaves_the_watermark_on_the_newest_the_source_dated()
+    {
+        await SeedAsync(db => db.Boluses.AddRange(
+            Bolus("tandem", Real),
+            Bolus("tandem", Real.AddHours(1), "Insulin"),
+            Bolus("tandem", Real.AddHours(3), "Timestamp"),
+            Bolus("tandem", Real.AddHours(4), "Insulin", "Timestamp")));
+
+        (await ReadAsync(f => Boluses(f).GetLatestTimestampAsync("tandem", Bound))).Should().Be(Real.AddHours(1));
+    }
+
+    /// <summary>A record is stored after its source dated it, so its storing bounds a time a person moved past that.</summary>
+    [Fact]
+    public async Task When_a_person_moved_every_record_the_sync_goes_on_from_the_earliest_of_them()
+    {
+        BolusEntity[] moved = [Bolus("tandem", Real.AddHours(5), "Timestamp"), Bolus("tandem", Ahead, "Timestamp"), Bolus("tandem", Real.AddDays(2), "Timestamp")];
+        await SeedAsync(db => db.Boluses.AddRange([.. moved, Bolus("other", Real.AddDays(-9), "Timestamp")]));
+        await StoredAtAsync(moved[0].Id, Real.AddHours(6));
+        await StoredAtAsync(moved[1].Id, Real.AddHours(4));
+        await StoredAtAsync(moved[2].Id, Real.AddDays(3));
+
+        (await ReadAsync(f => Boluses(f).GetLatestTimestampAsync("tandem", Bound))).Should().BeNull();
+        (await ReadAsync(f => Boluses(f).GetMovedResumePointAsync("tandem"))).Should().Be(Real.AddHours(4));
+
+        await StoredAtAsync(moved[1].Id, Real.AddDays(4));
+
+        (await ReadAsync(f => Boluses(f).GetMovedResumePointAsync("tandem"))).Should().Be(Real.AddHours(5));
+        (await ReadAsync(f => Boluses(f).GetMovedResumePointAsync("absent"))).Should().BeNull();
+    }
+
+    private async Task StoredAtAsync(Guid id, DateTime at)
+    {
+        await using var db = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
+        await db.Database.ExecuteSqlAsync($"UPDATE boluses SET sys_created_at = {at} WHERE id = {id}");
+    }
+
     private static BolusRepository Boluses(INocturneDbContextFactory factory) => new(
         factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
         NullLogger<BolusRepository>.Instance);
 
-    private static BolusEntity Bolus(string source, DateTime at) => new()
+    private static BolusEntity Bolus(string source, DateTime at, params string[] edited) => new()
     {
         Id = Guid.CreateVersion7(),
         Timestamp = at,
         Insulin = 1,
         DataSource = source,
+        EditedFields = edited.Length == 0 ? null : edited,
     };
 
     private static HeartRateEntity HeartRate(string source, DateTime at) => new()

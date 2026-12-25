@@ -76,6 +76,8 @@ internal sealed class WriteBackSentStamp
                 ByLegacyId[LegacyIdCase.Stored(legacyId)!] = record;
             else if (record.RecordId is { } recordId)
                 ByRow[recordId] = record;
+            foreach (var row in record.Rows ?? [])
+                ByRow[row] = record;
         }
     }
 

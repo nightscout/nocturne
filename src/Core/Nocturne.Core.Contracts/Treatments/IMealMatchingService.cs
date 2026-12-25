@@ -9,14 +9,12 @@ namespace Nocturne.Core.Contracts.Treatments;
 /// </summary>
 /// <seealso cref="IConnectorFoodEntryService"/>
 /// <seealso cref="ITreatmentFoodService"/>
-/// <seealso cref="IInAppNotificationService"/>
+/// <seealso cref="Notifications.IInAppNotificationService"/>
 public interface IMealMatchingService
 {
     /// <summary>
     /// Process newly imported food entries and create match notifications.
     /// </summary>
-    /// <param name="userId">The user ID for notification delivery.</param>
-    /// <param name="foodEntryIds">IDs of the newly imported food entries to evaluate.</param>
     Task ProcessNewFoodEntriesAsync(string userId, IEnumerable<Guid> foodEntryIds, CancellationToken ct = default);
 
     /// <summary>
@@ -30,8 +28,6 @@ public interface IMealMatchingService
     /// <summary>
     /// Withdraws any live match suggestion for a food entry that no longer exists upstream.
     /// </summary>
-    /// <param name="userId">The user whose suggestion is withdrawn.</param>
-    /// <param name="foodEntryId">The connector food entry that has gone away.</param>
     Task WithdrawSuggestionAsync(string userId, Guid foodEntryId, CancellationToken ct = default);
 
     /// <summary>

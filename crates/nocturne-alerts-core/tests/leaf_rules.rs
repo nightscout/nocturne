@@ -1701,7 +1701,8 @@ fn state_span_model(c: &Case) -> Verdict {
             s["category"] == category.as_str()
                 && field(s, "state").is_none_or(|v| v.as_str() == state.as_deref())
         });
-    active_for(c, started, unread)
+    let overrun = recognised_spans(&c.ctx, "overrun_state_spans").contains(&(category, state));
+    active_for(c, started, unread || overrun)
 }
 
 fn state_span_case() -> BoxedStrategy<Case> {
@@ -1725,10 +1726,14 @@ fn state_span_case() -> BoxedStrategy<Case> {
     )
         .prop_map(
             |(ctx, random, from_context, is_active, for_minutes, index)| {
-                let present: Vec<_> = ["active_state_spans", "active_state_spans_unknown"]
-                    .into_iter()
-                    .flat_map(|named| recognised_spans(&ctx, named))
-                    .collect();
+                let present: Vec<_> = [
+                    "active_state_spans",
+                    "active_state_spans_unknown",
+                    "overrun_state_spans",
+                ]
+                .into_iter()
+                .flat_map(|named| recognised_spans(&ctx, named))
+                .collect();
                 let (category, state) = if from_context && !present.is_empty() {
                     present[index.index(present.len())].clone()
                 } else {
@@ -2154,6 +2159,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         active_pump_modes_unknown,
         active_state_spans,
         active_state_spans_unknown,
+        overrun_state_spans,
         active_trackers,
         active_trackers_unknown,
         sleep_session_active,
@@ -2229,6 +2235,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
             "active_state_spans_unknown",
             !active_state_spans_unknown.is_empty(),
         ),
+        ("overrun_state_spans", !overrun_state_spans.is_empty()),
         ("active_trackers", !active_trackers.is_empty()),
         ("active_trackers_unknown", *active_trackers_unknown),
         ("sleep_session_active", *sleep_session_active),

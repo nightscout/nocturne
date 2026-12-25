@@ -1,3 +1,4 @@
+using Nocturne.Tests.Shared.Connectors;
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
@@ -355,6 +356,7 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
         services.AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System));
         services.AddScoped(_ => Mock.Of<IConnectorConfigurationService>());
+        services.AddScoped(_ => new StoredSignInHolds().Open());
         services.AddScoped<IConnectorConfigurationLoader<PollerConfig>>(_ => new SwitchedLoader(() => _configured));
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

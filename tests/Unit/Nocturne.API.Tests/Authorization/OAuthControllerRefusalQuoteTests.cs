@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Xunit;
@@ -32,7 +33,7 @@ public class OAuthControllerRefusalQuoteTests
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
     };
 
-    private static OAuthError Refusal(ActionResult result, string error)
+    private static OAuthError Refusal(ActionResult result, OAuthErrorCode error)
     {
         var refusal = result.Should().BeOfType<BadRequestObjectResult>().Subject.Value.Should().BeOfType<OAuthError>().Subject;
         refusal.Error.Should().Be(error);
@@ -45,7 +46,7 @@ public class OAuthControllerRefusalQuoteTests
     {
         var result = await CreateController().Token(new OAuthTokenRequest { GrantType = Hostile });
 
-        Refusal(result, "unsupported_grant_type").ErrorDescription
+        Refusal(result, OAuthErrorCode.UnsupportedGrantType).ErrorDescription
             .Should().Be($"Unsupported grant_type: {LogText.Quote(Hostile)}");
         LogText.Quote(Hostile).Should().HaveLength(LogText.MaxQuotedLength);
     }
@@ -56,7 +57,7 @@ public class OAuthControllerRefusalQuoteTests
         var result = await CreateController().Authorize(
             "client", "https://example.com/cb", "code", Hostile, code_challenge: "challenge", code_challenge_method: "S256");
 
-        Refusal(result, "invalid_scope").ErrorDescription
+        Refusal(result, OAuthErrorCode.InvalidScope).ErrorDescription
             .Should().Be($"Invalid scope(s): {LogText.Quote(Hostile)}");
     }
 
@@ -65,7 +66,7 @@ public class OAuthControllerRefusalQuoteTests
     {
         var result = await CreateController().DeviceAuthorization("client", Hostile);
 
-        Refusal(result.Result!, "invalid_scope").ErrorDescription
+        Refusal(result.Result!, OAuthErrorCode.InvalidScope).ErrorDescription
             .Should().Be($"Invalid scope(s): {LogText.Quote(Hostile)}");
     }
 
@@ -77,7 +78,7 @@ public class OAuthControllerRefusalQuoteTests
         var result = await CreateController().Authorize(
             "client", "https://example.com/cb", "code", scopes, code_challenge: "challenge", code_challenge_method: "S256");
 
-        Refusal(result, "invalid_scope").ErrorDescription
+        Refusal(result, OAuthErrorCode.InvalidScope).ErrorDescription
             .Should().HaveLength("Invalid scope(s): ".Length + LogText.MaxQuotedLength);
     }
 
@@ -87,7 +88,7 @@ public class OAuthControllerRefusalQuoteTests
         var result = await CreateController().Register(
             new ClientRegistrationRequest { SoftwareId = "com.example.app", Scope = Hostile }, new RedirectUriValidator(), CancellationToken.None);
 
-        Refusal(result, "invalid_client_metadata").ErrorDescription
+        Refusal(result, OAuthErrorCode.InvalidClientMetadata).ErrorDescription
             .Should().Be($"Unknown scopes: {LogText.Quote(Hostile)}.");
     }
 
@@ -99,7 +100,7 @@ public class OAuthControllerRefusalQuoteTests
         var result = await CreateController().Register(
             new ClientRegistrationRequest { SoftwareId = "com.example.app", RedirectUris = [uri] }, new RedirectUriValidator(), CancellationToken.None);
 
-        Refusal(result, "invalid_redirect_uri").ErrorDescription
+        Refusal(result, OAuthErrorCode.InvalidRedirectUri).ErrorDescription
             .Should().Be($"The following redirect_uris are not allowed: {LogText.Quote(uri)}.");
     }
 }

@@ -374,9 +374,10 @@ public static class DatabaseInitializationExtensions
             throw new InvalidOperationException(
                 $"""
                 The PostgreSQL role '{csb.Username}' does not exist in database '{csb.Database}'.
-                Nocturne requires two separate non-privileged roles: nocturne_migrator and
-                nocturne_app. Create them by running docs/postgres/bootstrap-roles.sql
-                against your database as a superuser, then restart Nocturne.
+                Nocturne requires two separate non-privileged roles, by default nocturne_migrator
+                and nocturne_app. Create them by running docs/postgres/bootstrap-roles.sql
+                against your database as a superuser, then restart Nocturne. If your connection
+                strings name other roles, use those names in the script.
 
                 For Aspire and self-hosted docker-compose deployments this is done
                 automatically via the Postgres container's init script. For bring-your-own
@@ -875,6 +876,7 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     public static async Task ValidateDatabaseConfigurationAsync(
         this IServiceProvider serviceProvider,
+        string migratorConnectionString,
         CancellationToken cancellationToken = default)
     {
         var contexts = serviceProvider.GetRequiredService<ContextDataSource>().Source;
@@ -890,6 +892,7 @@ public static class DatabaseInitializationExtensions
         await VerifyRlsAsync(
             context.Database.GetDbConnection(),
             ShareRlsPolicy.TenantScopedTableNames(context.Model),
+            MigratorRole(migratorConnectionString),
             logger,
             cancellationToken);
     }
@@ -914,6 +917,16 @@ public static class DatabaseInitializationExtensions
                 $"different PostgreSQL users. Both are configured to use '{appCsb.Username}'.");
         }
     }
+
+    /// <summary>
+    /// The PostgreSQL role that owns the schema: the username of the migrator connection string, which
+    /// a deployment may name as its database requires.
+    /// </summary>
+    public static string MigratorRole(string migratorConnectionString) =>
+        new NpgsqlConnectionStringBuilder(migratorConnectionString).Username is { Length: > 0 } role
+            ? role
+            : throw new InvalidOperationException(
+                "The migrator connection string names no Username. It must name the role that owns the schema.");
 
     /// <summary>
     /// Verifies that every supplied tenant-scoped table has Row Level Security
@@ -943,11 +956,13 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     /// <param name="connection">Open or closed DbConnection to run the checks against. Opened if needed and left open.</param>
     /// <param name="tenantScopedTables">Names of tables expected to have RLS configured — <see cref="ShareRlsPolicy.TenantScopedTableNames"/> in production.</param>
+    /// <param name="migratorRole">The role that must own the tables and have the default privileges (<see cref="MigratorRole"/>).</param>
     /// <param name="logger">Logger for pass/warn/fail messages. Pass <see cref="Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance"/> to suppress.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     public static async Task VerifyRlsAsync(
         DbConnection connection,
         IEnumerable<string> tenantScopedTables,
+        string migratorRole,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
@@ -1044,15 +1059,15 @@ public static class DatabaseInitializationExtensions
             throw new InvalidOperationException(message);
         }
 
-        // Owner check: all tenant-scoped tables should be owned by nocturne_migrator.
         await using (var ownerCmd = connection.CreateCommand())
         {
             ownerCmd.CommandText =
-                "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(@tables) AND tableowner != 'nocturne_migrator'";
+                "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(@tables) AND tableowner != @migrator";
             var ownerParam = ownerCmd.CreateParameter();
             ownerParam.ParameterName = "@tables";
             ownerParam.Value = tables;
             ownerCmd.Parameters.Add(ownerParam);
+            AddMigratorRole(ownerCmd);
 
             var badOwners = new List<string>();
             await using var ownerReader = await ownerCmd.ExecuteReaderAsync(cancellationToken);
@@ -1064,7 +1079,8 @@ public static class DatabaseInitializationExtensions
             if (badOwners.Count > 0)
             {
                 var message =
-                    "Table ownership check failed. Tenant-scoped tables must be owned by 'nocturne_migrator'. " +
+                    $"Table ownership check failed. Tenant-scoped tables must be owned by '{migratorRole}', " +
+                    "the user of the migrator connection string. " +
                     $"Misowned tables: {string.Join(", ", badOwners)}. " +
                     "Re-run docs/postgres/bootstrap-roles.sql or the 00-init.sh container init script.";
                 logger.LogCritical("{Message}", message);
@@ -1072,20 +1088,20 @@ public static class DatabaseInitializationExtensions
             }
         }
 
-        // Default privileges check: nocturne_migrator must have ALTER DEFAULT PRIVILEGES configured.
         await using (var defAclCmd = connection.CreateCommand())
         {
             defAclCmd.CommandText = """
                 SELECT 1 FROM pg_default_acl d
                 JOIN pg_roles r ON d.defaclrole = r.oid
-                WHERE r.rolname = 'nocturne_migrator'
+                WHERE r.rolname = @migrator
                   AND d.defaclnamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'public')
                 """;
+            AddMigratorRole(defAclCmd);
             var result = await defAclCmd.ExecuteScalarAsync(cancellationToken);
             if (result is null)
             {
-                const string message =
-                    "ALTER DEFAULT PRIVILEGES FOR ROLE nocturne_migrator IN SCHEMA public is not configured. " +
+                var message =
+                    $"ALTER DEFAULT PRIVILEGES FOR ROLE \"{migratorRole}\" IN SCHEMA public is not configured. " +
                     "Re-run docs/postgres/bootstrap-roles.sql or the 00-init.sh container init script.";
                 logger.LogCritical("{Message}", message);
                 throw new InvalidOperationException(message);
@@ -1110,8 +1126,8 @@ public static class DatabaseInitializationExtensions
                 {
                     logger.LogWarning(
                         "Database user '{User}' bypasses Row Level Security (superuser={IsSuper}, bypassrls={BypassRls}). " +
-                        "Tenant isolation is NOT enforced at runtime. Switch the runtime connection to the non-privileged " +
-                        "'nocturne_app' role to enable RLS enforcement.",
+                        "Tenant isolation is NOT enforced at runtime. Switch the runtime connection to a role that does not " +
+                        "('nocturne_app' by default) to enable RLS enforcement.",
                         user, isSuper, bypassRls);
                 }
                 else
@@ -1121,6 +1137,14 @@ public static class DatabaseInitializationExtensions
                         tables.Length, user);
                 }
             }
+        }
+
+        void AddMigratorRole(DbCommand command)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@migrator";
+            parameter.Value = migratorRole;
+            command.Parameters.Add(parameter);
         }
     }
 

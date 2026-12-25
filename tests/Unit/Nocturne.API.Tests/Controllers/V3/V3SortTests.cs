@@ -42,7 +42,7 @@ public class V3SortTests
         result.Should().BeAssignableTo<ObjectResult>().Subject;
 
     private static List<JsonNode?> ResultItems(IActionResult result) =>
-        JsonSerializer.SerializeToNode(AsObject(result).Value)!["result"]!.AsArray().ToList();
+        JsonSerializer.SerializeToNode(AsObject(result).Value, JsonSerializerOptions.Web)!["result"]!.AsArray().ToList();
 
     private static EntriesController EntriesControllerFor(Mock<IEntryService> entries, string queryString) =>
         new(

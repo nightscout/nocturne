@@ -514,7 +514,7 @@ public class TranslationsControllerValidationTests
     // --- draft limits ----------------------------------------------------
 
     [Fact]
-    public async Task UpsertDrafts_Maps_The_Draft_Limit_To_400()
+    public async Task UpsertDrafts_Leaves_The_Draft_Limit_To_The_Refusal_Filter()
     {
         var draftService = new Mock<ITranslationDraftService>();
         draftService
@@ -529,7 +529,7 @@ public class TranslationsControllerValidationTests
             SubjectId = Guid.NewGuid(),
         };
 
-        var result = await controller.UpsertDrafts(
+        var act = () => controller.UpsertDrafts(
             new UpsertTranslationDraftsRequest
             {
                 Locale = "fr",
@@ -537,8 +537,6 @@ public class TranslationsControllerValidationTests
             },
             CancellationToken.None);
 
-        var problem = Assert.IsType<ObjectResult>(result.Result);
-        problem.StatusCode.Should().Be(400);
-        ((ProblemDetails)problem.Value!).Detail.Should().Be("At most 5000 drafts per locale.");
+        await act.Should().ThrowAsync<TranslationDraftLimitExceededException>();
     }
 }

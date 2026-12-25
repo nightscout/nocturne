@@ -5,6 +5,7 @@ using Nocturne.API.Helpers;
 using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -230,7 +231,7 @@ public class UISettingsService : IUISettingsService
 
         if (patch.ValueKind != JsonValueKind.Object)
         {
-            throw new ArgumentException("A section patch is a JSON object", nameof(patch));
+            throw new InputRefusedException("A section patch is a JSON object.");
         }
 
         return section;
@@ -241,7 +242,7 @@ public class UISettingsService : IUISettingsService
     /// the stored row's and not the caller's. A patch that reads as the section's type over an
     /// empty row reads as it over any row whose own properties read.
     /// </summary>
-    /// <exception cref="ArgumentException">The patch names a key the section has no property for, or gives one a value of the wrong type.</exception>
+    /// <exception cref="InputRefusedException">The patch names a key the section has no property for, or gives one a value of the wrong type.</exception>
     private static void EnsureFits(UISettingsSection section, JsonElement patch)
     {
         JsonMergePatch.EnsureNamesOf(section.Type, patch, JsonOptions);
@@ -251,7 +252,7 @@ public class UISettingsService : IUISettingsService
         }
         catch (JsonException ex)
         {
-            throw new ArgumentException(ex.Message, nameof(patch), ex);
+            throw new InputRefusedException($"{LogText.Quote(ex.Path?.TrimStart('$', '.'))} has a value of the wrong type.", ex);
         }
     }
 

@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
@@ -1318,6 +1320,43 @@ public class ChartDataServiceTests
             ChartDataService.LastPumpSyncMills([], Pump(Now - Minute, null)).Should().Be(Now - Minute);
         }
 
+        private static PumpSnapshot Stored(string extras) =>
+            new()
+            {
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now).UtcDateTime,
+                Clock = Iso(Now),
+                AdditionalProperties = JsonSerializer.Deserialize<Dictionary<string, object?>>(extras),
+            };
+
+        /// <summary>AAPS sends the time of the upload as the pump clock.</summary>
+        [Theory]
+        [InlineData(-40, -40)]
+        [InlineData(5, 0)]
+        public void AStatusFromAaps_DatesFromTheContactItSends_AndNeverAfterItsUpload(int sentMinutes, int expectedMinutes)
+        {
+            var status = Stored($$"""
+                { "uploaded:pump": { "status": { "timestamp": "{{Iso(Now + sentMinutes * Minute)}}" } }, "Version": "3.3.0" }
+                """);
+
+            ChartDataService.PumpContactMills(status).Should().Be(Now + expectedMinutes * Minute);
+        }
+
+        [Theory]
+        [InlineData("""{ "uploaded:pump": { "status": { "timestamp": "not a time" } }, "Version": "3.3.0" }""")]
+        [InlineData("""{ "uploaded:pump": { "status": { "timestamp": 5 } }, "Version": "3.3.0" }""")]
+        [InlineData("""{ "uploaded:pump": { "status": "normal" }, "Version": "3.3.0" }""")]
+        [InlineData("""{ "uploaded:pump": { "serial": "1" }, "Version": "3.3.0" }""")]
+        [InlineData("""{ "Version": "3.3.0" }""")]
+        [InlineData("""{ "uploaded:pump": { "status": { "timestamp": "2023-11-14T12:00:00Z" } } }""")]
+        [InlineData("null")]
+        public void AStatusWithNoContactFromAaps_DatesFromItsPumpClock(string extras)
+        {
+            var status = Stored(extras);
+            status.Clock = Iso(Now - 3 * Minute);
+
+            ChartDataService.PumpContactMills(status).Should().Be(Now - 3 * Minute);
+        }
+
         [Fact]
         public void APumpThatStoppedReportingDatesFromItsLastClock()
         {
@@ -1527,7 +1566,7 @@ public class ChartDataServiceTests
 
             var series = await Service(repository.Object, TimeProvider.System).GetBasalSeriesAsync(Start, End);
 
-            requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 32 * 60 * Minute).UtcDateTime);
+            requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 48 * 60 * Minute).UtcDateTime);
             series.Select(p => (p.Timestamp, p.Rate)).Should().Equal((Start, 0.4), (Start + 10 * Minute, null));
         }
 
@@ -1655,7 +1694,51 @@ public class ChartDataServiceTests
                 .GetBasalSeriesWithAxisAsync(Start, End);
 
             response.MaxBasalRate.Should().Be(0);
-            response.Points.Should().OnlyContain(p => p.Rate == null);
+            response.Points.Should().BeEmpty("nothing shows a pump, so no rate is missing");
+        }
+
+        public static TheoryData<string> PumpSigns => new() { "temp basal", "algorithm bolus", "suspension", "status" };
+
+        [Theory]
+        [MemberData(nameof(PumpSigns))]
+        public async Task ASeriesWithNoKnownRate_IsOneGapForAPersonWithASignOfAPump_OnBothCharts(string sign)
+        {
+            var at = DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime.AddHours(-60);
+            var temps = new Mock<ITempBasalRepository>();
+            temps
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((DateTime? from, DateTime? _, string? _, string? _, int _, int _, bool _, CancellationToken _) =>
+                    sign == "temp basal" && from <= at ? [new TempBasal { StartTimestamp = at, EndTimestamp = at.AddMinutes(30), Rate = 1 }] : []);
+            var boluses = new Mock<IBolusRepository>();
+            boluses
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), BolusKind.Algorithm, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(sign == "algorithm bolus" ? [new Bolus { Timestamp = at, Insulin = 0.2, Automatic = true }] : []);
+            var statuses = new Mock<IPumpSnapshotRepository>();
+            statuses
+                .Setup(r => r.GetLatestFromPumpAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(sign == "status" ? new PumpSnapshot { Timestamp = at } : null);
+            var spans = sign == "suspension"
+                ? MockStateSpans.With(MockStateSpans.Suspension(at.ToMills(), at.ToMills() + 30 * Minute))
+                : MockStateSpans.Empty();
+            var assembler = new Mock<IChartDataAssembler>();
+            assembler.Setup(a => a.Assemble(It.IsAny<ChartDataContext>())).Returns(() => new DashboardChartData
+            {
+                BasalSeries = [new BasalPoint { Timestamp = Start, Origin = BasalDeliveryOrigin.Unknown }],
+            });
+            var service = Service(
+                temps.Object, TimeProvider.System, stateSpans: spans.Object, boluses: boluses.Object, pumpSnapshots: statuses.Object,
+                assembler: assembler.Object);
+
+            (await service.GetBasalSeriesWithAxisAsync(Start, End)).Points.Should().ContainSingle()
+                .Which.Origin.Should().Be(BasalDeliveryOrigin.Unknown);
+            (await service.GetDashboardChartDataAsync(Start, End, 5, false)).BasalSeries.Should().ContainSingle();
+            (await Service(Mock.Of<ITempBasalRepository>(), TimeProvider.System, assembler: assembler.Object)
+                .GetDashboardChartDataAsync(Start, End, 5, false)).BasalSeries.Should().BeEmpty("nothing shows a pump");
         }
 
         [Fact]
@@ -1686,15 +1769,18 @@ public class ChartDataServiceTests
             TimeProvider timeProvider,
             IBasalSegmentService? segments = null,
             IStateSpanRepository? stateSpans = null,
-            IBolusRepository? boluses = null)
+            IBolusRepository? boluses = null,
+            IPumpSnapshotRepository? pumpSnapshots = null,
+            IChartDataAssembler? assembler = null)
         {
             return new ChartDataService(
                 [],
-                Mock.Of<IChartDataAssembler>(),
+                assembler ?? Mock.Of<IChartDataAssembler>(),
                 new BasalSeriesBuilder(segments ?? MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
                 repository,
                 boluses ?? Mock.Of<IBolusRepository>(),
                 stateSpans ?? NoOverrides(),
+                InsulinDeliveryReaders.Over(repository, boluses: boluses, stateSpans: stateSpans, pumpSnapshots: pumpSnapshots),
                 timeProvider,
                 NullLogger<ChartDataService>.Instance);
         }
@@ -1745,12 +1831,13 @@ public class ChartDataServiceTests
                 repository.Object,
                 Mock.Of<IBolusRepository>(),
                 NoOverrides(),
+                InsulinDeliveryReaders.Over(),
                 new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(End)),
                 NullLogger<ChartDataService>.Instance);
 
             var spans = await service.GetBasalDeliverySpansAsync(Start, End);
 
-            requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 32 * 60 * Minute).UtcDateTime);
+            requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 48 * 60 * Minute).UtcDateTime);
             spans.Select(s => (s.Origin, s.Rate)).Should().Equal(
                 (BasalDeliveryOrigin.Manual, 0.4),
                 (BasalDeliveryOrigin.Suspended, 0.0),

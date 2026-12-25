@@ -16,6 +16,10 @@ description: "Use when writing, editing, or reviewing frontend tests in the Noct
 - Start tests with "Foundation First" approach using `.skip` blocks for planning
 - Never click SvelteKit form submit buttons in browser tests - test state directly
 - Use `await expect.element()` for all locator assertions in browser tests
+- After a dialog or menu opens, wait for its focus before `fill` or a key: `renderDialog` and
+  `overlayFocused` in `src/lib/test-utils/overlay-focus.ts`
+- Wait for a dialog, sheet or option list to go with `await expect.element(...).not.toBeInTheDocument()`:
+  its closing animation runs first, and `vi.waitFor` allows one second in all
 - Never mock the API client - use remote functions as the testing boundary
 
 ## Test Architecture

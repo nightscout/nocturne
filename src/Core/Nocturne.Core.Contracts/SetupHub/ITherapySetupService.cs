@@ -6,14 +6,23 @@ namespace Nocturne.Core.Contracts.SetupHub;
 /// <summary>The setup hub's therapy settings item: review what arrived, or enter it by hand.</summary>
 public interface ITherapySetupService
 {
+    /// <summary>
+    /// The default profile the calculations read now, or <see cref="TherapySource.Unresolved"/> with no
+    /// values when it has no stored settings while other profiles do.
+    /// </summary>
     Task<TherapyReview> GetReviewAsync(CancellationToken ct);
 
     /// <summary>
     /// Records that the synced or imported profile under review matches the owner's app. The
     /// confirmation holds for that profile only; a newer one is reviewed afresh.
     /// </summary>
-    /// <exception cref="ConflictRefusedException">There is no synced or imported profile to confirm.</exception>
-    Task<TherapyReview> ConfirmAsync(CancellationToken ct);
+    /// <param name="revision">The <see cref="TherapyReview.Revision"/> of the values the owner checked.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="ConflictRefusedException">
+    /// There is no synced or imported profile to confirm, or its values are no longer those of
+    /// <paramref name="revision"/>.
+    /// </exception>
+    Task<TherapyReview> ConfirmAsync(string revision, CancellationToken ct);
 
     /// <summary>
     /// Writes a hand-entered profile as the tenant's default. Sensitivity and target values are in

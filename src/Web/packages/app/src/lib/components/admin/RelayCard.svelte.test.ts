@@ -56,12 +56,14 @@ const ended: RelayStatus = {
   socket: { connected: false, heldHere: true, since: "2026-12-14T09:00:00Z", transports: [] },
 };
 
+const question = () => page.getByRole("alertdialog");
+const answer = (name: string) => question().getByRole("button", { name }).click();
+
 describe("RelayCard", () => {
   beforeEach(() => {
     toast.error.mockReset();
     toast.success.mockReset();
     toast.warning.mockReset();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
   it("offers to connect a server that is not connected", async () => {
@@ -202,6 +204,7 @@ describe("RelayCard", () => {
     await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Disconnect" }).click();
+    await answer("Disconnect");
 
     await expect.poll(() => toast.warning.mock.calls.length).toBe(1);
     expect(toast.warning.mock.calls[0]?.[0]).toBe("Disconnected on this server only");
@@ -224,6 +227,7 @@ describe("RelayCard", () => {
       )
       .toBeVisible();
     await page.getByRole("button", { name: "Disconnect" }).click();
+    await answer("Disconnect");
     await page.getByRole("button", { name: "Connect again" }).click();
 
     expect(p.onDisconnect).toHaveBeenCalledOnce();
@@ -272,21 +276,19 @@ describe("RelayCard", () => {
   });
 
   it("names the people with no other way in before a disconnect", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    confirm.mockClear();
     const p = props({ ...connected, signInOnlyWayIn: 3 });
     await render(RelayCard, p);
 
     await page.getByRole("button", { name: "Disconnect" }).click();
 
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/must link it again/);
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/only through Nocturne Relay: 3/);
+    await expect.element(question()).toMatchTextContent(/must link it again/);
+    await expect.element(question()).toMatchTextContent(/only through Nocturne Relay: 3/);
+    await answer("Cancel");
+    await expect.element(question()).not.toBeInTheDocument();
     expect(p.onDisconnect).not.toHaveBeenCalled();
   });
 
   it("asks before connecting again as a new server when the relay refused the key", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    confirm.mockClear();
     const p = props({
       ...connected,
       phase: RelayConnectionPhase.KeyRefused,
@@ -296,7 +298,9 @@ describe("RelayCard", () => {
 
     await page.getByRole("button", { name: "Connect again" }).click();
 
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/as a new server/);
+    await expect.element(question()).toMatchTextContent(/as a new server/);
+    await answer("Cancel");
+    await expect.element(question()).not.toBeInTheDocument();
     expect(p.onConnect).not.toHaveBeenCalled();
   });
 
@@ -307,27 +311,26 @@ describe("RelayCard", () => {
   });
 
   it("names the people with no other way in before sign-in through the relay stops", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    confirm.mockClear();
     const p = props({ ...connected, signInSwitchOn: true, signInOnlyWayIn: 2 });
     await render(RelayCard, p);
 
     await page.getByTestId("relay-sign-in-switch").click();
 
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/only through Nocturne Relay: 2/);
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/Alerts continue/);
+    await expect.element(question()).toMatchTextContent(/only through Nocturne Relay: 2/);
+    await expect.element(question()).toMatchTextContent(/Alerts continue/);
+    await answer("Cancel");
+    await expect.element(question()).not.toBeInTheDocument();
     expect(p.onSetSignIn).not.toHaveBeenCalled();
+    await expect.element(page.getByTestId("relay-sign-in-switch")).toBeChecked();
 
-    confirm.mockReturnValue(true);
     await page.getByTestId("relay-sign-in-switch").click();
+    await answer("Stop sign-in");
 
     await expect.poll(() => p.onSetSignIn.mock.calls.length).toBe(1);
     expect(p.onSetSignIn).toHaveBeenCalledWith(false);
   });
 
   it("turns sign-in through the relay on again without asking", async () => {
-    const confirm = vi.spyOn(window, "confirm");
-    confirm.mockClear();
     const p = props({ ...connected, signInSwitchOn: false });
     await render(RelayCard, p);
 
@@ -335,6 +338,6 @@ describe("RelayCard", () => {
 
     await expect.poll(() => p.onSetSignIn.mock.calls.length).toBe(1);
     expect(p.onSetSignIn).toHaveBeenCalledWith(true);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(question().query()).toBeNull();
   });
 });

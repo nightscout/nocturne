@@ -23,39 +23,33 @@ public sealed record CareLinkPumpOffset(double Ms, CareLinkPumpOffsetSource Sour
 
     /// <summary>
     /// The pump's offset from UTC: the quarter-hour rounded difference between the pump's clock and the
-    /// server's time when the payload has one, else the tenant's zone history or profile zone at the
-    /// pump's time, else null.
+    /// server's time when the payload has both, else the tenant's zone history or profile zone at the
+    /// one it has, else null.
     /// </summary>
     /// <remarks>
     /// The server advances the pump time to its own time even while the pump is not uploading, so the
-    /// difference is the zone offset plus a few minutes of clock drift, and no upload lag. With a server
-    /// time and a pump time that does not read, the offset is zero. A zone offset is read once at the
-    /// pump's time, so a sync that spans a clock change reads the records on the other side of it an
+    /// difference is the zone offset plus a few minutes of clock drift, and no upload lag. A zone offset is
+    /// read once at that time, so a sync that spans a clock change reads the records on the other side of it an
     /// hour off.
     /// </remarks>
     public static CareLinkPumpOffset? Resolve(string? pumpTimeString, long serverTimeMs, TenantZone? tenantZone)
     {
         var pumpTimeReads = UploaderTimestamp.TryParse(pumpTimeString, out var pumpLocal);
 
-        if (HasServerTime(serverTimeMs))
+        if (pumpTimeReads && HasServerTime(serverTimeMs))
         {
-            if (!pumpTimeReads)
-                return new CareLinkPumpOffset(0, CareLinkPumpOffsetSource.ServerTime, null);
-
             var diffMs = pumpLocal.ToUnixTimeMilliseconds() - serverTimeMs;
             var roundedMs = Math.Round(diffMs / QuarterHourMs) * QuarterHourMs;
             return new CareLinkPumpOffset(roundedMs, CareLinkPumpOffsetSource.ServerTime, (diffMs - roundedMs) / 60_000);
         }
 
-        if (!pumpTimeReads)
-            return null;
+        var offsetMinutes = pumpTimeReads ? tenantZone?.Resolve(pumpLocal.UtcDateTime)?.OffsetMinutes
+            : HasServerTime(serverTimeMs) ? tenantZone?.OffsetMinutesAt(serverTimeMs.ToUtcDateTime())
+            : null;
 
-        if (tenantZone?.Resolve(pumpLocal.UtcDateTime) is not { } instant)
-            return null;
-
-        return new CareLinkPumpOffset(
-            TimeSpan.FromMinutes(instant.OffsetMinutes).TotalMilliseconds,
-            CareLinkPumpOffsetSource.TenantZone,
-            null);
+        return offsetMinutes is { } minutes
+            ? new CareLinkPumpOffset(
+                TimeSpan.FromMinutes(minutes).TotalMilliseconds, CareLinkPumpOffsetSource.TenantZone, null)
+            : null;
     }
 }

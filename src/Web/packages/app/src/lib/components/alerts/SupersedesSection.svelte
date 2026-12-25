@@ -1,13 +1,17 @@
 <script lang="ts">
   import { unnamedLabel } from "./alert-labels.svelte";
-  import type { AlertRuleResponse, AlertRuleSeverity } from "@nocturne/api-client";
+  import type {
+    AlertRuleChannelResponse,
+    AlertRuleResponse,
+    AlertRuleSeverity,
+  } from "@nocturne/api-client";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { channelLabel } from "./channelText.svelte";
   import { findChannelMeta } from "./channelMeta";
-  import type { ChannelDef } from "./types";
+  import { isDestinationWithheld, type ChannelDef } from "./types";
 
   interface Props {
     /** The ids of the rules this rule silences while it is open. */
@@ -24,8 +28,13 @@
 
   let { supersedes = $bindable(), rules, channels, severity, blocked = [] }: Props = $props();
 
-  const key = (c: { channelType?: string; destination?: string | null }) =>
-    `${c.channelType ?? ""}:${c.destination ?? ""}`;
+  // The two lists come from one reader's queries, so either both have the destinations or neither.
+  const key = (
+    c: Pick<AlertRuleChannelResponse, "channelType" | "destination" | "sameDestinationId">
+  ) =>
+    isDestinationWithheld({ destination: c.destination })
+      ? `same:${c.sameDestinationId}`
+      : `${c.channelType ?? ""}:${c.destination ?? ""}`;
 
   const isMoreSevere = (rule: AlertRuleResponse) =>
     !(rule.supersededBySeverities ?? []).includes(severity);

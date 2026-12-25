@@ -144,6 +144,18 @@ public class AlertPresetsTests
         json.RootElement.GetProperty("value").GetDecimal().Should().Be(-3.0m);
     }
 
+    /// <summary>A preset linked over an unrelated one would silence it: an open high would keep a low quiet.</summary>
+    [Fact]
+    public void OnlyTheUrgentLowSupersedesOthersAndOnlyTheLowsBelowIt()
+    {
+        var links = from higher in AlertPresets.All
+                    from lower in AlertPresets.All
+                    where AlertPresets.Supersedes(higher.Id, lower.Id)
+                    select (higher.Id, lower.Id);
+
+        links.Should().BeEquivalentTo([("urgent_low", "low"), ("urgent_low", "urgent_low_soon")]);
+    }
+
     [Fact]
     public void OnlyTheIdOfAPresetNamesOne()
     {

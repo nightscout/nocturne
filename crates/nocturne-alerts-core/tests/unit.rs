@@ -2327,6 +2327,40 @@ fn a_state_span_of_a_category_the_crate_cannot_name_matches_no_leaf() {
 }
 
 #[test]
+fn a_state_span_past_its_longest_run_is_unknown_only_for_its_own_key() {
+    let ctx = context_with(json!({
+        "active_state_spans": [
+            { "category": "Illness", "state": null, "started_at": "2026-01-05T11:00:00Z" },
+        ],
+        "overrun_state_spans": [
+            { "category": "Exercise", "state": null },
+            { "category": "Illness", "state": null },
+            { "category": "NotACategory", "state": null },
+        ],
+    }));
+    let at = |category: &str, state: Value, is_active: bool, for_minutes: Value| {
+        eval_payload(
+            ConditionKind::StateSpanActive,
+            &json!({
+                "category": category, "state": state,
+                "is_active": is_active, "for_minutes": for_minutes
+            }),
+            &ctx,
+        )
+    };
+    for is_active in [true, false] {
+        for for_minutes in [Value::Null, json!(30), json!(2880)] {
+            let truth = at("Exercise", Value::Null, is_active, for_minutes);
+            assert_eq!(Unknown, truth);
+        }
+    }
+    assert_eq!(False, at("Exercise", json!("run"), true, Value::Null));
+    assert_eq!(True, at("Exercise", json!("run"), false, Value::Null));
+    assert_eq!(True, at("Illness", Value::Null, true, Value::Null));
+    assert_eq!(False, at("Travel", Value::Null, true, Value::Null));
+}
+
+#[test]
 fn a_bucket_name_the_crate_cannot_name_reads_as_an_absent_bucket() {
     let unrecognised = context_with(json!({
         "latest_value": 55,

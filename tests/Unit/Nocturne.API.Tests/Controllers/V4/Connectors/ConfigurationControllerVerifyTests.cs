@@ -197,7 +197,7 @@ public class ConfigurationControllerVerifyTests
     }
 
     [Fact]
-    public async Task VerifyCredentials_RequestTheVerifierCannotRun_IsABadRequest()
+    public async Task VerifyCredentials_RequestTheVerifierCannotRun_ReachesTheRefusalFilter()
     {
         var verifier = new Mock<IConnectorCredentialVerifier>();
         verifier.SetupGet(v => v.ConnectorId).Returns("glooko");
@@ -206,11 +206,9 @@ public class ConfigurationControllerVerifyTests
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidVerificationRequestException("refused"));
 
-        var result = await BuildController().VerifyCredentials(
+        await Assert.ThrowsAsync<InvalidVerificationRequestException>(() => BuildController().VerifyCredentials(
             "glooko", new VerifyConnectorCredentialsRequest { StoredSecrets = ["password"] },
-            [verifier.Object], CancellationToken.None);
-
-        Assert.Equal("refused", result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail);
+            [verifier.Object], CancellationToken.None));
     }
 
     [Fact]

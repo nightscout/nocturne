@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { scopesOf } from '../spec';
-  import SpecBlock from './SpecBlock.svelte';
+  import { scopesOf } from "../spec";
+  import SpecBlock from "./SpecBlock.svelte";
 </script>
 
 <SpecBlock rows={scopesOf}>

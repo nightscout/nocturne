@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import { GlucoseChart, transformChartData } from "@nocturne/charts";
 import { PredictionDisplayMode } from "@nocturne/charts/core";
+import { BasalDeliveryOrigin, ChartColor } from "#lib/api/index.js";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
 const start = Date.UTC(2026, 9, 29, 6);
@@ -103,7 +104,7 @@ describe("@nocturne/charts GlucoseChart", () => {
     sgv: 100 + i * 5,
   }));
 
-  async function drawn(overrides: Partial<Parameters<typeof transformChartData>[0]>) {
+  async function drawn(overrides: Partial<Parameters<typeof transformChartData>[0]>, now?: number) {
     const data = transformChartData({
       maxBasalRate: 0,
       maxIob: 0,
@@ -118,9 +119,56 @@ describe("@nocturne/charts GlucoseChart", () => {
       glucoseUnits: "mg/dl",
       labels: glucoseChartLabels(),
       format: { locale: "en-US", hour12: true },
+      now,
       heightClass: "h-[400px] w-[600px]",
     });
   }
+
+  // The plot is 504 px wide for the hour, inside its gutters.
+  it.each([
+    ["to the window's end", undefined, 504],
+    ["to now when that is earlier", start + HOUR / 2, 252],
+  ])("draws the only basal rate of a window %s", async (_, now, width) => {
+    const { container } = await drawn(
+      {
+        maxBasalRate: 1,
+        basalSeries: [
+          {
+            timestamp: start,
+            rate: 1,
+            scheduledRate: 1,
+            origin: BasalDeliveryOrigin.Inferred,
+            fillColor: ChartColor.InsulinBasal,
+          },
+        ],
+      },
+      now
+    );
+
+    const delivered = () => [...container.querySelectorAll('rect[opacity="0.4"]')];
+    await expect.poll(() => delivered().length).toBe(2);
+    for (const rect of delivered())
+      expect([rect.getAttribute("x"), rect.getAttribute("width")].map(Number)).toEqual([0, width]);
+
+    const scheduled = container.querySelector<SVGPathElement>("path.stroke-muted-foreground\\/50");
+    expect(scheduled?.getBBox().width).toBeCloseTo(width);
+  });
+
+  it("draws the last rate of an area to the window's end", async () => {
+    const { container } = await drawn({
+      maxBasalRate: 2,
+      basalSeries: [
+        { timestamp: start, rate: 1, origin: BasalDeliveryOrigin.Scheduled },
+        { timestamp: start + HOUR / 2, rate: 2, origin: BasalDeliveryOrigin.Algorithm },
+      ],
+    });
+
+    const areas = () => [
+      ...container.querySelectorAll<SVGPathElement>("path.opacity-\\(--segment-opacity\\)"),
+    ];
+    await expect.poll(() => areas().some((area) => area.getBBox().x > 200)).toBe(true);
+    expect(Math.max(...areas().map((a) => a.getBBox().x + a.getBBox().width))).toBeCloseTo(504);
+  });
 
   const trackLabels = (container: HTMLElement) =>
     [...container.querySelectorAll("svg text")].map((t) => t.textContent?.trim());

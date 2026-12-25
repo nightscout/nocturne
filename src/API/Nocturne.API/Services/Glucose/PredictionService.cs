@@ -215,6 +215,7 @@ public class PredictionService : IPredictionService
             Iob = predictions?.Iob ?? iobData.Iob,
             Cob = cob is null ? null : predictions?.Cob ?? cob,
             CarbsNotCounted = cob is null && treatments.Any(t => t.Carbs > 0),
+            IsEstimate = ForecastEstimate.Of(glucoseEntries),
             SensitivityRatio = predictions?.SensitivityRatio,
             IntervalMinutes = 5,
             Algorithm = Nocturne.Core.Models.V4.AidAlgorithm.OpenAps,
@@ -305,10 +306,15 @@ public class PredictionService : IPredictionService
     }
 
     /// <inheritdoc />
+    /// <remarks>Already marked, from the readings the forecast was made from.</remarks>
+    public Task MarkEstimateAsync(GlucosePredictionResponse forecast, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
+    /// <inheritdoc />
     public async Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
         (await ReadForecastSettingsAsync(null, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken)).Missing;
 
-    /// <summary>The settings every forecast needs, in force at <paramref name="nowMills"/>.</summary>
+    /// <summary>The settings every forecast needs, in force at the time it is made for.</summary>
     private readonly record struct ForecastSettings(double Dia, double Sensitivity, MissingTherapySetting? Missing);
 
     /// <summary>

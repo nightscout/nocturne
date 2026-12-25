@@ -880,11 +880,16 @@ public class DevAdminController : ControllerBase
                 if (!addedPasskeyIds.Add(p.Id)) continue;
                 db.PasskeyCredentials.Add(new()
                 {
-                    Id = p.Id, SubjectId = p.SubjectId,
+                    Id = p.Id,
+                    SubjectId = p.SubjectId,
                     CredentialId = Convert.FromBase64String(p.CredentialId),
                     PublicKey = Convert.FromBase64String(p.PublicKey),
-                    SignCount = p.SignCount, Transports = p.Transports, Label = p.Label,
-                    CreatedAt = p.CreatedAt, LastUsedAt = p.LastUsedAt, AaGuid = p.AaGuid,
+                    SignCount = p.SignCount,
+                    Transports = p.Transports,
+                    Label = p.Label,
+                    CreatedAt = p.CreatedAt,
+                    LastUsedAt = p.LastUsedAt,
+                    AaGuid = p.AaGuid,
                 });
             }
             await db.SaveChangesAsync(token);
@@ -901,8 +906,12 @@ public class DevAdminController : ControllerBase
                 newRoleIdsBySlug[r.Slug] = newId;
                 db.TenantRoles.Add(new()
                 {
-                    Id = newId, TenantId = id, Name = r.Name, Slug = r.Slug,
-                    Description = r.Description, Permissions = r.Permissions,
+                    Id = newId,
+                    TenantId = id,
+                    Name = r.Name,
+                    Slug = r.Slug,
+                    Description = r.Description,
+                    Permissions = r.Permissions,
                     IsSystem = r.IsSystem,
                 });
             }
@@ -937,8 +946,12 @@ public class DevAdminController : ControllerBase
                     db,
                     new()
                     {
-                        Id = Guid.CreateVersion7(), TenantId = id, SubjectId = m.SubjectId, Label = m.Label,
-                        LastUsedAt = m.LastUsedAt, LastUsedIp = m.LastUsedIp,
+                        Id = Guid.CreateVersion7(),
+                        TenantId = id,
+                        SubjectId = m.SubjectId,
+                        Label = m.Label,
+                        LastUsedAt = m.LastUsedAt,
+                        LastUsedIp = m.LastUsedIp,
                         LastUsedUserAgent = m.LastUsedUserAgent,
                     },
                     new MembershipGrant(
@@ -952,11 +965,17 @@ public class DevAdminController : ControllerBase
             {
                 db.OAuthClients.Add(new()
                 {
-                    Id = Guid.CreateVersion7(), TenantId = id, ClientId = c.ClientId,
-                    SoftwareId = c.SoftwareId, ClientName = c.ClientName,
-                    ClientUri = c.ClientUri, LogoUri = c.LogoUri,
-                    CreatedFromIp = c.CreatedFromIp, DisplayName = c.DisplayName,
-                    IsKnown = c.IsKnown, RedirectUris = c.RedirectUris,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = id,
+                    ClientId = c.ClientId,
+                    SoftwareId = c.SoftwareId,
+                    ClientName = c.ClientName,
+                    ClientUri = c.ClientUri,
+                    LogoUri = c.LogoUri,
+                    CreatedFromIp = c.CreatedFromIp,
+                    DisplayName = c.DisplayName,
+                    IsKnown = c.IsKnown,
+                    RedirectUris = c.RedirectUris,
                 });
             }
 
@@ -983,11 +1002,16 @@ public class DevAdminController : ControllerBase
                     _encryption, ConnectorAddresses.Of(c.ConnectorName), configuration);
                 db.ConnectorConfigurations.Add(new()
                 {
-                    Id = Guid.CreateVersion7(), TenantId = id, ConnectorName = c.ConnectorName,
-                    ConfigurationJson = configurationJson, EncryptedAddressesJson = encryptedAddressesJson,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = id,
+                    ConnectorName = c.ConnectorName,
+                    ConfigurationJson = configurationJson,
+                    EncryptedAddressesJson = encryptedAddressesJson,
                     SecretsJson = secretsJson,
-                    SchemaVersion = c.SchemaVersion, ModifiedBy = c.ModifiedBy,
-                    LastSyncAttempt = c.LastSyncAttempt, LastSuccessfulSync = c.LastSuccessfulSync,
+                    SchemaVersion = c.SchemaVersion,
+                    ModifiedBy = c.ModifiedBy,
+                    LastSyncAttempt = c.LastSyncAttempt,
+                    LastSuccessfulSync = c.LastSuccessfulSync,
                     LastErrorMessage = c.LastErrorMessage,
                     LastErrorReason = c.LastErrorReason,
                     LastErrorAt = c.LastErrorAt,
@@ -1123,6 +1147,7 @@ public class DevAdminController : ControllerBase
             seeded));
     }
 
+    /// <param name="tenantOrigin">The address of the tenant; null, which gives no link, when the API has no base domain.</param>
     /// <param name="username">The member the link signs in as; the tenant's first owner when null.</param>
     internal static string? LoginLink(string? tenantOrigin, string? username = null)
     {
@@ -1381,9 +1406,14 @@ public record DevSeedTenantResponse(
 
 public record DevSeedSampleDataRequest(int Days = 7);
 
+/// <param name="Username">The new user's name, which no member of the tenant may have yet.</param>
 /// <param name="Role">The slug of one of the tenant's roles.</param>
 public record DevAddMemberRequest(string Username, string Role = RoleSeeds.Caretaker);
 
+/// <param name="TenantId">The tenant the member was added to.</param>
+/// <param name="SubjectId">The user that was created.</param>
+/// <param name="Username">The user's name, without the spaces around the one sent.</param>
+/// <param name="Role">The slug of the role the member has.</param>
 /// <param name="LoginLink">Signs a browser in as the member; null when the API has no base domain.</param>
 public record DevAddMemberResponse(Guid TenantId, Guid SubjectId, string Username, string Role, string? LoginLink);
 

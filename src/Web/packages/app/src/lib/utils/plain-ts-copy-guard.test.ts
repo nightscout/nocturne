@@ -42,6 +42,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "routes/api/v4/bot/dispatch/+server.ts": [NOT_SHOWN, 2],
   "routes/api/otel/errors/+server.ts": [NOT_SHOWN, 2],
   "lib/api/shell-session.remote.ts": [NOT_SHOWN, 2],
+  "lib/api/summary-read.remote.ts": [NOT_SHOWN, 2],
   "lib/constants/nightscout-event-types.ts": [NOT_SHOWN, 18],
   "lib/components/reports/custom/workspace/produced-specs.ts": [NOT_SHOWN, 1],
   "lib/server/bot/in-flight-deliveries.ts": [NOT_SHOWN, 1],

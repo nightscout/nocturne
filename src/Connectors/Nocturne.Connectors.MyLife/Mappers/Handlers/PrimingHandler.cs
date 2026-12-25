@@ -51,8 +51,7 @@ internal sealed class PrimingHandler : IMyLifeHandler
                 DeviceEventType.SiteChange,
                 ev.InformationFromDevice
             );
-            // Use a different legacy ID suffix for the site change
-            siteChange.LegacyId = $"{siteChange.LegacyId}-sitechange";
+            siteChange.LegacyId = MyLifeFactory.SiteChangeId(MyLifeMapperHelpers.BuildEventKey(ev));
             results.Add(siteChange);
         }
 

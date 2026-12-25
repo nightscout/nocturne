@@ -1,4 +1,7 @@
-/** The names users know the platforms by. Kept apart from the modules, whose adapters no browser can load. */
+/**
+ * The names users know the platforms by. Kept apart from the modules, whose adapters no browser can
+ * load.
+ */
 export const PLATFORM_DISPLAY_NAMES = {
   discord: "Discord",
   slack: "Slack",

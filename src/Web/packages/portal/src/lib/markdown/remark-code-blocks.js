@@ -7,12 +7,10 @@
  * into a new one when it has none.
  */
 
-const COMPONENT = 'FencedCodeBlock';
+const COMPONENT = "FencedCodeBlock";
 const IMPORT = `import ${COMPONENT} from '#lib/components/docs/CodeBlock.svelte';`;
 
-/**
- * @typedef {{ type: string, value?: string, children?: MdastNode[] }} MdastNode
- */
+/** @typedef {{ type: string; value?: string; children?: MdastNode[] }} MdastNode */
 
 /** A `<script>` that is not the module script. */
 const INSTANCE_SCRIPT = /^<script(?![^>]*\b(?:context\s*=\s*["']module["']|module\b))[^>]*>/;
@@ -24,10 +22,10 @@ export function remarkCodeBlocks() {
     /** @param {MdastNode} node */
     const visit = (node) => {
       for (const child of node.children ?? []) {
-        if (child.type === 'code') {
-          child.type = 'html';
+        if (child.type === "code") {
+          child.type = "html";
           // A JSON string is a JavaScript string literal, which Svelte reads inside the braces.
-          child.value = `<${COMPONENT} code={${JSON.stringify(child.value ?? '')}} />`;
+          child.value = `<${COMPONENT} code={${JSON.stringify(child.value ?? "")}} />`;
           found = true;
         } else {
           visit(child);
@@ -38,11 +36,16 @@ export function remarkCodeBlocks() {
     if (!found) return;
 
     const children = tree.children ?? [];
-    const script = children.find((child) => child.type === 'html' && INSTANCE_SCRIPT.test(child.value ?? ''));
+    const script = children.find(
+      (child) => child.type === "html" && INSTANCE_SCRIPT.test(child.value ?? "")
+    );
     if (script) {
-      script.value = (script.value ?? '').replace(INSTANCE_SCRIPT, (open) => `${open}\n\t${IMPORT}`);
+      script.value = (script.value ?? "").replace(
+        INSTANCE_SCRIPT,
+        (open) => `${open}\n\t${IMPORT}`
+      );
     } else {
-      children.unshift({ type: 'html', value: `<script>\n\t${IMPORT}\n</script>` });
+      children.unshift({ type: "html", value: `<script>\n\t${IMPORT}\n</script>` });
       tree.children = children;
     }
   };

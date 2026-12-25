@@ -29,8 +29,6 @@ public class TenantSetupMiddleware
     /// <summary>
     /// Creates a new instance of <see cref="TenantSetupMiddleware"/>.
     /// </summary>
-    /// <param name="next">The next middleware in the pipeline.</param>
-    /// <param name="logger">Logger for setup/recovery diagnostics.</param>
     public TenantSetupMiddleware(
         RequestDelegate next,
         ILogger<TenantSetupMiddleware> logger,

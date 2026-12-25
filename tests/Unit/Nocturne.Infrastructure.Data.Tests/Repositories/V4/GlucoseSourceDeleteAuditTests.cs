@@ -29,6 +29,8 @@ public abstract class GlucoseSourceDeleteAuditTests<TEntity> : AuditedSoftDelete
 
     protected abstract Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin);
 
+    protected abstract Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin);
+
     private Mock<IDataEventSink<Entry>>? _entrySink;
 
     // Read by CreateRepository from the base constructor, before this class's initialisers run.
@@ -167,6 +169,28 @@ public abstract class GlucoseSourceDeleteAuditTests<TEntity> : AuditedSoftDelete
     }
 
     [Fact]
+    public async Task DeleteAtInstantsAsync_DeletesAuditsAndAnnouncesOnlyTheRowsAtThoseTimes()
+    {
+        var at = new DateTime(2026, 6, 1, 8, 0, 0, DateTimeKind.Utc);
+        var first = Seed(at, dataSource: "dexcom");
+        var between = Seed(at.AddMinutes(1), dataSource: "dexcom");
+        var second = Seed(at.AddMinutes(2), dataSource: "libre");
+        var justAfter = Seed(at.AddMinutes(2).AddMilliseconds(1), dataSource: "libre");
+
+        var deleted = await DeleteAtInstantsAsync([at, at.AddMinutes(2), at.AddMinutes(9)], WriteOrigin.Live);
+
+        deleted.Should().Be(2);
+        (await ReadDeleteStateAsync(first)).DeletedByUser.Should().BeTrue();
+        (await ReadDeleteStateAsync(second)).DeletedByUser.Should().BeTrue();
+        (await ReadDeleteStateAsync(between)).DeletedAt.Should().BeNull();
+        (await ReadDeleteStateAsync(justAfter)).DeletedAt.Should().BeNull();
+        (await ReadAuditLogAsync()).Should().HaveCount(2).And.OnlyContain(l =>
+            l.Action == "delete" && l.EntityType == AuditEntityType && l.ActorName == "tester");
+        EntrySink.Verify(s => s.OnWrittenAsync(
+            It.Is<IReadOnlyList<Entry>>(e => e.Count == 2), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task DeleteBySourceAsync_LiveBeyondTheBroadcastCap_RaisesTheBulkDeleteSignal()
     {
         SeedMany(AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 1, "dexcom");
@@ -245,6 +269,9 @@ public class CalibrationRepositorySourceDeleteTests : GlucoseSourceDeleteAuditTe
 
     protected override Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin) =>
         _repository.DeleteByTimeRangeAsync(from, to, origin);
+
+    protected override Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin) =>
+        _repository.DeleteAtInstantsAsync(instants, origin);
 }
 
 [Trait("Category", "Unit")]
@@ -274,6 +301,9 @@ public class MeterGlucoseRepositorySourceDeleteTests : GlucoseSourceDeleteAuditT
 
     protected override Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin) =>
         _repository.DeleteByTimeRangeAsync(from, to, origin);
+
+    protected override Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin) =>
+        _repository.DeleteAtInstantsAsync(instants, origin);
 }
 
 [Trait("Category", "Unit")]
@@ -309,4 +339,7 @@ public class SensorGlucoseRepositorySourceDeleteTests : GlucoseSourceDeleteAudit
 
     protected override Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin) =>
         _repository.DeleteByTimeRangeAsync(from, to, origin);
+
+    protected override Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin) =>
+        _repository.DeleteAtInstantsAsync(instants, origin);
 }

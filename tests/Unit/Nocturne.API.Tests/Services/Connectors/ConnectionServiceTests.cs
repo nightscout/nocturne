@@ -328,7 +328,10 @@ public class ConnectionServiceTests
         _dataSources
             .Setup(d => d.GetDataSourceStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> asked, CancellationToken _) =>
-                asked.ToDictionary(dataSource => dataSource, DataSourceStats.Empty));
+                asked.ToDictionary(dataSource => dataSource, dataSource => DataSourceStats.Empty(dataSource) with
+                {
+                    TypeBreakdown = dataSource == DataSources.OuraConnector ? new() { [SourceDataTypes.HeartRate] = 500 } : [],
+                }));
         _dataSources
             .Setup(d => d.ConnectorsWithRecordsSinceAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());

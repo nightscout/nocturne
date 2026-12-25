@@ -74,7 +74,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     public async Task<IReadOnlyDictionary<Activity, PulledCopy>> PointAtStoredAsync(
         IReadOnlyList<Activity> activities, CancellationToken ct = default)
     {
-        var pointed = await ApplyStoredIdentitiesAsync(await PlanAsync(activities, ct), [ActivityTable], ct);
+        var pointed = await ApplyStoredIdentitiesAsync(
+            await PlanAsync(activities, ct), [ActivityTable], changed => PlanAsync(changed, ct), ct);
         foreach (var (activity, planned) in pointed.Where(p => p.Value.UpstreamEdit))
         {
             activity.DataSource = planned.Owner;
@@ -122,7 +123,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     [
         a.Type, a.CreatedAt, a.Timestamp, a.Mills, a.UtcOffset, a.Description, a.Duration, a.Intensity,
         a.Notes, a.EnteredBy, a.Distance, a.DistanceUnits, a.Energy, a.EnergyUnits, a.Name,
-        a.AdditionalProperties?.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
+        a.AdditionalProperties?.Where(p => !XDripStepKeys.IsRepeated(a, p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
     ]);
 
     /// <summary>
@@ -369,7 +370,10 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     /// for backward-compatible GET responses on the v1/v3 activities endpoint.
     /// </summary>
     /// <param name="stepCount">The v4 step-count record to reverse-map.</param>
-    /// <returns>An <see cref="Activity"/> with <c>metric</c> and <c>source</c> in its additional properties.</returns>
+    /// <returns>
+    /// An <see cref="Activity"/> with <c>metric</c> and <c>source</c> in its additional properties, and for an
+    /// xDrip record the <c>steps</c> and <c>timeStamp</c> it was sent with.
+    /// </returns>
     internal static Activity StepCountToActivity(StepCount stepCount)
     {
         var activity = new Activity
@@ -389,6 +393,11 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
         if (stepCount.Device != null)
             activity.AdditionalProperties["device"] = stepCount.Device;
+        if (stepCount.IsPossibleRunningTotal())
+        {
+            activity.AdditionalProperties[XDripStepKeys.Steps] = stepCount.Metric;
+            activity.AdditionalProperties[XDripStepKeys.Time] = stepCount.Mills;
+        }
 
         return activity;
     }

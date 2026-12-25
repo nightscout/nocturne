@@ -128,6 +128,9 @@
     get basalGaps() {
       return [];
     },
+    get basalUntil() {
+      return at(spanIndices.length).getTime();
+    },
     get displayTempBasalSpans() {
       return tempBasalSpans;
     },

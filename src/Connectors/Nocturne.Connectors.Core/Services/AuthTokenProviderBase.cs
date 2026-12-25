@@ -284,12 +284,14 @@ public abstract class AuthTokenProviderBase<TConfig>(
     protected bool AttemptRefusedCredentials => _attemptRefusal == ConnectorSyncReason.SignInCredentialsRefused;
 
     /// <summary>
-    ///     Records a failed status: 401 and 403 are the only answers about the credentials themselves.
-    ///     Every other status — a 404, a 405, a source's own 5xx variant — says the source could not
-    ///     be signed in to, which is not the same claim.
+    ///     Records a failed status: 401 is the only answer about the credentials themselves. A 403 also
+    ///     comes from a firewall in front of a source, and no vendor is known to answer a wrong password
+    ///     with it. Every other status says the source could not be signed in to, which is not the same
+    ///     claim. A refusal stops the scheduled sign-ins (<see cref="ConnectorSignInHold"/>), so a doubtful
+    ///     answer must not read as one.
     /// </summary>
     protected void RecordLoginAnswer(HttpStatusCode status) =>
-        RecordLoginAnswer(status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden);
+        RecordLoginAnswer(status is HttpStatusCode.Unauthorized);
 
     /// <summary>
     ///     Records that the source refused the sign-in, for an acquisition that ends with a null token
@@ -441,8 +443,8 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     Reads the error response body from a failed HTTP response, logs it with the appropriate
     ///     severity based on whether the error is retryable, and returns whether a retry is warranted.
     ///     This consolidates the common error handling pattern used across connector token providers.
-    ///     The status is recorded through <see cref="RecordLoginAnswer(HttpStatusCode)"/>, so a 401 or
-    ///     403 handled here is reported as refused credentials.
+    ///     The status is recorded through <see cref="RecordLoginAnswer(HttpStatusCode)"/>, so a 401
+    ///     handled here is reported as refused credentials.
     /// </summary>
     /// <param name="response">The failed HTTP response (caller must verify !IsSuccessStatusCode before calling)</param>
     /// <param name="operationName">A human-readable name for the operation, used in log messages</param>
@@ -497,7 +499,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     The string value of a top-level property of a JSON object body, or null when the body is
     ///     not such an object or lacks that string.
     /// </summary>
-    protected static string? ReadJsonString(string body, string propertyName)
+    public static string? ReadJsonString(string body, string propertyName)
     {
         try
         {

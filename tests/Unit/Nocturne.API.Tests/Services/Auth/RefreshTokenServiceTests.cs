@@ -150,7 +150,7 @@ public class RefreshTokenServiceTests
 
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_ValidToken_AtomicallyClaimsRotationAndCreatesNew()
+    public async Task RotateRefreshTokenAsync_ValidToken_StoresAndReturnsTheSuccessor()
     {
         // Arrange
         var oldTokenId = Guid.CreateVersion7();
@@ -164,9 +164,8 @@ public class RefreshTokenServiceTests
                 revokedAt: null,
                 expiresAt: DateTime.UtcNow.AddHours(1)));
 
-        // This caller wins the atomic rotation claim.
-        _repository.Setup(r => r.TryRotateAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
-            .ReturnsAsync(true);
+        _repository.Setup(r => r.RedeemSessionTokenAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
+            .ReturnsAsync(RefreshTokenStanding.Live);
 
         var service = CreateService();
 
@@ -176,8 +175,7 @@ public class RefreshTokenServiceTests
         // Assert
         result.Should().Be("new-token");
 
-        // Rotation is claimed atomically with the successor.
-        _repository.Verify(r => r.TryRotateAsync(
+        _repository.Verify(r => r.RedeemSessionTokenAsync(
             oldTokenId,
             It.Is<RefreshTokenRecord>(rec =>
                 rec.TokenHash == "hash-new" &&
@@ -206,8 +204,8 @@ public class RefreshTokenServiceTests
         _jwtService.Setup(j => j.HashRefreshToken("new-token")).Returns("hash-new");
         _repository.Setup(r => r.FindByHashAsync("hash-old", default))
             .ReturnsAsync(MakeRecord(id: oldTokenId, oidcSessionId: oldSession));
-        _repository.Setup(r => r.TryRotateAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
-            .ReturnsAsync(true);
+        _repository.Setup(r => r.RedeemSessionTokenAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
+            .ReturnsAsync(RefreshTokenStanding.Live);
 
         var service = CreateService();
         var owner = await service.FindOwnerAsync("old-token");
@@ -215,317 +213,122 @@ public class RefreshTokenServiceTests
         await service.RotateRefreshTokenAsync("old-token");
 
         owner!.SessionId.Should().Be(oldSession ?? oldTokenId.ToString());
-        _repository.Verify(r => r.TryRotateAsync(
+        _repository.Verify(r => r.RedeemSessionTokenAsync(
             oldTokenId,
             It.Is<RefreshTokenRecord>(rec => rec.OidcSessionId == owner.SessionId),
             default));
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(RefreshTokenStanding.Reused, "session-abc")]
+    [InlineData(RefreshTokenStanding.Retired, "session-abc")]
+    [InlineData(RefreshTokenStanding.Reused, null)]
+    [InlineData(RefreshTokenStanding.Retired, null)]
+    public async Task RotateRefreshTokenAsync_TokenHeldTwice_EndsItsSession_OrEverySessionWhenItNamesNone(
+        RefreshTokenStanding standing, string? sessionId)
+    {
+        PresentedStandsAs(standing, sessionId);
+
+        (await CreateService().RotateRefreshTokenAsync("presented")).Should().BeNull();
+
+        _repository.Verify(
+            r => r.RevokeSessionForSubjectAsync(_subjectId, "session-abc", "Token reuse detected", default),
+            sessionId is null ? Times.Never : Times.Once);
+        _repository.Verify(
+            r => r.RevokeAllForSubjectAsync(_subjectId, "Token reuse detected", default),
+            sessionId is null ? Times.Once : Times.Never);
+        NothingIsPublished();
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_LostAtomicClaim_ThrowsRaceWithoutForkingOrNuking()
+    public async Task RotateRefreshTokenAsync_SignedOut_ReturnsNull_EndsNothing_AndDoesNotConsultTheCache()
     {
-        // Arrange — token reads as active, but a concurrent request wins the atomic claim,
-        // so TryRotateAsync reports we lost the race. This is the SSR fan-out case
-        // (many parallel requests carrying the same cookie) that previously forked the
-        // token family into many siblings.
-        var oldTokenId = Guid.CreateVersion7();
-        _jwtService.Setup(j => j.HashRefreshToken("old-token")).Returns("hash-old");
-        _jwtService.Setup(j => j.GenerateRefreshToken()).Returns("new-token");
-        _jwtService.Setup(j => j.HashRefreshToken("new-token")).Returns("hash-new");
+        PresentedStandsAs(RefreshTokenStanding.SignedOut, "session-abc");
 
-        _repository.Setup(r => r.FindByHashAsync("hash-old", default))
-            .ReturnsAsync(MakeRecord(
-                id: oldTokenId,
-                revokedAt: null,
-                expiresAt: DateTime.UtcNow.AddHours(1)));
+        (await CreateService().RotateRefreshTokenAsync("presented")).Should().BeNull();
 
-        _repository.Setup(r => r.TryRotateAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
-            .ReturnsAsync(false);
+        NothingIsRevoked();
+        _successorCache.Verify(c => c.GetAsync(It.IsAny<string>(), default), Times.Never);
+        NothingIsPublished();
+    }
 
-        var service = CreateService();
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task RotateRefreshTokenAsync_AnswerLost_ReturnsTheNewTokenAndPublishesItToRequestsBesideThisOne()
+    {
+        PresentedStandsAs(RefreshTokenStanding.AnswerLost, "session-abc");
 
-        // Act & Assert — benign race: throws rather than authenticating with a forked token.
-        await service.Invoking(s => s.RotateRefreshTokenAsync("old-token"))
+        (await CreateService().RotateRefreshTokenAsync("presented")).Should().Be("minted");
+
+        NothingIsRevoked();
+        _successorCache.Verify(
+            c => c.StoreAsync("hash-presented", "minted", RefreshTokenRotation.GracePeriod, default), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task RotateRefreshTokenAsync_Concurrent_WithNoCachedSuccessor_ThrowsRaceAndRevokesNothing()
+    {
+        PresentedStandsAs(RefreshTokenStanding.Concurrent, "session-abc");
+
+        await CreateService().Invoking(s => s.RotateRefreshTokenAsync("presented"))
             .Should().ThrowAsync<TokenRotationRaceException>();
 
-        // No second successor is created (no fork) and no session-wide revocation happens.
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
-        _repository.Verify(
-            r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
-            Times.Never);
+        NothingIsRevoked();
+        NothingIsPublished();
     }
 
     [Theory]
     [Trait("Category", "Unit")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RotateRefreshTokenAsync_SessionEndedBeforeTheClaim_ReturnsNullAndEndsNothing(bool rowKept)
+    [InlineData(false, false, "winners-token")]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    public async Task RotateRefreshTokenAsync_Concurrent_ReplaysTheCachedSuccessorOnlyWhileItIsLive(
+        bool revoked, bool expired, string? replayed)
     {
-        var oldTokenId = Guid.CreateVersion7();
-        _jwtService.Setup(j => j.HashRefreshToken("old-token")).Returns("hash-old");
-        _jwtService.Setup(j => j.GenerateRefreshToken()).Returns("new-token");
-        _jwtService.Setup(j => j.HashRefreshToken("new-token")).Returns("hash-new");
-        _repository.SetupSequence(r => r.FindByHashAsync("hash-old", default))
-            .ReturnsAsync(MakeRecord(id: oldTokenId, oidcSessionId: "session-abc"))
-            .ReturnsAsync(rowKept
-                ? MakeRecord(id: oldTokenId, revokedAt: DateTime.UtcNow, oidcSessionId: "session-abc")
-                : null);
-        _repository.Setup(r => r.TryRotateAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
-            .ReturnsAsync(false);
-
-        (await CreateService().RotateRefreshTokenAsync("old-token")).Should().BeNull();
-
-        _repository.Verify(
-            r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
-            Times.Never);
-        _repository.Verify(
-            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), default),
-            Times.Never);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_ReuseOutsideGracePeriod_WithSessionId_RevokesOnlyThatSession()
-    {
-        // Arrange — revoked token (tagged with a session id) reused well past the grace period.
-        _jwtService.Setup(j => j.HashRefreshToken("stolen")).Returns("hash-stolen");
-
-        _repository.Setup(r => r.FindByHashAsync("hash-stolen", default))
-            .ReturnsAsync(MakeRecord(
-                revokedAt: DateTime.UtcNow.AddMinutes(-5),
-                expiresAt: DateTime.UtcNow.AddHours(1),
-                replacedByTokenId: Guid.CreateVersion7(),
-                oidcSessionId: "session-abc"));
-
-        var service = CreateService();
-
-        // Act
-        await service.RotateRefreshTokenAsync("stolen");
-
-        // Assert — only the affected session's chain is revoked, not every session the subject has.
-        _repository.Verify(r => r.RevokeSessionForSubjectAsync(
-            _subjectId,
-            "session-abc",
-            "Token reuse detected",
-            default));
-        _repository.Verify(
-            r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
-            Times.Never);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_ReuseOutsideGracePeriod_NoSessionId_RevokesAllForSubject()
-    {
-        // Arrange — a legacy token issued before sessions were tagged (no session id),
-        // reused well past the grace period, falls back to a subject-wide revocation.
-        _jwtService.Setup(j => j.HashRefreshToken("stolen")).Returns("hash-stolen");
-
-        _repository.Setup(r => r.FindByHashAsync("hash-stolen", default))
-            .ReturnsAsync(MakeRecord(
-                revokedAt: DateTime.UtcNow.AddMinutes(-5),
-                expiresAt: DateTime.UtcNow.AddHours(1),
-                replacedByTokenId: Guid.CreateVersion7()));
-
-        var service = CreateService();
-
-        // Act
-        await service.RotateRefreshTokenAsync("stolen");
-
-        // Assert
-        _repository.Verify(r => r.RevokeAllForSubjectAsync(
-            _subjectId,
-            "Token reuse detected",
-            default));
-        _repository.Verify(
-            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), default),
-            Times.Never);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_ReuseOutsideGracePeriod_ReturnsNull()
-    {
-        // Arrange
-        _jwtService.Setup(j => j.HashRefreshToken("stolen")).Returns("hash-stolen");
-
-        _repository.Setup(r => r.FindByHashAsync("hash-stolen", default))
-            .ReturnsAsync(MakeRecord(
-                revokedAt: DateTime.UtcNow.AddMinutes(-5),
-                expiresAt: DateTime.UtcNow.AddHours(1),
-                replacedByTokenId: Guid.CreateVersion7()));
-
-        var service = CreateService();
-
-        // Act
-        var result = await service.RotateRefreshTokenAsync("stolen");
-
-        // Assert
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_ReuseWithinGracePeriod_ThrowsRaceException()
-    {
-        // Arrange — token rotated just 2 seconds ago (concurrent request race)
-        _jwtService.Setup(j => j.HashRefreshToken("raced")).Returns("hash-raced");
-
-        _repository.Setup(r => r.FindByHashAsync("hash-raced", default))
-            .ReturnsAsync(MakeRecord(
-                revokedAt: DateTime.UtcNow.AddSeconds(-2),
-                expiresAt: DateTime.UtcNow.AddHours(1),
-                replacedByTokenId: Guid.CreateVersion7()));
-
-        var service = CreateService();
-
-        // Act & Assert — throws instead of nuking all tokens
-        await service.Invoking(s => s.RotateRefreshTokenAsync("raced"))
-            .Should().ThrowAsync<TokenRotationRaceException>();
-
-        // Family should NOT be revoked
-        _repository.Verify(
-            r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
-            Times.Never);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_ReuseWithinGracePeriod_WithCachedSuccessor_ReturnsSuccessor()
-    {
-        // Arrange — token rotated seconds ago by a concurrent request; the winner's
-        // successor is still in the grace-period cache.
-        _jwtService.Setup(j => j.HashRefreshToken("raced")).Returns("hash-raced");
-
-        _repository.Setup(r => r.FindByHashAsync("hash-raced", default))
-            .ReturnsAsync(MakeRecord(
-                revokedAt: DateTime.UtcNow.AddSeconds(-2),
-                expiresAt: DateTime.UtcNow.AddHours(1),
-                replacedByTokenId: Guid.CreateVersion7()));
-
-        _successorCache.Setup(c => c.GetAsync("hash", default))
-            .ReturnsAsync("winners-token");
-        SetupSuccessor("winners-token", revokedAt: null, expiresAt: DateTime.UtcNow.AddDays(7));
-
-        var service = CreateService();
-
-        // Act — the loser authenticates with the same token the winner received.
-        var result = await service.RotateRefreshTokenAsync("raced");
-
-        // Assert
-        result.Should().Be("winners-token");
-
-        // No fork, no revocation: the existing successor is replayed, not re-rotated.
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
-        _repository.Verify(
-            r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
-            Times.Never);
-        _repository.Verify(
-            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), default),
-            Times.Never);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_LostAtomicClaim_WithCachedSuccessor_ReturnsWinnersToken()
-    {
-        // Arrange — token reads as active but a concurrent request wins the atomic claim;
-        // by the time this caller checks, the winner has already published its successor.
-        var oldTokenId = Guid.CreateVersion7();
-        _jwtService.Setup(j => j.HashRefreshToken("old-token")).Returns("hash-old");
-        _jwtService.Setup(j => j.GenerateRefreshToken()).Returns("would-be-fork");
-        _jwtService.Setup(j => j.HashRefreshToken("would-be-fork")).Returns("hash-fork");
-
-        _repository.Setup(r => r.FindByHashAsync("hash-old", default))
-            .ReturnsAsync(MakeRecord(
-                id: oldTokenId,
-                revokedAt: null,
-                expiresAt: DateTime.UtcNow.AddHours(1)));
-
-        _repository.Setup(r => r.TryRotateAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
-            .ReturnsAsync(false);
-
-        _successorCache.Setup(c => c.GetAsync("hash-old", default))
-            .ReturnsAsync("winners-token");
-        SetupSuccessor("winners-token", revokedAt: null, expiresAt: DateTime.UtcNow.AddDays(7));
-
-        var service = CreateService();
-
-        // Act
-        var result = await service.RotateRefreshTokenAsync("old-token");
-
-        // Assert — converges on the winner's token instead of throwing.
-        result.Should().Be("winners-token");
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
-    }
-
-    [Theory]
-    [Trait("Category", "Unit")]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task RotateRefreshTokenAsync_ReuseWithinGracePeriod_DeadSuccessor_ReturnsNull(bool revoked, bool expired)
-    {
-        _jwtService.Setup(j => j.HashRefreshToken("raced")).Returns("hash-raced");
-        _repository.Setup(r => r.FindByHashAsync("hash-raced", default))
-            .ReturnsAsync(MakeRecord(
-                revokedAt: DateTime.UtcNow.AddSeconds(-2),
-                expiresAt: DateTime.UtcNow.AddHours(1),
-                replacedByTokenId: Guid.CreateVersion7()));
-        _successorCache.Setup(c => c.GetAsync("hash", default)).ReturnsAsync("winners-token");
+        PresentedStandsAs(RefreshTokenStanding.Concurrent, "session-abc");
+        _successorCache.Setup(c => c.GetAsync("hash-presented", default)).ReturnsAsync("winners-token");
         SetupSuccessor(
             "winners-token",
             revokedAt: revoked ? DateTime.UtcNow.AddSeconds(-1) : null,
             expiresAt: expired ? DateTime.UtcNow.AddSeconds(-1) : DateTime.UtcNow.AddDays(7));
 
-        var result = await CreateService().RotateRefreshTokenAsync("raced");
+        (await CreateService().RotateRefreshTokenAsync("presented")).Should().Be(replayed);
 
-        result.Should().BeNull();
+        NothingIsRevoked();
+        NothingIsPublished();
     }
 
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_LostAtomicClaim_RevokedSuccessor_ReturnsNull()
+    private void PresentedStandsAs(RefreshTokenStanding standing, string? sessionId)
     {
-        var oldTokenId = Guid.CreateVersion7();
-        _jwtService.Setup(j => j.HashRefreshToken("old-token")).Returns("hash-old");
-        _jwtService.Setup(j => j.GenerateRefreshToken()).Returns("would-be-fork");
-        _repository.Setup(r => r.FindByHashAsync("hash-old", default))
-            .ReturnsAsync(MakeRecord(id: oldTokenId, revokedAt: null, expiresAt: DateTime.UtcNow.AddHours(1)));
-        _repository.Setup(r => r.TryRotateAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
-            .ReturnsAsync(false);
-        _successorCache.Setup(c => c.GetAsync("hash-old", default)).ReturnsAsync("winners-token");
-        SetupSuccessor("winners-token", revokedAt: DateTime.UtcNow, expiresAt: DateTime.UtcNow.AddDays(7));
-
-        var result = await CreateService().RotateRefreshTokenAsync("old-token");
-
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RotateRefreshTokenAsync_RevokedWithoutSuccessor_ReturnsNull_WithoutConsultingCache()
-    {
-        // Arrange — a token revoked by logout (no successor link) presented within what
-        // would be the grace window. Logout must not be resurrectable via the cache.
-        _jwtService.Setup(j => j.HashRefreshToken("logged-out")).Returns("hash-logged-out");
-
-        _repository.Setup(r => r.FindByHashAsync("hash-logged-out", default))
+        var tokenId = Guid.CreateVersion7();
+        _jwtService.Setup(j => j.HashRefreshToken("presented")).Returns("hash-presented");
+        _jwtService.Setup(j => j.GenerateRefreshToken()).Returns("minted");
+        _jwtService.Setup(j => j.HashRefreshToken("minted")).Returns("hash-minted");
+        _repository.Setup(r => r.FindByHashAsync("hash-presented", default))
             .ReturnsAsync(MakeRecord(
-                revokedAt: DateTime.UtcNow.AddSeconds(-2),
-                expiresAt: DateTime.UtcNow.AddHours(1)));
+                id: tokenId,
+                revokedAt: DateTime.UtcNow.AddMinutes(-5),
+                replacedByTokenId: Guid.CreateVersion7(),
+                oidcSessionId: sessionId) with
+            { TokenHash = "hash-presented" });
+        _repository.Setup(r => r.RedeemSessionTokenAsync(tokenId, It.IsAny<RefreshTokenRecord>(), default)).ReturnsAsync(standing);
+    }
 
-        var service = CreateService();
-
-        // Act
-        var result = await service.RotateRefreshTokenAsync("logged-out");
-
-        // Assert
-        result.Should().BeNull();
-        _successorCache.Verify(
-            c => c.GetAsync(It.IsAny<string>(), default),
+    private void NothingIsRevoked()
+    {
+        _repository.Verify(
+            r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default), Times.Never);
+        _repository.Verify(
+            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), default),
             Times.Never);
     }
+
+    private void NothingIsPublished() =>
+        _successorCache.Verify(
+            c => c.StoreAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), default), Times.Never);
 
     #endregion
 

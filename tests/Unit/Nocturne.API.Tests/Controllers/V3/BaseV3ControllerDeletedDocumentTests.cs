@@ -123,8 +123,8 @@ public class BaseV3ControllerDeletedDocumentTests
         ShouldBeGone(await PutTreatmentAsync(DeletedByUser));
 
     [Fact]
-    public async Task Put_ADocumentNeverStored_IsNotFound() =>
-        ShouldBeNotFound(await PutTreatmentAsync([]));
+    public async Task Put_ADocumentNeverStored_WithoutADate_IsRefused() =>
+        (await PutTreatmentAsync([])).Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
 
     private static Task<ActionResult> PutTreatmentAsync(IReadOnlyList<StoredTombstone> tombstones)
     {

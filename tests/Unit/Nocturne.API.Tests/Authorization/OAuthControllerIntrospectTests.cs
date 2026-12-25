@@ -99,7 +99,7 @@ public class OAuthControllerIntrospectTests
 
         var unauthorized = result.Result.Should().BeOfType<UnauthorizedObjectResult>().Subject;
         unauthorized.Value.Should().BeOfType<OAuthError>()
-            .Which.Error.Should().Be("access_denied");
+            .Which.Error.Should().Be(OAuthErrorCode.AccessDenied);
     }
 
     /// <summary>

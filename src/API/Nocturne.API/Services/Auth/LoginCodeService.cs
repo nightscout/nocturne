@@ -53,12 +53,10 @@ public interface ILoginCodeService
     /// nothing, when it refuses.
     /// </summary>
     /// <remarks>
-    /// A transient failure runs <paramref name="allows"/> and the mint again with a new code. A commit that landed
+    /// <paramref name="allows"/> says whether the code may be made. It runs first in the transaction, and what it throws
+    /// ends the issue. A transient failure runs it and the mint again with a new code. A commit that landed
     /// but reported failure returns the code it stored.
     /// </remarks>
-    /// <param name="allows">
-    /// Whether the code may be made. It runs first in the transaction, and what it throws ends the issue.
-    /// </param>
     /// <inheritdoc cref="IssueAsync"/>
     Task<LoginCode?> IssueJudgedAsync(
         NocturneDbContext dbContext,

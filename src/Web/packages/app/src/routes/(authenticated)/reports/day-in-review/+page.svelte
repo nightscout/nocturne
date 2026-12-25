@@ -30,6 +30,7 @@
   import { getDayInReviewData } from "./data.remote";
   import { formatGmi } from "#lib/utils/a1c-formatting.js";
   import { formatLongDate, time } from "#lib/utils/formatting.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { glucoseFigure, glucoseSpan, percentText } from "./day-figures.js";
   import {
     getRowTypeStyle,
@@ -392,6 +393,8 @@
               <div class="font-medium tabular-nums">{basicStats?.count ?? "–"}</div>
             </div>
           </div>
+
+          <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
 
           <ReliabilityBadge
             reliability={analysis?.reliability}

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Alerts.Corpus;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -89,6 +90,48 @@ public class RuleTreesWallClockTests
 
         RuleTrees.ReferencesWallClock(rule).Should().Be(expected);
         RuleTrees.WaitsForNextChange(rule).Should().Be(expected, "it reads only glucose");
+    }
+
+    /// <summary>
+    /// The sweep may wait for the next change of a wall-clock rule only when nothing but the clock and an
+    /// announced write moves what it reads (docs/alerts/engine-semantics.md §5.3).
+    /// </summary>
+    [NativeTheory]
+    [InlineData("""{"type": "loop_stale", "loop_stale": {"operator": ">", "minutes": 30}}""", true)]
+    [InlineData("""{"type": "iob", "iob": {"operator": "<", "value": 0.5}}""", false)]
+    [InlineData("""{"type": "reservoir", "reservoir": {"operator": "<", "value": 10}}""", false)]
+    [InlineData("""{"type": "predicted", "predicted": {"operator": "<", "value": 55, "within_minutes": 30}}""", false)]
+    public void A_wall_clock_rule_over_a_fact_that_moves_by_itself_does_not_wait_for_its_next_change(string other, bool waits)
+    {
+        RuleTrees.ClearCache();
+        var rule = Rule(
+            AlertConditionType.Composite,
+            """{"schema_version": 2, "operator": "or", "conditions": [{"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}}, """ + other + "]}");
+
+        RuleTrees.ReferencesWallClock(rule).Should().BeTrue();
+        RuleTrees.WaitsForNextChange(rule).Should().Be(waits);
+    }
+
+    /// <summary>A rule keeps its auto-resolve tree while auto-resolve is off, so the switch alone changes what it reads.</summary>
+    [NativeFact]
+    public void The_kept_answers_of_a_rule_follow_its_auto_resolve_switch()
+    {
+        RuleTrees.ClearCache();
+        const string iob = """{"schema_version": 2, "type": "iob", "iob": {"operator": "<", "value": 0.5}}""";
+        const string stale = """{"schema_version": 2, "type": "staleness", "staleness": {"operator": ">", "minutes": 20}}""";
+        var signalLoss = Rule(AlertConditionType.SignalLoss, """{"schema_version": 2, "timeout_minutes": 15}""") with { AutoResolveParams = iob };
+        var belowTarget = Rule(
+            AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value_from": {"fact": "target_low"}}""")
+            with { AutoResolveParams = stale, AutoResolveEnabled = true };
+
+        RuleTrees.Reads(signalLoss).Should().NotContain(ContextFactWrites.Insulin);
+        RuleTrees.WaitsForNextChange(signalLoss).Should().BeTrue();
+        RuleTrees.FollowsTargetRange(belowTarget).Should().BeFalse("the staleness puts it on the wall clock");
+
+        var resolving = signalLoss with { AutoResolveEnabled = true };
+        RuleTrees.Reads(resolving).Should().Contain(ContextFactWrites.Insulin);
+        RuleTrees.WaitsForNextChange(resolving).Should().BeFalse("insulin on board decays with no write");
+        RuleTrees.FollowsTargetRange(belowTarget with { AutoResolveEnabled = false }).Should().BeTrue();
     }
 
     private static AlertRuleSnapshot Rule(AlertConditionType type, string conditionParams) =>

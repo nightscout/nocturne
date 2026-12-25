@@ -14,17 +14,13 @@ public static class NightscoutClientBuilderExtensions
     /// </summary>
     /// <remarks>
     ///     Added after the connector client's handlers, so it marks every hop the link-local guard
-    ///     follows as well as the first request. A sender that sets its own display URL, because its
-    ///     path holds a credential or is the base itself, keeps it on every hop.
+    ///     follows as well as the first request.
     /// </remarks>
     public static IHttpClientBuilder KeepNightscoutPathOutOfTelemetry(this IHttpClientBuilder builder) =>
         builder.RemoveAllLoggers().AddHttpMessageHandler(() => new ShownRequestHandler());
 
     private sealed class ShownRequestHandler : DelegatingHandler
     {
-        // A redirect hop copies its request's options, so a display URL derived here is derived again for the hop.
-        private static readonly HttpRequestOptionsKey<bool> Derived = new("Nocturne.Nightscout.DisplayUrlDerived");
-
         protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Mark(request);
@@ -41,13 +37,8 @@ public static class NightscoutClientBuilderExtensions
 
         private static void Mark(HttpRequestMessage request)
         {
-            var senderSet = request.Options.TryGetValue(OutboundTelemetry.DisplayUrl, out _)
-                            && !request.Options.TryGetValue(Derived, out _);
-            if (!senderSet && request.RequestUri is { IsAbsoluteUri: true } uri)
-            {
+            if (request.RequestUri is { IsAbsoluteUri: true } uri)
                 request.Options.Set(OutboundTelemetry.DisplayUrl, NightscoutAddress.ShownRequest(uri));
-                request.Options.Set(Derived, true);
-            }
         }
     }
 }

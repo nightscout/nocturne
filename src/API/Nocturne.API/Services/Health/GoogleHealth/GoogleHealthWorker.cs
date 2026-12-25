@@ -83,7 +83,7 @@ public sealed class GoogleHealthWorker(
                     var error = ex as GoogleHealthException;
                     logger.LogError(ex,
                         "Queued Google Health sync failed for tenant {TenantId} with code {Code} at stage {Stage}. Exception: {Message}",
-                        tenantId, error?.Message ?? "internal_sync", error?.Stage ?? "worker", ex.Message);
+                        tenantId, error?.Code ?? "internal_sync", error?.Stage ?? "worker", ex.Message);
                 }
                 finally
                 {

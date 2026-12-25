@@ -40,11 +40,17 @@ export function setListRead(
   read: ListRead,
   gap: ReadGap = { fromMs: 0, toMs: Infinity }
 ): void {
-  const { lists, failed } = store as unknown as {
-    lists: Partial<Record<ReadList, { gap: ReadGap | null }>>;
+  const fields = store as unknown as {
+    lists: Partial<Record<ReadList, { gap: ReadGap | null; refused: boolean }>>;
     failed: Partial<Record<ReadList, boolean>>;
+    trackerAccess: "allowed" | "withheld";
   };
-  const held = lists[list];
-  if (held) held.gap = read === "failed" ? gap : null;
-  else failed[list] = read === "failed";
+  const held = fields.lists[list];
+  if (held) {
+    held.gap = read === "failed" ? gap : null;
+    held.refused = read === "refused";
+    return;
+  }
+  fields.failed[list] = read === "failed";
+  if (list === "trackers") fields.trackerAccess = read === "refused" ? "withheld" : "allowed";
 }

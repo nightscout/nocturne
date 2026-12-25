@@ -11,6 +11,7 @@ import {
   RelayChannelRequirement,
 } from "@nocturne/api-client";
 import type {
+  AlertRuleChannelResponse,
   ChannelStatusResponse,
   DeviceCapabilityCatalog,
   InAppRecipientResponse,
@@ -281,6 +282,55 @@ describe("ChannelsSection", () => {
         expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
         unmount();
       }
+    });
+
+    describe("who was not sent the destination", () => {
+      const withheld = (channel: AlertRuleChannelResponse) =>
+        show(toChannelDef({ id: "channel-1", state: AlertChannelState.Active, ...channel }));
+
+      it("shows no address field and asks for no address, for any kind that has one", async () => {
+        for (const channelType of REQUIRES_DESTINATION) {
+          const channels = $state<ChannelDef[]>([
+            toChannelDef({ id: "channel-1", channelType, destinationLabel: "Family" }),
+          ]);
+          const { unmount } = await render(ChannelsSection, { channels, ruleId: "rule-1" });
+          await expect.element(page.getByLabelText("Label (optional)")).toHaveValue("Family");
+          expect(page.getByText(/is required/).elements()).toHaveLength(0);
+          expect(document.querySelector("#channel-dest-0")).toBeNull();
+          unmount();
+        }
+      });
+
+      it("says Me only for an in-app channel that goes to the reader", async () => {
+        await withheld({ channelType: ChannelType.InApp, goesToCaller: true });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent(/^\s*Me\s*$/);
+      });
+
+      it("does not say Me for an in-app channel that goes to another member", async () => {
+        await withheld({ channelType: ChannelType.InApp, goesToCaller: false });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent(/^\s*Member\s*$/);
+      });
+
+      it("says that an in-app channel that cannot send has no recipient", async () => {
+        await withheld({
+          channelType: ChannelType.InApp,
+          goesToCaller: false,
+          state: AlertChannelState.NoRecipient,
+        });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent("No recipient");
+      });
+
+      it("does not name a URL field that is not shown beside a webhook's secret", async () => {
+        await withheld({ channelType: ChannelType.Webhook, hasSecret: true });
+        await expect.element(page.getByLabelText("Signing secret (optional)")).toBeVisible();
+        expect(page.getByText(/Changing the URL above/).elements()).toHaveLength(0);
+      });
     });
 
     it("does not say that a direct message goes to an account the reader linked", async () => {
@@ -1134,6 +1184,66 @@ describe("ChannelsSection", () => {
           "An urgent low alert needs a channel that does not use Nocturne Relay."
         );
       await expect.element(line()).not.toMatchTextContent("Add a channel");
+    });
+
+    const levelOne = { steps: [{ after: 1, level: 1 }] };
+
+    it.each([
+      {
+        is: "a relay channel starts below the only channel off the relay",
+        channels: () => [discord(), { ...webhook(), fromLevel: 1 }],
+        renotify: levelOne,
+        warns: true,
+      },
+      {
+        is: "a channel off the relay starts beside the relay channel",
+        channels: () => [discord(), webhook()],
+        renotify: levelOne,
+        warns: false,
+      },
+      {
+        is: "only the relay channel starts at a later level",
+        channels: () => [{ ...discord(), fromLevel: 1 }, webhook()],
+        renotify: levelOne,
+        warns: false,
+      },
+      {
+        is: "no step reaches the level of the channel off the relay",
+        channels: () => [discord(), { ...webhook(), fromLevel: 1 }],
+        renotify: null,
+        warns: false,
+      },
+    ])("warns of a save the server refuses: $is", async ({ channels, renotify, warns }) => {
+      await render(ChannelsSection, {
+        channels: channels(),
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+        renotify,
+      });
+
+      await expect.element(page.getByTestId("channel-via-relay")).toBeVisible();
+      const warning = page.getByTestId("relay-non-relay-first");
+      expect(warning.elements()).toHaveLength(warns ? 1 : 0);
+      if (warns)
+        await expect
+          .element(warning)
+          .toMatchTextContent(
+            "Under Repeat, set a channel that does not use Nocturne Relay to level 0, or add one here."
+          );
+    });
+
+    it("holds back a relay channel that would start below the only channel off the relay", async () => {
+      await render(ChannelsSection, {
+        channels: [{ ...webhook(), fromLevel: 1 }],
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+        renotify: levelOne,
+      });
+
+      await page.getByRole("button", { name: "Add channel" }).click();
+      const discordItem = page.getByRole("menuitem", { name: /Post to a Discord channel/i });
+      await expect.element(discordItem).toHaveAttribute("aria-disabled", "true");
+      await expect.element(discordItem).toMatchTextContent("to level 0 first.");
     });
 
     it("warns a low rule whose every channel goes through the relay", async () => {

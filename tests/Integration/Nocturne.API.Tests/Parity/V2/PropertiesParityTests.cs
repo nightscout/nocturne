@@ -586,6 +586,46 @@ public class PropertiesParityTests : ParityTestBase
     }
 
     [Fact]
+    public async Task GetMultipleProperties_CageAndIage_IgnoreAChangeDatedAhead()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedTreatmentsAsync(
+            TestDataFactory.CreateTreatment(eventType: "Site Change", timestamp: now.AddHours(-50)),
+            TestDataFactory.CreateTreatment(eventType: "Insulin Change", timestamp: now.AddHours(-51)),
+            TestDataFactory.CreateTreatment(eventType: "Site Change", timestamp: now.AddMinutes(30)),
+            TestDataFactory.CreateTreatment(eventType: "Insulin Change", timestamp: now.AddMinutes(31)));
+        await WaitForNightscoutBodyAsync("/api/v2/ddata/at", body => body?["treatments"]?.AsArray().Count == 4);
+
+        await AssertGetParityAsync("/api/v2/properties/cage,iage");
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Bage_ReturnsSameShape()
+    {
+        await SeedTreatmentsAsync(TestDataFactory.CreateTreatment(
+            eventType: "Pump Battery Change", timestamp: DateTimeOffset.UtcNow.AddHours(-75)));
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/bage",
+            body => body?["bage"]?["found"]?.GetValue<bool>() == true);
+
+        await AssertGetParityAsync("/api/v2/properties/bage");
+    }
+
+    [Fact]
+    public async Task GetSpecificProperty_Ar2_WithAnUrgentForecast_ReturnsSameShape()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedEntriesAsync(
+            [.. Enumerable.Range(0, 4).Select(i => TestDataFactory.CreateEntry(
+                sgv: 70 + 12 * i, timestamp: now.AddMinutes(-1 - 5 * i)))]);
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/ar2",
+            body => body?["ar2"]?["level"]?.GetValue<int>() == 2);
+
+        await AssertGetParityAsync("/api/v2/properties/ar2");
+    }
+
+    [Fact]
     public async Task GetSpecificProperty_PumpLoop_ForLoop_ReturnsSameShape()
     {
         var now = DateTimeOffset.UtcNow;

@@ -49,6 +49,9 @@ and bolus. If your data has temp basals, the basal part is split into
 **Scheduled basal** and **Temp basal**. If your data has automatic boluses, the
 bolus part is split into **Manual bolus** and **Automatic bolus**.
 
+An extended bolus shows in the hours when the pump gave it. The daily totals
+count all of it on the day when it started.
+
 Under the chart, the units are added up for three parts of the day: **Morning
 (6am-12pm)**, **Afternoon (12pm-6pm)** and **Evening/Night**. Evening/Night is
 6pm to 6am, so it covers 12 hours. The other two parts cover 6 hours each.

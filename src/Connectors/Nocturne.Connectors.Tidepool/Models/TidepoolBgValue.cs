@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Connectors.Tidepool.Models;
@@ -30,4 +31,11 @@ public class TidepoolBgValue
 
     [JsonPropertyName("type")]
     public string? Type { get; set; }
+
+    /// <summary>
+    /// Notes Tidepool's uploader leaves about the datum: an array of objects with a <c>code</c>. Kept as JSON, since what
+    /// the other members hold depends on the code, and an odd one must not cost the page it came in.
+    /// </summary>
+    [JsonPropertyName("annotations")]
+    public JsonElement? Annotations { get; set; }
 }

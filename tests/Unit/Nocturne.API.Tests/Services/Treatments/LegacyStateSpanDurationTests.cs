@@ -52,6 +52,19 @@ public class LegacyStateSpanDurationTests
             ProfileActivationLegacyFields.FromSpanMetadata(stored, Start));
     }
 
+    /// <summary>Such rows are stored from when an edit of the minutes left the milliseconds it replaced.</summary>
+    [Fact]
+    public void ASwitchEditedToPermanentIsNotServedTheLengthItHadBefore()
+    {
+        var stored = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
+                """{"profileName":"Day","percentage":100,"utcOffset":0,"duration":0,"durationInMilliseconds":1800000}""")!
+            .ToDictionary(kv => kv.Key, kv => (object)kv.Value);
+        var activation = ProfileActivationLegacyFields.FromSpanMetadata(stored, Start);
+        activation.RequestedDurationMs = null;
+
+        LegacyTreatmentTables.ProjectProfileActivation(activation).LengthInMilliseconds.Should().Be(0);
+    }
+
     public static TheoryData<string, Func<string?, TimeSpan?, Treatment>> Types => new()
     {
         { "override", (d, l) => ProjectSpan(StateSpanCategory.Override, OverrideMetadata(d), l) },

@@ -15,17 +15,21 @@ namespace Nocturne.Core.Contracts.DeviceStatuses;
 public interface IDecomposedDeviceStatusKeys : IFingerprintedLegacyKeys
 {
     /// <summary>
-    /// What the snapshots of a status carry in place of a fingerprint while it is rewritten. A rewrite is several
-    /// commits, and one that stops between them must read as not done. No fingerprint equals it, so the
-    /// next read of the status writes it again.
+    /// What the snapshots of a status carry in place of a fingerprint while the reconcile writes it. A write is
+    /// several commits, the snapshots first, and one that stops between them must read as not done. No fingerprint
+    /// equals it, so the next read of the status writes it again.
     /// </summary>
-    const string RewriteUnderWay = "rewrite under way";
+    /// <remarks>
+    /// The crawl's create does without: a page that fails is owed and created again whole, held or not, and a second
+    /// statement for each of its statuses would add to a long import.
+    /// </remarks>
+    const string WriteUnderWay = "write under way";
 
     /// <summary>
-    /// Gives <paramref name="source"/>'s snapshots under <paramref name="legacyId"/> that carry
-    /// <see cref="RewriteUnderWay"/> the <paramref name="fingerprint"/> of the document they were rewritten from.
+    /// Gives each of <paramref name="source"/>'s snapshots that carry <see cref="WriteUnderWay"/> the fingerprint
+    /// <paramref name="fingerprints"/> holds for its legacy id: that of the document it was written from.
     /// </summary>
-    Task FinishRewriteAsync(string source, string legacyId, string fingerprint, CancellationToken ct = default);
+    Task FinishWriteAsync(string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default);
 
     /// <summary>
     /// The legacy ids of <paramref name="source"/>'s live snapshots whose time falls in

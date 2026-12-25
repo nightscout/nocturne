@@ -43,8 +43,10 @@ internal sealed class ProfileStoreTimeline
         Epoch[] epochs,
         Dictionary<string, int> positions,
         Dictionary<string, List<string>> joiners,
-        Dictionary<string, List<string>> heirs)
+        Dictionary<string, List<string>> heirs,
+        IReadOnlySet<string> names)
     {
+        Names = names;
         _epochs = epochs;
         _positions = positions;
         _joiners = joiners;
@@ -170,7 +172,8 @@ internal sealed class ProfileStoreTimeline
             previous = defaultStore;
         }
 
-        return new ProfileStoreTimeline(epochs, positions, joiners, heirs);
+        return new ProfileStoreTimeline(
+            epochs, positions, joiners, heirs, holders.Keys.ToHashSet(StringComparer.Ordinal));
     }
 
     private static void Inherit(Dictionary<string, List<string>> heirs, string from, string heir)
@@ -306,6 +309,18 @@ internal sealed class ProfileStoreTimeline
 
     /// <summary>The store read at <paramref name="timeMills"/> when no profile switch names one.</summary>
     public string DefaultAt(long timeMills) => EpochAt(timeMills)?.Default ?? ImplicitDefault;
+
+    /// <summary>Every store a stored row holds, at any time.</summary>
+    public IReadOnlySet<string> Names { get; }
+
+    /// <summary>
+    /// The default of the newest document when that document starts after <paramref name="timeMills"/>, and
+    /// when it starts; else null. It is the one later default that choosing another default profile moves.
+    /// </summary>
+    public (string Store, long StartMills)? NewestDefaultAfter(long timeMills) =>
+        _epochs.Length > 0 && _epochs[^1] is var newest && newest.StartMills > timeMills
+            ? (newest.Default, newest.StartMills)
+            : null;
 
     /// <summary>
     /// Whether a document uploaded by <paramref name="timeMills"/> holds <paramref name="store"/>: before

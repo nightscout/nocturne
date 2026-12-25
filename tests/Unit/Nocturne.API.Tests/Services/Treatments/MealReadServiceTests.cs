@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
@@ -48,7 +49,7 @@ public class MealReadServiceTests : IDisposable
 
         var contexts = new TestNocturneDbContextFactory(_dbContext);
         var linker = Mock.Of<IDuplicateLinker>();
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         _service = new MealReadService(
             new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
             new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),

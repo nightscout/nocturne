@@ -45,6 +45,7 @@ public partial class StatisticsControllerTests
     private readonly Mock<IDeviceEventRepository> _deviceEventRepoMock = new();
     private readonly Mock<IAidMetricsService> _aidMetricsServiceMock = new();
     private readonly Mock<IStateSpanRepository> _stateSpanRepoMock = new();
+    private readonly Mock<IPumpSnapshotRepository> _pumpSnapshotRepoMock = new();
     private readonly Mock<ITenantGlucoseUnits> _glucoseUnitsMock = new();
     private readonly Mock<IPatientRecordRepository> _patientRecordsMock = new();
     private readonly Mock<ILogger<TenantClockResolver>> _clockLoggerMock = new();
@@ -102,6 +103,7 @@ public partial class StatisticsControllerTests
             _tempBasalRepoMock.Object,
             _basalInjectionRepoMock.Object,
             _stateSpanRepoMock.Object,
+            _pumpSnapshotRepoMock.Object,
             _basalSegmentsMock.Object,
             statistics,
             readContext,
@@ -1488,13 +1490,13 @@ public partial class StatisticsControllerTests
             .Append(new CarbIntake { Timestamp = LateRecordAt, Carbs = 40 })
             .ToList();
         var tempBasals = Dense(i => new TempBasal
-            {
-                StartTimestamp = DenseDay.AddSeconds(i),
-                EndTimestamp = DenseDay.AddSeconds(i + 1),
-                Rate = 1,
-                ScheduledRate = 1,
-                Origin = TempBasalOrigin.Algorithm,
-            })
+        {
+            StartTimestamp = DenseDay.AddSeconds(i),
+            EndTimestamp = DenseDay.AddSeconds(i + 1),
+            Rate = 1,
+            ScheduledRate = 1,
+            Origin = TempBasalOrigin.Algorithm,
+        })
             .Append(new TempBasal
             {
                 StartTimestamp = LateRecordAt,
@@ -3587,6 +3589,44 @@ public partial class StatisticsControllerTests
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task GetMultiPeriodStatistics_FromOneCachedValue_TellsEachCallerOnlyWhatTheirAccessLeavesOut()
+    {
+        var start = DefaultNow.UtcDateTime.AddDays(-1);
+        SetupMultiPeriodWithProfile(
+            [new BasalSegment(Mills(start), Mills(start.AddDays(1)), 1.0, 1.0, "Default")]);
+        var cache = TestTenantCache.Create();
+        var statistics = new StatisticsService(TimeProvider.System);
+
+        async Task<PeriodStatistics> LastDayFor(bool isShare, params string[] scopes)
+        {
+            var controller = CreateController(statisticsService: statistics, cache: cache);
+            controller.HttpContext.Items[AuthContextKeys.GrantedScopes] = new HashSet<string>(scopes);
+            if (isShare)
+                controller.HttpContext.SetShareAccess();
+            var result = await controller.GetMultiPeriodStatistics();
+            return result.Result.Should().BeOfType<OkObjectResult>().Subject
+                .Value.Should().BeOfType<MultiPeriodStatistics>().Subject.LastDay;
+        }
+
+        var share = await LastDayFor(isShare: true, Scope.ReportsRead);
+        var owner = await LastDayFor(isShare: false, Scope.FullAccess);
+        var glucoseMember = await LastDayFor(isShare: false, Scope.GlucoseRead);
+        var ownerAgain = await LastDayFor(isShare: false, Scope.FullAccess);
+
+        share.WithheldParts.Should().Equal(StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups);
+        share.EntryCount.Should().BeNull();
+        glucoseMember.WithheldParts.Should().Equal(StatisticsPart.Treatments, StatisticsPart.SensorWarmups);
+        glucoseMember.EntryCount.Should().Be(12);
+        glucoseMember.InsulinDelivery.Should().BeNull();
+        foreach (var full in new[] { owner, ownerAgain })
+        {
+            full.WithheldParts.Should().BeEmpty();
+            full.EntryCount.Should().Be(12);
+            full.InsulinDelivery.Should().NotBeNull();
+        }
     }
 
     [Fact]

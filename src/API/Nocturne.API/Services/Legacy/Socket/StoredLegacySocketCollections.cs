@@ -21,6 +21,14 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
 
     protected override Entry Prepare(Entry record) => processing.ProcessEntry(record);
 
+    protected override void Merge(
+        Entry record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
+    {
+        var storedType = record.Type;
+        base.Merge(record, named, unset, merge);
+        EntryTypePatch.SettleCalibration(record, storedType, named.Contains("isCalibration"));
+    }
+
     protected override void PrepareChange(Entry record, IReadOnlyCollection<string> named, bool retimed)
     {
         if (retimed)
@@ -118,7 +126,7 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
 
     protected override async Task<IReadOnlyList<Activity>> CreateAsync(
         Activity record, CancellationToken cancellationToken) =>
-        [.. await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken)];
+        Stored(await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken));
 
     protected override Task<bool> UpdateAsync(string id, Activity record, CancellationToken cancellationToken) =>
         Accepted(activities.UpdateActivityAsync(id, record, WriteOrigin.Live, cancellationToken));

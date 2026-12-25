@@ -427,6 +427,21 @@ public class CobCalculatorTests
     #region CalculateTotalAsync device-value preference
 
     [Fact]
+    public async Task CalculateTotalAsync_TakesASnapshotStampedAfterTheInstant_OnlyWhenLive()
+    {
+        const long at = 1_750_000_200_000;
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsSnapshot { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(at + 2 * 60 * 1000).UtcDateTime, Cob = 45 }]);
+
+        var live = await _calculator.CalculateTotalAsync([], null, null, PumpSuspensions.None, at, live: true);
+        var past = await _calculator.CalculateTotalAsync([], null, null, PumpSuspensions.None, at);
+
+        Assert.Equal((45.0, "OpenAPS"), (live!.Cob, live.Source));
+        Assert.Equal((0.0, "Care Portal"), (past!.Cob, past.Source));
+    }
+
+    [Fact]
     public async Task CalculateTotalAsync_DeviceReportsZeroCob_ZeroIsAccepted()
     {
         // COB of exactly zero from the device means "no carbs on board" and must win over a

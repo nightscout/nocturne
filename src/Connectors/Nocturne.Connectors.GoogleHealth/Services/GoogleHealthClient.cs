@@ -20,6 +20,7 @@ public sealed class GoogleHealthException(
     int? providerStatus = null,
     Exception? innerException = null) : Exception(code, innerException)
 {
+    public string Code { get; } = code;
     public TimeSpan? RetryAfter { get; } = retryAfter;
     public string? Stage { get; } = stage;
     public string? DataType { get; } = dataType;
@@ -27,7 +28,7 @@ public sealed class GoogleHealthException(
     public int? ProviderStatus { get; } = providerStatus;
 
     /// <summary>The stored session can never work again; only a new sign-in recovers.</summary>
-    public bool RequiresReconnect => Message is "reconnect_required" or "client_changed";
+    public bool RequiresReconnect => Code is "reconnect_required" or "client_changed";
 }
 
 public sealed class GoogleHealthClient(
@@ -205,7 +206,7 @@ public sealed class GoogleHealthClient(
             {
                 parsed.Add(parse(point));
             }
-            catch (GoogleHealthException ex) when (ex.Message == "invalid_google_data")
+            catch (GoogleHealthException ex) when (ex.Code == "invalid_google_data")
             {
                 skipped++;
                 unreadable?.Add(ResourceName(point) is { } name ? keyOf(name) : null);

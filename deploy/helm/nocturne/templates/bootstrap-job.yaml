@@ -65,11 +65,11 @@ spec:
           command: ["/bin/sh", "/scripts/run.sh"]
           env:
             - name: PGHOST
-              value: {{ include "nocturne.db.host" . | quote }}
+              value: {{ include "nocturne.envValue" (include "nocturne.db.host" .) | quote }}
             - name: PGPORT
-              value: {{ include "nocturne.db.port" . | quote }}
+              value: {{ include "nocturne.envValue" (include "nocturne.db.port" .) | quote }}
             - name: PGDATABASE
-              value: {{ include "nocturne.db.database" . | quote }}
+              value: {{ include "nocturne.envValue" (include "nocturne.db.database" .) | quote }}
             {{- if $bundled }}
             - name: PGUSER
               value: "postgres"
@@ -95,6 +95,12 @@ spec:
                   name: {{ .Values.bootstrap.adminSecret.existingSecret }}
                   key: {{ .Values.bootstrap.adminSecret.existingSecretPasswordKey }}
             {{- end }}
+            - name: MIGRATOR_ROLE
+              value: {{ include "nocturne.db.role" (dict "ctx" . "role" "migrator") | quote }}
+            - name: APP_ROLE
+              value: {{ include "nocturne.db.role" (dict "ctx" . "role" "app") | quote }}
+            - name: WEB_ROLE
+              value: {{ include "nocturne.db.role" (dict "ctx" . "role" "web") | quote }}
             - name: MIGRATOR_PASSWORD
               valueFrom:
                 secretKeyRef:

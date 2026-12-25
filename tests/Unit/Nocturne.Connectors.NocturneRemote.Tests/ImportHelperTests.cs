@@ -38,6 +38,21 @@ public class ImportHelperTests
     }
 
     [Fact]
+    public void ImportedCarbsKeepWholeMinutesAndTheExactLength()
+    {
+        var carbs = new CarbIntake
+        {
+            Id = RemoteId, Carbs = 30,
+            AdditionalProperties = new() { ["duration"] = 119.75, [UploadedLength.ExactKey] = 7_185_000L },
+        };
+
+        var prepared = ImportHelper.PrepareForImport([carbs]).Single();
+
+        KeptField.Double(prepared.AdditionalProperties, "duration").Should().Be(120);
+        UploadedLength.ExactOf(prepared.AdditionalProperties).Should().Be(7_185_000);
+    }
+
+    [Fact]
     public void TheRemoteIdBecomesTheLegacyId()
     {
         var glucose = new SensorGlucose { Id = RemoteId, Mgdl = 120 };

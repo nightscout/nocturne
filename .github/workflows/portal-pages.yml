@@ -19,7 +19,7 @@ on:
       # The API key guide's tables are the known clients' typical scopes.
       - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
       - 'src/API/Nocturne.API/OpenApi/KnownOAuthClientsDocumentProcessor.cs'
-      - 'src/Web/utils/generateKnownOAuthClients/**'
+      - 'src/Web/utils/generateApiConstants/**'
       # The alerts docs run the alert engine, compiled to WebAssembly at build time.
       - 'crates/**'
       # Links into the API reference are checked against its pages.

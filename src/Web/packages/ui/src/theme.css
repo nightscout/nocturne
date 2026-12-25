@@ -80,50 +80,50 @@
 }
 
 @media not print {
-.dark {
-  --background: oklch(0.13 0.028 261.692);
-  --foreground: oklch(0.985 0.002 247.839);
-  --card: oklch(0.21 0.034 264.665);
-  --card-foreground: oklch(0.985 0.002 247.839);
-  --popover: oklch(0.21 0.034 264.665);
-  --popover-foreground: oklch(0.985 0.002 247.839);
-  --primary: oklch(0.928 0.006 264.531);
-  --primary-foreground: oklch(0.21 0.034 264.665);
-  --secondary: oklch(0.278 0.033 256.848);
-  --secondary-foreground: oklch(0.985 0.002 247.839);
-  --muted: oklch(0.278 0.033 256.848);
-  --muted-foreground: oklch(0.707 0.022 261.325);
-  --accent: oklch(0.278 0.033 256.848);
-  --accent-foreground: oklch(0.985 0.002 247.839);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0.002 247.839);
-  --success: oklch(0.792 0.209 151.711);
-  --success-foreground: oklch(0.21 0.034 264.665);
-  --warning: oklch(0.828 0.189 84.429);
-  --warning-foreground: oklch(0.21 0.034 264.665);
-  --info: oklch(0.707 0.165 254.624);
-  --info-foreground: oklch(0.21 0.034 264.665);
-  --subtle-tint: 20%;
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.62 0.198 39.159);
-  --chart-2: oklch(0.66 0.117 184.521);
-  --chart-3: oklch(0.527 0.121 240.156);
-  --chart-4: oklch(0.669 0.138 83.61);
-  --chart-5: oklch(0.62 0.2 310.125);
-  --percentile-outer: oklch(0.28 0.06 264);
-  --percentile-inner: oklch(0.38 0.12 264);
-  --percentile-median: oklch(0.75 0.18 264);
-  --sidebar: oklch(0.21 0.034 264.665);
-  --sidebar-foreground: oklch(0.985 0.002 247.839);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0.002 247.839);
-  --sidebar-accent: oklch(0.278 0.033 256.848);
-  --sidebar-accent-foreground: oklch(0.985 0.002 247.839);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
-}
+  .dark {
+    --background: oklch(0.13 0.028 261.692);
+    --foreground: oklch(0.985 0.002 247.839);
+    --card: oklch(0.21 0.034 264.665);
+    --card-foreground: oklch(0.985 0.002 247.839);
+    --popover: oklch(0.21 0.034 264.665);
+    --popover-foreground: oklch(0.985 0.002 247.839);
+    --primary: oklch(0.928 0.006 264.531);
+    --primary-foreground: oklch(0.21 0.034 264.665);
+    --secondary: oklch(0.278 0.033 256.848);
+    --secondary-foreground: oklch(0.985 0.002 247.839);
+    --muted: oklch(0.278 0.033 256.848);
+    --muted-foreground: oklch(0.707 0.022 261.325);
+    --accent: oklch(0.278 0.033 256.848);
+    --accent-foreground: oklch(0.985 0.002 247.839);
+    --destructive: oklch(0.704 0.191 22.216);
+    --destructive-foreground: oklch(0.985 0.002 247.839);
+    --success: oklch(0.792 0.209 151.711);
+    --success-foreground: oklch(0.21 0.034 264.665);
+    --warning: oklch(0.828 0.189 84.429);
+    --warning-foreground: oklch(0.21 0.034 264.665);
+    --info: oklch(0.707 0.165 254.624);
+    --info-foreground: oklch(0.21 0.034 264.665);
+    --subtle-tint: 20%;
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.551 0.027 264.364);
+    --chart-1: oklch(0.62 0.198 39.159);
+    --chart-2: oklch(0.66 0.117 184.521);
+    --chart-3: oklch(0.527 0.121 240.156);
+    --chart-4: oklch(0.669 0.138 83.61);
+    --chart-5: oklch(0.62 0.2 310.125);
+    --percentile-outer: oklch(0.28 0.06 264);
+    --percentile-inner: oklch(0.38 0.12 264);
+    --percentile-median: oklch(0.75 0.18 264);
+    --sidebar: oklch(0.21 0.034 264.665);
+    --sidebar-foreground: oklch(0.985 0.002 247.839);
+    --sidebar-primary: oklch(0.488 0.243 264.376);
+    --sidebar-primary-foreground: oklch(0.985 0.002 247.839);
+    --sidebar-accent: oklch(0.278 0.033 256.848);
+    --sidebar-accent-foreground: oklch(0.985 0.002 247.839);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.551 0.027 264.364);
+  }
 }
 
 @theme inline {
@@ -235,8 +235,7 @@
 
 @font-face {
   font-family: "Montserrat";
-  src: url("/fonts/Montserrat-VariableFont_wght.ttf")
-    format("truetype-variations");
+  src: url("/fonts/Montserrat-VariableFont_wght.ttf") format("truetype-variations");
   font-weight: 100 900;
   font-display: swap;
 }

@@ -42,6 +42,14 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     [Column("timestamp")]
     public DateTime Timestamp { get; set; }
 
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.Device"/>
+    [Column("device")]
+    public string? Device { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.UtcOffset"/>
+    [Column("utc_offset")]
+    public int? UtcOffset { get; set; }
+
     /// <summary>
     /// Catch-all JSONB column for uncaptured sub-objects
     /// </summary>

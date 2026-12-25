@@ -85,6 +85,7 @@ public partial class TenantService : ITenantService
     /// <param name="directMembership">Adds and removes members, and changes their roles and end date.</param>
     /// <param name="timeProvider">Clock for the handover, passkey and OIDC identity timestamps.</param>
     /// <param name="logger">Logs a tenant left without its public membership.</param>
+    /// <param name="linkRoute">Whether an account link can be delivered, which decides who cannot sign in.</param>
     /// <param name="configuredProviders">The rows serving the configured OIDC providers, which a provisioned owner's identity links to.</param>
     public TenantService(
         INocturneDbContextFactory factory,

@@ -76,10 +76,10 @@ public interface ITenantRoleService
         CancellationToken ct = default);
 
     /// <summary>
-    /// Deletes a role if it is not a system role and has no members assigned. A role ID
-    /// belonging to another tenant is reported as not found.
+    /// Deletes a role. Refused for the owner role, for a role a team has, and when a member would be left
+    /// with no permissions. A role ID belonging to another tenant is reported as not found.
+    /// <paramref name="caller"/> is the member who deletes it; null for a caller held to no membership.
     /// </summary>
-    /// <param name="caller">The member who deletes it; null for a caller held to no membership.</param>
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the deletion on.</exception>
     Task<DeleteRoleResult> DeleteRoleAsync(
         Guid tenantId, Guid roleId, CallerStanding? caller, CancellationToken ct = default);
@@ -120,6 +120,7 @@ public interface ITenantRoleService
     /// to name the authority it is acting on. <see cref="Scope"/> atoms are a subset of
     /// the member-grantable scope vocabulary, so a resolved scope set is a valid granter set.
     /// </param>
+    /// <param name="ct">Stops the read.</param>
     Task<RoleGrantValidation> ValidateRoleGrantAsync(
         Guid tenantId,
         IReadOnlyCollection<Guid> roleIds,
@@ -206,6 +207,16 @@ public sealed record RoleHolders(
 /// <summary>
 /// Projection of a tenant role including its permission set and member count.
 /// </summary>
+/// <param name="Id">The role's id.</param>
+/// <param name="Name">The name people see.</param>
+/// <param name="Slug">The role's identifier within the tenant.</param>
+/// <param name="Description">What the role is for, when it has a description.</param>
+/// <param name="Permissions">The permission atoms the role gives.</param>
+/// <param name="IsSystem">
+/// Whether the role is one Nocturne gives every tenant. It keeps its slug when it is renamed.
+/// </param>
+/// <param name="MemberCount">How many members hold the role.</param>
+/// <param name="SysCreatedAt">When the role was made, in UTC.</param>
 /// <param name="CanGrant">
 /// Whether the caller the role was read for may confer it: what
 /// <see cref="ITenantRoleService.ValidateRoleGrantAsync"/> would say for this role alone.

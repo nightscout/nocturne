@@ -1,5 +1,5 @@
 import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
-import { getUnitLabel, type GlucoseUnits } from "@nocturne/ui/glucose";
+import { getUnitLabel, shownDirection, type GlucoseUnits } from "@nocturne/ui/glucose";
 import { bgText } from "#lib/utils/formatting.js";
 import { getDirectionInfo } from "./direction-info.svelte.js";
 
@@ -36,7 +36,12 @@ function spokenValue(mgdl: number, side: SensorRangeSide | undefined, units: Glu
   return `${bgText(mgdl, units)} ${getUnitLabel(units)}`;
 }
 
-function announcementOf(reading: string, direction: string, range: string | undefined): string {
+function announcementOf(
+  reading: string,
+  direction: string | null,
+  range: string | undefined
+): string {
+  if (direction === null) return range === undefined ? reading : `${reading}, ${range}`;
   if (range === undefined) {
     // @wc-include
     return `${reading}, trend ${direction}`;
@@ -71,10 +76,11 @@ export function glucoseReadingText(
 ): GlucoseReadingText {
   if (!current || glucose.value === null || glucose.status === undefined)
     return { announcement: "" };
+  const direction = shownDirection(glucose.direction, glucose.outsideSensorRange);
   return {
     announcement: announcementOf(
       spokenValue(glucose.value, glucose.outsideSensorRange, units),
-      getDirectionInfo(glucose.direction).label,
+      direction === null ? null : getDirectionInfo(direction).label,
       rangeLabels()[glucose.status]
     ),
   };

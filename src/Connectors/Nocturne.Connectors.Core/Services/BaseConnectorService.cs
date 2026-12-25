@@ -39,6 +39,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     // state in RunWithProgressAsync.
     private readonly Dictionary<ResumeFamily, Task<DateTime?>> _latestTimestamps = [];
 
+    /// <summary>The treatment points of the run that are <see cref="ITreatmentPublisher.GetMovedTreatmentPointAsync"/>'s estimate.</summary>
+    private readonly HashSet<ResumeKey> _estimatedPoints = [];
+
     // Carried on the instance rather than through PerformSyncInternalAsync's callees so the shared
     // publish path can report without every connector threading it; set per run in RunWithProgressAsync,
     // like the timestamp memo above.
@@ -191,6 +194,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     {
         _progressReporter = progressReporter;
         _latestTimestamps.Clear();
+        _estimatedPoints.Clear();
         _resumeState = null;
         _resetCrawled = null;
         _pendingReset = null;
@@ -439,7 +443,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config, SyncDataType type)
     {
         var latest = await FetchLatestWatermarkAsync(
-            type.ToString(), () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource, WatermarkCeiling()));
+            type.ToString(), () => LatestOrMovedTreatmentAsync(
+                type, _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource, WatermarkCeiling())));
 
         return CalculateSinceFromTimestamp(latest, type.ToString(), config);
     }
@@ -461,7 +466,23 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         LatestTimestampOnce(ResumeFamily.Glucose, "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
     private Task<DateTime?> LatestTreatmentTimestampAsync() =>
-        LatestTimestampOnce(ResumeFamily.Treatments, "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        LatestTimestampOnce(ResumeFamily.Treatments, "treatment", () => LatestOrMovedTreatmentAsync(
+            null, _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling())));
+
+    /// <summary>
+    ///     <paramref name="latest"/>, or the estimate when a person moved every record it could read. A null here
+    ///     is a first sync, which reads the whole history again and publishes it as a backfill.
+    /// </summary>
+    private async Task<DateTime?> LatestOrMovedTreatmentAsync(SyncDataType? type, Task<DateTime?> latest)
+    {
+        if (await latest is { } stored)
+            return stored;
+
+        var moved = await _publisher!.Treatments.GetMovedTreatmentPointAsync(type, ConnectorSource);
+        if (moved is not null)
+            _estimatedPoints.Add(type is { } one ? ResumeKey.Of(one) : ResumeFamily.Treatments);
+        return moved;
+    }
 
     private Task<DateTime?> LatestDeviceStatusTimestampAsync() =>
         LatestTimestampOnce(ResumeFamily.DeviceStatus, "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
@@ -565,8 +586,30 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     run has no start.
     /// </exception>
     protected static DateTime ConcreteWindowStart(SyncRequest request, ResumeFamily family) =>
-        WindowStart(request, family)
-        ?? throw new InvalidOperationException("The run has no start, though this source cannot read from an open one.");
+        Concrete(WindowStart(request, family));
+
+    /// <summary><see cref="GaplessWindowStart"/>, as <see cref="ConcreteWindowStart"/> is of <see cref="WindowStart"/>.</summary>
+    protected static DateTime ConcreteGaplessWindowStart(SyncRequest request, ResumeFamily family) =>
+        Concrete(GaplessWindowStart(request, family));
+
+    private static DateTime Concrete(DateTime? start) =>
+        start ?? throw new InvalidOperationException("The run has no start, though this source cannot read from an open one.");
+
+    /// <summary>
+    ///     <see cref="WindowStart"/> for a family whose scheduled runs know nothing but its newest stored
+    ///     record: a run that a caller started later than the family's resume point starts at that point
+    ///     instead. What the run stores moves the point, and no scheduled run would then ask for the records
+    ///     in between.
+    /// </summary>
+    /// <remarks>
+    ///     A null start stays open. The connector declares the family in <see cref="ResumesFrom"/> for every
+    ///     run. A crawl over a long history takes <see cref="ResumeFrom(SyncRequest, Func{DateTime?})"/> instead,
+    ///     which does not read those records.
+    /// </remarks>
+    protected static DateTime? GaplessWindowStart(SyncRequest request, ResumeKey key) =>
+        !request.Resume.Scheduled && request.From is { } from
+            ? ResumeFrom(from, request.Resume.Point(key))
+            : WindowStart(request, key);
 
     /// <summary>
     ///     The lower bound a whole request, or one family of it, crawls from. A range is answered as
@@ -1383,7 +1426,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         var unresolved = new ResumePoints(scheduled);
         var resume = unresolved.Resolved(await ReadResumePointsAsync(
-            RunResumesFrom(Request(unresolved), config), config, cancellationToken));
+            RunResumesFrom(Request(unresolved), config), config, cancellationToken), _estimatedPoints.ToHashSet());
 
         if (scheduled && resume.Holds(ResumeFamily.Glucose))
             _ = resume.Point(ResumeFamily.Glucose);
@@ -1494,15 +1537,16 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     /// <param name="operation">One attempt. Its result is returned as it is; a failure is an exception it throws.</param>
     /// <param name="reAuthenticateOnUnauthorized">
-    ///     Called on a 401, or on a refusal <see cref="RefusesSession"/> recognises; <c>true</c> retries at once.
+    ///     Called at most once, on a 401 or a refusal <see cref="RefusesSession"/> recognises. <c>true</c>
+    ///     asks at once with the new session, also when no attempt is left.
     /// </param>
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
     /// <param name="operationName">Names the operation in log messages; "operation" when null.</param>
     /// <param name="cancellationToken">Cancels the attempts and the delays between them.</param>
-    /// <returns><c>default</c> when the operation failed.</returns>
+    /// <returns><c>default</c> when the operation failed, also when a new session was answered with 401.</returns>
     /// <exception cref="SourceRefusedAccessException">
-    ///     A refusal <see cref="RefusesSession"/> recognises came back again on the session the
-    ///     operation had just signed in for.
+    ///     The session the operation had just signed in for was refused as well, in a way
+    ///     <see cref="RefusesSession"/> recognises.
     /// </exception>
     protected async Task<T?> ExecuteWithRetryAsync<T>(
         Func<Task<T?>> operation,
@@ -1515,7 +1559,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         var opName = operationName ?? "operation";
         Exception? lastException = null;
         ConnectorSyncReason? lastFailure = null;
-        var signedInAgainForRefusal = false;
+        var signedInAgain = false;
 
         return await ConnectorRetryLoop.RunAsync<T>(
             async (attempt, attempts) =>
@@ -1542,9 +1586,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                     TrackRefusedRequest(ex, opName);
                     return RetryStep<T>.Complete(default);
                 }
-                catch (HttpRequestException ex) when (ex.StatusCode != HttpStatusCode.Unauthorized && RefusesSession(ex))
+                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized || RefusesSession(ex))
                 {
-                    if (signedInAgainForRefusal)
+                    if (signedInAgain)
                     {
                         _logger.LogWarning(
                             "[{ConnectorSource}] {Operation} was refused again on a new session: {StatusCode}",
@@ -1552,7 +1596,15 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                             opName,
                             ex.StatusCode);
                         TrackFailedRequest($"HTTP {ex.StatusCode} on a new session", ConnectorFaults.ReasonOf(ex));
+                        if (!RefusesSession(ex))
+                            return RetryStep<T>.Complete(default);
                         throw new SourceRefusedAccessException(AccessRefusedMessage, ex);
+                    }
+
+                    if (reAuthenticateOnUnauthorized is null)
+                    {
+                        TrackFailedRequest($"HTTP {ex.StatusCode}", ConnectorFaults.ReasonOf(ex));
+                        return RetryStep<T>.Complete(default);
                     }
 
                     _logger.LogInformation(
@@ -1561,43 +1613,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                         opName,
                         ex.StatusCode);
 
-                    if (reAuthenticateOnUnauthorized != null && await reAuthenticateOnUnauthorized())
+                    if (await reAuthenticateOnUnauthorized())
                     {
-                        signedInAgainForRefusal = true;
+                        signedInAgain = true;
                         return RetryStep<T>.RetryImmediately;
                     }
 
-                    TrackFailedRequest(
-                        $"HTTP {ex.StatusCode} and re-authentication failed",
-                        reAuthenticateOnUnauthorized is null ? ConnectorFaults.ReasonOf(ex) : SignInFailure);
-                    return RetryStep<T>.Complete(default);
-                }
-                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
-                {
-                    _logger.LogWarning(
-                        "[{ConnectorSource}] Unauthorized response during {Operation}, attempting re-authentication",
-                        ConnectorSource,
-                        opName
-                    );
-
-                    if (reAuthenticateOnUnauthorized != null)
-                    {
-                        var reAuthSuccess = await reAuthenticateOnUnauthorized();
-                        if (reAuthSuccess)
-                        {
-                            lastFailure = ConnectorFaults.ReasonOf(ex);
-                            _logger.LogInformation(
-                                "[{ConnectorSource}] Re-authentication successful, retrying {Operation}",
-                                ConnectorSource,
-                                opName
-                            );
-                            return RetryStep<T>.RetryImmediately;
-                        }
-                    }
-
-                    TrackFailedRequest(
-                        "Unauthorized and re-authentication failed",
-                        reAuthenticateOnUnauthorized is null ? ConnectorFaults.ReasonOf(ex) : SignInFailure);
+                    TrackFailedRequest($"HTTP {ex.StatusCode} and re-authentication failed", SignInFailure);
                     return RetryStep<T>.Complete(default);
                 }
                 catch (HttpRequestException ex) when (HttpResponseExtensions.IsRetryableStatusCode(ex.StatusCode))
@@ -1694,8 +1716,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     /// <summary>
     ///     Whether <paramref name="ex"/> is the source refusing the session that sent the request,
-    ///     answered with a status other than 401. <see cref="ExecuteWithRetryAsync{T}"/> then signs in
-    ///     once and retries, and a refusal of the new session is no longer about the session.
+    ///     answered with a status other than 401, which always is one.
+    ///     <see cref="ExecuteWithRetryAsync{T}"/> then signs in once and retries, and a refusal of the
+    ///     new session is no longer about the session.
     /// </summary>
     /// <remarks>
     ///     A source can answer a request with an expired session the way it answers one it may not

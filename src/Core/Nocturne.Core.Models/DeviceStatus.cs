@@ -842,6 +842,9 @@ public class XDripJsStatus
 
     [JsonPropertyName("voltageb")]
     public double? VoltageB { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class RadioAdapterStatus
@@ -851,6 +854,9 @@ public class RadioAdapterStatus
 
     [JsonPropertyName("RSSI")]
     public int? Rssi { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class OverrideStatus

@@ -173,11 +173,77 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await ServedNearAsync(gone)).Should().BeEmpty();
     }
 
+    /// <summary>A person signs in and moves the carbs stored under <paramref name="id"/>.</summary>
+    private async Task MoveByPersonAsync(string id, TimeSpan by)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var row = await db.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == id);
+        var handler = new HttpClientHandler();
+        handler.CookieContainer.Add(Fixture.CookieOrigin, new System.Net.Cookie(
+            ".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId)));
+        using var client = Fixture.CreateHttpClient(handler);
+        var response = await client.PutAsJsonAsync(
+            $"/api/v4/nutrition/carbs/{row.Id}", new { timestamp = row.Timestamp + by, carbs = row.Carbs });
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<bool> HoldsCarbsAsync(string id)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.CarbIntakes.AnyAsync(c => c.LegacyId == id);
+    }
+
+    [Theory]
+    [InlineData(-10)]
+    [InlineData(10)]
+    public async Task A_treatment_deleted_upstream_is_deleted_whatever_time_a_person_gave_it(int days)
+    {
+        var goneId = AddCarbs(DateTimeOffset.UtcNow.AddHours(-3));
+        var keptId = AddCarbs(DateTimeOffset.UtcNow.AddHours(-2));
+        AddRecentCarbs();
+        await ImportAsync();
+        await MoveByPersonAsync(goneId, TimeSpan.FromDays(days));
+        await MoveByPersonAsync(keptId, TimeSpan.FromDays(days));
+
+        _upstream.Remove(goneId);
+        await CatchUpAsync();
+
+        (await HoldsCarbsAsync(goneId)).Should().BeFalse();
+        (await HoldsCarbsAsync(keptId)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A person corrects the times of treatments of days ago after their import. The source still holds them, under ids
+    /// that a find on 15.0.8 cannot reach, and they do not count as missing beside one that is.
+    /// </summary>
+    [Fact]
+    public async Task Treatments_from_before_the_window_a_person_moved_stay_and_do_not_stop_a_delete()
+    {
+        var old = Enumerable.Range(0, 4).Select(i =>
+        {
+            var id = MongoObjectId.NewObjectId();
+            _upstream.Add(id, _started.AddMinutes(i), t => (t["eventType"], t["carbs"]) = ("Carb Correction", 12), asObjectId: false);
+            return id;
+        }).ToList();
+        var goneId = AddCarbs(DateTimeOffset.UtcNow.AddHours(-3));
+        AddRecentCarbs();
+        await ImportAsync();
+        foreach (var id in old)
+            await MoveByPersonAsync(id, TimeSpan.FromHours(3));
+
+        _upstream.Remove(goneId);
+        await CatchUpAsync();
+
+        (await HoldsCarbsAsync(goneId)).Should().BeFalse();
+        foreach (var id in old)
+            (await HoldsCarbsAsync(id)).Should().BeTrue();
+    }
+
     /// <summary>
     /// The newest treatment is the canary and is looked up once, by its <c>_id</c> as the source served
     /// it. One the source served is never looked up as missing, whichever id the store has since given
     /// it. Only the treatment the source deleted is, by each field it can be found under, near its stored time and
-    /// then at any date. Last, the ids of those the source served are compared.
+    /// then at any date.
     /// </summary>
     [Fact]
     public async Task A_treatment_the_source_served_is_not_looked_up_as_missing_and_the_one_it_deleted_is()
@@ -194,8 +260,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await ServedNearAsync(gone)).Should().BeEmpty();
         _upstream.IdReads.Select(read => read[(read.LastIndexOf('&') + 1)..]).Should().Equal(
             $"find[_id]={recent}", $"find[_id]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}",
-            $"find[_id][$in][0]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}",
-            $"find[_id][$in][1]={recent}");
+            $"find[_id][$regex]=^({goneId})$", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}");
     }
 
     /// <summary>A meal of three hours ago, stored, with the hourly full check done, so the next catch-up reads 12 hours.</summary>
@@ -229,6 +294,34 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var moved = await DosesAsync(id);
         moved.Boluses.Should().ContainSingle().And.Equal(before.Boluses[0] with { At = before.Boluses[0].At.AddHours(hours) });
         moved.Carbs.Should().ContainSingle().And.Equal(before.Carbs[0] with { At = before.Carbs[0].At.AddHours(hours) });
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    /// <summary>A corrected clock moves more meals than a sync may delete. Each dose keeps its row, and none is stored twice.</summary>
+    [Fact]
+    public async Task Many_treatments_moved_out_of_the_window_take_their_rows_to_their_new_time()
+    {
+        var newest = DateTimeOffset.UtcNow.AddHours(-3);
+        string[] ids = [.. Enumerable.Range(0, 12).Select(i => AddMeal(newest.AddMinutes(-10 * i)))];
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        var before = new Dictionary<string, (List<StoredDose> Boluses, List<StoredDose> Carbs, List<StoredDose> TempBasals)>();
+        foreach (var id in ids)
+            before[id] = await DosesAsync(id);
+
+        foreach (var id in ids)
+            _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(-40)));
+        await CatchUpAsync();
+
+        foreach (var id in ids)
+        {
+            var moved = await DosesAsync(id);
+            moved.Boluses.Should().ContainSingle().And.Equal(before[id].Boluses[0] with { At = before[id].Boluses[0].At.AddHours(-40) });
+            moved.Carbs.Should().ContainSingle().And.Equal(before[id].Carbs[0] with { At = before[id].Carbs[0].At.AddHours(-40) });
+        }
+
+        (await BolusesAsync()).Should().HaveCount(ids.Length);
         _upstream.Writes.Should().BeEmpty();
     }
 
@@ -630,7 +723,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var id = await KeepBolusFarFromItsDocumentAsync();
 
         _upstream.Remove(id);
-        _upstream.FailsWithBadGateway = query => query.Contains($"find[_id][$in][0]={id}", StringComparison.Ordinal);
+        _upstream.FailsWithBadGateway = query => query.Contains($"find[_id][$regex]=^({id})$", StringComparison.Ordinal);
         await CatchUpAsync();
         (await DosesAsync(id)).Boluses.Should().ContainSingle();
 
@@ -1292,5 +1385,503 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
 
         (await DosesAsync(gone)).Boluses.Should().BeEmpty();
         (await DosesAsync(copy)).Boluses.Should().BeEmpty();
+    }
+
+    private const string Suspend = "Pump Suspend";
+    private const string Resume = "Pump Resume";
+
+    private readonly DateTimeOffset _suspended = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-6).ToUnixTimeMilliseconds());
+
+    private DateTimeOffset Minute(int minutes) => _suspended.AddMinutes(minutes);
+
+    private string AddPumpEvent(string eventType, int minute)
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, Minute(minute), t => (t["eventType"], t["enteredBy"]) = (eventType, "Loop"));
+        return id;
+    }
+
+    private void MovePumpEvent(string id, int minute) => _upstream.Edit(id, t => _upstream.MoveTo(t, Minute(minute)));
+
+    /// <summary>The live pump suspensions as minutes from <see cref="_suspended"/>, the end null while one is open.</summary>
+    private async Task<List<(double From, double? To)>> SuspendedMinutesAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var spans = await db.StateSpans.AsNoTracking()
+            .Where(s => s.Category == nameof(StateSpanCategory.PumpMode) && s.State == nameof(PumpModeState.Suspended)
+                && (s.EndTimestamp == null || s.EndTimestamp > s.StartTimestamp))
+            .OrderBy(s => s.StartTimestamp).ToListAsync();
+        double MinuteOf(DateTime at) => (at - _suspended.UtcDateTime).TotalMinutes;
+        return [.. spans.Select(s => (MinuteOf(s.StartTimestamp), s.EndTimestamp is { } end ? MinuteOf(end) : (double?)null))];
+    }
+
+    private async Task<List<(DateTime At, DateTime Changed)>> PumpEventsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return [.. (await db.DeviceEvents.AsNoTracking().OrderBy(e => e.Id).ToListAsync()).Select(e => (e.Timestamp, e.SysUpdatedAt))];
+    }
+
+    private async Task<List<DateTime>> SuspensionStampsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.StateSpans.AsNoTracking().OrderBy(s => s.Id).Select(s => s.SysUpdatedAt).ToListAsync();
+    }
+
+    /// <summary>
+    /// Each case edits one event of a suspension of 30 minutes. A later suspension, open now, stays as it is.
+    /// </summary>
+    [Theory]
+    [InlineData(Suspend, -10, -10, 30)]
+    [InlineData(Suspend, 10, 10, 30)]
+    [InlineData(Resume, 20, 0, 20)]
+    [InlineData(Resume, 45, 0, 45)]
+    [InlineData(Suspend, 40, 40, 200)]
+    [InlineData(Resume, -10, 0, 200)]
+    public async Task A_pump_suspend_or_resume_moved_upstream_takes_its_suspension_along(
+        string eventType, int movedTo, double from, double to)
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        var resume = AddPumpEvent(Resume, 30);
+        AddPumpEvent(Suspend, 200);
+        AddRecentCarbs();
+        await ImportAsync();
+        (await SuspendedMinutesAsync()).Should().Equal((0, 30), (200, null));
+
+        MovePumpEvent(eventType == Suspend ? suspend : resume, movedTo);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((from, to), (200, null));
+        (await PumpEventsAsync()).Select(e => e.At).Should().Contain(Minute(movedTo).UtcDateTime);
+
+        var (events, spans) = (await PumpEventsAsync(), await SuspensionStampsAsync());
+        await CatchUpAsync();
+        (await PumpEventsAsync()).Should().Equal(events, "a second read without a change writes nothing");
+        (await SuspensionStampsAsync()).Should().Equal(spans);
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(null)]
+    public async Task A_suspend_moved_past_its_resume_ends_at_the_next_one(int? next)
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        AddPumpEvent(Resume, 30);
+        if (next is { } resumed)
+            AddPumpEvent(Resume, resumed);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        MovePumpEvent(suspend, 40);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((40, next));
+    }
+
+    [Fact]
+    public async Task Both_events_of_a_suspension_moved_in_one_sync_take_it_along()
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        var resume = AddPumpEvent(Resume, 30);
+        AddPumpEvent(Resume, 200);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        MovePumpEvent(suspend, 60);
+        MovePumpEvent(resume, 90);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((60, 90));
+    }
+
+    [Fact]
+    public async Task A_resume_moved_back_opens_the_suspend_its_suspension_covered()
+    {
+        AddPumpEvent(Suspend, 0);
+        var resume = AddPumpEvent(Resume, 30);
+        AddPumpEvent(Resume, 200);
+        AddRecentCarbs();
+        await ImportAsync();
+        AddPumpEvent(Suspend, 20);
+        await CatchUpAsync();
+        (await SuspendedMinutesAsync()).Should().Equal((0, 30));
+
+        MovePumpEvent(resume, 10);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((0, 10), (20, 200));
+    }
+
+    [Fact]
+    public async Task An_open_suspension_moves_with_its_suspend()
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        MovePumpEvent(suspend, 15);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((15, null));
+    }
+
+    /// <summary>The first resume ended nothing, or a suspension before.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_suspend_moved_back_past_a_resume_ends_there(bool suspendedBefore)
+    {
+        if (suspendedBefore)
+            AddPumpEvent(Suspend, 0);
+        AddPumpEvent(Resume, 50);
+        var suspend = AddPumpEvent(Suspend, 100);
+        AddPumpEvent(Resume, 130);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        MovePumpEvent(suspend, 40);
+        await CatchUpAsync();
+
+        var suspended = await SuspendedMinutesAsync();
+        suspended.Should().Contain((40, 50)).And.OnlyContain(s => s.To <= 50);
+    }
+
+    [Fact]
+    public async Task A_suspend_moved_back_from_the_time_of_a_resume_ends_at_that_resume()
+    {
+        AddPumpEvent(Resume, 100);
+        AddRecentCarbs();
+        await ImportAsync();
+        var suspend = AddPumpEvent(Suspend, 100);
+        AddPumpEvent(Resume, 130);
+        await CatchUpAsync();
+        (await SuspendedMinutesAsync()).Should().Equal((100, 130));
+
+        MovePumpEvent(suspend, 40);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((40, 100));
+    }
+
+    /// <summary>The suspension before it, which the suspend had ended, runs to the resume and not to where the suspend now is.</summary>
+    [Fact]
+    public async Task A_suspend_moved_away_leaves_the_suspension_it_ended_to_the_resume_after_it()
+    {
+        AddPumpEvent(Suspend, 0);
+        var repeated = AddPumpEvent(Suspend, 60);
+        AddPumpEvent(Resume, 90);
+        AddRecentCarbs();
+        await ImportAsync();
+        (await SuspendedMinutesAsync()).Should().Equal((0, 60), (60, 90));
+
+        MovePumpEvent(repeated, 200);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((0, 90), (200, null));
+    }
+
+    [Theory]
+    [InlineData(Suspend, 10)]
+    [InlineData(Resume, 45)]
+    [InlineData(Resume, 20)]
+    public async Task An_event_whose_time_a_person_set_stays_with_its_suspension_when_the_source_moves_it(string eventType, int movedTo)
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        var resume = AddPumpEvent(Resume, 30);
+        AddRecentCarbs();
+        await ImportAsync();
+        var edited = eventType == Suspend ? suspend : resume;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.DeviceEvents.Where(e => e.LegacyId == edited)
+                .ExecuteUpdateAsync(e => e.SetProperty(x => x.EditedFields, new[] { "Timestamp" }));
+
+        MovePumpEvent(edited, movedTo);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((0, 30));
+        (await PumpEventsAsync()).Select(e => e.At).Should().BeEquivalentTo([Minute(0).UtcDateTime, Minute(30).UtcDateTime]);
+    }
+
+    [Theory]
+    [InlineData(25)]
+    [InlineData(null)]
+    public async Task Times_a_person_set_on_the_suspension_stay_when_its_suspend_moves(int? end)
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        if (end is not null)
+            AddPumpEvent(Resume, 30);
+        AddRecentCarbs();
+        await ImportAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var span = await db.StateSpans.SingleAsync();
+            (span.StartTimestamp, span.EndTimestamp) = (Minute(5).UtcDateTime, end is { } at ? Minute(at).UtcDateTime : null);
+            await db.SaveChangesAsync();
+        }
+
+        MovePumpEvent(suspend, 10);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((5, end));
+    }
+
+    [Fact]
+    public async Task A_suspend_the_source_retyped_as_a_resume_is_left_as_stored()
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        AddPumpEvent(Resume, 30);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        _upstream.Edit(suspend, t => t["eventType"] = Resume);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((0, 30));
+    }
+
+    /// <summary>
+    /// Carbs of three hours ago that hold the one sync identifier of the test, in a document the source stored
+    /// <paramref name="storedAfter"/> that time.
+    /// </summary>
+    private string AddVersion(double grams, TimeSpan storedAfter, Action<JsonObject>? fill = null)
+    {
+        var at = _doseAt;
+        var id = $"{(at + storedAfter).ToUnixTimeSeconds():x8}aabbccddee{Random.Shared.Next(0xFFFFFF):x6}";
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Carb Correction";
+            t["carbs"] = grams;
+            t["enteredBy"] = "Loop";
+            t["syncIdentifier"] = $"sync-{_config.Url}";
+            fill?.Invoke(t);
+        });
+        return id;
+    }
+
+    private readonly DateTimeOffset _doseAt = DateTimeOffset.UtcNow.AddHours(-3);
+
+    private async Task<List<(string? LegacyId, double Carbs, Guid Row)>> VersionsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var key = $"sync-{_config.Url}";
+        return [.. (await db.CarbIntakes.AsNoTracking().Where(c => c.SyncIdentifier == key).ToListAsync())
+            .Select(c => (c.LegacyId, c.Carbs, c.Id))];
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_documents_of_one_dose_the_one_stored_last_counts_at_every_sync(bool newerFirst)
+    {
+        _config.MaxCount = 1;
+        var first = newerFirst ? AddVersion(45, TimeSpan.FromMinutes(2)) : AddVersion(30, TimeSpan.FromMinutes(1));
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        var row = (await VersionsAsync()).Should().ContainSingle().Subject;
+        row.LegacyId.Should().Be(first);
+
+        var second = newerFirst ? AddVersion(30, TimeSpan.FromMinutes(1)) : AddVersion(45, TimeSpan.FromMinutes(2));
+
+        for (var sync = 0; sync < 3; sync++)
+        {
+            await CatchUpAsync();
+            (await VersionsAsync()).Should().Equal((newerFirst ? first : second, 45, row.Row));
+        }
+        await CrawlAsync();
+        (await VersionsAsync()).Should().Equal((newerFirst ? first : second, 45, row.Row));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_follows_the_document_that_is_left_when_the_other_is_deleted(bool newerDeleted)
+    {
+        var older = AddVersion(30, TimeSpan.FromMinutes(1));
+        var newer = AddVersion(45, TimeSpan.FromMinutes(2));
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+
+        _upstream.Remove(newerDeleted ? newer : older);
+        await CatchUpAsync();
+
+        (await VersionsAsync()).Select(v => (v.LegacyId, v.Carbs)).Should().Equal(newerDeleted ? (older, 30.0) : (newer, 45.0));
+    }
+
+    /// <summary>
+    /// The older document keeps a part that the newer one never took, so that it looks unchanged when the newer one goes.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LeftDocuments))]
+    public async Task A_dose_comes_back_from_the_document_that_is_left_whatever_else_that_one_holds(
+        string documents, string end, bool together)
+    {
+        void Older(JsonObject t) => Fill(t, documents == "note" ? null : 5, 30, documents == "note" ? "lunch" : null);
+        void Newer(JsonObject t) => Fill(
+            t, documents == "meal and bolus" ? 6 : null, documents == "meal and bolus" ? null : 45, documents == "note" ? "lunch" : null);
+        AddVersion(30, TimeSpan.FromMinutes(1), Older);
+        AddRecentCarbs();
+        if (!together)
+            await ImportAsync();
+        var newer = AddVersion(45, TimeSpan.FromMinutes(2), Newer);
+        if (together)
+            await ImportAsync();
+        await CatchUpAsync();
+        (await AmountsAsync()).Should().Be(documents switch
+        {
+            "note" => (null, 45),
+            "meal and carbs" => (5, 45),
+            _ => ((double?)6, (double?)30),
+        });
+
+        if (end == "deleted")
+            _upstream.Remove(newer);
+        else
+            _upstream.Edit(newer, t =>
+            {
+                if (end == "invalid")
+                    t["isValid"] = false;
+                else
+                    Fill(t, null, null, "re-typed");
+            });
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await AmountsAsync()).Should().Be((documents == "note" ? null : (double?)5, (double?)30));
+        }
+
+        static void Fill(JsonObject t, double? insulin, double? carbs, string? notes)
+        {
+            foreach (var field in (string[])["insulin", "carbs", "notes"])
+                t.Remove(field);
+            t["eventType"] = (insulin, carbs) switch
+            {
+                (null, null) => "Note",
+                (null, _) => "Carb Correction",
+                (_, null) => "Correction Bolus",
+                _ => "Meal Bolus",
+            };
+            if (insulin is { } units)
+                t["insulin"] = units;
+            if (carbs is { } grams)
+                t["carbs"] = grams;
+            if (notes is not null)
+                t["notes"] = notes;
+        }
+    }
+
+    /// <summary>
+    /// The edit does not reach the source, which still serves the whole document. What the person took out of the
+    /// treatment stays out, and what they corrected beside it stays corrected.
+    /// </summary>
+    [Theory]
+    [InlineData("carbs", 3.0, null, "lunch")]
+    [InlineData("notes", 3.0, 30.0, null)]
+    [InlineData("insulin", null, 20.0, "lunch")]
+    public async Task A_part_a_person_took_out_of_a_treatment_stays_out(string removed, double? insulin, double? carbs, string? notes)
+    {
+        AddVersion(30, TimeSpan.FromMinutes(1), t =>
+        {
+            t["eventType"] = "Meal Bolus";
+            t["insulin"] = 5;
+            t["notes"] = "lunch";
+        });
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        var edited = (await ServedNearAsync(_doseAt)).Should().ContainSingle().Subject;
+        edited.Remove(removed);
+        if (insulin is { } units)
+            edited["insulin"] = units;
+        if (carbs is { } grams)
+            edited["carbs"] = grams;
+        (await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", edited)).IsSuccessStatusCode.Should().BeTrue();
+        (await AmountsAsync()).Should().Be((insulin, carbs));
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await AmountsAsync()).Should().Be((insulin, carbs));
+            (await NotesAsync()).Should().Equal(notes is null ? [] : [notes]);
+        }
+    }
+
+    /// <summary>Both documents are still served, and each keeps a part of its own, so neither is what the other left.</summary>
+    [Theory]
+    [InlineData("carbs", true)]
+    [InlineData("carbs", false)]
+    [InlineData("notes", true)]
+    public async Task A_part_a_person_took_out_of_the_newer_document_does_not_come_back_from_the_older(string removed, bool together)
+    {
+        AddVersion(30, TimeSpan.FromMinutes(1), t =>
+        {
+            t["eventType"] = "Meal Bolus";
+            t["insulin"] = 5;
+            if (removed == "notes")
+                t["notes"] = "lunch";
+        });
+        AddRecentCarbs();
+        if (!together)
+            await ImportAsync();
+        AddVersion(45, TimeSpan.FromMinutes(2), t => t["notes"] = "lunch");
+        if (together)
+            await ImportAsync();
+        await CatchUpAsync();
+        (await AmountsAsync()).Should().Be((5, 45));
+
+        foreach (var treatment in await ServedNearAsync(_doseAt))
+        {
+            if (treatment["insulin"] is not null)
+            {
+                treatment["insulin"] = 3;
+            }
+            else
+            {
+                treatment.Remove(removed);
+                if (removed == "carbs")
+                    treatment["eventType"] = "Note";
+            }
+
+            (await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", treatment)).IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        (double?, double?) edited = (3, removed == "carbs" ? null : 45);
+        string[] notes = removed == "notes" ? [] : ["lunch"];
+        (await AmountsAsync()).Should().Be(edited);
+        (await NotesAsync()).Should().Equal(notes);
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await AmountsAsync()).Should().Be(edited);
+            (await NotesAsync()).Should().Equal(notes);
+        }
+    }
+
+    private async Task<List<string>> NotesAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var key = $"sync-{_config.Url}";
+        return await db.Notes.Where(n => n.SyncIdentifier == key).Select(n => n.Text).ToListAsync();
+    }
+
+    public static TheoryData<string, string, bool> LeftDocuments()
+    {
+        var data = new TheoryData<string, string, bool>();
+        foreach (var documents in (string[])["note", "meal and carbs", "meal and bolus"])
+            foreach (var end in (string[])["deleted", "invalid", "re-typed"])
+                foreach (var together in (bool[])[true, false])
+                    data.Add(documents, end, together);
+        return data;
+    }
+
+    /// <summary>The insulin and the carbs of the one dose that <see cref="AddVersion"/> adds documents of.</summary>
+    private async Task<(double? Insulin, double? Carbs)> AmountsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var key = $"sync-{_config.Url}";
+        return (
+            await db.Boluses.Where(b => b.SyncIdentifier == key).Select(b => (double?)b.Insulin).SingleOrDefaultAsync(),
+            await db.CarbIntakes.Where(c => c.SyncIdentifier == key).Select(c => (double?)c.Carbs).SingleOrDefaultAsync());
     }
 }

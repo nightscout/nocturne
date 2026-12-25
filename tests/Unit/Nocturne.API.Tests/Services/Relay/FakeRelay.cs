@@ -435,7 +435,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         return (null, null, instanceId, state);
     }
 
-    private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request)
+    private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync();
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
@@ -448,7 +448,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         if (path == RelayProtocol.JwksPath)
         {
             if (KeySetGate is { } gate)
-                await gate.Task;
+                await gate.Task.WaitAsync(ct);
             return KeySetUnavailable ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Json(HttpStatusCode.OK, KeySet());
         }
 
@@ -647,7 +647,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
     private sealed class Wire(FakeRelay relay) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            relay.AnswerAsync(request);
+            relay.AnswerAsync(request, ct);
     }
 
     /// <summary>The socket's side of the relay, hosted in a TestServer the instance connects to.</summary>
@@ -862,10 +862,12 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
     }
 
     /// <summary>
-    /// Whether a send failed because the instance dropped the socket. Until the relay's receive reports it the
-    /// socket still reads as open, and the test host's socket then fails the send with an <see cref="IOException"/>.
+    /// Whether a send or a receive failed because the instance dropped the socket. Until the relay's receive
+    /// reports it the socket still reads as open, and the test host's socket then fails with an
+    /// <see cref="IOException"/>, or with an <see cref="ObjectDisposedException"/> once the request that
+    /// accepted it has ended.
     /// </summary>
-    private static bool InstanceIsGone(Exception ex) => ex is WebSocketException or IOException;
+    private static bool InstanceIsGone(Exception ex) => ex is WebSocketException or IOException or ObjectDisposedException;
 
     public void Abort()
     {
@@ -920,7 +922,7 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
                 }
             }
         }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException)
+        catch (Exception ex) when (InstanceIsGone(ex) || ex is OperationCanceledException)
         {
         }
         finally

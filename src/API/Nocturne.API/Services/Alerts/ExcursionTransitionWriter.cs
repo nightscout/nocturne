@@ -47,9 +47,8 @@ internal sealed record AnswerDecision(bool Ended, bool Renotify, DateTime? Watch
 /// <param name="Transition">The decision's transition with the host's excursion id.</param>
 /// <param name="AutoResolve">The auto-resolve close, when the same evaluation closed an excursion.</param>
 /// <param name="StateMoved">
-/// Nothing was written because the stored state the decision read has changed without a transition, so
-/// the caller evaluates again. <see cref="ExcursionTracker"/> does not: its close is dropped, and only
-/// one the sweep asks for is asked for again.
+/// Nothing was written because the stored state the decision read has changed, and no other process made
+/// this decision, so the caller decides again (<see cref="ExcursionTransitionWriter.UntilStateStandsAsync"/>).
 /// </param>
 internal sealed record ExcursionWrite(
     ExcursionTransition Transition, ExcursionTransition? AutoResolve, bool StateMoved = false);
@@ -116,6 +115,11 @@ internal static class ExcursionTransitionWriter
     /// written here reads them.
     /// </para>
     /// <para>
+    /// A close with no <paramref name="decidedAgainst"/> is reported the same way after a transition that
+    /// left the same excursion open, a move between active and hysteresis: that process did not make the
+    /// close, and a rule deleted next would take the open excursion with it.
+    /// </para>
+    /// <para>
     /// A dropped decision drops its <paramref name="timerOps"/> too. They were made against the same
     /// tree, and a rule edit prunes timers to its new tree under this lock (<see cref="AlertRuleRearm"/>).
     /// </para>
@@ -127,8 +131,9 @@ internal static class ExcursionTransitionWriter
     /// that does not depend on the rule passes no <paramref name="decidedAgainst"/>.
     /// </para>
     /// <para>
-    /// <paramref name="onlyWhileDisabled"/> is the close of a rule that was turned off. It is dropped
-    /// the same way once the rule, read under that lock, is on again.
+    /// A close that holds only while its rule is off, or cannot be read, passes that check as
+    /// <paramref name="onlyWhile"/>. It is dropped the same way once the check, made under that lock,
+    /// is false.
     /// </para>
     /// <para>
     /// A full evaluation passes the <paramref name="nextChange"/> it reported, which is written
@@ -163,7 +168,7 @@ internal static class ExcursionTransitionWriter
         bool heldTooLong = false,
         AnswerDecision? answer = null,
         ConditionTimers? timers = null,
-        bool onlyWhileDisabled = false)
+        Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile = null)
     {
         if (!Changes(prior, decision, autoResolved || heldTooLong)
             && !AnswerChanges(prior, answer)
@@ -174,7 +179,7 @@ internal static class ExcursionTransitionWriter
         var written = await repository.ExecuteInTransactionJudgedByCommitAsync(
             (tx, token) => WriteAsync(
                 tx, logger, ruleId, prior, decision, decidedAgainst, now, autoResolved, timerOps, nextChange,
-                heldTooLong, answer, timers, onlyWhileDisabled, token),
+                heldTooLong, answer, timers, onlyWhile, token),
             standsWithoutCheck: attempt => attempt.Stale,
             ct);
         return written.Write;
@@ -292,14 +297,14 @@ internal static class ExcursionTransitionWriter
         bool heldTooLong,
         AnswerDecision? answer,
         ConditionTimers? timers,
-        bool onlyWhileDisabled,
+        Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile,
         CancellationToken ct)
     {
         await repository.LockRuleAsync(ruleId, ct);
-        if (onlyWhileDisabled && !await repository.IsDisabledAsync(ruleId, ct))
+        if (onlyWhile is not null && !await onlyWhile(repository, ct))
         {
             logger.LogInformation(
-                "Alert rule {AlertRuleId} is on again or deleted; its excursion is not closed", ruleId);
+                "Alert rule {AlertRuleId} is on or can be read again, or is deleted; its excursion is not closed", ruleId);
             return Written.Dropped();
         }
         if (decidedAgainst is { } conditions && !conditions.HeldBy(await repository.GetRuleAsync(ruleId, ct)))
@@ -312,6 +317,14 @@ internal static class ExcursionTransitionWriter
         var current = await repository.GetTrackerStateAsync(ruleId, ct);
         if (Transitioned(current, prior))
         {
+            if (decision.Type == ExcursionTransitionType.ExcursionClosed && decidedAgainst is null
+                && current?.ActiveExcursionId is { } open && open == prior?.ActiveExcursionId)
+            {
+                logger.LogInformation(
+                    "Alert rule {AlertRuleId} moved between active and hysteresis since its state was read; its close is decided again",
+                    ruleId);
+                return Written.Dropped(stateMoved: true);
+            }
             logger.LogInformation(
                 "Tracker state of alert rule {AlertRuleId} changed since it was read; its transition was decided elsewhere",
                 ruleId);

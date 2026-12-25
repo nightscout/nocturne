@@ -23,6 +23,12 @@ public abstract class V4ReadOnlyControllerBase<TModel, TRepository>(TRepository 
     protected TRepository Repository { get; } = repository;
 
     /// <summary>
+    /// Whether the caller passed the read scope but may not see any record of this type.
+    /// <see cref="GetAll"/> then answers <see cref="PaginatedResponse{T}.Withheld"/>.
+    /// </summary>
+    protected virtual bool RecordsWithheld => false;
+
+    /// <summary>
     /// Lists records with pagination, optional date range, device, and source filtering. `sort`
     /// is `timestamp_asc` (oldest first) or `timestamp_desc` (newest first, the default). `limit` is
     /// capped at a maximum page size, and a `from`/`to` range wider than the maximum span is rejected
@@ -66,6 +72,9 @@ public abstract class V4ReadOnlyControllerBase<TModel, TRepository>(TRepository 
     {
         if (PrepareListQuery(from, to, sort, ref limit, ref offset, out var descending) is { } error)
             return error;
+
+        if (RecordsWithheld)
+            return Ok(new PaginatedResponse<TModel> { Pagination = new PaginationInfo(limit, offset), Withheld = true });
 
         var data = (await Repository.GetAsync(from, to, device, source, limit, offset, descending, ct)).ToList();
         await OnBeforeReturnAsync(data, ct);

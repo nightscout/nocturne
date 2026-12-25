@@ -106,7 +106,7 @@ public class GoogleHealthTests : IDisposable
             .ReturnsAsync(Array.Empty<ConnectorFoodEntry>());
         var nutrition = new GoogleHealthNutritionWriter(
             foods.Object, Mock.Of<IConnectorFoodEntryService>(), Mock.Of<IMealMatchingService>(), Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(), Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(),
+            Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(), Mock.Of<ITenantAccessor>(), new AuditContext(),
             new FakeTimeProvider(now), NullLogger<GoogleHealthNutritionWriter>.Instance);
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
             Mock.Of<IBodyWeightService>(), Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), nutrition, Records(db), SleepSessions(db), TenantOf(db), new FakeTimeProvider(now), NullLogger<GoogleHealthReadingWriter>.Instance);
@@ -2585,7 +2585,7 @@ public class GoogleHealthTests : IDisposable
     private static GoogleHealthNutritionWriter Nutrition() => new(
         Mock.Of<IConnectorFoodEntryRepository>(), Mock.Of<IConnectorFoodEntryService>(), Mock.Of<IMealMatchingService>(),
         Mock.Of<ICarbIntakeRepository>(r => r.GetWrittenByAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyList<CarbIntake>>(Array.Empty<CarbIntake>())), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
-        Mock.Of<ITenantAccessor>(), Mock.Of<IAuditContext>(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance);
+        Mock.Of<ITenantAccessor>(), new AuditContext(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance);
 
     private static SleepSessionRepository SleepSessions(NocturneDbContext db) => new(db.AsFactory(), time: TimeProvider.System);
 }

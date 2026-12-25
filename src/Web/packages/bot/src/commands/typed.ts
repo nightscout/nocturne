@@ -40,7 +40,9 @@ export function parseTypedCommand(text: string): TypedCommand | null {
 /** The reply to a message that is not a command the bot knows. */
 export function typedCommandHelp(unknownCommand: string | null): string {
   const lines = DISCORD_COMMAND_MANIFEST.map((c) => {
-    const args = (c.options ?? []).map((o) => (o.required ? ` <${o.name}>` : ` [${o.name}]`)).join("");
+    const args = (c.options ?? [])
+      .map((o) => (o.required ? ` <${o.name}>` : ` [${o.name}]`))
+      .join("");
     return `/${c.name}${args}: ${c.description}`;
   });
   const opening = unknownCommand
@@ -50,8 +52,8 @@ export function typedCommandHelp(unknownCommand: string | null): string {
 }
 
 /**
- * Runs a command typed in a direct message on a platform whose commands are typed
- * (`/connect myfamily`): the router hands it to the handler `onSlashCommand` registered.
+ * Runs a command typed in a direct message on a platform whose commands are typed (`/connect
+ * myfamily`): the router hands it to the handler `onSlashCommand` registered.
  *
  * A direct message handler takes every direct message on every platform: while one is registered,
  * the SDK sends no direct message to `onNewMention` or `onSubscribedMessage`. A handler for direct
@@ -87,8 +89,8 @@ export function registerTypedCommands(bot: Chat) {
           user: message.author,
           raw: message.raw,
         },
-        undefined,
+        undefined
       );
-    }),
+    })
   );
 }

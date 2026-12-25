@@ -10,13 +10,22 @@ import * as note from "#lib/api/generated/notes.generated.remote.js";
 import * as deviceEvent from "#lib/api/generated/deviceEvents.generated.remote.js";
 import * as basalInjection from "#lib/api/generated/basalInjections.generated.remote.js";
 
-const REMOTES: Record<EntryCategoryId, Pick<typeof bolus, "remove" | "restore">> = {
-  bolus,
-  carbs,
-  bgCheck,
-  note,
-  deviceEvent,
-  basalInjection,
+interface EntryCommands {
+  remove: (id: string) => Promise<unknown>;
+  restore: (id: string) => Promise<unknown>;
+}
+
+/** Each call is written out, as `remote-invalidation-guard.test.ts` reads who calls a command. */
+const REMOTES: Record<EntryCategoryId, EntryCommands> = {
+  bolus: { remove: (id) => bolus.remove(id), restore: (id) => bolus.restore(id) },
+  carbs: { remove: (id) => carbs.remove(id), restore: (id) => carbs.restore(id) },
+  bgCheck: { remove: (id) => bgCheck.remove(id), restore: (id) => bgCheck.restore(id) },
+  note: { remove: (id) => note.remove(id), restore: (id) => note.restore(id) },
+  deviceEvent: { remove: (id) => deviceEvent.remove(id), restore: (id) => deviceEvent.restore(id) },
+  basalInjection: {
+    remove: (id) => basalInjection.remove(id),
+    restore: (id) => basalInjection.restore(id),
+  },
 };
 
 /** One stored record, with the amount that names it when its kind has one. */
@@ -122,7 +131,7 @@ function failureText(
 }
 
 /** Whether a failed call can have reached the server and worked, its answer lost. */
-function mayHaveWorked({ reason }: Outcome["failed"][number]): boolean {
+export function mayHaveWorked(reason: unknown): boolean {
   const status = errorStatus(reason);
   return status === undefined || status >= 500;
 }
@@ -148,10 +157,10 @@ export async function deleteEntries(
 ): Promise<Deletion> {
   const { done, already, failed } = await each(records, ({ kind, id }) => REMOTES[kind].remove(id));
   const gone = [...done, ...already];
-  const lost = failed.filter(mayHaveWorked);
+  const lost = failed.filter((f) => mayHaveWorked(f.reason));
   const errors = [
     failureText(
-      failed.filter((f) => !mayHaveWorked(f)),
+      failed.filter((f) => !mayHaveWorked(f.reason)),
       (names) => `Nocturne did not delete ${names}. Try again.`
     ),
     failureText(lost, (names) => `Nocturne could not confirm that it deleted ${names}. Try again.`),

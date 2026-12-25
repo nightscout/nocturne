@@ -82,6 +82,7 @@ vi.mock("#lib/components/alerts/wizard/FiringChart.svelte", async () => ({
   default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));
 
+import { tryToLeave } from "#lib/test-stubs/app-navigation.js";
 import NewAlertPage from "./+page.svelte";
 
 const noFirings: AlertFiringSearchResult = {
@@ -351,6 +352,21 @@ describe("new alert wizard", () => {
     await expect.element(page.getByText("In-app", { exact: true })).toBeVisible();
 
     expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+  });
+
+  it("asks before it loses an alert, and lets the person go once the alert exists", async () => {
+    await render(NewAlertPage, {});
+    expect(tryToLeave("/")).toBe(false);
+
+    await page.getByTestId("alert-type-low").click();
+    expect(tryToLeave("/")).toBe(true);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stay" }).click();
+
+    await next().click();
+    await next().click();
+    await page.getByRole("button", { name: "Create alert" }).click();
+    await expect.poll(() => calls.created).toHaveLength(1);
+    await expect.poll(() => tryToLeave("/alerts")).toBe(false);
   });
 
   it("creates the alert under the suggested name", async () => {

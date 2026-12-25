@@ -2,7 +2,8 @@ import net from "node:net";
 
 /**
  * How the fake server treats a client: `silent` accepts the socket and never speaks, `mute` accepts
- * the login and then never answers a query, `answering` answers every simple query with an empty result.
+ * the login and then never answers a query, `answering` answers every simple query with an empty
+ * result.
  */
 export type FakePostgresMode = "silent" | "mute" | "answering";
 
@@ -72,7 +73,8 @@ export async function startFakePostgres(initial: FakePostgresMode): Promise<Fake
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("The fake server has no port");
+  if (address === null || typeof address === "string")
+    throw new Error("The fake server has no port");
 
   return {
     url: `postgres://nobody@127.0.0.1:${address.port}/state`,

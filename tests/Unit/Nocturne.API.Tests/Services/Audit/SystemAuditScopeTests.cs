@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.API.Services.Audit;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Audit;
@@ -76,5 +77,13 @@ public class SystemAuditScopeTests
             ambient.AuthType.Should().BeNull();
         }
         ambient.AuthType.Should().Be("Bearer");
+    }
+
+    [Fact]
+    public void Push_OntoAnActorItCannotChange_Throws()
+    {
+        var push = () => SystemAuditScope.Push(new TestAuditActor());
+
+        push.Should().Throw<InvalidOperationException>().WithMessage("*TestAuditActor*");
     }
 }

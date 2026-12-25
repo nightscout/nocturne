@@ -9,7 +9,7 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// <summary>
 /// The entries collection of a cgm-remote-monitor instance: a find bounds `date` in Unix
 /// milliseconds, `find[_id]` of a 24-hex value matches that ObjectId and any other value is a 500,
-/// `find[_id][$in]` matches string ids and so none of these documents, `find[identifier]` (equal to, or
+/// `find[_id][$in]` and `find[_id][$regex]` match string ids and so none of these documents, `find[identifier]` (equal to, or
 /// `[$in]`) matches that field, and reads serve newest `date` first and honour `count`.
 /// </summary>
 internal sealed class FakeNightscoutEntries : HttpMessageHandler
@@ -58,7 +58,7 @@ internal sealed class FakeNightscoutEntries : HttpMessageHandler
         if (id is not null && !ObjectIdShape.IsMatch(id))
             return Task.FromResult(Json(HttpStatusCode.InternalServerError, new JsonObject()));
 
-        if (find.Keys.Any(k => k.StartsWith("find[_id][$in]", StringComparison.Ordinal)))
+        if (find.Keys.Any(k => k.StartsWith("find[_id][$", StringComparison.Ordinal)))
             return Task.FromResult(Json(HttpStatusCode.OK, new JsonArray()));
 
         string[] identifiers = [.. find.Where(p => p.Key.StartsWith("find[identifier]", StringComparison.Ordinal)).Select(p => p.Value)];

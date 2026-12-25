@@ -1,20 +1,28 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   InAppNotificationType,
   MissingTherapySetting,
   NotificationActionId,
+  NotificationDestination,
   NotificationLabel,
   NotificationUrgency,
   type InAppNotificationDto,
+  type NotificationActionDto,
 } from "@nocturne/api-client";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import NotificationItem from "./NotificationItem.svelte";
 
 const RULE = "0199a1b2-0000-7000-8000-0000000000aa";
 const STOP = "2026-12-01T00:00:00.0000000Z";
+
+const EDIT_ALERT: NotificationActionDto = {
+  actionId: NotificationActionId.OpenRule,
+  label: NotificationLabel.EditAlert,
+  destination: NotificationDestination.AlertRule,
+};
 
 function notice(state: string, metadata: Record<string, unknown> = {}): InAppNotificationDto {
   const [title, subtitle] =
@@ -40,17 +48,11 @@ function notice(state: string, metadata: Record<string, unknown> = {}): InAppNot
       alertRuleName: "Low",
       ...metadata,
     },
+    actions: [EDIT_ALERT],
   } as InAppNotificationDto;
 }
 
 describe("NotificationItem alert channel notice", () => {
-  beforeEach(() => {
-    pageState.data = { effectivePermissions: ["alerts.read"] };
-  });
-  afterEach(() => {
-    pageState.data = {};
-  });
-
   it("titles, words and links a stopped channel", async () => {
     await render(NotificationItem, {
       notification: notice("stopped", { stopsAt: STOP, destinationLabel: "Family hook" }),
@@ -84,19 +86,14 @@ describe("NotificationItem alert channel notice", () => {
     expect(page.getByText(/stopped on/).elements()).toHaveLength(0);
   });
 
-  it("offers no link when the metadata names no rule", async () => {
-    await render(NotificationItem, {
-      notification: notice("no_recipient", { alertRuleId: undefined }),
+  it("offers no link when the server serves none", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    onTestFinished(() => {
+      pageState.data = {};
     });
-
-    await expect.element(page.getByText("An alert channel has no recipient")).toBeVisible();
-    expect(page.getByRole("link", { name: "Edit this alert" }).elements()).toHaveLength(0);
-  });
-});
-
-describe("NotificationItem alert channel notice for a reader who cannot open the rule", () => {
-  it("states the channel and offers no link", async () => {
-    await render(NotificationItem, { notification: notice("no_recipient") });
+    await render(NotificationItem, {
+      notification: { ...notice("no_recipient"), actions: [] },
+    });
 
     await expect.element(page.getByText("Low: Webhook has no recipient.")).toBeVisible();
     expect(page.getByRole("link", { name: "Edit this alert" }).elements()).toHaveLength(0);
@@ -184,6 +181,15 @@ describe("NotificationItem team staff notice", () => {
       title,
       createdAt: new Date().toISOString(),
       metadata,
+      actions: metadata.teamId
+        ? [
+            {
+              actionId: NotificationActionId.OpenTeam,
+              label: NotificationLabel.OpenTeam,
+              destination: NotificationDestination.Team,
+            },
+          ]
+        : [],
     } as InAppNotificationDto;
   }
 
@@ -268,6 +274,19 @@ describe("NotificationItem external notice", () => {
       subtitle: "Your plan renews on 1 December.\n<b>Not bold</b>",
       createdAt: new Date().toISOString(),
       metadata,
+      actions: [
+        ...(metadata.linkUrl
+          ? [
+              {
+                actionId: NotificationActionId.Navigate,
+                label: metadata.linkLabel,
+                variant: "default",
+                destination: NotificationDestination.ExternalLink,
+              },
+            ]
+          : []),
+        { actionId: NotificationActionId.Dismiss, label: NotificationLabel.Dismiss },
+      ],
     } as InAppNotificationDto;
   }
 
@@ -296,18 +315,18 @@ describe("NotificationItem external notice", () => {
     await expect.element(page.getByText("From Sugarmate · connected app")).toBeVisible();
   });
 
-  it("opens the link in a new tab and archives the notice", async () => {
+  it("opens the link in a new tab, under the sender's own words", async () => {
     const actions: string[] = [];
     await render(NotificationItem, {
       notification: external(InAppNotificationType.ExternalApp, {
         senderName: "Sugarmate",
         linkUrl: "https://app.sugarmate.io/plan",
-        linkLabel: "See your plan",
+        linkLabel: NotificationLabel.Review,
       }),
-      onAction: (id: string) => actions.push(id),
+      onAction: (action: NotificationActionDto) => actions.push(action.actionId!),
     });
 
-    const link = page.getByRole("link", { name: "See your plan" });
+    const link = page.getByRole("link", { name: "review", exact: true });
     await expect.element(link).toHaveAttribute("href", "https://app.sugarmate.io/plan");
     await expect.element(link).toHaveAttribute("target", "_blank");
     await expect.element(link).toHaveAttribute("rel", "noopener noreferrer");
@@ -327,6 +346,19 @@ describe("NotificationItem external notice", () => {
 
     await expect.element(page.getByRole("button", { name: "Dismiss" })).toBeVisible();
     expect(page.getByRole("link", { name: "Open" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Open" }).elements()).toHaveLength(0);
+  });
+
+  it("offers no Dismiss the server does not serve", async () => {
+    await render(NotificationItem, {
+      notification: {
+        ...external(InAppNotificationType.ExternalApp, { senderName: "Sugarmate" }),
+        actions: [],
+      },
+    });
+
+    await expect.element(page.getByText("From Sugarmate · connected app")).toBeVisible();
+    expect(page.getByRole("button", { name: "Dismiss" }).elements()).toHaveLength(0);
   });
 });
 
@@ -350,7 +382,7 @@ describe("NotificationItem served actions", () => {
 
     await render(NotificationItem, {
       notification: alert(NotificationLabel.MuteForMe),
-      onAction: (id: string) => actions.push(id),
+      onAction: (action: NotificationActionDto) => actions.push(action.actionId!),
     });
 
     await page.getByRole("button", { name: "Mute for me" }).click();

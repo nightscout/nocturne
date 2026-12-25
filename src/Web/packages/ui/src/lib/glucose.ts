@@ -1,8 +1,8 @@
 /**
- * Shared glucose presentation helpers — unit conversion/formatting, trend-direction glyphs
- * and rotations, the trend-chevron angle, and the delta colour scale. Pure and
- * store-independent so both the web app and the desktop companion render glucose identically.
- * The web app re-exports these from its own `utils/formatting` to keep a single source of truth.
+ * Shared glucose presentation helpers — unit conversion/formatting, trend-direction glyphs and
+ * rotations, the trend-chevron angle, and the delta colour scale. Pure and store-independent so
+ * both the web app and the desktop companion render glucose identically. The web app re-exports
+ * these from its own `utils/formatting` to keep a single source of truth.
  */
 
 /** Display unit preference. */
@@ -74,7 +74,11 @@ const glucoseDigits = (units: GlucoseUnits) => (units === "mmol" ? 1 : 0);
  * ("3.0", "10.0") so a threshold reads the same wherever it is written. {@link formatGlucoseValue}
  * gives a number, which drops a trailing zero.
  */
-export function formatDisplayGlucoseText(value: number, units: GlucoseUnits, locale: string): string {
+export function formatDisplayGlucoseText(
+  value: number,
+  units: GlucoseUnits,
+  locale: string
+): string {
   const digits = glucoseDigits(units);
   return value.toLocaleString(locale, {
     minimumFractionDigits: digits,
@@ -92,7 +96,7 @@ export function formatGlucoseEdges(
   lowMgdl: number,
   highMgdl: number,
   units: GlucoseUnits,
-  locale: string,
+  locale: string
 ): string {
   return `${formatGlucoseText(lowMgdl, units, locale)}–${formatGlucoseText(highMgdl, units, locale)}`;
 }
@@ -102,7 +106,7 @@ export function formatGlucoseRangeText(
   lowMgdl: number,
   highMgdl: number,
   units: GlucoseUnits,
-  locale: string,
+  locale: string
 ): string {
   return `${formatGlucoseEdges(lowMgdl, highMgdl, units, locale)} ${getUnitLabel(units)}`;
 }
@@ -115,7 +119,7 @@ export function formatGlucoseDelta(
   deltaMgdl: number | null | undefined,
   units: GlucoseUnits,
   locale: string,
-  includeSign: boolean = true,
+  includeSign: boolean = true
 ): string {
   if (deltaMgdl == null) return "";
   const digits = glucoseDigits(units);
@@ -160,15 +164,15 @@ export function getUnitLabel(units: GlucoseUnits): string {
 }
 
 /**
- * Glyph shown when a direction cannot be drawn as an arrow. A CGM that reports no trend
- * must never read as a stable one, so the unknown case gets its own mark rather than the
- * Flat arrow or blank space a missing lookup would otherwise leave behind.
+ * Glyph shown when a direction cannot be drawn as an arrow. A CGM that reports no trend must never
+ * read as a stable one, so the unknown case gets its own mark rather than the Flat arrow or blank
+ * space a missing lookup would otherwise leave behind.
  */
 export const UNKNOWN_DIRECTION_GLYPH = "?";
 
 /**
- * Unicode glyph per drawable direction. `None`, `NotComputable` and `CgmError` are absent
- * by design — no arrow expresses them.
+ * Unicode glyph per drawable direction. `None`, `NotComputable` and `CgmError` are absent by design
+ * — no arrow expresses them.
  */
 const DIRECTION_GLYPHS: Record<string, string> = {
   TripleUp: "⤊",
@@ -198,8 +202,8 @@ const DIRECTION_ROTATIONS: Record<string, number> = {
 
 /**
  * How many arrows a direction is drawn with, so the doubled and tripled directions stay
- * distinguishable from the single ones they share a rotation with. `0` when no arrow can
- * express the direction.
+ * distinguishable from the single ones they share a rotation with. `0` when no arrow can express
+ * the direction.
  */
 const DIRECTION_ARROW_COUNTS: Record<string, number> = {
   TripleUp: 3,
@@ -223,16 +227,38 @@ const CANONICAL_DIRECTIONS = new Map(
     "NotComputable",
     "RateOutOfRange",
     "CgmError",
-  ].map((name) => [name.toUpperCase(), name] as const),
+  ].map((name) => [name.toUpperCase(), name] as const)
 );
 
 /**
- * Canonical `GlucoseDirection` name for any casing/separator variant a caller may hold
- * ("NONE", "NOT COMPUTABLE", "FORTY_FIVE_UP"), or `""` when nothing recognisable arrived.
+ * Canonical `GlucoseDirection` name for any casing/separator variant a caller may hold ("NONE",
+ * "NOT COMPUTABLE", "FORTY_FIVE_UP"), or `""` when nothing recognisable arrived.
  */
 export function canonicalDirection(direction: string | null | undefined): string {
   if (!direction) return "";
   return CANONICAL_DIRECTIONS.get(direction.toUpperCase().replace(/[^A-Z]/g, "")) ?? "";
+}
+
+/**
+ * What a CGM shows for a reading past the range its sensor can measure, or `null` for a
+ * measurement. The web app writes the same words through its translations.
+ */
+export function pastRangeText(side: string | null | undefined): string | null {
+  if (side === "Below") return "LOW";
+  return side === "Above" ? "HIGH" : null;
+}
+
+/**
+ * The direction to draw beside a reading, or `null` for none: a flat arrow beside LOW or HIGH would
+ * say that glucose holds still, which a sensor cannot know past the range it measures.
+ *
+ * @param side The side of the sensor's range the reading was past; none for a measurement.
+ */
+export function shownDirection<T extends string | null | undefined>(
+  direction: T,
+  side: string | null | undefined
+): T | null {
+  return side && canonicalDirection(direction) === "Flat" ? null : direction;
 }
 
 /** Glyph for a direction, or {@link UNKNOWN_DIRECTION_GLYPH} when it has none. */
@@ -241,18 +267,18 @@ export function directionGlyph(direction: string | null | undefined): string {
 }
 
 /**
- * Rotation for an upward arrow icon, or `null` when no arrow can express the direction.
- * Callers must then render {@link directionGlyph} unrotated — a rotated glyph would read
- * as a trend the CGM never reported.
+ * Rotation for an upward arrow icon, or `null` when no arrow can express the direction. Callers
+ * must then render {@link directionGlyph} unrotated — a rotated glyph would read as a trend the CGM
+ * never reported.
  */
 export function directionRotation(direction: string | null | undefined): number | null {
   return DIRECTION_ROTATIONS[canonicalDirection(direction)] ?? null;
 }
 
 /**
- * How many copies of the rotated arrow icon express the direction: one for the plain
- * directions, two for the doubled ones, three for the tripled ones, and `0` when
- * {@link directionRotation} refuses a rotation.
+ * How many copies of the rotated arrow icon express the direction: one for the plain directions,
+ * two for the doubled ones, three for the tripled ones, and `0` when {@link directionRotation}
+ * refuses a rotation.
  */
 export function directionArrowCount(direction: string | null | undefined): number {
   const name = canonicalDirection(direction);
@@ -261,13 +287,12 @@ export function directionArrowCount(direction: string | null | undefined): numbe
 }
 
 /**
- * Text-colour class for a trend direction, scaled by trend severity. Folds the spelling
- * through {@link canonicalDirection} first, so a caller holding a wire spelling
- * ("NOT COMPUTABLE") or a store value of unknown casing is classified rather than
- * dropped to the muted default.
+ * Text-colour class for a trend direction, scaled by trend severity. Folds the spelling through
+ * {@link canonicalDirection} first, so a caller holding a wire spelling ("NOT COMPUTABLE") or a
+ * store value of unknown casing is classified rather than dropped to the muted default.
  *
- * Uses the theme's status tokens rather than fixed Tailwind palette colours, so
- * the arrow matches the chart in every theme instead of only the default one.
+ * Uses the theme's status tokens rather than fixed Tailwind palette colours, so the arrow matches
+ * the chart in every theme instead of only the default one.
  */
 export function deltaColorClass(direction: string | null | undefined): string {
   switch (canonicalDirection(direction)) {
@@ -289,8 +314,8 @@ export function deltaColorClass(direction: string | null | undefined): string {
 }
 
 /**
- * The server's `GlucoseStatus` values. Mirrored here because the design system cannot import
- * the generated client; the web app's `glucose-status.ts` fails `check` if they drift.
+ * The server's `GlucoseStatus` values. Mirrored here because the design system cannot import the
+ * generated client; the web app's `glucose-status.ts` fails `check` if they drift.
  */
 export type GlucoseStatusName =
   | "Unknown"
@@ -302,13 +327,7 @@ export type GlucoseStatusName =
   | "UrgentHigh";
 
 /** Fill of the current-reading tile. */
-export type GlucoseTileVariant =
-  | "very-low"
-  | "low"
-  | "in-range"
-  | "high"
-  | "very-high"
-  | "neutral";
+export type GlucoseTileVariant = "very-low" | "low" | "in-range" | "high" | "very-high" | "neutral";
 
 export const glucoseStatusTileVariant: Record<GlucoseStatusName, GlucoseTileVariant> = {
   UrgentLow: "very-low",
@@ -321,8 +340,8 @@ export const glucoseStatusTileVariant: Record<GlucoseStatusName, GlucoseTileVari
 };
 
 /**
- * Tile fill for a server status. A status this build does not know (server deployed ahead
- * of the client) or none at all is neutral, never a colour derived from the value.
+ * Tile fill for a server status. A status this build does not know (server deployed ahead of the
+ * client) or none at all is neutral, never a colour derived from the value.
  */
 export function glucoseTileVariant(status: string | null | undefined): GlucoseTileVariant {
   const known: Partial<Record<string, GlucoseTileVariant>> = glucoseStatusTileVariant;
@@ -336,12 +355,12 @@ export interface GlucoseTileFill {
 }
 
 /**
- * A stale reading shows the neutral fill and a disconnected one keeps its range fill; artwork
- * is painted only over the range fill of a current, connected reading.
+ * A stale reading shows the neutral fill and a disconnected one keeps its range fill; artwork is
+ * painted only over the range fill of a current, connected reading.
  */
 export function glucoseTileFill(
   variant: GlucoseTileVariant,
-  { stale, disconnected }: { stale: boolean; disconnected: boolean },
+  { stale, disconnected }: { stale: boolean; disconnected: boolean }
 ): GlucoseTileFill {
   return {
     fill: stale ? "neutral" : variant,

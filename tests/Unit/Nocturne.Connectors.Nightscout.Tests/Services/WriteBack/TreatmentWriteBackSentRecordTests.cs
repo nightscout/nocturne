@@ -96,9 +96,46 @@ public class TreatmentWriteBackSentRecordTests
         var bolus = upstream.Documents.Single(d => d["insulin"] is not null);
         var carbs = upstream.Documents.Single(d => d["carbs"] is not null);
         _recorded.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new WriteBackSentRecord(Key, RecordId, [FingerprintOf(bolus), FingerprintOf(carbs)]),
+            new WriteBackSentRecord(Key, RecordId,
+                [KeptFieldsFingerprint.Without(FingerprintOf(bolus)), KeptFieldsFingerprint.Without(FingerprintOf(carbs))]),
             o => o.WithStrictOrdering());
         FingerprintOf(bolus).Should().NotBe(FingerprintOf(carbs));
+    }
+
+    /// <summary>One half of a meal is told apart from the other by its row, not by the id they share.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASend_IsKeptOnTheRowsItCarried(bool half)
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var sent = Meal(preBolus: null);
+        sent.CarriedRows = [RecordId];
+        sent.IsHalfOfItsId = half;
+
+        await Sink(upstream).OnCreatedAsync([sent]);
+
+        var held = FingerprintOf(upstream.Documents.Single());
+        _recorded.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new WriteBackSentRecord(half ? null : Key, RecordId, half ? [held, WriteBackFingerprint.UnsentHalf] : [held]) { Rows = [RecordId] });
+    }
+
+    /// <summary>An edit of a record that keeps no fields takes those of the document it replaces, which its stamp cannot name.</summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public async Task AStampNamesTheKeptFields_WhereTheDocumentIsSentAsItIs(bool edit, bool keeps, bool named)
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var meal = Meal(preBolus: null);
+        meal.KeepsUploadedRest = keeps;
+        meal.AdditionalProperties = new() { ["madeUp"] = 1 };
+
+        await (edit ? Sink(upstream).OnUpdatedAsync(meal) : Sink(upstream).OnCreatedAsync([meal]));
+
+        var held = FingerprintOf(upstream.Documents.Single());
+        _recorded.Should().ContainSingle().Which.Documents.Should().Equal(named ? held : KeptFieldsFingerprint.Without(held));
     }
 
     [Fact]

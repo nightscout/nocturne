@@ -41,6 +41,14 @@ describe("RecentEntriesCard", () => {
     expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
   });
 
+  it("says the readings are not available, not that there are none, when they are not shared", async () => {
+    await render(Harness, { refused: true });
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    expect(page.getByText("No recent entries").elements()).toHaveLength(0);
+    expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+
   it("shows the empty state when the readings loaded with none", async () => {
     await render(Harness, {});
 
@@ -65,9 +73,17 @@ describe("RecentEntriesCard", () => {
           sgv: 401,
           delta: 0,
           mills: Date.now(),
+          direction: "Flat",
           outsideSensorRange: "Above",
         },
-        { _id: "b", type: "sgv", sgv: 401, delta: 7, mills: Date.now() - 300_000 },
+        {
+          _id: "b",
+          type: "sgv",
+          sgv: 401,
+          delta: 7,
+          direction: "Flat",
+          mills: Date.now() - 300_000,
+        },
       ],
     });
 
@@ -75,6 +91,8 @@ describe("RecentEntriesCard", () => {
     await expect.element(rows.nth(1)).toMatchTextContent("HIGH");
     await expect.element(rows.nth(1)).not.toMatchTextContent(/401|mg\/dL/);
     await expect.element(rows.nth(2)).toMatchTextContent(/401\s+mg\/dL/);
+    expect(rows.nth(1).element().querySelector("svg")).toBeNull();
+    expect(rows.nth(2).element().querySelector("svg")).not.toBeNull();
     // No change to or from it, whatever the uploader sent.
     await expect.element(rows.nth(0)).toMatchTextContent("—");
     await expect.element(rows.nth(1)).toMatchTextContent("—");
@@ -95,6 +113,50 @@ describe("RecentEntriesCard", () => {
     const rows = page.getByRole("listitem");
     await expect.element(rows.nth(3)).toMatchTextContent("+3");
     await expect.element(rows.nth(4)).toMatchTextContent("—");
+  });
+
+  describe("with other entries among the sensor's readings", () => {
+    const others = [
+      { _id: "meter", type: "mbg", mbg: 150, mgdl: 150, mills: Date.now() - 60_000 },
+      { _id: "calibration", type: "cal", mills: Date.now() - 120_000 },
+      { _id: "empty", type: "sgv", mills: Date.now() - 180_000 },
+    ];
+    const reading = (n: number, change = {}) => ({
+      _id: `r${n}`,
+      type: "sgv",
+      sgv: 100 + n,
+      delta: 3,
+      mills: Date.now() - (n + 1) * 300_000,
+      ...change,
+    });
+
+    it("lists only the sensor's readings, as many as without the others", async () => {
+      await render(Harness, {
+        held: [...others, ...Array.from({ length: 6 }, (_, n) => reading(n))],
+      });
+
+      const rows = page.getByRole("listitem");
+      await expect.element(rows.nth(4)).toMatchTextContent(/104\s+mg\/dL/);
+      expect(rows.elements()).toHaveLength(5);
+      await expect.element(rows.nth(0)).toMatchTextContent(/100\s+mg\/dL/);
+    });
+
+    it("shows no change after a reading past the sensor's range, with a meter reading between", async () => {
+      await render(Harness, {
+        entries: [reading(0), others[0], reading(1, { outsideSensorRange: "Above" })],
+      });
+
+      const rows = page.getByRole("listitem");
+      await expect.element(rows.nth(1)).toMatchTextContent("HIGH");
+      await expect.element(rows.nth(0)).toMatchTextContent("—");
+    });
+
+    it("shows the empty state when there are only others", async () => {
+      await render(Harness, { held: others });
+
+      await expect.element(page.getByText("No recent entries")).toBeVisible();
+      expect(page.getByRole("listitem").elements()).toHaveLength(0);
+    });
   });
 
   describe("while the readings have a gap", () => {

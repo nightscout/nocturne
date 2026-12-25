@@ -4,4 +4,4 @@
 // providers stay enabled: their identities keep counting as a way to sign in, so the tenant never
 // reads as one without an owner and first-run setup stays closed.
 export const RESET_KEY_RING_SQL =
-    'DELETE FROM "DataProtectionKeys"; DELETE FROM totp_credentials; DELETE FROM trusted_devices; DELETE FROM peer_signing_keys';
+  'DELETE FROM "DataProtectionKeys"; DELETE FROM totp_credentials; DELETE FROM trusted_devices; DELETE FROM peer_signing_keys';

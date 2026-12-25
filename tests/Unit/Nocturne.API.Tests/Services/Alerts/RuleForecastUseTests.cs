@@ -41,6 +41,7 @@ public class RuleForecastUseTests
         { Not(Low), AlertForecastUse.None },
         { Sustained(Low), AlertForecastUse.None },
         { Not(All(Forecast, Low)), AlertForecastUse.Partly },
+        { Not(All(Forecast)), AlertForecastUse.Required },
         { Not(Any(Forecast, Low)), AlertForecastUse.Required },
         { Not(Not(Forecast)), AlertForecastUse.Required },
         { Not(All(Forecast, Forecast)), AlertForecastUse.Required },
@@ -81,6 +82,13 @@ public class RuleForecastUseTests
     public void A_not_over_a_wait_on_the_forecast_is_required_because_the_wait_is_never_false_while_the_forecast_is_unknown()
     {
         RuleForecastUse.OfNode(Not(Sustained(Forecast))).Should().Be(AlertForecastUse.Required);
+    }
+
+    [NativeFact]
+    public void A_node_whose_payload_names_the_schema_is_read_as_one_that_does_not()
+    {
+        RuleForecastUse.OfNode(Forecast.Replace("\"operator\"", "\"schema_version\": 2, \"operator\""))
+            .Should().Be(AlertForecastUse.Required);
     }
 
     [NativeTheory]

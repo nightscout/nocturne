@@ -41,14 +41,15 @@ public class TrackerLegacyFallbacksController(ILegacyFallbackService fallbacks, 
     /// <summary>
     /// The consumables no tracker covers whose latest device event is recent enough to trust, and
     /// the definitions covering the others. The fallbacks need tracker read access and
-    /// <c>devices.read</c>; the coverage needs tracker read access only. Empty without either.
+    /// <c>devices.read</c>; the coverage needs tracker read access only. Without tracker read
+    /// access both are empty and <c>trackersWithheld</c> is true.
     /// </summary>
     [HttpGet("legacy-fallbacks")]
     [ProducesResponseType(typeof(LegacyFallbacksDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<LegacyFallbacksDto>> GetLegacyFallbacks()
     {
         if (!ReadsCoverage)
-            return Ok(new LegacyFallbacksDto());
+            return Ok(new LegacyFallbacksDto { TrackersWithheld = true });
 
         var found = await fallbacks.GetAsync(ReadsFallbacks, HttpContext.RequestAborted);
         return Ok(new LegacyFallbacksDto
@@ -103,6 +104,12 @@ public class LegacyFallbacksDto
 {
     public LegacyFallbackDto[] Fallbacks { get; set; } = [];
     public LegacyCoverageDto[] Covered { get; set; } = [];
+
+    /// <summary>
+    /// True when the caller reads no trackers (<see cref="TrackerReadAccess"/>). The tracker lists
+    /// it gets are then empty whether or not there are any.
+    /// </summary>
+    public bool TrackersWithheld { get; set; }
 }
 
 /// <summary>A consumable trackers cover; see <see cref="LegacyFallbackRules.Covers"/>.</summary>

@@ -5,7 +5,9 @@ import { withUpkeepConnection } from "./upkeep-connection.js";
 const query = vi.fn();
 
 vi.mock("./upkeep-connection.js", () => ({
-  withUpkeepConnection: vi.fn((_url: string, run: (client: unknown) => Promise<unknown>) => run({ query })),
+  withUpkeepConnection: vi.fn((_url: string, run: (client: unknown) => Promise<unknown>) =>
+    run({ query })
+  ),
 }));
 
 describe("purgeThreadHistory", () => {
@@ -19,7 +21,10 @@ describe("purgeThreadHistory", () => {
 
     await purgeThreadHistory("postgres://nobody@localhost/state");
 
-    expect(withUpkeepConnection).toHaveBeenCalledExactlyOnceWith("postgres://nobody@localhost/state", expect.any(Function));
+    expect(withUpkeepConnection).toHaveBeenCalledExactlyOnceWith(
+      "postgres://nobody@localhost/state",
+      expect.any(Function)
+    );
   });
 
   it("deletes every thread history list from the bot's state and nothing else", async () => {
@@ -27,12 +32,16 @@ describe("purgeThreadHistory", () => {
 
     await purgeThreadHistory("postgres://nobody@localhost/state");
 
-    expect(query.mock.calls).toEqual([["DELETE FROM chat_state_lists WHERE list_key LIKE $1", ["msg-history:%"]]]);
+    expect(query.mock.calls).toEqual([
+      ["DELETE FROM chat_state_lists WHERE list_key LIKE $1", ["msg-history:%"]],
+    ]);
   });
 
   it("fails when the delete fails", async () => {
     query.mockRejectedValue(new Error("connection reset"));
 
-    await expect(purgeThreadHistory("postgres://nobody@localhost/state")).rejects.toThrow("connection reset");
+    await expect(purgeThreadHistory("postgres://nobody@localhost/state")).rejects.toThrow(
+      "connection reset"
+    );
   });
 });

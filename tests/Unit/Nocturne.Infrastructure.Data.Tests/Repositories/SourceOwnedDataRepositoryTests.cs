@@ -344,8 +344,9 @@ public class SourceOwnedDataRepositoryTests : IDisposable
 
         var stats = await Repository().StatsBySourceAsync(Source, Now.AddHours(-24), CancellationToken.None);
 
-        stats.Single(s => s.DataType == SourceDataTypes.Boluses).Should().Be(
-            new SourceTypeStats(SourceDataTypes.Boluses, 2, 1));
+        var boluses = stats.Single(s => s.DataType == SourceDataTypes.Boluses);
+        (boluses.Count, boluses.CountLast24Hours).Should().Be((2, 1));
+        boluses.Latest.Should().BeCloseTo(Now.AddHours(-1), TimeSpan.FromMilliseconds(1));
         var spans = stats.Single(s => s.DataType == SourceDataTypes.StateSpans);
         spans.Count.Should().Be(1);
         spans.CountLast24Hours.Should().Be(0);

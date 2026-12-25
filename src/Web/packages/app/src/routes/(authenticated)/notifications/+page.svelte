@@ -26,7 +26,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
+  import { EmptyState, NotAvailable, ReadFailed } from "#lib/components/shared/index.js";
   import { cn } from "#lib/utils/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
@@ -145,6 +145,7 @@
   const totalActiveCount = $derived(inAppNotifications.length + trackerNotifications.length);
   const notificationsFailed = $derived(realtimeStore.readFailed("notifications"));
   const trackersFailed = $derived(realtimeStore.readFailed("trackers"));
+  const trackersRefused = $derived(realtimeStore.readRefused("trackers"));
 </script>
 
 <svelte:head>
@@ -183,6 +184,9 @@
               : "Could not load the tracker alerts. Reload the page to try again."
         }
       />
+    {:else if totalActiveCount === 0 && trackersRefused}
+      <EmptyState art="confirmation-mark" title="No active notifications" />
+      <NotAvailable parts={["Tracker alerts"]} />
     {:else if totalActiveCount === 0}
       <EmptyState art="confirmation-mark" title="No active notifications or tracker alerts" />
     {:else}
@@ -208,7 +212,7 @@
                 <NotificationItem
                   {notification}
                   profileManager={activeProfileManager}
-                  onAction={(actionId) => actions.handleAction(notification, actionId)}
+                  onAction={(action) => actions.handleAction(notification, action)}
                 />
               {/each}
             </div>
@@ -245,7 +249,9 @@
           </div>
         </CardHeader>
         <CardContent>
-          {#if trackerNotifications.length === 0 && trackersFailed}
+          {#if trackerNotifications.length === 0 && trackersRefused}
+            <NotAvailable />
+          {:else if trackerNotifications.length === 0 && trackersFailed}
             <ReadFailed
               compact
               message="Could not load the tracker alerts. Reload the page to try again."

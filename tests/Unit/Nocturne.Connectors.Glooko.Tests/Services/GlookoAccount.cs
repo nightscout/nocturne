@@ -110,6 +110,12 @@ internal sealed class GlookoAccount
     /// <summary>The paths that answer with an error.</summary>
     public Dictionary<string, HttpStatusCode> Fails { get; } = [];
 
+    /// <summary>The path whose next request finds the session ended, or null.</summary>
+    public string? SessionEndsAt { get; set; }
+
+    /// <summary>Runs when <see cref="SessionEndsAt"/> ends the session, before the sync signs in again.</summary>
+    public Action? OnSessionEnd { get; set; }
+
     public List<TimezoneTimelineEntry> History { get; init; } = [];
     public string? ProfileZone { get; set; }
     public IReadOnlyList<DeviceClockSegment> Measured { get; init; } = [];
@@ -174,6 +180,13 @@ internal sealed class GlookoAccount
     private HttpResponseMessage Answer(HttpRequestMessage request)
     {
         var uri = request.RequestUri!;
+        if (uri.AbsolutePath == SessionEndsAt)
+        {
+            SessionEndsAt = null;
+            OnSessionEnd?.Invoke();
+            return FakeHttpHandler.Status(HttpStatusCode.Unauthorized);
+        }
+
         if (Fails.TryGetValue(uri.AbsolutePath, out var status))
             return FakeHttpHandler.Status(status);
 

@@ -539,6 +539,17 @@ impl Reader<'_> {
         self.issues.report(self.path, reason)
     }
 
+    /// Whether at most one of `names`, properties that exclude each other, is
+    /// present, whatever it holds. Reports `conflict` of the second one that is.
+    fn at_most_one(
+        &self,
+        names: &[&'static str],
+        conflict: impl FnOnce(&'static str) -> Reason,
+    ) -> bool {
+        let second = names.iter().filter(|n| self.get(n).is_some()).nth(1);
+        second.is_none_or(|name| self.report(conflict(name)))
+    }
+
     fn ok<T>(&self, read: Result<T, Reason>) -> Option<T> {
         read.map_err(|reason| self.report(reason)).ok()
     }
@@ -834,28 +845,26 @@ pub trait Margined {
             _ => limit,
         }
     }
+}
 
-    /// The largest margin the leaf takes, where one larger would carry its
-    /// limit past zero; `None` for no bound.
-    fn largest_margin(&self) -> Option<Decimal> {
+/// What is wrong with a margin as written, if anything. `operator` is `None`
+/// when it did not read. `largest` is the largest margin the leaf takes, where
+/// one larger would carry its limit past zero, and `None` when it has no such
+/// bound or its value did not read.
+fn margin_issue(
+    margin: Option<ClearMargin>,
+    operator: Option<CmpOp>,
+    largest: Option<Decimal>,
+) -> Option<Reason> {
+    let margin = margin?.get();
+    if margin.is_zero() {
         None
-    }
-
-    /// What is wrong with the margin as written, if anything.
-    fn margin_issue(&self) -> Option<Reason> {
-        let margin = self.clear_margin().map(ClearMargin::get)?;
-        if !self.widens() {
-            None
-        } else if self.operator() == CmpOp::Eq {
-            Some(Reason::MarginOnEquality)
-        } else if self
-            .largest_margin()
-            .is_some_and(|largest| margin > largest)
-        {
-            Some(Reason::MarginPastZero)
-        } else {
-            None
-        }
+    } else if operator == Some(CmpOp::Eq) {
+        Some(Reason::MarginOnEquality)
+    } else if largest.is_some_and(|largest| margin > largest) {
+        Some(Reason::MarginPastZero)
+    } else {
+        None
     }
 }
 
@@ -884,6 +893,15 @@ pub struct LimitRef {
 }
 
 impl LimitRef {
+    /// Whether the payload's [`VALUE_FROM`] names `fact`, whatever else in it
+    /// or beside it is wrong.
+    fn names(r: &Reader<'_>, fact: LimitFact) -> bool {
+        r.get(VALUE_FROM)
+            .and_then(|v| v.get("fact"))
+            .and_then(Value::as_str)
+            == Some(fact.name())
+    }
+
     #[must_use]
     pub fn offset(&self) -> Decimal {
         self.offset.unwrap_or(Decimal::ZERO)
@@ -947,12 +965,11 @@ impl Field for Limit {
     fn read(r: &Reader<'_>, name: &'static str) -> Option<Self> {
         let literal = r.optional(name, <Decimal as Operand>::parse);
         let reference = <Option<LimitRef> as Field>::read(r, VALUE_FROM);
+        if !r.at_most_one(&[name, VALUE_FROM], |_| Reason::LimitConflict) {
+            return None;
+        }
         match (literal?, reference?) {
-            (Some(_), Some(_)) => {
-                r.report(Reason::LimitConflict);
-                None
-            }
-            (Some(value), None) => Some(Limit::Literal(value)),
+            (Some(value), _) => Some(Limit::Literal(value)),
             (None, Some(reference)) => Some(Limit::Fact(reference)),
             (None, None) => {
                 r.report(Reason::FieldMissing(name));
@@ -1134,8 +1151,9 @@ impl Field for Vec<Node> {
 }
 
 /// Declares a payload record whose fields read, in declaration order, from
-/// the JSON properties of the same names. `check` runs on a payload whose
-/// fields all read, and reports what is wrong with them together.
+/// the JSON properties of the same names. `check` runs once they are read and
+/// reports what is wrong with several of them together. A field that did not
+/// read is `None` there, so a problem with it cannot hide one between others.
 macro_rules! payload {
     (
         $(#[$meta:meta])* $name:ident {
@@ -1154,15 +1172,19 @@ macro_rules! payload {
 
             fn read(r: &Reader<'_>) -> Option<Self> {
                 r.report_unknown(|k| Self::FIELDS.contains(&k));
-                $(let $field = <$ty as Field>::read(r, stringify!($field));)*
-                let payload = Self { $($field: $field?),* };
+                struct Fields {
+                    $($field: Option<$ty>),*
+                }
+                let fields = Fields {
+                    $($field: <$ty as Field>::read(r, stringify!($field))),*
+                };
                 $({
-                    let ($p, $r) = (&payload, r);
+                    let ($p, $r) = (&fields, r);
                     if !$check {
                         return None;
                     }
                 })?
-                Some(payload)
+                Some(Self { $($field: fields.$field?),* })
             }
         }
     };
@@ -1170,9 +1192,7 @@ macro_rules! payload {
         $(#[$meta:meta])* margined $name:ident {
             $($(#[$field_meta:meta])* $field:ident: $ty:ty),* $(,)?
         }
-        comparison |$s:ident| $comparison:expr
-        $(, largest_margin |$b:ident| $largest:expr)?
-        $(, check |$cp:ident, $cr:ident| $check:expr)?
+        $(largest_margin |$b:ident| $largest:expr)?
     ) => {
         payload!(
             $(#[$meta])* $name {
@@ -1181,18 +1201,15 @@ macro_rules! payload {
                 clear_margin: Option<ClearMargin>,
             }
             check |p, r| {
-                let margin = p.margin_issue().is_none_or(|reason| r.report(reason));
-                margin $(& {
-                    let ($cp, $cr) = (p, r);
-                    $check
-                })?
+                let largest = None$(.or(p.value.map(|$b| $largest)))?;
+                margin_issue(p.clear_margin.flatten(), p.operator, largest)
+                    .is_none_or(|reason| r.report(reason))
             }
         );
 
         impl Margined for $name {
             fn operator(&self) -> CmpOp {
-                let $s = self;
-                $comparison.0
+                self.operator
             }
 
             fn bound(&self) -> Bound<'_> {
@@ -1202,19 +1219,11 @@ macro_rules! payload {
             fn clear_margin(&self) -> Option<ClearMargin> {
                 self.clear_margin
             }
-
-            $(
-                fn largest_margin(&self) -> Option<Decimal> {
-                    let $b = self;
-                    $largest
-                }
-            )?
         }
 
         impl LiteralLimit for $name {
             fn literal(&self) -> Decimal {
-                let $s = self;
-                $comparison.1
+                self.value
             }
         }
     };
@@ -1224,8 +1233,7 @@ macro_rules! payload {
             @limit
             $(, $(#[$b_meta:meta])* $b:ident: $bt:ty)* $(,)?
         }
-        operator |$s:ident| $operator:expr
-        $(, check |$cp:ident, $cr:ident| $check:expr)?
+        $(check |$cr:ident| $check:expr)?
     ) => {
         payload!(
             $(#[$meta])* $name {
@@ -1239,9 +1247,10 @@ macro_rules! payload {
                 clear_margin: Option<ClearMargin>,
             }
             check |p, r| {
-                let margin = p.margin_issue().is_none_or(|reason| r.report(reason));
+                let margin = margin_issue(p.clear_margin.flatten(), p.operator, None)
+                    .is_none_or(|reason| r.report(reason));
                 margin $(& {
-                    let ($cp, $cr) = (p, r);
+                    let $cr = r;
                     $check
                 })?
             }
@@ -1249,8 +1258,7 @@ macro_rules! payload {
 
         impl Margined for $name {
             fn operator(&self) -> CmpOp {
-                let $s = self;
-                $operator
+                self.operator
             }
 
             fn bound(&self) -> Bound<'_> {
@@ -1271,9 +1279,7 @@ payload!(
         operator: CmpOp,
         @limit
     }
-    operator |p| p.operator,
-    check |p, r| !matches!(p.value, Limit::Fact(LimitRef { fact: LimitFact::LatestGlucose, .. }))
-        || r.report(Reason::SelfReference)
+    check |r| !LimitRef::names(r, LimitFact::LatestGlucose) || r.report(Reason::SelfReference)
 );
 
 payload!(
@@ -1285,8 +1291,7 @@ payload!(
         #[serde(serialize_with = "exact_decimal")]
         value: Decimal,
     }
-    comparison |p| (p.operator, p.value),
-    largest_margin |p| Some(p.value.abs())
+    largest_margin |value| value.abs()
 );
 
 payload!(SignalLossPayload {
@@ -1334,8 +1339,7 @@ payload!(
         #[serde(skip_serializing_if = "Option::is_none")]
         max_of: Option<Vec<ForecastCurve>>,
     }
-    operator |p| p.operator,
-    check |p, r| p.selector_conflict().is_none_or(|field| r.report(Reason::SelectorConflict(field)))
+    check |r| r.at_most_one(&["curve", "min_of", "max_of"], Reason::SelectorConflict)
 );
 
 /// Which way a `min_of` or `max_of` combines its series.
@@ -1354,20 +1358,6 @@ pub enum CurveSelection<'a> {
 }
 
 impl PredictedPayload {
-    /// The second selector present, in the order `curve`, `min_of`,
-    /// `max_of`.
-    fn selector_conflict(&self) -> Option<&'static str> {
-        [
-            ("curve", self.curve.is_some()),
-            ("min_of", self.min_of.is_some()),
-            ("max_of", self.max_of.is_some()),
-        ]
-        .into_iter()
-        .filter(|&(_, present)| present)
-        .nth(1)
-        .map(|(field, _)| field)
-    }
-
     #[must_use]
     pub fn selection(&self) -> CurveSelection<'_> {
         match (&self.curve, &self.min_of, &self.max_of) {
@@ -1391,7 +1381,7 @@ payload!(
         #[serde(serialize_with = "zone_name")]
         timezone: Option<Tz>,
     }
-    check |p, r| p.from != p.to || r.report(Reason::EmptyWindow)
+    check |p, r| p.from.is_none() || p.from != p.to || r.report(Reason::EmptyWindow)
 );
 
 payload!(
@@ -1402,7 +1392,6 @@ payload!(
         #[serde(serialize_with = "exact_decimal")]
         value: Decimal,
     }
-    comparison |p| (p.operator, p.value)
 );
 
 payload!(
@@ -1411,7 +1400,6 @@ payload!(
         operator: CmpOp,
         @limit
     }
-    operator |p| p.operator
 );
 
 payload!(
@@ -1427,8 +1415,7 @@ payload!(
         value: Decimal,
         window_minutes: WindowMinutes,
     }
-    comparison |p| (p.operator, p.value),
-    largest_margin |p| Some(p.value.abs())
+    largest_margin |value| value.abs()
 );
 
 payload!(
@@ -1441,7 +1428,6 @@ payload!(
         value: Decimal,
         window_minutes: WindowMinutes,
     }
-    comparison |p| (p.operator, p.value)
 );
 
 /// A comparison inside a windowed payload: `{operator, value}`.
@@ -1507,20 +1493,28 @@ fn comparison(
         sustained: r.sustained,
     };
     inner.report_unknown(|k| k == "operator" || k == "value");
-    // A problem inside is reported on `name`, so it says which comparison it is in.
-    // One problem per object: its first, on `name`, so it says which comparison it is in.
+    // Problems inside are reported on `name`, so they say which comparison they are in.
     let operand = |key: &str| inner.get(key).ok_or(Reason::FieldMissing(name));
-    let read = operand("operator")
-        .and_then(|v| <CmpOp as Operand>::parse(v, name))
-        .and_then(|operator| {
-            let value = operand("value").and_then(|v| <Decimal as Operand>::parse(v, name))?;
+    let operator = operand("operator").and_then(|v| <CmpOp as Operand>::parse(v, name));
+    let value = operand("value")
+        .and_then(|v| <Decimal as Operand>::parse(v, name))
+        .and_then(|value| {
             if accepts(value) {
-                Ok(Comparison { operator, value })
+                Ok(value)
             } else {
                 Err(Reason::InvalidField(name))
             }
         });
-    r.ok(read).map(Some)
+    match (operator, value) {
+        (Ok(operator), Ok(value)) => Some(Some(Comparison { operator, value })),
+        (operator, value) => {
+            let (first, second) = (operator.err(), value.err());
+            for reason in first.into_iter().chain(second.filter(|_| second != first)) {
+                r.report(reason);
+            }
+            None
+        }
+    }
 }
 
 /// `reading`: required, any value.
@@ -1541,12 +1535,11 @@ impl Field for Tally {
         let percent = comparison(r, PERCENT, |v| {
             v >= Decimal::ZERO && v <= Decimal::ONE_HUNDRED
         });
+        if !r.at_most_one(&[name, PERCENT], Reason::SelectorConflict) {
+            return None;
+        }
         match (count?, percent?) {
-            (Some(_), Some(_)) => {
-                r.report(Reason::SelectorConflict(PERCENT));
-                None
-            }
-            (Some(c), None) => Some(Tally::Count(c)),
+            (Some(c), _) => Some(Tally::Count(c)),
             (None, Some(c)) => Some(Tally::Percent(c)),
             (None, None) => {
                 r.report(Reason::FieldMissing(name));
@@ -1611,7 +1604,6 @@ payload!(
         #[serde(serialize_with = "exact_decimal")]
         value: Decimal,
     }
-    comparison |p| (p.operator, p.value)
 );
 
 payload!(
@@ -1621,7 +1613,6 @@ payload!(
         #[serde(serialize_with = "exact_decimal")]
         value: Decimal,
     }
-    comparison |p| (p.operator, p.value)
 );
 
 payload!(GlucoseBucketPayload {
@@ -1661,7 +1652,7 @@ payload!(
         is_active: bool,
         for_minutes: Option<i32>,
     }
-    check |p, r| p.category != StateSpanCategory::PumpMode
+    check |p, r| p.category != Some(StateSpanCategory::PumpMode)
         || r.report(Reason::PumpModeCategory)
 );
 

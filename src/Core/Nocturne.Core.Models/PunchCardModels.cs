@@ -61,6 +61,9 @@ public class PunchCardDay
     /// <summary>Mean of every reading that day, mg/dL.</summary>
     public double AverageGlucose { get; set; }
 
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     public double TotalCarbs { get; set; }
     public double TotalInsulin { get; set; }
     public double TotalBolus { get; set; }
@@ -101,6 +104,9 @@ public class PunchCardMonthSummary
     public double VeryHighPercent { get; set; }
     public double AvgGlucose { get; set; }
 
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     /// <summary>
     /// Total daily dose in units: the insulin of the calendar days the requested range covers in the month and that
     /// are over in the tenant's timezone, divided by those days, whether or not the sensor read on them. Today is in
@@ -108,6 +114,9 @@ public class PunchCardMonthSummary
     /// summary for a month with no readings.
     /// </summary>
     public double? Tdd { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, over the days of <see cref="Tdd"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
 
     /// <summary>
     /// Carbs per calendar day over the same days as <see cref="Tdd"/>, and null as it is.

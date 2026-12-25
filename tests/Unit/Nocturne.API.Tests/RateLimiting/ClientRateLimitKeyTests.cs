@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -10,6 +8,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
 using Nocturne.API.RateLimiting;
 using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.RateLimiting;
@@ -239,12 +238,7 @@ public class ClientRateLimitKeyTests
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Parse(GatewayAddress);
         context.Request.Headers[ServiceNames.Headers.ClientIp] = clientAddress;
-        context.Request.Headers[ServiceNames.Headers.ClientIpSignature] = Sign(clientAddress, signWith);
+        context.Request.Headers[ServiceNames.Headers.ClientIpSignature] = ClientAddressSignature.Of(clientAddress, signWith);
         return context;
     }
-
-    private static string Sign(string value, string instanceKey) =>
-        Convert.ToHexStringLower(HMACSHA256.HashData(
-            Encoding.UTF8.GetBytes(instanceKey),
-            Encoding.UTF8.GetBytes(value)));
 }

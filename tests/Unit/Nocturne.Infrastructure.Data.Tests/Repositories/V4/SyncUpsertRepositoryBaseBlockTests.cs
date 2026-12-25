@@ -74,6 +74,22 @@ public class SyncUpsertRepositoryBaseBlockTests : IDisposable
         _context.Boluses.IncludingDeleted().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task AnErasedDose_DoesNotComeBack_WhenItsSourceSendsItAgainInABatch()
+    {
+        await BlockAsync(BolusesTable, $"{DataSource}|{SyncIdentifier}");
+
+        var written = await _boluses.BulkCreateAsync(
+            [
+                new Bolus { Timestamp = T0, DataSource = DataSource, SyncIdentifier = SyncIdentifier, Insulin = 2 },
+                new Bolus { Timestamp = T0.AddHours(1), DataSource = DataSource, SyncIdentifier = "sync-2", Insulin = 3 },
+            ],
+            WriteOrigin.Backfill);
+
+        written.SkippedDeleted.Should().Be(1);
+        _context.Boluses.IncludingDeleted().Select(b => b.Insulin).Should().Equal(3);
+    }
+
     [Theory]
     [InlineData("notes", $"{DataSource}|{SyncIdentifier}")]
     [InlineData(null, $"{DataSource}|sync-2")]

@@ -195,15 +195,15 @@ public class Ar2Service : IAr2Service
         // Set alarm level based on avgLoss thresholds
         if (properties.Forecast.AvgLoss > URGENT_THRESHOLD)
         {
-            properties.Level = "urgent";
+            properties.Level = DeviceAgeLevel.Urgent;
         }
         else if (properties.Forecast.AvgLoss > WARN_THRESHOLD)
         {
-            properties.Level = "warn";
+            properties.Level = DeviceAgeLevel.Warn;
         }
 
         // Determine event type based on 20-minute prediction (4th point)
-        if (!string.IsNullOrEmpty(properties.Level) && properties.Forecast.Predicted.Count >= 4)
+        if (properties.Level is not null && properties.Forecast.Predicted.Count >= 4)
         {
             var in20mins = properties.Forecast.Predicted[3].Mgdl;
 

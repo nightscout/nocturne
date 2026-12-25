@@ -75,6 +75,8 @@ export interface LoopPillData {
   /** Loop name (Loop, OpenAPS, etc.) */
   loopName?: string;
   eventualBG?: number;
+  /** The loop started from a reading past the sensor's range. */
+  eventualIsEstimate?: boolean;
   /** The IOB and COB the cycle acted on. */
   iob?: number;
   cob?: number;

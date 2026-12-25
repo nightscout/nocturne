@@ -15,7 +15,8 @@ export async function performFilmActions(page, film, onAction = () => {}) {
         onAction(k);
         const selector = spec.click ?? spec.type ?? spec.choose;
         let target = page.locator(`${selector} >> visible=true`);
-        if (spec.click !== undefined && spec.text !== undefined) target = target.filter({ hasText: spec.text });
+        if (spec.click !== undefined && spec.text !== undefined)
+          target = target.filter({ hasText: spec.text });
         target = target.first();
         if (spec.type !== undefined) await target.fill(spec.text);
         else if (spec.choose !== undefined) await target.selectOption(spec.value);

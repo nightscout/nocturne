@@ -60,15 +60,6 @@ public class WriteBackEffectJobGuardTests
     };
 
     /// <summary>
-    /// The jobs that may declare <see cref="WriteBackEffect.LosesSentIdentity"/>, each with the issue its reason
-    /// cites. A job that rewrites an identity keeps the old one resolvable instead; the list is not a way out.
-    /// </summary>
-    private static readonly IReadOnlyDictionary<string, string> MayLoseIdentity = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["LegacyIdCaseProfileBackfillJob"] = "#6165",
-    };
-
-    /// <summary>
     /// The types <c>DatabaseStartup.Production</c> calls an <c>…Async</c> member of under
     /// <c>ProtectKeyRing</c> and <c>RunDataPasses</c>. The reconcilers write no record table.
     /// </summary>
@@ -154,32 +145,10 @@ public class WriteBackEffectJobGuardTests
     }
 
     [Fact]
-    public void EveryLostIdentityCitesItsIssue()
-    {
-        var offenders = Steps()
-            .Where(step => step.Type.GetCustomAttribute<WriteBackEffectAttribute>() is { Effect: WriteBackEffect.LosesSentIdentity } declared
-                && !WriteBackWrites.CitesIssue(declared.Reason))
-            .Select(step => step.Name)
-            .ToList();
-
-        offenders.Should().BeEmpty("a step that loses a sent identity names the open issue that tracks it, as #n");
-    }
-
-    [Fact]
-    public void OnlyTheNamedJobsDeclareLosingAnIdentity_EachCitingItsIssue()
-    {
-        var losing = Steps()
-            .Where(step => step.Type.GetCustomAttribute<WriteBackEffectAttribute>() is { Effect: WriteBackEffect.LosesSentIdentity })
-            .ToList();
-
-        losing.Where(step => !MayLoseIdentity.ContainsKey(SourceIndex.NameOf(step.Type))).Select(step => step.Name).Should().BeEmpty(
-            "a job that changes an identity keeps the old upstream identity resolvable (ChangesIdentityKeepingUpstreamResolvable) "
-            + "instead of declaring the loss; the jobs allowed to lose one are named in MayLoseIdentity, each with its open issue");
-        MayLoseIdentity.Keys.Except(losing.Select(step => SourceIndex.NameOf(step.Type))).Should().BeEmpty(
-            "an entry of MayLoseIdentity names a job that still declares LosesSentIdentity");
-        losing.Where(step => !step.Type.GetCustomAttribute<WriteBackEffectAttribute>()!.Reason.Contains(MayLoseIdentity[SourceIndex.NameOf(step.Type)]))
-            .Select(step => step.Name).Should().BeEmpty("the reason cites the issue the list names");
-    }
+    public void NoJobDeclaresLosingAnIdentity() =>
+        Steps().Where(step => step.Type.GetCustomAttribute<WriteBackEffectAttribute>() is { Effect: WriteBackEffect.LosesSentIdentity })
+            .Select(step => step.Name).Should().BeEmpty(
+                "a job that changes an identity keeps the old upstream identity resolvable (ChangesIdentityKeepingUpstreamResolvable)");
 
     [Theory]
     [InlineData("RepairBatchCorrelationIdsJob", true)]

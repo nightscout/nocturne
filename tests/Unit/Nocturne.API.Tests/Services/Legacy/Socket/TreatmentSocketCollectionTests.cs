@@ -201,14 +201,40 @@ public class TreatmentSocketCollectionTests
     [Fact]
     public async Task A_similar_treatment_in_the_window_is_matched_and_takes_the_new_time()
     {
-        _window = [Stored("s", T0 - 1000, "Meal Bolus", insulin: 2, carbs: 20)];
+        var stored = Stored("s", T0 - 1000, "Meal Bolus", insulin: 2, carbs: 20);
+        stored.Created_at = IsoTimestamp.FromUnixMilliseconds(T0 - 1000);
+        _window = [stored];
 
         var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","insulin":2,"carbs":20}""");
 
         answer.Should().ContainSingle().Which.Written.Should().BeFalse();
         _treatments.Verify(t => t.UpdateTreatmentAsync(
-            "s", It.Is<Treatment>(moved => moved.Mills == T0), It.IsAny<CancellationToken>()), Times.Once);
+            "s", It.Is<Treatment>(moved => moved.Mills == T0 && moved.Created_at == At), It.IsAny<CancellationToken>()), Times.Once);
         _created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Of_two_similar_treatments_the_oldest_is_matched()
+    {
+        _window =
+        [
+            Stored("5f0c0000000000000000000b", T0 + 1000, "Meal Bolus", carbs: 20),
+            Stored("5f0c0000000000000000000a", T0 - 1000, "Meal Bolus", carbs: 20),
+        ];
+
+        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","carbs":20}""");
+
+        answer.Should().ContainSingle().Which.Document["_id"]!.GetValue<string>().Should().Be("5f0c0000000000000000000a");
+    }
+
+    [Fact]
+    public async Task A_treatment_with_another_NSCLIENT_ID_is_not_similar_whatever_else_it_shares()
+    {
+        _window = [Stored("s", T0 - 1000, "Meal Bolus", carbs: 20, nsClientId: "n1")];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","carbs":20,"NSCLIENT_ID":"n2"}""");
+
+        _created.Should().ContainSingle();
     }
 
     [Fact]
@@ -274,6 +300,17 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_treatment_the_user_deleted_blocks_its_resend_with_another_amount()
+    {
+        _deleted = [Stored("s", T0, "Correction Bolus", insulin: 2, nsClientId: "n1")];
+        _treatments.Setup(t => t.IsTreatmentDeletedByUserAsync("s", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Correction Bolus","insulin":1,"NSCLIENT_ID":"n1"}""");
+
+        _created.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_deleted_treatment_the_user_did_not_delete_does_not_block_a_resend()
     {
         _deleted = [Stored("s", T0, "Note", nsClientId: "n1")];
@@ -286,7 +323,7 @@ public class TreatmentSocketCollectionTests
     [Fact]
     public async Task A_treatment_whose_id_is_already_stored_stores_nothing()
     {
-        _treatments.Setup(t => t.GetTreatmentByIdAsync("known", It.IsAny<CancellationToken>()))
+        _treatments.Setup(t => t.GetTreatmentToEditAsync("known", It.IsAny<CancellationToken>()))
             .ReturnsAsync(Stored("known", T0 - 60_000, "Note"));
 
         var answer = await Add($$"""{"_id":"known","created_at":"{{At}}","eventType":"Note"}""");
@@ -331,7 +368,7 @@ public class TreatmentSocketCollectionTests
     {
         var stored = Stored(StoredId, T0, "Note");
         stored.DataSource = "loop-connector";
-        _treatments.Setup(t => t.GetTreatmentByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _treatments.Setup(t => t.GetTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _window = [stored];
 
         var found = await _collection.FindAsync(StoredId, CancellationToken.None);
@@ -413,9 +450,15 @@ public class TreatmentSocketCollectionTests
     [InlineData("\"carbs\":0", false)]
     [InlineData("\"percent\":-50", true)]
     [InlineData("\"duration\":30", true)]
+    [InlineData("\"insulin\":2", true)]
+    [InlineData("\"insulin\":1", false)]
+    [InlineData("\"absolute\":0.8", true)]
+    [InlineData("\"absolute\":0.5", false)]
     public async Task A_similar_treatment_has_each_nonzero_amount_the_new_one_sends(string amount, bool stores)
     {
         var stored = Stored("s", T0 - 1000, "Temp Basal", carbs: 20);
+        stored.Insulin = 1;
+        stored.Absolute = 0.5;
         stored.Percent = -20;
         stored.Duration = 60;
         _window = [stored];
@@ -430,7 +473,7 @@ public class TreatmentSocketCollectionTests
     private async Task<bool> Change(Treatment stored, string set = "{}", params string[] unset)
     {
         _treatments
-            .Setup(t => t.GetTreatmentByIdAsync(stored.Id!, It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetTreatmentToEditAsync(stored.Id!, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
 
         return await _collection.ChangeAsync(
@@ -561,7 +604,7 @@ public class TreatmentSocketCollectionTests
     private async Task<string> Through(LegacySocketEvent socketEvent, Treatment stored, string data)
     {
         _treatments
-            .Setup(t => t.GetTreatmentByIdAsync(stored.Id!, It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetTreatmentToEditAsync(stored.Id!, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         var service = new LegacySocketWriteService(
             [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
@@ -582,7 +625,7 @@ public class TreatmentSocketCollectionTests
         var changedSince = PreBolusCarbHalf();
         changedSince.Notes = "changed since";
         _treatments
-            .SetupSequence(t => t.GetTreatmentByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .SetupSequence(t => t.GetTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(read)
             .ReturnsAsync(changedSince);
         var service = new LegacySocketWriteService(
@@ -597,7 +640,7 @@ public class TreatmentSocketCollectionTests
 
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
         (_saved!.Notes, _saved.Carbs).Should().Be(("before", 25.0));
-        _treatments.Verify(t => t.GetTreatmentByIdAsync(StoredId, It.IsAny<CancellationToken>()), Times.Once);
+        _treatments.Verify(t => t.GetTreatmentToEditAsync(StoredId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

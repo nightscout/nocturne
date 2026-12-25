@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatGlucose, timeAgo, trendArrow } from "./format.js";
+import { formatGlucose, readingText, timeAgo, trendArrow } from "./format.js";
 
 describe("formatGlucose", () => {
   it("formats mg/dL as a whole number and mmol/L to one decimal", () => {
@@ -54,5 +54,17 @@ describe("trendArrow", () => {
     for (const direction of ["None", "NotComputable", "RateOutOfRange", "Wat"]) {
       expect(trendArrow(direction)).not.toContain(direction);
     }
+  });
+});
+
+describe("readingText", () => {
+  it.each([
+    [{ mgdl: 401, direction: "Flat" }, "401 mg/dL ->"],
+    [{ mgdl: 401, direction: "Flat", outsideSensorRange: "Above" }, "HIGH"],
+    [{ mgdl: 401, direction: "SingleUp", outsideSensorRange: "Above" }, "HIGH ^"],
+    [{ mgdl: 39, outsideSensorRange: "Below" }, "LOW"],
+    [{ mgdl: 100 }, "100 mg/dL"],
+  ])("writes %o as %s", (reading, text) => {
+    expect(readingText(reading, "mg/dL")).toBe(text);
   });
 });

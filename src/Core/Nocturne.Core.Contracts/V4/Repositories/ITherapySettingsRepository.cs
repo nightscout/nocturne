@@ -18,14 +18,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IV4Repository{T}"/>
 public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySettings>
 {
-    /// <summary>Retrieve a page of <see cref="TherapySettings"/> records filtered by time range, device, and source.</summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
+    /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<TherapySettings>> GetAsync(
         DateTime? from,
         DateTime? to,
@@ -63,18 +56,14 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// or, when <paramref name="descending"/> is <c>false</c>, in the reverse of that order, each as
     /// its live rows, one per named store.
     /// </summary>
-    /// <param name="limit">Maximum number of documents to return.</param>
-    /// <param name="offset">Number of documents to skip.</param>
-    /// <param name="descending">Whether the newest document comes first.</param>
     Task<IReadOnlyList<IReadOnlyList<TherapySettings>>> GetDocumentsAsync(
         int limit, int offset, bool descending, CancellationToken ct = default);
 
     /// <summary>
-    /// The live rows of the profile document <paramref name="documentId"/>, one per named store,
+    /// The live rows of the profile document whose <c>_id</c> is <paramref name="documentId"/>, one per named store,
     /// resolved as <see cref="TherapySettings.DocumentIdOf"/> reads them and leaving out profile-switch
     /// snapshots.
     /// </summary>
-    /// <param name="documentId">The document's <c>_id</c>.</param>
     Task<IReadOnlyList<TherapySettings>> GetDocumentRowsAsync(string documentId, CancellationToken ct = default);
 
     /// <summary>
@@ -109,7 +98,6 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// <see cref="GetDocumentRowsAsync(string, CancellationToken)"/> for each of
     /// <paramref name="documentIds"/>, in one query. A document with no live row is absent.
     /// </summary>
-    /// <param name="documentIds">The documents' <c>_id</c> values.</param>
     /// <returns>The rows keyed by the document's id under <see cref="Models.LegacyIdCase.Stored"/>, which finds a row not yet lower-cased.</returns>
     Task<IReadOnlyDictionary<string, IReadOnlyList<TherapySettings>>> GetDocumentRowsAsync(
         IReadOnlyCollection<string> documentIds, CancellationToken ct = default);
@@ -137,7 +125,6 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// Makes the row <paramref name="id"/> the tenant's only <see cref="TherapySettings.IsDefault"/> row,
     /// or clears the flag on every row when <paramref name="id"/> is <c>null</c>.
     /// </summary>
-    /// <param name="id">The therapy settings row to flag, or <c>null</c> for none.</param>
     Task SetDefaultAsync(Guid? id, CancellationToken ct = default);
 
     /// <summary>
@@ -153,6 +140,8 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
 /// Whether the row came from a legacy profile document, which carries all of its stores, rather than
 /// being written on its own through the V4 API.
 /// </param>
+/// <param name="ProfileName">The name of the store.</param>
+/// <param name="Timestamp">See <see cref="IV4Record.Timestamp"/>.</param>
 /// <param name="IsDefault">See <see cref="TherapySettings.IsDefault"/>.</param>
 /// <param name="DocumentDefault">See <see cref="TherapySettings.DocumentDefaultProfile"/>.</param>
 public sealed record ProfileStoreRow(

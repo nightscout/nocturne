@@ -32,6 +32,8 @@
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import ClinicalInsights from "#lib/components/reports/ClinicalInsights.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { TextureSwatch } from "@nocturne/charts/print";
   import { TargetStatus } from "@nocturne/api-client";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
@@ -181,6 +183,8 @@
           },
         ]}
       />
+
+      <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
 
       <!-- Primary Metrics Grid -->
       <div class="grid grid-cols-1 @2xl:grid-cols-2 @4xl:grid-cols-3 gap-6">
@@ -444,17 +448,21 @@
             <dl class="m-0 divide-y divide-border text-sm">
               {#each
                 [
-                  { label: "Average", value: stats?.mean },
-                  { label: "Median", value: stats?.median },
-                  { label: "Lowest", value: stats?.min },
-                  { label: "Highest", value: stats?.max },
-                ] as { label, value } (label)
+                  { label: "Average", value: stats?.mean, side: undefined },
+                  { label: "Median", value: stats?.median, side: undefined },
+                  { label: "Lowest", value: stats?.min, side: stats?.minOutsideSensorRange },
+                  { label: "Highest", value: stats?.max, side: stats?.maxOutsideSensorRange },
+                ] as { label, value, side } (label)
               }
                 <div class="flex items-baseline justify-between py-2">
                   <dt class="text-muted-foreground">{label}</dt>
                   <dd class="m-0 font-semibold tabular-nums">
-                    {bgOr(value)}
-                    <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
+                    {#if side && value != null}
+                      {shownGlucose(value, side)}
+                    {:else}
+                      {bgOr(value)}
+                      <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
+                    {/if}
                   </dd>
                 </div>
               {/each}

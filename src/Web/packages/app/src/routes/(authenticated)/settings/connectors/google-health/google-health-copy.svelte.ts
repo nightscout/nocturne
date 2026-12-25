@@ -8,6 +8,7 @@ import {
   type GoogleHealthStatus,
 } from "#lib/api/index.js";
 import { knownSyncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
+import { ownMessage } from "#lib/utils/own-message.js";
 import { plural } from "#lib/utils/plural.js";
 import {
   isGoogleHealthErrorCode,
@@ -25,10 +26,6 @@ const pageErrorMessages = {
   stored_google_configuration_unreadable:
     "The saved connection cannot be read. Configure it again.",
 } satisfies Partial<Record<GoogleHealthErrorCode, string>>;
-
-const pageErrorMessageByCode: ReadonlyMap<string, string> = new Map(
-  Object.entries(pageErrorMessages)
-);
 
 /**
  * The reason a code travels as in a health write, or null for a code that is only ever a request
@@ -85,9 +82,7 @@ export function errorMessage(code: string): string {
 
 export function knownErrorMessage(code: string): string | undefined {
   if (!isGoogleHealthErrorCode(code)) return undefined;
-  const pageMessage = pageErrorMessageByCode.get(code);
-  if (pageMessage !== undefined) return pageMessage;
-  return knownSyncReasonText(codeReasons[code]);
+  return ownMessage(pageErrorMessages, code) ?? knownSyncReasonText(codeReasons[code]);
 }
 
 const notices = {
@@ -131,9 +126,7 @@ const connectionOutcomes: Record<string, string> = {
 
 /** Why the sign-in redirect came back without connecting, or undefined for any other value. */
 export function connectionOutcome(outcome: string): string | undefined {
-  return Object.hasOwn(connectionOutcomes, outcome)
-    ? connectionOutcomes[outcome]
-    : knownErrorMessage(outcome);
+  return ownMessage(connectionOutcomes, outcome) ?? knownErrorMessage(outcome);
 }
 
 const categoryLabels: Record<GoogleHealthCategoryKind, string> = {
