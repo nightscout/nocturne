@@ -144,7 +144,10 @@ public class AidSystemMetricsReaderTests
         var clock = await DeviceDateClockDoubles.Timeline("America/Los_Angeles").ResolveAsync(CancellationToken.None);
         PatientDevice Ended(DeviceCategory category) => new()
         {
-            Id = Guid.CreateVersion7(), DeviceCategory = category, Model = "Named", EndDate = new DateOnly(2025, 12, 10),
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = category,
+            Model = "Named",
+            EndDate = new DateOnly(2025, 12, 10),
         };
         var records = new AidSystemMetricsRecords(
             [Ended(DeviceCategory.InsulinPump), Ended(DeviceCategory.CGM)], [], [], null, null, null, null);

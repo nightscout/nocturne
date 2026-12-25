@@ -620,6 +620,32 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         await OneRunSinceAsync(entry.Timestamp, entry.Id);
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(480)]
+    public async Task A_merge_joins_no_change_to_a_deleted_one_that_nothing_else_describes(int secondsAfter)
+    {
+        var deleted = await ApartAsync(Recorded(DeviceEventType.SiteChange, ChangedAt));
+        await Events(reacts: false).DeleteAsync(deleted.Id, WriteOrigin.Live);
+        await ApartAsync(Recorded(DeviceEventType.SiteChange, ChangedAt.AddSeconds(secondsAfter)));
+
+        (await DeduplicationModules.Reconciler(_contexts, reactor: Trigger()).MergeAllAsync(RecordType.DeviceEvent, default))
+            .Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_merge_gives_the_run_to_an_entry_that_replaces_a_deleted_one()
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var mistaken = await Events().CreateAsync(Entry(20), WriteOrigin.Live);
+        await Events().DeleteAsync(mistaken.Id, WriteOrigin.Live);
+        var entry = await ApartAsync(Entry(10));
+
+        await MergeAsync();
+
+        await OneRunSinceAsync(entry.Timestamp, entry.Id);
+    }
+
     private Task EndsOnSensorStopAsync() =>
         SetDefinitionAsync(d => (d.TriggerEventTypes, d.EndEventTypes) = ("""["Sensor Start"]""", """["Sensor Stop"]"""));
 

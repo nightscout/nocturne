@@ -125,17 +125,18 @@ public class V4RecordHeaderMappingTests
     }
 
     [Fact]
-    public void APumpClockWithNoZone_TakesTheOffsetWrittenInTheTimestamp()
+    public void APumpClockWithNoZone_KeepsThePumpsOwnOffset_WhereThePhoneIsInAnotherZone()
     {
         var method = typeof(PumpSnapshotController).GetMethod("MapToModel", BindingFlags.Static | BindingFlags.NonPublic)!;
 
         var model = (PumpSnapshot)method.Invoke(null, [new UpsertPumpSnapshotRequest
         {
-            Timestamp = new DateTimeOffset(2026, 12, 10, 20, 0, 0, TimeSpan.FromHours(-8)),
-            Clock = "2026-12-10T19:20:00",
+            Timestamp = new DateTimeOffset(2026, 12, 10, 20, 0, 0, TimeSpan.FromHours(-7)),
+            Clock = "2026-12-10T19:00:00",
         }])!;
 
-        model.Clock.Should().Be("2026-12-10T19:20:00.000-08:00", "the clock is 40 minutes late, not in another zone");
+        model.Clock.Should().Be("2026-12-10T19:00:00.000-08:00");
+        model.UtcOffset.Should().Be(-420);
     }
 
     [Fact]

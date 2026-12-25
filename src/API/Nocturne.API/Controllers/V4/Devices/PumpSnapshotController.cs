@@ -89,7 +89,7 @@ public class PumpSnapshotController(IPumpSnapshotRepository repo, IPumpModeFolde
         Suspended = request.Suspended,
         PumpStatus = request.PumpStatus,
         PumpMode = request.PumpMode,
-        Clock = PumpClockZone.Named(request.Clock, request.Timestamp, request.UtcOffset ?? request.Timestamp.WrittenOffsetMinutes()),
+        Clock = PumpClockZone.Named(request.Clock, request.Timestamp, request.UtcOffset),
         Iob = request.Iob,
         BolusIob = request.BolusIob,
         AdditionalProperties = request.AdditionalProperties,

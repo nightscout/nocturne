@@ -251,9 +251,11 @@ describe("EntryEditDialog saves", () => {
   });
 
   describe.each([
-    ["America/Los_Angeles", -480],
-    ["Australia/Adelaide", 630],
-  ])("in %s", (timezoneId, utcOffset) => {
+    ["America/Los_Angeles", Date.UTC(2025, 11, 11, 4), -480],
+    ["America/Los_Angeles", Date.UTC(2025, 6, 11, 4), -420],
+    ["Australia/Adelaide", Date.UTC(2025, 11, 11, 4), 630],
+    ["Australia/Adelaide", Date.UTC(2025, 6, 11, 4), 570],
+  ])("in %s at %i", (timezoneId, initialMills, utcOffset) => {
     beforeEach(async () => {
       await cdp().send("Emulation.setTimezoneOverride", { timezoneId });
     });
@@ -262,11 +264,10 @@ describe("EntryEditDialog saves", () => {
     });
 
     it("sends the UTC offset at the time of each new record", async () => {
-      const winter = Date.UTC(2025, 11, 11, 4);
       await render(EntryEditDialog, {
         open: true,
         entry: null,
-        initialMills: winter,
+        initialMills,
         onClose: () => {},
       });
       for (const name of ["BG checks", "Notes", "Device events", "Long-acting injection"]) {
@@ -281,7 +282,7 @@ describe("EntryEditDialog saves", () => {
       for (const kind of ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]) {
         await vi.waitFor(() => expect(handlers[`${kind}.create`], kind).toHaveBeenCalledOnce());
         expect(handlers[`${kind}.create`].mock.calls[0][0], kind).toMatchObject({
-          timestamp: new Date(winter).toISOString(),
+          timestamp: new Date(initialMills).toISOString(),
           utcOffset,
         });
       }

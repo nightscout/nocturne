@@ -228,6 +228,25 @@ internal static class DuplicateMatching
     }
 
     /// <summary>
+    /// Whether a merge would join a device change to a group that holds only deleted ones, which describes no change
+    /// any more. Linking matches no deleted record, so it never makes that join; a record written again still rejoins.
+    /// </summary>
+    internal static bool JoinsOnlyDeletedChanges(
+        RecordType recordType,
+        IReadOnlyList<LinkedRecordTypes.GroupMember> members,
+        IReadOnlyList<LinkedRecordTypes.GroupMember> others,
+        IReadOnlyDictionary<Guid, RecordInfo> info)
+    {
+        bool AllDeleted(IReadOnlyList<LinkedRecordTypes.GroupMember> group) =>
+            group.All(m => info.TryGetValue(m.RecordId, out var record) && record.IsDeleted);
+
+        return recordType == RecordType.DeviceEvent
+            && (AllDeleted(members) || AllDeleted(others))
+            && !members.Any(m => info.TryGetValue(m.RecordId, out var first)
+                && others.Any(o => info.TryGetValue(o.RecordId, out var second) && first.IsWrittenAgainAs(second)));
+    }
+
+    /// <summary>
     /// The sources of the <paramref name="members"/> that hold their source against
     /// <paramref name="record"/>: every source but the record's own, and that one when
     /// <see cref="HoldsSourceAgainst"/>.

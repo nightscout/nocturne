@@ -51,6 +51,8 @@ public sealed class DeviceRangeEdgeTests : IDisposable
     [InlineData(Adelaide, null, "2025-12-11", "2025-12-11T13:30Z", "2025-12-11T20:00Z", false)]
     [InlineData(Adelaide, null, "2025-12-11", "2025-12-11T13:00Z", "2025-12-11T20:00Z", true)]
     [InlineData(null, "2025-12-10", "2025-12-10", "2025-12-10T23:59Z", "2025-12-11T05:00Z", true)]
+    [InlineData(Adelaide, "0001-01-01", "9999-12-31", "2025-12-10T14:00Z", "2025-12-10T20:00Z", true)]
+    [InlineData(LosAngeles, "0001-01-01", "9999-12-31", "2025-12-10T14:00Z", "2025-12-10T20:00Z", true)]
     [InlineData(null, null, null, "0001-01-01T00:00Z", "9999-12-31T23:59Z", true)]
     public async Task ADeviceIsInUse_InTheHoursOfItsLocalDays(
         string? zone, string? start, string? end, string from, string to, bool inUse)

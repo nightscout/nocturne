@@ -569,6 +569,8 @@ public sealed class DuplicateReconciler(
             if (rootMembers?.GetValueOrDefault(ra) is not { } membersA
                 || rootMembers.GetValueOrDefault(rb) is not { } membersB)
                 return false;
+            if (JoinsOnlyDeletedChanges(recordType, membersA, membersB, info))
+                return true;
             foreach (var b in membersB)
             {
                 if (RefusesTightJoin(recordType, b, membersA, info))
@@ -775,6 +777,9 @@ public sealed class DuplicateReconciler(
                     {
                         continue;
                     }
+
+                    if (JoinsOnlyDeletedChanges(recordType, membersOfRoot, membersOfPartner, info))
+                        continue;
 
                     var rootSources = membersOfRoot.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     var partnerSources = membersOfPartner.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);

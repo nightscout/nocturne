@@ -415,7 +415,8 @@ public sealed class TrackerService(
     /// <summary>
     /// Takes back the runs <paramref name="succession"/> completed that a copy of the same change had started: a
     /// change advances a tracker once, and the run a person started by hand is the one that stays, also when the copy
-    /// outranks the start's own event <paramref name="startEventId"/> (<see cref="TrackerTriggerService"/>). The run the copy had replaced then ends at the start instead.
+    /// outranks the start's own event <paramref name="startEventId"/> (<see cref="TrackerTriggerService"/>). The run the
+    /// copy had replaced then ends at the start instead.
     /// </summary>
     /// <remarks>
     /// It comes after the start, since which events describe the same change is known only once the start's event is

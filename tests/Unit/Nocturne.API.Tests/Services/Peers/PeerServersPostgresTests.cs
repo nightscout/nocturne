@@ -421,7 +421,9 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var (_, thirdKey) = PeerJws.GenerateKey();
         _network.Serve("https://third.example", new PeerIdentityDocument
         {
-            Address = "https://third.example", ProtocolVersions = [1], Keys = [thirdKey],
+            Address = "https://third.example",
+            ProtocolVersions = [1],
+            Keys = [thirdKey],
         });
         var third = (await _person.PinAsync("https://third.example")).Peer!;
 
@@ -494,8 +496,16 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var now = _home.Clock.GetUtcNow();
         var claims = new PeerRequestClaims
         {
-            Iss = _person.Address, Aud = _home.Address, Iat = now.ToUnixTimeSeconds(), Exp = now.ToUnixTimeSeconds() + 60,
-            Jti = "forged", Ver = 1, Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body), ContentType = Json,
+            Iss = _person.Address,
+            Aud = _home.Address,
+            Iat = now.ToUnixTimeSeconds(),
+            Exp = now.ToUnixTimeSeconds() + 60,
+            Jti = "forged",
+            Ver = 1,
+            Method = "POST",
+            Path = Path,
+            BodySha256 = PeerRequestClaims.Hash(Body),
+            ContentType = Json,
         };
 
         var underItsOwnName = PeerJws.Sign(strangerPrivate, strangerPublic.Kid, PeerProtocol.RequestTokenType, claims);
@@ -528,8 +538,16 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var now = _home.Clock.GetUtcNow().ToUnixTimeSeconds();
         var good = new PeerRequestClaims
         {
-            Iss = _person.Address, Aud = _home.Address, Iat = now, Exp = now + 60, Jti = "one", Ver = 1,
-            Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body), ContentType = Json,
+            Iss = _person.Address,
+            Aud = _home.Address,
+            Iat = now,
+            Exp = now + 60,
+            Jti = "one",
+            Ver = 1,
+            Method = "POST",
+            Path = Path,
+            BodySha256 = PeerRequestClaims.Hash(Body),
+            ContentType = Json,
         };
 
         Task<PeerRequestVerification> Verify(PeerRequestClaims claims) => _home.VerifyAsync(Inbound(
@@ -1306,7 +1324,8 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             PeerSuspensionReason.KeyChanged, "a retired key announces nothing, so the third key is one nothing in use announced");
         (await _home.ReviewAsync(peer.Id)).Review.Should().BeEquivalentTo(new
         {
-            UnannouncedKeyIds = new[] { third.Kid }, RetiredKeyIds = new[] { first.Kid },
+            UnannouncedKeyIds = new[] { third.Kid },
+            RetiredKeyIds = new[] { first.Kid },
         });
 
         (await _home.ReinstateAsync(peer.Id, [first.Kid, third.Kid])).Peer!.Keys.Should().BeEquivalentTo([first, third]);
@@ -2440,7 +2459,10 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         return (
             new PeerIdentityDocument
             {
-                Address = _person.Address, ProtocolVersions = [1], Keys = [from.Public], KeyAnnouncements = announcements,
+                Address = _person.Address,
+                ProtocolVersions = [1],
+                Keys = [from.Public],
+                KeyAnnouncements = announcements,
             },
             from);
     }
@@ -2573,8 +2595,16 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var now = _home.Clock.GetUtcNow().ToUnixTimeSeconds();
         return PeerJws.Sign(privateKey, keyId, PeerProtocol.RequestTokenType, new PeerRequestClaims
         {
-            Iss = _person.Address, Aud = _home.Address, Iat = now, Exp = now + 60, Jti = Guid.CreateVersion7().ToString(),
-            Ver = 1, Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body), ContentType = Json,
+            Iss = _person.Address,
+            Aud = _home.Address,
+            Iat = now,
+            Exp = now + 60,
+            Jti = Guid.CreateVersion7().ToString(),
+            Ver = 1,
+            Method = "POST",
+            Path = Path,
+            BodySha256 = PeerRequestClaims.Hash(Body),
+            ContentType = Json,
         });
     }
 
