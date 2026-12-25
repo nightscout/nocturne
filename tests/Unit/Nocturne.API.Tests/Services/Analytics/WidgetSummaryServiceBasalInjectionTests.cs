@@ -74,6 +74,7 @@ public class WidgetSummaryServiceBasalInjectionTests
         var service = new WidgetSummaryService(
             entries.Object,
             Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             TestIobCobReader.Empty(),
             delivery,
             CurrentBasalReaders.Over(delivery),
