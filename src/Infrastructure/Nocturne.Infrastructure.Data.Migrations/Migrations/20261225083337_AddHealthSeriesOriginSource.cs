@@ -12,7 +12,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// The index builds end the transaction, so a process killed in one runs the whole migration again on the next boot,
     /// and a column is added only where it is missing.
     /// </remarks>
-    [OverlapSafe]
+    [OverlapSafe("It adds two nullable columns an older version neither reads nor writes, and two indexes built concurrently.")]
     public partial class AddHealthSeriesOriginSource : Migration
     {
         /// <inheritdoc />

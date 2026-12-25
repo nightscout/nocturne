@@ -13,9 +13,10 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// <inheritdoc cref="IHealthSourceRepository"/>
 /// <remarks>
 /// A heart rate series can hold millions of rows, so neither read scans it. Both step through the index on tenant,
-/// source and time: from one source name to the next, and to the first record of each day. PostgreSQL does not take
-/// <c>IS NULL</c> for one value of the index, so <c>min</c> over the records with no source would walk the tenant's
-/// whole history; an order that names the source as well stops at the first row. The copies of another Nocturne instance
+/// source and time: from one source name to the next, and to the first record of each day. <c>min</c> over the
+/// records of one source would walk the tenant's history by time until it meets one, so each end is read in an order that
+/// names the source as well, which stops at the first row of the index. An equality or a <c>min</c> would let PostgreSQL
+/// drop the source from that order; <c>BETWEEN</c> and <c>IS NULL</c> do not. The copies of another Nocturne instance
 /// are read by their origin through an index of their own, which PostgreSQL takes only for a query that names their data
 /// source as a literal.
 /// </remarks>
@@ -46,8 +47,12 @@ public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) :
             ),
             extents AS (
                 SELECT named.data_source,
-                       (SELECT min(c.timestamp) FROM {{table}} c WHERE LIVE_ROWS(c) AND c.data_source = named.data_source) AS oldest,
-                       (SELECT max(d.timestamp) FROM {{table}} d WHERE LIVE_ROWS(d) AND d.data_source = named.data_source) AS newest
+                       (SELECT c.timestamp FROM {{table}} c
+                        WHERE LIVE_ROWS(c) AND c.data_source BETWEEN named.data_source AND named.data_source
+                        ORDER BY c.data_source DESC, c.timestamp LIMIT 1) AS oldest,
+                       (SELECT d.timestamp FROM {{table}} d
+                        WHERE LIVE_ROWS(d) AND d.data_source BETWEEN named.data_source AND named.data_source
+                        ORDER BY d.data_source, d.timestamp DESC LIMIT 1) AS newest
                 FROM named WHERE named.data_source <> {{Copied}}
                 UNION ALL
                 SELECT NULL,
@@ -57,10 +62,14 @@ public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) :
                         ORDER BY f.data_source, f.timestamp DESC LIMIT 1)
                 UNION ALL
                 SELECT {{Copied}} || '/' || origins.origin_source,
-                       (SELECT min(i.timestamp) FROM {{table}} i
-                        WHERE LIVE_ROWS(i) AND i.data_source = {{Copied}} AND i.origin_source = origins.origin_source),
-                       (SELECT max(j.timestamp) FROM {{table}} j
-                        WHERE LIVE_ROWS(j) AND j.data_source = {{Copied}} AND j.origin_source = origins.origin_source)
+                       (SELECT i.timestamp FROM {{table}} i
+                        WHERE LIVE_ROWS(i) AND i.data_source = {{Copied}}
+                          AND i.origin_source BETWEEN origins.origin_source AND origins.origin_source
+                        ORDER BY i.origin_source DESC, i.timestamp LIMIT 1),
+                       (SELECT j.timestamp FROM {{table}} j
+                        WHERE LIVE_ROWS(j) AND j.data_source = {{Copied}}
+                          AND j.origin_source BETWEEN origins.origin_source AND origins.origin_source
+                        ORDER BY j.origin_source, j.timestamp DESC LIMIT 1)
                 FROM origins WHERE origins.origin_source IS NOT NULL
                 UNION ALL
                 SELECT {{Copied}},

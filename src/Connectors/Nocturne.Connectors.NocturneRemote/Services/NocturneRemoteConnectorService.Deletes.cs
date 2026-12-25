@@ -136,7 +136,11 @@ public partial class NocturneRemoteConnectorService
         IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, SyncRequest request,
         PatientLinks links, NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
     {
-        if (Recorrecting || crawled.All(type => type.IsFirst) || Publisher is not { IsAvailable: true } publisher)
+        // The foods are read whole each time, so they say nothing about whether the run is a first one.
+        var resumed = crawled.Any(type => type.Type != SyncDataType.Food)
+            ? crawled.Any(type => type.Type != SyncDataType.Food && !type.IsFirst)
+            : crawled.Count > 0;
+        if (Recorrecting || !resumed || Publisher is not { IsAvailable: true } publisher)
             return;
 
         var now = Clock.GetUtcNow().UtcDateTime;
