@@ -73,7 +73,9 @@ export function summarizeCondition(
     case "sustained": {
       const p = node.sustained;
       if (!p) return "";
-      return withDuration(summarizeCondition(p.child, ctx), p.minutes);
+      const summary = summarizeCondition(p.child, ctx);
+      const isGroup = (p.child.composite?.conditions.length ?? 0) > 1;
+      return withDuration(isGroup ? `(${summary})` : summary, p.minutes);
     }
     case "threshold": {
       const p = node.threshold;

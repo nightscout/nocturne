@@ -5,5 +5,5 @@ namespace Nocturne.Core.Contracts.Treatments;
 /// kept in the tenant's rejected uploads; <see cref="Exception.Message"/> is the reason, fit to show
 /// the client.
 /// </summary>
-public sealed class TreatmentRefusedException(string reason, Exception innerException)
+public sealed class TreatmentRefusedException(string reason, Exception? innerException = null)
     : Exception(reason, innerException);

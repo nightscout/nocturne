@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Xunit;
@@ -31,6 +32,6 @@ public class NightscoutWriteBackPauseRegistrationTests
         provider.GetRequiredService<IConnectorWriteBackPauses>().Should().BeSameAs(breaker);
         provider.GetRequiredService<IConnectorWriteBackBreaker>().Should().BeSameAs(breaker);
         provider.GetServices<IConnectorCacheInvalidator>().Should().Contain(breaker);
-        services.Any(d => d.ServiceType == typeof(NightscoutLookups)).Should().Be(connectorEnabled);
+        services.Any(d => d.ServiceType == typeof(RecordLookups)).Should().Be(connectorEnabled);
     }
 }
