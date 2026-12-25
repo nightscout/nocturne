@@ -92,13 +92,13 @@ public class V4WriteScopeGatingTests
         public const string TenantSettingsScope = "tenant administration, gated on tenant.settings";
 
         /// <summary>
-        /// The same tenant-administration gate as <see cref="TenantSettingsScope"/>, enforced in the
-        /// handler because the action also admits the CareLink desktop link token, whose scope is
-        /// outside the OAuth vocabulary and resolves to an empty set — no attribute can express it.
+        /// Who may sign in to CareLink, decided in the handler because no attribute can express it: a
+        /// session needs only connectors.readwrite, another credential tenant.settings, and the desktop
+        /// link token holds a scope outside the OAuth vocabulary that resolves to an empty set.
         /// Every controller filed under this must have a test that drives the real handler, which
         /// <see cref="HandlerGuardedControllers_HaveABehaviouralTest"/> asserts.
         /// </summary>
-        public const string ConnectorHandlerGuard = "tenant.settings enforced in the handler";
+        public const string ConnectorHandlerGuard = "connectors.readwrite of a session, or tenant.settings, enforced in the handler";
 
         /// <summary>
         /// POST whose handler computes and returns: a statistic over the values in the request
@@ -972,7 +972,7 @@ public class V4WriteScopeGatingTests
     [Fact]
     public void HandlerGuardedControllers_HaveABehaviouralTest()
     {
-        // ConnectorConfigurationScopeTests drives Start and Complete through the real handler.
+        // ConnectorConfigurationScopeTests drives every action through the real handler.
         var covered = new[] { "CareLinkConnectController" };
 
         GateExemptControllers

@@ -90,7 +90,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/Analytics/SummaryController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/TreatmentLogController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/ClientDevices/ClientDevicesController.cs"] = (Reads.OwnCredential, "registers the caller's own device"),
-        ["src/API/Nocturne.API/Controllers/V4/Connectors/CareLinkConnectController.cs"] = (Reads.AccessCheck, "gates the sign-in on tenant.settings"),
+        ["src/API/Nocturne.API/Controllers/V4/Connectors/CareLinkConnectController.cs"] = (Reads.AccessCheck, "gates the sign-in on who may set up data sources"),
         ["src/API/Nocturne.API/Controllers/V4/Devices/DeviceEventController.cs"] = (Reads.AccessCheck, "gives a clamped caller no change intervals"),
         ["src/API/Nocturne.API/Controllers/V4/Health/ActivityController.cs"] = (Reads.AccessCheck, "redacts activity the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Health/Oura/OuraController.cs"] = (Reads.AccessCheck, "refuses an import the clamped caller could not read back"),

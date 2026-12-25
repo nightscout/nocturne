@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Authorization;
@@ -11,6 +12,8 @@ using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Extensions;
+using Nocturne.API.Middleware;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
@@ -24,9 +27,10 @@ namespace Nocturne.API.Tests.Authorization;
 /// from and the credentials it presents, so reading them exposes account identifiers and writing
 /// them redirects or silences a CGM feed. Configuration and status take
 /// <see cref="Scope.ConnectorsRead"/> to read and <see cref="Scope.ConnectorsReadWrite"/> to change,
-/// which <see cref="Scope.TenantSettings"/> satisfies; the browser connect ceremony and the separate
-/// webhook and MyFitnessPal settings stay on <see cref="Scope.TenantSettings"/>. The exceptions are
-/// enumerated in <see cref="Ungated"/>.
+/// which <see cref="Scope.TenantSettings"/> satisfies; the separate webhook and MyFitnessPal settings
+/// stay on <see cref="Scope.TenantSettings"/>. The CareLink sign-in takes
+/// <see cref="Scope.ConnectorsReadWrite"/> from a session only. The exceptions are enumerated in
+/// <see cref="Ungated"/>.
 /// </summary>
 /// <remarks>
 /// <see cref="V4WriteScopeGatingTests"/> sweeps the whole V4 plane for a data-category scope and
@@ -38,7 +42,7 @@ namespace Nocturne.API.Tests.Authorization;
 public class ConnectorConfigurationScopeTests
 {
     /// <summary>Reason marker for an action whose gate lives in the handler rather than an attribute.</summary>
-    private const string HandlerGuarded = "enforced in the handler; also admits the desktop link token";
+    private const string HandlerGuarded = "enforced in the handler, which tells a session from an app";
 
     private static readonly Type[] ConnectorScopedSurface =
     [
@@ -74,6 +78,8 @@ public class ConnectorConfigurationScopeTests
 
             ["CareLinkConnectController.Start"] = HandlerGuarded,
             ["CareLinkConnectController.Complete"] = HandlerGuarded,
+            ["CareLinkConnectController.Confirm"] = HandlerGuarded,
+            ["CareLinkConnectController.DesktopToken"] = HandlerGuarded,
         };
 
     [Fact]
@@ -330,50 +336,109 @@ public class ConnectorConfigurationScopeTests
 
     [Theory]
     [InlineData(RoleSeeds.Viewer)]
-    [InlineData(RoleSeeds.Caretaker)]
-    public async Task CareLinkFlow_RefusesASeedRoleWithoutTenantSettings(string role)
-    {
-        var controller = NewCareLinkController(SeedRoleScopes(role), credentialScopes: []);
-
-        (await controller.Start(new CareLinkConnectStartRequest { Server = "EU" }, default))
-            .Result.Should().BeOfType<ScopeForbiddenResult>();
-        (await controller.Complete(new CareLinkConnectCompleteRequest { Code = "c", State = "s" }, default))
-            .Result.Should().BeOfType<ScopeForbiddenResult>();
-    }
+    [InlineData(RoleSeeds.Clinician)]
+    [InlineData(RoleSeeds.Denied)]
+    public async Task CareLinkFlow_RefusesASeedRoleThatSetsUpNoDataSources(string role) =>
+        await ShouldBeRefused(NewCareLinkController(SeedRoleScopes(role)), Scope.ConnectorsReadWrite);
 
     [Fact]
-    public async Task CareLinkFlow_RefusesAReadOnlyGuestSession()
-    {
-        var controller = NewCareLinkController(GuestScopes(), credentialScopes: []);
+    public async Task CareLinkFlow_RefusesAReadOnlyGuestSession() =>
+        await ShouldBeRefused(NewCareLinkController(GuestScopes(), AuthType.Guest), Scope.TenantSettings);
 
-        (await controller.Start(new CareLinkConnectStartRequest { Server = "EU" }, default))
-            .Result.Should().BeOfType<ScopeForbiddenResult>();
-        (await controller.Complete(new CareLinkConnectCompleteRequest { Code = "c", State = "s" }, default))
-            .Result.Should().BeOfType<ScopeForbiddenResult>();
+    [Fact]
+    public async Task CareLinkFlow_RefusesAPublicShare() =>
+        await ShouldBeRefused(
+            NewCareLinkController(Scope.PublicShareScopes, authenticated: false), Scope.ConnectorsReadWrite,
+            mintIsUnauthorized: true);
+
+    /// <summary>
+    /// A Caretaker and an app of theirs hold the same scope, so only the kind of credential tells the
+    /// person from the app.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ConnectorSetupMembershipsOnScopedCredentials))]
+    public async Task CareLinkFlow_RefusesAConnectorsReadWriteCredential(string role, AuthType authType)
+    {
+        var scopes = ScopedCredentialScopes(role, authType, Scope.ConnectorsReadWrite);
+        Scope.Satisfies(scopes, Scope.ConnectorsReadWrite).Should().BeTrue();
+
+        await ShouldBeRefused(NewCareLinkController(scopes, authType), Scope.TenantSettings);
+    }
+
+    public static TheoryData<string, AuthType> PeopleWhoSetUpDataSources() => new()
+    {
+        { RoleSeeds.Caretaker, AuthType.SessionCookie },
+        { RoleSeeds.Caretaker, AuthType.LegacyJwt },
+        { RoleSeeds.Caretaker, AuthType.RemoteSession },
+        { RoleSeeds.Admin, AuthType.SessionCookie },
+        { RoleSeeds.Owner, AuthType.SessionCookie },
+    };
+
+    [Theory]
+    [MemberData(nameof(PeopleWhoSetUpDataSources))]
+    public async Task CareLinkFlow_AdmitsAPersonWhoSetsUpDataSources(string role, AuthType authType)
+    {
+        var controller = NewCareLinkController(SeedRoleScopes(role), authType);
+
+        await ShouldReachTheSignIn(controller);
+        (await controller.DesktopToken(default)).Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Theory]
+    [InlineData(AuthType.OAuthAccessToken)]
+    [InlineData(AuthType.ApiKey)]
+    [InlineData(AuthType.InstanceKey)]
+    public async Task CareLinkFlow_AdmitsACredentialThatHoldsTenantSettings(AuthType authType)
+    {
+        var controller = NewCareLinkController(new HashSet<string> { Scope.FullAccess }, authType);
+
+        await ShouldReachTheSignIn(controller);
+        (await controller.DesktopToken(default)).Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    /// <summary>The desktop token's scope survives no intersection, so its resolved scope set is empty.</summary>
+    [Fact]
+    public async Task CareLinkFlow_AdmitsADesktopLinkTokenWhichCannotMakeAnother()
+    {
+        var controller = NewCareLinkController(
+            new HashSet<string>(), AuthType.OAuthAccessToken, ["connectors:carelink:connect"]);
+
+        await ShouldReachTheSignIn(controller);
+        (await controller.DesktopToken(default)).Result.Should().BeOfType<ScopeForbiddenResult>();
+    }
+
+    private static async Task ShouldBeRefused(
+        CareLinkConnectController controller, string missing, bool mintIsUnauthorized = false)
+    {
+        var refusals = new List<ActionResult?>
+        {
+            (await controller.Start(new CareLinkConnectStartRequest { Server = "EU" }, default)).Result,
+            (await controller.Complete(new CareLinkConnectCompleteRequest { Code = "c", State = "s" }, default)).Result,
+            (await controller.Confirm(new CareLinkConnectConfirmRequest { State = "s", UseAccount = true }, default)).Result,
+            (await controller.Confirm(new CareLinkConnectConfirmRequest { State = "s" }, default)).Result,
+        };
+        var mint = (await controller.DesktopToken(default)).Result;
+        if (mintIsUnauthorized)
+            mint.Should().BeOfType<UnauthorizedResult>();
+        else
+            refusals.Add(mint);
+
+        foreach (var refusal in refusals)
+            refusal.Should().BeOfType<ScopeForbiddenResult>().Which.Scopes.Should().Equal(missing);
     }
 
     /// <summary>
-    /// An administrator and a desktop link token both get past the guard. Asserted by driving each
-    /// action into its own input validation — an unknown region, and a state with no cached flow —
-    /// which is the first thing after the guard and needs no network.
+    /// Drives each action into its own input validation (an unknown region, a state with no cached
+    /// flow), which is the first thing after the guard and needs no network.
     /// </summary>
-    [Fact]
-    public async Task CareLinkFlow_AdmitsAnAdministratorAndADesktopLinkToken()
+    private static async Task ShouldReachTheSignIn(CareLinkConnectController controller)
     {
-        var admin = NewCareLinkController(
-            SeedRoleScopes(RoleSeeds.Admin), credentialScopes: []);
-
-        // The desktop token's scope survives no intersection, so its resolved scope set is empty.
-        var desktop = NewCareLinkController(
-            new HashSet<string>(), credentialScopes: ["connectors:carelink:connect"]);
-
-        foreach (var controller in new[] { admin, desktop })
-        {
-            (await controller.Start(new CareLinkConnectStartRequest { Server = "XX" }, default))
-                .Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
-            (await controller.Complete(new CareLinkConnectCompleteRequest { Code = "c", State = "s" }, default))
-                .Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
-        }
+        (await controller.Start(new CareLinkConnectStartRequest { Server = "XX" }, default))
+            .Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        (await controller.Complete(new CareLinkConnectCompleteRequest { Code = "c", State = "s" }, default))
+            .Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        (await controller.Confirm(new CareLinkConnectConfirmRequest { State = "s", UseAccount = true }, default))
+            .Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────────────────────
@@ -453,31 +518,39 @@ public class ConnectorConfigurationScopeTests
         Scopes = [.. credentialScopes],
     };
 
-    private static DefaultHttpContext NewHttpContext(IReadOnlySet<string> grantedScopes, string[] credentialScopes)
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items["AuthContext"] = NewAuthContext(AuthType.SessionCookie, credentialScopes);
-        httpContext.Items["GrantedScopes"] = grantedScopes;
-        return httpContext;
-    }
-
     private static CareLinkConnectController NewCareLinkController(
-        IReadOnlySet<string> grantedScopes, string[] credentialScopes)
+        IReadOnlySet<string> grantedScopes, AuthType authType = AuthType.SessionCookie,
+        string[]? credentialScopes = null, bool authenticated = true)
     {
-        var tenantAccessor = SettableTenantAccessor.Resolved(Guid.CreateVersion7(), "acme", "Acme");
+        var tenantId = Guid.CreateVersion7();
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLiveSession().AddBaseDomain().BuildServiceProvider(),
+        };
+        httpContext.Request.Scheme = "https";
+        httpContext.Request.Host = new HostString("acme.nocturne.run");
+        httpContext.Items["GrantedScopes"] = grantedScopes;
+        if (authenticated)
+        {
+            var auth = NewAuthContext(authType, credentialScopes ?? []);
+            auth.TenantId = tenantId;
+            auth.SessionId = LiveSession.Id;
+            httpContext.Items["AuthContext"] = auth;
+            new RequestMembership(auth.SubjectId!.Value, tenantId, null).StoreOn(httpContext);
+        }
 
         return new CareLinkConnectController(
             Mock.Of<IConnectorConfigurationService>(),
             new MemoryCache(new MemoryCacheOptions()),
-            tenantAccessor,
-            Mock.Of<IJwtService>(),
+            SettableTenantAccessor.Resolved(tenantId, "acme", "Acme"),
+            Mock.Of<IJwtService>(j => j.GenerateAccessToken(
+                It.IsAny<SubjectInfo>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<Guid?>(),
+                It.IsAny<TimeSpan?>(), It.IsAny<bool>(), It.IsAny<Guid?>()) == "token"),
             NullLoggerFactory.Instance,
             NullLogger<CareLinkConnectController>.Instance)
         {
-            ControllerContext = new ControllerContext
-            {
-                HttpContext = NewHttpContext(grantedScopes, credentialScopes),
-            },
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
     }
 }

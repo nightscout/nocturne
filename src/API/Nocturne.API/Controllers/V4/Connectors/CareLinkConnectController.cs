@@ -21,13 +21,14 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 
 /// <summary>
 /// Connects a CareLink account by pasting a sign-in code. Start a connection to get an authorize URL.
-/// Open that URL, sign in, then complete the connection with the code it returns. A desktop token can
-/// also be issued.
+/// Open that URL, sign in, then complete the sign-in with the code it returns, and confirm the account
+/// it names. A desktop token can also be issued.
 /// </summary>
 /// <remarks>
 /// The user opens the returned authorize URL, signs in and solves the CAPTCHA in their own browser,
-/// then pastes the resulting code back. The server exchanges it (PKCE) for a refresh token and stores
-/// it as the connector secret. This is the only viable interactive flow: headless login is
+/// then pastes the resulting code back. The server exchanges it (PKCE) for a refresh token, and stores
+/// it as the connector secret once the person confirms the account it belongs to: someone who sets up
+/// the sites of several people can be signed in to the wrong one. This is the only viable interactive flow: headless login is
 /// CAPTCHA-blocked, and Medtronic's Auth0 client only allows the <c>com.medtronic.carepartner:/sso</c>
 /// custom-scheme redirect, so no web callback can receive the code.
 /// </remarks>
@@ -36,17 +37,15 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 [Tags("Connectors")]
 [Route("api/v4/connectors/carelink/connect")]
 [Authorize]
-// Completing this flow writes the signed-in CareLink username and country into the tenant's
+// Confirming the account writes the signed-in CareLink username and country into the tenant's
 // connector configuration, which GET returns in the clear. Every demo visitor is the same member,
 // so a visitor who signed in with their real Medtronic account would hand that identifier to every
 // later visitor and pull their CGM data into the shared tenant.
 //
-// ConnectorConfigurationService refuses the write too, and that is what makes the property hold —
-// Complete calls SaveSecretsAsync outside any try/catch and before the configuration write, so the
-// service guard aborts the flow there and nothing is stored. This attribute is about where the
-// refusal lands: it answers 403 at authorization time, before the Medtronic authorization-code
-// exchange, so a visitor is not walked through a CAPTCHA and a sign-in only to have their
-// single-use code burned by a failure at the end.
+// ConnectorConfigurationService refuses that write too, and that is what makes the property hold.
+// This attribute is about where the refusal lands: it answers 403 at authorization time, before the
+// Medtronic authorization-code exchange, so a visitor is not walked through a CAPTCHA and a sign-in
+// only to be refused at the confirmation, with the account name already on the shared screen.
 [DenyDemoSubject]
 public partial class CareLinkConnectController : ControllerBase
 {
@@ -54,12 +53,13 @@ public partial class CareLinkConnectController : ControllerBase
         ConnectorRegistrationAttribute.DeclaredOn(typeof(CareLinkConnectorConfiguration)).ConnectorId;
 
     private static readonly TimeSpan FlowTtl = TimeSpan.FromMinutes(10);
+    private const int MaxUsernameLength = 256;
 
     /// <summary>
     /// Scope carried by a desktop link token. Deliberately outside the OAuth scope vocabulary:
     /// MemberScopeMiddleware intersects member permissions with token scopes, so the resulting
     /// PermissionTrie and granted-scope set are both empty and every permission- or scope-gated
-    /// endpoint denies the token — it reaches nothing beyond the two flow actions below, which
+    /// endpoint denies the token. It reaches only the start, complete and confirm actions, which
     /// recognise it from the credential's own scope list.
     /// </summary>
     private const string DesktopTokenScope = "connectors:carelink:connect";
@@ -92,14 +92,37 @@ public partial class CareLinkConnectController : ControllerBase
     private sealed record FlowState(
         string CodeVerifier, string ClientId, string TokenUrl, string RedirectUri, string? Audience, string Server);
 
+    /// <summary>
+    /// A finished sign-in held between complete and confirm, keyed as <see cref="FlowState"/> is.
+    /// <paramref name="Username"/> is null when CareLink did not give the account name.
+    /// </summary>
+    private sealed record SignedInAccount(
+        CareLinkAuthFlowService.AuthResult Tokens, string Server, string? Username, string? Country)
+    {
+        private int _taken;
+
+        /// <summary>
+        /// Whether this caller is the first to answer. The cache cannot tell two requests that read the
+        /// entry together apart.
+        /// </summary>
+        public bool TryTake() => Interlocked.Exchange(ref _taken, 1) == 0;
+
+        public void Release() => Volatile.Write(ref _taken, 0);
+    }
+
+    private const string ExpiredDetail = "Sign-in session expired or not found. Start the connect flow again.";
+
     private string CacheKey(string state) => $"carelink-oauth:{_tenantAccessor.Context?.TenantId}:{state}";
+
+    private string ConfirmationKey(string state) =>
+        $"carelink-oauth-confirm:{_tenantAccessor.Context?.TenantId}:{state}";
 
     /// <summary>
     /// Begins the connect flow: builds the Auth0 authorize URL and stashes the PKCE verifier server-side.
     /// The client opens <c>AuthorizeUrl</c> in a new tab.
     /// </summary>
     [HttpPost("start")]
-    [ScopeDecidedBy(typeof(CareLinkConnectController), nameof(CanConfigureConnectors))]
+    [ScopeDecidedBy(typeof(CareLinkConnectController), nameof(MaySignIn))]
     [RemoteCommand]
     [ProducesResponseType(typeof(CareLinkConnectStartResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -107,14 +130,14 @@ public partial class CareLinkConnectController : ControllerBase
     public async Task<ActionResult<CareLinkConnectStartResponse>> Start(
         [FromBody] CareLinkConnectStartRequest request, CancellationToken ct)
     {
-        if (!CanConfigureConnectors())
-            return this.ForbiddenForScope(Scope.TenantSettings);
+        if (!MaySignIn())
+            return SignInForbidden();
 
         var server = string.IsNullOrWhiteSpace(request.Server) ? "EU" : request.Server.Trim().ToUpperInvariant();
         if (server != "EU" && server != "US")
             return this.BadRequestProblem("Server must be 'EU' or 'US'.");
 
-        using var flow = new CareLinkAuthFlowService(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
+        using var flow = CreateAuthFlow();
         var authorize = await flow.BuildAuthorizeUrlAsync(server, ct);
         if (authorize == null)
             return this.BadRequestProblem("Could not start CareLink sign-in. Please try again.");
@@ -132,20 +155,20 @@ public partial class CareLinkConnectController : ControllerBase
     }
 
     /// <summary>
-    /// Completes the connect flow: exchanges the pasted code for a refresh token and stores it as the
-    /// connector secret. Returns the discovered username/country for auto-filling the config form.
+    /// Finishes the sign-in: exchanges the pasted code for a refresh token and reads the name of the
+    /// account it belongs to. Stores nothing in the site; <see cref="Confirm"/> does.
     /// </summary>
     [HttpPost("complete")]
-    [ScopeDecidedBy(typeof(CareLinkConnectController), nameof(CanConfigureConnectors))]
-    [RemoteCommand(Invalidates = ["Configuration_GetConfiguration", "Configuration_GetAllConnectorStatus"])]
+    [ScopeDecidedBy(typeof(CareLinkConnectController), nameof(MaySignIn))]
+    [RemoteCommand]
     [ProducesResponseType(typeof(CareLinkConnectCompleteResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<CareLinkConnectCompleteResponse>> Complete(
         [FromBody] CareLinkConnectCompleteRequest request, CancellationToken ct)
     {
-        if (!CanConfigureConnectors())
-            return this.ForbiddenForScope(Scope.TenantSettings);
+        if (!MaySignIn())
+            return SignInForbidden();
 
         if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.State))
             return this.BadRequestProblem("Both code and state are required.");
@@ -154,9 +177,9 @@ public partial class CareLinkConnectController : ControllerBase
         var code = ExtractCode(request.Code.Trim());
 
         if (!_cache.TryGetValue(CacheKey(request.State), out FlowState? flowState) || flowState == null)
-            return this.BadRequestProblem("Sign-in session expired or not found. Start the connect flow again.");
+            return this.BadRequestProblem(ExpiredDetail);
 
-        using var flow = new CareLinkAuthFlowService(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
+        using var flow = CreateAuthFlow();
         var result = await flow.ExchangeCodeAsync(
             code, flowState.CodeVerifier, flowState.ClientId, flowState.TokenUrl, flowState.RedirectUri, flowState.Audience, ct);
         if (result == null)
@@ -164,62 +187,117 @@ public partial class CareLinkConnectController : ControllerBase
 
         _cache.Remove(CacheKey(request.State));
 
-        // Persist the four secrets the refresh-token path needs (mirrors what carelink-bridge's
-        // logindata.json carries). Username/server/country stay on the (non-secret) connector config.
-        var secrets = new Dictionary<string, string>
-        {
-            ["refresh_token"] = result.RefreshToken,
-            ["client_id"] = result.ClientId,
-            ["token_url"] = result.TokenUrl,
-        };
-        if (!string.IsNullOrEmpty(result.Audience))
-            secrets["audience"] = result.Audience;
-
-        await _configService.SaveSecretsAsync(ConnectorName, secrets, User.Identity?.Name ?? "carelink-connect", saver: null, ct);
-
-        // Best-effort: auto-fill username/country from the profile so setup is one click.
         string? username = null, country = null;
         try
         {
             var me = await flow.FetchUserInfoAsync(result.AccessToken, flowState.Server, ct);
-            username = me?.Username;
+            username = string.IsNullOrWhiteSpace(me?.Username) ? null : me.Username;
             country = me?.Country;
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "CareLink connect: profile auto-fill fetch failed (non-fatal)");
+            _logger.LogDebug(ex, "CareLink connect: the account name could not be read, so the person types it");
         }
 
-        await PersistSignedInAccountAsync(flowState.Server, username, country, ct);
-
-        _logger.LogInformation("CareLink connect completed for tenant {Tenant}", _tenantAccessor.Context?.TenantId);
+        _cache.Set(
+            ConfirmationKey(request.State),
+            new SignedInAccount(result, flowState.Server, username, country),
+            FlowTtl);
 
         return Ok(new CareLinkConnectCompleteResponse
         {
-            Success = true,
+            Success = false,
+            ConfirmationRequired = true,
             Username = username,
             Country = country,
         });
     }
 
     /// <summary>
+    /// Answers whether the site uses the account that <see cref="Complete"/> named. Yes stores its refresh
+    /// token, region, name and country, and the connector uses it from then on. No drops the sign-in, and a
+    /// connector that already works keeps its account.
+    /// </summary>
+    [HttpPost("confirm")]
+    [ScopeDecidedBy(typeof(CareLinkConnectController), nameof(MaySignIn))]
+    [RemoteCommand(Invalidates = ["Configuration_GetConfiguration", "Configuration_GetAllConnectorStatus"])]
+    [ProducesResponseType(typeof(CareLinkConnectConfirmResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<CareLinkConnectConfirmResponse>> Confirm(
+        [FromBody] CareLinkConnectConfirmRequest request, CancellationToken ct)
+    {
+        if (!MaySignIn())
+            return SignInForbidden();
+
+        if (string.IsNullOrWhiteSpace(request.State))
+            return this.BadRequestProblem("The state is required.");
+
+        var key = ConfirmationKey(request.State);
+        var signedIn = _cache.Get<SignedInAccount>(key);
+
+        if (!request.UseAccount)
+        {
+            if (signedIn?.TryTake() == true)
+                _cache.Remove(key);
+            return Ok(new CareLinkConnectConfirmResponse { Connected = false });
+        }
+
+        if (signedIn is null)
+            return this.BadRequestProblem(ExpiredDetail);
+
+        var username = signedIn.Username ?? request.Username?.Trim();
+        if (string.IsNullOrEmpty(username))
+            return this.BadRequestProblem("CareLink did not give the account name. Enter it.");
+        if (username.Length > MaxUsernameLength)
+            return this.BadRequestProblem($"The account name can have at most {MaxUsernameLength} characters.");
+
+        if (!signedIn.TryTake())
+            return this.BadRequestProblem(ExpiredDetail);
+
+        try
+        {
+            await StoreAccountAsync(signedIn, username);
+        }
+        catch
+        {
+            signedIn.Release();
+            throw;
+        }
+
+        _cache.Remove(key);
+        _logger.LogInformation("CareLink connect completed for tenant {Tenant}", _tenantAccessor.Context?.TenantId);
+
+        return Ok(new CareLinkConnectConfirmResponse
+        {
+            Connected = true,
+            Username = username,
+            Country = signedIn.Country,
+        });
+    }
+
+    /// <summary>
     /// Mints a short-lived link code for the desktop companion app. The code carries the server URL
     /// plus a tenant-pinned bearer token scoped to this controller, so the app can drive
-    /// <c>start</c>/<c>complete</c> for the user's tenant without a second login. The app intercepts
+    /// <c>start</c>, <c>complete</c> and <c>confirm</c> for the user's tenant without a second login. The app intercepts
     /// the <c>com.medtronic.carepartner:/sso</c> redirect in its own webview, removing the
     /// manual code-paste step of the browser flow.
     /// </summary>
     [HttpPost("desktop-token")]
+    [ScopeDecidedBy(typeof(CareLinkConnectController), nameof(PersonMaySignIn))]
     [RemoteCommand]
-    [RequireScope(Scope.TenantSettings)]
     [ProducesResponseType(typeof(CareLinkDesktopTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<CareLinkDesktopTokenResponse>> DesktopToken(CancellationToken ct)
     {
         var auth = HttpContext.GetAuthContext();
         var tenantId = _tenantAccessor.Context?.TenantId;
         if (auth is not { IsAuthenticated: true, SubjectId: not null } || tenantId is null)
             return Unauthorized();
+
+        if (!PersonMaySignIn())
+            return SignInForbidden();
 
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -253,66 +331,83 @@ public partial class CareLinkConnectController : ControllerBase
     }
 
     /// <summary>
-    /// Whether the caller may sign a CareLink account into this tenant. The flow stores a refresh
-    /// token as the connector secret and writes the signed-in account into the connector
-    /// configuration. It is a browser ceremony for the person who administers the tenant, so it takes
-    /// <see cref="Scope.TenantSettings"/> and not a connector scope an app can be given; or a desktop
-    /// link token, whose scope resolves
-    /// to nothing (see <see cref="DesktopTokenScope"/>) so no scope gate can admit it, and which
-    /// <see cref="DesktopToken"/> mints only for an active caller whose session is live and that
-    /// already held the permission.
+    /// Whether the caller may sign a CareLink account into this tenant: somebody who
+    /// <see cref="PersonMaySignIn"/>, or a desktop link token. The token's scope resolves to nothing (see
+    /// <see cref="DesktopTokenScope"/>) so no scope gate can admit it, and <see cref="DesktopToken"/> mints
+    /// it only for an active caller whose session is live and who passed the same check.
     /// </summary>
-    private bool CanConfigureConnectors() =>
-        Scope.Satisfies(
-            HttpContext.GetGrantedScopes(), Scope.TenantSettings)
-        || HttpContext.GetAuthContext()?.Scopes.Contains(DesktopTokenScope) == true;
+    private bool MaySignIn() =>
+        PersonMaySignIn() || HttpContext.GetAuthContext()?.Scopes.Contains(DesktopTokenScope) == true;
 
     /// <summary>
-    /// Writes what the sign-in established into the connector configuration: the region whose tokens
-    /// were just stored, and the account that authenticated. Without this the connector has
-    /// credentials but no username, which is a required setting — so it never syncs — and its region
-    /// can point at the other CareLink cloud, sending every data request to a host that rejects the
-    /// token. The desktop companion has no settings form at all, so only the server can do this.
-    /// Never fails the connect: the credentials are already stored and the user can fill the form in.
+    /// Whether the caller's own credential may sign an account in, and make a desktop link code. The
+    /// sign-in is a browser ceremony for a person who sets up the site's data sources, so
+    /// <see cref="Scope.ConnectorsReadWrite"/> is enough only for a session: an app or an API key can be
+    /// given that scope too. <see cref="Scope.TenantSettings"/> is enough for any credential.
     /// </summary>
-    private async Task PersistSignedInAccountAsync(
-        string server, string? username, string? country, CancellationToken ct)
+    private bool PersonMaySignIn()
     {
-        try
+        var granted = HttpContext.GetGrantedScopes();
+        return Scope.Satisfies(granted, Scope.TenantSettings)
+            || (HttpContext.GetAuthContext() is { IsAuthenticated: true } auth
+                && SessionCredentials.IsSession(auth.AuthType)
+                && Scope.Satisfies(granted, Scope.ConnectorsReadWrite));
+    }
+
+    /// <summary>Names the scope that would let this credential in, which for an app is not the one it may hold.</summary>
+    private ScopeForbiddenResult SignInForbidden() =>
+        this.ForbiddenForScope(
+            HttpContext.GetAuthContext() is { } auth && !SessionCredentials.IsSession(auth.AuthType)
+                ? Scope.TenantSettings
+                : Scope.ConnectorsReadWrite);
+
+    /// <summary>Creates the client of CareLink's sign-in. Overridden in tests to supply a fake HTTP handler.</summary>
+    protected virtual CareLinkAuthFlowService CreateAuthFlow() =>
+        new(_loggerFactory.CreateLogger<CareLinkAuthFlowService>());
+
+    /// <summary>
+    /// Stores the confirmed account: the tokens as the connector secrets, then the region they belong to
+    /// and the account's name and country in the configuration. The connector needs all of it: without the
+    /// name it never syncs, and with another account's region or name CareLink refuses its data requests.
+    /// The desktop companion has no settings form, so only the server can write them. A closed tab does not stop it
+    /// halfway, and a failure reaches the person, who can answer again.
+    /// </summary>
+    private async Task StoreAccountAsync(SignedInAccount account, string username)
+    {
+        var modifiedBy = User.Identity?.Name ?? "carelink-connect";
+        var tokens = account.Tokens;
+        var secrets = new Dictionary<string, string>
         {
-            var existing = await _configService.GetConfigurationAsync(ConnectorName, ct);
-            using var merged = MergeSignedInAccount(existing?.Configuration, server, username, country);
-            await _configService.SaveConfigurationAsync(
-                ConnectorName, merged, User.Identity?.Name ?? "carelink-connect", ct: ct);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "CareLink connect: could not persist the signed-in account to the configuration");
-        }
+            ["refresh_token"] = tokens.RefreshToken,
+            ["client_id"] = tokens.ClientId,
+            ["token_url"] = tokens.TokenUrl,
+        };
+        if (!string.IsNullOrEmpty(tokens.Audience))
+            secrets["audience"] = tokens.Audience;
+
+        await _configService.SaveSecretsAsync(ConnectorName, secrets, modifiedBy, saver: null, CancellationToken.None);
+
+        var existing = await _configService.GetConfigurationAsync(ConnectorName, CancellationToken.None);
+        using var merged = MergeSignedInAccount(existing?.Configuration, account.Server, username, account.Country);
+        await _configService.SaveConfigurationAsync(ConnectorName, merged, modifiedBy, ct: CancellationToken.None);
     }
 
     /// <summary>
-    /// Applies the signed-in account to the stored configuration. The region is authoritative — it is
-    /// the cloud the stored tokens belong to — while a username or country the profile did not report
-    /// leaves whatever is configured alone. Merges into <paramref name="existing"/> because
+    /// Applies the confirmed account to the stored configuration. The region is the cloud the stored tokens
+    /// belong to, and the name is the account's. A country the profile did not report leaves the
+    /// configured one alone. Merges into <paramref name="existing"/> because
     /// <see cref="IConnectorConfigurationService.SaveConfigurationAsync"/> replaces every key but the
     /// enabled flag, and dropping the tenant's sync toggles and intervals here would be silent.
     /// </summary>
     public static JsonDocument MergeSignedInAccount(
-        JsonDocument? existing, string server, string? username, string? country)
+        JsonDocument? existing, string server, string username, string? country)
     {
         var config = existing is not null
             ? JsonNode.Parse(existing.RootElement.GetRawText())?.AsObject() ?? new JsonObject()
             : new JsonObject();
 
         config["server"] = server;
-        if (!string.IsNullOrWhiteSpace(username))
-            config["username"] = username;
+        config["username"] = username;
         if (!string.IsNullOrWhiteSpace(country))
             config["countryCode"] = country.ToLowerInvariant();
 
@@ -351,10 +446,39 @@ public class CareLinkConnectCompleteRequest
     public string State { get; set; } = string.Empty;
 }
 
-/// <summary>Result of completing the flow, with optional profile details for auto-fill.</summary>
+/// <summary>The account that signed in, which <c>confirm</c> has to answer for.</summary>
 public class CareLinkConnectCompleteResponse
 {
+    /// <summary>
+    /// Whether the account is stored, which it never is before <c>confirm</c>. A desktop app or a browser
+    /// tab older than the confirmation reads only this, and must not report a connection.
+    /// </summary>
     public bool Success { get; set; }
+
+    /// <summary>Whether <c>confirm</c> must answer before the account is stored.</summary>
+    public bool ConfirmationRequired { get; set; }
+
+    /// <summary>The account name, or null when CareLink did not give it and the person must type it.</summary>
+    public string? Username { get; set; }
+    public string? Country { get; set; }
+}
+
+/// <summary>The answer to "You signed in as this account. Use it?"</summary>
+public class CareLinkConnectConfirmRequest
+{
+    public string State { get; set; } = string.Empty;
+
+    /// <summary>True stores the account. False drops the sign-in.</summary>
+    public bool UseAccount { get; set; }
+
+    /// <summary>The account name the person typed. Read only when <c>complete</c> could not name the account.</summary>
+    public string? Username { get; set; }
+}
+
+/// <summary>Whether the site now uses the account, and the account it uses.</summary>
+public class CareLinkConnectConfirmResponse
+{
+    public bool Connected { get; set; }
     public string? Username { get; set; }
     public string? Country { get; set; }
 }
