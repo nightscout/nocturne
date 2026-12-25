@@ -53,7 +53,8 @@ public sealed record TreatmentRangeReads(
 
 /// <summary>
 /// <see cref="IStatisticsService.CalculateInsulinDeliveryStatistics"/> and its inputs, with the
-/// manual boluses behind <see cref="InsulinDeliveryStatistics.ManualBolus"/>.
+/// manual boluses behind <see cref="InsulinDeliveryStatistics.ManualBolus"/> as they are stored: a person can open
+/// one of them and save it, so none is cut to what it has given (<see cref="InsulinDeliveryReader.GivenSoFar"/>).
 /// </summary>
 public sealed record InsulinDeliveryRead(InsulinDeliveryStatistics Statistics, List<Bolus> ManualBoluses);
 
@@ -177,10 +178,22 @@ public sealed class InsulinDeliveryReader(
     public Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
         ReadTempBasalsAsync(tempBasalRepository, from, to, ct);
 
-    /// <summary>The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none.</summary>
-    public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct) =>
-        (await tempBasalRepository.GetAsync(null, to, null, null, limit: 1, offset: 0, descending: true, ct: ct))
-        .FirstOrDefault();
+    /// <summary>
+    /// The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none. An
+    /// extended bolus given beside the basal (<see cref="TempBasal.ExtendedBolusRate"/>) sets no basal rate, so it is none.
+    /// </summary>
+    public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct)
+    {
+        const int page = 20;
+        for (var offset = 0; ; offset += page)
+        {
+            var read = (await tempBasalRepository.GetAsync(null, to, null, null, limit: page, offset: offset, descending: true, ct: ct)).ToList();
+            if (read.Find(t => t.ExtendedBolusRate is null) is { } newest)
+                return newest;
+            if (read.Count < page)
+                return null;
+        }
+    }
 
     /// <inheritdoc cref="IStateSpanRepository.GetNewestPumpSuspensionAsync"/>
     public Task<StateSpan?> ReadNewestPumpSuspensionAsync(DateTime to, CancellationToken ct) =>
@@ -236,6 +249,16 @@ public sealed class InsulinDeliveryReader(
             ? BasalScheduleAccess.NotReadable
             : BasalScheduleAccess.From(async ct =>
                 await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
+
+    /// <summary>
+    /// <paramref name="boluses"/> with what each has given by now (<see cref="BolusDelivery.GivenBy"/>), which is what
+    /// a total counts of an extended bolus that still runs, as it does of a temp basal.
+    /// </summary>
+    public List<Bolus> GivenSoFar(IEnumerable<Bolus> boluses)
+    {
+        var now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        return [.. boluses.Select(b => BolusDelivery.GivenBy(b, now))];
+    }
 
     private long UntilMills(DateTime endUtc) => StatisticsService.UntilMills(endUtc, timeProvider.GetUtcNow());
 
@@ -301,7 +324,7 @@ public sealed class InsulinDeliveryReader(
         await FillMissingScheduledRatesAsync(records.Insulin.TempBasals, schedule, ct);
         var basal = await DeliverAsync(records.Insulin.Basal, startDt, endDt, schedule, ct);
 
-        return new InsulinDeliveryRead(Calculate(records, basal, startDate, endDate), records.Insulin.ManualBoluses);
+        return new InsulinDeliveryRead(Calculate(records, basal, startDate, endDate), [.. await treatments.ManualBoluses]);
     }
 
     /// <summary>
@@ -355,8 +378,8 @@ public sealed class InsulinDeliveryReader(
 
         var (basal, algorithmBoluses) = await basalTask;
         return new InsulinRecords(
-            (await manualTask).ToList(),
-            [.. algorithmBoluses.Where(b => b.Timestamp >= from)],
+            GivenSoFar(await manualTask),
+            GivenSoFar(algorithmBoluses.Where(b => b.Timestamp >= from)),
             basal);
     }
 

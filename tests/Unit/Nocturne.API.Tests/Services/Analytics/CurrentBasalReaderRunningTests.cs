@@ -88,6 +88,22 @@ public class CurrentBasalReaderRunningTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(45)]
+    public async Task Extended_boluses_after_an_open_temp_basal_whose_longest_run_has_passed_leave_it_unknown(int boluses)
+    {
+        var beside = Enumerable.Range(0, boluses).Select(i =>
+        {
+            var bolus = Temp(200 - i, 199.5 - i, 1.8);
+            (bolus.ExtendedBolusRate, bolus.Origin) = (1, TempBasalOrigin.ExtendedBolus);
+            return bolus;
+        });
+        PumpDeliveryStores.HoldTempBasals(_temps, [Temp(300), .. beside]);
+
+        await NothingRunsAsync(unknown: true);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_cancel_long_after_the_longest_run_leaves_nothing_unknown(bool suspended)
@@ -171,6 +187,43 @@ public class CurrentBasalReaderRunningTests
 
         records.Should().ContainSingle().Which.Should().BeSameAs(stored);
         stored.EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_temp_basal_with_no_rate_that_a_suspension_stands_over_is_at_0_and_is_still_there_to_end()
+    {
+        var stored = Temp(1, -1, rate: null);
+        PumpDeliveryStores.HoldTempBasals(_temps, stored);
+        SuspendedFrom(0.5);
+
+        var running = await Reader().ReadRunningAsync(Now, CancellationToken.None);
+
+        running.IsUnknown.Should().BeFalse();
+        running.Piece!.DeliveredRate().Should().Be(0);
+        (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None))
+            .Should().ContainSingle().Which.Should().BeSameAs(stored);
+    }
+
+    [Fact]
+    public async Task An_open_temp_basal_and_its_running_copy_with_no_rate_are_both_there_to_end()
+    {
+        var open = Temp(0.5, device: "pump");
+        var copy = Temp(0.4, -1, rate: null);
+        copy.App = "AAPS";
+        PumpDeliveryStores.HoldTempBasals(_temps, open, copy);
+
+        (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None)).Should().Equal(open, copy);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0.25)]
+    public async Task An_open_temp_basal_with_no_rate_that_a_suspension_stands_over_is_not_there_to_end(double hoursAgo)
+    {
+        PumpDeliveryStores.HoldTempBasals(_temps, Temp(hoursAgo, rate: null));
+        SuspendedFrom(0.5);
+
+        (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None)).Should().BeEmpty();
     }
 
     /// <summary>The suspension leaves the records read at an instant between the two.</summary>

@@ -63,8 +63,8 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
         new(LeadField, "Pre-bolus lead", ReportFieldKind.Number, "min",
             "The median time from the bolus to the carbs, over the pre-bolused meals."),
         new(WalkField, "Meals with a walk after", ReportFieldKind.Percent, "%",
-            "Of the meals on a local day with a step record, the percent followed by 1,000 steps or more in the 90 minutes "
-            + "after them.", Scope.StepCountRead)
+            "Of the meals on a local day with steps recorded through the day, the percent followed by 1,000 steps or more in "
+            + "the 90 minutes after them. A total for the whole day does not count.", Scope.StepCountRead)
             { FlagFact = MealFact },
     ];
 
@@ -81,6 +81,8 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
         var omitted = ReportOmittedField.Of(Fields, request);
         IReadOnlyList<SensorGlucose> glucose = request.HasScope(Scope.GlucoseRead) ? await request.Cache.GlucoseAsync(request, cancellationToken) : [];
         var records = await request.Cache.InsulinAsync(request, cancellationToken);
+        var placed = await HealthDays.ZoneAsync(request, cancellationToken);
+        var zone = placed ?? TimeZoneInfo.Utc;
         IReadOnlyList<WrappedStepSample> steps = [];
         if (request.HasScope(Scope.StepCountRead))
         {
@@ -88,11 +90,9 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
                 request.From.UtcDateTime, request.To.UtcDateTime, cancellationToken: cancellationToken)).ToList();
             if (read.Count > 0)
                 request.ReadLog.Record(ReportReadCategory.StepCount, read.Count);
-            steps = [.. read.Select(WrappedTherapyRecords.StepOf).OfType<WrappedStepSample>()];
+            steps = [.. WrappedTherapyRecords.StepsOf(read, zone)];
         }
 
-        var placed = await HealthDays.ZoneAsync(request, cancellationToken);
-        var zone = placed ?? TimeZoneInfo.Utc;
         var analysis = WrappedMeals.Analyse(
             glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl)),
             records.Carbs.Select(WrappedTherapyRecords.CarbOf),
@@ -167,7 +167,7 @@ internal sealed class MealHabitsDataset : ReportDataset<MealHabitsParameters>
                 ? $"Pre-bolused meals: {ReportFacts.Number(preBolus)}% of the meals with a bolus, typically {ReportFacts.Number(lead)} minutes before."
                 : $"Pre-bolused meals: {ReportFacts.Number(preBolus)}% of the meals with a bolus.");
         if (row[WalkField] is double walk)
-            lines.Add($"Meals with a walk after: {ReportFacts.Number(walk)}% of the meals on a day with steps.");
+            lines.Add($"Meals with a walk after: {ReportFacts.Number(walk)}% of the meals on a day with steps recorded through the day.");
         if (utcDays)
             lines.Add(HealthDays.UtcDaysLine);
         if (omitted.Count > 0)

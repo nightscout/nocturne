@@ -96,9 +96,24 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
             return [];
 
         var eligible = await EligibleAsync(fromMills, toMills, ct);
+        var stores = await _stores.GetAsync(ct);
         var segments = new List<ResolvedProfileSegment>();
-        foreach (var (start, end, active) in ProfileActivationSelection.Segments(eligible, fromMills, toMills))
-            segments.Add(new ResolvedProfileSegment(start, end, await ResolveAsync(active, start, ct)));
+        foreach (var (start, end, activation) in ProfileActivationSelection.Segments(eligible, fromMills, toMills))
+        {
+            var from = start;
+            var active = await ResolveAsync(activation, start, ct);
+            foreach (var change in stores.ChangesWithin(start, end))
+            {
+                var next = await ResolveAsync(activation, change, ct);
+                if (next.Source == active.Source)
+                    continue;
+                segments.Add(new ResolvedProfileSegment(from, change, active));
+                (from, active) = (change, next);
+            }
+
+            segments.Add(new ResolvedProfileSegment(from, end, active));
+        }
+
         return segments;
     }
 

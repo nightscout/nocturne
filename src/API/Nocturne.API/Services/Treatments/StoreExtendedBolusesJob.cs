@@ -83,7 +83,7 @@ internal sealed class StoreExtendedBolusesJob(
 
                     stored++;
                     return new TreatmentEdit(treatment);
-                }, ct);
+                }, TreatmentWriteMode.Upload, ct);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {

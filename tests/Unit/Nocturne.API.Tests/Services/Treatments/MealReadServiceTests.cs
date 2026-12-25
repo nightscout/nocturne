@@ -53,12 +53,16 @@ public class MealReadServiceTests : IDisposable
         _service = new MealReadService(
             new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
             new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
+            _tempBasals.Object,
             _foodServiceMock.Object,
             _connectorEntries.Object,
-            new DemoReadScope(_demoModeMock.Object, new SettableTenantAccessor()));
+            new DemoReadScope(_demoModeMock.Object, new SettableTenantAccessor()),
+            TimeProvider.System);
     }
 
     private readonly Mock<IConnectorFoodEntryRepository> _connectorEntries = MatchedTo();
+
+    private readonly Mock<ITempBasalRepository> _tempBasals = new();
 
     private static Mock<IConnectorFoodEntryRepository> MatchedTo(params ConnectorFoodEntry[] matched)
     {
@@ -146,8 +150,11 @@ public class MealReadServiceTests : IDisposable
         var unmatched = SeedCarbIntake(now.AddHours(-3), 10);
         ConnectorFoodEntry Entry(string id, int minutesAgo) => new()
         {
-            Id = Guid.CreateVersion7(), ConnectorSource = "google-health", ExternalEntryId = id,
-            ConsumedAt = now.AddMinutes(-minutesAgo), MatchedCarbIntakeId = carbs.Id,
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = "google-health",
+            ExternalEntryId = id,
+            ConsumedAt = now.AddMinutes(-minutesAgo),
+            MatchedCarbIntakeId = carbs.Id,
         };
         var later = Entry("b", 55);
         var earlier = Entry("a", 60);
@@ -160,6 +167,26 @@ public class MealReadServiceTests : IDisposable
         events.Single(e => e.CarbIntakes.Any(c => c.Id == carbs.Id)).ConnectorEntries!.Select(e => e.ExternalEntryId)
             .Should().Equal("a", "b");
         events.Single(e => e.CarbIntakes.Any(c => c.Id == unmatched.Id)).ConnectorEntries.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_total_is_a_minimum_only_when_the_carbs_of_a_food_of_the_meal_are_unknown(bool unknown)
+    {
+        var now = DateTime.UtcNow;
+        var carbs = SeedCarbIntake(now.AddHours(-1), 48);
+        _foodServiceMock
+            .Setup(f => f.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new TreatmentFood { CarbIntakeId = carbs.Id, Carbs = 20 },
+                new TreatmentFood { CarbIntakeId = carbs.Id, Carbs = 0, CarbsUnknown = unknown },
+            ]);
+
+        var meal = (await GetMeals(now.AddHours(-12), now)).Single();
+
+        meal.TotalCarbsIsMinimum.Should().Be(unknown);
+        (meal.TotalCarbs, meal.AttributedCarbs, meal.UnspecifiedCarbs).Should().Be((48, 20, 28));
     }
 
     [Fact]
@@ -195,6 +222,25 @@ public class MealReadServiceTests : IDisposable
         evt.IsAttributed.Should().BeFalse();
         evt.AttributedCarbs.Should().Be(0.0);
         evt.UnspecifiedCarbs.Should().Be(45.0);
+    }
+
+    [Fact]
+    public async Task ARunningExtendedBolus_CountsWithWhatItHasGiven_AndIsListedWhole()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        var group = Guid.CreateVersion7();
+        _dbContext.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = at, Carbs = 60, CorrelationId = group });
+        _dbContext.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = at, CorrelationId = group,
+            Insulin = 6, ImmediateInsulin = 2, BolusType = "Dual", Duration = 240,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var meal = (await _service.GetMealsAsync(at.AddHours(-1), at.AddHours(2), null)).Should().ContainSingle().Subject;
+
+        meal.TotalInsulin.Should().BeApproximately(3, 0.02);
+        meal.Boluses.Should().ContainSingle().Which.Insulin.Should().Be(6);
     }
 
     [Fact]
@@ -389,6 +435,30 @@ public class MealReadServiceTests : IDisposable
         var body = await GetMeals(now.AddHours(-1), now.AddHours(1));
 
         body.Should().BeEmpty();
+    }
+
+    /// <summary>The pump gives 1.5 U/h for two hours: all of it is given, or half of it.</summary>
+    [Theory]
+    [InlineData(-3, 5.0)]
+    [InlineData(-1, 3.5)]
+    public async Task TheExtendedPartOfAComboBolus_CountsWhatItHasGiven(double startsAtHour, double insulin)
+    {
+        var start = DateTime.UtcNow.AddHours(startsAtHour);
+        var cid = Guid.NewGuid();
+        SeedCarbIntake(start, 40.0, cid);
+        SeedBolus(start, 2.0, cid);
+        _tempBasals
+            .Setup(t => t.GetExtendedBolusesByCorrelationIdsAsync(
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(cid)), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TempBasal
+            {
+                CorrelationId = cid, Rate = 2.3, ScheduledRate = 0.8, ExtendedBolusRate = 1.5,
+                StartTimestamp = start, EndTimestamp = start.AddHours(2),
+            }]);
+
+        var body = await GetMeals(start.AddHours(-1), DateTime.UtcNow);
+
+        body.Should().ContainSingle().Which.TotalInsulin.Should().BeApproximately(insulin, 0.01);
     }
 
     [Fact]

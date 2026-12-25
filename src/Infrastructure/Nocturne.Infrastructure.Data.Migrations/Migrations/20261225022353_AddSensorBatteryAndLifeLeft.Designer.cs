@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261224215324_RequestStoredExtendedBoluses")]
-    partial class RequestStoredExtendedBoluses
+    [Migration("20261225022353_AddSensorBatteryAndLifeLeft")]
+    partial class AddSensorBatteryAndLifeLeft
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -12401,6 +12401,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("reported_value");
 
+                    b.Property<int?>("SensorLifeLeftMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("sensor_life_left_minutes");
+
                     b.Property<string>("State")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -12425,6 +12429,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
+
+                    b.Property<int?>("TransmitterBatteryPercent")
+                        .HasColumnType("integer")
+                        .HasColumnName("transmitter_battery_percent");
 
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
@@ -12851,10 +12859,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("end_timestamp");
 
-                    b.Property<double?>("ExtendedBolusRate")
-                        .HasColumnType("double precision")
-                        .HasColumnName("extended_bolus_rate");
-
                     b.Property<string>("InsulinContextJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("insulin_context");
@@ -12998,10 +13002,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsDescending(false, true, true)
                         .HasDatabaseName("ix_temp_basals_tenant_visible_timestamp_id")
                         .HasFilter("deleted_at IS NULL AND NOT is_duplicate");
-
-                    b.HasIndex(new[] { "TenantId", "CorrelationId" }, "ix_temp_basals_extended_bolus_correlation")
-                        .HasDatabaseName("ix_temp_basals_extended_bolus_correlation")
-                        .HasFilter("extended_bolus_rate IS NOT NULL");
 
                     b.HasIndex(new[] { "TenantId", "LegacyId" }, "ix_temp_basals_tenant_legacy_id_deleted")
                         .HasDatabaseName("ix_temp_basals_tenant_legacy_id_deleted")

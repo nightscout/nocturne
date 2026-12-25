@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -12,22 +13,28 @@ public sealed class MealReadService : IMealReadService
 {
     private readonly ICarbIntakeRepository _carbIntakes;
     private readonly IBolusRepository _boluses;
+    private readonly ITempBasalRepository _tempBasals;
     private readonly ITreatmentFoodService _treatmentFoods;
     private readonly IConnectorFoodEntryRepository _connectorEntries;
     private readonly DemoReadScope _demoData;
+    private readonly TimeProvider _time;
 
     public MealReadService(
         ICarbIntakeRepository carbIntakes,
         IBolusRepository boluses,
+        ITempBasalRepository tempBasals,
         ITreatmentFoodService treatmentFoods,
         IConnectorFoodEntryRepository connectorEntries,
-        DemoReadScope demoData)
+        DemoReadScope demoData,
+        TimeProvider time)
     {
         _carbIntakes = carbIntakes;
         _boluses = boluses;
+        _tempBasals = tempBasals;
         _treatmentFoods = treatmentFoods;
         _connectorEntries = connectorEntries;
         _demoData = demoData;
+        _time = time;
     }
 
     /// <inheritdoc />
@@ -53,6 +60,8 @@ public sealed class MealReadService : IMealReadService
         var bolusesByCorrelation = (await _boluses.GetByCorrelationIdsAsync(correlationIds, ct))
             .GroupBy(b => b.CorrelationId!.Value)
             .ToDictionary(g => g.Key, g => g.ToArray());
+        var extendedByCorrelation = (await _tempBasals.GetExtendedBolusesByCorrelationIdsAsync(correlationIds, ct))
+            .ToLookup(t => t.CorrelationId!.Value);
 
         var events = new List<MealEvent>();
 
@@ -62,12 +71,13 @@ public sealed class MealReadService : IMealReadService
                 group.Key,
                 group.ToList(),
                 bolusesByCorrelation.TryGetValue(group.Key, out var boluses) ? boluses : [],
+                extendedByCorrelation[group.Key],
                 foodsByCarbIntake,
                 entriesByCarbIntake));
         }
 
         foreach (var orphan in carbIntakes.Where(c => !c.CorrelationId.HasValue))
-            events.Add(BuildEvent(null, [orphan], [], foodsByCarbIntake, entriesByCarbIntake));
+            events.Add(BuildEvent(null, [orphan], [], [], foodsByCarbIntake, entriesByCarbIntake));
 
         var matching = attributed.HasValue
             ? events.Where(e => e.IsAttributed == attributed.Value)
@@ -76,10 +86,11 @@ public sealed class MealReadService : IMealReadService
         return matching.OrderByDescending(e => e.Timestamp).ToList();
     }
 
-    private static MealEvent BuildEvent(
+    private MealEvent BuildEvent(
         Guid? correlationId,
         IReadOnlyList<CarbIntake> carbIntakes,
         Bolus[] boluses,
+        IEnumerable<TempBasal> extended,
         ILookup<Guid, TreatmentFood> foodsByCarbIntake,
         ILookup<Guid, ConnectorFoodEntry> entriesByCarbIntake)
     {
@@ -87,6 +98,7 @@ public sealed class MealReadService : IMealReadService
             .SelectMany(c => foodsByCarbIntake[c.Id])
             .ToArray();
 
+        var nowMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var totalCarbs = carbIntakes.Sum(c => c.Carbs);
         var attributedCarbs = (double)foods.Sum(f => f.Carbs);
 
@@ -104,10 +116,17 @@ public sealed class MealReadService : IMealReadService
             Foods = foods,
             ConnectorEntries = carbIntakes.SelectMany(c => entriesByCarbIntake[c.Id]).OrderBy(e => e.ConsumedAt).ToArray(),
             TotalCarbs = totalCarbs,
+            TotalCarbsIsMinimum = foods.Any(f => f.CarbsUnknown),
             AttributedCarbs = attributedCarbs,
             UnspecifiedCarbs = totalCarbs - attributedCarbs,
-            TotalInsulin = boluses.Sum(b => b.Insulin),
+            TotalInsulin = boluses.Sum(b => BolusDelivery.GivenBy(b, nowMills).Insulin) + extended.Sum(e => GivenBy(e, nowMills)),
             IsAttributed = foods.Length > 0,
         };
     }
+
+    /// <summary>The units an extended bolus given beside the basal has given by <paramref name="nowMills"/>.</summary>
+    private static double GivenBy(TempBasal extended, long nowMills) =>
+        extended.ExtendedBolusRate is { } rate
+            ? rate * Math.Max(0, Math.Min(extended.EndMills ?? nowMills, nowMills) - extended.StartMills) / 3_600_000.0
+            : 0;
 }

@@ -991,6 +991,66 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         }
     }
 
+    /// <summary>Reads show the pump's record under the id of the relay's, which the relay's app sends again.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", "create")]
+    [InlineData("Correction Bolus", "replace")]
+    [InlineData("Carb Correction", "create")]
+    [InlineData("Carb Correction", "replace")]
+    [InlineData("Temp Basal", "create")]
+    [InlineData("Temp Basal", "replace")]
+    public async Task A_dose_sent_again_under_the_id_reads_show_a_copy_by_leaves_the_copy_on_clients(string eventType, string write)
+    {
+        var id = await UploadAsync(Dose(eventType, Relay));
+        await UploadAsync(Dose(eventType, Pump));
+        var before = (await ServedAsync()).Should().ContainSingle().Subject;
+        Forget();
+
+        var again = Dose(eventType, Relay);
+        again.Id = MongoObjectId.Coerce(id);
+        (again.Insulin, again.Carbs, again.Absolute) = (again.Insulin * 2, again.Carbs * 2, again.Absolute * 2);
+        if (write == "create")
+            await Service.CreateTreatmentsAsync([again]);
+        else
+            (await Service.ReplaceTreatmentAsync(id, again))!.Id.Should().Be(id);
+
+        var after = (await ServedAsync()).Should().ContainSingle().Subject;
+        (after.Id, after.Insulin, after.Carbs, after.Absolute).Should().Be((before.Id, before.Insulin, before.Carbs, before.Absolute));
+        var own = (await Service.GetUploadedTreatmentAsync(id))!;
+        (own.Id, own.Insulin, own.Carbs, own.Absolute).Should().Be((id, again.Insulin, again.Carbs, again.Absolute));
+        _sent.Select(s => $"{s.Action} {s.Id}").Distinct().Should().BeSubsetOf([$"update {id}"]);
+        await HoldsWhatReadsServeAsync(id);
+    }
+
+    [Theory]
+    [InlineData("Correction Bolus", "create")]
+    [InlineData("Correction Bolus", "update")]
+    [InlineData("Correction Bolus", "take back")]
+    [InlineData("Carb Correction", "create")]
+    [InlineData("Carb Correction", "update")]
+    [InlineData("Carb Correction", "take back")]
+    [InlineData("Temp Basal", "create")]
+    [InlineData("Temp Basal", "update")]
+    [InlineData("Temp Basal", "take back")]
+    public async Task A_dose_taken_back_under_the_id_reads_show_a_copy_by_leaves_the_copy_on_clients(string eventType, string write)
+    {
+        var id = await UploadAsync(Dose(eventType, Relay));
+        var left = await UploadAsync(Dose(eventType, Pump));
+        Forget();
+
+        if (write == "take back")
+            (await Service.TakeBackTreatmentAsync(id)).Should().BeTrue();
+        else if (write == "update")
+            await Service.UpdateTreatmentAsync(id, Invalid(Dose(eventType, Relay), id));
+        else
+            await Service.CreateTreatmentsAsync([Invalid(Dose(eventType, Relay), MongoObjectId.Coerce(id)!)]);
+
+        _sent.Should().BeEquivalentTo([("delete", id), ("create", left)]);
+        _writeBack.Should().Equal(("delete", id));
+        await HoldsWhatReadsServeAsync(left);
+        await HoldsShownRecordsAsync();
+    }
+
     [Fact]
     public async Task A_hidden_copy_taken_back_sends_nothing()
     {
@@ -1198,6 +1258,48 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Combo(combo, OtherPump));
 
         (await ServedAsync()).Should().ContainSingle().Which.SetRelative.Should().Be(0.8);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>Of a dose two apps report, the one its app takes back goes whole, and the other stays whole.</summary>
+    [Theory]
+    [InlineData("Combo Bolus", true)]
+    [InlineData("Combo Bolus", false)]
+    [InlineData(ExtendedOnly, true)]
+    [InlineData(ExtendedOnly, false)]
+    public async Task A_combo_bolus_its_app_takes_back_leaves_the_copy_of_another_app_whole(string combo, bool shownOne)
+    {
+        var ids = new[] { Combo(combo), Combo(combo, OtherPump) };
+        string[] keys = [ids[0].Id!, ids[1].Id!];
+        await UploadAsync(ids[0]);
+        await UploadAsync(ids[1]);
+        var shown = (await ServedAsync()).Should().ContainSingle().Which.LegacyId;
+        var taken = shownOne ? shown! : keys.Single(key => key != shown);
+
+        (await Service.GetUploadedTreatmentAsync(taken))!.SetRelative.Should().Be(0.8, "an upload is read with its extended part");
+        await Service.TakeBackTreatmentAsync(taken);
+
+        var left = (await ServedAsync()).Should().ContainSingle().Which;
+        left.LegacyId.Should().Be(keys.Single(key => key != taken));
+        (left.SetRelative, left.Duration).Should().Be((0.8, 60));
+        await HoldsWhatReadsServeAsync();
+
+        await Service.TakeBackTreatmentAsync(left.LegacyId!);
+        (await ServedAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_combo_bolus_taken_back_leaves_the_extended_part_that_alone_another_app_reports()
+    {
+        await UploadAsync(Combo(ExtendedOnly, OtherPump));
+        var whole = Combo("Combo Bolus");
+        var key = whole.Id!;
+        await UploadAsync(whole);
+
+        await Service.TakeBackTreatmentAsync(key);
+
+        var left = (await ServedAsync()).Should().ContainSingle().Which;
+        (left.SetRelative, left.Insulin).Should().Be((0.8, null));
         await HoldsWhatReadsServeAsync();
     }
 

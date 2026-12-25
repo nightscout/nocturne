@@ -114,6 +114,8 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("temp_basals", "reported_percent", "double precision"),
         ("temp_basals", "extended_bolus_rate", "double precision"),
         ("bolus_calculations", "insulin_recommendation_for_correction", "double precision"),
+        ("sensor_state_reports", "transmitter_battery_percent", "integer"),
+        ("sensor_state_reports", "sensor_life_left_minutes", "integer"),
     ];
 
     /// <summary>
