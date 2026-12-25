@@ -32,10 +32,10 @@ public interface ISetupHubItem
 /// </summary>
 public interface ILapsingSetupHubItem : ISetupHubItem
 {
-    /// <summary>What keeps the item from working, or null when it works.</summary>
-    Task<AlertsProblem?> ProblemAsync(CancellationToken ct);
+    /// <summary>What keeps the item from working, or null when it works; <paramref name="wasDone"/> says that it is stored as done.</summary>
+    Task<AlertsProblem?> ProblemAsync(bool wasDone, CancellationToken ct);
 
-    async Task<bool> ISetupHubItem.WorksAsync(CancellationToken ct) => await ProblemAsync(ct) is null;
+    async Task<bool> ISetupHubItem.WorksAsync(CancellationToken ct) => await ProblemAsync(wasDone: false, ct) is null;
 }
 
 /// <summary>

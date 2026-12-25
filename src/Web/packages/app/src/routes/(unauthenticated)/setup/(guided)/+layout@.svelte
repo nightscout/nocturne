@@ -19,7 +19,7 @@
   import { SetupHubItemState, type SetupHubItemKey } from "#lib/api/index.js";
   import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
-  import { alertsProblemLabel, alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
+  import { alertsProblemHref, alertsProblemLabel, alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import SetupChrome from "../SetupChrome.svelte";
 
@@ -76,7 +76,19 @@
         <Alert.Root variant="warning" data-testid="alerts-problem">
           <TriangleAlert />
           <Alert.Title>{alertsProblemLabel(hubItem.alertsProblem)}</Alert.Title>
-          <Alert.Description>{alertsProblemText(hubItem.alertsProblem)}</Alert.Description>
+          <Alert.Description>
+            {alertsProblemText(hubItem.alertsProblem)}
+            {#if hubItem.alertsProblem.ownRuleId}
+              <!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in alerts-problem.svelte.ts -->
+              <a
+                href={alertsProblemHref(hubItem.alertsProblem)}
+                class="font-medium underline underline-offset-4"
+              >
+                Open this alert
+              </a>
+              <!-- eslint-enable svelte/no-navigation-without-resolve -->
+            {/if}
+          </Alert.Description>
         </Alert.Root>
       {/if}
       {@render children()}

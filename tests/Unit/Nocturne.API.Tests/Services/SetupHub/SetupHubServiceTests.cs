@@ -86,10 +86,7 @@ public class SetupHubServiceTests : IDisposable
 
     private static SensorGlucoseEntity Reading(Guid tenantId) => new()
     {
-        Id = Guid.CreateVersion7(),
-        TenantId = tenantId,
-        Timestamp = DateTime.UtcNow,
-        Mgdl = 110,
+        Id = Guid.CreateVersion7(), TenantId = tenantId, Timestamp = DateTime.UtcNow, Mgdl = 110,
     };
 
     /// <summary>What makes the Devices item work: a CGM on record and the insulin question answered.</summary>
@@ -97,20 +94,11 @@ public class SetupHubServiceTests : IDisposable
     {
         _db.PatientDevices.Add(new PatientDeviceEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DeviceCategory = "CGM",
-            Manufacturer = "Dexcom",
-            Model = "G7",
-            IsCurrent = true,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DeviceCategory = "CGM", Manufacturer = "Dexcom", Model = "G7", IsCurrent = true,
         });
         _db.PatientInsulins.Add(new PatientInsulinEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            InsulinCategory = "RapidActing",
-            Name = "Humalog",
-            IsCurrent = true,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, InsulinCategory = "RapidActing", Name = "Humalog", IsCurrent = true,
         });
     }
 
@@ -119,37 +107,22 @@ public class SetupHubServiceTests : IDisposable
     {
         var rule = new AlertRuleEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            Name = "Low",
-            IsEnabled = enabled,
-            ManagedBy = managedBy,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Name = "Low", IsEnabled = enabled, ManagedBy = managedBy,
         };
         var excursion = new AlertExcursionEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            AlertRuleId = rule.Id,
-            StartedAt = DateTime.UtcNow,
-            EndedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, AlertRuleId = rule.Id,
+            StartedAt = DateTime.UtcNow, EndedAt = DateTime.UtcNow,
         };
         var channel = new AlertRuleChannelEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            AlertRuleId = rule.Id,
-            ChannelType = ChannelType.Webhook,
-            Destination = "https://example.invalid/alerts",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, AlertRuleId = rule.Id,
+            ChannelType = ChannelType.Webhook, Destination = "https://example.invalid/alerts",
         };
         var instance = new AlertInstanceEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            AlertExcursionId = excursion.Id,
-            Status = "test",
-            TriggeredAt = DateTime.UtcNow,
-            IsTest = true,
-            ReceiptConfirmedAt = confirmed ? DateTime.UtcNow : null,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, AlertExcursionId = excursion.Id, Status = "test",
+            TriggeredAt = DateTime.UtcNow, IsTest = true, ReceiptConfirmedAt = confirmed ? DateTime.UtcNow : null,
         };
         _db.AlertRules.Add(rule);
         _db.AlertRuleChannels.Add(channel);
@@ -157,14 +130,8 @@ public class SetupHubServiceTests : IDisposable
         _db.AlertInstances.Add(instance);
         _db.AlertDeliveries.Add(new AlertDeliveryEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            AlertInstanceId = instance.Id,
-            AlertRuleChannelId = channel.Id,
-            ChannelType = channel.ChannelType,
-            Destination = channel.Destination,
-            Status = "delivered",
-            IsTest = true,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, AlertInstanceId = instance.Id, AlertRuleChannelId = channel.Id,
+            ChannelType = channel.ChannelType, Destination = channel.Destination, Status = "delivered", IsTest = true,
         });
         return rule;
     }
@@ -192,9 +159,7 @@ public class SetupHubServiceTests : IDisposable
     {
         _db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            ConnectorName = "dexcom",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, ConnectorName = "dexcom",
         });
         await _db.SaveChangesAsync();
 
@@ -211,9 +176,7 @@ public class SetupHubServiceTests : IDisposable
 
         _db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            ConnectorName = "dexcom",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, ConnectorName = "dexcom",
         });
         await _db.SaveChangesAsync();
 
@@ -254,10 +217,7 @@ public class SetupHubServiceTests : IDisposable
         AddCgmAndInsulin();
         _db.TherapySettings.Add(new TherapySettingsEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            ProfileName = "Default",
-            Timestamp = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, ProfileName = "Default", Timestamp = DateTime.UtcNow,
             DataSource = DataSources.ManualEntry,
         });
         _db.PatientRecords.Add(new PatientRecordEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, DiabetesType = "Type1" });
@@ -419,11 +379,7 @@ public class SetupHubServiceTests : IDisposable
         {
             _ownerRole = new TenantRoleEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = TenantId,
-                Name = "Owner",
-                Slug = RoleSeeds.Owner,
-                Permissions = [Scope.FullAccess],
+                Id = Guid.CreateVersion7(), TenantId = TenantId, Name = "Owner", Slug = RoleSeeds.Owner, Permissions = [Scope.FullAccess],
             };
             _db.TenantRoles.Add(_ownerRole);
         }
@@ -431,9 +387,7 @@ public class SetupHubServiceTests : IDisposable
         var subject = new SubjectEntity { Id = Guid.CreateVersion7(), Name = name };
         var member = new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            SubjectId = subject.Id,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, SubjectId = subject.Id,
         };
         _db.Subjects.Add(subject);
         _db.TenantMembers.Add(member);

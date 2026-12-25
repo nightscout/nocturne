@@ -105,6 +105,24 @@ describe("SetupStrip", () => {
     expect(page.getByRole("button", { name: "Dismiss setup reminder" }).elements()).toHaveLength(0);
   });
 
+  it("leads to the page of an alert that setup does not show", async () => {
+    hub.status = {
+      ...status(true),
+      items: [
+        {
+          key: SetupHubItemKey.Alerts,
+          state: SetupHubItemState.Open,
+          alertsProblem: { cause: AlertsProblemCause.Stopped, notSent: true, ownRuleId: "rule-9" },
+        },
+      ],
+    };
+    await render(SetupStrip);
+
+    await expect
+      .element(strip().getByRole("link", { name: "Check your alerts" }))
+      .toHaveAttribute("href", "/alerts/rule-9");
+  });
+
   it("offers the hub as usual when a test is all that is missing", async () => {
     hub.status = {
       ...status(true),

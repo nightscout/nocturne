@@ -424,21 +424,90 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
         await site.ShouldBeDoneAsync();
 
         await site.StopAsync(Webhook, own);
-        await site.ShouldHaveLapsedAsync(NotSent(AlertsProblemCause.Stopped, "Night low"));
+        await site.ShouldHaveLapsedAsync(NotSent(AlertsProblemCause.Stopped, "Night low") with { OwnRuleId = own });
     }
 
     [Fact]
-    public async Task With_no_starter_alert_on_a_rule_of_the_owners_own_needs_the_tested_channel()
+    public async Task With_no_starter_alert_on_a_rule_of_the_owners_own_keeps_the_item_done_and_no_rule_on_does_not()
     {
         var (site, rules) = await DoneAsync(null, Discord);
         await site.EnableAsync(false, [.. rules.Values]);
         await site.ShouldHaveLapsedAsync(new AlertsProblem(AlertsProblemCause.NoAlertOn, NotSent: false));
 
-        var own = await site.RuleAsync("Night low", null, [Webhook]);
-        await site.ShouldHaveLapsedAsync(new AlertsProblem(AlertsProblemCause.NotTested, NotSent: false, "Night low"));
+        await site.RuleAsync("Night low", null, [Webhook]);
+        await site.ShouldBeDoneAsync();
+        await using (var db = site.Context())
+            await db.AlertRules.Where(r => rules.Values.Contains(r.Id)).ExecuteDeleteAsync();
+        await site.ShouldBeDoneAsync("the confirmed test went with its rule, and there is no starter to send another through");
+    }
 
-        await site.ChannelsAsync(own, Webhook, Discord);
-        await site.ShouldBeDoneAsync("the test arrived there, whichever rule it was sent through");
+    [Fact]
+    public async Task A_rule_of_the_owners_own_does_not_make_the_item_done_before_a_test_arrived_somewhere()
+    {
+        var site = await CreateAsync();
+        await site.RuleAsync("Night low", null, [Webhook]);
+        var item = await site.ItemAsync();
+        item.State.Should().Be(SetupHubItemState.Open);
+        item.AlertsProblem.Should().BeNull();
+        item.CanSetAside.Should().BeTrue();
+        var starter = await site.RuleAsync("Low", StarterAlertKind.Low, [Discord]);
+        var test = await site.SendTestAsync(starter, Discord);
+        await site.ConfirmAsync(test.Instance, test.Deliveries);
+        await site.EnableAsync(false, starter);
+
+        await site.ShouldBeDoneAsync();
+    }
+
+    [Fact]
+    public async Task A_caregivers_own_rules_need_one_channel_that_sends_while_nocturne_is_closed()
+    {
+        var (site, rules) = await DoneAsync(null, Discord);
+        await site.CaregiverAsync();
+        await site.EnableAsync(false, [.. rules.Values]);
+        await site.RuleAsync("Reminder", null, [site.ThisDevice]);
+        await site.ShouldHaveLapsedAsync(new AlertsProblem(AlertsProblemCause.OnlyWhileOpen, NotSent: false));
+
+        await site.RuleAsync("Night low", null, [Webhook]);
+        await site.ShouldBeDoneAsync();
+    }
+
+    [Fact]
+    public async Task Deleting_the_rule_a_test_was_sent_through_asks_for_another_test()
+    {
+        var (site, rules) = await DoneAsync(null, Discord);
+        await using (var db = site.Context())
+            await db.AlertRules.Where(r => r.Id == rules[StarterAlertKind.UrgentLow]).ExecuteDeleteAsync();
+
+        await site.ShouldHaveLapsedAsync(new AlertsProblem(AlertsProblemCause.NotTested, NotSent: false, "Low"));
+    }
+
+    [Fact]
+    public async Task A_tested_channel_that_stopped_is_named_though_an_untested_one_beside_it_sends()
+    {
+        var (site, rules) = await DoneAsync(null, Discord);
+        await site.ChannelsAsync(rules[StarterAlertKind.UrgentLow], Webhook, Discord);
+        await site.ShouldBeDoneAsync();
+
+        await site.StopAsync(Discord, rules[StarterAlertKind.UrgentLow]);
+
+        await site.ShouldHaveLapsedAsync(NotSent(AlertsProblemCause.Stopped, "UrgentLow"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_delivery_failed_for_lack_of_a_report_still_counts_when_the_owner_said_that_it_arrived(bool asked)
+    {
+        var site = await CreateAsync();
+        var rules = await site.StartersAsync(Discord);
+        var test = await site.SendTestAsync(rules[StarterAlertKind.UrgentLow], Discord);
+        await site.ConfirmAsync(test.Instance, asked ? test.Deliveries : null);
+        await site.ShouldBeDoneAsync();
+
+        await using (var db = site.Context())
+            await db.AlertDeliveries.Where(d => d.AlertInstanceId == test.Instance).ExecuteUpdateAsync(s => s.SetProperty(d => d.Status, "failed"));
+
+        (await site.ItemAsync()).State.Should().Be(asked ? SetupHubItemState.Done : SetupHubItemState.Open);
     }
 
     [Fact]
@@ -504,7 +573,7 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
             await db.AlertDeliveries.Where(d => d.Id == test.Deliveries[0]).ExecuteUpdateAsync(s => s.SetProperty(d => d.Status, "failed"));
 
         (await FluentActions.Awaiting(() => site.ConfirmAsync(test.Instance, [])).Should().ThrowAsync<ConflictRefusedException>())
-            .WithMessage("This test did not reach every place alerts now go. Send another.");
+            .WithMessage("This test did not reach a place where alerts now go. Send another.");
         (await FluentActions.Awaiting(() => site.ConfirmAsync(test.Instance, test.Deliveries)).Should().ThrowAsync<ConflictRefusedException>())
             .WithMessage("Nocturne did not send this test to every channel you chose. Send another.");
 

@@ -1,3 +1,4 @@
+import { resolve } from "$app/paths";
 import { AlertsProblemCause, RelayHold, type AlertsProblem } from "#lib/api/index.js";
 import { relayHoldText } from "#lib/components/alerts/relayText.svelte.js";
 
@@ -32,6 +33,13 @@ function causeText(cause: AlertsProblemCause | undefined): string {
 export function alertsProblemText(problem: AlertsProblem): string {
   const text = causeText(problem.cause);
   return problem.ruleName ? `${problem.ruleName}: ${text}` : text;
+}
+
+/** Where the problem is repaired: the page of the alert rule, or the setup page for a starter alert. */
+export function alertsProblemHref(problem: AlertsProblem): string {
+  return problem.ownRuleId
+    ? resolve("/(authenticated)/alerts/[id]", { id: problem.ownRuleId })
+    : resolve("/(unauthenticated)/setup/(guided)/[item]", { item: "alerts" });
 }
 
 export function alertsProblemLabel(problem: AlertsProblem): string {

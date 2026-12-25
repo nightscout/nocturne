@@ -76,9 +76,14 @@
   );
   const anyOn = $derived(rules.some((r) => r.isEnabled));
   const sent = $derived((test?.deliveries ?? []).filter((d) => d.status !== "failed"));
-  const asksWhere = $derived(sent.length > 1);
+  /** An API older than this page names no deliveries, so there is nothing to select. */
+  const asksWhere = $derived(
+    (test?.deliveries ?? []).length > 1 && (test?.deliveries ?? []).every((d) => d.id)
+  );
   const arrived = $derived(asksWhere ? sent.filter((d) => ticked.includes(d.id!)) : sent);
-  const arrivedWhileClosed = $derived(arrived.some((d) => d.deliversWhileClosed));
+  const arrivedWhileClosed = $derived(
+    arrived.some((d) => d.deliversWhileClosed ?? status.deliversWhileClosed)
+  );
   const needsClosedChannel = $derived(
     status.needsDeliveryWhileClosed &&
       (!status.deliversWhileClosed || (arrived.length > 0 && !arrivedWhileClosed))
@@ -139,17 +144,23 @@
     }
   }
 
+  function edits() {
+    return {
+      rules: rules.map((r) => ({
+        kind: r.kind,
+        isEnabled: r.isEnabled,
+        threshold: r.threshold ?? undefined,
+      })),
+      channels: elsewhere ? channels.map(toChannelRequest) : undefined,
+    };
+  }
+
+  let unedited = JSON.stringify(edits());
+
   async function save() {
     saving = true;
     try {
-      status = await saveAlertSetup({
-        rules: rules.map((r) => ({
-          kind: r.kind,
-          isEnabled: r.isEnabled,
-          threshold: r.threshold ?? undefined,
-        })),
-        channels: elsewhere ? channels.map(toChannelRequest) : undefined,
-      });
+      status = await saveAlertSetup(edits());
     } finally {
       saving = false;
     }
@@ -159,6 +170,7 @@
     channels = (status.channels ?? []).map(toChannelDef);
     // The rule page can leave a rule an in-app channel to the owner alone, which reads as this device.
     elsewhere = !status.toThisDevice;
+    unedited = JSON.stringify(edits());
   }
 
   async function keepChannel(channelId: string) {
@@ -179,7 +191,9 @@
     run(async () => {
       if (!elsewhere && permission === "default")
         permission = await requestNotificationPermission();
-      await save();
+      // A save sends every rule to the channels shown here, so one that changes nothing here must not
+      // undo the channels that the rule page gave to one rule.
+      if (!status.saved || JSON.stringify(edits()) !== unedited) await save();
       test = await sendSetupTestAlert();
       ticked = [];
       answer = "asking";
@@ -203,7 +217,7 @@
         instanceId: test!.instanceId!,
         request: {
           acknowledgedOpenPageOnly: acknowledged,
-          arrived: arrived.map((d) => d.id!),
+          arrived: arrived.every((d) => d.id) ? arrived.map((d) => d.id!) : undefined,
         },
       });
       answer = "yes";
@@ -366,14 +380,22 @@
           <Check class="h-4 w-4" />
           The test alert arrived. Alerts are set up.
         </p>
+      {:else if answer === "yes"}
+        <p class="text-sm text-muted-foreground" data-testid="alerts-partly-verified">
+          The test alert arrived, but some alerts do not use a channel where it arrived.
+        </p>
       {:else if answer === "asking" && test}
         {#if asksWhere}
           <fieldset class="flex flex-col gap-2" data-testid="alerts-where-arrived">
             <legend class="mb-2 text-base font-medium">Where did it arrive?</legend>
-            {#each sent as delivery (delivery.id)}
+            <p class="mb-2 text-sm text-muted-foreground">
+              Select each channel where you received the test alert.
+            </p>
+            {#each test.deliveries ?? [] as delivery (delivery.id)}
               <div class="flex items-start gap-2">
                 <Checkbox
                   id="arrived-{delivery.id}"
+                  disabled={delivery.status === "failed"}
                   checked={ticked.includes(delivery.id!)}
                   onCheckedChange={(on) =>
                     (ticked = on
@@ -385,6 +407,9 @@
                   {channelLabel(delivery.channelType)}
                   {#if delivery.destination && delivery.channelType !== ChannelType.InApp}
                     <span class="break-all text-muted-foreground">{delivery.destination}</span>
+                  {/if}
+                  {#if delivery.status === "failed"}
+                    <span class="text-warning">Nocturne could not send it.</span>
                   {/if}
                 </Label>
               </div>
@@ -424,7 +449,7 @@
             }
             onclick={confirmArrived}
           >
-            {asksWhere ? "It arrived there" : "Yes"}
+            {asksWhere ? "Confirm" : "Yes"}
           </Button>
           <Button variant="outline" disabled={busy} onclick={() => (answer = "no")}>
             {asksWhere ? "It did not arrive" : "No"}

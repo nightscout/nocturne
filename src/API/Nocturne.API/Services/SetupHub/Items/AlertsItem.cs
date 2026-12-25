@@ -12,5 +12,5 @@ public class AlertsItem(AlertDeliveryCheck check) : ILapsingSetupHubItem
 {
     public SetupHubItemKey Key => SetupHubItemKey.Alerts;
 
-    public Task<AlertsProblem?> ProblemAsync(CancellationToken ct) => check.ProblemAsync(ct);
+    public Task<AlertsProblem?> ProblemAsync(bool wasDone, CancellationToken ct) => check.ProblemAsync(wasDone, ct);
 }

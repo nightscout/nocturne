@@ -110,7 +110,7 @@ public class AlertSetupService(
             ChannelTypesOffered,
             channels.Any(c => c.Verdict.IsActive && AlertDeliveryCheck.DeliversWhileClosed(c.Channel.ChannelType)),
             routing == AlertRouting.ToYouAsCaregiver,
-            await check.ProblemAsync(ct) is null,
+            await check.ProblemAsync(wasDone: false, ct) is null,
             people,
             starterRules.Where(r => r.IsEnabled).Select(r => RelayRequirementOf(r.Kind, starters.GetValueOrDefault(r.Kind))).DefaultIfEmpty().Max());
     }
@@ -393,8 +393,9 @@ public class AlertSetupService(
         }).ToList();
 
     /// <summary>
-    /// Sends a test alert through the first enabled starter rule's destination, the same way a
-    /// real alert is sent, and not to anyone added for urgent lows only.
+    /// Sends one test alert, the same way a real alert is sent, to every place the enabled starter
+    /// rules send, so one test can vouch for rules that send to different places. It does not go to
+    /// anyone added for urgent lows only. It is recorded under the first enabled starter rule.
     /// </summary>
     /// <exception cref="ConflictRefusedException">No starter rule is enabled, or the onboarder is a helper.</exception>
     public async Task<AlertSetupTest> SendTestAsync(Guid callerId, CancellationToken ct)
@@ -404,10 +405,16 @@ public class AlertSetupService(
             throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
 
         var starters = await rules.GetStarterRulesAsync(ct);
-        var rule = starters.Values.FirstOrDefault(r => r.IsEnabled)
+        var enabled = starters.Values.Where(r => r.IsEnabled).ToList();
+        var rule = enabled.FirstOrDefault()
             ?? throw new ConflictRefusedException("No starter alert is switched on.");
 
-        var channels = PrimaryChannels(rule, callerId).ToList();
+        // Of the copies of one channel, the one that stops last: another can have stopped already.
+        var channels = enabled
+            .SelectMany(r => PrimaryChannels(r, callerId))
+            .GroupBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
+            .Select(copies => copies.MaxBy(c => c.StopsAt ?? DateTime.MaxValue)!)
+            .ToList();
         var fired = await delivery.TestFireAsync(
             rule.Rule.Id, channels, AlertPayloads.Test(rule.Rule.ConditionType, rule.Rule.Name, rule.Rule.Severity, db.TenantId, time.GetUtcNow().UtcDateTime), ct);
 
@@ -437,7 +444,7 @@ public class AlertSetupService(
 
     /// <summary>
     /// Records that the test alert arrived, on the deliveries <paramref name="arrived"/> names, or on every
-    /// one when it is null. It must have arrived on a channel that each enabled starter rule has now. A
+    /// one when it is null. It must have arrived on a channel that an enabled starter rule has now. A
     /// caregiver's must have reached a channel that delivers while Nocturne is closed; anyone else's that
     /// reached none needs <paramref name="acknowledgedOpenPageOnly"/>.
     /// </summary>
@@ -452,21 +459,20 @@ public class AlertSetupService(
             throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
 
         var instance = await db.AlertInstances
-            .Include(i => i.AlertExcursion)
             .Where(i => i.IsTest && i.AlertExcursion!.AlertRule!.StarterKind != null)
             .FirstOrDefaultAsync(i => i.Id == instanceId, ct)
             ?? throw new KeyNotFoundException();
 
-        var sent = await AlertDeliveryCheck.SentByTests(db).Where(d => d.AlertInstanceId == instanceId).ToListAsync(ct);
+        var sent = await db.AlertDeliveries.Where(d => d.AlertInstanceId == instanceId && d.Status != "failed").ToListAsync(ct);
         if (arrived?.Except(sent.Select(d => d.Id)).Any() == true)
             throw new ConflictRefusedException("Nocturne did not send this test to every channel you chose. Send another.");
         var reached = sent.Where(d => arrived?.Contains(d.Id) ?? true).ToList();
         var destinations = reached.Select(d => ChannelDestinations.Key(d.ChannelType, d.Destination)).ToHashSet();
-        var ruleId = instance.AlertExcursion!.AlertRuleId;
         if (!(await rules.GetStarterRulesAsync(ct)).Values
-            .Where(r => r.IsEnabled || r.Rule.Id == ruleId)
-            .All(r => r.Channels.Any(c => destinations.Contains(ChannelDestinations.Key(c.ChannelType, c.Destination)))))
-            throw new ConflictRefusedException("This test did not reach every place alerts now go. Send another.");
+            .Where(r => r.IsEnabled)
+            .SelectMany(r => r.Channels)
+            .Any(c => destinations.Contains(ChannelDestinations.Key(c.ChannelType, c.Destination))))
+            throw new ConflictRefusedException("This test did not reach a place where alerts now go. Send another.");
 
         var whileClosed = reached.Exists(d => AlertDeliveryCheck.DeliversWhileClosed(d.ChannelType));
         if (!whileClosed && routing == AlertRouting.ToYouAsCaregiver)

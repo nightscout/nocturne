@@ -113,7 +113,7 @@ public sealed class AlertChannelStates
 
     /// <summary>
     /// <see cref="LoadAsync"/>, or <see cref="Unread"/> when the store fails, for a caller whose other
-    /// alerts and channels must not wait on the members: a fire, and a device's snapshot of its alerts.
+    /// alerts and channels must not wait on the members, or must not take unread members for a stopped channel.
     /// </summary>
     public static async Task<AlertChannelStates> LoadOrUnreadAsync(
         IEnumerable<AlertRuleChannelSnapshot> channels,

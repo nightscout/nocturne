@@ -609,7 +609,7 @@ describe("alerts guided page", () => {
     };
     const mail = () => page.getByRole("checkbox", { name: /one@example\.invalid/ });
     const thisDevice = () => page.getByRole("checkbox", { name: /This device/ });
-    const confirm = () => page.getByRole("button", { name: "It arrived there" });
+    const confirm = () => page.getByRole("button", { name: "Confirm" });
 
     beforeEach(() => {
       api.send.mockResolvedValue(twoChannels);
@@ -629,9 +629,11 @@ describe("alerts guided page", () => {
       await expect.element(page.getByText("Where did it arrive?")).toBeVisible();
     }
 
-    it("counts only the channels that the owner selects, and does not offer one that failed", async () => {
+    it("counts only the channels that the owner selects, and says which one failed", async () => {
       await sendFrom({});
-      expect(page.getByRole("checkbox").elements()).toHaveLength(2);
+      const failed = page.getByRole("checkbox", { name: /two@example\.invalid/ });
+      await expect.element(failed).toBeDisabled();
+      await expect.element(failed).toHaveAccessibleName(/Nocturne could not send it\./);
       await expect.element(confirm()).toBeDisabled();
 
       await mail().click();
@@ -642,6 +644,47 @@ describe("alerts guided page", () => {
         request: { acknowledgedOpenPageOnly: false, arrived: ["d-mail"] },
       });
       await expect.element(page.getByTestId("alerts-verified")).toBeVisible();
+    });
+
+    it("saves only what was changed, so a test leaves the channels of each rule as they are", async () => {
+      await sendFrom({});
+      expect(api.save).not.toHaveBeenCalled();
+
+      await page.getByRole("button", { name: "It did not arrive" }).click();
+      await urgentLowSwitch().click();
+      await page.getByRole("button", { name: "Send another test" }).click();
+      await vi.waitFor(() => expect(api.save).toHaveBeenCalledOnce());
+    });
+
+    it("says that some alerts go elsewhere when the test does not finish the setup", async () => {
+      api.confirm.mockImplementation(() => status({ saved: true, verified: false }));
+      await sendFrom({});
+      await mail().click();
+      await confirm().click();
+
+      await expect.element(page.getByTestId("alerts-partly-verified")).toBeVisible();
+      expect(page.getByTestId("alerts-verified").elements()).toHaveLength(0);
+    });
+
+    it("confirms the whole test when an older API names no deliveries", async () => {
+      const unnamed = {
+        ...sentTest,
+        deliveries: [
+          { channelType: ChannelType.TelegramDm, status: "delivered" },
+          { channelType: ChannelType.ResendEmail, status: "delivered" },
+        ],
+      };
+      api.send.mockResolvedValue(unnamed);
+      api.test = unnamed;
+      const saved = status({ saved: true, toThisDevice: false, deliversWhileClosed: true });
+      render(AlertSetup, { status: saved, voice: self });
+      await page.getByRole("button", { name: "Send a test alert" }).click();
+      await page.getByRole("button", { name: "Yes" }).click();
+
+      expect(api.confirm).toHaveBeenCalledWith({
+        instanceId: sentTest.instanceId,
+        request: { acknowledgedOpenPageOnly: false, arrived: undefined },
+      });
     });
 
     it("asks to accept alerts on an open page only when they arrived nowhere else", async () => {

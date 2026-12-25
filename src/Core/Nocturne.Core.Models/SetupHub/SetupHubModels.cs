@@ -57,7 +57,8 @@ public record SetupHubItem(
 /// <summary>Why the tenant's alerts are not known to reach someone.</summary>
 /// <param name="NotSent">Whether an alert that is on is not sent where it must go, rather than only not known to arrive.</param>
 /// <param name="RuleName">The alert rule it is about, or null when it is about none in particular.</param>
-public record AlertsProblem(AlertsProblemCause Cause, bool NotSent, string? RuleName = null);
+/// <param name="OwnRuleId">That rule when it is not a starter, which only its own page can repair.</param>
+public record AlertsProblem(AlertsProblemCause Cause, bool NotSent, string? RuleName = null, Guid? OwnRuleId = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<AlertsProblemCause>))]
 public enum AlertsProblemCause

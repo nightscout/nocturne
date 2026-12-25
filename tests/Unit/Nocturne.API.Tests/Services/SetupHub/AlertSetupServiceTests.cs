@@ -67,21 +67,14 @@ public class AlertSetupServiceTests : IDisposable
     {
         var source = new MigrationSourceEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            SourceIdentifier = $"https://ns-{Guid.NewGuid()}.example",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, SourceIdentifier = $"https://ns-{Guid.NewGuid()}.example",
         };
         var started = startedAt ?? new DateTime(2026, 10, 1, 8, 0, 0, DateTimeKind.Utc);
         _db.MigrationSources.Add(source);
         _db.MigrationRuns.Add(new MigrationRunEntity
         {
-            Id = Guid.CreateVersion7(),
-            SourceId = source.Id,
-            TenantId = TenantId,
-            CreatedAt = started,
-            StartedAt = started,
-            CompletedAt = started.AddMinutes(5),
-            State = state,
+            Id = Guid.CreateVersion7(), SourceId = source.Id, TenantId = TenantId,
+            CreatedAt = started, StartedAt = started, CompletedAt = started.AddMinutes(5), State = state,
             SourceAlarmSettings = rawSettings ?? settings?.ToJson(),
         });
         await _db.SaveChangesAsync();
@@ -91,12 +84,8 @@ public class AlertSetupServiceTests : IDisposable
     {
         _db.AlertRules.Add(new AlertRuleEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            Name = kind.ToString(),
-            StarterKind = kind,
-            ConditionParams = $$"""{"schema_version":2,"operator":"<","value":{{threshold}}}""",
-            IsEnabled = enabled,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Name = kind.ToString(), StarterKind = kind,
+            ConditionParams = $$"""{"schema_version":2,"operator":"<","value":{{threshold}}}""", IsEnabled = enabled,
         });
         await _db.SaveChangesAsync();
     }
@@ -315,8 +304,7 @@ public class AlertSetupServiceTests : IDisposable
         await MigrationRun("Completed", NightscoutSettings);
         _db.Subjects.Add(new SubjectEntity
         {
-            Id = CallerId,
-            Name = "caller",
+            Id = CallerId, Name = "caller",
             Preferences = new UserDisplayPreferences { GlucoseUnits = "mg/dl" }.Serialize(),
         });
         await _db.SaveChangesAsync();

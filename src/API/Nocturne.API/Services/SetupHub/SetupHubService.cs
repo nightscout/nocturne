@@ -16,9 +16,10 @@ namespace Nocturne.API.Services.SetupHub;
 /// Settles the setup hub on every read: an item is listed once <see cref="ISetupHubItem.IsOfferedAsync"/>
 /// says so and stays listed, and turns <see cref="SetupHubItemState.Done"/> for good once
 /// <see cref="ISetupHubItem.WorksAsync"/> says so. Nothing a read or a revisit does can reopen an
-/// item; only the owner reopening one they set aside can. An <see cref="ILapsingSetupHubItem"/> is the
-/// exception: it is asked on every read, and shown open while it has a problem although it is stored done. <see cref="SetupHubItemKey.TherapySettingsIncomplete"/>
-/// is another: it is read fresh each time from <see cref="ITherapySettingGapReader"/> and never stored.
+/// item; only the owner reopening one they set aside can. There are two exceptions. An
+/// <see cref="ILapsingSetupHubItem"/> is asked on every read, and shown open while it has a problem
+/// although it is stored done. <see cref="SetupHubItemKey.TherapySettingsIncomplete"/> is read fresh each
+/// time from <see cref="ITherapySettingGapReader"/> and never stored.
 /// </summary>
 public class SetupHubService : ISetupHubService
 {
@@ -131,7 +132,7 @@ public class SetupHubService : ISetupHubService
                 db.SetupHubItems.Add(row);
             }
 
-            var problem = item is ILapsingSetupHubItem lapsing ? await lapsing.ProblemAsync(ct) : null;
+            var problem = item is ILapsingSetupHubItem lapsing ? await lapsing.ProblemAsync(row.State == SetupHubItemState.Done, ct) : null;
             if (row.State != SetupHubItemState.Done
                 && (item is ILapsingSetupHubItem ? problem is null : await item.WorksAsync(ct)))
                 row.State = SetupHubItemState.Done;

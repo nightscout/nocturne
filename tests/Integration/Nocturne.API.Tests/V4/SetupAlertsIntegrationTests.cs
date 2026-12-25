@@ -224,10 +224,7 @@ public class SetupAlertsIntegrationTests : ApiIntegrationTestBase
         rule.ConditionParams = conditionParams;
         db.AlertTrackerState.Add(new AlertTrackerStateEntity
         {
-            AlertRuleId = rule.Id,
-            TenantId = Fixture.TenantId,
-            State = "idle",
-            AwaitingRearm = true,
+            AlertRuleId = rule.Id, TenantId = Fixture.TenantId, State = "idle", AwaitingRearm = true,
         });
         await db.SaveChangesAsync();
         return rule.Id;
@@ -472,6 +469,27 @@ public class SetupAlertsIntegrationTests : ApiIntegrationTestBase
         (await SaveAsync(Rules(55, 70, 250), Webhook)).GetProperty("verified").GetBoolean()
             .Should().BeFalse("the test did not arrive on the channel that is left");
         (await HubStateAsync()).Should().Be("Open");
+    }
+
+    [Fact]
+    public async Task OneTest_VouchesForStarterRulesThatSendToDifferentPlaces()
+    {
+        const string other = "https://example.invalid/high";
+        await SaveAsync(Rules(55, 70, 250), Webhook);
+        await RerouteAsync(ChannelType.Webhook, other, enable: false, "High");
+
+        var instanceId = (await SendTestAsync()).GetProperty("instanceId").GetString()!;
+        await MarkDeliveredAsync(instanceId);
+        var test = await ReadAsync(await AuthenticatedClient.GetAsync($"{Setup}/test/{instanceId}"));
+        var deliveries = test.GetProperty("deliveries").EnumerateArray()
+            .ToDictionary(d => d.GetProperty("destination").GetString()!, d => d.GetProperty("id").GetString()!);
+        deliveries.Keys.Should().BeEquivalentTo("https://example.invalid/alerts", other);
+
+        (await ReadAsync(await ConfirmAsync(instanceId, arrived: [deliveries["https://example.invalid/alerts"]])))
+            .GetProperty("verified").GetBoolean().Should().BeFalse("no test arrived where high alerts go");
+        (await ReadAsync(await ConfirmAsync(instanceId, arrived: [.. deliveries.Values])))
+            .GetProperty("verified").GetBoolean().Should().BeTrue();
+        (await AlertRulesByNameAsync())["High"].GetProperty("channels")[0].GetProperty("destination").GetString().Should().Be(other);
     }
 
     [Fact]

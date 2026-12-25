@@ -7,7 +7,7 @@
   import X from "@lucide/svelte/icons/x";
   import { Button } from "#lib/components/ui/button/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
-  import { alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
+  import { alertsProblemHref, alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
   import { dismissSetupStrip, getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
 
   // The hub is the owner's, so nobody else is asked for it.
@@ -41,13 +41,15 @@
     <TriangleAlert class="h-4 w-4 shrink-0 text-warning" />
     <span class="font-medium">Some alerts are not sent</span>
     <span class="text-muted-foreground">{alertsProblemText(notSent)}</span>
+    <!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in alerts-problem.svelte.ts -->
     <a
-      href={resolve("/(unauthenticated)/setup/(guided)/[item]", { item: "alerts" })}
+      href={alertsProblemHref(notSent)}
       class="inline-flex items-center gap-1 font-medium text-primary hover:underline"
     >
       Check your alerts
       <ArrowRight class="h-3.5 w-3.5" />
     </a>
+    <!-- eslint-enable svelte/no-navigation-without-resolve -->
   </div>
 {:else if shown && hub}
   <div

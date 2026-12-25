@@ -265,7 +265,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
 
         await Refused<ConflictRefusedException>(
             () => service.ConfirmReceivedAsync(Caller, test, null, true, CancellationToken.None),
-            "This test did not reach every place alerts now go. Send another.");
+            "This test did not reach a place where alerts now go. Send another.");
     }
 
     [Fact]
