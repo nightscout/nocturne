@@ -313,7 +313,7 @@ public class TotalIobAgreementTests
             entries.Object, treatments.Object, Reader(ReadingMills), _calculator, basalRate, _sensitivity.Object,
             Mock.Of<ICarbRatioResolver>(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<double?>(10)),
-            Mock.Of<ITargetRangeResolver>(), _therapy.Object, Mock.Of<IPatientInsulinRepository>(),
+            PredictionServiceTests.TargetsSet(), _therapy.Object, Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Reading), NullLogger<PredictionService>.Instance)
         {
             Version = "test",
