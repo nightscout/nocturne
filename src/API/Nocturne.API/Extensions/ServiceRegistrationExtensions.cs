@@ -551,6 +551,7 @@ public static class ServiceRegistrationExtensions
         services.AddTransient<UndecryptableSecretScanner>();
         services.AddHostedService<InstanceKeyChangeService>();
         services.AddScheduledJob<KeyRingNoticeJob>();
+        services.AddScheduledJob<MyLifeEndingNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 
@@ -1449,6 +1450,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();
         services.AddScoped<IMetadataPublisher, MetadataPublisher>();
+        services.AddScoped<ICopiedRecords, CopiedRecords>();
         services.AddScoped<IConnectorPublisher, InProcessConnectorPublisher>();
         services.AddConnectors(
             configuration,
