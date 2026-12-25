@@ -49,6 +49,13 @@ access:
 The Follower role lets a phone app read the alert rules. It does not make a phone sound. A phone can
 be off, silent or without a network, so do not rely on it as the only way to know about a low.
 
+The Follower role does not include the Reports section. To let a Follower read reports, give them the
+Viewer role too.
+
+A Follower can also read two technical items: the push token of the phone that sends the data, and a
+stored app settings document, which can hold pairing keys. To read a settings document, they must know its
+identifier. They cannot list the documents. A Clinician and a Caretaker can read the same items.
+
 If a role is close but not quite right, you can give an individual member extra
 **permissions** on top of it, without changing what the role means for everyone
 else. Extra permissions only add access. To give one person less than a role

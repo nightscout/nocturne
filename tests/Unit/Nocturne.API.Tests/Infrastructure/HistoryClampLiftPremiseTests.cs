@@ -90,7 +90,7 @@ public class HistoryClampLiftPremiseTests
         "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261219000913_RekeyMirroredStateSpans.cs",
         // A migration runs as the migrator, and tenant_roles is a platform table no policy covers; the insert does
         // nothing on conflict.
-        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261223072320_AddFollowerRole.cs",
+        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261225050000_AddFollowerRole.cs",
         // A migration runs as the migrator, outside any reader's clamp, and inserts the tenant's moved settings.
         "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261223181750_MoveGlucoseProcessingSettingsOutOfV3Settings.cs",
     ];

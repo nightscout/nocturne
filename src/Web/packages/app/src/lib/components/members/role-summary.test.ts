@@ -21,8 +21,12 @@ const without = (permission: string) => follower.permissions?.filter((p) => p !=
 describe("roleSummary", () => {
   it("says what the built-in Follower role sees, and that it changes nothing", () => {
     expect(roleSummary(follower)).toMatch(
-      /alert rules.*therapy settings.*patient record.*Cannot change them/
+      /alert rules.*therapy settings.*patient record.*Cannot change any of this/
     );
+  });
+
+  it("names the push token and the settings document that therapy.read opens", () => {
+    expect(roleSummary(follower)).toMatch(/push token of the phone.*settings document.*pairing keys/);
   });
 
   it.each<[string, Partial<TenantRoleDto>]>([

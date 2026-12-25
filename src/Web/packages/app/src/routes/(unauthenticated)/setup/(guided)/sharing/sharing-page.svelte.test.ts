@@ -14,8 +14,6 @@ const state = vi.hoisted(() => ({
     name: string;
     accessLevel?: string;
     canGrant: boolean;
-    isSystem?: boolean;
-    permissions?: string[];
   }[],
 }));
 
@@ -167,33 +165,24 @@ describe("sharing guided page", () => {
     await vi.waitFor(() => expect(refreshHub).toHaveBeenCalled());
   });
 
-  it.each([
-    [["glucose.read", "treatments.read", "devices.read", "therapy.read", "alerts.read"], 1],
-    [["glucose.read", "treatments.read", "devices.read", "alerts.read"], 0],
-    [["glucose.read"], 0],
-  ])(
-    "offers the Follower role while it holds what its words say (%j)",
-    async (permissions, offered) => {
-      state.roles = [
-        ...SEEDED_ROLES,
-        {
-          id: "role-follower",
-          slug: "follower",
-          name: "Follower",
-          accessLevel: "ReadOnly",
-          canGrant: true,
-          isSystem: true,
-          permissions,
-        },
-      ];
-      await render(SharingPage);
-      await card("family").click();
+  it("does not offer the Follower role", async () => {
+    state.roles = [
+      ...SEEDED_ROLES,
+      {
+        id: "role-follower",
+        slug: "follower",
+        name: "Follower",
+        accessLevel: "ReadOnly",
+        canGrant: true,
+      },
+    ];
+    await render(SharingPage);
+    await card("family").click();
 
-      const invite = flow("family");
-      await expect.element(invite.getByText("Can see everything")).toBeVisible();
-      expect(invite.getByText("Can follow glucose and alerts").elements()).toHaveLength(offered);
-    }
-  );
+    const invite = flow("family");
+    await expect.element(invite.getByText("Can see everything")).toBeVisible();
+    expect(invite.getByText(/follow/i).elements()).toHaveLength(0);
+  });
 
   it("drops an access level whose role was edited past what its words promise", async () => {
     state.roles = SEEDED_ROLES.map((r) =>

@@ -75,7 +75,7 @@ describe("CreateInviteCard", () => {
 
     await expect
       .element(page.getByRole("checkbox", { name: "Follower" }))
-      .toHaveAccessibleDescription(/Cannot change them.*it stops for them only/);
+      .toHaveAccessibleDescription(/push token.*settings document.*Cannot change any of this.*it stops for them only/);
     await expect
       .element(page.getByRole("checkbox", { name: "Caretaker" }))
       .not.toHaveAccessibleDescription();
