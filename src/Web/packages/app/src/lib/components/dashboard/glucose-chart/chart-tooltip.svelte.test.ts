@@ -126,6 +126,34 @@ describe("the chart tooltip's labels", () => {
   });
 });
 
+describe("the chart tooltip over an insulin on board that counts an extended bolus whole", () => {
+  const over = async (countedWhole: boolean) => {
+    await render(GlucoseChart, {
+      ...shared(),
+      legend: createLegendState(),
+      xDomain: range,
+      data: chartData({
+        maxIob: 5,
+        iobSeries: [
+          { timestamp: start, value: 4, extendedBolusCountedWhole: !countedWhole },
+          { timestamp: middle, value: 3, extendedBolusCountedWhole: countedWhole },
+        ],
+      }),
+    });
+    return (await tooltipAtMiddle()).textContent!;
+  };
+
+  it("says so at the points that hold one", async () => {
+    expect(await over(true)).toContain("Extended bolus: Counted as given all at once");
+  });
+
+  it("says nothing at the points that hold none", async () => {
+    const text = await over(false);
+    expect(text).toContain("IOB");
+    expect(text).not.toContain("Counted as given all at once");
+  });
+});
+
 describe("the chart tooltip over a temp basal set as a percentage", () => {
   const span = { id: "t", startMills: start, endMills: start + HOUR };
   const over = async (data: Data) => {

@@ -12,7 +12,8 @@ namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
 /// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>, and
-/// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>).
+/// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>), and
+/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>).
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
 /// <remarks>
@@ -49,6 +50,12 @@ internal sealed class V4TreatmentChanges(
     /// action, whose <see cref="Written"/> holds them all.
     /// </summary>
     public IReadOnlySet<Guid>? Touched { get; init; }
+
+    /// <summary>
+    /// Whether only the rows that upstream holds already are sent: a connector's own change corrects their documents
+    /// and gives upstream nothing new.
+    /// </summary>
+    public bool OnlySent { get; init; }
 
     /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
     public static bool IsOfAConnector(string? dataSource) =>
@@ -91,6 +98,18 @@ internal sealed class V4TreatmentChanges(
         foreach (var half in gone)
             meals.Deleted[half.Id] = half;
         return meals.SendApartAsync();
+    }
+
+    /// <inheritdoc cref="ITreatmentService.SendChangedByConnectorAsync"/>
+    public Task SendChangedByConnectorAsync(
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };
+        foreach (var row in changed.Select(RowOf).OfType<Row>())
+            changes.Written[row.Id] = row;
+        foreach (var row in deleted.Select(RowOf).OfType<Row>())
+            changes.Deleted[row.Id] = row;
+        return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
     }
 
     /// <summary>Sends in a scope that no ambient state of the caller's reaches.</summary>

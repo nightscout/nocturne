@@ -45,6 +45,7 @@
   import LinkedRecordsPanel from "./edit-dialog/LinkedRecordsPanel.svelte";
   import InsulinFormFields from "#lib/components/patient/InsulinFormFields.svelte";
   import { FormError, useSubmission } from "#lib/forms/index.js";
+  import { missingBolusParts } from "#lib/components/entries/extended-bolus-parts.svelte.js";
 
   interface Props {
     open: boolean;
@@ -104,6 +105,7 @@
     programmed: number | undefined;
     delivered: number | undefined;
     duration: number | undefined;
+    immediateInsulin: number | undefined;
     automatic: boolean;
     insulinType: string;
     patientInsulinId: string | undefined;
@@ -116,6 +118,7 @@
     programmed: undefined,
     delivered: undefined,
     duration: undefined,
+    immediateInsulin: undefined,
     automatic: false,
     insulinType: "",
     patientInsulinId: undefined,
@@ -250,6 +253,7 @@
           programmed: d.programmed ?? undefined,
           delivered: d.delivered ?? undefined,
           duration: d.duration ?? undefined,
+          immediateInsulin: d.immediateInsulin ?? undefined,
           automatic: d.automatic ?? false,
           insulinType: d.insulinType ?? "",
           patientInsulinId: d.insulinContext?.patientInsulinId ?? undefined,
@@ -355,8 +359,15 @@
     };
   }
 
+  /** What an extended bolus still needs. Empty when the save is not held. */
+  const missingParts = $derived(
+    activeRecord?.kind === "bolus"
+      ? missingBolusParts(bolusForm, isCreate ? undefined : activeRecord.data)
+      : []
+  );
+
   function handleSubmit() {
-    if (!activeRecord) return;
+    if (!activeRecord || missingParts.length > 0) return;
 
     const mills = editMills;
     let updated: EntryRecord;
@@ -547,6 +558,8 @@
         />
       {/if}
 
+      <FormError issues={missingParts} />
+
       <!-- Linked Records Panel -->
       <LinkedRecordsPanel
         records={correlationGroup}
@@ -574,6 +587,7 @@
           type="submit"
           disabled={
             isLoading ||
+            missingParts.length > 0 ||
             (activeRecord?.kind === "deviceEvent" &&
               deviceEventForm.eventType === DeviceEventType.Unknown)
           }

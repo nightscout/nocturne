@@ -93,7 +93,7 @@ public class DeviceStatusCreateIdentityTests
     public async Task V3_deduplicated_create_answers_with_the_wire_identifier()
     {
         _deviceStatuses
-            .Setup(s => s.GetDeviceStatusByIdAsync("loop-status-7", It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetDeviceStatusByUploadedIdAsync("loop-status-7", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceStatus
             {
                 Id = "loop-status-7",
@@ -142,7 +142,7 @@ public class DeviceStatusCreateIdentityTests
     {
         const string id = "5f0000000000000000000001";
         _deviceStatuses
-            .Setup(s => s.GetDeviceStatusByIdAsync(id, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetDeviceStatusByUploadedIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceStatus { Id = id, Device = "loop://a", SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
 
         var result = await V3().CreateDeviceStatus(Json("""{"_id":"<script>x</script>5f0000000000000000000001","device":"loop://a","app":"Loop"}"""));

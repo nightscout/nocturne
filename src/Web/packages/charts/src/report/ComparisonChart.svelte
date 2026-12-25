@@ -117,7 +117,9 @@
       bText: b === null ? emptyText : (own?.b ?? withUnit(b, unit)),
       deltaText: delta === null ? deltaText : (own?.delta ?? deltaText),
       verdict,
-      ...comparisonBar(change ?? 0, row.direction !== "up" && row.direction !== "down"),
+      ...(delta === null
+        ? { bar: "none" as const, barWidth: 0 }
+        : comparisonBar(change ?? 0, row.direction !== "up" && row.direction !== "down")),
     };
   }
 </script>

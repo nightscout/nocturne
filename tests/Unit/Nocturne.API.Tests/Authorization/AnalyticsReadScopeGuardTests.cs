@@ -1010,6 +1010,10 @@ public partial class AnalyticsReadScopeGuardTests
         PumpBatteryPercent = 80,
         PumpBatteryVoltage = 1.4,
         LinkBatteryVoltage = 2.9,
+        TransmitterBatteryPercent = 71,
+        TransmitterBatteryMills = 4_000,
+        SensorLifeLeftMinutes = 6_240,
+        SensorLifeLeftMills = 5_000,
         Thresholds = new ChartThresholdsDto { Low = 70, High = 180, TargetLow = 90, TargetHigh = 140 },
     };
 
@@ -1026,6 +1030,10 @@ public partial class AnalyticsReadScopeGuardTests
         data.PumpBatteryPercent.Should().Be(80);
         data.PumpBatteryVoltage.Should().Be(1.4);
         data.LinkBatteryVoltage.Should().Be(2.9);
+        data.TransmitterBatteryPercent.Should().Be(71);
+        data.TransmitterBatteryMills.Should().Be(4_000);
+        data.SensorLifeLeftMinutes.Should().Be(6_240);
+        data.SensorLifeLeftMills.Should().Be(5_000);
         data.SensitivityPercent.Should().BeNull();
     }
 
@@ -1043,6 +1051,10 @@ public partial class AnalyticsReadScopeGuardTests
         data.PumpBatteryPercent.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
         data.LinkBatteryVoltage.Should().BeNull();
+        data.TransmitterBatteryPercent.Should().BeNull();
+        data.TransmitterBatteryMills.Should().BeNull();
+        data.SensorLifeLeftMinutes.Should().BeNull();
+        data.SensorLifeLeftMills.Should().BeNull();
     }
 
     [Fact]
@@ -1137,8 +1149,10 @@ public partial class AnalyticsReadScopeGuardTests
         pumps.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Reservoir = 42 });
 
+        var sensorReports = new Mock<ISensorStateReportRepository>(MockBehavior.Strict);
+
         var controller = new CurrentTherapyStateController(
-            stateSpans.Object, sensitivity.Object, pumps.Object,
+            stateSpans.Object, sensitivity.Object, pumps.Object, sensorReports.Object,
             Mock.Of<ITargetRangeResolver>(), InsulinDeliveryReaders.Over())
         {
             ControllerContext = ContextWith(Granted(Scope.TherapyRead)),
@@ -1182,8 +1196,10 @@ public partial class AnalyticsReadScopeGuardTests
         pumps.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Reservoir = 42, BatteryPercent = 80, BatteryVoltage = 1.4 });
 
+        var sensorReports = new Mock<ISensorStateReportRepository>(MockBehavior.Strict);
+
         var controller = new CurrentTherapyStateController(
-            stateSpans.Object, sensitivity.Object, pumps.Object,
+            stateSpans.Object, sensitivity.Object, pumps.Object, sensorReports.Object,
             Mock.Of<ITargetRangeResolver>(), InsulinDeliveryReaders.Over())
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),

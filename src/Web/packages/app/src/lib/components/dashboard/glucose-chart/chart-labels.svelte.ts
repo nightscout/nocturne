@@ -8,6 +8,7 @@ import {
 import { labelFor } from "#lib/components/ui/enum-value.js";
 import { getDeviceEventTypeLabel } from "#lib/constants/device-event-types.svelte.js";
 import { isStringEnumMember } from "#lib/utils/type-guards.js";
+import { extendedBolusCountedWholeText } from "#lib/utils/extended-bolus-text.svelte.js";
 import { mealPeriodLabel } from "./meal-period-labels.svelte";
 
 function systemEventTypeLabel(type: `${SystemEventType}`): string {
@@ -59,6 +60,7 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     autoBasal: "Auto basal",
     tempBasal: "Temp basal",
     extendedBolus: "Extended bolus",
+    extendedBolusCountedWhole: extendedBolusCountedWholeText(),
     scheduled: "Scheduled",
     scheduledBasal: "Scheduled basal",
     suspended: "Suspended",

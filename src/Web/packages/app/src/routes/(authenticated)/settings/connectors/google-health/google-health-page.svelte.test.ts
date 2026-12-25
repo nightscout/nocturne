@@ -109,6 +109,19 @@ describe("Google Health connector page", () => {
     expect(googleHealthMocks.purge).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [["steps"], true],
+    [["heart-rate"], true],
+    [["weight"], false],
+  ])("warns of a second source of %s: %s", async (selectedTypes, warns) => {
+    googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes }));
+    await render(GoogleHealthPage);
+    await expect.element(page.getByRole("checkbox", { name: "Import Steps" })).toBeVisible();
+    const warning = page.getByText(/count two times/);
+    if (warns) await expect.element(warning).toBeVisible();
+    else await expect.element(warning).not.toBeInTheDocument();
+  });
+
   it("loads connection status without automatically scanning inventory", async () => {
     googleHealthMocks.status.mockResolvedValue(connected());
     await render(GoogleHealthPage);

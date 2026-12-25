@@ -218,6 +218,13 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         => _connectorFoodEntryService.GetStoredEntriesAsync(source, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(
+        IReadOnlyCollection<string> externalEntryIds,
+        string source,
+        CancellationToken cancellationToken = default)
+        => _connectorFoodEntryService.GetByExternalIdsAsync(source, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(
         IEnumerable<string> presentExternalEntryIds,
         DateTimeOffset from,
@@ -630,4 +637,10 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetTakenStateSpanKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+        => _stateSpanService.GetTakenKeysAsync(originalIds, cancellationToken);
 }
