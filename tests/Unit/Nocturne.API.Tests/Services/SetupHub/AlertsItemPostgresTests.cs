@@ -569,6 +569,18 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
     }
 
     [Fact]
+    public async Task A_member_added_after_the_test_or_taken_off_again_does_not_undo_it()
+    {
+        var (site, rules) = await DoneAsync(null, Discord);
+
+        await site.ChannelsAsync(rules[StarterAlertKind.UrgentLow], (ChannelType.InApp, Guid.NewGuid().ToString()), Discord);
+        await site.ShouldBeDoneAsync("a test never goes to a member added for urgent lows");
+
+        await site.ChannelsAsync(rules[StarterAlertKind.UrgentLow], Discord);
+        await site.ShouldBeDoneAsync();
+    }
+
+    [Fact]
     public async Task A_problem_that_sends_nothing_is_named_before_one_that_is_only_not_tested()
     {
         var (site, rules) = await DoneAsync(null, Discord);
