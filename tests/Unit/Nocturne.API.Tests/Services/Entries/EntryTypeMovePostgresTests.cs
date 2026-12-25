@@ -109,7 +109,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
 
         var calibration = new CalibrationRepository(new SuppliedContextFactory(Context), _person, NullLogger<CalibrationRepository>.Instance);
         var result = await EntryDecomposerDoubles.Build(sensor, meter, calibration, audit: _person)
-            .DecomposeAsync(AsMeter(LegacyId), WriteOrigin.Live);
+            .EditAsync(AsMeter(LegacyId), stored, WriteOrigin.Live);
 
         result.CreatedRecords.Should().ContainSingle().Which.Should().BeOfType<MeterGlucose>();
         var left = await SensorRowAsync(stored.Id);
@@ -138,10 +138,9 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
     {
         var (sensor, meter) = await CreateAsync();
         var stored = await StoreAsync(sensor, LegacyId);
-        MeterGlucose? own = null;
         if (failingStatement == "UPDATE")
         {
-            own = await meter.CreateAsync(new MeterGlucose { Timestamp = At, Mgdl = 90 }, WriteOrigin.Live);
+            await meter.CreateAsync(new MeterGlucose { Timestamp = At, Mgdl = 90, LegacyId = LegacyId }, WriteOrigin.Live);
             _events.Clear();
         }
 
@@ -154,7 +153,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
             """);
         try
         {
-            var move = () => meter.MoveHereAsync(Meter(stored), own?.Id, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+            var move = () => meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
             await move.Should().ThrowAsync<DbUpdateException>();
         }
@@ -184,7 +183,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
             """);
         try
         {
-            var move = () => meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+            var move = () => meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
             await move.Should().ThrowAsync<Exception>();
         }
@@ -209,7 +208,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         await sensor.DeleteAsync(stored.Id, WriteOrigin.Live);
         _events.Clear();
 
-        var written = await meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+        var written = await meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
         written.Should().BeEmpty();
         written.SkippedDeleted.Should().Be(1);
@@ -229,7 +228,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
             .SetProperty(r => r.DeletedAt, DateTime.UtcNow)
             .SetProperty(r => EF.Property<bool>(r, NocturneDbContext.DeletedByUserProperty), true));
 
-        var move = meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+        var move = meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
         (await Task.WhenAny(move, Task.Delay(TimeSpan.FromMilliseconds(500)))).Should().NotBeSameAs(move, "the delete holds the row");
         await transaction.CommitAsync();
 
@@ -245,7 +244,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         await meter.DeleteAsync(deleted.Id, WriteOrigin.Live);
         var stored = await StoreAsync(sensor, LegacyId);
 
-        var written = await meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+        var written = await meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
         written.SkippedDeleted.Should().Be(1);
         (await SensorRowAsync(stored.Id)).Should().Match<SensorGlucoseEntity>(r => r.DeletedAt == null && !r.Moved);
@@ -262,7 +261,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         var own = await meter.CreateAsync(new MeterGlucose { Timestamp = At, Mgdl = changes ? 90 : 140, LegacyId = LegacyId, CorrelationId = stored.CorrelationId }, WriteOrigin.Live);
         _events.Clear();
 
-        var written = await meter.MoveHereAsync(Meter(stored), changes ? own.Id : null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+        var written = await meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
         written.Should().ContainSingle().Which.Id.Should().Be(own.Id);
         written.Created.Should().BeEmpty();
@@ -288,7 +287,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         _reader.ClampMemberHistory();
         (await MeterRowsAsync()).Should().BeEmpty("the editor cannot read the reading it reaches");
 
-        await meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+        await meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
         _events.Should().Equal("delete sgv", "update mbg");
         var sent = _published.SelectMany(b => b.Changes).SelectMany(c => c.Updated).OfType<MeterGlucose>().ToList();
@@ -315,7 +314,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         var moved = Meter(stored);
         moved.Timestamp = recent;
 
-        var move = () => meter.MoveHereAsync(moved, null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+        var move = () => meter.MoveHereAsync(moved, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
         await move.Should().ThrowAsync<HistoryClampRefusalException>();
         await using var everything = TestContexts.Context(database.AppConnectionString, _tenant);
@@ -331,7 +330,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         var stored = await StoreAsync(sensor, LegacyId);
         _failDelete = true;
 
-        var move = () => meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+        var move = () => meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
         var thrown = (await move.Should().ThrowAsync<InvalidOperationException>()).Which;
         CommittedWrite.TryGet<BulkWrite<MeterGlucose>>(thrown, out var committed).Should().BeTrue("the move stands");
@@ -361,7 +360,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
     {
         var (sensor, meter) = await CreateAsync();
         var stored = await StoreAsync(sensor, LegacyId);
-        await meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+        await meter.MoveHereAsync(Meter(stored), [sensor.Retirement(stored.Id)], WriteOrigin.Live);
 
         await sensor.RestoreAsync(stored.Id, WriteOrigin.Live);
 
