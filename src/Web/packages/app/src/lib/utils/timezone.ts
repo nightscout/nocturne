@@ -1,3 +1,6 @@
+import { fromAbsolute } from "@internationalized/date";
+import { isTimeZone } from "./date-range.js";
+
 /**
  * First instant of a `YYYY-MM-DD` date in the browser's local time.
  *
@@ -44,15 +47,16 @@ function tzOffsetMs(timeZone: string, at: Date): number {
 }
 
 /**
- * Whether clocks in two zones read the same, as those of one zone under two names or of two
- * neighbors do: at the start of each month of the year `at` is in, so also over clock changes.
+ * Whether clocks in two zones read the same on each day of the year `at` is in, as those of one
+ * zone under two names or of two neighbors do. Never so for a zone this runtime does not know, as a
+ * browser can name its own.
  */
 export function keepSameClock(a: string, b: string, at: Date = new Date()): boolean {
   if (a === b) return true;
-  return Array.from(
-    { length: 12 },
-    (_, month) => new Date(Date.UTC(at.getUTCFullYear(), month, 1))
-  ).every((start) => tzOffsetMs(a, start) === tzOffsetMs(b, start));
+  if (!isTimeZone(a) || !isTimeZone(b)) return false;
+  return Array.from({ length: 366 }, (_, day) => Date.UTC(at.getUTCFullYear(), 0, 1 + day)).every(
+    (start) => fromAbsolute(start, a).offset === fromAbsolute(start, b).offset
+  );
 }
 
 /** Local calendar date (`YYYY-MM-DD`) of an instant in `timeZone`. */

@@ -28,6 +28,13 @@ vi.mock("#lib/api/generated/nutritions.generated.remote.js", () => ({
 
 vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+vi.mock("$app/state", async (original) => {
+  const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
+  const stub = await original<typeof import("$app/state")>();
+  return { ...stub, page: reactiveFields({ ...stub.page }) };
+});
+
+import { tick } from "svelte";
 import { acceptMatch, dismissMatch } from "#lib/api/generated/mealMatchings.generated.remote.js";
 import MealMatchReviewDialog from "./MealMatchReviewDialog.svelte";
 
@@ -111,6 +118,32 @@ describe("MealMatchReviewDialog", () => {
       await time().fill("08:13");
 
       expect(await accepted()).toMatchObject({ timeOffsetMinutes: 60 });
+    });
+
+    it("keeps the edits when the page's data is read again", async () => {
+      pageState.data = { reportTimeZone: "Asia/Tokyo" };
+      await open();
+      await page.getByLabelText("Carbs (g)").fill("25");
+      await time().fill("08:13");
+
+      pageState.data = { reportTimeZone: "Asia/Tokyo" };
+      await tick();
+
+      await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(25);
+      expect(await accepted()).toMatchObject({ carbs: 25, timeOffsetMinutes: 60 });
+    });
+
+    it("offers a logged time that differs from the bolus time by its date only", async () => {
+      pageState.data = { reportTimeZone: "UTC" };
+      await open({
+        ...match,
+        carbIntakeMills: Date.parse("2026-03-15T08:00:00Z"),
+        consumedAt: "2026-03-14T08:00:00Z",
+      });
+
+      await page.getByRole("button", { name: "Logged time" }).click();
+
+      expect(await accepted()).toMatchObject({ timeOffsetMinutes: -1440 });
     });
 
     it("keeps an untouched time in the second of two hours a clock change repeats", async () => {

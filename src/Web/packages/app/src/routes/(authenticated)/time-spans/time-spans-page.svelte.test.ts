@@ -38,6 +38,12 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
   getV4ApiLimits: () => remoteQuery(() => undefined),
 }));
 
+vi.mock("$app/state", async (original) => {
+  const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
+  const stub = await original<typeof import("$app/state")>();
+  return { ...stub, page: reactiveFields({ ...stub.page }) };
+});
+
 import TimeSpansPage from "./+page.svelte";
 
 const open = async (search: string, reportTimeZone: string) => {
@@ -75,6 +81,32 @@ describe("time spans page", () => {
     await open("?days=1&from=2026-03-15&to=2026-03-15", "Pacific/Kiritimati");
 
     expect(asked.overview.at(-1)?.from).toBe(Date.parse("2026-03-15T10:00:00Z"));
+  });
+
+  it("keeps its range past the patient's midnight until another range is selected", async () => {
+    vi.setSystemTime(Date.UTC(2026, 2, 15, 23, 50));
+    const preset = "?days=1&from=2026-03-15&to=2026-03-15";
+    await open(preset, "UTC");
+    const loaded = {
+      from: Date.parse("2026-03-15T00:00:00Z"),
+      to: Date.parse("2026-03-15T23:50:00Z"),
+    };
+    expect(asked.overview.at(-1)).toEqual(loaded);
+
+    vi.setSystemTime(Date.UTC(2026, 2, 16, 0, 10));
+    pageState.url = new URL(`http://localhost/time-spans${preset}&hide=pump`);
+    await expect
+      .element(page.getByRole("button", { name: "Show Pump and loop" }))
+      .toHaveAttribute("aria-pressed", "false");
+    expect(asked.overview.at(-1)).toEqual(loaded);
+
+    pageState.url = new URL("http://localhost/time-spans?days=1&from=2026-03-16&to=2026-03-16");
+    await vi.waitFor(() =>
+      expect(asked.overview.at(-1)).toEqual({
+        from: Date.parse("2026-03-16T00:00:00Z"),
+        to: Date.parse("2026-03-16T00:10:00Z"),
+      })
+    );
   });
 
   it("cuts named days at the patient's midnights, and draws and words them on that clock", async () => {

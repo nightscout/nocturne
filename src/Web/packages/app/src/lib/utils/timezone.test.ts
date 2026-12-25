@@ -119,4 +119,12 @@ describe("keepSameClock", () => {
   it("does not hold for zones that only read the same in winter", () => {
     expect(keepSameClock("Europe/London", "UTC", winter)).toBe(false);
   });
+
+  it("does not hold for zones that change their clocks two days apart", () => {
+    expect(keepSameClock("Asia/Jerusalem", "Europe/Athens", winter)).toBe(false);
+  });
+
+  it("does not hold for a zone the runtime does not know", () => {
+    expect(keepSameClock("Europe/Berlin", "Etc/Unknown", winter)).toBe(false);
+  });
 });

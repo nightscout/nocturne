@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fromAbsolute } from "@internationalized/date";
-  import { reportDay, reportTimeZone } from "#lib/reports/report-day.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { timeOnDay } from "#lib/utils/date-range.js";
   import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { formatShortDate } from "#lib/utils/formatting.js";
@@ -91,7 +91,7 @@
 
   /** The `YYYY-MM-DD` a date input takes. */
   function formatDateInput(mills: number): string {
-    return mills ? reportDay(new Date(mills)) : "";
+    return mills ? fromAbsolute(mills, zone).toString().slice(0, 10) : "";
   }
 
   function formatDateDisplay(mills: number): string {
@@ -109,20 +109,24 @@
   const bolusDateDisplay = $derived(formatDateDisplay(carbIntakeMills));
 
   // Check which preset is selected (if any)
-  const isBolusTime = $derived(selectedTime === bolusTimeInput);
+  const isBolusTime = $derived(selectedTime === bolusTimeInput && selectedDate === bolusDateInput);
+  const offersLoggedTime = $derived(
+    loggedTimeInput !== "" &&
+      (loggedTimeInput !== bolusTimeInput || loggedDateInput !== bolusDateInput)
+  );
   const isLoggedTime = $derived(
-    selectedTime === loggedTimeInput &&
-      selectedDate === loggedDateInput &&
-      loggedTimeInput !== bolusTimeInput
+    offersLoggedTime && selectedTime === loggedTimeInput && selectedDate === loggedDateInput
   );
 
   // Calculate offset minutes from selected date and time
   const timeOffsetMinutes = $derived.by(() => {
     // The inputs hold no seconds, and not which of the two hours a clock change repeats.
-    if (selectedTime === bolusTimeInput && selectedDate === bolusDateInput) return 0;
-    const selected = timeOnDay(selectedDate, selectedTime, zone);
+    if (isBolusTime) return 0;
+    const selected = isLoggedTime
+      ? consumedAtMills
+      : timeOnDay(selectedDate, selectedTime, zone)?.getTime();
     if (!carbIntakeMills || !selected) return 0;
-    return Math.round((selected.getTime() - carbIntakeMills) / 60000);
+    return Math.round((selected - carbIntakeMills) / 60000);
   });
 
   // Initialize form when dialog opens
@@ -294,7 +298,7 @@
         <div class="flex items-center gap-2 mt-2">
           <Button
             type="button"
-            variant={isBolusTime && selectedDate === bolusDateInput ? "default" : "outline"}
+            variant={isBolusTime ? "default" : "outline"}
             size="sm"
             onclick={() => {
               selectedTime = bolusTimeInput;
@@ -303,7 +307,7 @@
           >
             Bolus time ({bolusDateDisplay})
           </Button>
-          {#if loggedTimeInput && loggedTimeInput !== bolusTimeInput}
+          {#if offersLoggedTime}
             <Button
               type="button"
               variant={isLoggedTime ? "default" : "outline"}

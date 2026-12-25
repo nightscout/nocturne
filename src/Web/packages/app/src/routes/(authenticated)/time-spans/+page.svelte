@@ -37,29 +37,35 @@
   const MAX_WINDOW_DAYS = 14;
   const WINDOW_DAYS = [1, 3, 7, 14] as const;
 
-  /** Now, to the five minutes, so the server render and the browser ask for the same window. */
-  const loadedAt = Math.floor(Date.now() / 300_000) * 300_000;
-
   const zone = $derived(reportTimeZone());
+  const daysParam = $derived(Number(page.url.searchParams.get("days")));
+  const fromParam = $derived(page.url.searchParams.get("from"));
+  const toParam = $derived(page.url.searchParams.get("to"));
 
   /**
    * The picker's range: the last `days` days, also when the address holds the days a preset meant
    * when it was selected, else the explicit ones, else the last seven.
+   *
+   * One reading of the clock gives its days and its end, and only a new range takes another. A page
+   * left open past midnight thus keeps its range when something else in the address changes.
    */
-  const dayRange = $derived.by(() => {
-    const params = page.url.searchParams;
-    const days = Number(params.get("days"));
-    return resolveDayRange(
-      days > 0 ? { days } : { from: params.get("from"), to: params.get("to") },
+  const range = $derived.by(() => {
+    const days = resolveDayRange(
+      daysParam > 0 ? { days: daysParam } : { from: fromParam, to: toParam },
       7,
       zone
     );
+    const { from, to } = reportInstants(days);
+    // To the five minutes, so the server render and the browser ask for the same window.
+    const now = Math.floor(Date.now() / 300_000) * 300_000;
+    // A range that ends today stops at now, so the lanes do not end in empty time.
+    return {
+      from: from.getTime(),
+      to: Math.max(from.getTime() + 1, Math.min(to.getTime() - 1, now)),
+    };
   });
-  const instants = $derived(reportInstants(dayRange));
-
-  const rangeFrom = $derived(instants.from.getTime());
-  // A range that ends today stops at now, so the lanes do not end in empty time.
-  const rangeTo = $derived(Math.max(rangeFrom + 1, Math.min(instants.to.getTime() - 1, loadedAt)));
+  const rangeFrom = $derived(range.from);
+  const rangeTo = $derived(range.to);
   const rangeDays = $derived((rangeTo - rangeFrom) / DAY_MS);
 
   const view = useSearchParams(
