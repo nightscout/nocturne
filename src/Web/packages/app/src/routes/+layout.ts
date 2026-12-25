@@ -6,6 +6,7 @@ import {
   isSupportedLocale,
   registerPreferenceCookieDomain,
   registerPreferencesWriteThrough,
+  registerRegionEnergyUnits,
   reconcilePreferences,
   showTenantDefaultUnits,
   presentOwnerPreferences,
@@ -41,6 +42,7 @@ export const load: LayoutLoad = async ({ url, data }) => {
     if (!data?.isShareHost && !data?.isWrappedHost) {
       registerPreferenceCookieDomain(data?.baseDomain);
     }
+    registerRegionEnergyUnits(data?.regionEnergyUnits);
     authInterceptorState.setBaseDomain(data?.baseDomain);
     // Only a viewer with an account has a subject for the backend to save to; a layout
     // reload that loses the account withdraws the callback rather than leaving it behind.

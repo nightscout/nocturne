@@ -78,6 +78,7 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     reportTimeZone: null,
     tenantless: true,
     dataSourceLabels: [],
+    regionEnergyUnits: null,
     isAuthenticated: true,
     hasAccount: true,
     isShareHost: false,
