@@ -26,7 +26,9 @@ describe("roleSummary", () => {
   });
 
   it("names the push token and the settings document that therapy.read opens", () => {
-    expect(roleSummary(follower)).toMatch(/push token of the phone.*settings document.*pairing keys/);
+    expect(roleSummary(follower)).toMatch(
+      /push token of the phone.*settings document.*pairing keys/
+    );
   });
 
   it.each<[string, Partial<TenantRoleDto>]>([
