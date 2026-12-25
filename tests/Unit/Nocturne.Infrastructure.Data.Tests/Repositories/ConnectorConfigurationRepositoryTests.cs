@@ -403,6 +403,17 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
             .Should().BeTrue();
     }
 
+    /// <summary>Without it, nothing takes down the notice that the owners have.</summary>
+    [Fact]
+    public async Task ClearingVendorStateKeepsTheSignInNotice_AndEndsTheHold()
+    {
+        Seed("glooko", syncCursors: "{\"" + ConnectorVendorStateKeys.SignInHold + "\":{},\"" + ConnectorVendorStateKeys.SignInNotice + "\":{\"since\":5}}");
+
+        await Configurations().ClearStateAsync("glooko", ConnectorStateSlots.Vendor, CancellationToken.None);
+
+        Row("glooko").VendorStateJson.Should().Be("{\"" + ConnectorVendorStateKeys.SignInNotice + "\":{\"since\":5}}");
+    }
+
     /// <summary>The connector stores nothing while the list does not read, so a purge must be the way out.</summary>
     [Theory]
     [InlineData("5")]

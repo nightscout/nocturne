@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Jobs;
