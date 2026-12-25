@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -34,7 +35,8 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
 
     internal sealed record Case(string Name, Doc[] Docs, string Kept, double? LoneBasalAtHour = null)
     {
-        public Guid Tenant { get; } = Guid.NewGuid();
+        /// <summary>The migration takes tenants in id order, and <see cref="Many"/> first, so its plan is made for it.</summary>
+        public Guid Tenant { get; } = Name == nameof(Many) ? new Guid("00000000-0000-7000-8000-000000000001") : Guid.NewGuid();
     }
 
     internal static readonly Case[] Cases =
@@ -63,6 +65,7 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
 
     internal string Migrator { get; private set; } = string.Empty;
     internal string App { get; private set; } = string.Empty;
+    internal TimeSpan Took { get; private set; }
     internal Dictionary<string, List<Row>> Before { get; private set; } = [];
     internal Dictionary<string, List<Row>> AfterUp { get; private set; } = [];
     internal Dictionary<string, List<Row>> AfterSecondUp { get; private set; } = [];
@@ -79,12 +82,25 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
         var database = await SharedPostgres.CreateDatabaseAtMigrationAsync(Previous, "retire_repeated_tandem_profiles");
         (Migrator, App) = (database.MigratorConnectionString, database.AppConnectionString);
         await using (var conn = await NpgsqlTestCommands.OpenAsync(Migrator))
-            foreach (var @case in Cases)
+        {
+            foreach (var table in Tables)
+                await conn.ExecuteAsync($"ALTER TABLE {table} SET (autovacuum_enabled = false)");
+            foreach (var @case in Cases.Where(c => c.Name != nameof(Many)))
                 await SeedAsync(conn, @case);
+            // The planner then expects the long tenant to hold as little as the others.
+            foreach (var table in Tables)
+                await conn.ExecuteAsync($"ANALYZE {table}");
+            await SeedAsync(conn, Cases.Single(c => c.Name == nameof(Many)));
+        }
 
         Before = await RowsAsync();
         await using (var context = new NocturneDbContext(TestContexts.MigrationsOptions(Migrator)))
+        {
+            var clock = Stopwatch.StartNew();
             await context.GetService<IMigrator>().MigrateAsync();
+            Took = clock.Elapsed;
+        }
+
         AfterUp = await RowsAsync();
         AuditAfterUp = await AuditsAsync();
         await NpgsqlTestCommands.ExecuteAsync(Migrator, RetireRepeatedTandemProfiles.CleanupSql);
@@ -244,6 +260,12 @@ public class RetireRepeatedTandemProfilesTests(RetireRepeatedTandemProfilesFixtu
         }
 
         fixture.AuditAfterUp["NotTandem"].Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Up_does_not_compare_every_document_of_a_long_tenant_with_every_other()
+    {
+        fixture.Took.Should().BeLessThan(TimeSpan.FromSeconds(15), "joins that hash their rows take under two seconds");
     }
 
     [Fact]
