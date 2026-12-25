@@ -255,7 +255,10 @@
       the same disk, but not in the PostgreSQL data directory. Then add its path to
       <code class={CODE}>.env</code>. The API reads only the free space there, and it has no access
       to the database files. See
-      <a href="/docs/configuration#free-disk-space" class="text-primary hover:underline">
+      <a
+        href="{resolve('docs/configuration')}#free-disk-space"
+        class="text-primary hover:underline"
+      >
         Free disk space
       </a>.
     </p>
