@@ -105,6 +105,30 @@ public class ConnectorFoodLoggedSizeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_line_whose_carbs_become_known_counts_the_portions_that_hold_them()
+    {
+        await ImportAsync(Rice("monday", 150, 60));
+        var cup = Rice("tuesday", 1, 40, unit: "cup");
+        (cup.Carbs, cup.Food!.Carbs) = (null, null);
+        await ImportAsync(cup);
+        var entry = await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "tuesday");
+        await _repository.AcceptMatchAsync(entry.Id, new TreatmentFood
+        {
+            Id = entry.Id,
+            CarbIntakeId = Guid.CreateVersion7(),
+            FoodId = entry.FoodId,
+            Portions = entry.Servings,
+            CarbsUnknown = true,
+        });
+        _context.ChangeTracker.Clear();
+
+        await ImportAsync(Rice("tuesday", 1, 40, unit: "cup"));
+
+        var line = await _context.TreatmentFoods.AsNoTracking().SingleAsync();
+        (line.Carbs, line.CarbsUnknown, line.Portions).Should().Be((40m, false, 0.6667m));
+    }
+
+    [Fact]
     public async Task The_same_size_corrects_the_values_and_another_only_the_name()
     {
         await ImportAsync(Rice("monday", 150, 60));

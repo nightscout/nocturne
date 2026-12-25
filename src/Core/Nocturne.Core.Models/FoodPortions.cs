@@ -15,10 +15,10 @@ public static class FoodPortions
 
     /// <summary>
     /// <paramref name="portions"/>, which hold <paramref name="held"/>, scaled to hold <paramref name="wanted"/>.
-    /// They stay as they are when nothing tells what they hold.
+    /// They stay as they are when nothing tells what they hold, or an amount is unknown (null).
     /// </summary>
-    public static decimal Scale(decimal portions, decimal held, decimal wanted) =>
-        held > 0 && held != wanted ? Round(portions * wanted / held) : portions;
+    public static decimal Scale(decimal portions, decimal? held, decimal? wanted) =>
+        held is > 0 and var holds && wanted is { } amount && holds != amount ? Round(portions * amount / holds) : portions;
 
     private static decimal Round(decimal value) => Math.Round(value, Digits, MidpointRounding.AwayFromZero);
 }

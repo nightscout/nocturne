@@ -116,7 +116,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
     }
 
     /// <summary>A person's own carb entry, which the entry is accepted for as the review dialog does it.</summary>
-    private async Task<Guid> MatchedMealAsync(ConnectorFoodEntry entry, decimal carbs, string dataSource = "xdrip")
+    private async Task<Guid> MatchedMealAsync(ConnectorFoodEntry entry, decimal? carbs, string dataSource = "xdrip")
     {
         var intake = new CarbIntakeEntity
         {
@@ -131,11 +131,12 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         _context.ChangeTracker.Clear();
         (await _entries.AcceptMatchAsync(entry.Id, new TreatmentFood
         {
-            Id = Guid.CreateVersion7(),
+            Id = entry.Id,
             CarbIntakeId = intake.Id,
             FoodId = entry.FoodId,
             Portions = FoodPortions.Scale(entry.Servings, entry.Carbs, carbs),
-            Carbs = carbs,
+            Carbs = carbs ?? 0,
+            CarbsUnknown = carbs is null,
         })).Should().Be(AcceptMatchOutcome.Linked);
         _context.ChangeTracker.Clear();
         return intake.Id;
@@ -203,7 +204,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         var row = await _context.ConnectorFoodEntries.SingleAsync();
         row.Status.Should().Be(ConnectorFoodEntryStatus.Deleted);
         (row.Carbs, row.Fat, row.Servings, row.MealName, row.ExternalFoodId, row.FoodId, row.ConsumedAt)
-            .Should().Be((40m, 0m, 0m, "", "", null, Lunch));
+            .Should().Be((40m, null, 0m, "", "", null, Lunch));
     }
 
     [Theory]
@@ -221,6 +222,38 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         var entry = again.Entries.Should().ContainSingle().Which;
         (entry.Status, entry.MatchedCarbIntakeId, entry.Carbs).Should().Be((ConnectorFoodEntryStatus.Matched, intakeId, 40m));
         (await _context.TreatmentFoods.CountAsync()).Should().Be(1);
+    }
+
+    private static ConnectorFoodEntryImport Soup()
+    {
+        var soup = Rice("soup", food: "soup");
+        soup.Carbs = null;
+        soup.Food!.Carbs = null;
+        return soup;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a person gave the food carbs
+    public async Task An_entry_with_unknown_carbs_that_comes_back_is_matched_to_its_line(bool given)
+    {
+        var intakeId = await MatchedMealAsync(await ImportAsync(Soup()), given ? 30 : null);
+        await DeleteAsync("MyFitnessPal", allowReimport: true, expected: 1);
+
+        var entry = await ImportAsync(Soup());
+
+        (entry.Status, entry.MatchedCarbIntakeId).Should().Be((ConnectorFoodEntryStatus.Matched, intakeId));
+        var line = await _context.TreatmentFoods.SingleAsync();
+        (line.Carbs, line.CarbsUnknown).Should().Be((given ? 30m : 0m, !given));
+    }
+
+    [Fact]
+    public async Task An_entry_whose_carbs_are_known_when_it_comes_back_waits_for_a_match()
+    {
+        await MatchedMealAsync(await ImportAsync(Soup()), carbs: null);
+        await DeleteAsync("MyFitnessPal", allowReimport: true, expected: 1);
+
+        (await ImportAsync(Rice("soup", food: "soup"))).Status.Should().Be(ConnectorFoodEntryStatus.Pending);
     }
 
     [Fact]
