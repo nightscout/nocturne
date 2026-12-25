@@ -146,6 +146,7 @@ describe("alarm-state", () => {
       startVolume: 10,
       ascendDurationSeconds: 20,
       vibrate: false,
+      untilStopped: true,
     });
     expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
   });
@@ -192,7 +193,7 @@ describe("alarm-state", () => {
 
     expect(mocks.play).toHaveBeenCalledWith(
       "my-sound",
-      expect.objectContaining({ urgency: AlarmUrgency.Warning })
+      expect.objectContaining({ urgency: AlarmUrgency.Warning, untilStopped: false })
     );
   });
 
@@ -220,6 +221,7 @@ describe("alarm-state", () => {
     expect(mocks.play).toHaveBeenCalledWith(null, {
       urgency: AlarmUrgency.Urgent,
       volume: 100,
+      untilStopped: true,
     });
     expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
     expect(console.error).toHaveBeenCalled();
@@ -238,6 +240,7 @@ describe("alarm-state", () => {
     expect(mocks.play).toHaveBeenCalledWith(null, {
       urgency: AlarmUrgency.Urgent,
       volume: 100,
+      untilStopped: true,
     });
     expect(alarmState.getActiveAlarm()?.profile).toBeNull();
     alarmState.dismiss();
@@ -264,6 +267,7 @@ describe("alarm-state", () => {
       startVolume: 10,
       ascendDurationSeconds: 20,
       vibrate: false,
+      untilStopped: true,
     });
   });
 
@@ -284,6 +288,7 @@ describe("alarm-state", () => {
       startVolume: 10,
       ascendDurationSeconds: 20,
       vibrate: false,
+      untilStopped: true,
     });
   });
 
@@ -303,6 +308,7 @@ describe("alarm-state", () => {
       startVolume: undefined,
       ascendDurationSeconds: undefined,
       vibrate: undefined,
+      untilStopped: true,
     });
   });
 
@@ -676,6 +682,7 @@ describe("alarm-state", () => {
       expect(mocks.play).toHaveBeenCalledWith(null, {
         urgency: AlarmUrgency.Urgent,
         volume: 100,
+        untilStopped: true,
       });
     });
 
@@ -878,6 +885,7 @@ describe("alarm-state", () => {
         startVolume: 10,
         ascendDurationSeconds: undefined,
         vibrate: false,
+        untilStopped: true,
       });
     });
   });

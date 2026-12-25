@@ -15,3 +15,17 @@ const POLL_MS = 10_000;
 export function pollActiveAlerts(): void {
   refreshOnVisible(() => getActiveAlerts().refresh(), POLL_MS);
 }
+
+/**
+ * Goes on with the reads of {@link pollActiveAlerts} in a hidden tab while `sounding`, so an alarm
+ * that sounds there stops when it is answered elsewhere or ends.
+ */
+export function pollHiddenWhile(sounding: () => boolean): void {
+  $effect(() => {
+    if (!sounding()) return;
+    const timer = setInterval(() => {
+      if (document.hidden) void getActiveAlerts().refresh();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  });
+}

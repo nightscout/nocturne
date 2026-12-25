@@ -278,8 +278,14 @@ function vibrateWithoutSound(urgency: AlarmUrgency, vibrationPattern: number[] |
   own(screenAlarm.vibrate({ urgency, vibrationPattern }), urgency, "The alarm could not vibrate");
 }
 
+/** An urgent alarm sounds until the person answers it or it goes; a warning plays its sound once. */
 function playSound(soundId: string | null, options: AlarmSoundOptions) {
-  own(screenAlarm.play(soundId, options), options.urgency, "The alarm sound could not be played");
+  const untilStopped = options.urgency === AlarmUrgency.Urgent;
+  own(
+    screenAlarm.play(soundId, { ...options, untilStopped }),
+    options.urgency,
+    "The alarm sound could not be played"
+  );
 }
 
 /**
