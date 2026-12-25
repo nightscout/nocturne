@@ -112,6 +112,17 @@ public class TrackerTriggerServiceTests
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<IReadOnlyList<TrackerInstance>>> work,
                 Func<IReadOnlyList<TrackerInstance>, bool> _, CancellationToken ct) => work(_repository.Object, ct));
 
+        _repository
+            .Setup(r => r.ExecuteUnderDefinitionLockAsync(
+                It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<(IReadOnlyList<TrackerInstance>, List<TrackerInstance>)>>>(),
+                It.IsAny<Func<(IReadOnlyList<TrackerInstance>, List<TrackerInstance>), bool>>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<(IReadOnlyList<TrackerInstance>, List<TrackerInstance>)>> work,
+                Func<(IReadOnlyList<TrackerInstance>, List<TrackerInstance>), bool> _, CancellationToken ct) => work(_repository.Object, ct));
+
+        _repository
+            .Setup(r => r.ReopenCompletedByAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
         _duplicates
             .Setup(d => d.GetSurvivorsAsync(
                 RecordType.DeviceEvent, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))

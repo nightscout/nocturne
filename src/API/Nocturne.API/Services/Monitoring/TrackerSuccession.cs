@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data;
 
@@ -21,10 +22,12 @@ public static class TrackerSuccession
 {
     /// <summary>
     /// Completes every running instance of a Duration <paramref name="definition"/> at
-    /// <paramref name="startedAt"/> and starts the new run with <paramref name="start"/>, in one
+    /// <paramref name="startedAt"/> and starts the new run with <paramref name="start"/>, which is handed the start
+    /// notes of a run taken back below, in one
     /// transaction. Starts nothing, completing nothing, when a running instance started at or after
     /// that moment: the start is then history rather than a replacement, and completing the newer
-    /// run would rewind the tracker. Starts nothing when <paramref name="alreadyStarted"/> says a
+    /// run would rewind the tracker. A run that a copy of the start's own change began is no such instance:
+    /// it is taken back first (<see cref="SucceededAsync"/>), and broadcast as <see cref="TrackerRealtimeAction.Delete"/>. Starts nothing when <paramref name="alreadyStarted"/> says a
     /// running instance already stands for this start, or when another writer completes a running
     /// instance first. With <paramref name="replay"/> it also starts nothing when nothing is running
     /// and a run of the definition, or one <paramref name="completeTreatmentId"/> started, ended after
@@ -40,6 +43,7 @@ public static class TrackerSuccession
     /// <see cref="TrackerDeviceEventWriter"/>), and gives the result to broadcast and return.
     /// <paramref name="stop"/> is asked under the lock, with the running runs, whether the start still stands,
     /// and names the outcome when it does not; nothing is then completed or started.
+    /// <paramref name="records"/> is the device event that will record a manual start, null when none will.
     /// </summary>
     /// <remarks>
     /// Every start is a compare-and-set write. A replay of a start that committed, inside this call,
@@ -63,13 +67,14 @@ public static class TrackerSuccession
         DateTime startedAt,
         string? completionNotes,
         string? completeTreatmentId,
-        Func<ITrackerRepository, CancellationToken, Task<TrackerInstance>> start,
+        Func<ITrackerRepository, string?, CancellationToken, Task<TrackerInstance>> start,
         CancellationToken ct,
         Func<IReadOnlyList<TrackerInstance>, DateTime, bool>? alreadyStarted = null,
         bool replay = false,
         Func<TrackerSuccessionResult, Task<TrackerSuccessionResult>>? afterCommit = null,
         Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<TrackerSuccessionOutcome?>>? stop = null,
-        ReplacedRunReason? replaced = null)
+        ReplacedRunReason? replaced = null,
+        DeviceEvent? records = null)
     {
         startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
         TrackerSuccessionResult? attempted = null;
@@ -78,6 +83,7 @@ public static class TrackerSuccession
             async (tx, token) =>
             {
                 List<TrackerInstance> completed = [];
+                List<TrackerInstance> takenBack = [];
                 var running = await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token);
                 if (attempted?.Started is { } earlier && running.FirstOrDefault(i => i.Id == earlier.Id) is { } found)
                     return attempted with { Outcome = TrackerSuccessionOutcome.StartedEarlier, Started = found };
@@ -90,8 +96,18 @@ public static class TrackerSuccession
                     if (replay && running.Count == 0
                         && await tx.HasRunEndedAfterAsync(definition.Id, startedAt, completeTreatmentId, token))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.EndedSince, null, completed);
-                    if (AnyStartedSince(running, startedAt))
+                    var (succeeded, copies) = await SucceededAsync(tx, definition, running, startedAt, records, token);
+                    if (AnyStartedSince(succeeded, startedAt))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.NewerRunning, null, completed);
+
+                    foreach (var copy in copies)
+                    {
+                        // Null when a person ended or deleted it meanwhile, which then stands.
+                        if (await tx.RevertStartAsync(definition.Id, copy.StartTreatmentId!, cancellationToken: token) is { } revert)
+                            takenBack.Add(revert.Removed);
+                    }
+                    if (copies.Count > 0)
+                        running = await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token);
 
                     foreach (var instance in running)
                     {
@@ -104,20 +120,43 @@ public static class TrackerSuccession
                             token
                         );
                         if (won is null)
-                            return new TrackerSuccessionResult(TrackerSuccessionOutcome.CompletedElsewhere, null, completed);
+                            return new TrackerSuccessionResult(TrackerSuccessionOutcome.CompletedElsewhere, null, completed)
+                            {
+                                TakenBack = takenBack,
+                            };
                         completed.Add(won);
                     }
                 }
 
+                var copysNotes = takenBack.Select(run => run.StartNotes).FirstOrDefault(notes => notes is not null);
                 return attempted = new TrackerSuccessionResult(
-                    TrackerSuccessionOutcome.Started, await start(tx, token), completed);
+                    TrackerSuccessionOutcome.Started, await start(tx, copysNotes, token), completed)
+                {
+                    TakenBack = takenBack,
+                };
             },
-            standsWithoutCheck: attempt => attempt.Started is null && attempt.Completed.Count == 0,
+            standsWithoutCheck: attempt =>
+                attempt.Started is null && attempt.Completed.Count == 0 && attempt.TakenBack.Count == 0,
             ct
         );
 
         if (afterCommit is not null && result.Started is not null)
             result = await afterCommit(result);
+
+        foreach (var instance in result.TakenBack)
+        {
+            logger.LogInformation(
+                "Took back tracker instance {InstanceId} of {DefinitionName}: the run starting {StartedAt} stands for the same change",
+                instance.Id,
+                definition.Name,
+                startedAt
+            );
+            if (broadcast is not null)
+                await broadcast.BroadcastTrackerUpdateAsync(
+                    TrackerRealtimeAction.Delete,
+                    TrackerInstanceDto.From(instance, time.GetUtcNow().UtcDateTime)
+                );
+        }
 
         foreach (var instance in result.Completed)
         {
@@ -144,17 +183,60 @@ public static class TrackerSuccession
     }
 
     /// <summary>
-    /// The newest run a start of <paramref name="definition"/> at <paramref name="startedAt"/> would
-    /// complete among those <paramref name="running"/>, newest first, with the reason
-    /// <see cref="StartAsync"/> infers for it. Null when it would complete none.
+    /// The newest run a start of <paramref name="definition"/> at <paramref name="startedAt"/>, which
+    /// <paramref name="records"/> will record, would complete, with the reason <see cref="StartAsync"/> infers for it.
+    /// Null when it would complete none.
     /// </summary>
-    public static ReplacedRun? Replaces(
-        TrackerDefinition definition, IReadOnlyList<TrackerInstance> running, DateTime startedAt)
+    public static async Task<ReplacedRun?> ReplacesAsync(
+        ITrackerRepository repository, TrackerDefinition definition, DateTime startedAt, DeviceEvent? records, CancellationToken ct)
     {
+        if (definition.Mode != TrackerMode.Duration)
+            return null;
+
         startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
-        return definition.Mode == TrackerMode.Duration && running.Count > 0 && !AnyStartedSince(running, startedAt)
-            ? new ReplacedRun(running[0], ReasonFor(definition, running[0], startedAt))
+        var running = await repository.GetActiveInstancesForDefinitionAsync(definition.Id, ct);
+        var (succeeded, _) = await SucceededAsync(repository, definition, running, startedAt, records, ct);
+        if (succeeded.Count == 0 || AnyStartedSince(succeeded, startedAt))
+            return null;
+
+        // The run a copy had replaced can be one the reader's history clamp hides, which the start still completes.
+        return succeeded[0].IsActive || await repository.GetInstanceByIdAsync(succeeded[0].Id, ct) is not null
+            ? new ReplacedRun(succeeded[0], ReasonFor(definition, succeeded[0], startedAt))
             : null;
+    }
+
+    /// <summary>
+    /// The runs a start at <paramref name="startedAt"/> meets, newest first. They are the <paramref name="running"/>
+    /// ones, unless one of them started at or after it. Then each run that a copy of the change
+    /// <paramref name="records"/> describes had started counts as never begun, and what it replaced as running, since
+    /// one change advances a tracker once (<see cref="TrackerTriggerService"/>).
+    /// </summary>
+    /// <remarks>
+    /// Only that case is settled before the start: a run a copy began earlier is completed like any other and taken back
+    /// once the start's event is stored and linked (<see cref="WithdrawAsync"/>).
+    /// </remarks>
+    /// <returns>The runs, and the copies' runs to take back, in the order to take them back.</returns>
+    private static async Task<(IReadOnlyList<TrackerInstance> Succeeded, IReadOnlyList<TrackerInstance> Copies)> SucceededAsync(
+        ITrackerRepository repository,
+        TrackerDefinition definition,
+        IReadOnlyList<TrackerInstance> running,
+        DateTime startedAt,
+        DeviceEvent? records,
+        CancellationToken ct)
+    {
+        if (records is null || !AnyStartedSince(running, startedAt) || running.All(run => run.StartTreatmentId is null))
+            return (running, []);
+
+        var copyIds = (await repository.GetCopiesOfUnstoredAsync(records, ct)).Select(id => id.ToString()).ToHashSet();
+        List<TrackerInstance> succeeded = [.. running];
+        List<TrackerInstance> copies = [];
+        while (succeeded.Find(run => run.StartTreatmentId is { } by && copyIds.Contains(by)) is { } copy)
+        {
+            succeeded.Remove(copy);
+            copies.Add(copy);
+            succeeded.AddRange(await repository.GetCompletedByAsync(definition.Id, copy.StartTreatmentId!, ct));
+        }
+        return ([.. succeeded.OrderByDescending(run => run.StartedAt)], copies);
     }
 
     private static bool AnyStartedSince(IReadOnlyList<TrackerInstance> running, DateTime startedAt) =>
@@ -229,4 +311,8 @@ public enum TrackerSuccessionOutcome
 public sealed record TrackerSuccessionResult(
     TrackerSuccessionOutcome Outcome,
     TrackerInstance? Started,
-    IReadOnlyList<TrackerInstance> Completed);
+    IReadOnlyList<TrackerInstance> Completed)
+{
+    /// <summary>The runs of copies of the same change that this call took back, as they were.</summary>
+    public IReadOnlyList<TrackerInstance> TakenBack { get; init; } = [];
+}
