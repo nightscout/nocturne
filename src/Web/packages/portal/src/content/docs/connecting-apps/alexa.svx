@@ -57,6 +57,7 @@ In the permissions, set **All health data** to **No access**. Then set these row
 Leave all other rows at **No access**. Alexa does not need write access.
 
 If one of the last three rows is missing, Alexa says that the value is unknown.
+For "forecast", Alexa gives the AR2 forecast instead.
 Full status leaves out the part that the key cannot read.
 
 ## The address
