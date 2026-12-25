@@ -725,7 +725,6 @@ public class ConfigurationController : ControllerBase
     /// <param name="ct">Cancellation token</param>
     /// <returns>The verification outcome</returns>
     [HttpPost("{connectorName}/verify")]
-    [RemoteCommand]
     [RequireScope(Scope.ConnectorsReadWrite)]
     [EnableRateLimiting(ServiceRegistrationExtensions.ConnectorVerifyRateLimitPolicy)]
     [ProducesResponseType(typeof(ConnectorCredentialVerificationResult), StatusCodes.Status200OK)]

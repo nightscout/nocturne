@@ -215,7 +215,6 @@ public class OidcProviderAdminController : ControllerBase
 
     /// <inheritdoc cref="IOidcProviderService.TestProviderAsync"/>
     [HttpPost("{id:guid}/test")]
-    [RemoteCommand]
     [ProducesResponseType(typeof(OidcProviderTestResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> TestExisting(Guid id)
