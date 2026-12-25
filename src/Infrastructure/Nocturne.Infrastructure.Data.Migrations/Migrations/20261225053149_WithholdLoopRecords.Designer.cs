@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261225012527_WithholdLoopRecords")]
+    [Migration("20261225053149_WithholdLoopRecords")]
     partial class WithholdLoopRecords
     {
         /// <inheritdoc />
