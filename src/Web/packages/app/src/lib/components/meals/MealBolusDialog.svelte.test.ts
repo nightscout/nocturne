@@ -150,7 +150,10 @@ describe("MealBolusDialog", () => {
     await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
     try {
       const mills = Date.UTC(2025, 6, 11, 4);
-      await mount({ carbIntakes: [{ mills }] });
+      await mount({
+        correlationId: "0192f0e4-0000-7000-8000-000000000001",
+        carbIntakes: [{ mills }],
+      });
 
       await page.getByRole("button", { name: "Add bolus" }).click();
       await page.getByRole("button", { name: "Save" }).click();

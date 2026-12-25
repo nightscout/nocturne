@@ -181,9 +181,9 @@ public sealed class AidSystemMetricsReader(
 
     private static (DateTime? From, DateTime? To) DeviceBounds(PatientDevice device, DeviceDateClock deviceDates)
     {
-        var window = deviceDates.Window(device.StartDate, device.EndDate, openEnd: 0);
+        var window = deviceDates.Window(device.StartDate, device.EndDate, openEnd: long.MaxValue);
         return (
-            device.StartDate.HasValue ? window.Start.ToUtcDateTime() : null,
-            device.EndDate.HasValue ? window.End.ToUtcDateTime() : null);
+            window.Start == long.MinValue ? null : window.Start.ToUtcDateTime(),
+            window.End == long.MaxValue ? null : window.End.ToUtcDateTime());
     }
 }
