@@ -100,10 +100,20 @@ When an alert is active, the Medium and Large sizes show its message. When a
 reading is more than 12 minutes old, the widget marks it as stale so you can tell
 the number is not current.
 
+The **Nocturne Loop** widget shows the latest report of your AID system:
+
+- When the report is more than 12 minutes old, the widget shows "--" for IOB and
+  for the eventual glucose.
+- When the report is 30 minutes old, the widget shows "Not recent" in yellow. The
+  text becomes red at 60 minutes.
+
 ## Refreshing
 
 The widget updates on its own and whenever you reopen the Widgets Board. To force an
 immediate update, use the **Refresh** action on the widget.
+
+When you open the board and a widget was last updated more than 12 minutes ago, it
+shows "Loading" until the new data arrive.
 
 ## Disconnecting
 

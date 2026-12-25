@@ -65,6 +65,7 @@ jobs:
       crates: ${{ steps.filter.outputs.crates == 'true' || steps.scope.outputs.all == 'true' }}
       alertsSwift: ${{ steps.filter.outputs.alertsSwift == 'true' || steps.scope.outputs.all == 'true' }}
       desktop: ${{ steps.filter.outputs.desktop == 'true' || steps.scope.outputs.all == 'true' }}
+      windowsApps: ${{ steps.filter.outputs.windowsApps == 'true' || steps.scope.outputs.all == 'true' }}
       composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || steps.scope.outputs.all == 'true' }}
       sdk: ${{ steps.filter.outputs.sdk == 'true' || steps.scope.outputs.all == 'true' }}
       slots: ${{ steps.filter.outputs.slots == 'true' || steps.scope.outputs.all == 'true' }}
@@ -166,6 +167,15 @@ jobs:
             desktop:
               - *shared
               - 'src/Web/packages/desktop/src-tauri/**'
+            # The Windows widget, the tray app, and every project they reference.
+            windowsApps:
+              - *shared
+              - 'src/*.props'
+              - 'src/Core/*.props'
+              - 'src/Widgets/**'
+              - 'src/Desktop/**'
+              - 'src/Core/Nocturne.Core.Constants/**'
+              - 'src/Core/Nocturne.Core.Models/**'
             sdk:
               - *shared
               - 'sdk/**'
@@ -591,6 +601,28 @@ jobs:
           path: TestResults/desktop-rust/cobertura.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  # The Windows 11 widget and the tray app, which `build` leaves out: their resource tooling runs on
+  # Windows only. Full MSBuild for the widget, as in widget-store.yml. No package is made or signed here.
+  windows-apps:
+    needs: changes
+    if: needs.changes.outputs.windowsApps == 'true' && !contains(fromJSON(needs.changes.outputs.passed || '[]'), 'windows-apps')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build the widget
+        run: >
+          msbuild src\Widgets\Nocturne.Widget.Windows11\Nocturne.Widget.Windows11.csproj
+          /restore /verbosity:minimal
+          /p:Configuration=Release
+          /p:Platform=x64
+          /p:AppxPackageSigningEnabled=false
+      - name: Build the tray app
+        if: ${{ !cancelled() }}
+        run: dotnet build src\Desktop\Nocturne.Desktop.Tray -c Release -p:Platform=x64 -r win-x64
 
   # Every web check that needs no browser: typechecks, lint, and the pure-node vitest suites, on
   # the build job's generated client. After the install and the client, every step runs even when
@@ -1679,6 +1711,7 @@ jobs:
       - alerts-ffi-parity
       - alerts-swift
       - desktop-rust
+      - windows-apps
       - web-static
       - portal-alerts-engine
       - web-app-unit
