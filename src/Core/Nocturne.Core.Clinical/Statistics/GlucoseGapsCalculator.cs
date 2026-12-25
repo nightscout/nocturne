@@ -119,9 +119,9 @@ public static class GlucoseGapsCalculator
     }
 
     /// <summary>
-    /// The parts of the period that can be judged: from the time a connection first sent, all but the runs of imported
-    /// readings between the times that connections were sending. Hours with no reading at all are known: nothing was
-    /// there.
+    /// The parts of the period that can be judged: from the time a connection first sent, all but the imported
+    /// history between the times that connections were sending. The empty hours beside that history are known: nothing
+    /// was there.
     /// </summary>
     /// <remarks>
     /// The reading a connection starts with is dated a little before its first arrival, as an import is, so one that
@@ -147,7 +147,7 @@ public static class GlucoseGapsCalculator
             var start = sending[i].Start;
             var silence = sending[i].End;
             var until = i + 1 < sending.Count ? sending[i + 1].Start : end;
-            foreach (var import in ImportedRuns(shown, limits, silence, until))
+            if (Imported(shown, limits, silence, until) is { } import)
             {
                 known.Add((start, import.Start));
                 start = import.End;
@@ -159,19 +159,22 @@ public static class GlucoseGapsCalculator
         return IntervalUnion.Merge(known);
     }
 
-    /// <summary>The runs of readings in [<paramref name="from"/>, <paramref name="until"/>) with no gap in them.</summary>
-    private static IEnumerable<(DateTime Start, DateTime End)> ImportedRuns(
+    /// <summary>
+    /// The stretch from the first to the last reading in [<paramref name="from"/>, <paramref name="until"/>), up to an
+    /// edge that is no gap away; null without a reading. A gap in imported history is part of it: the import does not
+    /// say what was there at the time.
+    /// </summary>
+    private static (DateTime Start, DateTime End)? Imported(
         List<ShownReading> shown, TimeSpan[] limits, DateTime from, DateTime until)
     {
-        var i = shown.FindIndex(s => s.At >= from);
-        while (i >= 0 && i < shown.Count && shown[i].At < until)
-        {
-            var start = shown[i].At - from <= limits[Math.Max(i - 1, 0)] ? from : shown[i].At;
-            while (i + 1 < shown.Count && shown[i + 1].At < until && shown[i + 1].At - shown[i].At <= limits[i])
-                i++;
-            yield return (start, until - shown[i].At <= limits[i] ? until : shown[i].At);
-            i++;
-        }
+        var first = shown.FindIndex(s => s.At >= from);
+        var last = shown.FindLastIndex(s => s.At < until);
+        if (first < 0 || last < first)
+            return null;
+
+        return (
+            shown[first].At - from <= limits[Math.Max(first - 1, 0)] ? from : shown[first].At,
+            until - shown[last].At <= limits[last] ? until : shown[last].At);
     }
 
     private static List<GlucoseGap> Gaps(

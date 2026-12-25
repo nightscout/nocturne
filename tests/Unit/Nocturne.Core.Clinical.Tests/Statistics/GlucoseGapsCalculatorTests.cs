@@ -257,6 +257,25 @@ public class GlucoseGapsCalculatorTests
     }
 
     [Fact]
+    public void Gaps_in_imported_history_are_listed_and_do_not_count_against_the_time()
+    {
+        var next = new GlucoseConnection("next", At(18));
+        DateTime Synced(DateTime at) => at < At(18) ? At(18) : at.AddMinutes(1);
+
+        var report = Day(
+        [
+            .. Series(Phone, Midnight, At(6)),
+            .. Series(next, At(6), At(8), Synced),
+            .. Series(next, At(10), At(12), Synced),
+            .. Series(next, At(14), NextMidnight, Synced),
+        ]);
+
+        report.CoverageAtTheTimePercent.Should().BeApproximately(100, 1e-3);
+        report.NotKnown.Should().ContainSingle();
+        report.Gaps.Select(Hours).Should().Equal((12 - 5 / 60.0, 14.0, null), (8 - 5 / 60.0, 10.0, null));
+    }
+
+    [Fact]
     public void A_late_reading_takes_nothing_from_the_reading_before_it()
     {
         var report = Day(
