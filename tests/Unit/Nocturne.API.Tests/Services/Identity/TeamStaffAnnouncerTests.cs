@@ -11,6 +11,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
@@ -82,7 +83,7 @@ public class TeamStaffAnnouncerTests
 
     private IEnumerable<RecordingNotices.Notice> Live(string type) => _notices.Live.Where(n => n.Type == type);
 
-    private static int CountOf(RecordingNotices.Notice notice) => int.Parse(notice.Metadata![TeamStaffAnnouncer.CountKey].ToString()!);
+    private static int CountOf(RecordingNotices.Notice notice) => int.Parse(notice.Metadata.TextAt(TeamStaffAnnouncer.CountKey));
 
     [Fact]
     public async Task Each_owner_in_force_gets_one_notice_in_that_sites_scope_and_no_one_else_does()

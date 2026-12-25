@@ -11,6 +11,7 @@
     displayedGlucose,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
@@ -32,7 +33,7 @@
   const value = $derived(glucose.value);
   const lastUpdated = $derived(realtimeStore?.lastUpdated ?? null);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
-  const now = $derived(realtimeStore?.now ?? Date.now());
+  const now = $derived(serverTime(realtimeStore?.now ?? Date.now()));
   const displayCurrentBG = $derived(
     value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
   );

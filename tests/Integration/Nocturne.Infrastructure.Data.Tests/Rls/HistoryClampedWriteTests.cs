@@ -128,6 +128,37 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task ClampedMember_TakesBackARunThatReplacedAHiddenOne_AndReopensIt()
+    {
+        var (definition, hidden) = await SeedRunningTrackerAsync();
+        await using (var owner = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant))
+        {
+            await owner.TrackerInstances.Where(i => i.Id == hidden).ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.CompletedAt, DateTime.UtcNow.AddHours(-30))
+                .SetProperty(i => i.CompleteTreatmentId, "copy"));
+            owner.TrackerInstances.Add(new TrackerInstanceEntity
+            {
+                Id = Guid.CreateVersion7(),
+                CreatedBy = "member",
+                DefinitionId = definition,
+                StartedAt = DateTime.UtcNow.AddHours(-30),
+                StartTreatmentId = "copy",
+            });
+            await owner.SaveChangesAsync();
+        }
+        await using var scope = ClampedScope();
+        var repository = new TrackerRepository(Factory(scope), timeProvider: TimeProvider.System);
+        (await repository.GetInstanceByIdAsync(hidden)).Should().BeNull("it ended before the window");
+
+        (await repository.GetCompletedByAsync(definition, "copy")).Should().ContainSingle("a start must know it");
+        var revert = await repository.ExecuteUnderDefinitionLockAsync(
+            definition, (tx, token) => tx.RevertStartAsync(definition, "copy", cancellationToken: token), attempt => attempt is null);
+
+        revert!.Reopened.Should().ContainSingle().Which.Id.Should().Be(hidden);
+        (await repository.GetActiveInstancesForDefinitionAsync(definition)).Should().ContainSingle().Which.Id.Should().Be(hidden);
+    }
+
+    [Fact]
     public async Task ClampedMember_CannotUpdateAHiddenRowByAttachingIt()
     {
         var hidden = await SeedBodyWeightAsync();
