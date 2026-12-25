@@ -76,11 +76,11 @@ public class ConverterPartialBufferTests
     }
 
     [Fact]
-    public async Task UploaderStatusConverter_ReadsAnArrayAsNull()
+    public async Task UploaderStatusConverter_ReadsAnArrayAsANullThatWasSent()
     {
         var read = await ReadAsync<Uploader>("""["a",{"b":1}]""");
 
-        read.Key.Should().BeNull();
+        read.Key.Should().BeEquivalentTo(new UploaderStatus { SentAsNull = true });
         read.After.Should().Be(7);
     }
 

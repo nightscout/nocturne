@@ -83,6 +83,22 @@ public class LenientUploaderShapesTests
         restored.ExtensionData!["voltagea"].GetInt32().Should().Be(296);
     }
 
+    /// <summary>A v4 client may store any value under any key of a snapshot's additional properties.</summary>
+    [Theory]
+    [InlineData("1.5")]
+    [InlineData("\"x\"")]
+    [InlineData("null")]
+    public void AStoredBatteryMarkerThatIsNoWholeNumber_ReadsAsNoBattery(string stored)
+    {
+        var marker = UploadedExtras.OfUploader(new DeviceStatus { Uploader = new UploaderStatus { Battery = 1 }, UploaderBattery = 65 })!
+            .Should().ContainSingle().Which.Key;
+        var status = new DeviceStatus { Uploader = new UploaderStatus { Battery = 65 } };
+
+        UploadedExtras.RestoreUploader(status, new() { [marker] = JsonDocument.Parse(stored).RootElement });
+
+        (status.UploaderBattery, status.Uploader.Battery).Should().Be((65, null));
+    }
+
     [Theory]
     [InlineData("\"81\"", 81)]
     [InlineData("81", 81)]

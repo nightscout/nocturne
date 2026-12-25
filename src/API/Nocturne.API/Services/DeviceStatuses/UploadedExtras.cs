@@ -94,9 +94,10 @@ internal static class UploadedExtras
         if (stored?.TryGetValue(UploaderBatteryKey, out var nested) == true)
         {
             status.UploaderBattery = uploader.Battery;
-            uploader.Battery = JsonSerializer.SerializeToElement(nested) is { ValueKind: JsonValueKind.Number } battery
-                ? battery.GetInt32()
-                : null;
+            uploader.Battery = JsonSerializer.SerializeToElement(nested) is { ValueKind: JsonValueKind.Number } sent
+                && sent.TryGetInt32(out var battery)
+                    ? battery
+                    : null;
         }
     }
 
