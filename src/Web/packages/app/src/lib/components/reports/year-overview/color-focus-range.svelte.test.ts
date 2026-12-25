@@ -480,6 +480,10 @@ describe("year overview color focus", () => {
     await render(Harness, { metricLabel: "Time in Range", unit: "%", fixedMax: 100 });
     await minimumInput("Time in Range").fill("70");
     await expect.element(selected("window")).toMatchTextContent(/^\[70,100\]$/);
+    await maximumInput("Time in Range").fill("90");
+    elementOf(maximumSlider("Time in Range"), HTMLElement).focus();
+    await userEvent.keyboard("{End}");
+    await expect.element(selected("window")).toMatchTextContent(/^\[70,100\]$/);
   });
 
   it("clears chosen colors on reset", async () => {
