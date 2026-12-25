@@ -234,6 +234,16 @@ public class DeviceStatusAndProfileSocketCollectionTests
         created.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_status_sent_with_a_null_device_is_stored_with_an_empty_one()
+    {
+        var (collection, _, created) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"created_at":"{{At}}","device":null}"""), CancellationToken.None);
+
+        created.Should().ContainSingle().Which.Device.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("other")]
     [InlineData(null)]

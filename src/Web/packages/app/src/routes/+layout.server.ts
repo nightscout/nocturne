@@ -4,6 +4,7 @@ import type { Cookies } from "@sveltejs/kit";
 import type {
   DataSourceLabel,
   PendingIdentityLinkDto,
+  RegionEnergyUnit,
   UserDisplayPreferences,
 } from "#lib/api/index.js";
 import { resolvePermissions } from "#lib/server/resolve-permissions.js";
@@ -57,6 +58,25 @@ async function resolveDataSourceLabels(
     return await locals.apiClient.dataSourceLabels.getDataSourceLabels();
   } catch {
     return [];
+  }
+}
+
+/**
+ * The food energy unit of every region format, for whoever can read food: the viewers that
+ * {@link resolveDataSourceLabels} serves. A failed call leaves a viewer who follows their region on
+ * the frontend's default unit instead of failing the page.
+ */
+async function resolveRegionEnergyUnits(
+  locals: App.Locals,
+  tenantless: boolean
+): Promise<RegionEnergyUnit[] | null> {
+  if (tenantless || (!locals.isAuthenticated && !locals.isShareHost)) return null;
+
+  try {
+    const options = await locals.apiClient.metadata.getDisplayPreferenceOptions();
+    return options.regionEnergyUnits ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -117,18 +137,20 @@ export const load: LayoutServerLoad = async ({
 
   // Together with the scopes because on a share host both are API round-trips and neither
   // reads the other.
-  const [tenantPresentation, permissions, dataSourceLabels, identityOffer] = await Promise.all([
-    resolveTenantPresentation(locals),
-    resolvePermissions(locals),
-    resolveDataSourceLabels(locals, tenantless),
-    // Untracked, so that a navigation does not run this whole load again.
-    resolveIdentityOffer(
-      locals,
-      cookies,
-      request,
-      untrack(() => url.pathname)
-    ),
-  ]);
+  const [tenantPresentation, permissions, dataSourceLabels, regionEnergyUnits, identityOffer] =
+    await Promise.all([
+      resolveTenantPresentation(locals),
+      resolvePermissions(locals),
+      resolveDataSourceLabels(locals, tenantless),
+      resolveRegionEnergyUnits(locals, tenantless),
+      // Untracked, so that a navigation does not run this whole load again.
+      resolveIdentityOffer(
+        locals,
+        cookies,
+        request,
+        untrack(() => url.pathname)
+      ),
+    ]);
   locals.tenantPresentation = tenantPresentation;
   const sources = displayPreferenceSources(locals, cookies, tenantPresentation);
   const displayPreferences = displayPreferenceLayers(sources);
@@ -159,6 +181,7 @@ export const load: LayoutServerLoad = async ({
     tenantSlug,
     tenantless,
     dataSourceLabels,
+    regionEnergyUnits,
     baseDomain,
     dashboardSlugs,
     // Read here rather than from document.cookie so the login form renders its "Last used" badge
@@ -194,6 +217,7 @@ function anonymousLayoutData() {
     tenantSlug: null,
     tenantless: false,
     dataSourceLabels: [],
+    regionEnergyUnits: null,
     baseDomain: process.env.BASE_DOMAIN ?? null,
     dashboardSlugs: [],
     lastSignIn: null,

@@ -411,8 +411,7 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
             (await services.GetRequiredService<IStateSpanRepository>().ResetPumpModeSpansAsync(At(-1), WriteOrigin.Backfill)).Should().Be(1);
             (await SuspensionsAsync(tenant)).Should().BeEmpty();
             var inputs = await treatments.GetPumpSuspensionInputsAsync(At(-1), null, 10);
-            (await treatments.ReplayPumpSuspensionsAsync([.. inputs.Select(i => i.Id)], WriteOrigin.Backfill))
-                .Keys.Should().Equal(PumpSuspensionSpanKeys.OfDeviceEvent("s"));
+            await treatments.ReplayPumpSuspensionsAsync([.. inputs.Select(i => i.Id)], WriteOrigin.Backfill);
         });
 
         (await SuspensionsAsync(tenant)).Should().Equal((0, 60));

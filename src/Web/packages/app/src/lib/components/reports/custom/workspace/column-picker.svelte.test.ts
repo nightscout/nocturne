@@ -26,10 +26,10 @@ describe("the figures and columns a block shows", () => {
     const own = block().columns.length;
 
     await expect
-      .element(page.getByRole("checkbox", { name: "Glycemic risk index" }))
+      .element(page.getByRole("checkbox", { name: "Glycemia Risk Index" }))
       .not.toBeInTheDocument();
     await page.getByRole("button", { name: "More figures" }).click();
-    await page.getByRole("checkbox", { name: "Glycemic risk index" }).click();
+    await page.getByRole("checkbox", { name: "Glycemia Risk Index" }).click();
 
     expect(block().columns).toHaveLength(own + 1);
     expect(block().columns.at(-1)).toBe("gri");
@@ -37,7 +37,7 @@ describe("the figures and columns a block shows", () => {
       .element(page.getByRole("button", { name: "More figures (1 shown)" }))
       .toBeInTheDocument();
 
-    await page.getByRole("checkbox", { name: "Glycemic risk index" }).click();
+    await page.getByRole("checkbox", { name: "Glycemia Risk Index" }).click();
     expect(block().columns).not.toContain("gri");
     expect(block().columns).toHaveLength(own);
   });
