@@ -1,6 +1,7 @@
 using Nocturne.API.Authorization;
 using Nocturne.API.Multitenancy;
-using Nocturne.Connectors.Core.Utilities;
+using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Auth.RefusedKeys;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -72,14 +73,7 @@ public class ApiKeyHandler : IAuthHandler
         }
 
         // 4. Determine hash strategy based on prefix
-        DirectGrantLookup lookup = apiKey.StartsWith("noc_", StringComparison.Ordinal)
-            ? new DirectGrantLookup.ByTokenHash([HashUtils.Sha256Hex(apiKey)])
-            // Legacy path: the value sent in the header is already a SHA-1 hex hash
-            // (Nightscout clients pre-hash secrets before sending). Normalize to lowercase
-            // to match the canonical stored form (HashUtils.Sha1Hex is lowercase) — some
-            // clients (e.g. Android) emit uppercase hex, which the case-sensitive column
-            // comparison would otherwise miss.
-            : new DirectGrantLookup.ByLegacySecretHash(apiKey.ToLowerInvariant());
+        var lookup = DirectGrantLookups.OfApiSecret(apiKey);
 
         // 5. Query for matching grant
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -87,11 +81,13 @@ public class ApiKeyHandler : IAuthHandler
 
         if (found == null)
         {
+            context.PresentKey(PresentedKey.Unmatched([lookup]));
             _logger.LogDebug("No matching API key grant found");
             return AuthResult.Failure("Invalid API key");
         }
 
         var grant = found.Grant;
+        context.PresentKey(PresentedKey.Of(grant.Id));
         new RequestMembership(grant.SubjectId, tenantCtx.TenantId, MembershipFacts.From(found.Membership)).StoreOn(context);
 
         // 6. Fire-and-forget last-used stamp

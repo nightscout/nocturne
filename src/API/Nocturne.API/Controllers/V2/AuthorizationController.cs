@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Auth.RefusedKeys;
 using OpenApi.Remote.Attributes;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models;
@@ -83,9 +85,15 @@ public class AuthorizationController : ControllerBase
 
         if (result == null)
         {
+            // A JWT here was never a key: it belongs in the Authorization header.
+            if (!accessToken.StartsWith("eyJ", StringComparison.Ordinal))
+                HttpContext.PresentKey(PresentedKey.Unmatched(DirectGrantLookups.OfExchangedToken(accessToken)));
+
             _logger.LogWarning("JWT generation failed - invalid access token");
             return Unauthorized();
         }
+
+        HttpContext.KeyExchanged();
 
         _logger.LogDebug("Successfully generated JWT for subject {Subject}", result.Sub);
         return Ok(result);

@@ -93,10 +93,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     public async Task<AuthorizationResponse?> GenerateJwtFromAccessTokenAsync(string accessToken)
     {
         _logger.LogDebug("Generating JWT for access token");
-        // Nightguard sends the whole "token=..." of a token link as the path segment.
-        const string linkPrefix = "token=";
-        return await GenerateJwtFromDirectGrantAsync(
-            accessToken.StartsWith(linkPrefix, StringComparison.Ordinal) ? accessToken[linkPrefix.Length..] : accessToken);
+        return await GenerateJwtFromDirectGrantAsync(accessToken);
     }
 
     /// <summary>
@@ -111,16 +108,12 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     {
         var judgedAt = _time.GetUtcNow().UtcDateTime;
 
-        var grant = await _grants.FindLiveDirectGrantAsync(
-            new DirectGrantLookup.ByTokenHash([HashUtils.Sha256Hex(accessToken)]), judgedAt, CancellationToken.None);
-
-        // An imported Nightscout token is matched by digest prefix rather than by hash, the same
-        // fallback DirectGrantTokenHandler takes; the prefix is validated hex, so it is safe here.
-        if (grant == null
-            && LegacyNightscoutToken.ExtractDigestPrefix(accessToken) is { } digestPrefix)
+        OAuthGrantRecord? grant = null;
+        foreach (var lookup in DirectGrantLookups.OfExchangedToken(accessToken))
         {
-            grant = await _grants.FindLiveDirectGrantAsync(
-                new DirectGrantLookup.ByLegacyTokenDigestPrefix(digestPrefix), judgedAt, CancellationToken.None);
+            grant = await _grants.FindLiveDirectGrantAsync(lookup, judgedAt, CancellationToken.None);
+            if (grant != null)
+                break;
         }
 
         if (grant == null)

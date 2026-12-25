@@ -1,7 +1,7 @@
 using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.API.Services.Auth.RefusedKeys;
 using Nocturne.API.Services.Realtime;
 
 namespace Nocturne.API.Services.Notifications;
@@ -10,35 +10,35 @@ namespace Nocturne.API.Services.Notifications;
 /// In-memory alarm and admin-notification service with 1:1 legacy JavaScript compatibility.
 /// Implements functionality from <c>notifications.js</c> and <c>adminnotifies.js</c>. Alarm snoozes
 /// live in <see cref="LegacyAlarmSnoozeStore"/>, admin notifications in
-/// <see cref="LegacyNotificationStore"/>.
+/// <see cref="LegacyNotificationStore"/> and the refused keys among them in <see cref="RefusedKeyLog"/>.
 /// </summary>
 /// <seealso cref="INotificationV1Service"/>
 public class NotificationV1Service : INotificationV1Service
 {
     private readonly ILogger<NotificationV1Service> _logger;
-    private readonly IAuthorizationService _authorizationService;
     private readonly ISignalRBroadcastService _signalRBroadcastService;
     private readonly ITenantAccessor _tenantAccessor;
     private readonly LegacyAlarmSnoozeStore _snoozes;
     private readonly LegacyNotificationStore _notifications;
+    private readonly RefusedKeyLog _refusedKeys;
     private readonly TimeProvider _time;
 
     public NotificationV1Service(
         ILogger<NotificationV1Service> logger,
-        IAuthorizationService authorizationService,
         ISignalRBroadcastService signalRBroadcastService,
         ITenantAccessor tenantAccessor,
         LegacyAlarmSnoozeStore snoozes,
         LegacyNotificationStore notifications,
+        RefusedKeyLog refusedKeys,
         TimeProvider timeProvider
     )
     {
         _logger = logger;
-        _authorizationService = authorizationService;
         _signalRBroadcastService = signalRBroadcastService;
         _tenantAccessor = tenantAccessor;
         _snoozes = snoozes;
         _notifications = notifications;
+        _refusedKeys = refusedKeys;
         _time = timeProvider;
     }
 
@@ -132,56 +132,37 @@ public class NotificationV1Service : INotificationV1Service
         }
     }
 
-    public async Task<AdminNotifiesResponse> GetAdminNotifiesAsync(
-        string? subjectId,
+    public Task<AdminNotifiesResponse> GetAdminNotifiesAsync(
+        bool readsTexts,
         CancellationToken cancellationToken = default
     )
     {
         try
         {
+            var notifications = _notifications.ListAdminNotifications(_tenantAccessor.TenantId);
+            if (_refusedKeys.GetLegacyListed(_tenantAccessor.TenantId) is { } refused)
+                notifications.Add(RefusedKeyText.LegacyNotification(refused));
+
             _logger.LogDebug(
-                "Retrieving admin notifications for subject {SubjectId}",
-                subjectId ?? "anonymous"
+                "Returning {Count} notifications, details visible: {ReadsTexts}",
+                notifications.Count,
+                readsTexts
             );
 
-            var notifications = _notifications.ListAdminNotifications(_tenantAccessor.TenantId);
-
-            // Check if user has admin permissions (implements legacy authorization check)
-            var isAdmin = false;
-            if (!string.IsNullOrEmpty(subjectId))
-            {
-                // Check for full admin permissions equivalent to '*:*:admin' in the legacy system
-                isAdmin = await _authorizationService.CheckPermissionAsync(subjectId, "*:*:admin");
-                _logger.LogDebug(
-                    "Admin permission check for subject {SubjectId}: {IsAdmin}",
-                    subjectId,
-                    isAdmin
-                );
-            }
-
-            var response = new AdminNotifiesResponse
+            return Task.FromResult(new AdminNotifiesResponse
             {
                 Status = 200,
                 Message = new AdminNotifiesMessage
                 {
-                    // Only return notification details to admin users (1:1 legacy compatibility)
-                    Notifies = isAdmin ? notifications : new List<AdminNotification>(),
+                    Notifies = readsTexts ? notifications : [],
                     NotifyCount = notifications.Count,
                 },
-            };
-
-            _logger.LogDebug(
-                "Returning {Count} notifications, details visible: {IsAdmin}",
-                notifications.Count,
-                isAdmin
-            );
-
-            return response;
+            });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error retrieving admin notifications");
-            return new AdminNotifiesResponse
+            return Task.FromResult(new AdminNotifiesResponse
             {
                 Status = 500,
                 Message = new AdminNotifiesMessage
@@ -189,7 +170,7 @@ public class NotificationV1Service : INotificationV1Service
                     Notifies = new List<AdminNotification>(),
                     NotifyCount = 0,
                 },
-            };
+            });
         }
     }
 
@@ -256,6 +237,7 @@ public class NotificationV1Service : INotificationV1Service
         {
             // Clear all notifications
             _notifications.ClearAdminNotifications(_tenantAccessor.TenantId);
+            _refusedKeys.ClearFromLegacyList(_tenantAccessor.TenantId);
 
             _logger.LogInformation("Cleared all admin notifications");
             return Task.CompletedTask;

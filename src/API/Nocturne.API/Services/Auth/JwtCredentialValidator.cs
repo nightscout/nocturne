@@ -46,6 +46,12 @@ public sealed record JwtCredentialResult
     /// <summary>Why it was refused, or <see langword="null"/> when it was not.</summary>
     public JwtCredentialRejection? Rejection { get; private init; }
 
+    /// <summary>
+    /// The grant the token was minted against, when that grant being revoked or expired is why the
+    /// token was refused. Null for a token refused for itself, such as one that only ran out.
+    /// </summary>
+    public Guid? RefusedGrantId { get; private init; }
+
     /// <summary>Diagnostic detail for logging. Never surfaced to the caller of the API.</summary>
     public string? Error { get; private init; }
 
@@ -54,8 +60,8 @@ public sealed record JwtCredentialResult
 
     internal static JwtCredentialResult Valid(JwtClaims claims) => new() { Claims = claims };
 
-    internal static JwtCredentialResult Refused(JwtCredentialRejection rejection, string error) =>
-        new() { Rejection = rejection, Error = error };
+    internal static JwtCredentialResult Refused(JwtCredentialRejection rejection, string error, Guid? refusedGrantId = null) =>
+        new() { Rejection = rejection, Error = error, RefusedGrantId = refusedGrantId };
 }
 
 /// <inheritdoc cref="IJwtCredentialValidator"/>
@@ -109,7 +115,7 @@ public sealed class JwtCredentialValidator : IJwtCredentialValidator
                 _logger.LogDebug(
                     "Access token's grant is revoked or expired (grant: {GrantId})", claims.GrantId);
                 return JwtCredentialResult.Refused(
-                    JwtCredentialRejection.Revoked, "Token has been revoked");
+                    JwtCredentialRejection.Revoked, "Token has been revoked", claims.GrantId);
             }
         }
 

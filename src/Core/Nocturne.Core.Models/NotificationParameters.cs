@@ -25,4 +25,14 @@ public static class NotificationParameters
 
     /// <summary>The minutes from an alert's start to its end, for <see cref="NotificationLabel.AlertResolvedAfterSubtitle"/>.</summary>
     public const string ResolvedAfterMinutes = "resolvedAfterMinutes";
+
+    /// <summary>How many requests were refused, for <see cref="NotificationLabel.KeyRefusedSubtitle"/>.</summary>
+    public const string RefusedCount = "refusedCount";
+
+    /// <summary>
+    /// Who sent the refused keys, the latest first, for <see cref="NotificationLabel.KeyRefusedSubtitle"/>.
+    /// Each has a <c>count</c>, a <c>key</c> (<see cref="RefusedKeyKind"/>), and an <c>address</c>, an
+    /// <c>app</c> and the key's <c>label</c>, null when not known.
+    /// </summary>
+    public const string RefusedKeys = "refusedKeys";
 }

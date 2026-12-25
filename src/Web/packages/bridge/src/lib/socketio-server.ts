@@ -192,6 +192,12 @@ const RETRO_DEVICESTATUS_COUNT = 10_000;
 export const LEGACY_WRITE_EVENTS = ["dbAdd", "dbUpdate", "dbUpdateUnset", "dbRemove"] as const;
 type LegacyWriteEvent = (typeof LEGACY_WRITE_EVENTS)[number];
 
+/**
+ * Names the bridge on a request it makes with a client's credential. The API does not report a key
+ * refused on one to the site's owners (`RefusedKeyReporter.BridgeUserAgent`).
+ */
+const API_USER_AGENT = "Nocturne-Bridge";
+
 const LEGACY_SOCKET_PATH = "/api/v4/legacy-socket";
 
 /** How long a classic socket's write may take at the API before its ack says it failed. */
@@ -1389,6 +1395,7 @@ class SocketIOServer {
 
     const headers: Record<string, string> = {
       Accept: "application/json",
+      "User-Agent": API_USER_AGENT,
       "X-Forwarded-Host": `${tenantSlug}.${this.baseDomain}`,
       // The API's response cache runs before auth and keys on the internal
       // Host, so a cached authenticated 200 could otherwise answer an

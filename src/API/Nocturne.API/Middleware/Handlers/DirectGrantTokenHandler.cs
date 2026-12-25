@@ -1,8 +1,8 @@
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Auth.RefusedKeys;
 
 namespace Nocturne.API.Middleware.Handlers;
 
@@ -83,10 +83,12 @@ public class DirectGrantTokenHandler : IAuthHandler
                 _grants, token, tenantCtx.TenantId, now, context.RequestAborted, rawToken)
             is not var (grant, membership))
         {
+            context.PresentKey(PresentedKey.Unmatched(DirectGrantLookups.OfToken(token, rawToken)));
             _logger.LogDebug("No matching direct grant found for token");
             return AuthResult.Skip();
         }
 
+        context.PresentKey(PresentedKey.Of(grant.Id));
         new RequestMembership(grant.SubjectId, tenantCtx.TenantId, MembershipFacts.From(membership)).StoreOn(context);
 
         // Update last used metadata (fire and forget via separate context)
@@ -128,10 +130,7 @@ public class DirectGrantTokenHandler : IAuthHandler
     /// <param name="now">The instant the grant must be active at.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="legacyToken">
-    /// The credential exactly as presented, before the <c>noc_</c> prefix was normalized in, or null
-    /// when there is nothing to match the legacy rule against. Kept separate from
-    /// <paramref name="token"/> because a dashless Nightscout token, which is a bare digest, stops
-    /// parsing as one once a prefix is prepended.
+    /// The credential exactly as presented (<see cref="DirectGrantLookups.OfToken"/>).
     /// </param>
     internal static async Task<AuthenticatedDirectGrant?> FindActiveGrantAsync(
         IOAuthGrantRepository grants,
@@ -141,34 +140,13 @@ public class DirectGrantTokenHandler : IAuthHandler
         CancellationToken ct = default,
         string? legacyToken = null)
     {
-        // Both spellings of the credential hash to a candidate: the query path normalizes the noc_
-        // prefix in, so a token stored under the hash of its bare form would otherwise authenticate
-        // over Authorization: Bearer and not over ?token=. Which transport carried a credential must
-        // not decide whether it works.
-        var candidateHashes = new List<string>(2) { HashUtils.Sha256Hex(token) };
-        if (legacyToken != null && !string.Equals(legacyToken, token, StringComparison.Ordinal))
+        foreach (var lookup in DirectGrantLookups.OfToken(token, legacyToken))
         {
-            candidateHashes.Add(HashUtils.Sha256Hex(legacyToken));
+            if (await grants.FindLiveDirectGrantAsync(tenantId, lookup, now, ct) is { } found)
+                return found;
         }
 
-        // Nightscout's own rule, reproduced: the part after the last dash authenticates when it is a
-        // prefix of the stored digest, so the name-abbrev is cosmetic and any prefix of 16-40 chars
-        // works. ExtractDigestPrefix validates it as hex, which is also what makes it safe to use as
-        // a LIKE pattern below.
-        var digestPrefix = LegacyNightscoutToken.ExtractDigestPrefix(legacyToken ?? token);
-
-        // Two lookups rather than one OR'd predicate. The hash match is what almost every request
-        // takes; the digest match is a filtered-index range scan only an imported Nightscout token
-        // can satisfy, and OR-ing the two would deny the planner the digest index on every request.
-        var byHash = await grants.FindLiveDirectGrantAsync(
-            tenantId, new DirectGrantLookup.ByTokenHash(candidateHashes), now, ct);
-        if (byHash != null || digestPrefix == null)
-        {
-            return byHash;
-        }
-
-        return await grants.FindLiveDirectGrantAsync(
-            tenantId, new DirectGrantLookup.ByLegacyTokenDigestPrefix(digestPrefix), now, ct);
+        return null;
     }
 
     /// <summary>

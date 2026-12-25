@@ -17,6 +17,7 @@ using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Auth.RefusedKeys;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.CoachMarks;
@@ -1222,6 +1223,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<INotificationV1Service, NotificationV1Service>();
         services.AddSingleton<LegacyAlarmSnoozeStore>();
         services.AddSingleton<LegacyNotificationStore>();
+        services.AddSingleton<RefusedKeyLog>();
+        services.AddSingleton<RefusedKeyReporter>();
+        services.AddScoped<RefusedKeyNotifier>();
         services.AddScoped<IApnsClientFactory, ApnsClientFactory>();
         services.AddHttpClient(
             "dotAPNS",

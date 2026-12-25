@@ -46,6 +46,7 @@ public interface IInAppNotificationService
     /// <summary>
     /// Creates a notification unless the user already has an active one of
     /// <paramref name="type"/> and <paramref name="sourceId"/>; concurrent callers create one.
+    /// <paramref name="expiresAt"/> closes it at that time, beside what its template resolves it on.
     /// </summary>
     /// <returns>Whether a notification was created: not when one stood, nor when a person it names is gone.</returns>
     Task<bool> CreateNotificationUnlessActiveAsync(
@@ -57,12 +58,14 @@ public interface IInAppNotificationService
         string? source = null,
         string? subtitle = null,
         Dictionary<string, object>? metadata = null,
+        DateTime? expiresAt = null,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>
     /// Replaces the metadata of the user's active notification of <paramref name="type"/> and
-    /// <paramref name="sourceId"/>, without announcing it again.
+    /// <paramref name="sourceId"/>, moves its expiry when <paramref name="expiresAt"/> is given, and sends
+    /// the update to the user's open tabs without announcing it again.
     /// </summary>
     /// <returns>Whether an active notification was found.</returns>
     Task<bool> ReplaceMetadataBySourceAsync(
@@ -70,6 +73,7 @@ public interface IInAppNotificationService
         InAppNotificationType type,
         string sourceId,
         Dictionary<string, object> metadata,
+        DateTime? expiresAt = null,
         CancellationToken cancellationToken = default
     );
 

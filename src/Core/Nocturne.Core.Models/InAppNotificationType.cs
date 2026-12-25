@@ -111,6 +111,10 @@ public enum InAppNotificationType
     [EnumMember(Value = "api-key-rotation"), JsonStringEnumMemberName("api-key-rotation")]
     ApiKeyRotation,
 
+    /// <summary>Tells an owner that the site keeps refusing the key of an app: it is wrong, revoked or expired.</summary>
+    [EnumMember(Value = "api-key-refused"), JsonStringEnumMemberName("api-key-refused")]
+    ApiKeyRefused,
+
     [EnumMember(Value = "alerts.deviceClockAhead"), JsonStringEnumMemberName("alerts.deviceClockAhead")]
     AlertsDeviceClockAhead,
 

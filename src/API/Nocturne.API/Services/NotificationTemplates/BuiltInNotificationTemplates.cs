@@ -1,6 +1,7 @@
 using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Auth.RefusedKeys;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Notifications;
@@ -238,6 +239,24 @@ public static class BuiltInNotificationTemplates
             Category = NotificationCategory.ActionRequired,
             NamesSubject = false,
             Icon = "key"
+        });
+
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.ApiKeyRefused,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "key",
+            Source = RefusedKeyNotifier.Source,
+            DefaultActions =
+            [
+                new NotificationActionDto
+                {
+                    ActionId = NotificationActionId.ManageKeys.ToWireString(),
+                    Label = NotificationLabel.ManageKeys.ToWireString(),
+                }
+            ]
         });
 
         registry.Register(new NotificationTemplate

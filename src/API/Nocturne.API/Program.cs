@@ -490,6 +490,7 @@ app.UseWhen(
     context => FromDocsSite(context) && !DocsSiteCorsPolicy.AdmitsTenant(context) && !UsesLegacyApiCors(context),
     branch => branch.UseCors());
 app.UseMiddleware<TenantSetupMiddleware>();
+app.UseMiddleware<RefusedKeyMiddleware>();
 app.UseMiddleware<AuthenticationMiddleware>();
 app.UseMiddleware<MemberScopeMiddleware>();
 app.UseWhen(
