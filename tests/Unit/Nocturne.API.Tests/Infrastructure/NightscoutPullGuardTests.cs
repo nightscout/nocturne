@@ -98,6 +98,7 @@ public class NightscoutPullGuardTests
     private static readonly string[] Reads =
     [
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetStoredEntryIdsAsync)}",
+        $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetHeldSensorGlucoseTimesAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestEntryTimestampAsync)}",
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestSensorGlucoseTimestampAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetLatestTreatmentTimestampAsync)}",

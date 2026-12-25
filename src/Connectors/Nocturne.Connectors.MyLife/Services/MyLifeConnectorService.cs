@@ -225,7 +225,7 @@ public class MyLifeConnectorService(
                 await RememberReadThroughAsync(
                     session.PatientId, families, through, readThrough, cancellationToken);
 
-            if (unreadDualFields.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
+            if (unreadDualFields.Count > 0)
                 _logger.LogInformation(
                     "[{ConnectorSource}] Fields of dual boluses that are not read: {Fields}",
                     ConnectorSource, string.Join(", ", unreadDualFields));
@@ -276,7 +276,8 @@ public class MyLifeConnectorService(
                 if (types.Overlaps(RecordTypes))
                 {
                     var records = eventProcessor.MapRecords(treatmentEvents, treatmentContext);
-                    unreadDualFields.UnionWith(records.UnreadDualBolusFields);
+                    if (types.Contains(SyncDataType.Boluses))
+                        unreadDualFields.UnionWith(records.UnreadDualBolusFields);
 
                     if (records.BolusesWithoutAmount > 0 && types.Contains(SyncDataType.Boluses))
                     {
