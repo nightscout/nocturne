@@ -1,0 +1,84 @@
+---
+title: Alexa
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Alexa
+
+You can ask Alexa about your Nocturne site. You make your own Alexa skill in a free Amazon developer account,
+and the skill sends each question to your site.
+
+If you already have a skill for Nightscout, it works with Nocturne.
+Make a key, then change the address in the skill.
+
+## What you can ask
+
+- Glucose, and the change in glucose
+- Forecast, "loop forecast", and "OpenAPS forecast"
+- Insulin on board and carbs on board
+- Basal
+- Pump reservoir, pump battery, and uploader battery
+- Last loop
+- Database size
+- Full status: glucose, basal, and insulin on board
+
+For example, when you ask for "bg", Alexa answers "142 and holding as of 3 minutes ago."
+
+The pump and loop answers need an app that uploads that data.
+
+## What does not work
+
+- Alexa only answers questions. Nocturne does not make an Echo speak an alert.
+- "Raw bg" and the sensor details from xDrip, such as "cgm mode", have no answer.
+  [Issue 7203](https://github.com/nightscout/nocturne/issues/7203) tracks them.
+- Google Home does not work.
+- Nocturne gives the values in English only.
+  The welcome and the "I don't know" answer are also in Spanish and French.
+
+## The access it needs
+
+Make a separate key for Alexa. Do the steps in [Create the key](/docs/connecting-apps/aid-app-keys#create-the-key).
+In the permissions, set **All health data** to **No access**. Then set these rows to **Read**:
+
+| Permission | Needed for |
+| --- | --- |
+| Blood glucose | Every question. Without it, Nocturne refuses the request. |
+| Treatments | Insulin on board, carbs on board, and basal |
+| Therapy settings | Basal, together with **Treatments** |
+| Device status | Pump reservoir, batteries, last loop, "loop forecast", and "OpenAPS forecast" |
+
+Leave all other rows at **No access**. Alexa does not need write access.
+
+If one of the last three rows is missing, Alexa says that the value is unknown.
+Full status leaves out the part that the key cannot read.
+
+## The address
+
+Use this address in the skill, with the address of your own site and your key:
+
+```text
+https://nocturne.example.com/api/v1/alexa?token=<your key>
+```
+
+Your site must be reachable from the internet over HTTPS.
+
+<Callout type="warning" title="Do not share this address">
+
+  The address contains your key. A person who has the address can read the data that the key can read.
+  If somebody else gets the address, revoke the key and make a new one.
+
+</Callout>
+
+## Set up the skill at Amazon
+
+Follow [Nightscout's Alexa guide](https://github.com/nightscout/cgm-remote-monitor/blob/master/docs/plugins/alexa-plugin.md),
+with these changes:
+
+- Skip the sections "Activate the Nightscout Alexa Plugin" and "Do you use Authentication Roles?".
+- In "Point your skill at your site", enter the address above in place of the Nightscout address.
+- For the certificate, the guide tells you to select the wildcard option.
+  Select "My development endpoint has a certificate from a trusted certificate authority" instead.
+  Select the wildcard option only if your own reverse proxy uses a wildcard certificate.
