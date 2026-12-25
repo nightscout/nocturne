@@ -248,7 +248,8 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     },
     EnableMealCarbConsolidation: {
       label: "Consolidate meal carbs",
-      description: "Combine multiple carb entries from the same meal",
+      description:
+        "Join a carb entry to the bolus of the same meal. If this is off, Nocturne can count the carbs of one meal twice.",
     },
     AppPlatform: {
       label: "App platform",
