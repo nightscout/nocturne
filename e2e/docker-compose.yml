@@ -172,3 +172,23 @@ services:
         condition: service_healthy
     mem_limit: 96m
     cpus: 0.25
+
+  routes-caddy:
+    image: caddy:2-alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    command: >-
+      sed -e 's#127.0.0.1:5080#api:8080#g' -e 's#127.0.0.1:5173#web:5173#g'
+      /routes.caddy > /tmp/routes.caddy;
+      printf '%s\n' 'import /tmp/routes.caddy' ':8080 {' '  import nocturne_routes' '}' > /tmp/Caddyfile;
+      exec caddy run --config /tmp/Caddyfile --adapter caddyfile
+    volumes:
+      - ../deploy/home-assistant/nocturne/rootfs/usr/share/nocturne/routes.caddy:/routes.caddy:ro
+    ports:
+      - "127.0.0.1:${E2E_ROUTES_CADDY_PORT:-1636}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    mem_limit: 96m
+    cpus: 0.25
