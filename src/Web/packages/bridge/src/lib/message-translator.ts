@@ -95,10 +95,11 @@ class MessageTranslator {
 
   /**
    * Whether this tenant's storage events are reaching the bridge (see
-   * `SocketIOServer.setRelayState`).
+   * `SocketIOServer.setRelayState`). The overview's pings were lost with them.
    */
   handleRelayState(relayed: boolean): void {
-    this.socketIOServer.setRelayState(this.tenantSlug, relayed, this);
+    if (this.socketIOServer.setRelayState(this.tenantSlug, relayed, this))
+      this.socketIOServer.broadcastOverviewUpdate(this.tenantId);
   }
 
   handleStorageCreate(data: unknown): void {

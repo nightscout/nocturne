@@ -59,6 +59,65 @@ public class StatisticsServiceOneRuleTests
         analysis.Stats.MaxRate.Should().Be(1.0);
     }
 
+    [Theory]
+    [InlineData(1, 1.5)]
+    [InlineData(59, 1.5)]
+    [InlineData(70, 15.4)]
+    public void BasalAnalysis_MaxRate_LeavesOutARecordShorterThanAMinute_AndCountsItsInsulin(int seconds, double expected)
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var at = start.AddHours(3);
+        var tempBasals = new[]
+        {
+            TempBasalAt(1.5, start, start.AddHours(2)),
+            TempBasalAt(0.3 * 3600 / seconds, at, at.AddSeconds(seconds)),
+        };
+
+        var stats = _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, start, end, Mills(end)).Stats;
+
+        stats.MaxRate.Should().BeApproximately(expected, 0.05);
+        stats.TotalDelivered.Should().Be(3.3);
+    }
+
+    [Fact]
+    public void BasalAnalysis_MaxRate_OfALongerRecordThatIsCutShort_IsItsRate()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var tempBasals = new[]
+        {
+            TempBasalAt(4.0, start, start.AddMinutes(30)),
+            TempBasalAt(1.0, start.AddSeconds(20), start.AddMinutes(30)),
+        };
+
+        _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, start, end, Mills(end)).Stats.MaxRate.Should().Be(4.0);
+    }
+
+    [Fact]
+    public void BasalAnalysis_MaxRate_CountsTheScheduleReadIntoAShortGap()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var fill = TempBasalAt(2.0, start.AddHours(1), start.AddHours(1).AddSeconds(40));
+        (fill.Device, fill.Origin) = (StatisticsService.ScheduledBasalFillDevice, TempBasalOrigin.Scheduled);
+
+        _sut.CalculateBasalAnalysis(
+                [TempBasalAt(0.5, start, start.AddHours(1)), fill], PumpSuspensions.None, start, end, Mills(end))
+            .Stats.MaxRate.Should().Be(2.0);
+    }
+
+    [Fact]
+    public void BasalAnalysis_MaxRate_WithNoOtherRate_IsTheMomentaryOne()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+
+        _sut.CalculateBasalAnalysis(
+                [TempBasalAt(360, start, start.AddSeconds(3))], PumpSuspensions.None, start, end, Mills(end))
+            .Stats.MaxRate.Should().Be(360);
+    }
+
     [Fact]
     public void BasalAnalysis_AvgRate_WeightsAClippedSegmentByItsClippedDuration()
     {

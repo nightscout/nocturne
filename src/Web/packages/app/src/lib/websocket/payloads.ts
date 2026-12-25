@@ -57,6 +57,7 @@ export function parseStorageEvent(data: unknown): StorageEvent {
     doc: fields.doc || fields.document || data,
     recordType: nonEmptyString(fields.recordType),
     id: nonEmptyString(fields.id),
+    deletedCount: typeof fields.deletedCount === "number" ? fields.deletedCount : undefined,
   };
 }
 
