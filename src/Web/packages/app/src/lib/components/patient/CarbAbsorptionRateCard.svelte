@@ -8,7 +8,7 @@
   import { FormError } from "#lib/forms/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { LabeledValue, ReadOnlyNote } from "#lib/components/shared/index.js";
+  import { CannotChangeNote, LabeledValue, ReadPending } from "#lib/components/shared/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     getCarbAbsorptionRate,
@@ -16,7 +16,6 @@
   } from "#lib/api/generated/patientRecords.generated.remote.js";
 
   interface Props {
-    /** Says in the card that the reader cannot change it, where the page does not say so. */
     explainReadOnly?: boolean;
   }
 
@@ -87,7 +86,7 @@
   {:else}
     <Card.Content class="space-y-4">
       {#if explainReadOnly}
-        <ReadOnlyNote of="card" />
+        <CannotChangeNote of="card" />
       {/if}
       {#if stored.current}
         {@const rate = stored.current.gramsPerHour}
@@ -104,6 +103,8 @@
             "We could not load the carbs absorbed per hour."
           )}
         />
+      {:else}
+        <ReadPending />
       {/if}
     </Card.Content>
   {/if}

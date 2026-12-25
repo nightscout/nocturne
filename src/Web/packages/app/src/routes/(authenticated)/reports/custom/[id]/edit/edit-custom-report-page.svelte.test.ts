@@ -255,7 +255,7 @@ describe("editing a report saved without the workspace's state", () => {
     saved = { ...saved, canEdit: false };
     await render(EditCustomReportPage, {});
 
-    await expect.element(page.getByTestId("read-only-note")).toBeVisible();
+    await expect.element(page.getByTestId("cannot-change-note")).toBeVisible();
     await expect.element(page.getByTestId("save-copy-trigger")).toBeVisible();
     expect(page.getByTestId("save-trigger").elements()).toHaveLength(0);
 

@@ -51,7 +51,16 @@ describe("weight settings page", () => {
     await render(WeightPage, {});
 
     await expect.element(page.getByRole("button", { name: "Delete entry" })).toBeVisible();
-    expect(page.getByTestId("read-only-note").elements()).toHaveLength(0);
+    expect(page.getByTestId("cannot-change-note").elements()).toHaveLength(0);
+  });
+
+  it("does not say that there are no entries when the 24-hour limit can hide them", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"], limitTo24Hours: true };
+    const stored = entries.splice(0);
+    await render(WeightPage, {});
+
+    await expect.element(page.getByText("No entries in the last 24 hours")).toBeVisible();
+    entries.push(...stored);
   });
 
   it("takes a deleted entry off the list before the server answers", async () => {

@@ -213,7 +213,7 @@ describe("TargetGroupCard", () => {
   it("says that it cannot change, where the page does not, to a reader only", async () => {
     const view = await render(TargetGroupCard, { explainReadOnly: true });
     await expect.element(page.getByRole("radiogroup")).toBeVisible();
-    expect(page.getByTestId("read-only-note").elements()).toHaveLength(0);
+    expect(page.getByTestId("cannot-change-note").elements()).toHaveLength(0);
     await view.unmount();
 
     pageState.data = { effectivePermissions: ["therapy.read"] };

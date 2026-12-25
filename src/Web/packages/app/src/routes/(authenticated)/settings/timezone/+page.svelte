@@ -11,7 +11,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { EmptyState, ReadOnlyNote } from "#lib/components/shared/index.js";
+  import { EmptyState, CannotChangeNote } from "#lib/components/shared/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import * as tz from "#lib/api/generated/timezoneTimelines.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -152,7 +152,7 @@
   </div>
 
   {#if !canWrite}
-    <ReadOnlyNote of="page" />
+    <CannotChangeNote of="page" />
   {/if}
 
   <Card.Root>

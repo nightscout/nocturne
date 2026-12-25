@@ -25,7 +25,7 @@ describe("CarbAbsorptionRateCard", () => {
 
     await expect.element(page.getByRole("spinbutton")).toHaveValue(25);
     await expect.element(page.getByRole("button", { name: "Save" })).toBeVisible();
-    expect(page.getByTestId("read-only-note").elements()).toHaveLength(0);
+    expect(page.getByTestId("cannot-change-note").elements()).toHaveLength(0);
   });
 
   it("shows a reader the value as text, with no field and no save", async () => {
@@ -34,7 +34,7 @@ describe("CarbAbsorptionRateCard", () => {
     await expect.element(page.getByRole("definition")).toHaveTextContent("25 g/hr");
     expect(page.getByRole("spinbutton").elements()).toHaveLength(0);
     expect(page.getByRole("button").elements()).toHaveLength(0);
-    expect(page.getByTestId("read-only-note").elements()).toHaveLength(0);
+    expect(page.getByTestId("cannot-change-note").elements()).toHaveLength(0);
   });
 
   it("says that an empty value is not set, once it is known", async () => {

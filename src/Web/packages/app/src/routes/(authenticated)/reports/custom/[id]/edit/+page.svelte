@@ -288,7 +288,7 @@
     {:else if handedOff}
       <SignInGate reason="Sign in again to change or copy this report." />
     {:else if !canEdit}
-      <p class="text-sm text-muted-foreground" role="status" data-testid="read-only-note">
+      <p class="text-sm text-muted-foreground" role="status" data-testid="cannot-change-note">
         Another member made this report, so you cannot change it. You can save a copy with Save as.
       </p>
     {/if}

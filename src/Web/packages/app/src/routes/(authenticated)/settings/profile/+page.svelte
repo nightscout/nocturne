@@ -19,7 +19,7 @@
   import Lock from "@lucide/svelte/icons/lock";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { EmptyState, ReadOnlyNote } from "#lib/components/shared/index.js";
+  import { EmptyState, CannotChangeNote } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { goto } from "$app/navigation";
@@ -243,7 +243,7 @@
     </div>
 
     {#if !canWrite}
-      <ReadOnlyNote of="page" />
+      <CannotChangeNote of="page" />
     {/if}
 
     <RawMmolSchedulesAlert />

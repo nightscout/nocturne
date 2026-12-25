@@ -42,11 +42,15 @@ import PatientPage from "./+page.svelte";
 
 const PAGE_NOTE = "You can see this page but not change it.";
 const CARD_NOTE = "You can see this card but not change it.";
+/** Each note, after the heading of the card it is in. */
 const notes = () =>
   page
-    .getByTestId("read-only-note")
+    .getByTestId("cannot-change-note")
     .elements()
-    .map((note) => note.textContent!.trim());
+    .map((note) => {
+      const title = note.closest("[data-slot=card]")?.querySelector("[data-slot=card-title]");
+      return [title?.textContent?.trim(), note.textContent!.trim()];
+    });
 
 const open = async (...scopes: string[]) => {
   pageState.data = { effectivePermissions: scopes };
@@ -83,7 +87,7 @@ describe("patient record page", () => {
 
     expect(mounted.parts).toEqual(["details", "devices"]);
     expect(page.getByRole("button", { name: "Save changes" }).elements()).toHaveLength(0);
-    expect(notes()).toEqual([PAGE_NOTE]);
+    expect(notes()).toEqual([[undefined, PAGE_NOTE]]);
     expect(mounted.explained).toEqual([]);
   });
 
@@ -92,21 +96,24 @@ describe("patient record page", () => {
 
     expect(mounted.parts).toEqual(["details"]);
     expect(page.getByText("Pumps, CGMs, meters").elements()).toHaveLength(0);
-    expect(notes()).toEqual([PAGE_NOTE]);
+    expect(notes()).toEqual([[undefined, PAGE_NOTE]]);
   });
 
   it("tells a writer of therapy in the devices card only", async () => {
     await open("therapy.readwrite", "devices.read");
 
     expect(mounted.parts).toEqual(["form", "devices"]);
-    expect(notes()).toEqual([CARD_NOTE]);
+    expect(notes()).toEqual([["Devices", CARD_NOTE]]);
   });
 
   it("tells a writer of devices in each therapy card", async () => {
     await open("therapy.read", "devices.readwrite");
 
     expect(mounted.parts).toEqual(["details", "devices"]);
-    expect(notes()).toEqual([CARD_NOTE, CARD_NOTE]);
+    expect(notes()).toEqual([
+      ["Clinical information", CARD_NOTE],
+      ["Insulins", CARD_NOTE],
+    ]);
     expect(mounted.explained.toSorted()).toEqual(["carbs", "targets"]);
   });
 });

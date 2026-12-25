@@ -94,7 +94,7 @@ describe("timezone history page", () => {
 
     for (const name of ["Delete entry", "Add entry", "Re-import data"])
       await expect.element(page.getByRole("button", { name })).toBeVisible();
-    expect(page.getByTestId("read-only-note").elements()).toHaveLength(0);
+    expect(page.getByTestId("cannot-change-note").elements()).toHaveLength(0);
   });
 
   it("hides the re-import button and says why when no connector is listed", async () => {

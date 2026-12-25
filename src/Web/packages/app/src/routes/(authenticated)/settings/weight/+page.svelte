@@ -12,7 +12,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { Artwork } from "water-ui";
   import { weightScaleArtwork } from "#lib/watercolour-icons.js";
-  import { EmptyState, ReadOnlyNote } from "#lib/components/shared/index.js";
+  import { EmptyState, CannotChangeNote } from "#lib/components/shared/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import * as bw from "#lib/api/generated/bodyWeights.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -90,15 +90,17 @@
     <div class="space-y-1">
       <h1 class="text-xl font-semibold">Weight history</h1>
       <p class="text-muted-foreground text-sm">
-        Your weight over time. Each entry is dated when it was recorded. When you edit your current
-        weight on the Patient record page, a new entry is added here. The last entry is not
-        overwritten.
+        Your weight over time. Each entry is dated when it was recorded.
+        {#if canWrite}
+          When you edit your current weight on the Patient record page, a new entry is added here.
+          The last entry is not overwritten.
+        {/if}
       </p>
     </div>
   </div>
 
   {#if !canWrite}
-    <ReadOnlyNote of="page" />
+    <CannotChangeNote of="page" />
   {/if}
 
   <Card.Root>
@@ -107,7 +109,10 @@
     </Card.Header>
     <Card.Content class="space-y-4">
       {#if entries.length === 0}
-        <EmptyState art={weightScaleArtwork} title="No entries yet" />
+        <EmptyState
+          art={weightScaleArtwork}
+          title={page.data.limitTo24Hours ? "No entries in the last 24 hours" : "No entries yet"}
+        />
       {:else}
         <ul class="divide-border divide-y">
           {#each entries as entry (entry._id)}

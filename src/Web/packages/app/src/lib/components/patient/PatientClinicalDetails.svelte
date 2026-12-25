@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { getBodyWeights } from "#lib/api/generated/bodyWeights.generated.remote.js";
   import { getPatientRecord } from "#lib/api/generated/patientRecords.generated.remote.js";
   import { DiabetesType } from "#lib/api/index.js";
@@ -7,6 +8,7 @@
   import { LabeledValue, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatLocale } from "#lib/utils/formatting.js";
+  import { notAvailableText } from "#lib/utils/access-text.svelte.js";
   import { startQueries } from "#lib/utils/start-queries.js";
   import { biologicalSexLabels, diabetesTypeLabels } from "./labels.svelte";
 
@@ -15,8 +17,15 @@
   startQueries(recordQuery, weightsQuery);
 
   const record = $derived(recordQuery.current);
-  const weights = $derived(weightsQuery.current);
-  const error = $derived(recordQuery.error ?? weightsQuery.error);
+
+  /** Undefined until the read says which weight there is. */
+  const weight = $derived.by((): string | null | undefined => {
+    if (weightsQuery.error) return "Could not load the weight";
+    if (!weightsQuery.current) return undefined;
+    const kg = weightsQuery.current[0]?.weightKg;
+    if (kg != null) return `${kg} kg`;
+    return page.data.limitTo24Hours ? notAvailableText() : null;
+  });
 
   const diabetesType = $derived.by(() => {
     const type = record?.diabetesType;
@@ -38,8 +47,7 @@
   }
 </script>
 
-{#if record && weights}
-  {@const weightKg = weights[0]?.weightKg}
+{#if record}
   <div class="@container">
     <dl class="grid gap-4 @sm:grid-cols-2">
       <LabeledValue label="Diabetes type" value={diabetesType} />
@@ -52,13 +60,15 @@
       <LabeledValue label="Preferred name" value={record.preferredName} />
       <LabeledValue label="Pronouns" value={record.pronouns} />
       <LabeledValue label="Timezone" value={record.timezone} />
-      <LabeledValue label="Weight" value={weightKg == null ? null : `${weightKg} kg`} />
+      {#if weight !== undefined}
+        <LabeledValue label="Weight" value={weight} />
+      {/if}
     </dl>
   </div>
-{:else if error}
+{:else if recordQuery.error}
   <ReadFailed
     compact
-    message={remoteErrorMessage(error, "We could not load the patient record.")}
+    message={remoteErrorMessage(recordQuery.error, "We could not load the patient record.")}
   />
 {:else}
   <ReadPending />

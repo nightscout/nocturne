@@ -17,7 +17,7 @@
   import type { ClinicalState } from "#lib/components/patient/index.js";
   import Globe from "@lucide/svelte/icons/globe";
   import Weight from "@lucide/svelte/icons/weight";
-  import { ReadOnlyNote } from "#lib/components/shared/index.js";
+  import { CannotChangeNote } from "#lib/components/shared/index.js";
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
   import CarbAbsorptionRateCard from "#lib/components/patient/CarbAbsorptionRateCard.svelte";
   import TargetGroupCard from "#lib/components/patient/TargetGroupCard.svelte";
@@ -66,12 +66,14 @@
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Patient record</h1>
-      <p class="text-muted-foreground">Manage your clinical information, devices, and insulins</p>
+      {#if canWriteTherapy && canWriteDevices}
+        <p class="text-muted-foreground">Manage your clinical information, devices, and insulins</p>
+      {/if}
     </div>
   </div>
 
   {#if !canWriteSome}
-    <ReadOnlyNote of="page" />
+    <CannotChangeNote of="page" />
   {/if}
 
   <!-- Clinical Information -->
@@ -88,7 +90,7 @@
         <PatientClinicalForm onstate={handleState} onsaved={rereadShell} />
       {:else}
         {#if canWriteSome}
-          <ReadOnlyNote of="card" />
+          <CannotChangeNote of="card" />
         {/if}
         <PatientClinicalDetails />
       {/if}
@@ -126,7 +128,7 @@
       </Card.Header>
       <Card.Content class="space-y-4">
         {#if canWriteSome && !canWriteDevices}
-          <ReadOnlyNote of="card" />
+          <CannotChangeNote of="card" />
         {/if}
         <PatientDeviceManager variant="dialog" />
       </Card.Content>
@@ -144,7 +146,7 @@
     </Card.Header>
     <Card.Content class="space-y-4">
       {#if canWriteSome && !canWriteTherapy}
-        <ReadOnlyNote of="card" />
+        <CannotChangeNote of="card" />
       {/if}
       <PatientInsulinManager variant="dialog" />
     </Card.Content>

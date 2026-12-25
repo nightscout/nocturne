@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BodyWeight, PatientRecord } from "#lib/api/index.js";
 import { BiologicalSex, DiabetesType } from "#lib/api/index.js";
@@ -37,6 +38,7 @@ async function shown(): Promise<Record<string, string>> {
 
 describe("PatientClinicalDetails", () => {
   beforeEach(() => {
+    pageState.data = {};
     record = () => remoteQuery((): PatientRecord => ({ id: "r1" }) as PatientRecord);
     weights = () => remoteQuery((): BodyWeight[] => []);
   });
@@ -86,21 +88,36 @@ describe("PatientClinicalDetails", () => {
     expect(new Set(Object.values(values))).toEqual(new Set(["Not set"]));
   });
 
-  it.each(["record", "weights"])("claims nothing while the %s load", async (late) => {
-    if (late === "record") record = () => pendingQuery();
-    else weights = () => pendingQuery();
+  it("does not say that a weight is not set when the 24-hour limit can hide it", async () => {
+    pageState.data = { limitTo24Hours: true };
     await render(PatientClinicalDetails);
 
+    expect((await shown()).Weight).toBe("Not available with your access");
+  });
+
+  it("claims nothing while the record loads, or when it did not load", async () => {
+    record = () => pendingQuery();
+    const view = await render(PatientClinicalDetails);
     await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("Not set").elements()).toHaveLength(0);
+    await view.unmount();
+
+    record = () => remoteQueryError(new Error("boom"));
+    await render(PatientClinicalDetails);
+    await expect.element(page.getByText("We could not load the patient record.")).toBeVisible();
     expect(page.getByText("Not set").elements()).toHaveLength(0);
   });
 
-  it.each(["record", "weights"])("claims nothing when the %s did not load", async (failed) => {
-    if (failed === "record") record = () => remoteQueryError(new Error("boom"));
-    else weights = () => remoteQueryError(new Error("boom"));
-    await render(PatientClinicalDetails);
+  it("shows the record while the weight loads, and when it did not load", async () => {
+    weights = () => pendingQuery();
+    const view = await render(PatientClinicalDetails);
+    expect(await shown()).toHaveProperty("Timezone");
+    expect(await shown()).not.toHaveProperty("Weight");
+    await view.unmount();
 
-    await expect.element(page.getByText("We could not load the patient record.")).toBeVisible();
-    expect(page.getByText("Not set").elements()).toHaveLength(0);
+    weights = () => remoteQueryError(new Error("boom"));
+    await render(PatientClinicalDetails);
+    await expect.element(page.getByText("Could not load the weight")).toBeVisible();
+    expect((await shown()).Timezone).toBe("Not set");
   });
 });
