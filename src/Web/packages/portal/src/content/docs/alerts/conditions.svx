@@ -473,12 +473,20 @@ Today is one of the days you pick, in your time zone.
 
 ### Other rule state
 
-Whether another of your rules is firing, unacknowledged or acknowledged, and
-optionally for how long.
+Whether another of your rules is firing, delivered, unacknowledged or
+acknowledged, and optionally for how long.
 
 - **Use it for:** escalation. For example, a rule "Low is unacknowledged
   for 15 minutes" with a channel that messages a second person. See
   [Example rules](/docs/alerts/recipes#tell-someone-else-if-nobody-responds).
+- **Use "delivered" for a backup:** "firing" is also true for an alert that
+  Do not disturb silenced. A rule "low, unless Low is firing" then stays quiet, and
+  nobody hears either alert. Use "unless Low is delivered" instead. "Delivered" means
+  that the alert is firing and that at least one channel outside the app accepted it: a
+  chat message, an email, a webhook or Home Assistant. A notice in the app alone does
+  not count, and neither does an action on a device. An alert that a person acknowledged
+  counts as delivered, because somebody knows about it. The editor selects "Delivered" when
+  you make this condition the opposite (NOT).
 - **Good to know:** "unacknowledged" means firing and not yet acknowledged.
   Snoozing an alert does not acknowledge it, so a snoozed alert still counts as
   unacknowledged. If a long gap in the data ends an acknowledgement, the time

@@ -1358,9 +1358,15 @@ public class AlertRepository : IAlertRepository
                 e.AlertRuleId,
                 e.StartedAt,
                 e.AcknowledgedAt,
+                e.AcknowledgedBy,
                 UnacknowledgedSince = context.AlertExcursionEvents
                     .Where(v => v.AlertExcursionId == e.Id && v.Kind == AlertExcursionEventKind.Acknowledged)
                     .Max(v => v.EndedAt),
+                DeliveredAt = context.AlertDeliveries
+                    .Where(d => d.AlertInstance!.AlertExcursionId == e.Id && d.AlertInstance.SuppressionReason == null
+                                && !d.IsTest && d.Status == "delivered"
+                                && ChannelDestinations.OutsideApp.Contains(d.ChannelType))
+                    .Min(d => d.DeliveredAt),
             })
             .ToListAsync(ct);
 
@@ -1372,10 +1378,13 @@ public class AlertRepository : IAlertRepository
             if (!dict.TryGetValue(row.AlertRuleId, out var existing) || row.StartedAt < existing.TriggeredAt)
             {
                 dict[row.AlertRuleId] = new ActiveAlertSnapshot(
-                    "firing", row.StartedAt, row.AcknowledgedAt, row.UnacknowledgedSince);
+                    "firing", row.StartedAt, row.AcknowledgedAt, row.UnacknowledgedSince,
+                    Earlier(row.DeliveredAt, row.AcknowledgedBy == AlertExcursion.AutoAcknowledgedBy ? null : row.AcknowledgedAt));
             }
         }
 
         return dict;
     }
+
+    private static DateTime? Earlier(DateTime? a, DateTime? b) => a < b || b is null ? a : b;
 }
