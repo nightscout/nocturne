@@ -184,6 +184,44 @@ public class TokenConnectorServiceTests
     }
 
     [Fact]
+    public async Task Requests_OfASessionThatWorkedAndEnded_SignInNoMoreOnceTheNewOneIsRefused()
+    {
+        var (service, provider) = await SignedInAsync();
+        await service.AskAsync(token => token);
+
+        for (var request = 0; request < 3; request++)
+            await service.AskAsync(_ => throw Refusal());
+
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Requests_RefusedLateOnASessionThatWasReplaced_DoNotBlameTheNewOne()
+    {
+        var (service, provider) = await SignedInAsync();
+        var late = new TaskCompletionSource();
+        var newest = new TaskCompletionSource();
+        var old = Ask("token-3", "token-2", late);
+        await service.AskAsync(token => token);
+        var other = Ask("token-3", "token-3", newest);
+
+        late.SetResult();
+        await old;
+        newest.SetResult();
+        (await other).Should().Be("token-3");
+        (await service.AskAsync(token => token == "token-4" ? token : throw Refusal())).Should().Be("token-4");
+
+        provider.Acquired.Should().Be(4);
+
+        Task<string?> Ask(string accepted, string waitsOn, TaskCompletionSource answer) => service.AskAsync(async token =>
+        {
+            if (token == waitsOn)
+                await answer.Task;
+            return token == accepted ? token : throw Refusal();
+        });
+    }
+
+    [Fact]
     public async Task Requests_RefusedOnTheNewSessionToo_SignInNoMoreAfterOneThatIsAnswered()
     {
         var (service, provider) = await SignedInAsync();
