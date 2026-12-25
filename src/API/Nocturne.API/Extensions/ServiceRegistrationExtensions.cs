@@ -1016,6 +1016,7 @@ public static class ServiceRegistrationExtensions
                 sinks,
                 sp.GetService<ILogger<CompositeDataEventSink<Activity>>>());
         });
+        services.AddScoped<IHealthSourceRule, HealthSourceRule>();
         services.AddScoped<IHeartRateService, HeartRateService>();
         services.AddScoped<IBodyWeightService, BodyWeightService>();
         services.AddScoped<IFluidIntakeService, FluidIntakeService>();

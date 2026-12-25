@@ -95,6 +95,12 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadTimelineAsync",
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadZoneAsync",
 
+        // Which source of steps or heart rate owns a day, which depends on the whole day, the zone and the settings. Each
+        // returns when a source is hidden, or the name and the newest time of each source whose newest record the caller
+        // sees too. Neither returns a record.
+        "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.HiddenAsync",
+        "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.ListAsync",
+
         // Which CGM is the primary, so a share is shown the current glucose the members are. It returns only the
         // device's id, which the readings a share sees already carry.
         "src/API/Nocturne.API/Services/Glucose/PrimaryCgm.cs: PrimaryCgm.InUseAsync",
