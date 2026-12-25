@@ -36,7 +36,7 @@
   import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels.svelte";
   import { DeviceListState } from "./state.svelte";
   import { FormError, describeSubmitError, useSubmission } from "#lib/forms/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import DeviceNameCombobox from "./DeviceNameCombobox.svelte";
   import { trackerNote } from "./device-catalog.svelte.js";
   import UsageDateFields from "./UsageDateFields.svelte";
@@ -252,7 +252,11 @@
 {#if variant === "inline"}
   <!-- ── Inline variant (wizard-style) ─────────────────────────── -->
 
-  {#if deviceList.items.length > 0}
+  {#if deviceList.failed}
+    <ReadFailed compact message="Could not load the devices. Reload the page to try again." />
+  {:else if deviceList.pending}
+    <ReadPending />
+  {:else if deviceList.items.length > 0}
     <div class="space-y-3">
       {#each deviceList.items as device (device.id)}
         <Card.Root>
@@ -419,7 +423,11 @@
 {:else}
   <!-- ── Dialog variant (settings-style) ───────────────────────── -->
 
-  {#if deviceList.items.length === 0}
+  {#if deviceList.failed}
+    <ReadFailed compact message="Could not load the devices. Reload the page to try again." />
+  {:else if deviceList.pending}
+    <ReadPending />
+  {:else if deviceList.items.length === 0}
     <EmptyState
       art="cgm-sensor"
       variant="outline"

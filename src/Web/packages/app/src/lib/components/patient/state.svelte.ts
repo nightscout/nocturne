@@ -150,6 +150,13 @@ export class DeviceListState {
   get items(): PatientDevice[] {
     return this.#devices.current ?? [];
   }
+  /** While the list is `pending` or `failed`, an empty `items` does not mean that there are none. */
+  get pending(): boolean {
+    return this.#devices.current === undefined && !this.#devices.error;
+  }
+  get failed(): boolean {
+    return this.#devices.current === undefined && !!this.#devices.error;
+  }
 
   /** Distinct (dataSource, device) combinations seen recently in unattributed readings. */
   get discoveredSources(): DiscoveredSource[] {
@@ -183,6 +190,13 @@ export class InsulinListState {
 
   get items(): PatientInsulin[] {
     return this.#insulins.current ?? [];
+  }
+  /** While the list is `pending` or `failed`, an empty `items` does not mean that there are none. */
+  get pending(): boolean {
+    return this.#insulins.current === undefined && !this.#insulins.error;
+  }
+  get failed(): boolean {
+    return this.#insulins.current === undefined && !!this.#insulins.error;
   }
   get catalog(): InsulinFormulation[] {
     return this.#catalog.current ?? [];

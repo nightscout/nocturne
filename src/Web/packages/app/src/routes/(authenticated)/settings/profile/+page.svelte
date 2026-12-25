@@ -397,7 +397,14 @@
             </Alert.Title>
             <Alert.Description>
               <p>
-                {#if origin?.source === TherapySource.Imported}
+                {#if !canWrite && origin?.source === TherapySource.Imported}
+                  This profile came from Nightscout. If an app manages these settings, only the app
+                  can change them.
+                {:else if !canWrite && origin?.sourceName}
+                  Only {origin.sourceName} can change these settings.
+                {:else if !canWrite}
+                  Only the app that sent this profile can change these settings.
+                {:else if origin?.source === TherapySource.Imported}
                   You cannot change an imported profile in Nocturne. If an app manages these
                   settings, change them in the app. To change them here, copy the profile.
                 {:else if origin?.sourceName}

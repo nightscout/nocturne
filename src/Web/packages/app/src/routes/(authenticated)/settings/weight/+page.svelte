@@ -11,7 +11,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { Artwork } from "water-ui";
   import { weightScaleArtwork } from "#lib/watercolour-icons.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import * as bw from "#lib/api/generated/bodyWeights.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import type { BodyWeight } from "#lib/api/index.js";
@@ -96,7 +96,11 @@
       <Card.Title>Recorded weights</Card.Title>
     </Card.Header>
     <Card.Content class="space-y-4">
-      {#if entries.length === 0}
+      {#if weightsQuery.current === undefined && weightsQuery.error}
+        <ReadFailed compact message="Could not load the weights. Reload the page to try again." />
+      {:else if weightsQuery.current === undefined}
+        <ReadPending />
+      {:else if entries.length === 0}
         <EmptyState art={weightScaleArtwork} title="No entries yet" />
       {:else}
         <ul class="divide-border divide-y">

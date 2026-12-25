@@ -22,7 +22,7 @@
   } from "#lib/api/index.js";
   import { insulinCategoryLabels, insulinRoleLabels } from "./labels.svelte";
   import { InsulinListState } from "./state.svelte";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import InsulinFormFields from "./InsulinFormFields.svelte";
   import { endsBeforeStart } from "./usage-dates";
@@ -251,7 +251,11 @@
 {#if variant === "inline"}
   <!-- ── Inline variant (wizard-style) ─────────────────────────── -->
 
-  {#if insulinList.items.length > 0}
+  {#if insulinList.failed}
+    <ReadFailed compact message="Could not load the insulins. Reload the page to try again." />
+  {:else if insulinList.pending}
+    <ReadPending />
+  {:else if insulinList.items.length > 0}
     <div class="space-y-3">
       {#each insulinList.items as insulin (insulin.id)}
         <Card.Root>
@@ -383,7 +387,11 @@
 {:else}
   <!-- ── Dialog variant (settings-style) ───────────────────────── -->
 
-  {#if insulinList.items.length === 0}
+  {#if insulinList.failed}
+    <ReadFailed compact message="Could not load the insulins. Reload the page to try again." />
+  {:else if insulinList.pending}
+    <ReadPending />
+  {:else if insulinList.items.length === 0}
     <EmptyState
       art={syringeArtwork}
       variant="outline"

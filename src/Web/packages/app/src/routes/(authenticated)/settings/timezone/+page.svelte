@@ -10,7 +10,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import * as tz from "#lib/api/generated/timezoneTimelines.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
@@ -147,7 +147,11 @@
       <Card.Title>Where you were</Card.Title>
     </Card.Header>
     <Card.Content class="space-y-4">
-      {#if entries.length === 0}
+      {#if timelineQuery.current === undefined && timelineQuery.error}
+        <ReadFailed compact message="Could not load the timezone history. Reload the page to try again." />
+      {:else if timelineQuery.current === undefined}
+        <ReadPending />
+      {:else if entries.length === 0}
         <EmptyState
           art="world-globe"
           title="No entries yet"
