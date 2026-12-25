@@ -158,14 +158,14 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// <para>
     /// The window is on the prediction start. The snapshot timestamp, which the index leads on,
     /// bounds the scan: a snapshot is stored no earlier than the command it carries, and within
-    /// <see cref="PredictionUploadLagMs"/> of it.
+    /// <see cref="UploadLag"/> of it.
     /// </para>
     /// </remarks>
     public async Task<IReadOnlyList<ApsPredictionPoint>> GetPredictionsAsync(
         DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var timestampEnd = to.AddMilliseconds(PredictionUploadLagMs);
+        var timestampEnd = to + UploadLag;
         var rows = await ctx.Database.SqlQuery<PredictionRow>(LiveRows.Apply(ctx.TenantId, $"""
             SELECT DISTINCT ON (s.device, floor(extract(epoch FROM s.predicted_start_timestamp) / 300))
                 s.predicted_start_timestamp AS "PredictedStart",
@@ -201,7 +201,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
             .OrderBy(p => p.PredictedStart)];
     }
 
-    private const long PredictionUploadLagMs = 60 * 60 * 1000;
+    /// <summary>How long after a command its last upload is stored.</summary>
+    private static readonly TimeSpan UploadLag = TimeSpan.FromHours(1);
 
     /// <summary>An <c>aps_system</c> as stored, <see cref="AidAlgorithm.Unknown"/> for text no member names.</summary>
     private static AidAlgorithm AlgorithmOf(string? stored) =>
@@ -223,27 +224,57 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// <inheritdoc />
     public async Task<IReadOnlyList<ApsLoopCycle>> GetLoopCyclesAsync(
         DateTime from, DateTime to, CancellationToken ct = default) =>
-        [.. (await ReadLoopCyclesAsync(from, to, LoopCycleRow, ct)).Select(ToLoopCycle)];
+        [.. (await ReadRunsAsync(from, to, LoopCycleRow, ct)).Select(ToLoopCycle)];
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ApsSuggestedLoopCycle>> GetSuggestedLoopCyclesAsync(
         DateTime from, DateTime to, CancellationToken ct = default) =>
-        [.. (await ReadLoopCyclesAsync(from, to, SuggestedLoopCycleRow, ct)).Select(ToSuggestedLoopCycle)];
+        [.. (await ReadRunsAsync(from, to, SuggestedLoopCycleRow, ct)).Select(ToSuggestedLoopCycle)];
 
-    private async Task<IEnumerable<LoopCycleColumns>> ReadLoopCyclesAsync(
+    /// <remarks>
+    /// Rows are read <see cref="UploadLag"/> past each end, so the uploads of one run are joined whole and
+    /// every window that borders on it puts it on the same side.
+    /// </remarks>
+    private async Task<IEnumerable<LoopCycleColumns>> ReadRunsAsync(
         DateTime from, DateTime to,
         System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> row, CancellationToken ct)
     {
+        var (first, last) = (from - UploadLag, to + UploadLag);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var snapshots = ctx.ApsSnapshots.AsNoTracking();
-        var rows = await snapshots.Where(e => e.Timestamp < from).OrderByDescending(e => e.Timestamp).Take(1).Select(row)
-            .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(row))
-            .Concat(snapshots.Where(e => e.Timestamp > to).OrderBy(e => e.Timestamp).Take(1).Select(row))
+        var rows = await snapshots.Where(e => e.Timestamp < first).OrderByDescending(e => e.Timestamp).Take(1).Select(row)
+            .Concat(snapshots.Where(e => e.Timestamp >= first && e.Timestamp <= last).Select(row))
+            .Concat(snapshots.Where(e => e.Timestamp > last).OrderBy(e => e.Timestamp).Take(1).Select(row))
             .ToListAsync(ct);
 
-        // Sorted here: with the suggestion's reason in each row, the sort of a 90-day union in SQL spills to disk.
-        return rows.OrderBy(r => r.Timestamp);
+        var runs = OnePerRun(rows);
+        return runs.Where(r => r.Timestamp < from).TakeLast(1)
+            .Concat(runs.Where(r => r.Timestamp >= from && r.Timestamp <= to))
+            .Concat(runs.Where(r => r.Timestamp > to).Take(1));
     }
+
+    /// <summary>One row per loop run, oldest first, as <see cref="ApsLoopCycle"/> states.</summary>
+    /// <remarks>
+    /// Sorted here: with the suggestion's reason in each row, the sort of a 90-day union in SQL spills to disk.
+    /// Loop is left out because its <see cref="ApsSnapshot.PredictedStartTimestamp"/> is the time of the reading
+    /// it predicted from, which two runs can share.
+    /// </remarks>
+    internal static List<LoopCycleColumns> OnePerRun(IEnumerable<LoopCycleColumns> uploads) =>
+    [
+        .. uploads
+            .OrderBy(u => u.Timestamp).ThenBy(u => u.Id)
+            .GroupBy(u => u.DecidedAt is { } decided && AlgorithmOf(u.AidAlgorithm) != AidAlgorithm.Loop
+                ? (u.Device, decided, Guid.Empty)
+                : (u.Device, default(DateTime), u.Id))
+            .Select(run =>
+            {
+                var first = run.First();
+                var kept = run.LastOrDefault(u => u.Enacted) ?? first;
+                kept.OtherUploads = [.. run.Where(u => u.Id != kept.Id).Select(u => u.Id)];
+                kept.Timestamp = first.Timestamp;
+                return kept;
+            }),
+    ];
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ApsSnapshotMark>> GetMarksAsync(
@@ -347,6 +378,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         EnactedRate = r.EnactedRate,
         Iob = r.Iob,
         SensitivityRatio = r.SensitivityRatio,
+        OtherUploads = r.OtherUploads,
     };
 
     internal static ApsSuggestedLoopCycle ToSuggestedLoopCycle(LoopCycleColumns r)
@@ -362,6 +394,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
             EnactedRate = r.EnactedRate,
             Iob = r.Iob,
             SensitivityRatio = r.SensitivityRatio,
+            OtherUploads = r.OtherUploads,
             HasReason = reason is not null,
             SuggestedChange = r.SuggestedChange,
             LimitReason = reason is not null && ApsSuggestedLoopCycle.NamesALimit(reason) ? reason : null,
@@ -372,7 +405,10 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     internal sealed class LoopCycleColumns
     {
         public Guid Id { get; init; }
-        public DateTime Timestamp { get; init; }
+        public DateTime Timestamp { get; set; }
+        public string? Device { get; init; }
+        public DateTime? DecidedAt { get; init; }
+        public IReadOnlyList<Guid> OtherUploads { get; set; } = [];
         public string AidAlgorithm { get; init; } = "";
         public bool Enacted { get; init; }
         public bool? ClosedLoop { get; init; }
@@ -388,6 +424,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         {
             Id = e.Id,
             Timestamp = e.Timestamp,
+            Device = e.Device,
+            DecidedAt = e.PredictedStartTimestamp,
             AidAlgorithm = e.AidAlgorithm,
             Enacted = e.Enacted,
             ClosedLoop = e.ClosedLoop,
@@ -405,6 +443,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         {
             Id = e.Id,
             Timestamp = e.Timestamp,
+            Device = e.Device,
+            DecidedAt = e.PredictedStartTimestamp,
             AidAlgorithm = e.AidAlgorithm,
             Enacted = e.Enacted,
             ClosedLoop = e.ClosedLoop,

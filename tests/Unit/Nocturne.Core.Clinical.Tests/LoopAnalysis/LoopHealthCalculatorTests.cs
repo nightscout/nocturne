@@ -57,9 +57,11 @@ public class LoopHealthCalculatorTests
         double? sensitivity = null,
         bool? suggestedChange = true,
         Guid? id = null,
-        bool? closedLoop = null) => new()
+        bool? closedLoop = null,
+        Guid[]? otherUploads = null) => new()
         {
             Id = id ?? Guid.NewGuid(),
+            OtherUploads = otherUploads ?? [],
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime,
             AidAlgorithm = algorithm,
             Enacted = enacted,
@@ -289,10 +291,10 @@ public class LoopHealthCalculatorTests
         // The nearest cycle with the rate cut it to maxSafeBasal; the snapshot the temp names did not.
         var from = Day0;
         var to = Day0 + Hour;
-        var named = Guid.NewGuid();
+        var (named, otherUpload) = (Guid.NewGuid(), Guid.NewGuid());
         var cycles = new[]
         {
-            Cycle(from - 4 * Minute, rate: 2.4, limitReason: "temp 1.2 < 2.4U/hr.", id: named),
+            Cycle(from - 4 * Minute, rate: 2.4, limitReason: "temp 1.2 < 2.4U/hr.", id: named, otherUploads: [otherUpload]),
             Cycle(from, rate: 2.4, limitReason: Capped),
         };
         LoopHealthMaxBasal MaxBasal(Guid? setter) => Calculate(from, to, cycles,
@@ -301,6 +303,7 @@ public class LoopHealthCalculatorTests
 
         MaxBasal(null).AtCap.Percent.Should().Be(100, "without a recorded setter the nearest cycle is taken");
         MaxBasal(named).AtCap.Percent.Should().Be(0);
+        MaxBasal(otherUpload).AtCap.Percent.Should().Be(0, "the temp can name any upload of the run");
         MaxBasal(named).CapKnown.Percent.Should().Be(100);
         MaxBasal(Guid.NewGuid()).AtCap.Percent.Should().Be(100, "a setter outside the cycles read falls back to the window");
     }

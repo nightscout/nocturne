@@ -114,6 +114,128 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
             options => options.WithStrictOrdering().ExcludingMissingMembers());
     }
 
+    [Fact]
+    public async Task A_run_uploaded_again_once_enacted_is_one_enacted_cycle_at_its_first_upload()
+    {
+        using var scope = await fixture.BeginTenantScopeAsync(Guid.NewGuid());
+        var repo = scope.ServiceProvider.GetRequiredService<IApsSnapshotRepository>();
+        var decided = Upload(Start.AddSeconds(5), Start);
+        var enacted = Upload(Start.AddSeconds(16), Start, enacted: true, rate: 1.4);
+        await repo.BulkCreateAsync([decided, enacted], WriteOrigin.Backfill);
+        var ids = (await repo.GetAsync(null, null, null, null)).ToDictionary(s => s.Timestamp, s => s.Id);
+
+        foreach (var cycles in await BothReadsAsync(repo, Start, Start.AddHours(1)))
+        {
+            var run = cycles.Should().ContainSingle().Subject;
+            run.Timestamp.Should().Be(decided.Timestamp);
+            run.Enacted.Should().BeTrue();
+            run.EnactedRate.Should().Be(1.4);
+            run.Id.Should().Be(ids[enacted.Timestamp]);
+            run.OtherUploads.Should().Equal(ids[decided.Timestamp]);
+        }
+
+        (await repo.GetAsync(null, null, null, null)).Should().HaveCount(2, "both uploads stay stored");
+    }
+
+    [Fact]
+    public async Task Of_two_enacted_uploads_of_a_run_the_newest_gives_the_values_and_of_none_the_first()
+    {
+        using var scope = await fixture.BeginTenantScopeAsync(Guid.NewGuid());
+        var repo = scope.ServiceProvider.GetRequiredService<IApsSnapshotRepository>();
+        var second = Start.AddMinutes(5);
+        await repo.BulkCreateAsync(
+        [
+            Upload(Start.AddSeconds(5), Start, enacted: true, rate: 1),
+            Upload(Start.AddSeconds(16), Start, enacted: true, rate: 2),
+            Upload(Start.AddSeconds(27), Start, rate: 3),
+            Upload(second.AddSeconds(5), second, rate: 4),
+            Upload(second.AddSeconds(16), second, rate: 5),
+        ], WriteOrigin.Backfill);
+
+        foreach (var cycles in await BothReadsAsync(repo, Start, Start.AddHours(1)))
+        {
+            cycles.Select(c => (c.Timestamp, c.Enacted, c.EnactedRate)).Should().Equal(
+                (Start.AddSeconds(5), true, 2.0), (second.AddSeconds(5), false, 4.0));
+        }
+    }
+
+    [Fact]
+    public async Task Uploads_that_do_not_share_a_device_and_a_decision_time_stay_apart()
+    {
+        using var scope = await fixture.BeginTenantScopeAsync(Guid.NewGuid());
+        var repo = scope.ServiceProvider.GetRequiredService<IApsSnapshotRepository>();
+        await repo.BulkCreateAsync(
+        [
+            Upload(Start.AddSeconds(1), Start),
+            Upload(Start.AddSeconds(2), Start, device: "openaps://other"),
+            Upload(Start.AddSeconds(3), Start.AddMilliseconds(1)),
+            Upload(Start.AddSeconds(4), null),
+            Upload(Start.AddSeconds(5), null),
+            Upload(Start.AddSeconds(6), Start, device: "loop://phone", algorithm: AidAlgorithm.Loop),
+            Upload(Start.AddSeconds(7), Start, device: "loop://phone", algorithm: AidAlgorithm.Loop),
+        ], WriteOrigin.Backfill);
+
+        foreach (var cycles in await BothReadsAsync(repo, Start, Start.AddHours(1)))
+            cycles.Should().HaveCount(7, "Loop's prediction starts at a reading, which two of its runs can share");
+    }
+
+    [Fact]
+    public async Task A_run_uploaded_on_both_sides_of_a_bound_counts_once_and_keeps_its_neighbours()
+    {
+        using var scope = await fixture.BeginTenantScopeAsync(Guid.NewGuid());
+        var repo = scope.ServiceProvider.GetRequiredService<IApsSnapshotRepository>();
+        var bound = Start.AddHours(12);
+        var (before, after) = (Start, Start.AddHours(24));
+        await repo.BulkCreateAsync(
+        [
+            Upload(before, before),
+            Upload(bound.AddSeconds(-5), bound.AddSeconds(-10)),
+            Upload(bound.AddSeconds(6), bound.AddSeconds(-10), enacted: true),
+            Upload(after, after),
+        ], WriteOrigin.Backfill);
+
+        foreach (var cycles in await BothReadsAsync(repo, Start.AddHours(6), bound.AddTicks(-TimeSpan.TicksPerMillisecond)))
+        {
+            cycles.Select(c => (c.Timestamp, c.Enacted)).Should().Equal(
+                [(before, false), (bound.AddSeconds(-5), true), (after, false)],
+                "the enacted upload past the end belongs to the run in the window, and the next run is the one beyond it");
+        }
+
+        foreach (var cycles in await BothReadsAsync(repo, bound, Start.AddHours(18)))
+        {
+            cycles.Select(c => (c.Timestamp, c.Enacted)).Should().Equal(
+                [(bound.AddSeconds(-5), true), (after, false)], "the run is before this window, not in it");
+        }
+    }
+
+    [Fact]
+    public async Task Only_the_nearest_run_beyond_each_end_is_returned()
+    {
+        using var scope = await fixture.BeginTenantScopeAsync(Guid.NewGuid());
+        var repo = scope.ServiceProvider.GetRequiredService<IApsSnapshotRepository>();
+        await repo.BulkCreateAsync(
+            [.. new[] { -10, -5, 5, 15, 20 }.Select(m => Upload(Start.AddMinutes(m), Start.AddMinutes(m)))], WriteOrigin.Backfill);
+
+        foreach (var cycles in await BothReadsAsync(repo, Start, Start.AddMinutes(10)))
+            cycles.Select(c => c.Timestamp).Should().Equal(Start.AddMinutes(-5), Start.AddMinutes(5), Start.AddMinutes(15));
+    }
+
+    private static async Task<IReadOnlyList<ApsLoopCycle>[]> BothReadsAsync(IApsSnapshotRepository repo, DateTime from, DateTime to) =>
+        [await repo.GetLoopCyclesAsync(from, to), await repo.GetSuggestedLoopCyclesAsync(from, to)];
+
+    private static ApsSnapshot Upload(
+        DateTime at, DateTime? decided, bool enacted = false, double? rate = null,
+        string device = "openaps://phone", AidAlgorithm algorithm = AidAlgorithm.AndroidAps) => new()
+        {
+            Timestamp = at,
+            PredictedStartTimestamp = decided,
+            Enacted = enacted,
+            EnactedRate = rate,
+            Device = device,
+            AidAlgorithm = algorithm,
+            DataSource = "loop-cycle-test",
+        };
+
     private static async Task SeedAsync(IApsSnapshotRepository repo)
     {
         var curve = JsonSerializer.Serialize(Enumerable.Range(0, 48).Select(i => 100 + i).ToArray());

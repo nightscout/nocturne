@@ -315,7 +315,10 @@ public static class LoopHealthCalculator
         var cyclesInRange = cycles.Any(c => c.Mills >= from && c.Mills < to);
         var byId = new Dictionary<Guid, ApsSuggestedLoopCycle>(cycles.Count);
         foreach (var cycle in cycles)
-            byId.TryAdd(cycle.Id, cycle);
+        {
+            foreach (var id in cycle.OtherUploads.Prepend(cycle.Id))
+                byId.TryAdd(id, cycle);
+        }
         var algorithmTime = grid.New();
         var known = grid.New();
         var atCap = grid.New();

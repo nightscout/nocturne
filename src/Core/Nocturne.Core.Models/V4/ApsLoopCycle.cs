@@ -4,10 +4,18 @@ namespace Nocturne.Core.Models.V4;
 /// One loop cycle of an <see cref="ApsSnapshot"/>: what the algorithm did and reported, without the
 /// prediction curves, the stored commands or the suggestion (<see cref="ApsSuggestedLoopCycle"/>).
 /// </summary>
+/// <remarks>
+/// AAPS uploads a run when it is decided and again once the pump has enacted it, and each upload is stored
+/// as a snapshot. The snapshots of one device with one decision time are one cycle, at the time of the first
+/// of them. It is enacted when any of them is, and its other values are those of the newest enacted one.
+/// </remarks>
 public class ApsLoopCycle
 {
     /// <summary>The snapshot's id, which <see cref="TempBasal.ApsSnapshotId"/> names.</summary>
     public Guid Id { get; init; }
+
+    /// <summary>The ids of the run's other snapshots, any of which a temp basal can name instead of <see cref="Id"/>.</summary>
+    public IReadOnlyList<Guid> OtherUploads { get; init; } = [];
 
     public DateTime Timestamp { get; init; }
 

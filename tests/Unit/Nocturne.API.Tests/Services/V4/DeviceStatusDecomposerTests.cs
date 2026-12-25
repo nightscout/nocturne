@@ -2586,6 +2586,28 @@ public class DeviceStatusDecomposerTests : IDisposable
 
     #region LoopJson and AidVersion
 
+    [Theory]
+    [InlineData("""{ "received": true, "rate": 1.4 }""")]
+    [InlineData("""{ "timestamp": "2023-11-14T22:13:20.227Z", "received": true, "rate": 1.4 }""")]
+    [InlineData("""{ "timestamp": "2023-11-14T22:13:20.100Z", "received": true, "rate": 1.4 }""")]
+    public async Task DecomposeAsync_BothUploadsOfAnAapsRun_KeepItsDecisionTime(string enacted)
+    {
+        DeviceStatus Status(long mills, string command) => JsonSerializer.Deserialize<DeviceStatus>($$"""
+            {
+              "date": {{mills}},
+              "device": "openaps://phone",
+              "openaps": { "suggested": { "timestamp": "2023-11-14T22:13:20.227Z", "rate": 1.4 }, "enacted": {{command}} }
+            }
+            """)!;
+
+        var result = await _decomposer.DecomposeBatchAsync(
+            [Status(1700000005000, "null"), Status(1700000016000, enacted)], null, WriteOrigin.Live);
+
+        result.CreatedRecords.OfType<V4Models.ApsSnapshot>().Select(s => (s.Enacted, s.PredictedStartTimestamp)).Should().Equal(
+            (false, new DateTime(2023, 11, 14, 22, 13, 20, 227, DateTimeKind.Utc)),
+            (true, new DateTime(2023, 11, 14, 22, 13, 20, 227, DateTimeKind.Utc)));
+    }
+
     [Fact]
     public async Task DecomposeAsync_AStatusFromAaps_KeepsWhenItLastHeardFromThePump()
     {
