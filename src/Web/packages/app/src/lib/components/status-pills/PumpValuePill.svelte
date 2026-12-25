@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Now } from "#lib/hooks/now.svelte.js";
-  import { serverTime } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import type { PillInfoItem } from "#lib/types/status-pills.js";
   import { reportedAge, withReportedAge } from "./reported-value.svelte";

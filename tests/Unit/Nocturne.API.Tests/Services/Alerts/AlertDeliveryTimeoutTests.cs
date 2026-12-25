@@ -213,6 +213,19 @@ public class AlertDeliveryTimeoutTests
         row.LastError.Should().Be("400: Invalid alert dispatch");
     }
 
+    [Fact]
+    public async Task A_chat_dispatch_the_web_app_accepted_stays_pending_until_the_bot_reports_it()
+    {
+        var channel = new AlertRuleChannelSnapshot(
+            Guid.NewGuid(), Guid.NewGuid(), ChannelType.DiscordChannel, "123456789012345678", null, 0);
+        var seam = await SeamAsync(chatBot: new Scripted());
+
+        await seam.Service.DispatchAsync(seam.InstanceId, [channel], Payload(), CancellationToken.None);
+
+        var row = await seam.RowAsync();
+        (row.Status, row.DeliveredAt, row.LastError).Should().Be(("pending", null, null));
+    }
+
     private sealed class RefusesDispatch : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(

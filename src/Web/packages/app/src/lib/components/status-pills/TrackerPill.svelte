@@ -17,7 +17,7 @@
     formatTimeLeft,
   } from "#lib/components/trackers/age.svelte.js";
   import type { SensorReadings } from "#lib/stores/realtime-store.svelte.js";
-  import { serverTime } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { reportedAge, withReportedAge } from "./reported-value.svelte";
   import { alertLevelPrefix, trackerPillClasses } from "./tracker-pill-style.svelte";
   import { alertLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
