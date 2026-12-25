@@ -144,6 +144,36 @@ describe("inspection dialogs in the chart's units", () => {
     await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
   });
 
+  it("says HIGH and the number the loop used, and marks its forecast as an estimate", async () => {
+    vi.mocked(getApsSnapshots).mockReturnValueOnce(
+      remoteQuery(() => ({
+        data: [
+          {
+            mills: timestamp.getTime(),
+            currentBg: 401,
+            currentBgOutsideSensorRange: "Above",
+            eventualBg: 300,
+            forecastIsEstimate: true,
+          },
+        ],
+      })) as never
+    );
+    await render(DeliveryInspectionDialog, {
+      ...shared,
+      glucoseUnits: "mg/dl",
+      basalRate: 0.8,
+      isStaleBasal: false,
+      hasGlucoseContext: false,
+      hasTreatmentContext: false,
+    });
+
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(dialog.getByText("HIGH, loop used 401 mg/dL", { exact: true }))
+      .toBeVisible();
+    await expect.element(dialog.getByText("≈300 mg/dL", { exact: true })).toBeVisible();
+  });
+
   it("shows the treatment's glucose and the bolus calculator's input in the units given", async () => {
     await render(TreatmentInspectionDialog, {
       ...shared,
