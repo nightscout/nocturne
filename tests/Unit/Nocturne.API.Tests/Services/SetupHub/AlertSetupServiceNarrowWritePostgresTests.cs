@@ -108,7 +108,8 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System,
-            TestRelayGate.Off);
+            TestRelayGate.Off,
+            AlertDeliveryChecks.Over(contexts));
         await service.SaveAsync(Caller, null, Request(70), CancellationToken.None);
         return new Setup(service, tenant, interleaving);
     }

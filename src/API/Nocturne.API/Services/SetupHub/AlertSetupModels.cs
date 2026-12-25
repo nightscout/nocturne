@@ -127,6 +127,7 @@ public record SetUrgentLowRecipientRequest
     public bool Alerted { get; init; }
 }
 
+/// <param name="Id">What <see cref="ConfirmSetupTestAlertRequest.Arrived"/> names the delivery by.</param>
 /// <param name="ChannelType">The channel the delivery went to.</param>
 /// <param name="Status">The delivery row's status: <c>pending</c>, <c>delivered</c> or <c>failed</c>.</param>
 /// <param name="Destination">What tells two channels of one type apart: the channel's label, or its destination when it has none.</param>

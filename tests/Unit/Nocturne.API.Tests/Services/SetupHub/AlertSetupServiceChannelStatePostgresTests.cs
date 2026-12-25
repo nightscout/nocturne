@@ -93,7 +93,8 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System,
-            relay ?? TestRelayGate.Off);
+            relay ?? TestRelayGate.Off,
+            AlertDeliveryChecks.Over(contexts));
         return new Setup(service, tenant, await MemberAsync(tenant, "Owner"));
     }
 

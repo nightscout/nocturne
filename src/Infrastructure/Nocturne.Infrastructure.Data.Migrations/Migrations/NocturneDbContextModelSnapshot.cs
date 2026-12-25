@@ -216,6 +216,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("platform_thread_id");
 
+                    b.Property<bool?>("ReceiptConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("receipt_confirmed");
+
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")

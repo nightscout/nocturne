@@ -101,6 +101,7 @@ public class SetupHubService : ISetupHubService
         return await GetAsync(callerId, ct);
     }
 
+    /// <param name="Row">The item as stored.</param>
     /// <param name="Problem">What keeps an <see cref="ILapsingSetupHubItem"/> from working; null on every other item.</param>
     private sealed record Settled(SetupHubItemEntity Row, AlertsProblem? Problem)
     {

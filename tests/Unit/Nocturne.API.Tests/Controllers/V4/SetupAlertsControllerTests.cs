@@ -88,7 +88,7 @@ public class SetupAlertsControllerTests
         return new AlertSetupService(
             contexts.Object, Mock.Of<ITenantRepository>(), Mock.Of<ITenantGlucoseUnits>(), Mock.Of<ITenantMembershipRepository>(),
             Mock.Of<ISubjectRepository>(), rules.Object, Mock.Of<IRuleScopeClassifier>(), Mock.Of<ISecretEncryptionService>(),
-            Mock.Of<IAlertDeliveryService>(), null!, null!, TimeProvider.System, TestRelayGate.Off);
+            Mock.Of<IAlertDeliveryService>(), null!, null!, TimeProvider.System, TestRelayGate.Off, null!);
     }
 
     private static SetupAlertsController Controller(AlertSetupService service) => new(service)

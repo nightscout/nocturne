@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Tests.Services.Relay;
+using Nocturne.API.Tests.Services.SetupHub;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
@@ -600,7 +601,8 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             Rearms.Unannounced(),
             Retirement(),
             TimeProvider.System,
-            TestRelayGate.Off);
+            TestRelayGate.Off,
+            AlertDeliveryChecks.Over(contexts));
         var request = new SaveAlertSetupRequest
         {
             Rules = [new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 70 }],
