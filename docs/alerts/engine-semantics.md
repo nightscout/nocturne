@@ -892,6 +892,12 @@ in §3 plus:
   replay, whose reading is at or before its tick. Stored readings, and what charts and statistics
   read, are not filtered. A reading within the tolerance is selected, and the engine reads its
   instant as `now`.
+- **A newest reading stored after a silence.** A connector marks a reading that it stored from a
+  device already silent for a while (`StoredAfterSilence`; CareLink marks one stored more than 20
+  minutes after the pump's last upload). It tells what happened, not what the glucose is, so no
+  glucose leaf reads it, whatever the rule's bound: `LatestValue`, `TrendRate`, `TrendBucket` and
+  `GlucoseBucket` are absent, and `LatestTimestamp` and `LastReadingAt` are its time. The mark is set
+  when the row is stored, and neither a later sync nor an edit removes it.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
@@ -967,10 +973,7 @@ in §3 plus:
   do not return; and an older reading that arrives later is not the newest (the newest is the
   latest by `LatestTimestamp`). A copy that becomes the newest some other way (a new primary after
   the reading is deleted, a reading deduplication does not match) carries its own instant.
-  Absent, the age runs from `LatestTimestamp`. The backend leaves it out for a reading that a connector
-  stored from a device already silent for a while (`StoredAfterSilence`; CareLink marks one stored more
-  than 20 minutes after the pump's last upload): such a reading tells what happened, so it is
-  not fresh on arrival. The mark is set when the row is stored and a later sync does not change it.
+  Absent, the age runs from `LatestTimestamp`.
 - `TrendRate` is the reading's stored (vendor) rate, used unchanged. Without one, it is
   derived as `(mgdl - previous.mgdl) / minutes between them` from the nearest earlier
   reading of the same stream and the same uploader with a glucose value. A stream is the
@@ -2678,8 +2681,7 @@ reading.
   upload delayed for minutes or hours. It is ticked at its arrival, or at its timestamp when it
   was stored before it within the tolerance, since a tick is never before its reading. It is sent
   with its arrival as `LatestReceivedAt`, so its freshness runs from the arrival (§3), as live
-  measures it (absent for the readings live leaves it out for, §4). An outage live measured to the
-  arrival is measured to it in replay too, so
+  measures it. An outage live measured to the arrival is measured to it in replay too, so
   `signal_loss` and `staleness` fire over an upload delay, or over an outage a connector caught
   up after, as live raised them.
 

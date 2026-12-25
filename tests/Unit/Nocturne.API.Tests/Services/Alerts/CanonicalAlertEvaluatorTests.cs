@@ -954,22 +954,23 @@ public class CanonicalAlertEvaluatorTests
 
     private sealed class StoreUnavailable() : System.Data.Common.DbException("The store is unavailable");
 
-    /// <summary>With no arrival the engine ages the reading from its own time.</summary>
     [Theory]
-    [InlineData(55)]
-    [InlineData(0)]
-    public void AReadingStoredAfterItsDeviceFellSilent_HasNoArrival(double mgdl)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReadingStoredAfterItsDeviceFellSilent_GivesNoGlucoseButItsTime(bool silent)
     {
-        var reading = Latest(Reading, mgdl);
-        SensorContext Context() => mgdl > 0
-            ? CanonicalAlertEvaluator.ContextFor(reading, default)
-            : CanonicalAlertEvaluator.ContextForValueless(reading, new UsableLookBack(null, Reading, Reading));
-        Context().LatestReceivedAt.Should().Be(reading.CreatedAt);
+        var reading = Latest(Reading, mgdl: 55);
+        if (silent)
+            StoredAfterSilence.Mark(reading);
 
-        StoredAfterSilence.Mark(reading);
+        var context = await CanonicalAlertEvaluator.ContextOfAsync(
+            new UsableReading(reading, Reading), _ => Task.FromResult(new ReadingTrend(-2, TrendBucket.Falling)));
 
-        Context().LatestReceivedAt.Should().BeNull();
-        Context().LatestTimestamp.Should().Be(Reading);
+        context.LatestValue.Should().Be(silent ? null : 55m);
+        context.TrendRate.HasValue.Should().Be(!silent);
+        context.LatestTimestamp.Should().Be(Reading);
+        context.LastReadingAt.Should().Be(Reading);
+        context.SensorState.Should().BeNull();
     }
 
     /// <summary>The rules still compare the stand-in, so a low or high rule fires on it.</summary>

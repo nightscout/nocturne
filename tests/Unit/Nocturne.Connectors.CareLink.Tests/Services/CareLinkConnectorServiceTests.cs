@@ -549,7 +549,8 @@ public partial class CareLinkConnectorServiceTests
 
     /// <summary>
     /// A pump in UTC uploads at 10:00 with its newest reading two hours old, and goes silent. The sync at 10:02
-    /// keeps the pump time, the one at 10:30 finds it unchanged.
+    /// keeps the pump time, which the one before it could not without a server time, and the one at 10:30 finds it
+    /// unchanged.
     /// </summary>
     [Fact]
     public async Task SyncDataAsync_SeesBetweenTwoSyncsThatThePumpClockStoodStill()
@@ -562,6 +563,10 @@ public partial class CareLinkConnectorServiceTests
             return await fixture.Service.SyncDataAsync(GlucoseRequest, fixture.Config, CancellationToken.None);
         }
 
+        var unseen = new ConnectorLastUpload(FirstUpload);
+        await store.State.SetVendorAsync(
+            DataSources.CareLinkConnector, ConnectorLastUpload.VendorStateKey,
+            System.Text.Json.JsonSerializer.SerializeToNode(unseen), CancellationToken.None);
         (await SyncAt(2, "2026-01-01T10:00:00")).ItemsUnreadable.Should().Be(0);
         (await SyncAt(10, "2026-01-01T10:00:00")).ItemsUnreadable.Should().Be(0);
 

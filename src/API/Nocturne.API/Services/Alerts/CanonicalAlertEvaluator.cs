@@ -78,8 +78,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// The base context an evaluation pass starts from for <paramref name="latest"/>, the reading
     /// <see cref="AlertReadings"/> selected, and its <paramref name="trend"/>; the
     /// orchestrator's enricher fills in the rest. The reading's age runs from when it was stored
-    /// (<see cref="AlertReadings.ArrivalOf"/>), so one that arrives late is fresh on arrival, unless its
-    /// device had fallen silent.
+    /// (<see cref="V4RecordBase.CreatedAt"/>), so one that arrives late is fresh on arrival.
     /// </summary>
     /// <remarks>
     /// An older reading that arrives later does not displace it, so it does not refresh the age.
@@ -90,7 +89,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
         LatestValue = latest.Mgdl.ToDecimal(),
         LatestOutsideSensorRange = latest.OutsideSensorRange,
         LatestTimestamp = latest.Timestamp,
-        LatestReceivedAt = AlertReadings.ArrivalOf(latest),
+        LatestReceivedAt = latest.CreatedAt,
         TrendRate = trend.Rate,
         TrendBucket = trend.Bucket,
         LastReadingAt = latest.Timestamp,
@@ -109,7 +108,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     {
         LatestValue = null,
         LatestTimestamp = newest.Timestamp,
-        LatestReceivedAt = AlertReadings.ArrivalOf(newest),
+        LatestReceivedAt = newest.CreatedAt,
         TrendRate = null,
         LastReadingAt = back.At,
         SensorState = new SensorStateSnapshot(SensorState.NoValue, back.ValuelessSince),
@@ -119,7 +118,8 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// <summary>
     /// The base context of every evaluation, smart snooze and send: <see cref="ContextFor"/> a reading with a value,
     /// <see cref="ContextForValueless"/> one without, and otherwise no glucose value with the time of the
-    /// last signal, so a stale value is never presented as a current one.
+    /// last signal, so a stale value is never presented as a current one. A reading marked
+    /// <see cref="StoredAfterSilence"/> is never current.
     /// </summary>
     /// <remarks>
     /// The sweep's auto-resolve pass carries no glucose facts on purpose and builds its own, and replay
@@ -135,7 +135,8 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
         UsableReading last, Func<SensorGlucose, Task<ReadingTrend>> trendOf, DateTime? freshAt = null) => last switch
         {
             { Valueless: var (newest, back) } => ContextForValueless(newest, back),
-            { Reading: { } usable } when freshAt is not { } now || AlertReadings.Fresh(usable, now) is not null =>
+            { Reading: { } usable } when !StoredAfterSilence.Is(usable)
+                && (freshAt is not { } now || AlertReadings.Fresh(usable, now) is not null) =>
                 ContextFor(usable, await trendOf(usable)),
             _ => new SensorContext
             {

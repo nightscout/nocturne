@@ -75,6 +75,8 @@ public static class SensorGlucoseMapper
     /// <param name="model">The domain model containing updated data.</param>
     public static void UpdateEntity(SensorGlucoseEntity entity, SensorGlucose model)
     {
+        model.AdditionalProperties = StoredAfterSilence.Kept(
+            V4RecordHeaderMapper.ReadAdditionalProperties(entity.AdditionalPropertiesJson), model.AdditionalProperties);
         V4RecordHeaderMapper.UpdateHeader(entity, model);
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.SyncIdentifier = model.SyncIdentifier;

@@ -193,7 +193,8 @@ public class CareLinkConnectorService
             data.MedicalDeviceTime);
         if (current.UploadedAt is null || data.IsGuardian)
             current = null;
-        if (kept?.UploadedAtMills == current?.UploadedAtMills)
+        if (kept?.UploadedAtMills == current?.UploadedAtMills
+            && (kept?.SeenAtMills is not null || current?.SeenAtMills is null))
             return kept;
 
         await WriteStateBestEffortAsync(

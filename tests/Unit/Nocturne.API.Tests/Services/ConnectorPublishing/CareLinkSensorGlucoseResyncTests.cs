@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.TestDoubles;
@@ -97,11 +96,26 @@ public class CareLinkSensorGlucoseResyncTests : IDisposable
         await SyncAsync(LastUpload, ("09:00", 55));
         var stored = await SyncAsync(null, ("09:00", 55));
 
-        AlertReadings.ArrivalOf(stored.Should().ContainSingle().Subject).Should().BeNull();
+        StoredAfterSilence.Is(stored.Should().ContainSingle().Subject).Should().BeTrue();
+    }
+
+    /// <summary>An edit through v1 or v3 builds the reading from the entry, which does not carry the mark.</summary>
+    [Fact]
+    public async Task An_edit_keeps_the_mark()
+    {
+        var reading = (await SyncAsync(LastUpload, ("09:00", 55))).Single();
+        reading.Mgdl = 57;
+        reading.AdditionalProperties = null;
+
+        await _repository.UpdateAsync(reading.Id, reading, WriteOrigin.Live);
+
+        var edited = (await _repository.GetAsync(null, null, null, null)).Single();
+        edited.Mgdl.Should().Be(57);
+        StoredAfterSilence.Is(edited).Should().BeTrue();
     }
 
     [Fact]
-    public async Task A_reading_stored_while_the_pump_uploads_keeps_its_arrival_and_its_arrow_through_a_silence()
+    public async Task A_reading_stored_while_the_pump_uploads_stays_unmarked_and_keeps_its_arrow_through_a_silence()
     {
         var first = (await SyncAsync(null, ("09:00", 55))).Single();
         var later = await SyncAsync(null, ("09:00", 55), ("09:05", 58));
@@ -109,6 +123,7 @@ public class CareLinkSensorGlucoseResyncTests : IDisposable
 
         later[0].Direction.Should().Be(GlucoseDirection.SingleDown);
         silent[0].Direction.Should().Be(GlucoseDirection.SingleDown);
-        AlertReadings.ArrivalOf(silent[0]).Should().Be(first.CreatedAt);
+        silent[0].CreatedAt.Should().Be(first.CreatedAt);
+        StoredAfterSilence.Is(silent[0]).Should().BeFalse();
     }
 }

@@ -315,14 +315,22 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
     /// <summary>
     /// A connector stores the last reading of a pump that fell silent six hours ago, a low one
     /// (<see cref="StoredAfterSilence"/>). It opens no alert at its write nor in a sweep, and the next low
-    /// that is current opens one. Any other late reading is judged as it arrives.
+    /// that is current opens one. A rule that takes readings up to a day old does the same. Any other late
+    /// reading is judged as it arrives.
     /// </summary>
     [NativeTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_low_reading_of_a_silent_pump_opens_no_alert_and_the_next_current_low_does(bool silent)
+    [InlineData(true, null)]
+    [InlineData(true, 1440)]
+    [InlineData(false, null)]
+    public async Task A_low_reading_of_a_silent_pump_opens_no_alert_and_the_next_current_low_does(bool silent, int? freshness)
     {
         var tenant = await SeedAsync();
+        await using (var db = Context(tenant.Id))
+        {
+            (await db.AlertRules.SingleAsync(r => r.Id == tenant.RuleId)).GlucoseFreshnessMinutes = freshness;
+            await db.SaveChangesAsync();
+        }
+
         var process = tenant.Process();
         var old = tenant.Store(mgdl: 55, at: Stored.AddHours(-6));
         if (silent)
