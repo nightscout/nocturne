@@ -2,9 +2,12 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Wrapped;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Configuration;
+using System.Reflection;
 using static Nocturne.API.Tests.Controllers.V4.Profiles.UISettingsControllerHarness;
 
 namespace Nocturne.API.Tests.Controllers.V4.Profiles;
@@ -198,4 +201,9 @@ public class UISettingsControllerSectionTests
         settings.Services!.ConnectedServices.Should().NotBeEmpty();
         settings.Features.Plugins.Should().ContainKey("delta");
     }
+
+    [Fact]
+    public void ASavedChoiceOfTheHealthSourcesClearsTheYearInReview() =>
+        typeof(UISettingsController).GetCustomAttribute<ClearsTenantCacheAttribute>()!.Families
+            .Should().Contain(WrappedLimits.CacheFamily);
 }

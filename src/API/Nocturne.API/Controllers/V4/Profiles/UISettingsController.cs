@@ -112,9 +112,21 @@ public class UISettingsController : ControllerBase, IWriteScopedController
                 if (!CanRead(section))
                     section.Set(config, null);
             }
+
+            HideHealthSources(config.DataQuality);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The chosen sources name the person's apps, which a caller without an account does not get from the lists either
+    /// (<c>stepcount/sources</c>). That caller cannot save the settings, so the missing choice is never written back.
+    /// </summary>
+    private void HideHealthSources(DataQualitySettings? settings)
+    {
+        if (settings is not null && DenyNoAccountViewerAttribute.Refuses(HttpContext))
+            settings.HealthSources = new HealthSourceSettings();
     }
 
     private bool CanRead(UISettingsSection section) =>
@@ -210,6 +222,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
             var value = await _settingsService.GetSectionAsync<object>(known.Name, cancellationToken);
             if (value is ServicesSettings services)
                 services.AvailableServices = GenerateAvailableServices();
+            HideHealthSources(value as DataQualitySettings);
 
             return Ok(value);
         }

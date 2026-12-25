@@ -39,10 +39,7 @@ public sealed class CrossTenantRecordIdTests(CrossTenantRecordIdFixture fixture)
         foreach (var tenant in new[] { tenantA, tenantB })
             db.Tenants.Add(new TenantEntity
             {
-                Id = tenant,
-                Slug = $"cross-{tenant:N}",
-                DisplayName = "Synthetic",
-                IsActive = true,
+                Id = tenant, Slug = $"cross-{tenant:N}", DisplayName = "Synthetic", IsActive = true,
             });
         await db.SaveChangesAsync();
     }

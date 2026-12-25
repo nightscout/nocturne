@@ -89,10 +89,10 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
         (await StepsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal((Glooko, 6000));
         var sources = await JsonAsync(AuthenticatedClient, "/api/v4/stepcount/sources");
         sources.GetProperty("chosen").GetString().Should().Be(DataSources.XDrip);
-        sources.GetProperty("preferred").GetString().Should().Be(Glooko);
         sources.GetProperty("sources").EnumerateArray()
-            .Select(s => (s.GetProperty("dataSource").GetString(), s.GetProperty("counts").GetBoolean()))
-            .Should().Equal((DataSources.XDrip, false), (Glooko, true));
+            .Select(s => (s.GetProperty("dataSource").GetString(), s.GetProperty("isChosen").GetBoolean(),
+                s.GetProperty("isPreferred").GetBoolean(), s.GetProperty("counts").GetBoolean()))
+            .Should().Equal((DataSources.XDrip, true, false, false), (Glooko, false, true, true));
     }
 
     [Fact]
@@ -143,6 +143,46 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
             .Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task ACallerWithoutAnAccount_DoesNotReadTheChoiceInTheSettings()
+    {
+        await ChooseAsync(new { steps = Glooko, heartRate = Google });
+        using var share = await CreateShareClientAsync(fullHistory: true);
+
+        foreach (var path in new[] { "/api/v4/ui-settings/dataQuality", "/api/v4/ui-settings" })
+        {
+            var response = await share.GetAsync(path);
+            (await response.Content.ReadAsStringAsync()).Should().NotContain(Glooko).And.NotContain(Google);
+        }
+
+        var stored = await JsonAsync(AuthenticatedClient, "/api/v4/ui-settings/dataQuality");
+        stored.GetProperty("healthSources").GetProperty("steps").GetString().Should().Be(Glooko);
+    }
+
+    /// <summary>8 March 2026 has 23 hours in New York: it ends at 04:00 UTC, not at 05:00.</summary>
+    [Fact]
+    public async Task ADayWithAClockChangeEndsAtItsOwnMidnight()
+    {
+        await SetZoneAsync("America/New_York");
+        var sunday = new DateTime(2026, 3, 8, 5, 0, 0, DateTimeKind.Utc);
+        await PostStepsAsync((Google, sunday.AddHours(1), 100), (Glooko, sunday.AddHours(22.5), 200), (Glooko, sunday.AddHours(23.5), 300));
+
+        (await StepsAsync(AuthenticatedClient, sunday, sunday.AddDays(1))).Should().Equal((Google, 100), (Glooko, 300));
+    }
+
+    [Fact]
+    public async Task TheDashboardAndTheCustomReportsShowTheOwnerToo()
+    {
+        var now = DateTime.UtcNow;
+        await SetZoneAsync(ZoneWithNoonAt(now));
+        await PostStepsAsync((Google, now.AddHours(-3), 2000), (Glooko, now.AddMinutes(-30), 6000));
+
+        var chart = await JsonAsync(AuthenticatedClient, $"/api/v4/chartdata/dashboard?startTime={Mills(now.AddHours(-6))}&endTime={Mills(now)}");
+        chart.GetRawText().Should().Contain("\"steps\":2000").And.NotContain("\"steps\":6000");
+        (await StepsStateAsync(6)).Should().Be("data");
+        (await StepsStateAsync(1)).Should().Be("none", "the only record of the last hour is hidden");
+    }
+
     /// <remarks>
     /// The zone puts now at noon, so 30 hours ago and 23 hours ago are on yesterday, and only the second is in reach.
     /// </remarks>
@@ -150,13 +190,19 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
     public async Task AReaderOfTheLastDayOnly_DoesNotGetARecordThatTheWholeDayHides()
     {
         var now = DateTime.UtcNow;
-        var ahead = 12 - now.Hour;
-        await SetZoneAsync(ahead == 0 ? "Etc/GMT" : $"Etc/GMT{-ahead:+0;-0}");
+        await SetZoneAsync(ZoneWithNoonAt(now));
         await PostStepsAsync((Google, now.AddHours(-30), 2000), (Glooko, now.AddHours(-23), 6000), (Glooko, now.AddHours(-1), 700));
         using var share = await CreateShareClientAsync(fullHistory: false);
 
         (await StepsAsync(share, now.AddDays(-3), now)).Should().Equal((Glooko, 700));
     }
+
+    private static string ZoneWithNoonAt(DateTime now) =>
+        now.Hour == 12 ? "Etc/GMT" : string.Create(CultureInfo.InvariantCulture, $"Etc/GMT{now.Hour - 12:+0;-0}");
+
+    private async Task<string?> StepsStateAsync(int hours) =>
+        (await JsonAsync(AuthenticatedClient, $"/api/v4/reports/custom/catalogue/availability?hours={hours}")).GetProperty("signals").EnumerateArray()
+            .Single(s => s.GetProperty("signal").GetString() == "steps").GetProperty("state").GetString();
 
     private async Task SetZoneAsync(string zone)
     {

@@ -92,12 +92,8 @@ public class StepCountServiceDedupTests
         context.TenantId = Guid.NewGuid();
         var tombstone = context.StepCounts.Add(new StepCountEntity
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
-            Metric = 100,
-            DataSource = "prelude",
-            SyncIdentifier = "prelude-steps-5m-1000",
-            DeletedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(), Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc), Metric = 100,
+            DataSource = "prelude", SyncIdentifier = "prelude-steps-5m-1000", DeletedAt = DateTime.UtcNow,
         });
         tombstone.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
         await context.SaveChangesAsync();
@@ -114,12 +110,12 @@ public class StepCountServiceDedupTests
     private const string GlookoId = "6f1c0a52-3b8e-5d4a-9c2e-1f0b7a6d4e21";
 
     private static StepCount GlookoShaped(int metric) => new StepCount
-    {
-        Id = GlookoId,
-        Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
-        Metric = metric,
-        DataSource = "glooko-connector",
-    };
+        {
+            Id = GlookoId,
+            Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
+            Metric = metric,
+            DataSource = "glooko-connector",
+        };
 
     [Theory]
     [InlineData(true)]
@@ -158,22 +154,14 @@ public class StepCountServiceDedupTests
         var (service, context) = CreateService();
         var tombstone = new StepCountEntity
         {
-            Id = Guid.NewGuid(),
-            Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
-            Metric = 50,
-            DataSource = "prelude",
-            SyncIdentifier = "prelude-steps-5m-1000",
+            Id = Guid.NewGuid(), Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc), Metric = 50, DataSource = "prelude", SyncIdentifier = "prelude-steps-5m-1000",
             DeletedAt = DateTime.UtcNow,
         };
         context.StepCounts.Add(tombstone);
         context.Entry(tombstone).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
         var live = new StepCountEntity
         {
-            Id = Guid.NewGuid(),
-            Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
-            Metric = 50,
-            DataSource = "prelude",
-            SyncIdentifier = "prelude-steps-5m-1000",
+            Id = Guid.NewGuid(), Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc), Metric = 50, DataSource = "prelude", SyncIdentifier = "prelude-steps-5m-1000",
         };
         context.StepCounts.Add(live);
         await context.SaveChangesAsync();

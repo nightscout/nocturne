@@ -24,11 +24,12 @@ public sealed record HiddenSourceSpans(IReadOnlyList<HiddenSourceSpans.Hidden> S
         var hidden = new List<(string? Source, int Day)>();
         foreach (var day in sent.GroupBy(d => d.Day))
         {
-            var candidates = day.Where(d => d.CanOwn).Select(d => d.DataSource).ToList();
+            // Order, not Min: Min passes over null, which is the source of the records that name none.
+            var candidates = day.Where(d => d.CanOwn).Select(d => d.DataSource).Order(order).ToList();
             if (candidates.Count == 0)
                 continue;
 
-            var owner = candidates.Min(order);
+            var owner = candidates[0];
             hidden.AddRange(day.Where(d => d.DataSource != owner).Select(d => (d.DataSource, day.Key)));
         }
 

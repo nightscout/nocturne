@@ -62,6 +62,14 @@ public class HealthSourceOrderTests
     }
 
     [Fact]
+    public void RecordsWithNoSourceNameOwnADayBeforeDemoData()
+    {
+        var hidden = HiddenSourceSpans.Of(Days, [new(DataSources.DemoService, 0, true), new(null, 0, true)], new HealthSourceOrder(null));
+
+        hidden.Sources.Should().ContainSingle().Which.DataSource.Should().Be(DataSources.DemoService);
+    }
+
+    [Fact]
     public void OnlyTheDaysThatTwoSourcesCanShareAreAsked()
     {
         HealthSourceExtent[] extents =

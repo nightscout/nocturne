@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Multitenancy;
@@ -33,7 +34,6 @@ using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Integration.Tests.Health;
 
@@ -77,20 +77,14 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         })
             db.HeartRates.Add(new HeartRateEntity
             {
-                Id = Guid.NewGuid(),
-                Timestamp = timestamp,
-                Bpm = bpm,
-                DeletedAt = deleted ? DateTime.UtcNow : null,
-                DataSource = GoogleHealthReadingWriter.Source
+                Id = Guid.NewGuid(), Timestamp = timestamp, Bpm = bpm,
+                DeletedAt = deleted ? DateTime.UtcNow : null, DataSource = GoogleHealthReadingWriter.Source
             });
         await db.SaveChangesAsync();
         db.TenantId = otherTenantId;
         db.HeartRates.Add(new HeartRateEntity
         {
-            Id = Guid.NewGuid(),
-            Timestamp = start,
-            Bpm = 200,
-            DataSource = GoogleHealthReadingWriter.Source
+            Id = Guid.NewGuid(), Timestamp = start, Bpm = 200, DataSource = GoogleHealthReadingWriter.Source
         });
         await db.SaveChangesAsync();
         await UseTenantAsync(db, tenantId);
@@ -116,16 +110,12 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         db.HeartRates.AddRange(
             new HeartRateEntity
             {
-                Id = Guid.NewGuid(),
-                Timestamp = first,
-                Bpm = 60,
+                Id = Guid.NewGuid(), Timestamp = first, Bpm = 60,
                 DataSource = GoogleHealthReadingWriter.Source
             },
             new HeartRateEntity
             {
-                Id = Guid.NewGuid(),
-                Timestamp = second,
-                Bpm = 80,
+                Id = Guid.NewGuid(), Timestamp = second, Bpm = 80,
                 DataSource = GoogleHealthReadingWriter.Source
             });
         await db.SaveChangesAsync();
@@ -204,12 +194,8 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         {
             var session = new SleepSessionEntity
             {
-                Id = Guid.NewGuid(),
-                OriginalId = identifier,
-                Source = "Google",
-                SourceApp = "Google Health",
-                StartTime = from.UtcDateTime,
-                EndTime = from.AddHours(8).UtcDateTime,
+                Id = Guid.NewGuid(), OriginalId = identifier, Source = "Google", SourceApp = "Google Health",
+                StartTime = from.UtcDateTime, EndTime = from.AddHours(8).UtcDateTime,
                 DeletedAt = identifier == "user-deleted" ? userDeletedAt : null
             };
             db.SleepSessions.Add(session);
@@ -246,11 +232,8 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         db.TenantId = tenantId;
         db.StepCounts.Add(new StepCountEntity
         {
-            Id = Guid.NewGuid(),
-            Timestamp = from.AddHours(6).UtcDateTime,
-            Metric = 42,
-            DataSource = GoogleHealthReadingWriter.Source,
-            SyncIdentifier = "existing"
+            Id = Guid.NewGuid(), Timestamp = from.AddHours(6).UtcDateTime, Metric = 42,
+            DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "existing"
         });
         await db.SaveChangesAsync();
         await UseTenantAsync(db, tenantId);
@@ -282,66 +265,25 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
             {
                 var source = identifier == "other-source" ? "manual" : GoogleHealthReadingWriter.Source;
                 var deletedAt = identifier.EndsWith("deleted") ? DateTime.UtcNow : (DateTime?)null;
-                var heartRate = new HeartRateEntity
-                {
-                    Id = Guid.NewGuid(),
-                    Timestamp = from.UtcDateTime,
-                    Bpm = 60,
-                    DataSource = source,
-                    SyncIdentifier = identifier,
-                    DeletedAt = deletedAt
-                };
-                var steps = new StepCountEntity
-                {
-                    Id = Guid.NewGuid(),
-                    Timestamp = from.UtcDateTime,
-                    Metric = 42,
-                    DataSource = source,
-                    SyncIdentifier = identifier,
-                    DeletedAt = deletedAt
-                };
-                var weight = new BodyWeightEntity
-                {
-                    Id = Guid.NewGuid(),
-                    Mills = from.ToUnixTimeMilliseconds(),
-                    WeightKg = 70,
-                    DataSource = source,
-                    SyncIdentifier = identifier,
-                    DeletedAt = deletedAt
-                };
+                var heartRate = new HeartRateEntity { Id = Guid.NewGuid(), Timestamp = from.UtcDateTime, Bpm = 60,
+                    DataSource = source, SyncIdentifier = identifier, DeletedAt = deletedAt };
+                var steps = new StepCountEntity { Id = Guid.NewGuid(), Timestamp = from.UtcDateTime, Metric = 42,
+                    DataSource = source, SyncIdentifier = identifier, DeletedAt = deletedAt };
+                var weight = new BodyWeightEntity { Id = Guid.NewGuid(), Mills = from.ToUnixTimeMilliseconds(), WeightKg = 70,
+                    DataSource = source, SyncIdentifier = identifier, DeletedAt = deletedAt };
                 db.HeartRates.Add(heartRate);
                 db.StepCounts.Add(steps);
                 db.BodyWeights.Add(weight);
                 foreach (var entity in new object[] { heartRate, steps, weight })
                     db.Entry(entity).Property("DeletedByUser").CurrentValue = identifier == "user-deleted";
             }
-            var session = new SleepSessionEntity
-            {
-                Id = Guid.NewGuid(),
-                StartTime = from.UtcDateTime.AddHours(-8),
-                EndTime = from.UtcDateTime,
-                Source = "Google",
-                SourceApp = "Google Health",
-                OriginalId = "sleep-key"
-            };
+            var session = new SleepSessionEntity { Id = Guid.NewGuid(), StartTime = from.UtcDateTime.AddHours(-8),
+                EndTime = from.UtcDateTime, Source = "Google", SourceApp = "Google Health", OriginalId = "sleep-key" };
             db.SleepSessions.Add(session);
-            db.SleepStages.Add(new SleepStageEntity
-            {
-                Id = Guid.NewGuid(),
-                SleepSessionId = session.Id,
-                StartTime = session.StartTime,
-                EndTime = session.EndTime,
-                Stage = "Light"
-            });
-            db.SleepSessions.Add(new SleepSessionEntity
-            {
-                Id = Guid.NewGuid(),
-                StartTime = from.UtcDateTime.AddHours(-8),
-                EndTime = from.UtcDateTime,
-                Source = "Google",
-                SourceApp = "other-app",
-                OriginalId = "other-sleep"
-            });
+            db.SleepStages.Add(new SleepStageEntity { Id = Guid.NewGuid(), SleepSessionId = session.Id,
+                StartTime = session.StartTime, EndTime = session.EndTime, Stage = "Light" });
+            db.SleepSessions.Add(new SleepSessionEntity { Id = Guid.NewGuid(), StartTime = from.UtcDateTime.AddHours(-8),
+                EndTime = from.UtcDateTime, Source = "Google", SourceApp = "other-app", OriginalId = "other-sleep" });
             await db.SaveChangesAsync();
         }
         await UseTenantAsync(db, tenantId);
@@ -355,30 +297,12 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         Assert.Empty(await db.SleepStages.AsNoTracking().ToListAsync());
 
         db.ChangeTracker.Clear();
-        db.HeartRates.Add(new HeartRateEntity
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = from.UtcDateTime,
-            Bpm = 70,
-            DataSource = GoogleHealthReadingWriter.Source,
-            SyncIdentifier = "user-deleted"
-        });
-        db.StepCounts.Add(new StepCountEntity
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = from.UtcDateTime,
-            Metric = 50,
-            DataSource = GoogleHealthReadingWriter.Source,
-            SyncIdentifier = "user-deleted"
-        });
-        db.BodyWeights.Add(new BodyWeightEntity
-        {
-            Id = Guid.NewGuid(),
-            Mills = from.ToUnixTimeMilliseconds(),
-            WeightKg = 75,
-            DataSource = GoogleHealthReadingWriter.Source,
-            SyncIdentifier = "user-deleted"
-        });
+        db.HeartRates.Add(new HeartRateEntity { Id = Guid.NewGuid(), Timestamp = from.UtcDateTime, Bpm = 70,
+            DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "user-deleted" });
+        db.StepCounts.Add(new StepCountEntity { Id = Guid.NewGuid(), Timestamp = from.UtcDateTime, Metric = 50,
+            DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "user-deleted" });
+        db.BodyWeights.Add(new BodyWeightEntity { Id = Guid.NewGuid(), Mills = from.ToUnixTimeMilliseconds(), WeightKg = 75,
+            DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "user-deleted" });
         await db.SaveChangesAsync();
         Assert.Equal(2, await db.HeartRates.CountAsync());
         Assert.Equal(2, await db.StepCounts.CountAsync());
@@ -397,14 +321,8 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
     {
         await using var db = Context();
         db.TenantId = tenantId;
-        db.HeartRates.Add(new HeartRateEntity
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = from.UtcDateTime,
-            Bpm = 60,
-            DataSource = GoogleHealthReadingWriter.Source,
-            SyncIdentifier = "kept"
-        });
+        db.HeartRates.Add(new HeartRateEntity { Id = Guid.NewGuid(), Timestamp = from.UtcDateTime, Bpm = 60,
+            DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "kept" });
         await db.SaveChangesAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Transactions(db).CommitAsync(async (records, ct) =>
@@ -423,14 +341,8 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
     {
         await using var db = Context();
         db.TenantId = tenantId;
-        db.StepCounts.Add(new StepCountEntity
-        {
-            Id = Guid.NewGuid(),
-            Timestamp = from.UtcDateTime,
-            Metric = 42,
-            DataSource = GoogleHealthReadingWriter.Source,
-            SyncIdentifier = "kept"
-        });
+        db.StepCounts.Add(new StepCountEntity { Id = Guid.NewGuid(), Timestamp = from.UtcDateTime, Metric = 42,
+            DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "kept" });
         await db.SaveChangesAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Transactions(db).CommitAsync(async (records, ct) =>
@@ -641,9 +553,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         db.TenantId = tenantId;
         db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
         {
-            Id = Guid.NewGuid(),
-            ConnectorName = "GoogleHealth",
-            ConfigurationJson = "{}",
+            Id = Guid.NewGuid(), ConnectorName = "GoogleHealth", ConfigurationJson = "{}",
             VendorStateJson = cursorJson
         });
         await db.SaveChangesAsync();
@@ -700,6 +610,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
             new SleepSessionRepository(db.AsFactory(), time: TimeProvider.System), tenant.Object, TimeProvider.System,
             NullLogger<GoogleHealthReadingWriter>.Instance);
     }
+
 }
 
 public sealed class GoogleHealthPostgresFixture() : MigratedDatabase("google_health");

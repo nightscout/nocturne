@@ -86,12 +86,12 @@ public class HeartRateServiceDedupTests
     private const string GlookoId = "6f1c0a52-3b8e-5d4a-9c2e-1f0b7a6d4e21";
 
     private static HeartRate GlookoShaped(int bpm) => new HeartRate
-    {
-        Id = GlookoId,
-        Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
-        Bpm = bpm,
-        DataSource = "glooko-connector",
-    };
+        {
+            Id = GlookoId,
+            Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
+            Bpm = bpm,
+            DataSource = "glooko-connector",
+        };
 
     [Theory]
     [InlineData(true)]
@@ -130,22 +130,14 @@ public class HeartRateServiceDedupTests
         var (service, context) = CreateService();
         var tombstone = new HeartRateEntity
         {
-            Id = Guid.NewGuid(),
-            Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
-            Bpm = 50,
-            DataSource = "prelude",
-            SyncIdentifier = "prelude-hr-5m-1000",
+            Id = Guid.NewGuid(), Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc), Bpm = 50, DataSource = "prelude", SyncIdentifier = "prelude-hr-5m-1000",
             DeletedAt = DateTime.UtcNow,
         };
         context.HeartRates.Add(tombstone);
         context.Entry(tombstone).Property<bool>("DeletedByUser").CurrentValue = true;
         var live = new HeartRateEntity
         {
-            Id = Guid.NewGuid(),
-            Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc),
-            Bpm = 50,
-            DataSource = "prelude",
-            SyncIdentifier = "prelude-hr-5m-1000",
+            Id = Guid.NewGuid(), Timestamp = new DateTime(2026, 6, 16, 12, 0, 0, DateTimeKind.Utc), Bpm = 50, DataSource = "prelude", SyncIdentifier = "prelude-hr-5m-1000",
         };
         context.HeartRates.Add(live);
         await context.SaveChangesAsync();

@@ -11,11 +11,14 @@ namespace Nocturne.Core.Contracts.Health;
 /// The fixed order puts a source that measured the day before one that copies what another service holds
 /// (<see cref="DataSources.IsRelay"/>), records with no source name after both, and demo data last. Sources of one place
 /// follow by name, so the owner never depends on which of them uploaded first. A stored source is told apart by its exact
-/// name; the choice and the order ignore case.
+/// name; the choice and the order ignore case. Records with no source name cannot be chosen.
 /// </remarks>
 /// <param name="chosen">The source a person chose, or null for the fixed order alone.</param>
 public sealed class HealthSourceOrder(string? chosen) : IComparer<string?>
 {
+    /// <summary>The source a person chose, or null when Nocturne picks one.</summary>
+    public string? Chosen { get; } = string.IsNullOrEmpty(chosen) ? null : chosen;
+
     private static readonly string[] First =
         [DataSources.GoogleHealthConnector, DataSources.OuraConnector, DataSources.XDrip];
 
@@ -41,5 +44,5 @@ public sealed class HealthSourceOrder(string? chosen) : IComparer<string?>
     }
 
     public bool IsChosen(string? source) =>
-        !string.IsNullOrEmpty(chosen) && string.Equals(source, chosen, StringComparison.OrdinalIgnoreCase);
+        Chosen is not null && string.Equals(source, Chosen, StringComparison.OrdinalIgnoreCase);
 }

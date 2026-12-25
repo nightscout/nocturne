@@ -30,10 +30,7 @@ public sealed class HealthRecordTombstoneTests(HealthRecordTombstoneFixture fixt
         await using var db = Context();
         db.Tenants.Add(new TenantEntity
         {
-            Id = tenantId,
-            Slug = $"tombstone-{tenantId:N}",
-            DisplayName = "Synthetic",
-            IsActive = true,
+            Id = tenantId, Slug = $"tombstone-{tenantId:N}", DisplayName = "Synthetic", IsActive = true,
         });
         await db.SaveChangesAsync();
     }
