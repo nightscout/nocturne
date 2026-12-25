@@ -210,6 +210,17 @@ describe("TargetGroupCard", () => {
     expect(suggestion().elements()).toHaveLength(0);
   });
 
+  it("says that it cannot change, where the page does not, to a reader only", async () => {
+    const view = await render(TargetGroupCard, { explainReadOnly: true });
+    await expect.element(page.getByRole("radiogroup")).toBeVisible();
+    expect(page.getByTestId("read-only-note").elements()).toHaveLength(0);
+    await view.unmount();
+
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    await render(TargetGroupCard, { explainReadOnly: true });
+    await expect.element(page.getByText("You can see this card but not change it.")).toBeVisible();
+  });
+
   it("shows a reader with therapy.read the group in force and offers no choice", async () => {
     pageState.data = { effectivePermissions: ["therapy.read"] };
     group = DiabetesPopulation.Elderly;

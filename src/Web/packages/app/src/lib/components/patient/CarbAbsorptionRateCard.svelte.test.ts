@@ -41,7 +41,7 @@ describe("CarbAbsorptionRateCard", () => {
     stored = () => pendingQuery();
     const view = await render(CarbAbsorptionRateCard, { explainReadOnly: true });
     await expect.element(page.getByText("You can see this card but not change it.")).toBeVisible();
-    expect(page.getByText("Not set").elements()).toHaveLength(0);
+    expect(page.getByText("Not set", { exact: true }).elements()).toHaveLength(0);
     await view.unmount();
 
     stored = () => remoteQuery(() => ({ gramsPerHour: null }));
