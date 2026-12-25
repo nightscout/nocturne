@@ -424,6 +424,10 @@ export class WebSocketClient {
       this.eventHandlers.connect_ack?.(info);
     });
 
+    this.socket.on("relay_returned", () => {
+      this.eventHandlers.relay_returned?.();
+    });
+
     // Data events matching WebSocketBridge message format
     this.socket.on(HubEvent.DataUpdate, (data: unknown) => {
       this.updateMessageStats();

@@ -96,6 +96,7 @@ interface StoreInternals {
       connect?: (info: ConnectionInfo) => void;
       disconnect?: (reason: string) => void;
       connect_error?: (error: Error) => void;
+      relay_returned?: () => void;
       clear_alarm?: () => void;
       syncProgress?: (event: SyncProgressEvent) => void;
       trackerUpdate?: (event: TrackerUpdateEvent) => void;
@@ -2623,6 +2624,22 @@ describe("RealtimeStore backfill", () => {
       store.destroy();
     });
 
+    it("takes the whole day, and the trackers, when the relay came back", async () => {
+      const { store } = await startOnPage();
+      connect(store);
+      await vi.advanceTimersByTimeAsync(0);
+      const { treatmentRevision, statusRevision, trackerActiveRevision } = store;
+
+      store.websocketClient.eventHandlers.relay_returned?.();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(careReadsFrom().boluses).toBe(24 * 60);
+      expect(store.treatmentRevision).toBeGreaterThan(treatmentRevision);
+      expect(store.statusRevision).toBeGreaterThan(statusRevision);
+      expect(store.trackerActiveRevision).toBeGreaterThan(trackerActiveRevision);
+      store.destroy();
+    });
+
     it.each([
       ["what follows the last read", 1, 3],
       ["the whole day", 6, 24 * 60],
@@ -2699,6 +2716,7 @@ describe("RealtimeStore backfill", () => {
       expect(store.currentEntry?.sgv).toBe(300);
       expect(store.entries.map((entry) => entry._id)).toContain("old");
       const reads = glucoseReads();
+      const { treatmentRevision } = store;
 
       served.rows = [kept];
       store.handleDelete(bulkDelete());
@@ -2709,6 +2727,7 @@ describe("RealtimeStore backfill", () => {
       expect(store.entries.map((entry) => entry._id)).toEqual(["kept"]);
       expect(store.currentEntry?.sgv).toBe(110);
       expect(glucoseReads()).toBe(reads + 1);
+      expect(store.treatmentRevision).toBe(treatmentRevision + 1);
       store.destroy();
     });
 

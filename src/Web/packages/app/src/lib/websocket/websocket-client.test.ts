@@ -346,6 +346,20 @@ describe("WebSocketClient fresh ticket requests", () => {
   });
 });
 
+describe("WebSocketClient relay_returned", () => {
+  it("passes on that the bridge has the API back", () => {
+    stubTicketEndpoint({ token: "a-verifiable-ticket" });
+    const client = new WebSocketClient(config);
+    const returned = vi.fn();
+    client.on("relay_returned", returned);
+    client.connect();
+
+    lastSocket!.handlers.get("relay_returned")!();
+
+    expect(returned).toHaveBeenCalledOnce();
+  });
+});
+
 describe("WebSocketClient.connect with a socket already open", () => {
   it("opens one socket when called twice", () => {
     stubTicketEndpoint({ token: "a-verifiable-ticket" });

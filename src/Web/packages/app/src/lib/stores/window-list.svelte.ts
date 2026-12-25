@@ -232,8 +232,8 @@ export abstract class WindowList<T extends { mills?: number }> {
 
   /**
    * Any row held may be gone, also one before the period the reads cover, so the next read starts
-   * the list again with its first read, whose answer leaves no other row of its kind. The rows held
-   * stay until it answers.
+   * the list again with its first read. Of the rows that read serves, its answer leaves only those
+   * it brings, one stamped ahead of the clock included. The rows held stay until it answers.
    */
   startOver(): void {
     this.startsOverAfter = this.reads;
@@ -314,7 +314,7 @@ export abstract class WindowList<T extends { mills?: number }> {
     // Rows a full page's oldest one shares its time with may not have fitted on the page.
     const covers = (row: T) => {
       const mills = row.mills ?? 0;
-      return mills <= toMs && (full ? mills > reachMs : mills >= reachMs);
+      return (startsOver || mills <= toMs) && (full ? mills > reachMs : mills >= reachMs);
     };
     this.replaceCovered(answer, covers);
     for (const { after, change } of this.arrived) if (after >= nth) this.rows = change(this.rows);

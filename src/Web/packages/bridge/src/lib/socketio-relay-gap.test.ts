@@ -18,9 +18,9 @@ interface Doc {
 
 interface Follower {
   client: ClientSocket;
-  /** What the client shows: its reads on each connection, with the live events on top. */
+  /** What the client shows: its reads, with the live events on top. */
   held: Map<string, number>;
-  /** How many times it connected and read. */
+  /** How many times it read: on each connection, and when it is told to. */
   reads: number;
 }
 
@@ -67,18 +67,25 @@ describe("a tenant's relay that is lost and comes back", () => {
     return client;
   }
 
-  /** Reads on every connection, once `admit` has the client receive events, as the app and AAPS do. */
+  /**
+   * Reads on every connection, once `admit` has the client receive events, as the app and AAPS do,
+   * and when the bridge says that the relay came back, which it tells only the app.
+   */
   async function follow(client: ClientSocket, admit: () => Promise<unknown>): Promise<Follower> {
     const follower: Follower = { client, held: new Map(), reads: 0 };
     const hold = ({ doc }: { doc: Doc }) => follower.held.set(doc._id, doc.insulin);
     client.on("create", hold);
     client.on("update", hold);
     client.on("delete", ({ doc }: { doc: Doc }) => follower.held.delete(doc._id));
-    client.on("connect", async () => {
-      await admit();
+    const read = () => {
       follower.held = new Map(stored);
       follower.reads++;
+    };
+    client.on("connect", async () => {
+      await admit();
+      read();
     });
+    client.on("relay_returned", read);
     await vi.waitFor(() => expect(follower.reads).toBe(1));
     return follower;
   }
@@ -105,8 +112,8 @@ describe("a tenant's relay that is lost and comes back", () => {
     },
   };
 
-  /** Shows that no close is on its way: an event sent now arrives on the connection `reads` counts. */
-  async function hearsOnSameConnection(follower: Follower, reads: number): Promise<void> {
+  /** Shows that nothing has it read again: an event sent now arrives, and `reads` still holds. */
+  async function hearsWithoutReading(follower: Follower, reads: number): Promise<void> {
     const heard = socketEvent(follower.client, "create");
     relay.handleStorageCreate({ colName: "treatments", doc: { _id: "probe", insulin: 9 } });
     await heard;
@@ -127,7 +134,7 @@ describe("a tenant's relay that is lost and comes back", () => {
 
       await vi.waitFor(() => expect(follower.reads).toBe(2));
       expect(follower.held).toEqual(stored);
-      await hearsOnSameConnection(follower, 2);
+      await hearsWithoutReading(follower, 2);
     });
 
     it("waits for the relay, since a read at the loss can miss a later write", async () => {
@@ -135,7 +142,7 @@ describe("a tenant's relay that is lost and comes back", () => {
       const follower = await kinds[kind]();
 
       relay.handleRelayState(false);
-      await hearsOnSameConnection(follower, 1);
+      await hearsWithoutReading(follower, 1);
     });
 
     it("covers a client that connected while the relay was away", async () => {
@@ -155,7 +162,7 @@ describe("a tenant's relay that is lost and comes back", () => {
       relay.handleRelayState(false);
       relay.handleRelayState(true);
 
-      await hearsOnSameConnection(follower, 1);
+      await hearsWithoutReading(follower, 1);
     });
 
     it("leaves it open when the relay reports again without a loss", async () => {
@@ -166,7 +173,7 @@ describe("a tenant's relay that is lost and comes back", () => {
 
       relay.handleRelayState(true);
 
-      await hearsOnSameConnection(follower, 1);
+      await hearsWithoutReading(follower, 1);
     });
 
     it("leaves it open when a new tenant's first relay takes over the slug", async () => {
@@ -177,7 +184,7 @@ describe("a tenant's relay that is lost and comes back", () => {
 
       relay.handleRelayState(true);
 
-      await hearsOnSameConnection(follower, 1);
+      await hearsWithoutReading(follower, 1);
     });
 
     it("leaves it open when the relay of another tenant comes back", async () => {
@@ -189,8 +196,22 @@ describe("a tenant's relay that is lost and comes back", () => {
       other.handleRelayState(false);
       other.handleRelayState(true);
 
-      await hearsOnSameConnection(follower, 1);
+      await hearsWithoutReading(follower, 1);
     });
+  });
+
+  it("keeps a browser's socket open, so an alarm raised at once still reaches it", async () => {
+    relay.handleRelayState(true);
+    const { client } = await kinds.browser();
+    const { id } = client;
+    const heard = socketEvent(client, "urgent_alarm");
+
+    relay.handleRelayState(false);
+    relay.handleRelayState(true);
+    relay.handleAlarm("urgent_alarm", { level: 2, title: "Urgent Low" });
+
+    await heard;
+    expect(client.id).toBe(id);
   });
 
   it("pings the overview once when it comes back, and not when it first comes or is lost", async () => {

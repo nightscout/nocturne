@@ -139,6 +139,8 @@ export interface WebSocketEventHandlers {
   reconnect: (attemptNumber: number) => void;
   reconnect_failed: () => void;
   connect_ack: (info: ConnectionInfo) => void;
+  /** The bridge lost the API for a while and has it back: no event tells what changed meanwhile. */
+  relay_returned: () => void;
 
   // Data events
   dataUpdate: (event: DataUpdateEvent) => void;

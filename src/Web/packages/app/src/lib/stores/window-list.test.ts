@@ -80,6 +80,16 @@ describe("RecordList", () => {
       expect(missed).toBe(0);
     });
 
+    it("drops a row stamped ahead of the clock, as a slow browser clock sees the newest one", async () => {
+      const { list, readAt } = await holdingOlder();
+      list.apply("create", { doc: row("ahead", NOW + 2 * MINUTE) });
+      list.startOver();
+
+      await readAt(NOW, [row("a", NOW)]);
+
+      expect(ids(list)).toEqual(["a"]);
+    });
+
     it("does so once", async () => {
       const { list, readAt, lastFrom } = await holdingOlder();
       list.startOver();

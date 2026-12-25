@@ -502,7 +502,8 @@ export class RealtimeStore {
   /**
    * Bumped on every legacy treatments event, which the store does not otherwise apply, and on every
    * native record event or backfill that changes a record, whose in-place update leaves the record
-   * arrays' length and ends unchanged. A loop snapshot event and a reconnection bump it too.
+   * arrays' length and ends unchanged. A loop snapshot event, a reconnection, a relay that came
+   * back and a delete of too many readings to name bump it too.
    */
   treatmentRevision = $state(0);
 
@@ -876,13 +877,8 @@ export class RealtimeStore {
       // Always force backfill on reconnection — any disconnection may have
       // caused missed data, even if the gap was under 5 minutes. A first connect that came
       // long after the starting reads missed as much as a reconnection.
-      const mayHaveMissed = this.connectedBefore || this.isDataStale();
-      if (mayHaveMissed) {
-        this.loseFeed();
-        this.statusRevision++;
-        this.treatmentRevision++;
-      }
-      this.performBackfillIfNeeded(true, mayHaveMissed);
+      if (this.connectedBefore || this.isDataStale()) this.readMissed();
+      else this.performBackfillIfNeeded(true);
       // The first connect follows the starting reads; a later one may have missed tracker events.
       if (this.connectedBefore) void this.refreshTrackers();
       this.connectedBefore = true;
@@ -891,6 +887,11 @@ export class RealtimeStore {
     this.websocketClient.on("disconnect", () => {
       this.loseFeed();
       this.scheduleDisconnectNotice();
+    });
+
+    this.websocketClient.on("relay_returned", () => {
+      this.readMissed();
+      void this.refreshTrackers();
     });
 
     this.websocketClient.on("connect_error", () => {
@@ -1080,6 +1081,8 @@ export class RealtimeStore {
     if (this.bulkDeleteReadTimer) return;
     this.bulkDeleteReadTimer = setTimeout(() => {
       this.bulkDeleteReadTimer = null;
+      // The chart draws the server's readings under the store's, and reads them again on this.
+      this.treatmentRevision++;
       void this.performBackfillIfNeeded(true);
     }, RealtimeStore.BULK_DELETE_READ_MS);
   }
@@ -1737,6 +1740,14 @@ export class RealtimeStore {
     const now = Date.now();
     if (Math.abs(now - this.tickedAt) > RealtimeStore.SLEEP_JUMP_MS) this.loseFeed();
     this.tickedAt = now;
+  }
+
+  /** Reads what the live feed may have missed, the edit or the delete of any row included. */
+  private readMissed(): void {
+    this.loseFeed();
+    this.statusRevision++;
+    this.treatmentRevision++;
+    void this.performBackfillIfNeeded(true, true);
   }
 
   private loseFeed(): void {

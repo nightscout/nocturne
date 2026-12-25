@@ -150,6 +150,46 @@ describe("SignalRClient connection lifecycle", () => {
     await client.disconnect();
   });
 
+  it("reports no relay for an attempt whose alarm hub fails, however often", async () => {
+    const refused = () => Promise.reject(new Error("refused"));
+    const data = [new FakeHubConnection(), new FakeHubConnection(), new FakeHubConnection()];
+    const alarms = [
+      new FakeHubConnection(refused),
+      new FakeHubConnection(refused),
+      new FakeHubConnection(),
+    ];
+    queueConnections(...data.flatMap((hub, i) => [hub, alarms[i]]));
+    const translator = silentTranslator();
+    const relayState = vi.spyOn(translator, "handleRelayState");
+    const client = createClient(true, translator);
+
+    await client.connect();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(alarms[2].state).toBe("Connected");
+    expect(relayState.mock.calls.filter(([relayed]) => relayed)).toHaveLength(1);
+    expect(relayState.mock.lastCall).toEqual([true]);
+    await client.disconnect();
+  });
+
+  it("reports no relay when the data hub closes while the alarm hub starts", async () => {
+    const gate = deferred<void>();
+    const data = new FakeHubConnection();
+    queueConnections(data, new FakeHubConnection(() => gate.promise));
+    const translator = silentTranslator();
+    const relayState = vi.spyOn(translator, "handleRelayState");
+    const client = createClient(true, translator);
+
+    const connecting = client.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    data.emitClose();
+    gate.resolve();
+    await connecting;
+
+    expect(relayState.mock.calls).not.toContainEqual([true]);
+    await client.disconnect();
+  });
+
   it("shares one in-flight connection attempt between concurrent connect calls", async () => {
     const startGate = deferred<void>();
     const connection = new FakeHubConnection(() => startGate.promise);

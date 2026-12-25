@@ -72,7 +72,6 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
   const consumer = connectClient(`http://127.0.0.1:${(downstream.address() as AddressInfo).port}`, {
     autoConnect: false,
     transports: ["websocket"],
-    reconnectionDelay: 10,
     extraHeaders: { "X-Forwarded-Host": "test.nocturne.test" },
     auth: {
       token: signHandshakeTicket("test-key", "test.nocturne.test", TENANT_ID, {
@@ -87,10 +86,9 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
     urgent_alarm: vi.fn(),
     clear_alarm: vi.fn(),
     configChanged: vi.fn(),
+    relay_returned: vi.fn(),
   };
   for (const [event, handler] of Object.entries(received)) consumer.on(event, handler);
-  let consumerConnections = 0;
-  consumer.on("connect", () => consumerConnections++);
   const translator = new MessageTranslator(relay, "test");
   const handleAnnouncement = vi.spyOn(translator, "handleAnnouncement");
   const handleNotification = vi.spyOn(translator, "handleNotification");
@@ -135,10 +133,6 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
         ])
       );
     });
-    // The first data hub connection was lost with the refused alarm hub, so its return has the
-    // consumer connect again to read what it missed.
-    await vi.waitFor(() => expect(consumerConnections).toBeGreaterThanOrEqual(2));
-    await vi.waitFor(() => expect(consumer.connected).toBe(true));
     emit("/hubs/data", "create", {
       collection: "entries",
       document: { sgv: 120 },
@@ -179,6 +173,8 @@ it("recovers all real hubs after partial handshake failure and a prolonged outag
         key: "threshold",
       });
     });
+    // The data hub of the first attempt, taken down by the alarm hub, never was a relay.
+    expect(received.relay_returned).not.toHaveBeenCalled();
 
     available = false;
     for (const connections of active.values()) for (const socket of connections) socket.terminate();
