@@ -45,7 +45,7 @@
   );
 
   const legend = createLegendState();
-  const heightClass = "h-[400px] @md:h-[450px] print:h-[440px]";
+  const heightClass = "h-[400px] @md:h-[450px] print:h-[400px]";
 
   setReportPrintMeta(() => ({ orientation: "landscape" }));
 
@@ -78,10 +78,10 @@
   });
 </script>
 
-<div class="@container">
+<div class="@container relative">
   {#if dateRange}
-    <!-- Hidden, not removed, while the weeks print: it keeps its readings and its zoom. -->
-    <div class={{ hidden: printedWeeks.length > 0 }}>
+    <!-- Out of sight, not removed, while the weeks print: it keeps its readings, its zoom and a width to draw in. -->
+    <div class={{ "invisible absolute inset-x-0 h-0 overflow-hidden": printedWeeks.length > 0 }}>
       <GlucoseChartCard
         {dateRange}
         {legend}

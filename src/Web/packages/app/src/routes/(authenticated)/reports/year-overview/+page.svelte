@@ -720,7 +720,7 @@
 
           {@const griPeriods = griTimelineData.get(year) ?? []}
           {#if griPeriods.length > 1}
-            <div class="@container mt-4 border-t border-border pt-4">
+            <div class="@container mt-4 break-inside-avoid border-t border-border pt-4">
               <VisibleChart
                 label={`${year} monthly GRI chart`}
                 eager={yearIndex === 0}

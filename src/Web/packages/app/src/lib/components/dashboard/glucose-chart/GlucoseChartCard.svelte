@@ -446,7 +446,7 @@
       {@render chartBody()}
     </div>
   {:else}
-    <Card bareWhenNarrow class="@container">
+    <Card bareWhenNarrow size="compactPrint" class="@container">
       {@render chartBody()}
     </Card>
   {/if}
