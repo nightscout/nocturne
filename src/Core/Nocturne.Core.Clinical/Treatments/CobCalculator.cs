@@ -162,26 +162,27 @@ public class CobCalculator(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
-        TherapySnapshot snapshot,
+        TherapyTimeline timeline,
         Func<TempBasal, long, double?> scheduledUnder,
         long time,
         Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
         SettledInsulinActivity? settled = null
     )
     {
-        // Every value comes from the in-memory snapshot, so the tick loop makes no DB round trips.
+        // Every value comes from the in-memory timeline, so the tick loop makes no DB round trips.
         // The bolus plus net basal activity the async IOB total gives, computed in-memory.
         InsulinActivity ActivityAt(long t)
         {
+            var therapy = timeline.SnapshotAt(t);
             if (settled is null)
-                return Calculated(t);
-            var (known, value) = settled.At(t, time, snapshot, instant => Calculated(instant) is var a ? (a.IobKnown, a.Value) : default);
+                return Calculated(t, therapy);
+            var (known, value) = settled.At(t, time, therapy, () => Calculated(t, therapy) is var a ? (a.IobKnown, a.Value) : default);
             return new InsulinActivity(known, value);
         }
 
-        InsulinActivity Calculated(long t) =>
-            ActivityOf(iobCalculator.FromBoluses(boluses ?? [], snapshot, t, deliveredUntil: time))
-            + ActivityOf(iobCalculator.FromTempBasals(tempBasals ?? [], snapshot, scheduledUnder, t, deliveredUntil: time));
+        InsulinActivity Calculated(long t, TherapySnapshot therapy) =>
+            ActivityOf(iobCalculator.FromBoluses(boluses ?? [], therapy, t, deliveredUntil: time))
+            + ActivityOf(iobCalculator.FromTempBasals(tempBasals ?? [], therapy, scheduledUnder, t, deliveredUntil: time));
 
         var acc = new Accumulator();
         var missing = new SortedSet<MissingTherapySetting>();
@@ -190,15 +191,16 @@ public class CobCalculator(
             if (!IsOnBoard(carbIntake, time))
                 continue;
             var recent = IsRecent(carbIntake, time);
-            if (snapshot.CarbsPerHour is not { } profileRate || missing.Count > 0)
+            var atCarbs = timeline.SnapshotAt(carbIntake.Mills);
+            if (atCarbs.CarbsPerHour is not { } profileRate || missing.Count > 0)
             {
                 if (!recent)
                     continue;
-                if (snapshot.CarbsPerHour is null)
+                if (atCarbs.CarbsPerHour is null)
                     missing.Add(MissingTherapySetting.AbsorptionRate);
-                if (snapshot.CarbRatioAt(carbIntake.Mills) is null)
+                if (atCarbs.CarbRatioAt(carbIntake.Mills) is null)
                     missing.Add(MissingTherapySetting.CarbRatio);
-                if (snapshot.FindSensitivityAt(carbIntake.Mills) is not null && !ActivityAt(carbIntake.Mills).IobKnown)
+                if (atCarbs.FindSensitivityAt(carbIntake.Mills) is not null && !ActivityAt(carbIntake.Mills).IobKnown)
                     missing.Add(MissingTherapySetting.InsulinActionTime);
                 continue;
             }
@@ -208,8 +210,8 @@ public class CobCalculator(
             var (cCalc, decaysInHr) = step;
             if (decaysInHr > -10)
             {
-                var carbRatio = snapshot.CarbRatioAt(carbIntake.Mills);
-                var sens = snapshot.FindSensitivityAt(carbIntake.Mills);
+                var carbRatio = atCarbs.CarbRatioAt(carbIntake.Mills);
+                var sens = atCarbs.FindSensitivityAt(carbIntake.Mills);
                 InsulinActivity? actStart = sens is null ? null : ActivityAt(acc.LastDecayedBy);
                 InsulinActivity? actEnd = sens is null ? null : ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
                 if (!Known(recent || decaysInHr > 0 ? missing : [], carbRatio, actStart, actEnd))
@@ -232,7 +234,8 @@ public class CobCalculator(
         if (missing.Count > 0)
             return Unknown(onUnknown, missing);
 
-        return ToResult(acc, snapshot.FindSensitivityAt(time), snapshot.CarbRatioAt(time), snapshot.CarbsPerHour);
+        var now = timeline.SnapshotAt(time);
+        return ToResult(acc, now.FindSensitivityAt(time), now.CarbRatioAt(time), now.CarbsPerHour);
     }
 
     #region Private Helpers

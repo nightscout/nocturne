@@ -67,6 +67,30 @@ public class IobCobSeriesTickTests
     }
 
     [Fact]
+    public void ALongerActionTimeThatEndedBeforeTheFirstTick_ChangesNoLaterTick()
+    {
+        var first = Now - 23 * Hour;
+        var longer = new TherapySnapshot(14, 30, null, null, 0, [new ScheduleEntry { TimeAsSeconds = 0, Value = 50 }],
+            [new ScheduleEntry { TimeAsSeconds = 0, Value = 20 }]);
+        var timeline = new TherapyTimeline(
+            [new TherapySegment(Now - 48 * Hour, first - 5 * Minute, longer), new TherapySegment(first - 5 * Minute, Now + 24 * Hour, Therapy)]);
+        // The oldest meal ends hours later, and a bolus leaves the look-back while it is still in it. The delay is in whole
+        // minutes, so the doses are large.
+        List<CarbIntake> meals = [.. Enumerable.Range(18, 28).Select(h => Carbs(Now - h * Hour, 200))];
+        List<Bolus> boluses = [.. Enumerable.Range(18, 29).Select(h => new Bolus { Timestamp = At(Now - h * Hour - 30 * Minute), Insulin = 20 })];
+
+        foreach (var tick in IobCobSeries.Build(
+                     _iob, _cob, boluses, meals, [], PumpSuspensions.None, timeline, Scheduled(), null, first, Now, Now, 20 * Minute))
+        {
+            var alone = _cob.FromCarbIntakes(
+                [.. meals.Where(c => c.Mills >= tick.Mills - 24 * Hour && c.Mills <= tick.Mills)],
+                [.. boluses.Where(b => b.Mills >= tick.Mills - 24 * Hour && b.Mills <= tick.Mills)],
+                null, timeline, (_, _) => null, tick.Mills);
+            Assert.Equal(alone?.Cob ?? 0, tick.Cob!.Value, 9);
+        }
+    }
+
+    [Fact]
     public void ATick_CountsNoCarbsEatenMoreThanADayBeforeIt()
     {
         // 900 g at 30 g/h last over thirty hours.

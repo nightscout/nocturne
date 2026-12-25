@@ -50,7 +50,7 @@ public interface ICobCalculator
 
     /// <summary>
     /// Async-free overload for the chart COB tick loop. Resolves carb absorption, sensitivity and
-    /// carb ratio from the in-memory <paramref name="snapshot"/>, and derives insulin activity for
+    /// carb ratio from the in-memory <paramref name="timeline"/>, and derives insulin activity for
     /// the dynamic carb-delay calculation from the boluses and net basal via the snapshot-based IOB
     /// path, so no profile resolver or device-snapshot DB query is issued per carb per tick. See
     /// IobCobSeries. Null as for <see cref="CalculateTotalAsync"/>.
@@ -59,7 +59,10 @@ public interface ICobCalculator
     /// <param name="scheduledUnder">As for <see cref="IIobCalculator.FromTempBasals"/>.</param>
     /// <param name="carbIntakes">Carb intakes that may still be absorbing at <paramref name="time"/>.</param>
     /// <param name="boluses">Boluses that set the insulin activity behind the carb delay; null for none.</param>
-    /// <param name="snapshot">The therapy settings in force at <paramref name="time"/>.</param>
+    /// <param name="timeline">
+    /// The therapy settings over time. Each carb entry absorbs by those in force when it was eaten, insulin acts by
+    /// those in force when it acts, and the carb impact is read by those at <paramref name="time"/>.
+    /// </param>
     /// <param name="time">The instant COB is read at, in Unix milliseconds.</param>
     /// <param name="onUnknown">Called, when the result is null, with every setting that made it so.</param>
     /// <param name="settled">Shared by the ticks of one series, over the same insulin; null calculates every activity.</param>
@@ -67,7 +70,7 @@ public interface ICobCalculator
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
-        TherapySnapshot snapshot,
+        TherapyTimeline timeline,
         Func<TempBasal, long, double?> scheduledUnder,
         long time,
         Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,

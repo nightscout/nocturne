@@ -133,7 +133,7 @@ public static class ObservedIsf
             return (null, SettingsEvidenceRule.NotAboveTarget);
         if (!SettingsEvidenceCalculator.Stable(beforeGlucose, startGlucose))
             return (null, SettingsEvidenceRule.StartUnstable);
-        if (context.Series.IobAt(start - 1) is not { } iobBefore)
+        if (context.Series.IobBefore(start) is not { } iobBefore)
             return (null, SettingsEvidenceRule.IobUnknown);
         if (Math.Abs(iobBefore) > MaxIobShareOfBolus * units)
             return (null, SettingsEvidenceRule.IobAtBolus);

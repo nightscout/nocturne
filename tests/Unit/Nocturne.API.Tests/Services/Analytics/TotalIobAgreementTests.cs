@@ -402,6 +402,18 @@ public class TotalIobAgreementTests
     }
 
     [Fact]
+    public async Task WithNoTreatmentAndNoDevice_TheAlertsReadNoTotalAsTheDisplaysDo()
+    {
+        _noTreatments = true;
+
+        var reading = await Reader(ReadingMills).ReadTotalAsync(ReadingMills, live: false);
+
+        reading.Iob.Iob.Should().Be(0, "the calculator counts nothing");
+        reading.HasIob.Should().BeFalse();
+        (await AlertsAsync()).Should().BeNull();
+    }
+
+    [Fact]
     public async Task APumpOnlyInstant_EveryReaderReportsThePumpTotal()
     {
         PumpReports(iob: 0.777, minutesBefore: 3);

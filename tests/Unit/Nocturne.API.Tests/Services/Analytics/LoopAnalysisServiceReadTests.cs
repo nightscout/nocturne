@@ -44,6 +44,7 @@ public class LoopAnalysisServiceReadTests
     private readonly List<StateSpan> _pumpModeSpans = [];
     private readonly List<StateSpan> _loopSuspensions = [];
     private readonly List<long> _timelineStarts = [];
+    private readonly List<long> _timelineEnds = [];
     private readonly Mock<ISleepSessionRepository> _sleep = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IStatisticsService> _statistics = new();
@@ -102,7 +103,11 @@ public class LoopAnalysisServiceReadTests
         var timeline = new Mock<ITherapyTimelineResolver>();
         timeline
             .Setup(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Callback((long from, long _, string? _, CancellationToken _) => _timelineStarts.Add(from))
+            .Callback((long from, long to, string? _, CancellationToken _) =>
+            {
+                _timelineStarts.Add(from);
+                _timelineEnds.Add(to);
+            })
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, long.MaxValue,
                     new TherapySnapshot(5.0, 30.0,
@@ -316,6 +321,9 @@ public class LoopAnalysisServiceReadTests
 
         _timelineStarts.Should().NotBeEmpty().And.OnlyContain(start =>
             start == new DateTimeOffset(From.AddHours(-24)).ToUnixTimeMilliseconds());
+        _timelineEnds.Should().OnlyContain(
+            end => end > new DateTimeOffset(To).ToUnixTimeMilliseconds() + DailyProfileCalculator.ActingMs / 2,
+            "carbs still absorbing at the last tick read the settings in force later");
     }
 
     [Fact]

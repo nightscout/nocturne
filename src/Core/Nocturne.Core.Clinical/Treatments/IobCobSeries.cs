@@ -56,8 +56,8 @@ public static class IobCobSeries
     private const long InsulinLookbackMs = IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 
     /// <param name="suspensions">Read beside the temp basals; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
-    /// <param name="timeline">Covers at least <c>[startTime - DIA, endTime + 1)</c>.</param>
-    /// <param name="scheduled">Over the same time as <paramref name="timeline"/>: it is read under every chunk of temp basal still on board at a tick.</param>
+    /// <param name="timeline">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.TimelineEnd"/>: insulin on board reads it at the tick, and carbs on board as <see cref="ICobCalculator.FromCarbIntakes"/> says.</param>
+    /// <param name="scheduled">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.ScheduleEnd"/>: it is read under every chunk of temp basal still on board at a tick.</param>
     /// <param name="deviceReadings">The APS and pump snapshots from <see cref="DeviceReportedValues.RecencyThresholdMs"/> before <paramref name="startTime"/>; null for none.</param>
     /// <param name="nowMills">The present. A temp basal or suspension still running stops at it or at <paramref name="endTime"/>; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <returns>One tick at <paramref name="startTime"/> and every <paramref name="intervalMs"/> after it, up to and including <paramref name="endTime"/>.</returns>
@@ -104,8 +104,9 @@ public static class IobCobSeries
         var sortedTempBasals = StatisticsService.ClipOverlappingTempBasals(tempBasals ?? [], suspensions, Math.Min(endTime, nowMills));
 
         const double actingHours = DailyProfileCalculator.ActingMs / 3_600_000.0;
+        // Also from before the first tick: the carb delay reads the insulin activity then.
         var diaHours = timeline.Segments
-            .Where(s => s.EndMills > startTime && s.StartMills <= endTime)
+            .Where(s => s.StartMills <= endTime)
             .Select(s => s.Snapshot.Dia ?? actingHours)
             .DefaultIfEmpty(timeline.SnapshotAt(endTime).Dia ?? actingHours)
             .Max();
@@ -207,7 +208,7 @@ public static class IobCobSeries
                         basalHi > carbBasalLo
                             ? sortedTempBasals.GetRange(carbBasalLo, basalHi - carbBasalLo)
                             : null,
-                        snapshot,
+                        timeline,
                         scheduled.Under,
                         t,
                         missing => cobMissingSettings = missing,
