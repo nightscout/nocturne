@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Queries;
@@ -1770,6 +1771,32 @@ internal static class LegacyTreatmentTables
                 .. written.OfType<BolusCalculation>()
                     .Select(c => new FetchedRecord(KeyedTableOf<BolusCalculation>(), c, c.Id, c.CreatedAt, c.ModifiedAt)),
             ]);
+    }
+
+    /// <summary>
+    /// The treatments <paramref name="stored"/> holds, each as reads would serve it with no copy beside it, without its
+    /// notes. A Note is one only when its treatment wrote nothing else.
+    /// </summary>
+    internal static List<Treatment> ProjectStored(StoredTreatmentRecords stored)
+    {
+        var treatments = new List<Treatment>();
+        foreach (var written in stored.Records.GroupBy(record => record.LegacyId ?? record.Id.ToString(), StringComparer.Ordinal))
+        {
+            var apart = written.All(record => record is Note);
+            var dosed = written.Any(record => record is Bolus or CarbIntake);
+            treatments.AddRange(Assemble(
+                Fetched(written.Where(record => record is Note ? apart : !(dosed && record is BolusCalculation))),
+                CarbFoodIndex.Empty,
+                calculations: dosed ? Fetched(written.OfType<BolusCalculation>()) : []));
+        }
+
+        foreach (var span in stored.Spans)
+        {
+            var table = StateSpanTables.Single(t => t.Category == span.Category);
+            treatments.Add(table.Project(StateSpanMapper.ToEntity(span), CarbFoodIndex.Empty));
+        }
+
+        return treatments;
     }
 
     /// <summary>

@@ -164,6 +164,40 @@ public class DecomposedTreatmentKeysTests : IDisposable
         ]);
     }
 
+    [Fact]
+    public async Task TheLiveRecordsAndSpansOfTheTenantAtEachTimeAreReadWithHiddenCopies()
+    {
+        static DateTime At(int minutes) => Stamp.AddMinutes(minutes);
+        var bolus = Bolus("bolus", Uploader);
+        var copy = Bolus("copy", Uploader);
+        copy.IsDuplicate = true;
+        var tempBasal = new TempBasalEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = At(1),
+            Rate = 1,
+            DataSource = Uploader,
+            LegacyId = "temp-basal",
+            Origin = "Manual",
+        };
+        var span = Override("span", Uploader);
+        span.StartTimestamp = At(2);
+        var unasked = Bolus("unasked", Uploader);
+        unasked.Timestamp = At(3);
+        await StoreAsync(_tenant, bolus, copy, tempBasal, span, unasked);
+        var deleted = Bolus("deleted", Uploader);
+        deleted.Timestamp = At(4);
+        await DeleteAsync(_tenant, deleted, byUser: false);
+        var theirs = Bolus("theirs", Uploader);
+        theirs.Timestamp = At(5);
+        await StoreAsync(_otherTenant, theirs);
+
+        var stored = await Keys(_tenant).GetStoredAtAsync([At(0), At(1), At(2), At(4), At(5), At(6)]);
+
+        stored.Records.Select(r => r.LegacyId).Should().BeEquivalentTo("bolus", "copy", "temp-basal");
+        stored.Spans.Select(s => s.OriginalId).Should().Equal("span");
+    }
+
     private static RecreationBlockEntity Block(string table, string legacyId) => new()
     {
         RecordTable = table,
