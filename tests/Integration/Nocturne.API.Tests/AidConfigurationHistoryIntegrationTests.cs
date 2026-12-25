@@ -159,8 +159,12 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
 
     private static JsonObject Configuration(string version) => new()
     {
-        ["aps"] = "SMB", ["apsConfiguration"] = new JsonObject { ["openapsmb_max_iob"] = 7.5, ["unlisted"] = 1 },
-        ["insulin"] = 5, ["sensitivity"] = 2, ["pump"] = "Dana-i", ["version"] = version,
+        ["aps"] = "SMB",
+        ["apsConfiguration"] = new JsonObject { ["openapsmb_max_iob"] = 7.5, ["unlisted"] = 1 },
+        ["insulin"] = 5,
+        ["sensitivity"] = 2,
+        ["pump"] = "Dana-i",
+        ["version"] = version,
     };
 
     private async Task<string> PostStatusAsync(int hour, JsonObject? configuration, string? sentAs = null)
@@ -169,8 +173,12 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
         var id = sentAs ?? Guid.NewGuid().ToString("N")[..24];
         var status = new JsonObject
         {
-            ["_id"] = id, ["app"] = "AAPS", ["device"] = "openaps://phone", ["date"] = at.ToUnixTimeMilliseconds(),
-            ["created_at"] = at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"), ["uploaderBattery"] = 80,
+            ["_id"] = id,
+            ["app"] = "AAPS",
+            ["device"] = "openaps://phone",
+            ["date"] = at.ToUnixTimeMilliseconds(),
+            ["created_at"] = at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            ["uploaderBattery"] = 80,
         };
         if (configuration is not null)
             status["configuration"] = configuration;
@@ -183,7 +191,9 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
         signedAt = _now.AddHours(hour).ToUnixTimeMilliseconds(),
         runningConfig = new
         {
-            version = "4.0.0", pump, pairedClients = clients,
+            version = "4.0.0",
+            pump,
+            pairedClients = clients,
             syncedPrefs = new { active_plugin_aps = "OpenAPSSMBPlugin", openapsmb_max_iob = 7.5 },
         },
     });
@@ -195,8 +205,12 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
 
     private JsonObject Document(string signed) => new()
     {
-        ["date"] = _now.AddDays(-9).ToUnixTimeMilliseconds(), ["app"] = "AAPS", ["device"] = "phone", ["schemaVersion"] = 2,
-        ["signed"] = signed, ["signature"] = Guid.NewGuid().ToString(),
+        ["date"] = _now.AddDays(-9).ToUnixTimeMilliseconds(),
+        ["app"] = "AAPS",
+        ["device"] = "phone",
+        ["schemaVersion"] = 2,
+        ["signed"] = signed,
+        ["signature"] = Guid.NewGuid().ToString(),
     };
 
     private async Task ClearHistoryAsync()
