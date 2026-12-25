@@ -513,8 +513,8 @@ export class RealtimeStore {
   private static readonly FOREGROUND_POLL_MS = 60_000; // re-check staleness every 60s while visible
   private static readonly DATA_STALE_MS = 5 * 60_000;
   /**
-   * On a page that {@link learnsByReading}, every which foreground read is whole, for the rows
-   * stored late, edited or deleted.
+   * On a page that {@link learnsByReading}, one foreground read in this many is whole: only that one
+   * finds a row stored late, edited or deleted.
    */
   private static readonly WHOLE_READ_EVERY = 5;
   private partialReads = 0;
