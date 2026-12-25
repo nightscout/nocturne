@@ -2,7 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -59,6 +64,75 @@ public class CountIntegrationTests : ApiIntegrationTestBase
         await SeedEntriesAsync();
 
         (await GetRawAsync("/api/v1/count/entries/where?find[type]=cal")).Should().Be("[]");
+    }
+
+    /// <summary>Each type from two sources and the demo service, where the two sgv streams report the same slots.</summary>
+    private async Task SeedTwoStreamsAndDemoAsync()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        foreach (var (source, readings) in new[] { (DataSources.DexcomConnector, 3), (DataSources.LibreConnector, 3), (DataSources.DemoService, 2) })
+        {
+            for (var i = 0; i < readings; i++)
+            {
+                var time = at.AddMinutes(-5 * i);
+                db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = time, Mgdl = 120 + i, DataSource = source });
+                db.MeterGlucose.Add(new MeterGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = time, Mgdl = 130 + i, DataSource = source });
+                db.Calibrations.Add(new CalibrationEntity { Id = Guid.CreateVersion7(), Timestamp = time, Slope = 1 + i, DataSource = source });
+            }
+        }
+
+        await db.SaveChangesAsync();
+        using var scope = Fixture.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(
+            new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false));
+        await scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>().RecomputeStreamsAsync(stampPromoted: false);
+    }
+
+    [Theory]
+    [InlineData("sgv", 3)]
+    [InlineData("mbg", 6)]
+    [InlineData("cal", 6)]
+    [InlineData(null, 15)]
+    public async Task CountEntries_WithTwoStreamsAndDemoReadings_IsTheListLength(string? type, int expected)
+    {
+        await SeedTwoStreamsAndDemoAsync();
+
+        await ShouldCountWhatIsListedAsync(type, expected);
+    }
+
+    [Theory]
+    [InlineData("sgv", 2)]
+    [InlineData("mbg", 2)]
+    [InlineData("cal", 2)]
+    [InlineData(null, 6)]
+    public async Task CountEntries_InDemoMode_IsTheListLength(string? type, int expected)
+    {
+        await SeedTwoStreamsAndDemoAsync();
+        var original = Fixture.DemoModeService.IsEnabled;
+        try
+        {
+            Fixture.DemoModeService.IsEnabled = true;
+            await ShouldCountWhatIsListedAsync(type, expected);
+        }
+        finally
+        {
+            Fixture.DemoModeService.IsEnabled = original;
+        }
+    }
+
+    /// <summary>The list, the count of its range and the count with a condition on a field every entry meets are one number.</summary>
+    private async Task ShouldCountWhatIsListedAsync(string? type, int expected)
+    {
+        var find = $"find[date][$gte]={DateTimeOffset.UtcNow.AddHours(-3).ToUnixTimeMilliseconds()}"
+            + (type is null ? "" : $"&find[type]={type}");
+
+        (await GetRowsAsync($"/api/v1/entries.json?count=100&{find}")).Should().HaveCount(expected);
+        foreach (var condition in new[] { "", "&find[device][$ne]=none" })
+        {
+            (await GetRowsAsync($"/api/v1/count/entries/where?{find}{condition}"))
+                .Should().ContainSingle().Which.GetProperty("count").GetInt64().Should().Be(expected, condition);
+        }
     }
 
     [Fact]

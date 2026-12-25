@@ -118,6 +118,64 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         AmountOf(collection, await ReadAsync($"{collection}/{id}")).Should().Be(2);
     }
 
+    /// <summary>Treatments whose dose is stored beside a record of their event type, and served as a meal.</summary>
+    public static TheoryData<string, string, bool> TreatmentsWithADose()
+    {
+        var data = new TheoryData<string, string, bool>();
+        foreach (var (eventType, fields) in new[]
+                 {
+                     ("Exercise", "{}"),
+                     ("Temporary Override", "{}"),
+                     ("Temporary Target", """{"targetTop":120,"targetBottom":100,"units":"mg/dl"}"""),
+                     ("OpenAPS Offline", "{}"),
+                     ("BG Check", """{"glucose":120,"glucoseType":"Finger","units":"mg/dl"}"""),
+                     ("Site Change", "{}"),
+                     ("Note", "{}"),
+                     ("Announcement", "{}"),
+                     ("Bolus Wizard", "{}"),
+                     ("Temp Basal", """{"absolute":0.5}"""),
+                     ("Profile Switch", """{"profile":"Day"}"""),
+                 })
+        {
+            data.Add(eventType, fields, true);
+            data.Add(eventType, fields, false);
+        }
+
+        return data;
+    }
+
+    private JsonObject WithADose(string eventType, string fields, bool identified)
+    {
+        var document = JsonNode.Parse(fields)!.AsObject();
+        (document["eventType"], document["insulin"], document["carbs"], document["duration"]) = (eventType, 2.5, 30, 45);
+        (document["notes"], document["date"], document["utcOffset"], document["app"], document["device"]) = ("Run", _at, 0, "it", _device);
+        if (identified)
+            document["identifier"] = _device[3..27];
+        return document;
+    }
+
+    private async Task<(double Insulin, double Carbs, int Treatments)> TotalsAsync()
+    {
+        var served = (await ReadAsync($"treatments?date$eq={_at}")).AsArray();
+        Output.WriteLine(served.ToJsonString());
+        return (served.Sum(t => t!["insulin"]?.GetValue<double>() ?? 0), served.Sum(t => t!["carbs"]?.GetValue<double>() ?? 0), served.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(TreatmentsWithADose))]
+    public async Task A_treatment_with_a_dose_sent_again_is_the_stored_one(string eventType, string fields, bool identified)
+    {
+        var id = await CreateAsync("treatments", WithADose(eventType, fields, identified));
+        var before = await TotalsAsync();
+
+        ShouldHaveReplaced(await SendAsync(HttpMethod.Post, "treatments", WithADose(eventType, fields, identified)), "treatments", id);
+        (await TotalsAsync()).Should().Be(before);
+
+        var put = await SendAsync(HttpMethod.Put, $"treatments/{id}", WithADose(eventType, fields, identified));
+        put.Status.Should().Be(HttpStatusCode.OK, put.Body.ToJsonString());
+        (await TotalsAsync()).Should().Be(before);
+    }
+
     [Theory]
     [InlineData("entries")]
     [InlineData("treatments")]

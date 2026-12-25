@@ -130,7 +130,7 @@ public class V3CreateResponseTests
         var result = await controller.CreateEntry(new Entry { Id = SubmittedId, Type = "sgv", Sgv = 120, Mills = SrvModified });
 
         AssertDeduplicated(result, controller, written: true);
-        service.Verify(s => s.UpdateEntryAsync(StoredId, It.IsAny<Entry>(), It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(s => s.ReplaceEntryAsync(StoredId, It.IsAny<Entry>(), It.IsAny<CancellationToken>()), Times.Once);
         service.Verify(
             s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);

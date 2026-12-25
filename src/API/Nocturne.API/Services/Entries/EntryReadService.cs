@@ -212,10 +212,20 @@ internal class EntryReadService : IEntryStore
             : null;
     }
 
-    private async Task<Entry?> ProjectAsync(IV4Record? stored, CancellationToken ct) => stored switch
+    /// <inheritdoc />
+    public async Task<EditedEntry?> GetUploadAsync(string id, CancellationToken ct = default) =>
+        await GetNamedByIdAsync(id, ct) is { } named && ProjectStored(named) is { } entry
+            ? new EditedEntry(entry, named, Primary: null)
+            : null;
+
+    private async Task<Entry?> ProjectAsync(IV4Record? stored, CancellationToken ct) =>
+        stored is SensorGlucose sg && sg.IsTrusted() && await _sgRepo.GetServedForEntriesAsync(sg, ct) is { } served
+            ? EntryProjection.FromSensorGlucose(served)
+            : ProjectStored(stored);
+
+    private static Entry? ProjectStored(IV4Record? stored) => stored switch
     {
-        SensorGlucose sg when sg.IsTrusted() =>
-            EntryProjection.FromSensorGlucose(await _sgRepo.GetServedForEntriesAsync(sg, ct) ?? sg),
+        SensorGlucose sg when sg.IsTrusted() => EntryProjection.FromSensorGlucose(sg),
         MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
         Calibration cal => EntryProjection.FromCalibration(cal),
         _ => null,
@@ -420,20 +430,36 @@ internal class EntryReadService : IEntryStore
 
         return effectiveType switch
         {
-            "sgv" => await _sgRepo.CountForEntriesAsync(from, to, ct),
-            "mbg" => await _mgRepo.CountAsync(from, to, null, null, ct),
-            "cal" => await _calRepo.CountAsync(from, to, null, null, ct),
-            null or "" => await CountAllTypesAsync(from, to, ct),
+            "sgv" => await CountSgvAsync(from, to, ct),
+            "mbg" => await CountShownAsync(_mgRepo, from, to, ct),
+            "cal" => await CountShownAsync(_calRepo, from, to, ct),
+            null or "" => await CountSgvAsync(from, to, ct)
+                + await CountShownAsync(_mgRepo, from, to, ct)
+                + await CountShownAsync(_calRepo, from, to, ct),
             _ => 0,
         };
     }
 
-    private async Task<long> CountAllTypesAsync(DateTime? from, DateTime? to, CancellationToken ct)
+    /// <summary>How many sgvs a list of the window serves (<see cref="ReadCanonicalSgvAsync"/>).</summary>
+    private async Task<long> CountSgvAsync(DateTime? from, DateTime? to, CancellationToken ct)
     {
-        var sgCount = await _sgRepo.CountForEntriesAsync(from, to, ct);
-        var mgCount = await _mgRepo.CountAsync(from, to, null, null, ct);
-        var calCount = await _calRepo.CountAsync(from, to, null, null, ct);
-        return sgCount + mgCount + calCount;
+        var (source, excludeDemo) = ResolveDemoFilter();
+        return await _sgRepo.CountForEntriesAsync(from, to, source, Canonical(excludeDemo), ct);
+    }
+
+    /// <summary>How many records of <paramref name="records"/> a list of the window serves (<see cref="ResolveDemoFilter"/>).</summary>
+    private async Task<long> CountShownAsync<T>(IV4Repository<T> records, DateTime? from, DateTime? to, CancellationToken ct)
+        where T : class, IV4Record
+    {
+        var (source, excludeDemo) = ResolveDemoFilter();
+        long count = await records.CountAsync(from, to, device: null, source, ct);
+        if (excludeDemo)
+        {
+            foreach (var hidden in DataSources.EphemeralSources)
+                count -= await records.CountAsync(from, to, device: null, hidden, ct);
+        }
+
+        return count;
     }
 
     /// <summary>

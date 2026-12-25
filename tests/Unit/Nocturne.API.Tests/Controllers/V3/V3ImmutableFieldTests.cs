@@ -403,6 +403,7 @@ public class V3ImmutableFieldTests
         };
         _entries.Setup(s => s.CheckForDuplicateEntryAsync(device, "sgv", At, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.GetEntryByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _entries.Setup(s => s.GetUploadedEntryAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.PatchEntryAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.UpdateEntryAsync(Id, It.IsAny<Entry>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         var documents = new Mock<IDocumentProcessingService>();
