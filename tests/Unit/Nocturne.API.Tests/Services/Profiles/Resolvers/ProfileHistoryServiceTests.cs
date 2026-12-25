@@ -670,6 +670,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         var lanes = await Service().GetLanesAsync(From, To, loop: false, temporaryTargets: false);
 
         lanes.Targets.Select(t => (t.StartMills, t.EndMills, t.Value, t.High)).Should().Equal(
-            (From, From + 12 * Hour - HalfMinute, 90, 110), (From + 12 * Hour - HalfMinute, To, 90, 140));
+            (From, From + 12 * Hour - HalfMinute, 90, 110), (From + 12 * Hour - HalfMinute, To - HalfMinute, 90, 140),
+            (To - HalfMinute, To, 90, 110));
     }
 }

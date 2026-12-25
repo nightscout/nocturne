@@ -88,7 +88,7 @@ public class ProfileSwitchReadingIntegrationTests : ApiIntegrationTestBase
         {
             ["eventType"] = "Profile Switch",
             ["created_at"] = Iso(now.AddHours(-3)),
-            ["enteredBy"] = "openaps://AndroidAPS",
+            ["enteredBy"] = upload == Upload.ProfileJson ? "openaps://AndroidAPS" : "careportal",
             ["profile"] = "Hourly",
             ["percentage"] = 150,
             ["timeshift"] = upload == Upload.ProfileJson ? 7_200_000 : 2,
