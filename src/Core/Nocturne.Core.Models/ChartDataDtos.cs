@@ -218,6 +218,11 @@ public class TimeSeriesPoint
 
     /// <summary>Null while the value is unknown, which the chart draws as a gap.</summary>
     public double? Value { get; set; }
+
+    /// <summary>
+    /// As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false for carbs, and for insulin a device reported.
+    /// </summary>
+    public bool ExtendedBolusCountedWhole { get; set; }
 }
 
 /// <summary>
@@ -246,6 +251,11 @@ public class BasalPoint
     /// basal, which <see cref="FillColor"/> then colors; <c>null</c> where there is none.
     /// </summary>
     public double? ExtendedBolusRate { get; set; }
+
+    /// <summary><see cref="TempBasal.IsMomentary"/> of the temp basal delivered here.</summary>
+    [JsonIgnore]
+    public bool IsMomentary { get; set; }
+
     public BasalDeliveryOrigin Origin { get; set; }
     public ChartColor FillColor { get; set; }
     public ChartColor StrokeColor { get; set; }

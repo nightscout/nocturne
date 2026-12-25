@@ -23,7 +23,7 @@
     type StaticKeyItem,
   } from "../report/static/StaticFrame.svelte";
   import { glucoseLinePath, markerPath } from "../report/static/static-marks.js";
-  import { glucoseMarks, pointsFit } from "../view/glucose-runs.js";
+  import { dotScale, loneRunPoints, pointsFit } from "../view/glucose-runs.js";
 
   interface Props {
     still: StaticRender;
@@ -34,6 +34,8 @@
     format: ChartFormat;
     lineColorMode: LineColorMode;
   }
+
+  const DOT_RADIUS = 3;
 
   let { still, view, thresholds, glucoseUnits, labels, format, lineColorMode }: Props = $props();
 
@@ -124,8 +126,8 @@
       const x0 = xScale(new Date(point.timestamp ?? 0));
       const x1 = xScale(new Date(until));
       for (const { from, to, fillColor } of basalLayers(point)) {
-        const top = (from / maxRate) * (lane - 4);
-        const bottom = (to / maxRate) * (lane - 4);
+        const top = Math.min(from / maxRate, 1) * (lane - 4);
+        const bottom = Math.min(to / maxRate, 1) * (lane - 4);
         steps.push({
           path: `M${x0},${top} L${x1},${top} L${x1},${bottom} L${x0},${bottom} Z`,
           fill: paint(theme, fillColor),
@@ -265,13 +267,19 @@
         strokeWidth={2}
         fill="none"
       />
-      {@const points = glucoseMarks(glucose, pointsFit(glucose.length, chart.width)).dots}
+      {@const points = pointsFit(glucose.length, chart.width)
+        ? glucose
+        : loneRunPoints(
+            glucose,
+            (d) => d.sgv,
+            dotScale(domain[0], domain[1], chart.width, DOT_RADIUS)
+          )}
       {#if points.length > 0}
         <Circle
           data={points}
           cx={(d: GlucosePoint) => d.time}
           cy={(d: GlucosePoint) => d.sgv}
-          r={3}
+          r={DOT_RADIUS}
           fill={(d: GlucosePoint) => pointFill(d.sgv)}
         />
       {/if}
@@ -280,7 +288,7 @@
           data={invalid}
           cx={(d: GlucosePoint) => d.time}
           cy={(d: GlucosePoint) => d.sgv}
-          r={3}
+          r={DOT_RADIUS}
           fill={paint(theme, "var(--muted-foreground)")}
           stroke={paint(theme, "var(--foreground)")}
           strokeWidth={1}

@@ -1,6 +1,7 @@
 import type { StateAdapter } from "chat";
 import type { ChatSendFailure } from "@nocturne/api-client";
 import { WhatsAppApiError } from "@chat-adapter/whatsapp";
+import type { GlucoseUnitLabel } from "../lib/reader-display.js";
 
 /**
  * Meta delivers a free-form message only within 24 hours of the user's last message to the business
@@ -54,6 +55,8 @@ export interface SentAlert {
    * state holds no health data.
    */
   fallback?: boolean;
+  /** The units the recipient reads, which that payload does not say. */
+  unit?: GlucoseUnitLabel;
 }
 
 const inboundKey = (threadId: string) => `nocturne:whatsapp:last-inbound:${threadId}`;

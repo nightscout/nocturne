@@ -7,6 +7,7 @@ import BarChart3 from "@lucide/svelte/icons/chart-column";
 import BatteryFull from "@lucide/svelte/icons/battery-full";
 import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
 import Calendar from "@lucide/svelte/icons/calendar";
+import ChartColumnStacked from "@lucide/svelte/icons/chart-column-stacked";
 import ChartLine from "@lucide/svelte/icons/chart-line";
 import CalendarDays from "@lucide/svelte/icons/calendar-days";
 import Clock from "@lucide/svelte/icons/clock";
@@ -100,6 +101,7 @@ const ENGLISH_REPORT_KEYWORDS = {
   dataQuality: ["compression", "signal", "sensor", "rejected uploads"],
   ehba1c: ["a1c", "hba1c", "glycated hemoglobin"],
   custom: ["custom", "saved", "builder", "report builder"],
+  trends: ["time in range", "tir", "cv", "sd", "weekly", "monthly"],
   yearOverview: ["annual", "yearly", "12 month", "heatmap"],
   readings: ["glucose readings", "blood sugar", "log", "history"],
   dayInReview: ["daily", "today", "yesterday"],
@@ -155,6 +157,8 @@ export function reportKeywordWords(): Record<ReportKeywordKey, string[]> {
     ehba1c: ["a1c", "hba1c", "glycated hemoglobin"],
     // @wc-include
     custom: ["custom", "saved", "builder", "report builder"],
+    // @wc-include
+    trends: ["time in range", "TIR", "CV", "SD", "weekly", "monthly"],
     // @wc-include
     yearOverview: ["annual", "yearly", "12 month", "heatmap"],
     // @wc-include
@@ -305,6 +309,15 @@ export function reportCategories(
       subtitle: "Discover what affects your glucose",
       icon: CalendarDays,
       reports: [
+        {
+          title: "Trends",
+          description: "Time in range and variability by day, week or month, up to 12 months",
+          href: "/reports/trends",
+          keywords: reportKeywords("trends", words),
+          scopes: [READ.glucose, READ.reports],
+          icon: ChartColumnStacked,
+          status: "available",
+        },
         {
           title: "Year overview",
           description: "Multi-year heatmap of your diabetes data",

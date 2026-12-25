@@ -76,6 +76,7 @@ public class WidgetSummaryShareViewTests
 
         ["V4BasalStatus.Rate"] = Treatments,
         ["V4BasalStatus.Origin"] = Treatments,
+        ["V4BasalStatus.IsExtendedBolus"] = Treatments,
         ["V4BasalStatus.ScheduledRate"] = Never,
         ["V4BasalStatus.ProfileName"] = Never,
         ["V4BasalStatus.StartMills"] = Treatments,

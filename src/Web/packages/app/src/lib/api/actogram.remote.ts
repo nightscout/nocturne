@@ -75,6 +75,7 @@ async function readActogram(
     days,
     stepCounts,
     stepDayTotals: data.stepDayTotals ?? {},
+    daysWithUntimedSteps: data.daysWithUntimedSteps ?? [],
     stepSummary: data.stepSummary,
     heartRateSummary: data.heartRateSummary,
     timeZoneUnavailableReason: data.timeZoneUnavailableReason,

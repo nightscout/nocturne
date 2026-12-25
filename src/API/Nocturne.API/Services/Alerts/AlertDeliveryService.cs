@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Constants;
@@ -1152,13 +1153,14 @@ internal sealed class AlertDeliveryService(
         AlertPayload payload,
         CancellationToken ct)
     {
-        if (states.Of(channel) is { IsActive: false, Reason: var reason } verdict)
+        var verdict = states.Of(channel);
+        if (!verdict.IsActive)
         {
             logger.LogInformation(
-                "Delivery {DeliveryId} via {ChannelType} not sent: {Reason}", delivery.Id, delivery.ChannelType, reason);
+                "Delivery {DeliveryId} via {ChannelType} not sent: {Reason}", delivery.Id, delivery.ChannelType, verdict.Reason);
             var held = verdict.State == AlertChannelState.RelayUnavailable;
             return SendOutcome.Failed(
-                reason!,
+                verdict.Reason!,
                 held || verdict.Unknown ? ChatSendFailure.NotSent : ChatSendFailure.Refused,
                 held ? RelayFallbackReasons.Of(verdict.RelayHold)
                     : verdict.Unknown ? RelayFallbackReason.SendFailed
@@ -1182,9 +1184,13 @@ internal sealed class AlertDeliveryService(
 
             case var ch when Providers.ChatBotProvider.SupportedChannelTypes.Contains(ch):
                 if (serviceProvider.GetService<Providers.ChatBotProvider>() is { } chatBotProvider)
+                {
+                    var recipient = await WithProfileAsync(states.RecipientOf(channel), payload, ct);
+                    if (serviceProvider.GetService<ChatDisplays>() is { } displays)
+                        recipient = recipient with { Display = await displays.ResolveAsync(verdict.MemberSubjectId, ct) };
                     await chatBotProvider.SendAsync(
-                        delivery.Id, delivery.ChannelType, delivery.Destination, payload,
-                        await WithProfileAsync(states.RecipientOf(channel), payload, ct), ct);
+                        delivery.Id, delivery.ChannelType, delivery.Destination, payload, recipient, ct);
+                }
                 return SendOutcome.Unsettled;
 
             case ChannelType.HomeAssistant:

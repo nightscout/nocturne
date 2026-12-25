@@ -40,6 +40,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     iobSeries: (data.iobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
       value: p.value ?? null,
+      ...(p.extendedBolusCountedWhole ? { extendedBolusCountedWhole: true } : {}),
     })),
     cobSeries: (data.cobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),

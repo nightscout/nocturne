@@ -4,6 +4,8 @@ import type { BotApiClient, ChatAlertDispatch, ChatRelayNoticeDispatch } from ".
 import { relayNoticeText } from "./relay-notice.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
+import { UNKNOWN_RECIPIENT } from "../lib/missing-setting-text.js";
+import { UNKNOWN_DISPLAY } from "../lib/reader-display.js";
 import { withAlertSend } from "../lib/alert-send.js";
 import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { createLogger } from "../lib/logger.js";
@@ -22,6 +24,9 @@ import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
 import { channelTarget } from "../platforms/registry.js";
 
 const logger = createLogger();
+
+const unitOf = ({ recipient = UNKNOWN_RECIPIENT }: ChatAlertDispatch) =>
+  (recipient.display ?? UNKNOWN_DISPLAY).unit;
 
 type OnOutcome = (report: OutcomeReport) => void;
 
@@ -105,12 +110,15 @@ export class AlertDeliveryHandler {
 
     if (window && sentId) {
       const template = this.whatsapp()?.alertTemplate;
+      const unit = unitOf(event);
       const early = await this.rememberSent(window, sentId, {
         deliveryId,
         tenantSlug: event.tenantSlug,
         threadId,
         sentAt,
-        ...(template && alertTemplateMessage(template, payload) ? { fallback: true } : {}),
+        ...(template && alertTemplateMessage(template, payload, unit)
+          ? { fallback: true, unit }
+          : {}),
       });
       if (early) {
         await window
@@ -230,7 +238,7 @@ export class AlertDeliveryHandler {
   ): Promise<void> {
     const adapter = this.whatsapp();
     const message = adapter?.alertTemplate
-      ? alertTemplateMessage(adapter.alertTemplate, event.payload)
+      ? alertTemplateMessage(adapter.alertTemplate, event.payload, unitOf(event))
       : null;
     if (!adapter || !message) {
       await this.fail(

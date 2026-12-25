@@ -6,6 +6,7 @@ import type {
   ChatRelayNoticeDispatch,
   MetPoint,
 } from "../types.js";
+import { readerDisplay, type ReaderDisplay } from "../lib/reader-display.js";
 
 const field = (source: object, name: string): unknown =>
   name in source ? Reflect.get(source, name) : undefined;
@@ -41,6 +42,14 @@ const asMetBy = (value: unknown): MetPoint[] | undefined =>
         }))
     : undefined;
 
+function asDisplay(value: unknown): ReaderDisplay | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  return readerDisplay({
+    glucoseUnits: asString(field(value, "glucoseUnits")),
+    timeZone: asString(field(value, "timeZone")),
+  });
+}
+
 /** A server that does not send the recipient leaves them unknown, who can change nothing. */
 function asRecipient(value: unknown): AlertRecipient {
   const source = typeof value === "object" && value !== null ? value : {};
@@ -50,6 +59,7 @@ function asRecipient(value: unknown): AlertRecipient {
     hasFullAccess: field(source, "hasFullAccess") === true,
     profileSource: asString(field(source, "profileSource")),
     profileApp: asString(field(source, "profileApp")),
+    display: asDisplay(field(source, "display")),
   };
 }
 
