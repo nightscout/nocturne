@@ -74,6 +74,115 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     }
 
     [Fact]
+    public async Task ARestoreRepeatedOnOneConnection_PlansEveryArrayFilterForItsArray()
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, Groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        Guid[] deleted;
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            await seed.SensorGlucose.Where(g => g.DataSource == "source-a")
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.DeletedAt, DateTime.UtcNow));
+            deleted = await seed.SensorGlucose.IncludingDeleted().Where(g => g.DeletedAt != null).Select(g => g.Id).ToArrayAsync();
+        }
+
+        await EveryArrayIsPlannedForAsync(conn, tenant, async ctx =>
+            (await ctx.RestoreDeletedGroupAsync<SensorGlucoseEntity>(deleted, "SensorGlucose")).Restored.Should().HaveCount(Groups));
+    }
+
+    [Fact]
+    public async Task AFlagRepairRepeatedOnOneConnection_PlansEveryArrayFilterForItsArray()
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, Groups);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        Guid[] copies;
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+            copies = await seed.SensorGlucose.Where(g => g.DataSource == "source-b").Select(g => g.Id).ToArrayAsync();
+
+        await EveryArrayIsPlannedForAsync(conn, tenant, async ctx =>
+            (await DuplicateGroupPrimaries.RepairFlagsAsync(ctx, RecordType.SensorGlucose, copies, default)).Should().Be(Groups));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStreamHistoryWalkPastItsTenthPage_PlansEveryArrayFilterForItsArray(bool stamp)
+    {
+        const int pageSize = 100;
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, Runs * pageSize);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await using var ctx = TestContexts.ContextOver(conn, tenant);
+        await ctx.SensorGlucose.Where(g => g.DataSource == "source-b").ExecuteDeleteAsync();
+        await ctx.SensorGlucose.ExecuteUpdateAsync(s => s.SetProperty(g => g.IsSecondaryStream, true));
+
+        (await GlucoseStreamFlags.RecomputeHistoryAsync(ctx, pageSize, stamp, default)).Should().Be(Runs * pageSize);
+
+        await EveryArrayWasPlannedForAsync(conn);
+    }
+
+    [Fact]
+    public async Task AHardDeletePastItsTenthPage_PlansEveryArrayFilterForItsArray()
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, ArrayFilterPlans.HashedArrayLength);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+
+        await EveryArrayIsPlannedForAsync(conn, tenant, async ctx =>
+            (await ctx.AuditedExecuteDeleteAsync(ctx.SensorGlucose.Where(g => g.DataSource == "source-a"), new TestAuditActor()))
+                .Should().Be(ArrayFilterPlans.HashedArrayLength));
+    }
+
+    [Fact]
+    public async Task AReconcileBatchRepeatedOnOneConnection_PlansEveryArrayFilterForItsArray()
+    {
+        var tenant = Guid.NewGuid();
+        await db.SeedAsync(tenant, ArrayFilterPlans.HashedArrayLength);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        HashSet<Guid> candidates;
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            await seed.SensorGlucose.ExecuteUpdateAsync(s => s.SetProperty(g => g.Mgdl, 100));
+            await seed.LinkedRecords.Where(l => l.DataSource == "source-b").ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.CanonicalId, l => l.RecordId)
+                .SetProperty(l => l.IsPrimary, true));
+            candidates = [.. await seed.LinkedRecords.Select(l => l.CanonicalId).ToListAsync()];
+        }
+
+        await EveryArrayIsPlannedForAsync(conn, tenant, async ctx =>
+            (await DeduplicationModules.Reconciler(ctx.AsFactory()).MergeDuplicateGroupsAsync(
+                RecordType.SensorGlucose, candidates, default)).Should().Be(ArrayFilterPlans.HashedArrayLength));
+    }
+
+    /// <summary>Runs <paramref name="work"/> <see cref="Runs"/> times on <paramref name="conn"/>, each rolled back.</summary>
+    private static async Task EveryArrayIsPlannedForAsync(NpgsqlConnection conn, Guid tenant, Func<NocturneDbContext, Task> work)
+    {
+        for (var run = 0; run < Runs; run++)
+        {
+            await using var ctx = TestContexts.ContextOver(conn, tenant);
+            await using var transaction = await ctx.Database.BeginTransactionAsync();
+            await work(ctx);
+            await transaction.RollbackAsync();
+        }
+
+        await EveryArrayWasPlannedForAsync(conn);
+    }
+
+    private static async Task EveryArrayWasPlannedForAsync(NpgsqlConnection conn)
+    {
+        var filters = (await PreparedAsync(conn)).Where(p => IsArrayFilter(p.Statement)).ToList();
+        filters.Should().Contain(p => p.Custom + p.Generic > 5, "a statement was planned past PostgreSQL's five custom plans")
+            .And.OnlyContain(p => p.Generic == 0, "every statement that filters by an array is planned for it");
+    }
+
+    [Fact]
     public async Task AFullDeduplicationRun_PlansItsTransactionBeforeItsFirstArrayFilter()
     {
         var statements = await FullRunStatementsAsync(ArrayFilterPlans.HashedArrayLength + 3, RecordType.SensorGlucose);
@@ -828,18 +937,7 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         await using var source = TestContexts.RuntimePool(db.AppConnectionString);
         await using var conn = await source.OpenPinnedAsync(tenant);
         var start = DateTime.UtcNow.Date;
-        await using (var seed = TestContexts.ContextOver(conn, tenant))
-        {
-            seed.TempBasals.AddRange(Enumerable.Range(0, kept + 1).Select(i => new TempBasalEntity
-            {
-                Id = Guid.CreateVersion7(),
-                Timestamp = start.AddMinutes(i),
-                Origin = nameof(TempBasalOrigin.Manual),
-                DataSource = "source-a",
-                LegacyId = $"span-{i}",
-            }));
-            await seed.SaveChangesAsync();
-        }
+        await SeedTempBasalsAsync(conn, tenant, start, kept + 1);
 
         var recorder = new StatementRecorder();
         await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
@@ -855,6 +953,46 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         var read = statements.FindIndex(IsArrayFilter);
         read.Should().BeGreaterThan(-1);
         statements.FindIndex(IsPlanSetting).Should().Match(plan => planned ? plan >= 0 && plan < read : plan == -1);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, false)]
+    public async Task DeletingTheAbsentSpansOfASource_PlansForAHashedArrayOfKeptIds(int kept, bool planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var start = DateTime.UtcNow.Date;
+        await SeedTempBasalsAsync(conn, tenant, start, kept + 1);
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+        var repository = new TempBasalRepository(
+            ctx.AsFactory(), DeduplicationModules.Linker(ctx.AsFactory()), SystemAuditContext.ForService("test"),
+            NullLogger<TempBasalRepository>.Instance);
+
+        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync(
+            "source-a", start, start.AddDays(1), Enumerable.Range(0, kept).Select(i => $"span-{i}").ToHashSet())).Should().Be(1);
+
+        (await ctx.TempBasals.AsNoTracking().Select(t => t.LegacyId).ToListAsync())
+            .Should().BeEquivalentTo(Enumerable.Range(0, kept).Select(i => $"span-{i}"));
+        PlannedFirst([.. recorder.All], planned);
+    }
+
+    private static async Task SeedTempBasalsAsync(NpgsqlConnection conn, Guid tenant, DateTime start, int spans)
+    {
+        await using var seed = TestContexts.ContextOver(conn, tenant);
+        seed.TempBasals.AddRange(Enumerable.Range(0, spans).Select(i => new TempBasalEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = start.AddMinutes(i),
+            Origin = nameof(TempBasalOrigin.Manual),
+            DataSource = "source-a",
+            LegacyId = $"span-{i}",
+        }));
+        await seed.SaveChangesAsync();
     }
 
     private static bool IsPlanSetting(string statement) =>

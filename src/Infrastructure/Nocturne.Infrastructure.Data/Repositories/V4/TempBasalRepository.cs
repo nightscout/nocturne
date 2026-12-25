@@ -134,9 +134,17 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // The global query filter already restricts to active (DeletedAt == null) rows for this
         // tenant. Soft-delete only the window's rows whose legacy id the source no longer reports;
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
-        var deleted = await ctx.AuditedSoftDeleteAsync(
-            AbsentFromSource(ctx, source, from, to, LegacyIdCase.LookupForms(keepLegacyIds)),
-            AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: ct);
+        var keep = LegacyIdCase.LookupForms(keepLegacyIds);
+        var deleted = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await ctx.PlanForEachArrayAsync(keep.Length, token);
+                return await ctx.AuditedSoftDeleteAsync(
+                    AbsentFromSource(ctx, source, from, to, keep),
+                    AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: token);
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
         if (deleted > 0)
             await ReportWrittenAsync();
         return deleted;
