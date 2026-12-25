@@ -418,7 +418,11 @@ export class RealtimeStore {
     const nth = ++this.notificationReads;
     const since: NotificationChange[] = [];
     this.notificationChanges.add(since);
-    const served = await answerOf("notifications", notificationsClient().getNotifications(), []);
+    const served = await answerOf<InAppNotificationDto[] | "refused">(
+      "notifications",
+      notificationsClient().getNotifications(),
+      "refused"
+    );
     return () => {
       this.notificationChanges.delete(since);
       if (nth < this.notificationsAnswered) return;
@@ -429,7 +433,8 @@ export class RealtimeStore {
       }
       this.notificationsAnswered = nth;
       this.notificationsOwed = false;
-      this.holdServedNotifications(served, since);
+      // A reader who may not have any holds none; a session that ends later keeps what it shows.
+      if (served !== "refused") this.holdServedNotifications(served, since);
       this.markLoaded("notifications");
     };
   }

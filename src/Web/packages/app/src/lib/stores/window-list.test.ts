@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiException } from "@nocturne/api-client";
 import type { Entry } from "#lib/websocket/types.js";
 import { GlucoseList, RecordList, newestFirst } from "./window-list.svelte";
+import { readServerClock } from "./server-clock.svelte";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const MINUTE = 60_000;
@@ -25,6 +26,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // The clocks agree again, for the next test.
+  readServerClock(Date.now(), Date.now());
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -136,9 +139,23 @@ describe("RecordList", () => {
 
       expect(read).toHaveBeenCalledExactlyOnceWith(
         "2026-10-19T12:00:00.000Z",
-        "2026-10-20T12:00:00.000Z",
+        "2026-10-20T12:05:00.000Z",
         5
       );
+    });
+
+    it("ends by the server's clock, on a device whose clock is behind or ahead", async () => {
+      const { read, readAt } = makeList(5);
+      const lastTo = () => read.mock.calls.at(-1)![1];
+
+      readServerClock(NOW + 10 * MINUTE, NOW);
+      await readAt(NOW);
+      expect(lastTo()).toBe("2026-10-20T12:15:00.000Z");
+
+      vi.setSystemTime(NOW + HOUR);
+      readServerClock(NOW, NOW + HOUR);
+      await readAt(NOW + HOUR);
+      expect(lastTo()).toBe("2026-10-20T12:05:00.000Z");
     });
 
     it("starts a margin before the period the last read covered", async () => {
@@ -999,14 +1016,76 @@ describe("GlucoseList", () => {
     expect(names(list)).toEqual(["live"]);
   });
 
-  it("keeps a live reading stamped a few minutes past the end of a read", async () => {
-    const { list, readAt } = makeList();
+  it("drops a live reading stamped a few minutes ahead once a read shows it is deleted", async () => {
+    const { list, read, readAt } = makeList();
     await readAt(NOW);
     list.add([reading("ahead", NOW + 4 * MINUTE)]);
+
+    read.mockResolvedValueOnce([reading("ahead", NOW + 4 * MINUTE)]);
+    await readAt(NOW + MINUTE);
+    expect(names(list)).toEqual(["ahead"]);
+    await readAt(NOW + 2 * MINUTE);
+
+    expect(names(list)).toEqual([]);
+  });
+
+  it("keeps a live reading stamped past the end of a read", async () => {
+    const { list, readAt } = makeList();
+    await readAt(NOW);
+    list.add([reading("ahead", NOW + 8 * MINUTE)]);
 
     await readAt(NOW + MINUTE);
 
     expect(names(list)).toEqual(["ahead"]);
+  });
+
+  describe("says whether it revised the readings a chart drew", () => {
+    async function holding() {
+      const made = makeList();
+      made.first.mockResolvedValueOnce([reading("b", NOW), reading("a", NOW - 5 * MINUTE)]);
+      await made.readAt(NOW);
+      return { ...made, before: made.list.rows };
+    }
+
+    it("not for a new one, nor for one that only another field changed of", async () => {
+      const { list, before } = await holding();
+      expect(list.revises(before)).toBe(false);
+
+      list.addCreated([reading("c", NOW + MINUTE)]);
+      list.replace({ ...reading("a", NOW - 5 * MINUTE), createdAt: "2026-10-20T12:00:00Z" });
+
+      expect(list.revises(before)).toBe(false);
+    });
+
+    it.each([
+      ["value", { sgv: 60 }],
+      ["time", { mills: NOW - 6 * MINUTE }],
+      ["direction", { direction: "SingleDown" }],
+      ["side of the sensor's range", { outsideSensorRange: "Below" as const }],
+    ])("for a change of its %s", async (_field, change) => {
+      const { list, before } = await holding();
+
+      list.replace({ ...reading("b", NOW), ...change } as Entry);
+
+      expect(list.revises(before)).toBe(true);
+    });
+
+    it("for a delete, also of the only ones", async () => {
+      const { list, before } = await holding();
+      list.remove(reading("b", NOW));
+      expect(list.revises(before)).toBe(true);
+
+      list.remove(reading("a", NOW - 5 * MINUTE));
+      expect(list.revises(before)).toBe(true);
+    });
+
+    it("not for one that left the list for its cap", async () => {
+      const { list, before } = await holding();
+
+      list.rows = [reading("c", NOW + MINUTE), reading("b", NOW)];
+
+      expect(list.revises(before)).toBe(false);
+    });
   });
 
   it("keeps a live finger-stick, which no read serves, when a read answers", async () => {
