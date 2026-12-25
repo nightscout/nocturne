@@ -60,6 +60,77 @@ public class NightscoutProfileHistoryTests
             .And.AllSatisfy(r => r.Should().Contain($"count={NightscoutProfileHistory.PageSize}"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_history_that_pages_do_not_reach_the_end_of_is_read_whole(bool oneDate)
+    {
+        var history = LegacyNightscoutProfiles.History(150, HistoryStart).ToList();
+        if (oneDate)
+            history = [.. history.Select(d => (d.Id, history[0].StartDate))];
+        var site = new LegacyNightscoutProfiles(history, ignoresFilter: !oneDate);
+        var publisher = new StoringConnectorPublisher();
+
+        (await SyncAsync(site, publisher, CatchUp)).Success.Should().BeTrue();
+
+        publisher.Offered["Profile"].Should().Be(150);
+        site.Requests.Where(r => r.StartsWith("/api/v1/profiles.json", StringComparison.Ordinal)).Should().HaveCount(2);
+    }
+
+    private static System.Text.Json.JsonElement Document(int id, string? startDate = "2024-01-01T00:00:00.000Z", bool named = true) =>
+        System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string, string?>
+        {
+            [named ? "_id" : "name"] = $"{id:x24}",
+            ["startDate"] = startDate,
+        });
+
+    /// <summary>A full page with no date to go on from, and documents without an id, which are never known as read before.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("2024-01-01T00:00:00.000Z", false)]
+    public async Task A_full_page_that_gives_no_next_page_is_followed_by_the_read_without_pages(string? startDate, bool named)
+    {
+        System.Text.Json.JsonElement[] all = [.. Enumerable.Range(0, 130).Select(i => Document(i, startDate, named))];
+
+        var read = await NightscoutProfileHistory.ReadAllAsync(
+            (path, _) => Task.FromResult<System.Text.Json.JsonElement[]?>(
+                path == NightscoutProfileHistory.UnpagedPath ? all : all[..NightscoutProfileHistory.PageSize]),
+            CancellationToken.None);
+
+        read!.Documents.Should().HaveCount(130);
+    }
+
+    [Fact]
+    public async Task A_page_that_is_not_served_loses_none_of_those_before_it()
+    {
+        var pages = 0;
+        var read = await NightscoutProfileHistory.ReadAllAsync(
+            (path, _) => path == NightscoutProfileHistory.UnpagedPath
+                ? throw new HttpRequestException("no")
+                : Task.FromResult<System.Text.Json.JsonElement[]?>(pages++ == 0
+                    ? [.. Enumerable.Range(0, NightscoutProfileHistory.PageSize).Select(i => Document(i, "2024-01-02T00:00:00.000Z"))]
+                    : null),
+            CancellationToken.None);
+
+        read!.Documents.Should().HaveCount(NightscoutProfileHistory.PageSize);
+        read.Cut.Should().BeOfType<HttpRequestException>();
+    }
+
+    /// <summary>A site can limit the read without pages, or not have it, so what the pages brought is kept.</summary>
+    [Theory]
+    [InlineData(null, 100)]
+    [InlineData(10, 110)]
+    public async Task Documents_the_pages_brought_stay_beside_what_the_read_without_pages_brings(int? unpaged, int expected)
+    {
+        System.Text.Json.JsonElement[] page = [.. Enumerable.Range(0, NightscoutProfileHistory.PageSize).Select(i => Document(i))];
+        System.Text.Json.JsonElement[]? whole = unpaged is { } count ? [.. Enumerable.Range(1000, count).Select(i => Document(i)), page[0]] : null;
+
+        var read = await NightscoutProfileHistory.ReadAllAsync(
+            (path, _) => Task.FromResult(path == NightscoutProfileHistory.UnpagedPath ? whole : page), CancellationToken.None);
+
+        read!.Documents.Select(d => d.GetProperty("_id").GetString()).Should().OnlyHaveUniqueItems().And.HaveCount(expected);
+    }
+
     [Fact]
     public async Task A_site_without_the_profiles_route_is_read_whole_through_profile_with_a_count()
     {
@@ -205,11 +276,46 @@ public class NightscoutProfileHistoryTests
         profile.Store.Values.Should().AllSatisfy(store => store.Basal.Should().ContainSingle());
     }
 
+    /// <summary>The site fails to serve its whole history at once. Asking for it at every sync would not help it.</summary>
+    [Fact]
+    public async Task A_read_without_pages_that_fails_keeps_what_the_pages_brought_and_is_made_again_later()
+    {
+        var history = LegacyNightscoutProfiles.History(150, HistoryStart).ToList();
+        var site = new LegacyNightscoutProfiles([.. history.Select(d => (d.Id, history[0].StartDate))]);
+        var publisher = new StoringConnectorPublisher();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var lookups = new NightscoutLookups();
+        var fails = true;
+        async Task<int> OfferedAsync()
+        {
+            var before = publisher.Offered.GetValueOrDefault("Profile");
+            var handler = new RecordingHttpMessageHandler
+            {
+                Respond = uri => fails && uri.PathAndQuery == "/" + NightscoutProfileHistory.UnpagedPath
+                    ? new HttpResponseMessage(System.Net.HttpStatusCode.GatewayTimeout)
+                    : site.Answer(uri),
+            };
+            (await NewService(handler, publisher, lookups, clock).SyncDataAsync(CatchUp, Config, CancellationToken.None))
+                .Success.Should().BeTrue();
+            return publisher.Offered["Profile"] - before;
+        }
+
+        (await OfferedAsync()).Should().Be(100);
+        clock.Advance(TimeSpan.FromHours(1));
+        (await OfferedAsync()).Should().Be(10, "the newest are still read");
+        fails = false;
+        clock.Advance(TimeSpan.FromHours(6));
+        (await OfferedAsync()).Should().Be(150);
+        clock.Advance(TimeSpan.FromHours(7));
+        (await OfferedAsync()).Should().Be(10);
+    }
+
     private static Task<SyncResult> SyncAsync(LegacyNightscoutProfiles site, IConnectorPublisher publisher, SyncRequest request) =>
         NewService(new RecordingHttpMessageHandler { Respond = site.Answer }, publisher)
             .SyncDataAsync(request, Config, CancellationToken.None);
 
-    private static NightscoutConnectorService NewService(HttpMessageHandler handler, IConnectorPublisher publisher)
+    private static NightscoutConnectorService NewService(
+        HttpMessageHandler handler, IConnectorPublisher publisher, NightscoutLookups? lookups = null, TimeProvider? clock = null)
     {
         var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
         registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -220,9 +326,9 @@ public class NightscoutProfileHistoryTests
             NullLogger<NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
-            new NightscoutLookups(),
+            lookups ?? new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
-            TimeProvider.System,
+            clock ?? TimeProvider.System,
             publisher);
     }
 }

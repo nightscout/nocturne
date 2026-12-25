@@ -231,7 +231,7 @@ internal sealed partial class LoopAnalysisService(
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
 
         return new Delivery(
-            NetInsulinOf(delivered, scheduled.Segments(clipped), common.Boluses, from, to, now, clipped),
+            NetInsulinOf(delivered, scheduled.Segments(clipped), common.Boluses, from, to, now, clipped, common.TempBasals),
             evidence,
             [.. clipped.OrderBy(t => t.StartMills)],
             timeline,
@@ -245,7 +245,7 @@ internal sealed partial class LoopAnalysisService(
     /// </summary>
     internal static NetInsulinAboveSchedule NetInsulinOf(
         IEnumerable<DeliveredBasalSegment> delivered, IEnumerable<RateSegment> scheduled, IReadOnlyList<Bolus> boluses,
-        long from, long to, long now, IEnumerable<TempBasal>? temps = null)
+        long from, long to, long now, IEnumerable<TempBasal>? temps = null, IEnumerable<TempBasal>? records = null)
     {
         InsulinDose Dose(Bolus bolus, long mills, double units) =>
             new(mills, units, bolus.Kind == BolusKind.Algorithm, bolus.CorrelationId);
@@ -257,7 +257,8 @@ internal sealed partial class LoopAnalysisService(
             boluses.SelectMany(b => BolusDelivery.Of(b).Steps(Math.Min(to, now))
                 .Where(step => step.Mills >= from && step.Mills < to)
                 .Select(step => Dose(b, step.Mills, step.Units))),
-            temps);
+            temps,
+            records);
     }
 
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>

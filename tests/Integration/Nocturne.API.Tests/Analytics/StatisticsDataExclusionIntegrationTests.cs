@@ -264,6 +264,51 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
     }
 
     [Fact]
+    public async Task An_open_exclusion_is_listed_outside_its_range_and_is_removed_restored_and_ended()
+    {
+        var start = At(Kept / 2).AddMinutes(-1);
+        var id = Guid.CreateVersion7();
+        await using (var conn = await OpenPostgresAsync())
+            await conn.ExecuteAsync(
+                """
+                INSERT INTO state_spans (id, tenant_id, category, state, source, original_id, start_timestamp)
+                VALUES (@id, @tenant, 'DataExclusion', 'SensorError', 'test', @key, @start)
+                """,
+                ("id", id), ("tenant", Fixture.TenantId), ("key", $"exclusion_{id:N}"), ("start", start.UtcDateTime));
+        const int beforeIt = Kept - Kept / 2;
+        (await EntryCountAsync()).Should().Be(beforeIt, "every reading after its start is left out");
+
+        var open = (await OpenExclusionsAsync()).Should().ContainSingle("the report is for a week before it").Subject;
+        open.GetProperty("startMills").GetInt64().Should().Be(start.ToUnixTimeMilliseconds());
+        open.GetProperty("state").GetString().Should().Be(nameof(DataExclusionState.SensorError));
+        var openId = open.GetProperty("id").GetString();
+
+        (await _owner.DeleteAsync($"/api/v4/erroneous-readings/open/{openId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await EntryCountAsync()).Should().Be(Kept);
+
+        var restored = await _owner.PostAsync($"/api/v4/state-spans/{openId}/restore", null);
+        restored.StatusCode.Should().Be(HttpStatusCode.OK, await restored.Content.ReadAsStringAsync());
+        (await OpenExclusionsAsync()).Should().ContainSingle().Which.GetProperty("id").GetString().Should().Be(openId);
+        (await EntryCountAsync()).Should().Be(beforeIt);
+
+        (await EndAsync(start)).StatusCode.Should().Be(HttpStatusCode.BadRequest, "an end must be after the start");
+        var ended = await EndAsync(At(3).AddMinutes(-1));
+        ended.StatusCode.Should().Be(HttpStatusCode.OK, await ended.Content.ReadAsStringAsync());
+        (await OpenExclusionsAsync()).Should().BeEmpty();
+        (await EntryCountAsync()).Should().Be(Kept - 3);
+
+        Task<HttpResponseMessage> EndAsync(DateTimeOffset end) => _owner.PutAsJsonAsync(
+            $"/api/v4/erroneous-readings/open/{openId}/end", new { endMills = end.ToUnixTimeMilliseconds() });
+    }
+
+    private async Task<List<JsonElement>> OpenExclusionsAsync()
+    {
+        var report = await GetAsync(
+            $"/api/v4/erroneous-readings?startDate={_now.AddDays(-14).UtcDateTime:O}&endDate={_now.AddDays(-7).UtcDateTime:O}");
+        return [.. report.GetProperty("openExclusions").EnumerateArray()];
+    }
+
+    [Fact]
     public async Task A_sensor_error_is_not_a_mark_a_person_can_move_or_remove()
     {
         var sensorError = await ExcludeAsync(At(2), At(1));

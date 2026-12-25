@@ -102,8 +102,6 @@ internal sealed class HandEnteredProfiles(
     /// </summary>
     private const string StoredUnits = "mg/dL";
 
-    private const int WriteLockClass = 0x4E48_5052;
-
     private sealed record Version(
         TherapySettings Settings,
         BasalSchedule? Basal,
@@ -223,7 +221,7 @@ internal sealed class HandEnteredProfiles(
         var written = await db.ExecuteInTransactionAsync(
             async token =>
             {
-                await db.LockForTransactionAsync(WriteLockClass, db.TenantId, token);
+                await db.LockProfileWritesAsync(token);
                 return await write(db, token);
             },
             async (version, token) => version is null

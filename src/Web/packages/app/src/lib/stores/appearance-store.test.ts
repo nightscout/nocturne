@@ -161,15 +161,6 @@ describe("appearance-store preference sync", () => {
     expect(collected.chart?.showPoints).toBe(false);
   });
 
-  it("sends back an explicit energy unit but never the resolved one", () => {
-    applyPreferences({ energyUnit: "kJ", effectiveEnergyUnit: "kJ" });
-
-    const collected = collectPreferences();
-
-    expect(collected.energyUnit).toBe("kJ");
-    expect(collected).not.toHaveProperty("effectiveEnergyUnit");
-  });
-
   it("replaces a unit this device held once the person follows their region again", () => {
     applyPreferences({ energyUnit: "kJ" });
     applyPreferences({ energyUnit: "" });
@@ -184,8 +175,8 @@ describe("appearance-store preference sync", () => {
       expect(hasStoredPreferences({})).toBe(false);
     });
 
-    it("is false when the only value is the resolved energy unit", () => {
-      expect(hasStoredPreferences({ effectiveEnergyUnit: "kcal" })).toBe(false);
+    it("is false when every field is there without a value", () => {
+      expect(hasStoredPreferences({ glucoseUnits: undefined, energyUnit: undefined })).toBe(false);
     });
 
     it("is true when any value is present", () => {

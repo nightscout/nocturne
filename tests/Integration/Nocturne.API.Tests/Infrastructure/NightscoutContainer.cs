@@ -64,7 +64,10 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage)
     public const string ReportedEnable = Enable
         + " treatmentnotify bgnow delta direction timeago devicestatus upbat errorcodes profile bolus dbsize runtimestate ar2";
 
-    public async Task StartAsync(CancellationToken cancellationToken = default)
+    public Task StartAsync() =>
+        ContainerStart.WithinLimitAsync("Nightscout with its MongoDB", StartContainersAsync);
+
+    private async Task StartContainersAsync(CancellationToken cancellationToken)
     {
         using var measurement = TestPerformanceTracker.MeasureTest("NightscoutContainer.Start");
 
