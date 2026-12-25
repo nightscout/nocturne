@@ -4,29 +4,42 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-let suggestions: { id: string; status: string }[] = [];
+const answers = vi.hoisted(() => ({
+  suggestions: [] as { status: string }[],
+  rejected: undefined as { pagination: { total: number } } | undefined,
+}));
 
 vi.mock("#lib/api/generated/compressionLows.generated.remote.js", () => ({
-  getSuggestions: () => remoteQuery(() => suggestions),
+  getSuggestions: () => remoteQuery(() => answers.suggestions),
   triggerDetection: remoteCommand(() => ({})),
 }));
 vi.mock("#lib/api/generated/rejectedUploads.generated.remote.js", () => ({
-  getRejectedUploads: () => remoteQuery(() => undefined),
+  getRejectedUploads: () => remoteQuery(() => answers.rejected),
 }));
 
 import DataQualityPage from "./+page.svelte";
 
-const erroneousReadings = () => page.getByRole("link", { name: "Erroneous readings" });
-const gaps = () => page.getByRole("link", { name: "Gaps and late data" });
+const user = { name: "Anna" };
+const list = () => page.getByRole("list");
+
+/** The sub-reports listed, by the last part of their address. */
+async function listed() {
+  await expect.element(page.getByRole("link", { name: "Compression lows" })).toBeVisible();
+  return list()
+    .getByRole("link")
+    .elements()
+    .map((link) => link.getAttribute("href")?.replace("/reports/data-quality/", ""));
+}
 
 describe("data quality page", () => {
   beforeEach(() => {
-    suggestions = [];
+    answers.suggestions = [];
+    answers.rejected = undefined;
   });
 
   it("says what accepting does to statistics beside the items that wait for review", async () => {
-    pageState.data = {};
-    suggestions = [{ id: "22222222-2222-2222-2222-222222222222", status: "Pending" }];
+    pageState.data = { user, effectivePermissions: ["glucose.read"] };
+    answers.suggestions = [{ status: "Pending" }];
 
     await render(DataQualityPage, {});
 
@@ -34,22 +47,45 @@ describe("data quality page", () => {
     await expect.element(page.getByText(/If you accept one, statistics do not use/)).toBeVisible();
   });
 
-  it("links a member to the erroneous readings and the gaps", async () => {
-    pageState.data = {};
+  it("lists every sub-report for an owner, with their counts", async () => {
+    answers.suggestions = [{ status: "Accepted" }, { status: "Pending" }, { status: "Pending" }];
+    answers.rejected = { pagination: { total: 3 } };
+    pageState.data = { user, effectivePermissions: ["*"] };
 
     await render(DataQualityPage, {});
 
-    await expect.element(erroneousReadings()).toBeVisible();
-    await expect.element(gaps()).toHaveAttribute("href", "/reports/data-quality/gaps");
+    expect(await listed()).toEqual([
+      "compression-lows",
+      "erroneous-readings",
+      "gaps",
+      "sensor-integrity",
+      "cgm-comparison",
+      "rejected-uploads",
+    ]);
+    await expect
+      .element(page.getByRole("link", { name: "Compression lows" }))
+      .toMatchTextContent(/1 event\s+· 2 pending/);
+    await expect
+      .element(page.getByRole("link", { name: "Rejected uploads" }))
+      .toMatchTextContent("3 records");
+    await expect
+      .element(page.getByRole("link", { name: "Review now" }))
+      .toHaveAttribute("href", "/reports/data-quality/compression-lows");
   });
 
-  it("does not link a share to the pages that the server refuses it", async () => {
-    pageState.data = { isShareHost: true };
+  it("leaves the rejected uploads out when the server refuses them", async () => {
+    pageState.data = { user, effectivePermissions: ["*"] };
 
     await render(DataQualityPage, {});
 
-    await expect.element(page.getByRole("link", { name: "Signal integrity" })).toBeVisible();
-    await expect.element(erroneousReadings()).not.toBeInTheDocument();
-    await expect.element(gaps()).not.toBeInTheDocument();
+    expect(await listed()).not.toContain("rejected-uploads");
+  });
+
+  it("lists only what a share can open", async () => {
+    pageState.data = { user: null, effectivePermissions: ["glucose.read", "reports.read"] };
+
+    await render(DataQualityPage, {});
+
+    expect(await listed()).toEqual(["compression-lows", "sensor-integrity", "cgm-comparison"]);
   });
 });

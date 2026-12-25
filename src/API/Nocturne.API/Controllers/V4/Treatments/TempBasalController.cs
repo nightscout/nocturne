@@ -213,7 +213,7 @@ public class TempBasalController(
         => deviceStamper.StampAsync([model], DeviceAttributionCategories.TempBasal, model.DataSource, ct);
 
     /// <summary>
-    /// Truncates every temp basal that would deliver at <paramref name="at"/>, whatever its source, since all
+    /// Truncates <see cref="CurrentBasalReader.ReadRunningRecordsAsync"/> at <paramref name="at"/>, whatever their source, since all
     /// describe one pump. Returns none when none is active (a cancel with nothing running is a no-op,
     /// matching pump behaviour).
     /// </summary>
