@@ -10,6 +10,7 @@
 import type { ClockElement, ClockFaceData, ClockSettings } from "#lib/api/index.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
+import { serverTime } from "#lib/stores/server-clock.svelte.js";
 import { bgDelta, bgLabel, bgText } from "#lib/utils/formatting.js";
 import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { formatClockTime } from "./clock-time";
@@ -21,6 +22,7 @@ export function faceUnits(settings: ClockSettings | undefined): GlucoseUnits {
   return settings?.glucoseUnits === "mmol" ? "mmol" : "mg/dl";
 }
 
+/** `now` is this device's time, which the time element shows. */
 export function renderClockElementValue(
   element: ClockElement,
   settings: ClockSettings | undefined,
@@ -44,7 +46,7 @@ export function renderClockElementValue(
       if (currentBG === null || glucose.bgDelta === null) return "";
       return withUnits(bgDelta(glucose.bgDelta, true, units));
     case "age":
-      return lastUpdated === null ? "" : readingAgePhrase(lastUpdated, now.getTime());
+      return lastUpdated === null ? "" : readingAgePhrase(lastUpdated, serverTime(now.getTime()));
     case "time":
       return formatClockTime(now, settings?.timeFormat);
     case "iob":

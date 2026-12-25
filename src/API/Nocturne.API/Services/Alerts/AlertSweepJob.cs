@@ -871,7 +871,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// fallback delivery not handed to its channel after <see cref="UnsentFallbackAfter"/>. The timer and the
     /// failure report of the process that sent it have usually done both already.
     /// </summary>
-    private static async Task FallBackFromSilentSendsAsync(Sweep sweep, CancellationToken ct)
+    private async Task FallBackFromSilentSendsAsync(Sweep sweep, CancellationToken ct)
     {
         var since = sweep.Now - FallbackBackstopWindow;
         var owing = await sweep.Repository.GetSendsOwingFallbackAsync(
@@ -889,11 +889,24 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                 : RelayDeliveryWatch.IsWatched(send.Severity, send.ScopeClass) ? RelayDeliveryWatch.NoStatus
                 : null;
             if (reason is not null)
-                await deliveries.FallBackAsync(send.DeliveryId, reason, onlyWhilePending: send.Pending, ct);
+                await IsolatedAsync(
+                    send.DeliveryId, () => deliveries.FallBackAsync(send.DeliveryId, reason, onlyWhilePending: send.Pending, ct));
         }
 
         foreach (var fallback in unsent)
-            await deliveries.DispatchFallbackAsync(fallback, ct);
+            await IsolatedAsync(fallback, () => deliveries.DispatchFallbackAsync(fallback, ct));
+
+        async Task IsolatedAsync(Guid deliveryId, Func<Task> fallBack)
+        {
+            try
+            {
+                await fallBack();
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                logger.LogError(ex, "The fallback of delivery {DeliveryId} failed; the next sweep tries it again", deliveryId);
+            }
+        }
     }
 
     /// <summary>

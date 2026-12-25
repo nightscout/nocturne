@@ -39,6 +39,7 @@
     displayedGlucose,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
@@ -90,7 +91,6 @@
   const displayCurrentBG = $derived(
     value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
   );
-  const displayBgDelta = $derived(value === null ? "" : formatGlucoseDelta(rawBgDelta, units));
   const displayDemoMode = $derived(realtimeStore.demoMode);
 
   // Current time state (updated every second) from shared store
@@ -99,6 +99,10 @@
   // Stale and connection status
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
+  // The trend of a stale reading is dropped: it describes a reading that is no longer current.
+  const displayBgDelta = $derived(
+    value === null || isStale ? "" : formatGlucoseDelta(rawBgDelta, units)
+  );
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
@@ -123,7 +127,7 @@
 
   function formatTimeSinceLastReading(): string {
     return relativeAge(lastUpdated, {
-      now: currentTime.getTime(),
+      now: serverTime(realtimeStore.now),
       fallback: "Unknown",
     });
   }
@@ -149,12 +153,16 @@
   /** The focus ranges of Nightscout's "Hours" row. */
   const FOCUS_HOURS = [2, 3, 4, 6, 12, 24, 48] as const;
   const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
-  const arrow = $derived(direction === null ? "" : directionGlyph(direction));
+  const arrow = $derived(
+    value === null || direction === null || isStale ? "" : directionGlyph(direction)
+  );
   const readingTone = $derived(
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );
   const minutesAgo = $derived(
-    lastUpdated ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
+    lastUpdated
+      ? Math.max(0, Math.floor((serverTime(realtimeStore.now) - lastUpdated) / 60000))
+      : null
   );
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)
