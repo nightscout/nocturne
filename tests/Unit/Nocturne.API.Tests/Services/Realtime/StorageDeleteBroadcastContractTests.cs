@@ -191,12 +191,6 @@ public class StorageDeleteBroadcastContractTests
             new JsonSerializerOptions(JsonSerializerDefaults.Web)
         )!;
 
-    /// <summary>
-    /// Scalars a model writes even when null, as Nightscout does; Gson reads a null scalar without
-    /// complaint.
-    /// </summary>
-    private static readonly string[] DeviceStatusAlwaysWritten = ["$.uploaderBattery"];
-
     [Fact]
     public async Task DeviceStatusCreate_LeavesOutTheOpenApsKeysTheUploadLeftOut()
     {
@@ -207,7 +201,7 @@ public class StorageDeleteBroadcastContractTests
         var doc = capture.Create.GetProperty("doc");
         doc.GetProperty("openaps").EnumerateObject().Should().BeEmpty();
         doc.GetProperty("pump").GetProperty("reservoir").GetDouble().Should().Be(120);
-        NullProperties(doc).Should().Equal(DeviceStatusAlwaysWritten);
+        NullProperties(doc).Should().BeEmpty();
     }
 
     [Fact]
@@ -218,7 +212,7 @@ public class StorageDeleteBroadcastContractTests
         await PublishLiveAsync(capture, RecordsChanged.Of<DeviceStatus>(WriteOrigin.Live, updated: [AapsUploadWithEmptyOpenAps()]));
 
         capture.Update.GetProperty("doc").GetProperty("openaps").EnumerateObject().Should().BeEmpty();
-        NullProperties(capture.Update.GetProperty("doc")).Should().Equal(DeviceStatusAlwaysWritten);
+        NullProperties(capture.Update.GetProperty("doc")).Should().BeEmpty();
     }
 
     [Fact]

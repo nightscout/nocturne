@@ -112,7 +112,7 @@ public class GlookoRawTimeIdTests
             mapper.LeftOutRows(Batch(deleted: true)).boluses.Single().Timestamp,
             penBasals.Single().Timestamp,
             penBoluses.Single().Timestamp,
-            mapper.MapSsv2ExtendedBoluses([extended]).Single().Timestamp,
+            mapper.MapSsv2ExtendedBoluses([extended]).boluses.Single().Timestamp,
         }.Should().AllBeEquivalentTo(Utc(10));
     }
 }

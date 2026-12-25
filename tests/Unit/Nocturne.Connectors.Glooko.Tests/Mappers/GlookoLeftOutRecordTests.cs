@@ -68,7 +68,7 @@ public class GlookoLeftOutRecordTests
             "injection_boluses" => treatments.MapSsv2InjectionInsulin([], Read<GlookoInjectionInsulin[]>(list)).boluses.Select(b => b.LegacyId),
             "insulin_events" => treatments.MapSsv2InsulinEvents(Read<GlookoSsv2InsulinEvent[]>(list)).boluses.Select(b => b.LegacyId),
             "carbs_events" => treatments.MapSsv2CarbsEvents(Read<GlookoSsv2CarbsEvent[]>(list)).Select(c => c.LegacyId),
-            "extended_boluses" => treatments.MapSsv2ExtendedBoluses(Read<GlookoExtendedBolus[]>(list)).Select(b => b.LegacyId),
+            "extended_boluses" => treatments.MapSsv2ExtendedBoluses(Read<GlookoExtendedBolus[]>(list)).boluses.Select(b => b.LegacyId),
             "suspendBasals" => spans.TransformV2ToStateSpans(Batch(feed)).Select(s => s.OriginalId),
             "pumpCamapsNoPumpConnectivityMode" => spans.TransformV3PumpModeToStateSpans(Graph(feed)).Select(s => s.OriginalId),
             "pump events" => new GlookoPumpEventMapper(Source, time, NullLogger.Instance)
