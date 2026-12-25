@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -146,6 +147,25 @@ public class AlertAcknowledgeEndpointTests
         receipt.AlertExcursionId.Should().Be(excursionId);
         receipt.ActorKind.Should().Be(AlertActorKind.Member);
         receipt.ActorId.Should().Be(_subjectId);
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_WithAnAnswerFromBeforeTheAlertWasSentAgain_SaysSo_AndRecordsNoReceipt()
+    {
+        var excursionId = await SeedExcursionAsync();
+        _acknowledgementServiceMock
+            .Setup(s => s.AcknowledgeExcursionAsync(
+                It.IsAny<Guid>(), excursionId, It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
+            .ReturnsAsync(AlertAcknowledgementOutcome.SentAgain);
+
+        var result = await CreateController().AcknowledgeExcursion(
+            excursionId, new AcknowledgeRequest(), Receipts, CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value;
+        JsonSerializer.Serialize(body).Should().Contain("\"sent_again\"");
+        await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
+        (await db.AlertExcursionReceipts.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]

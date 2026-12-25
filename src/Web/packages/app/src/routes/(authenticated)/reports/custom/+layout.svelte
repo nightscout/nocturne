@@ -1,9 +1,9 @@
 <!--
-  The custom report pages. On a phone, every small button and toggle on them is at least 44px tall, so
-  a finger can hit it; the controls keep their desktop size from the `sm` breakpoint up. A control set
-  in a line of text (`data-touch-hit`) keeps its size and gets a 44px tall area to hit around it, so
-  the text does not move. Text that holds such controls gets 44px lines, so when it wraps, the area
-  of one line does not cover the controls of the line above.
+  The custom report pages. On a touch device the very small buttons and the toggles on them are at
+  least 44px tall too, so a finger can hit them. A control set in a line of text (`data-touch-hit`)
+  keeps its size and gets a 44px tall area to hit around it, so the text does not move. Text that
+  holds such controls gets 44px lines, so when it wraps, the area of one line does not cover the
+  controls of the line above.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -16,12 +16,12 @@
 </div>
 
 <style>
-  @media (width < 40rem) {
-    .touch-targets :global(:is(button, a):is(.h-7, .h-8, .size-7, .size-8)),
+  @media (pointer: coarse) {
+    .touch-targets :global(:is(button, a):is(.h-7, .size-7)),
     .touch-targets :global([data-slot="toggle-group-item"]) {
       min-height: 2.75rem;
     }
-    .touch-targets :global(:is(button, a):is(.size-7, .size-8)) {
+    .touch-targets :global(:is(button, a).size-7) {
       min-width: 2.75rem;
     }
     .touch-targets :global(:has(> [data-touch-hit])) {

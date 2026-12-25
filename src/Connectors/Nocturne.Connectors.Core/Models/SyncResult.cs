@@ -88,6 +88,12 @@ public class SyncResult
     /// </summary>
     public List<SyncDataType> TypesNotPermitted { get; init; } = [];
 
+    /// <summary>
+    /// The history this run left out between the records stored before it and the start it was asked for,
+    /// which the next scheduled syncs read. Null when it left out none.
+    /// </summary>
+    public HistoryStretch? HistoryToCome { get; set; }
+
     public List<string> Errors { get; init; } = [];
 
     /// <summary>
