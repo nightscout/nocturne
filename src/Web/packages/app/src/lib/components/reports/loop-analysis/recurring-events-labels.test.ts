@@ -6,6 +6,7 @@ import {
   RecurringEventMealSlot,
   RecurringEventNotCheckedReason,
   RecurringEventTimeOfDay,
+  SensorRangeSide,
   type RecurringEventResult,
 } from "#lib/api/index.js";
 import {
@@ -191,6 +192,21 @@ describe("breakdownLines", () => {
 });
 
 describe("occurrenceFigures", () => {
+  const { Above, Below } = SensorRangeSide;
+  it.each([
+    [{ startGlucose: 110, peak: 200 }, "110 to 200 mg/dL"],
+    [{ startGlucose: 110, peak: 401, peakOutsideSensorRange: Above }, "110 mg/dL to HIGH"],
+    [{ startGlucose: 39, startOutsideSensorRange: Below, peak: 200 }, "LOW to 200 mg/dL"],
+    [{ startGlucose: 401, startOutsideSensorRange: Above }, "Start HIGH"],
+    [{ startGlucose: 180 }, "Start 180 mg/dL"],
+    [{ peak: 401, peakOutsideSensorRange: Above }, "Peak HIGH"],
+    [{ peak: 250 }, "Peak 250 mg/dL"],
+    [{ nadir: 39, nadirOutsideSensorRange: Below }, "Lowest LOW"],
+    [{ nadir: 60 }, "Lowest 60 mg/dL"],
+  ])("states the glucose of %o as %s", (occurrence, text) => {
+    expect(occurrenceFigures(occurrence)).toEqual([text]);
+  });
+
   it.each([
     [-30, "30 minutes before the rise started"],
     [-1, "1 minute before the rise started"],

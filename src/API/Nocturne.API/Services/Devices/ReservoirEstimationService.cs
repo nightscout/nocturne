@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -204,6 +205,6 @@ internal sealed class ReservoirEstimationService(
                 RecordFetchLimit, StatisticsService.TempBasalReadStart(from), to);
         }
 
-        return (bolusRecords.Sum(b => b.Insulin) + basal.BasalUnits, basal.UncountedTime);
+        return (bolusRecords.Sum(b => BolusDelivery.GivenBy(b, to.ToMills()).Insulin) + basal.BasalUnits, basal.UncountedTime);
     }
 }
