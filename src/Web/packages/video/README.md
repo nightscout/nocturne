@@ -12,7 +12,7 @@ its fixture:
 | `glucose-distribution` | Explainer: the ranges in the donut, then range by hour of the day.    |
 | `basal-analysis`       | Explainer: basal rate by hour and its spread, then hourly delivery.   |
 | `insulin-delivery`     | Explainer: basal and bolus day by day, then insulin by hour.          |
-| `idp`                  | Explainer: time in range, the Glycemic Risk Index, then the day view. |
+| `idp`                  | Explainer: time in range, the Glycemia Risk Index, then the day view. |
 
 The report films run 45 to 65 seconds: a title card, a few scenes in which the cursor stops on
 each point of interest while a note explains it, and the logo animation, with getnocturne.dev

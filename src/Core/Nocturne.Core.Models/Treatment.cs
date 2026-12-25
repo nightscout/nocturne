@@ -62,6 +62,10 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public Guid? CarbsRecordId { get; set; }
 
+    /// <summary>The uuid of the stored bolus calculation the treatment is served with. Never on the wire.</summary>
+    [JsonIgnore]
+    public Guid? CalculationRecordId { get; set; }
+
     /// <summary>
     /// The duplicate group the treatment is served for, on a temp basal found by its id. Null on one with no copy, on
     /// every other treatment, and on those of a list. Never on the wire.

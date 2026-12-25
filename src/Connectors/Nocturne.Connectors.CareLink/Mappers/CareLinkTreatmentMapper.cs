@@ -68,9 +68,7 @@ public static class CareLinkTreatmentMapper
 
             var mills = timestamp.Value.ToMills();
             var automatic = string.Equals(marker.ActivationType, Autocorrection, StringComparison.OrdinalIgnoreCase);
-            // Most INSULIN markers carry a stable pump event id; when one is absent, key on the bolus
-            // content so two distinct id-less boluses at the same instant don't collapse into one.
-            var idPart = marker.Id?.ToString() ?? FormattableString.Invariant($"{bolusType}:{delivered}");
+            var idPart = marker.Id?.ToString() ?? ContentKey(bolusType, programmed, delivered);
 
             results.Add(new Bolus
             {
@@ -136,32 +134,30 @@ public static class CareLinkTreatmentMapper
 
         var deviceName = DeviceName(data);
 
-        // Resolve each marker's timestamp up front and order chronologically so each micro-bolus
-        // can be bounded by the next one's start when that falls within its cycle.
+        // One group for each start, because the start is the key: the deliveries of one instant are one record.
         var basals = data.Markers
             .Where(m => IsType(m, AutoBasalMarker))
             .Select(m => (Marker: m, Timestamp: CareLinkTimestampParser.ParseSgTimestamp(m.DateTime, pumpOffsetMs)))
             .Where(x => x.Timestamp != null)
-            .OrderBy(x => x.Timestamp!.Value)
+            .GroupBy(x => x.Timestamp!.Value, x => x.Marker)
+            .OrderBy(x => x.Key)
             .ToList();
 
         var results = new List<TempBasal>(basals.Count);
 
         for (var i = 0; i < basals.Count; i++)
         {
-            var (marker, timestamp) = basals[i];
-            if (marker.BolusAmount is not { } deliveredUnits)
+            var start = basals[i].Key;
+            if (DeliveredUnits(basals[i]) is not { } deliveredUnits)
                 continue;
 
-            var start = timestamp!.Value;
-            var next = i + 1 < basals.Count ? basals[i + 1].Timestamp!.Value : (DateTime?)null;
+            var next = i + 1 < basals.Count ? basals[i + 1].Key : (DateTime?)null;
             var end = next is { } following && (following - start).TotalMinutes <= MaxAutoBasalIntervalMinutes
                 ? following
                 : start.AddMinutes(DefaultAutoBasalIntervalMinutes);
-            var intervalMinutes = Math.Max((end - start).TotalMinutes, 1);
 
-            // bolusAmount is the units delivered over the interval; express as an hourly rate.
-            var rate = deliveredUnits * 60.0 / intervalMinutes;
+            // Over the length stored, however short: a reader takes the dose as rate times length.
+            var rate = deliveredUnits * 60.0 / (end - start).TotalMinutes;
             var key = AutoBasalKey(start);
 
             results.Add(new TempBasal
@@ -177,6 +173,20 @@ public static class CareLinkTreatmentMapper
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// The units of the deliveries of one instant, or null when none has an amount. A marker sent twice, by
+    /// its id or by its amount when it has none, counts once.
+    /// </summary>
+    private static double? DeliveredUnits(IEnumerable<CareLinkMarker> deliveries)
+    {
+        var amounts = deliveries
+            .Where(m => m.BolusAmount is not null)
+            .DistinctBy(m => (m.Id, Amount: m.Id is null ? m.BolusAmount : null))
+            .Select(m => m.BolusAmount!.Value)
+            .ToList();
+        return amounts.Count > 0 ? amounts.Sum() : null;
     }
 
     /// <summary>
@@ -219,6 +229,16 @@ public static class CareLinkTreatmentMapper
         BolusType.Dual => marker.ProgrammedFastAmount is not null && marker.ProgrammedExtendedAmount is not null,
         _ => marker.ProgrammedFastAmount is not null,
     };
+
+    /// <summary>The part that names a bolus with no id in its key: its type and an amount.</summary>
+    /// <remarks>
+    /// Most INSULIN markers carry a stable pump event id. Without one the amount keeps two boluses of one
+    /// instant apart, and the programmed amount is the one that holds still while the bolus runs. The pump
+    /// runs one extended bolus at a time, so an extended bolus with no programmed amount needs none.
+    /// </remarks>
+    private static string ContentKey(BolusType bolusType, double programmed, double delivered) =>
+        FormattableString.Invariant(
+            $"{bolusType}:{(bolusType is BolusType.Normal && programmed <= 0 ? delivered : programmed)}");
 
     private static BolusType MapBolusType(string? bolusType) => bolusType?.ToUpperInvariant() switch
     {

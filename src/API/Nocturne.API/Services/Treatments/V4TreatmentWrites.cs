@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Nocturne.API.Attributes;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
@@ -19,8 +20,9 @@ namespace Nocturne.API.Services.Treatments;
 /// </summary>
 /// <remarks>
 /// It is a V4 writer's counterpart of <see cref="TreatmentService"/>, whose writes are sent whoever made them, a
-/// person or an app. Nothing is kept outside an action, so no connector's publish is sent, and a device event
-/// Nocturne inferred stays here, as does a profile switch recorded through V4, which v1 and v3 do not serve either.
+/// person or an app. Nothing is kept outside an action, so no connector's publish is sent, but for a change of a record
+/// that upstream holds already (<see cref="V4TreatmentChanges.OnlySent"/>). A device event Nocturne inferred stays here,
+/// as does a profile switch recorded through V4, which v1 and v3 do not serve either.
 /// <para>
 /// A meal is one document, under its bolus's key. Carbs sent before their bolus was hold a document of their own,
 /// which the meal's absorbs, as what is left of a meal absorbs the document of a half that was deleted. Carbs whose
@@ -53,7 +55,10 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
 
-    /// <summary>The V4 actions that wait for the gate, each with its tenant. Each reads and sends what it wrote once it has it.</summary>
+    /// <summary>
+    /// The V4 actions that wait for the gate, each with its tenant. Each reads and sends what it wrote once it has it. One
+    /// that sends only what upstream holds (<see cref="V4TreatmentChanges.OnlySent"/>) may leave a row out, so it is not here.
+    /// </summary>
     private static readonly ConcurrentDictionary<V4TreatmentChanges, Guid> Waiting = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>A treatment to send, with the rows it carries the content of and the keys of the documents it takes the place of.</summary>
@@ -75,7 +80,7 @@ internal sealed class V4TreatmentWrites(
             return;
 
         var gate = Gates.GetOrAdd(tenant.TenantId, _ => new SemaphoreSlim(1, 1));
-        if (changes.Touched is null)
+        if (changes is { Touched: null, OnlySent: false })
             Waiting[changes] = tenant.TenantId;
         await gate.WaitAsync();
         Waiting.TryRemove(changes, out _);
@@ -140,6 +145,18 @@ internal sealed class V4TreatmentWrites(
     private async Task<List<Outgoing>> SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
         await ReadAgainAsync(changes, ct);
+        if (changes.OnlySent)
+        {
+            var sent = await sentRecords.GetSentRowsAsync([.. changes.Written.Keys], ct);
+            foreach (var id in changes.Written.Keys.Where(id => !sent.Contains(id)))
+                changes.Written.TryRemove(id, out _);
+            var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
+            foreach (var id in changes.Deleted.Keys.Where(id => !sentDeleted.Contains(id)))
+                changes.Deleted.TryRemove(id, out _);
+            if (changes.Written.IsEmpty && changes.Deleted.IsEmpty)
+                return [];
+        }
+
         var rows = await WithSiblingsAsync(changes, ct);
         KeepTouched(rows, changes);
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))

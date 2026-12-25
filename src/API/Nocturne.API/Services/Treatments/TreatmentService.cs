@@ -930,6 +930,11 @@ internal class TreatmentService : ITreatmentService
         return served;
     }
 
+    /// <inheritdoc />
+    public Task SendChangedByConnectorAsync(
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted) =>
+        _meals?.SendChangedByConnectorAsync(changed, deleted) ?? Task.CompletedTask;
+
     /// <summary>
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
     /// stores it deleted. Uncancellable, since the write has committed.
@@ -1231,7 +1236,7 @@ internal class TreatmentService : ITreatmentService
         _decomposer.FoldRestoredPumpEventsAsync(deviceEventIds);
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    public Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken cancellationToken = default) =>
         _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, origin, cancellationToken);

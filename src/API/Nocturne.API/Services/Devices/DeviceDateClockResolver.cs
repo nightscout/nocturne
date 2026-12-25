@@ -6,8 +6,8 @@ using Nocturne.Core.Contracts.Timezones;
 namespace Nocturne.API.Services.Devices;
 
 /// <summary>
-/// Resolves the <see cref="DeviceDateClock"/> that every reader of a registered device's dates goes
-/// through: matching a record to a device at ingest, the AID system metrics and Loop Analysis.
+/// Resolves the <see cref="DeviceDateClock"/> that every reader of the dates of a registered device or insulin
+/// goes through.
 /// </summary>
 /// <remarks>
 /// Both sources are read through the scope's tenant, so this works in an ingest scope that reads as
