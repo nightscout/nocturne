@@ -33,7 +33,4 @@ public static class WrappedLimits
     /// people at the same time.
     /// </summary>
     public const int MaxConcurrentReads = 4;
-
-    /// <summary>The first segment of every story cache key.</summary>
-    public const string CacheFamily = "wrapped";
 }

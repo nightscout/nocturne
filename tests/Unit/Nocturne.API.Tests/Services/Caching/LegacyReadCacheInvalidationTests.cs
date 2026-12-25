@@ -77,60 +77,67 @@ public class LegacyReadCacheInvalidationTests : IDisposable
     }
 
     [Fact]
-    public void Every_profile_scoped_model_maps_to_profile_versions_and_the_statistics_made_from_them()
+    public void Every_profile_scoped_model_maps_to_profile_versions_and_the_families_made_from_them()
     {
         foreach (var model in ProfileScopedModels)
-            LegacyReadCacheInvalidation.FamiliesByModel[model].Should().BeEquivalentTo([TenantCacheFamily.ProfileVersions, TenantCacheFamily.Statistics], model.Name);
+            LegacyReadCacheInvalidation.FamiliesByModel[model].Should().BeEquivalentTo(
+                [TenantCacheFamily.ProfileVersions, TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped], model.Name);
     }
 
     [Fact]
-    public void A_profile_activation_maps_to_treatments_profile_activations_and_statistics()
+    public void A_profile_activation_maps_to_treatments_profile_activations_and_the_families_made_from_them()
     {
         LegacyReadCacheInvalidation.FamiliesByModel[typeof(ProfileActivation)]
-            .Should().BeEquivalentTo([TenantCacheFamily.Treatments, TenantCacheFamily.ProfileActivations, TenantCacheFamily.Statistics]);
+            .Should().BeEquivalentTo(
+                [TenantCacheFamily.Treatments, TenantCacheFamily.ProfileActivations, TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped]);
     }
 
     [Fact]
-    public void A_patient_record_maps_to_the_patient_record_family_and_statistics()
+    public void A_patient_record_maps_to_the_patient_record_family_and_the_families_made_from_it()
     {
         LegacyReadCacheInvalidation.FamiliesByModel[typeof(PatientRecord)]
-            .Should().BeEquivalentTo([TenantCacheFamily.PatientRecord, TenantCacheFamily.Statistics]);
+            .Should().BeEquivalentTo([TenantCacheFamily.PatientRecord, TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped]);
     }
 
-    public static TheoryData<Type[]> ScheduleWrites() => new()
+    public static TheoryData<string, Type[]> ScheduleWrites()
     {
-        { [typeof(BasalSchedule)] },
-        { [typeof(ProfileActivation)] },
-        { [typeof(PatientRecord)] },
-        { [typeof(BasalSchedule), typeof(ProfileActivation), typeof(PatientRecord), typeof(Bolus)] },
-    };
+        var data = new TheoryData<string, Type[]>();
+        foreach (var family in new[] { TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped })
+        {
+            data.Add(family, [typeof(BasalSchedule)]);
+            data.Add(family, [typeof(ProfileActivation)]);
+            data.Add(family, [typeof(PatientRecord)]);
+            data.Add(family, [typeof(BasalSchedule), typeof(ProfileActivation), typeof(PatientRecord), typeof(Bolus)]);
+        }
+        return data;
+    }
 
     /// <summary>
-    /// A reader that makes the statistics after any one clear makes them from the families not yet cleared, so
+    /// A reader that makes a value of the schedule after any one clear makes it from the families not yet cleared, so
     /// none made before the last of those may stay.
     /// </summary>
     [Theory]
     [MemberData(nameof(ScheduleWrites))]
-    public async Task Statistics_made_between_two_clears_do_not_hold_the_old_schedule(Type[] written)
+    public async Task A_value_made_between_two_clears_does_not_hold_the_old_schedule(string made, Type[] written)
     {
         string[] sources = [TenantCacheFamily.ProfileVersions, TenantCacheFamily.ProfileActivations, TenantCacheFamily.PatientRecord];
         var old = written.SelectMany(model => LegacyReadCacheInvalidation.FamiliesByModel[model]).Intersect(sources).ToHashSet();
         old.Should().NotBeEmpty();
-        var statisticsAreOld = true;
+        var madeIsOld = true;
         var cache = new Mock<ITenantCache>();
         cache.Setup(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns((string family, CancellationToken _) =>
             {
                 old.Remove(family);
-                if (family == TenantCacheFamily.Statistics)
-                    statisticsAreOld = false;
-                statisticsAreOld |= old.Count > 0;
+                if (family == made)
+                    madeIsOld = false;
+                madeIsOld |= old.Count > 0;
                 return Task.CompletedTask;
             });
 
         await new LegacyReadCacheInvalidation(cache.Object, NullLogger<LegacyReadCacheInvalidation>.Instance).WrittenAsync(written);
 
-        statisticsAreOld.Should().BeFalse();
+        madeIsOld.Should().BeFalse();
     }
 
     [Fact]

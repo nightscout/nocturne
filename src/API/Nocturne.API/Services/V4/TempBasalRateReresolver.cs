@@ -109,7 +109,11 @@ internal sealed class TempBasalRateReresolver(
                 changed += await ReresolveAsync(window, rates, tempBasals, ct);
 
             if (changed > 0)
-                await services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, ct);
+            {
+                var cache = services.GetRequiredService<ITenantCache>();
+                foreach (var family in LegacyReadCacheInvalidation.MadeFromSchedule)
+                    await cache.RemoveFamilyAsync(family, ct);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

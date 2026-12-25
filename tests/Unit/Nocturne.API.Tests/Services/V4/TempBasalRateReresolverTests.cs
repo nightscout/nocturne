@@ -139,6 +139,7 @@ public class TempBasalRateReresolverTests
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(current.Id, It.IsAny<double>(), It.IsAny<double?>(),
             It.IsAny<double?>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()), Times.Never);
         _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+        _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Wrapped, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
