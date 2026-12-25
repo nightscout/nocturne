@@ -5,12 +5,12 @@ export default {
   intro: { title: "Insulin Dosing Profile", line: "Your insulin and your glucose, side by side." },
   scenes: [
     {
-      card: "Glycemic risk index",
-      heading: "Glycemic Risk Index",
+      card: "Glycemia Risk Index",
+      heading: "Glycemia Risk Index",
       beats: [
         {
           on: "circle.fill-foreground",
-          note: "The Glycemic Risk Index puts the risk of lows and highs into one number, from 0 to 100. A lower score is better.",
+          note: "The Glycemia Risk Index puts the risk of lows and highs into one number, from 0 to 100. A lower score is better.",
         },
         {
           on: "circle.fill-foreground",
@@ -50,7 +50,7 @@ export default {
       ],
     },
     {
-      card: "Glycemic risk index",
+      card: "Glycemia Risk Index",
       heading: "Thirty days",
       beats: [
         {

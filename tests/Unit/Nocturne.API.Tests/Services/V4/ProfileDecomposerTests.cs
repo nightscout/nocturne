@@ -1149,6 +1149,74 @@ public class ProfileDecomposerTests
         result[0].High.Should().Be(160);
     }
 
+    private static List<TimeValue> Starts(params (string Time, double Value)[] blocks) =>
+        [.. blocks.Select(b => new TimeValue { Time = b.Time, Value = b.Value })];
+
+    private static IEnumerable<(int?, double, double)> Blocks(List<TargetRangeEntry> targets) =>
+        targets.Select(t => (t.TimeAsSeconds, t.Low, t.High));
+
+    [Fact]
+    public void TargetListsThatStartAtDifferentTimes_KeepTheLowAndTheHighInForceAtEachStart()
+    {
+        var targets = ProfileDecomposer.MergeTargets(
+            Starts(("00:00", 80), ("06:00", 90)), Starts(("00:00", 120), ("22:00", 140)), "mg/dl");
+
+        targets.Select(t => (t.Time, t.TimeAsSeconds, t.Low, t.High)).Should().Equal(
+            ("00:00", 0, 80, 120), ("06:00", 21600, 90, 120), ("22:00", 79200, 90, 140));
+    }
+
+    [Fact]
+    public void MmolTargetListsThatStartAtDifferentTimes_AreEachConvertedOnce()
+    {
+        var targets = ProfileDecomposer.MergeTargets(
+            Starts(("00:00", 4.5), ("06:00", 5.0)), Starts(("00:00", 7.0), ("22:00", 8.0)), "mmol");
+
+        Blocks(targets).Should().Equal((0, 81, 126), (21600, 90, 126), (79200, 90, 144));
+    }
+
+    [Fact]
+    public void TargetStarts_AreMatchedAsTimesOfTheDay()
+    {
+        var targets = ProfileDecomposer.MergeTargets(
+            Starts(("0:00", 80), ("6:00", 90)),
+            [new TimeValue { Time = "00:00", Value = 120 }, new TimeValue { Time = "6", TimeAsSeconds = 21600, Value = 130 }],
+            "mg/dl");
+
+        Blocks(targets).Should().Equal((0, 80, 120), (21600, 90, 130));
+    }
+
+    [Fact]
+    public void ATargetListThatStartsLater_IsReadFromItsEarliestBlockBeforeThat()
+    {
+        var targets = ProfileDecomposer.MergeTargets(
+            Starts(("22:00", 100), ("06:00", 90)), Starts(("00:00", 120)), "mg/dl");
+
+        Blocks(targets).Should().Equal((0, 90, 120), (21600, 90, 120), (79200, 100, 120));
+    }
+
+    [Fact]
+    public void OfTwoTargetsAtOneTime_TheLastOneStands()
+    {
+        var targets = ProfileDecomposer.MergeTargets(
+            Starts(("00:00", 80)), Starts(("00:00", 120), ("00:00", 130)), "mg/dl");
+
+        Blocks(targets).Should().Equal((0, 80, 130));
+    }
+
+    [Fact]
+    public void WithoutAHighTargetList_TheLowIsTheHighToo()
+    {
+        var targets = ProfileDecomposer.MergeTargets(Starts(("00:00", 100), ("06:00", 110)), [], "mg/dl");
+
+        Blocks(targets).Should().Equal((0, 100, 100), (21600, 110, 110));
+    }
+
+    [Fact]
+    public void WithoutALowTargetList_ThereIsNoTarget()
+    {
+        ProfileDecomposer.MergeTargets([], Starts(("00:00", 120)), "mg/dl").Should().BeEmpty();
+    }
+
     [Fact]
     public void ConvertSensitivityValues_ConvertsMmolProfilesToMgdlPerUnit()
     {
@@ -1331,5 +1399,45 @@ public class ProfileDecomposerTests
         }
 
         drifted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AStoreWithNoUnitsOfItsOwn_KeepsTheUnitsOfItsDocument()
+    {
+        var (profile, store) = MmolDocument(storeUnits: null);
+
+        ProfileDecomposer.MapToTherapySettings(profile, store, "Weekday", "id", true, null).Units.Should().Be("mmol");
+    }
+
+    [Fact]
+    public void EachSetting_IsStoredFromItsOwnField_AndATimezoneThatIsNotSentStaysUnset()
+    {
+        var (profile, store) = MmolDocument(storeUnits: "mmol");
+        (store.CarbsHr, store.CarbsHrHigh) = (25, 40);
+
+        ProfileDecomposer.MapToBasalSchedule(profile, store, "Weekday", "id", null).Entries.Single().Value.Should().Be(0.8);
+        ProfileDecomposer.MapToCarbRatioSchedule(profile, store, "Weekday", "id", null).Entries.Single().Value.Should().Be(9);
+        var settings = ProfileDecomposer.MapToTherapySettings(profile, store, "Weekday", "id", false, null);
+        (settings.CarbsHr, settings.CarbsHrHigh).Should().Be((25, 40));
+        settings.Timezone.Should().BeNull("a profile without a timezone is not one in UTC");
+        settings.DocumentDefaultProfile.Should().Be("Weekend");
+    }
+
+    private static (Profile Document, ProfileData Store) MmolDocument(string? storeUnits)
+    {
+        static List<TimeValue> AllDay(double value) => [new() { Time = "00:00", Value = value }];
+        var store = new ProfileData
+        {
+            Units = storeUnits, Basal = AllDay(0.8), CarbRatio = AllDay(9),
+        };
+        return (new Profile { Units = "mmol", DefaultProfile = "Weekend", StartDate = "2026-03-01T00:00:00Z" }, store);
+    }
+
+    [Fact]
+    public void ALowTargetThatIsRealBesideAHighOneThatIsNot_IsNotUndone()
+    {
+        List<TargetRangeEntry> targets = [new() { Time = "00:00", TimeAsSeconds = 0, Low = 90, High = 1784 }];
+
+        ProfileDecomposer.UndoRepeatedTargetConversions(targets).Should().BeSameAs(targets);
     }
 }
