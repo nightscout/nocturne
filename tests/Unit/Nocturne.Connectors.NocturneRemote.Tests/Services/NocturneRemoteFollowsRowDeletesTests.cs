@@ -165,11 +165,12 @@ public class NocturneRemoteFollowsRowDeletesTests
         mirror.Both(Now.AddDays(-2));
         mirror.OnlyHere(Now.AddHours(-5), syncIdentifier: "watch:1@xdrip");
         mirror.Remote.Sync[mirror.OnlyThere(Now.AddHours(-5), source: "xdrip")] = "watch:1";
+        var newest = mirror.Both(Now.AddMinutes(-1));
 
         await mirror.SyncAsync(SyncDataType.HeartRate);
 
         mirror.Deleted.Should().BeEmpty();
-        mirror.Rows.Should().Be(2);
+        mirror.Published.OfType<HeartRate>().Should().OnlyContain(r => r.Id == newest);
     }
 
     /// <summary>All copies are stored under one data source, so two sources with one identifier need one each.</summary>

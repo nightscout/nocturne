@@ -331,15 +331,16 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
             var crawled = await SyncActivityAsync(from, request.To, config, result, readElsewhere, cancellationToken);
             owesActivity = !crawled.Success;
-            if (crawled.Success && readElsewhere.Contains(ActivityDestination.StepCount))
-                crawled = await SyncEverySourceAsync<StepCount>(
+            var landed = crawled.Success;
+            if (!owesActivity && readElsewhere.Contains(ActivityDestination.StepCount))
+                landed &= (await SyncEverySourceAsync<StepCount>(
                     SyncDataType.Activity, NocturneRemoteConstants.StepsOfEverySource, EveryStepCollection, step => step.Timestamp,
                     ImportHelper.PrepareSeriesForImport,
-                    await CrawlStateBoundAsync(EveryStepCollection), request.To, config, result, cancellationToken);
-            if (crawled.Success && readElsewhere.Contains(ActivityDestination.HeartRate) && !activeTypes.Contains(SyncDataType.HeartRate))
-                crawled = await CrawlEveryHeartRateAsync(
-                    SyncDataType.Activity, await CrawlStateBoundAsync(EveryHeartRateCollection));
-            Crawled(SyncDataType.Activity, from, crawled);
+                    await CrawlStateBoundAsync(EveryStepCollection), request.To, config, result, cancellationToken)).Success;
+            if (!owesActivity && readElsewhere.Contains(ActivityDestination.HeartRate) && !activeTypes.Contains(SyncDataType.HeartRate))
+                landed &= (await CrawlEveryHeartRateAsync(
+                    SyncDataType.Activity, await CrawlStateBoundAsync(EveryHeartRateCollection))).Success;
+            Crawled(SyncDataType.Activity, from, crawled with { Success = landed });
         }
 
         // A type the token may not read is no part of the activity list either.

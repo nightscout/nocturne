@@ -411,11 +411,12 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Both(Now.AddHours(-20));
         mirror.MovedHere(Guid.CreateVersion7().ToString(), from: Now.AddHours(-8), to: Now.AddHours(-3));
         var replacement = mirror.OnlyThere(Now.AddHours(-8));
+        var other = mirror.OnlyThere(Now.AddHours(-3));
         mirror.Both(Now.AddMinutes(-3));
 
         await mirror.SyncAsync(SyncDataType.Boluses);
 
-        mirror.Log.Should().NotContain($"publish {replacement}");
+        mirror.Log.Should().NotContain($"publish {replacement}").And.Contain($"publish {other}");
     }
 
     /// <summary>A small dose can be nearer to a changed one than the copy the remote shows of it.</summary>
