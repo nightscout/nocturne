@@ -29,6 +29,18 @@
 {{- printf "%s-bootstrap" (include "nocturne.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/*
+The Job of the bundled database is no hook (see bootstrap-job.yaml), and Kubernetes refuses a change
+to a Job that exists: an upgrade makes a new one, and Helm deletes the one before it.
+*/}}
+{{- define "nocturne.bootstrap.jobName" -}}
+{{- if .Values.postgresql.enabled -}}
+{{- printf "%s-bootstrap-%d" (include "nocturne.fullname" . | trunc 45 | trimSuffix "-") (int .Release.Revision) -}}
+{{- else -}}
+{{- include "nocturne.bootstrap.fullname" . -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "nocturne.demo.fullname" -}}
 {{- printf "%s-demo" (include "nocturne.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

@@ -10,7 +10,7 @@ The chart is published to GitHub Container Registry as an OCI artifact. Builds a
 
 ```bash
 helm install nocturne oci://ghcr.io/nightscout/charts/nocturne \
-  --version 0.1.0-alpha.3 \
+  --version 0.1.0-alpha.12 \
   --namespace nocturne --create-namespace \
   -f my-values.yaml
 ```
@@ -31,7 +31,7 @@ spec:
   source:
     repoURL: ghcr.io/nightscout/charts
     chart: nocturne
-    targetRevision: 0.1.0-alpha.3
+    targetRevision: 0.1.0-alpha.12
     helm:
       releaseName: nocturne
       valueFiles:
@@ -120,7 +120,7 @@ EOF
 
 # 3. Install from the published OCI chart.
 helm install nocturne oci://ghcr.io/nightscout/charts/nocturne \
-  --version 0.1.0-alpha.3 \
+  --version 0.1.0-alpha.12 \
   --namespace nocturne --create-namespace \
   -f my-values.yaml
 ```
@@ -132,11 +132,10 @@ If you're iterating on the chart itself rather than consuming it:
 ```bash
 git clone https://github.com/nightscout/nocturne.git
 cd nocturne
-helm dependency update deploy/helm/nocturne   # resolves Bitnami postgresql subchart
 helm install nocturne ./deploy/helm/nocturne -f my-values.yaml
 ```
 
-The path-source install requires `helm dependency update` because the Bitnami `postgresql` subchart isn't checked into git. The published OCI artifact has it bundled, so consumers don't need to run dep update.
+The chart has no dependencies. `bash scripts/test-helm-bundled-postgres.sh` installs and upgrades it on the cluster that `kubectl` points to, in namespaces that it makes and deletes.
 
 ## Database passwords
 
@@ -153,7 +152,7 @@ Disable the bootstrap Job and run [`bootstrap-roles.sql`](https://github.com/nig
 
 ## Bundled Postgres (quickstart, not for production)
 
-For evaluation or homelab use, the chart can deploy an in-cluster PostgreSQL via the [Bitnami `postgresql` subchart](https://github.com/bitnami/charts/tree/main/bitnami/postgresql):
+For evaluation or homelab use, the chart can run PostgreSQL in the cluster, with the official `postgres` image:
 
 ```yaml
 postgresql:
@@ -164,16 +163,90 @@ postgresql:
 ```
 
 What happens:
-- Bitnami creates a `<release>-postgresql` StatefulSet, Service, and an auto-generated auth Secret holding `postgres-password`.
-- The chart creates `<release>-nocturne-db` containing the three Nocturne role passwords (`app-password`, `migrator-password`, `web-password`), generated via Helm's `lookup` so they remain stable across `helm upgrade`.
-- After install, a **post-install hook Job** runs `bootstrap-roles.sql` against the new Postgres using the postgres superuser password from Bitnami's Secret.
+- The chart creates a `<release>-postgres` StatefulSet of one pod, with a Service, a ConfigMap and a volume of its own (`data-<release>-postgres-0`).
+- It creates a `<release>-postgres` Secret with four generated passwords (`postgres-password`, `app-password`, `migrator-password`, `web-password`). Helm's `lookup` keeps them the same across `helm upgrade`.
+- The bootstrap Job runs `bootstrap-roles.sql` as the `postgres` superuser.
 - The API Deployment has a `wait-for-postgres` initContainer that loops `pg_isready` and then a strict `psql` probe as the app role until the bootstrap Job completes.
 
 Caveats:
 - **Not recommended for production.** Single replica, no backups, no managed failover. Use a managed Postgres or a Postgres operator (CloudNativePG, Zalando) for serious deployments.
-- **`helm template | kubectl apply` is non-idempotent in bundled mode** because the password Secret uses `lookup`, which returns nothing during offline rendering and re-randomizes on every render. **GitOps users (Argo CD / Flux): pre-create your own Secret** with all three role passwords and set `postgresql.auth.existingSecret: <name>` (along with the Bitnami auth keys). See the [Open question](#open-question--gitops-byo-secret) section below.
-- **PVC retention.** `postgresql.persistence.retainOnUninstall: true` (default) keeps the PVC behind on `helm uninstall`. Set to `false` to delete with the release.
-- **Toggling `postgresql.enabled` in either direction** requires `postgresql.uninstallAcknowledge: true` to avoid silent data loss.
+- **Argo CD and `helm template | kubectl apply` render the chart without the cluster.** They cannot find the Secret that exists, so each render makes new passwords, and the database keeps the first one. Create a Secret with the four keys yourself and set `postgresql.auth.existingSecret: <name>`. Such a tool also cannot see an old database, so the two stops below do not work there.
+- **The chart never deletes the volume**, also not on `helm uninstall`. An install with the same release name uses it again, together with the Secret, which also stays. To delete the data for good: `kubectl delete pvc data-<release>-postgres-0`.
+
+### Moving from the Bitnami database
+
+Up to `0.1.0-alpha.11`, `postgresql.enabled` installed the Bitnami chart. Its image is no longer on Docker Hub. The database is now a new one with a new volume, and your data does not move by itself. An upgrade that finds the old database stops before it changes anything.
+
+**With Argo CD, or another tool that renders the chart without the cluster, nothing stops the upgrade.** Turn automatic sync off and do step 2 before you change the chart version.
+
+Nocturne is not available during these steps. They are for a release and a Deployment name of `nocturne`, in the current namespace, with the database `nocturne`.
+
+1. Stop Nocturne, so that no new data arrives:
+
+   ```bash
+   kubectl scale deployment nocturne-api nocturne-web --replicas=0
+   kubectl wait --for=delete pod --timeout=5m \
+     -l 'app.kubernetes.io/instance=nocturne,app.kubernetes.io/component in (api,web)'
+   ```
+
+   If the pod `nocturne-postgresql-0` does not run because its image cannot be pulled, take the archived copy of the image:
+
+   ```bash
+   kubectl set image statefulset/nocturne-postgresql \
+     postgresql=docker.io/bitnamilegacy/postgresql:17.6.0-debian-12-r4
+   ```
+
+2. Export the data. Go on only if the second command prints `The export is complete`:
+
+   ```bash
+   kubectl exec nocturne-postgresql-0 -c postgresql -- sh -c \
+     'PGPASSWORD="$(cat "$POSTGRES_POSTGRES_PASSWORD_FILE")" pg_dump -U postgres -Fc nocturne' > nocturne.dump
+   kubectl exec -i nocturne-postgresql-0 -c postgresql -- pg_restore -f /dev/null < nocturne.dump \
+     && echo "The export is complete"
+   ```
+
+   The file holds all health data of this site. Keep it in a safe place.
+
+3. Remove values for the Bitnami chart, such as `postgresql.image`, from your values file: the chart reads only the values in [`values.yaml`](./values.yaml). Then upgrade, with the web app off, because Nocturne is empty until the import:
+
+   ```bash
+   helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne --version 0.1.0-alpha.12 \
+     -f my-values.yaml --set postgresql.bitnamiDataExported=true \
+     --set web.replicaCount=0 --set web.pdb.enabled=false --set ingress.enabled=false
+   kubectl rollout status statefulset/nocturne-postgres
+   kubectl wait --for=condition=complete job --timeout=5m -l app.kubernetes.io/instance=nocturne
+   ```
+
+4. Stop the API again, and import the data. This replaces the empty database:
+
+   ```bash
+   kubectl scale deployment nocturne-api --replicas=0
+   kubectl wait --for=delete pod --timeout=5m \
+     -l app.kubernetes.io/instance=nocturne,app.kubernetes.io/component=api
+   kubectl exec -i nocturne-postgres-0 -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore \
+     -U postgres -d postgres --clean --if-exists --create --exit-on-error' < nocturne.dump \
+     && echo "The import is complete"
+   ```
+
+5. Start Nocturne with your own values:
+
+   ```bash
+   helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne --version 0.1.0-alpha.12 -f my-values.yaml
+   ```
+
+6. Sign in and look at your data. The old volume is still there: until you delete it, `helm rollback` to the revision before step 3 brings the old database back, with the data up to the export. To delete it for good:
+
+   ```bash
+   kubectl delete pvc data-nocturne-postgresql-0
+   kubectl delete secret nocturne-db
+   ```
+
+### Changing between the bundled and an external database
+
+The data does not move when `postgresql.enabled` changes, so such an upgrade stops until you set `postgresql.uninstallAcknowledge=true`. Set it back to `false` after the change.
+
+- **To an external database:** stop Nocturne and export the data as in steps 1 and 2, from the pod `nocturne-postgres-0` with `PGPASSWORD="$POSTGRES_PASSWORD"`. On the new server, create the database, run [`bootstrap-roles.sql`](https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql) and import the file with `pg_restore`. Then upgrade.
+- **To the bundled database:** stop Nocturne and export the data with `pg_dump -Fc`. Then do steps 3 to 5, with `postgresql.uninstallAcknowledge=true` in step 3 and also in step 5. A volume that an earlier bundled database left is used again, and the import replaces what is on it.
 
 ## Configuration
 
@@ -187,6 +260,7 @@ The full set of configurable values is in [`values.yaml`](./values.yaml). Highli
 | `externalDatabase.{app,migrator,web}Secret.existingSecret` | Secret with each role's password under key `password` (override with `existingSecretKey`). |
 | `databaseRoles.app` / `.migrator` / `.web` | Names of the three Postgres roles. Default `nocturne_app`, `nocturne_migrator`, `nocturne_web`. See [Role names](#role-names). |
 | `bootstrap.enabled` | If true, runs `bootstrap-roles.sql` as a Helm pre-install hook against your Postgres using `bootstrap.adminSecret`. |
+| `postgresql.enabled` | Run PostgreSQL in the cluster instead of `externalDatabase`. See [Bundled Postgres](#bundled-postgres-quickstart-not-for-production). |
 | `ingress.enabled` / `.host` / `.className` / `.tls` | Single-host ingress fronting the web service. Optional `ingress.api.externalPath` exposes the API on the same host. |
 | `web.replicaCount` / `web.pdb` | Web replicas (default 1) and an optional PodDisruptionBudget (with the default `minAvailable: 1`, needs 2 or more replicas). See [Web replicas](#web-replicas). The API has no replica setting: see [Single API process](#single-api-process). |
 | `telemetry.pageCounts.enabled` | Count how often each page of the app is opened per day, summed across all tenants, with nothing about who opened it. Default `false`; update your privacy policy first. See [page counts](https://github.com/nightscout/nocturne/blob/main/docs/operations/page-counts.md). |
@@ -278,7 +352,7 @@ The chart is intentionally minimal in v0. Planned for v1:
 - [x] PodDisruptionBudget toggle (web)
 - [x] CI: `helm lint` + `kubeconform` + SHA256 drift check on `bootstrap-roles.sql`
 - [x] OTLP observability env wiring
-- [x] Bundled-Postgres quickstart via Bitnami `postgresql` subchart with auto-bootstrap
+- [x] Bundled-Postgres quickstart with auto-bootstrap
 - [x] Distribution: OCI publish to `oci://ghcr.io/nightscout/charts/nocturne`
 - [ ] NetworkPolicy toggle
 - [ ] `values.schema.json` for editor autocomplete
@@ -290,7 +364,3 @@ The chart is intentionally minimal in v0. Planned for v1:
 - `containerSecurityContext.readOnlyRootFilesystem: false` — both containers may tolerate `true` but this hasn't been verified.
 - `bootstrap-roles.sql` lives in two places (`docs/postgres/` and `deploy/helm/nocturne/files/`). Drift is not yet enforced by CI.
 - The docstring in `docs/postgres/bootstrap-roles.sql` references env var names (`ConnectionStrings__NocturneDb`, `ConnectionStrings__NocturneDbMigrator`) that do not match the actual code (`ConnectionStrings__nocturne-postgres[-migrator]`). Documentation fix tracked separately.
-
-### Open question — GitOps BYO Secret
-
-When `postgresql.auth.existingSecret` is set, Bitnami expects keys `postgres-password`, `password`, `replication-password`. The chart additionally needs `app-password`, `migrator-password`, `web-password` for the three Nocturne roles. The current expectation is that a single Secret holds all six keys; this is not yet validated against a real Argo deployment.

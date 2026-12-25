@@ -6,9 +6,7 @@ The bootstrap Job creates or refreshes three PostgreSQL roles
 ({{ include "nocturne.db.role" (dict "ctx" . "role" "migrator") }}, {{ include "nocturne.db.role" (dict "ctx" . "role" "app") }}, {{ include "nocturne.db.role" (dict "ctx" . "role" "web") }}) on:
   {{ include "nocturne.db.host" . }}:{{ include "nocturne.db.port" . }} / {{ include "nocturne.db.database" . }}
 
-To re-run the bootstrap manually:
-  kubectl -n {{ .Release.Namespace }} delete job {{ include "nocturne.bootstrap.fullname" . }} --ignore-not-found
-  helm upgrade {{ .Release.Name }} <chart>
+Each helm upgrade runs it again.
 {{- else }}
 
 Bootstrap Job is DISABLED. The chart assumes the three Postgres roles

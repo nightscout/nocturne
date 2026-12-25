@@ -20,7 +20,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "nocturne.bootstrap.fullname" . }}
+  name: {{ include "nocturne.bootstrap.jobName" . }}
   labels: {{- include "nocturne.labels" . | nindent 4 }}
   {{- if not $bundled }}
   # External mode: pre-install hook so the bootstrap runs before API/Web.
