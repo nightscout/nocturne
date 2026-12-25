@@ -345,7 +345,12 @@
       {/if}
     {:else}
       <div class="space-y-4">
-        <BolusFormFields bind:form={editForm} {patientInsulins} typeLocked={editingBolus != null} />
+        <BolusFormFields
+          bind:form={editForm}
+          {patientInsulins}
+          storedInsulin={editingBolus?.insulinContext}
+          typeLocked={editingBolus != null}
+        />
       </div>
 
       <div class="flex justify-end gap-2 pt-4">
