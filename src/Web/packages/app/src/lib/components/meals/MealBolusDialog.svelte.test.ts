@@ -1,6 +1,6 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 
 const removeBolus = vi.hoisted(() => vi.fn());
@@ -39,6 +39,7 @@ import Wrapper from "./meal-bolus-dialog-test-wrapper.svelte";
 async function mount(
   meal: {
     correlationId?: string;
+    carbIntakes?: { mills: number }[];
     boluses?: ({ id: string; mills: number; insulin: number } & Record<string, unknown>)[];
   } = { correlationId: "0192f0e4-0000-7000-8000-000000000001" }
 ) {
@@ -143,6 +144,25 @@ describe("MealBolusDialog", () => {
       correlationId: "0192f0e4-0000-7000-8000-000000000001",
     });
     expect(body).not.toHaveProperty("mills");
+  });
+
+  it("sends the UTC offset at the time of the meal", async () => {
+    await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
+    try {
+      const mills = Date.UTC(2025, 6, 11, 4);
+      await mount({ carbIntakes: [{ mills }] });
+
+      await page.getByRole("button", { name: "Add bolus" }).click();
+      await page.getByRole("button", { name: "Save" }).click();
+
+      await vi.waitFor(() => expect(createBolus).toHaveBeenCalledOnce());
+      expect(createBolus.mock.calls[0][0]).toMatchObject({
+        timestamp: new Date(mills).toISOString(),
+        utcOffset: -420,
+      });
+    } finally {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    }
   });
 
   it("saves again under the same id after a lost answer, and the next bolus under its own", async () => {
