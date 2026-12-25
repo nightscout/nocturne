@@ -38,14 +38,17 @@ public class TwiistMealMapper(ILogger logger)
 
     /// <summary>
     /// What the history says of the stored meals, or null when it says nothing. <paramref name="mapped"/> are its meals as
-    /// <see cref="MapMeals"/> names them.
+    /// <see cref="MapMeals"/> names them, and <paramref name="lastDose"/> is the newest dose of the same package.
     /// </summary>
     /// <remarks>
-    /// It is whole from the first meal on, by the later of the times it starts at and was entered at. Nothing says by which
-    /// of the two twiist lets old meals go, and a meal entered late would else reach back past ones that are gone. At a
-    /// start time with a meal that was not mapped, any stored one can be that meal, so all of them are named.
+    /// Its end is the newest time in the package: twiist lets go of old meals, so a newer one that is missing was removed.
+    /// Nothing says whether it lets them go by the time they start at or were entered at. The range therefore begins at the
+    /// later of the two for the oldest meal, and <see cref="EnteredAhead"/> after it, since a meal entered late or ahead
+    /// would else have a range reach back past ones that are gone. At a start time with a meal that was not mapped, any
+    /// stored one can be that meal, so all of them are named.
     /// </remarks>
-    public SourceAnswer? AnswerOf(List<TwiistMeal>? meals, IReadOnlyList<CarbIntake> mapped)
+    public SourceAnswer? AnswerOf(
+        List<TwiistMeal>? meals, IReadOnlyList<CarbIntake> mapped, DateTime? lastDose)
     {
         if (meals is not { Count: > 0 } || meals.Exists(m => StartOf(m) is null))
             return null;
@@ -56,12 +59,18 @@ public class TwiistMealMapper(ILogger logger)
                 .Select(sameStart => sameStart.Key))
             .Distinct();
         return new SourceAnswer(
-            meals.Min(m => m.AddedDate?.ToUniversalTime() is { } added && added > StartOf(m) ? added : StartOf(m)!.Value),
-            meals.Max(m => StartOf(m)!.Value).AddMilliseconds(1),
+            meals.Min(Newest) + EnteredAhead,
+            new[] { lastDose, meals.Max(Newest) }.Max()!.Value.AddMilliseconds(1),
             mapped.Select(c => c.LegacyId!)
                 .Concat(unread.SelectMany(start => IdsAt(start, (byStart.GetValueOrDefault(start)?.Count ?? 0) + MostRemoved)))
                 .ToHashSet(StringComparer.Ordinal));
     }
+
+    /// <summary>How long before it starts a meal is taken to be entered at the most.</summary>
+    private static readonly TimeSpan EnteredAhead = TimeSpan.FromHours(1);
+
+    private static DateTime Newest(TwiistMeal meal) =>
+        meal.AddedDate?.ToUniversalTime() is { } added && added > StartOf(meal) ? added : StartOf(meal)!.Value;
 
     /// <summary>A guess of how many meals of one start time are ever removed. One stored past it is not found again.</summary>
     private const int MostRemoved = 3;

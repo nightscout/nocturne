@@ -448,6 +448,27 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         (await _carbs.GetLiveFromSourceAsync(Source, Noon, Noon)).Should().HaveCount(2, "the source can send it again");
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task A_first_edit_since_the_read_keeps_a_row(bool readWithAnEdit, bool removed)
+    {
+        await StoreAsync(Bolus(OldKey, 4));
+        await _carbs.BulkCreateAsync(
+            [new CarbIntake { Timestamp = Noon, Carbs = 30, DataSource = Source, LegacyId = OldKey, SyncIdentifier = OldKey }],
+            WriteOrigin.Backfill);
+        string[] edited = [nameof(IV4Record.Timestamp)];
+        await _context.Boluses.ExecuteUpdateAsync(row => row.SetProperty(r => r.EditedFields, edited));
+        await _context.CarbIntakes.ExecuteUpdateAsync(row => row.SetProperty(r => r.EditedFields, edited));
+        var bolus = (await _boluses.GetLiveBySyncIdentifierAsync(Source, [OldKey])).Single();
+        var carbs = (await _carbs.GetLiveBySyncIdentifierAsync(Source, [OldKey])).Single();
+        if (!readWithAnEdit)
+            bolus.EditedFields = carbs.EditedFields = null;
+
+        (await _boluses.DeleteUnchangedAsync(Source, bolus, WriteOrigin.Backfill)).Should().Be(removed);
+        (await _carbs.DeleteUnchangedAsync(Source, carbs, WriteOrigin.Backfill)).Should().Be(removed);
+    }
+
     [Fact]
     public async Task A_changed_row_is_read_by_its_new_key()
     {

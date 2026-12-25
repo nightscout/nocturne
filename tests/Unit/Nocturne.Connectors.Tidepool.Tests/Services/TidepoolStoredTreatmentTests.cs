@@ -41,7 +41,7 @@ public class TidepoolStoredTreatmentTests
 
     private async Task SyncAsync(string[] boluses, string[] carbs, params SyncDataType[] types)
     {
-        var handler = new Handler(_queries, $"[{string.Join(',', boluses)}]", $"[{string.Join(',', carbs)}]", _refused, _unfiltered);
+        var handler = new Handler(_queries, $"[{string.Join(',', boluses)}]", $"[{string.Join(',', carbs)}]", _refused, _unfiltered, _user);
         var resolver = new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, "api.tidepool.example");
         var service = new TidepoolConnectorService(
             new HttpClient(handler), resolver, NullLogger<TidepoolConnectorService>.Instance, Mock.Of<IRetryDelayStrategy>(),
@@ -328,23 +328,39 @@ public class TidepoolStoredTreatmentTests
     [Fact]
     public async Task ADoseWhoseReplacementIsNotStored_Stays()
     {
-        await SyncAsync([Kept, BolusAt(Noon)], []);
+        await SyncAsync([Kept, BolusAt(Noon)], [Food(40)]);
         _store.FailDoses = true;
-        await SyncAsync([Kept, BolusAt(Noon, "b2")], []);
+        await SyncAsync([Kept, BolusAt(Noon, "b2")], [Food(40, id: "f2")]);
 
         BolusIds.Should().Equal("tidepool_b0", "tidepool_b1");
+        Carbs.Should().Equal(("tidepool_f1", 40));
     }
 
-    /// <summary>The account can be another person's by now, whose answer names nothing that is stored.</summary>
+    /// <summary>Each account is read more than once, and the second read knows the records that the first one stored.</summary>
     [Fact]
-    public async Task AnAnswerThatNamesNoStoredRecord_DeletesNothing()
+    public async Task TheRecordsOfAnotherAccount_AreNeverTakenForRemoved()
     {
-        await SyncAsync([Kept, Bolus("\"normal\": 5")], [Food(40)]);
-        await SyncAsync([BolusAt("2026-03-01T13:00:00Z", "other")], [Food(9, "2026-03-01T13:00:00Z", "other-food")]);
+        string[] boluses = [Kept, Bolus("\"normal\": 5")];
+        string[] others = [BolusAt("2026-03-01T13:00:00Z", "other")];
+        await SyncAsync(boluses, [Food(40)]);
+        _user = "user-2";
+        await SyncAsync(others, [Food(9, "2026-03-01T13:00:00Z", "other-food")]);
+        await SyncAsync(others, [Food(9, "2026-03-01T13:00:00Z", "other-food")]);
+        _user = "user-1";
+        await SyncAsync(boluses, [Food(40)]);
+        await SyncAsync(boluses, [Food(40)]);
+
+        BolusIds.Should().Equal("tidepool_b0", "tidepool_b1", "tidepool_other");
+        Carbs.Should().Equal(("tidepool_f1", 40), ("tidepool_other-food", 9));
+    }
+
+    [Fact]
+    public async Task TheOnlyRecordRemovedFromTidepool_IsDeleted()
+    {
+        await SyncAsync([Bolus("\"normal\": 5")], []);
         await SyncAsync([], []);
 
-        BolusIds.Should().Contain(["tidepool_b0", "tidepool_b1"]);
-        Carbs.Should().Contain(("tidepool_f1", 40));
+        Boluses.Should().BeEmpty();
     }
 
     [Fact]
@@ -426,14 +442,15 @@ public class TidepoolStoredTreatmentTests
     }
 
     private bool _unfiltered;
+    private string _user = "user-1";
 
-    private sealed class Handler(List<string> queries, string boluses, string carbs, string? refused, bool unfiltered) : HttpMessageHandler
+    private sealed class Handler(List<string> queries, string boluses, string carbs, string? refused, bool unfiltered, string user) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri!.AbsolutePath == "/auth/login")
             {
-                var login = Json("""{"userid":"user-1"}""");
+                var login = Json($$"""{"userid":"{{user}}"}""");
                 login.Headers.Add(TidepoolConstants.Headers.SessionToken, "session-token");
                 return Task.FromResult(login);
             }

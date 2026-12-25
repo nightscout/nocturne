@@ -302,24 +302,25 @@ public class TwiistConnectorServiceTests
         new() { StartDate = Day.AddHours(hour), Identifier = id, DoseType = type, Value = 1m };
 
     private static async Task SyncHistoryAsync(
-        StoringConnectorPublisher store, TwiistMeal?[] meals, TwiistInsulinDose?[] doses)
+        StoringConnectorPublisher store, TwiistMeal?[] meals, TwiistInsulinDose?[] doses, string patientId = PwdId)
     {
         var package = new TwiistPackage
         {
             PwdId = PwdId,
             Status = new TwiistStatus { MealHistory = [.. meals.Select(meal => meal!)], InsulinHistory = [.. doses.Select(dose => dose!)] },
         };
-        var fixture = new ServiceFixture(responses: new() { ["/package"] = Json(package) }, patientId: PwdId, publisher: store);
+        var fixture = new ServiceFixture(responses: new() { ["/package"] = Json(package) }, patientId: patientId, publisher: store);
         await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] }, fixture.Config, CancellationToken.None);
     }
 
     /// <summary>The meals left after a second package, as hours and grams.</summary>
-    private static async Task<IEnumerable<(double Hour, double Carbs)>> MealsAfterAsync(TwiistMeal?[] first, TwiistMeal?[] second)
+    private static async Task<IEnumerable<(double Hour, double Carbs)>> MealsAfterAsync(
+        TwiistMeal?[] first, TwiistMeal?[] second, params TwiistInsulinDose?[] doses)
     {
         var store = new StoringConnectorPublisher();
         await SyncHistoryAsync(store, first, []);
-        await SyncHistoryAsync(store, second, []);
+        await SyncHistoryAsync(store, second, doses);
         return store.Stored.Values.OfType<CarbIntake>().Select(meal => ((meal.Timestamp - Day).TotalHours, meal.Carbs)).Order();
     }
 
@@ -327,6 +328,25 @@ public class TwiistConnectorServiceTests
     public async Task SyncDataAsync_AMealMovedInTwiist_CountsOnce() =>
         (await MealsAfterAsync([Meal(8, 20), Meal(12, 45)], [Meal(8, 20), Meal(12.5, 45, addedHour: 12)]))
             .Should().Equal((8, 20), (12.5, 45));
+
+    [Fact]
+    public async Task SyncDataAsync_TheNewestMealMovedEarlier_CountsOnce() =>
+        (await MealsAfterAsync([Meal(8, 20), Meal(12, 45)], [Meal(8, 20), Meal(11.5, 45, addedHour: 12)]))
+            .Should().Equal((8, 20), (11.5, 45));
+
+    /// <summary>A newer dose shows that the package is newer than the meal.</summary>
+    [Fact]
+    public async Task SyncDataAsync_TheNewestMealDeleted_IsDeletedOnceADoseFollows()
+    {
+        (await MealsAfterAsync([Meal(8, 20), Meal(12, 45)], [Meal(8, 20)], Dose(11, "a"))).Should().Equal((8, 20), (12, 45));
+        (await MealsAfterAsync([Meal(8, 20), Meal(12, 45)], [Meal(8, 20)], Dose(13, "a"))).Should().Equal((8, 20));
+    }
+
+    /// <summary>The package can have let go of a meal by the time it was entered at, which is before the time it starts at.</summary>
+    [Fact]
+    public async Task SyncDataAsync_AMealSoonAfterTheOldestOfThePackage_Stays() =>
+        (await MealsAfterAsync([Meal(12, 20), Meal(12.5, 45, addedHour: 11.8)], [Meal(12, 20), Meal(18, 60)]))
+            .Should().Equal((12, 20), (12.5, 45), (18, 60));
 
     [Fact]
     public async Task SyncDataAsync_AMealDeletedInTwiist_IsDeleted() =>
@@ -374,7 +394,8 @@ public class TwiistConnectorServiceTests
     {
         var store = new StoringConnectorPublisher();
         await SyncHistoryAsync(store, [Meal(8, 20), Meal(12, 45)], [Dose(8, "a"), Dose(12, "b"), Dose(18, "c")]);
-        await SyncHistoryAsync(store, [Meal(7, 5), Meal(19, 5)], [Dose(7, "x"), Dose(19, "y")]);
+        for (var i = 0; i < 2; i++)
+            await SyncHistoryAsync(store, [Meal(7, 5), Meal(19, 5)], [Dose(7, "x"), Dose(19, "y")], patientId: "other");
 
         store.StoredCount.Should().Be(5 + 4);
     }

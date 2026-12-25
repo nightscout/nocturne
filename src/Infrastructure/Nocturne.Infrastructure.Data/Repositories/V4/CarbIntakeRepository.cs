@@ -61,10 +61,10 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         string dataSource, CarbIntake row, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var (id, carbs) = (row.Id, row.Carbs);
+        var (id, carbs, wasEdited) = (row.Id, row.Carbs, row.EditedFields is { Length: > 0 });
         return await AuditedSoftDeleteAndBroadcastAsync(
             ctx,
-            ctx.CarbIntakes.Where(e => e.Id == id && e.DataSource == dataSource && e.Carbs == carbs
+            ctx.CarbIntakes.Where(e => e.Id == id && e.DataSource == dataSource && e.Carbs == carbs && (wasEdited || e.EditedFields == null)
                 && !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id)),
             $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
     }

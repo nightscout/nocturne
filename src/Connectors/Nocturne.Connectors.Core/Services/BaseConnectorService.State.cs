@@ -161,6 +161,27 @@ public abstract partial class BaseConnectorService<TConfig>
         return owner;
     }
 
+    /// <summary>
+    ///     Since when every record is stored from <paramref name="account"/> (<see cref="AccountRead"/>), or null when the
+    ///     state cannot tell. Call it before the records of a run are published.
+    /// </summary>
+    protected Task<DateTime?> AccountSinceAsync(string? account, CancellationToken cancellationToken) =>
+        string.IsNullOrEmpty(account)
+            ? Task.FromResult<DateTime?>(null)
+            : ReadStateBestEffortAsync(
+                "tell which account the stored records are from; deleting none", (DateTime?)null,
+                async () =>
+                {
+                    var hash = HashUtils.Sha256Hex(account);
+                    if (await VendorStateAsync<AccountRead>(AccountRead.VendorStateKey, cancellationToken) is { } known
+                        && known.Account == hash)
+                        return known.Since;
+
+                    var now = Clock.GetUtcNow().UtcDateTime;
+                    await SetVendorStateAsync(AccountRead.VendorStateKey, new AccountRead(hash, now), cancellationToken);
+                    return now;
+                }, cancellationToken);
+
     /// <summary>Stores <paramref name="value"/> under <paramref name="key"/> in the vendor state, or removes the key when it is the default.</summary>
     protected Task SetVendorStateAsync<T>(string key, T? value, CancellationToken cancellationToken) =>
         State is { } state

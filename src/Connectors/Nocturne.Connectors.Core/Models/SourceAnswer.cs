@@ -15,16 +15,22 @@ namespace Nocturne.Connectors.Core.Models;
 public sealed record SourceAnswer(DateTime After, DateTime Before, IReadOnlySet<string> Named)
 {
     /// <summary>
-    ///     Whether the answer names one of <paramref name="stored"/>. If it names none, the connector can have changed to
-    ///     the account of another person, whose answer says nothing of what is stored.
+    ///     The rows of <paramref name="stored"/> that the source no longer has. One that a person edited stays, and so does one
+    ///     stored before <paramref name="accountSince"/>: it can be from another account, of which the answer says nothing.
     /// </summary>
-    public bool Knows(IEnumerable<IV4Record> stored) => stored.Any(row => row.LegacyId is { } id && Named.Contains(id));
-
-    /// <summary>The rows of <paramref name="stored"/> that the source no longer has. One that a person edited stays.</summary>
-    public IReadOnlyList<T> Removed<T>(IEnumerable<T> stored) where T : IV4Record, IPersonEditable =>
+    public IReadOnlyList<T> Removed<T>(IEnumerable<T> stored, DateTime accountSince) where T : IV4Record, IPersonEditable =>
     [
         .. stored.Where(row => row.LegacyId is { } id && !Named.Contains(id)
             && row.Timestamp > After && row.Timestamp < Before
+            && row.CreatedAt >= accountSince
             && row.EditedFields is not { Length: > 0 }),
     ];
+}
+
+/// <summary>The account a connector reads now, and since when, as its vendor state keeps it.</summary>
+/// <param name="Account">A hash of the id the source gives the person.</param>
+/// <param name="Since">When this account was first read after any other one.</param>
+public sealed record AccountRead(string Account, DateTime Since)
+{
+    public const string VendorStateKey = "accountRead";
 }

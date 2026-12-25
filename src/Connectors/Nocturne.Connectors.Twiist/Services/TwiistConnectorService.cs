@@ -113,6 +113,7 @@ public class TwiistConnectorService
             }
 
             var status = package.Status;
+            var accountSince = await AccountSinceAsync(pwdId.ToLowerInvariant(), cancellationToken);
             // A null can be any record that is stored.
             var namesEveryDose = status.InsulinHistory?.Contains(null!) != true;
             var namesEveryMeal = status.MealHistory?.Contains(null!) != true;
@@ -124,8 +125,8 @@ public class TwiistConnectorService
             (SyncDataType Type, Func<Task> Sync)[] parts =
             [
                 (SyncDataType.Glucose, () => SyncGlucoseAsync(status, result, activeTypes, config, cancellationToken)),
-                (SyncDataType.Boluses, () => SyncBolusesAsync(status, namesEveryDose, result, activeTypes, config, cancellationToken)),
-                (SyncDataType.CarbIntake, () => SyncCarbIntakeAsync(status, namesEveryMeal, result, activeTypes, config, cancellationToken)),
+                (SyncDataType.Boluses, () => SyncBolusesAsync(status, namesEveryDose, accountSince, result, activeTypes, config, cancellationToken)),
+                (SyncDataType.CarbIntake, () => SyncCarbIntakeAsync(status, namesEveryMeal, accountSince, result, activeTypes, config, cancellationToken)),
                 (SyncDataType.TempBasals, () => SyncTempBasalsAsync(status, result, activeTypes, config, cancellationToken)),
             ];
             foreach (var (type, sync) in parts.Where(part => activeTypes.Contains(part.Type)))
@@ -169,22 +170,18 @@ public class TwiistConnectorService
     }
 
     private async Task SyncBolusesAsync(
-        TwiistStatus status, bool namesEveryDose, SyncResult result, HashSet<SyncDataType> activeTypes,
+        TwiistStatus status, bool namesEveryDose, DateTime? accountSince, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
         var boluses = _insulinMapper.MapBoluses(status.InsulinHistory).ToList();
-        var removed = namesEveryDose && _insulinMapper.AnswerOf(status.InsulinHistory) is { } answer
-            ? await RemovedAsync(answer, [], publisher => publisher.GetStoredBolusesAsync(
-                ConnectorSource, answer.After, answer.Before, cancellationToken))
-            : [];
         var landed = await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
         await DeleteBolusesOfNothingAsync(_insulinMapper.BolusesOfNothing(status.InsulinHistory), cancellationToken);
-        if (landed || boluses.Count == 0)
-            await DeleteRemovedAsync(removed, cancellationToken);
+        if (namesEveryDose && (landed || boluses.Count == 0))
+            await DeleteRemovedBolusesAsync(_insulinMapper.AnswerOf(status.InsulinHistory), accountSince, cancellationToken);
     }
 
     private async Task SyncCarbIntakeAsync(
-        TwiistStatus status, bool namesEveryMeal, SyncResult result, HashSet<SyncDataType> activeTypes,
+        TwiistStatus status, bool namesEveryMeal, DateTime? accountSince, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
         var ids = _mealMapper.StoredIds(status.MealHistory);
@@ -192,27 +189,11 @@ public class TwiistConnectorService
             ? await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)
             : null;
         var meals = _mealMapper.MapMeals(status.MealHistory, stored).ToList();
-        var removed = namesEveryMeal && _mealMapper.AnswerOf(status.MealHistory, meals) is { } answer
-            ? await RemovedAsync(answer, stored?.Values ?? [], publisher => publisher.GetStoredCarbIntakesAsync(
-                ConnectorSource, answer.After, answer.Before, cancellationToken))
-            : [];
         var landed = await PublishRecordTypeAsync(result, activeTypes, meals, config, cancellationToken);
-        if (landed || meals.Count == 0)
-            await DeleteRemovedAsync(removed, cancellationToken);
-    }
-
-    /// <summary>The stored records that twiist removed, read before the publish, which stores what the answer names.</summary>
-    /// <param name="answer">What the package says.</param>
-    /// <param name="named">Stored records read by the ids of the package, which can lie before the range of the answer.</param>
-    /// <param name="read">Reads the stored records of the range.</param>
-    private async Task<IReadOnlyList<T>> RemovedAsync<T>(
-        SourceAnswer answer, IEnumerable<T> named, Func<ITreatmentPublisher, Task<IReadOnlyList<T>>> read) where T : IV4Record, IPersonEditable
-    {
-        if (Publisher is not { IsAvailable: true } publisher)
-            return [];
-
-        var stored = await read(publisher.Treatments);
-        return answer.Knows([.. named, .. stored]) ? answer.Removed(stored) : [];
+        if (namesEveryMeal && (landed || meals.Count == 0))
+            await DeleteRemovedCarbIntakesAsync(
+                _mealMapper.AnswerOf(status.MealHistory, meals, TwiistInsulinMapper.LastDose(status.InsulinHistory)),
+                accountSince, cancellationToken);
     }
 
     private async Task SyncTempBasalsAsync(

@@ -216,7 +216,11 @@ public class TidepoolConnectorService
 
     /// <summary>What every read of one run works with.</summary>
     private sealed record TypeSync(
-        SyncResult Result, HashSet<SyncDataType> ActiveTypes, TidepoolConnectorConfiguration Config, TokenSession Session);
+        SyncResult Result, HashSet<SyncDataType> ActiveTypes, TidepoolConnectorConfiguration Config, TokenSession Session)
+    {
+        /// <inheritdoc cref="AccountSinceAsync"/>
+        public DateTime? AccountSince { get; init; }
+    }
 
     /// <summary>Reads the boluses and foods of one window each and publishes them.</summary>
     /// <returns>The types that were read and saved.</returns>
@@ -244,15 +248,9 @@ public class TidepoolConnectorService
             inExchanges = ofRange.CarbsInExchanges;
         }
 
-        var removed = await RemovedFromTidepoolAsync(
-            activeTypes,
-            AnswerOf(boluses?.Select(bolus => bolus?.Id), bolusFrom, to),
-            AnswerOf(foods?.Select(food => food?.Id), foodFrom, to), cancellationToken);
-
-        // Before the read of the stored foods, one of which can hold back the carbs of its wizard.
-        await DeleteRemovedAsync(removed.CarbIntakes, cancellationToken);
+        var answered = treatments;
         if (foods is not null && activeTypes.Contains(SyncDataType.CarbIntake))
-            treatments = await WithStoredFoodsAsync(treatments, foods, cancellationToken);
+            treatments = await WithStoredFoodsAsync(answered, foods, cancellationToken);
         var mappedBoluses = treatments.Boluses.Where(bolus => bolus.Insulin > 0).ToList();
         var mappedCarbs = treatments.CarbIntakes;
         if (activeTypes.Contains(SyncDataType.CarbIntake))
@@ -280,58 +278,57 @@ public class TidepoolConnectorService
             if (activeTypes.Contains(SyncDataType.Boluses))
                 await DeleteBolusesOfNothingAsync(
                     [.. treatments.Boluses.Where(bolus => bolus is { Insulin: 0, SyncIdentifier: not null }).Select(bolus => bolus.LegacyId!)], cancellationToken);
-            // After the publish, so that a dose uploaded again under another id is never missing.
-            await DeleteRemovedAsync(removed.Boluses, cancellationToken);
         }
 
         if (foods is not null
             && (await PublishRecordTypeAsync(
-                    result, activeTypes, mappedCarbs, config, cancellationToken,
-                    publish: treatments.MealEntries.Count == 0
-                        ? null
-                        : (publisher, carbs, source, origin, token) =>
-                            publisher.Treatments.PublishMealCarbsAsync(carbs, treatments.MealEntries, source, origin, token))
+                    result, activeTypes, mappedCarbs, config, cancellationToken, publish: MealPublishOf(treatments))
                 || mappedCarbs.Count == 0))
             landed.Add(SyncDataType.CarbIntake);
 
+        // After both publishes, so that a delete that fails holds back no dose and no meal.
+        if (landed.Contains(SyncDataType.Boluses) && activeTypes.Contains(SyncDataType.Boluses))
+            await DeleteRemovedBolusesAsync(
+                AnswerOf(boluses!.Select(bolus => bolus?.Id), bolusFrom, to), sync.AccountSince, cancellationToken);
+        if (landed.Contains(SyncDataType.CarbIntake) && activeTypes.Contains(SyncDataType.CarbIntake))
+        {
+            var deleted = await DeleteRemovedCarbIntakesAsync(
+                AnswerOf(foods!.Select(food => food?.Id), foodFrom, to), sync.AccountSince, cancellationToken);
+
+            // A deleted food can have held back the carbs of its wizard, which then are to be stored.
+            if (deleted > 0 && treatments.MealEntries.Count > answered.MealEntries.Count
+                && !await PublishByRouteAsync(
+                    mappedCarbs, config, cancellationToken,
+                    publish: MealPublishOf(await WithStoredFoodsAsync(answered, foods!, cancellationToken))))
+            {
+                landed.Remove(SyncDataType.CarbIntake);
+                RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
+            }
+        }
+
         return landed;
+
+        static Func<IConnectorPublisher, IEnumerable<CarbIntake>, string, WriteOrigin, CancellationToken, Task<bool>>? MealPublishOf(
+            TidepoolTreatments treatments) =>
+            treatments.MealEntries.Count == 0
+                ? null
+                : (publisher, carbs, source, origin, token) =>
+                    publisher.Treatments.PublishMealCarbsAsync(carbs, treatments.MealEntries, source, origin, token);
     }
 
     /// <summary>
-    ///     What an answer over a range says of the stored records there, or null for an answer that failed or that holds a
-    ///     record without an id. Tidepool gives every record of the range, and none that was removed.
+    ///     What an answer over a range says of the stored records there, or null when one of them has no
+    ///     id. Tidepool gives every record of the range, and none that was removed.
     /// </summary>
-    private static SourceAnswer? AnswerOf(IEnumerable<string?>? ids, DateTime? from, DateTime? to)
+    private static SourceAnswer? AnswerOf(IEnumerable<string?> ids, DateTime? from, DateTime? to)
     {
-        var named = ids?.ToList();
-        return named is null || named.Exists(string.IsNullOrEmpty)
+        var named = ids.ToList();
+        return named.Exists(string.IsNullOrEmpty)
             ? null
             : new SourceAnswer(
                 from?.ToUniversalTime() ?? DateTime.UnixEpoch,
                 to?.ToUniversalTime() ?? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc),
                 named.Select(TidepoolV4TreatmentMapper.LegacyIdOf).ToHashSet(StringComparer.Ordinal));
-    }
-
-    /// <summary>The stored records of the active types that Tidepool no longer has.</summary>
-    /// <remarks>One record of either type that both have is enough to know the account (<see cref="SourceAnswer.Knows"/>).</remarks>
-    private async Task<(IReadOnlyList<Bolus> Boluses, IReadOnlyList<CarbIntake> CarbIntakes)> RemovedFromTidepoolAsync(
-        HashSet<SyncDataType> activeTypes, SourceAnswer? boluses, SourceAnswer? carbs, CancellationToken cancellationToken)
-    {
-        if (Publisher is not { IsAvailable: true } publisher)
-            return ([], []);
-
-        var storedBoluses = boluses is null
-            ? []
-            : await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, boluses.After, boluses.Before, cancellationToken);
-        var storedCarbs = carbs is null
-            ? []
-            : await publisher.Treatments.GetStoredCarbIntakesAsync(ConnectorSource, carbs.After, carbs.Before, cancellationToken);
-        if (boluses?.Knows(storedBoluses) != true && carbs?.Knows(storedCarbs) != true)
-            return ([], []);
-
-        return (
-            boluses is null || !activeTypes.Contains(SyncDataType.Boluses) ? [] : boluses.Removed(storedBoluses),
-            carbs is null || !activeTypes.Contains(SyncDataType.CarbIntake) ? [] : carbs.Removed(storedCarbs));
     }
 
     /// <summary>
@@ -459,6 +456,11 @@ public class TidepoolConnectorService
         {
             try
             {
+                sync = sync with
+                {
+                    AccountSince = await AccountSinceAsync(
+                        (await TokenProvider.GetCachedSessionAsync())?.Metadata?.GetValueOrDefault("UserId"), cancellationToken),
+                };
                 await (request.Resume.Scheduled
                     ? SyncScheduledTreatmentsAsync(sync, request, cancellationToken)
                     : SyncTreatmentRangeAsync(sync, request, cancellationToken));

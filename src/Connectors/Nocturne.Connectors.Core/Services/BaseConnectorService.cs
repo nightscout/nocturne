@@ -10,7 +10,6 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
-using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Services;
@@ -879,41 +878,45 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             return;
 
         var stored = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, legacyIds, cancellationToken);
-        var gone = LegacyIdsOf(Unedited(stored.Values)).ToHashSet(StringComparer.Ordinal);
+        var gone = stored.Where(row => row.Value.EditedFields is not { Length: > 0 }).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
         if (gone.Count > 0)
             await publisher.Treatments.DeleteBolusesAsync(ConnectorSource, gone, cancellationToken);
     }
 
     /// <summary>
-    ///     Deletes those of <paramref name="rows"/>, boluses the source no longer has (<see cref="SourceAnswer"/>), that no
-    ///     person edited since they were read.
+    ///     Deletes the stored boluses that <paramref name="answer"/> shows to be removed at the source
+    ///     (<see cref="SourceAnswer.Removed"/>). Call it once the answer is published, so that a dose the source gives another
+    ///     id is never missing. A null answer or time proves nothing.
     /// </summary>
-    protected async Task DeleteRemovedAsync(IReadOnlyList<Bolus> rows, CancellationToken cancellationToken)
+    protected async Task DeleteRemovedBolusesAsync(
+        SourceAnswer? answer, DateTime? accountSince, CancellationToken cancellationToken)
     {
-        if (rows.Count == 0 || _publisher is not { IsAvailable: true } publisher)
+        if (answer is null || accountSince is not { } since || _publisher is not { IsAvailable: true } publisher)
             return;
 
-        var now = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, LegacyIdsOf(rows), cancellationToken);
-        LogRemoved(
-            await publisher.Treatments.DeleteUnchangedBolusesAsync(Unedited(now.Values), ConnectorSource, cancellationToken), "boluses");
+        var stored = await publisher.Treatments.GetStoredBolusesAsync(
+            ConnectorSource, answer.After, answer.Before, cancellationToken);
+        if (answer.Removed(stored, since) is { Count: > 0 } removed)
+            LogRemoved(await publisher.Treatments.DeleteUnchangedBolusesAsync(removed, ConnectorSource, cancellationToken), "boluses");
     }
 
-    /// <summary>As <see cref="DeleteRemovedAsync(IReadOnlyList{Bolus}, CancellationToken)"/>, for carb intakes.</summary>
-    protected async Task DeleteRemovedAsync(IReadOnlyList<CarbIntake> rows, CancellationToken cancellationToken)
+    /// <summary>As <see cref="DeleteRemovedBolusesAsync"/>, for carb intakes.</summary>
+    /// <returns>How many were deleted.</returns>
+    protected async Task<int> DeleteRemovedCarbIntakesAsync(
+        SourceAnswer? answer, DateTime? accountSince, CancellationToken cancellationToken)
     {
-        if (rows.Count == 0 || _publisher is not { IsAvailable: true } publisher)
-            return;
+        if (answer is null || accountSince is not { } since || _publisher is not { IsAvailable: true } publisher)
+            return 0;
 
-        var now = await publisher.Treatments.GetStoredCarbIntakesAsync(LegacyIdsOf(rows), cancellationToken);
-        LogRemoved(
-            await publisher.Treatments.DeleteUnchangedCarbIntakesAsync(Unedited(now.Values), ConnectorSource, cancellationToken),
-            "carb intakes");
+        var stored = await publisher.Treatments.GetStoredCarbIntakesAsync(
+            ConnectorSource, answer.After, answer.Before, cancellationToken);
+        if (answer.Removed(stored, since) is not { Count: > 0 } removed)
+            return 0;
+
+        var deleted = await publisher.Treatments.DeleteUnchangedCarbIntakesAsync(removed, ConnectorSource, cancellationToken);
+        LogRemoved(deleted, "carb intakes");
+        return deleted;
     }
-
-    private static List<string> LegacyIdsOf(IEnumerable<IV4Record> rows) => [.. rows.Select(row => row.LegacyId!)];
-
-    private static List<T> Unedited<T>(IEnumerable<T> rows) where T : IPersonEditable =>
-        [.. rows.Where(row => row.EditedFields is not { Length: > 0 })];
 
     private void LogRemoved(int count, string what)
     {

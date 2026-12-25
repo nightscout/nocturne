@@ -53,9 +53,12 @@ public class TwiistInsulinMapper(ILogger logger)
             ? null
             : new SourceAnswer(
                 boluses.Min(d => d.StartDate!.Value.ToUniversalTime()),
-                doses.Max(d => d.StartDate!.Value.ToUniversalTime()).AddMilliseconds(1),
+                LastDose(doses)!.Value.AddMilliseconds(1),
                 boluses.Select(LegacyIdOf).ToHashSet(StringComparer.Ordinal));
     }
+
+    /// <summary>The start of the newest dose of any type.</summary>
+    public static DateTime? LastDose(List<TwiistInsulinDose>? doses) => doses?.Max(d => d.StartDate?.ToUniversalTime());
 
     private static string LegacyIdOf(TwiistInsulinDose dose) =>
         LegacyIds.Of("bolus", dose.Identifier ?? dose.StartDate!.Value.ToUniversalTime().Ticks.ToString());

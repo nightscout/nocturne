@@ -226,7 +226,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 if (key is null)
                     _unkeyed.Add(record!);
                 else if (_stored.TryAdd((typeof(T).Name, key), record!))
+                {
                     added++;
+                    if (record is Bolus or CarbIntake)
+                        ((IV4Record)record).CreatedAt = DateTime.UtcNow;
+                }
                 else if (replaceHeld || record is Bolus { SyncIdentifier.Length: > 0 } or CarbIntake { SyncIdentifier.Length: > 0 })
                     _stored[(typeof(T).Name, key)] = KeepingLegacyId(record!, _stored[(typeof(T).Name, key)]);
                 else if (record is IV4Record { CorrelationId: { } group } && _stored[(typeof(T).Name, key)] is IV4Record held)
@@ -237,9 +241,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         return added;
     }
 
-    /// <summary><paramref name="record"/> as an upsert on the sync key leaves it: the stored row keeps its legacy id.</summary>
+    /// <summary><paramref name="record"/> as an upsert on the sync key leaves it: the stored row keeps its legacy id and when it was created.</summary>
     private static object KeepingLegacyId(object record, object held)
     {
+        if (record is Bolus or CarbIntake && held is IV4Record created)
+            ((IV4Record)record).CreatedAt = created.CreatedAt;
         if (record is not (Bolus or CarbIntake) || held is not IV4Record { LegacyId: { } legacyId } || ((IV4Record)record).LegacyId == legacyId)
             return record;
         var written = (IV4Record)Copy.Invoke(record, null)!;
