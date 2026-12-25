@@ -451,11 +451,11 @@ run_guards() {
   else
     sln_dir="$LOG_DIR/guards-$$"
     mkdir -p "$sln_dir"
-    write_test_solution "$sln_dir/guards.slnx" "${projects[@]}" || { rm -rf "$sln_dir"; return 1; }
     guards_build_current "${projects[@]}" && build=no-build
     say "guards in ${#projects[@]} projects ($([ "$build" = build ] && echo "building them" || echo "no source changed since the last guards build"))"
-    run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
-      guards_dotnet "$sln_dir/guards.slnx" "$build"
+    write_test_solution "$sln_dir/guards.slnx" "${projects[@]}" \
+      && run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
+        guards_dotnet "$sln_dir/guards.slnx" "$build"
     status=$?
     rm -rf "$sln_dir"
     [ "$status" -eq "$SLOT_NESTED_STATUS" ] && return "$status"

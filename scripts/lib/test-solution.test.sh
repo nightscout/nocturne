@@ -2,8 +2,10 @@
 # Tests for test-solution.sh, with a stand-in for dotnet: bash scripts/lib/test-solution.test.sh
 set -uo pipefail
 
-ROOT=$(mktemp -d)
-trap 'rm -rf "$ROOT"' EXIT
+TEMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TEMP_DIR"' EXIT
+ROOT="$TEMP_DIR/a & b"
+mkdir "$ROOT"
 # shellcheck source=test-solution.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test-solution.sh"
 
@@ -42,6 +44,7 @@ in_folder() {
 check "a solution of every project is written" write_test_solution "$ROOT/full.slnx" "${projects[@]}"
 check "the unit projects are in one folder" \
   test "$(in_folder Unit)" = "tests/Unit/Api.Tests/Api.Tests.csproj tests/Unit/Core.Tests/Core.Tests.csproj"
+check "an ampersand in the path is escaped" grep -q '/a &amp; b/tests/Unit/' "$ROOT/full.slnx"
 check "a project of the same name is in the other" \
   test "$(in_folder Integration)" = "tests/Integration/Api.Tests/Api.Tests.csproj"
 
