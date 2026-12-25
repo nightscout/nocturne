@@ -36,11 +36,7 @@
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
-  import {
-    toChannelDef,
-    toChannelRequest,
-    type ChannelDef,
-  } from "#lib/components/alerts/types.js";
+  import { toChannelDef, toChannelRequest, type ChannelDef } from "#lib/components/alerts/types.js";
   import {
     getNotificationPermission,
     requestNotificationPermission,
@@ -382,7 +378,8 @@
                   onCheckedChange={(on) =>
                     (ticked = on
                       ? [...ticked, delivery.id!]
-                      : ticked.filter((id) => id !== delivery.id))}
+                      : ticked.filter((id) => id !== delivery.id))
+                  }
                 />
                 <Label for="arrived-{delivery.id}" variant="option">
                   {channelLabel(delivery.channelType)}
@@ -419,10 +416,12 @@
         {/if}
         <div class="flex gap-2">
           <Button
-            disabled={busy ||
+            disabled={
+              busy ||
               arrived.length === 0 ||
               needsClosedChannel ||
-              (needsAcknowledgement && !acknowledged)}
+              (needsAcknowledgement && !acknowledged)
+            }
             onclick={confirmArrived}
           >
             {asksWhere ? "It arrived there" : "Yes"}

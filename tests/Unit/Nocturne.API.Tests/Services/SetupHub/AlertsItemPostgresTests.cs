@@ -89,8 +89,13 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
             await using var db = Context();
             var rule = new AlertRuleEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, Name = name, StarterKind = starter, IsEnabled = enabled,
-                ManagedBy = managedBy, SortOrder = starter is { } kind ? (int)kind : 10,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                Name = name,
+                StarterKind = starter,
+                IsEnabled = enabled,
+                ManagedBy = managedBy,
+                SortOrder = starter is { } kind ? (int)kind : 10,
                 ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
             };
             db.AlertRules.Add(rule);
@@ -106,7 +111,12 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
             await db.AlertRuleChannels.Where(c => c.AlertRuleId == rule).ExecuteDeleteAsync();
             db.AlertRuleChannels.AddRange(channels.Select((c, i) => new AlertRuleChannelEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, AlertRuleId = rule, ChannelType = c.Type, Destination = c.Destination, SortOrder = i,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                AlertRuleId = rule,
+                ChannelType = c.Type,
+                Destination = c.Destination,
+                SortOrder = i,
             }));
             await db.SaveChangesAsync();
         }
@@ -141,17 +151,30 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
             await using var db = Context();
             var excursion = new AlertExcursionEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, AlertRuleId = rule, StartedAt = DateTime.UtcNow, EndedAt = DateTime.UtcNow,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                AlertRuleId = rule,
+                StartedAt = DateTime.UtcNow,
+                EndedAt = DateTime.UtcNow,
             };
             var instance = new AlertInstanceEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = excursion.Id, Status = "test",
-                TriggeredAt = DateTime.UtcNow, IsTest = true,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                AlertExcursionId = excursion.Id,
+                Status = "test",
+                TriggeredAt = DateTime.UtcNow,
+                IsTest = true,
             };
             var deliveries = channels.Select(c => new AlertDeliveryEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, AlertInstanceId = instance.Id, ChannelType = c.Type,
-                Destination = c.Destination, Status = "delivered", IsTest = true,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                AlertInstanceId = instance.Id,
+                ChannelType = c.Type,
+                Destination = c.Destination,
+                Status = "delivered",
+                IsTest = true,
             }).ToList();
             db.AlertExcursions.Add(excursion);
             db.AlertInstances.Add(instance);
@@ -171,8 +194,12 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
             await using var db = Context();
             db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
             {
-                Id = Guid.CreateVersion7(), Platform = "telegram", PlatformUserId = TelegramId, TenantId = tenant,
-                NocturneUserId = owner, Label = tenant.ToString("N"),
+                Id = Guid.CreateVersion7(),
+                Platform = "telegram",
+                PlatformUserId = TelegramId,
+                TenantId = tenant,
+                NocturneUserId = owner,
+                Label = tenant.ToString("N"),
             });
             await db.SaveChangesAsync();
         }

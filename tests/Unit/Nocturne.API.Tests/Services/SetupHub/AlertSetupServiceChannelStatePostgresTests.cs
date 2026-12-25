@@ -94,7 +94,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System,
             relay ?? TestRelayGate.Off,
-            AlertDeliveryChecks.Over(contexts));
+            AlertDeliveryChecks.Over(contexts, relay));
         return new Setup(service, tenant, await MemberAsync(tenant, "Owner"));
     }
 
@@ -188,7 +188,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     }
 
     [Fact]
-    public async Task A_channel_on_a_relay_that_does_not_send_is_shown_so_from_one_read_for_every_rule()
+    public async Task A_channel_on_a_relay_that_does_not_send_is_shown_so_and_the_relay_is_not_read_for_each_rule()
     {
         var relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);
         var setup = await CreateAsync(relay);
@@ -198,7 +198,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
 
         (await ShownAsync(setup)).State.Should().Be(AlertChannelState.RelayUnavailable);
 
-        (relay.HealthReads - readsBefore).Should().Be(1);
+        (relay.HealthReads - readsBefore).Should().Be(2, "the channels shown are judged once, and the rules that are on once");
     }
 
     [Fact]
