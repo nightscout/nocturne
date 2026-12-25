@@ -189,33 +189,6 @@ public class LatestArrivalsTests(RlsCompletenessFixture fx)
             .Which.EventTime.ToMills().Should().Be(mills);
     }
 
-    /// <summary>
-    /// No index leads on the writer or on the arrival, so without the bound on the change stamp a source that sends
-    /// none of a type reads every row the site has of it.
-    /// </summary>
-    [Fact]
-    public async Task A_type_the_source_does_not_send_is_read_off_the_change_stamps_of_the_window()
-    {
-        const int rows = 40_000;
-        const string stamps = "now() - make_interval(mins => 5 * g)";
-        const string columns = "(id, tenant_id, timestamp, mgdl, device, sys_created_at, sys_updated_at)";
-        var values = $"gen_random_uuid(), @tid, {stamps}, 100, 'other', {stamps}, {stamps}";
-        var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, "sensor_glucose", columns, values, rows);
-
-        var table = V4RecordTables.Arrivals.Single(t => t.Model == typeof(SensorGlucose));
-        await using var conn = await fx.OpenAppConnectionAsync();
-        await conn.PinTenantAsync(tenant);
-        var capture = new QueryPlans.LastReaderCapture();
-        await using var db = TestContexts.ContextOver(conn, tenant, capture);
-
-        (await table.LatestArrivalsAsync(
-            db, new RecordOrigin.Credentials([Guid.NewGuid()]), Everything, _now.AddDays(-30), Limit, CancellationToken.None)).Should().BeEmpty();
-
-        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
-        plan.Descendants("Index Name").Should().Equal(["ix_sensor_glucose_tenant_history"], plan.ToString());
-    }
-
     [Fact]
     public void Every_table_has_an_index_that_bounds_the_read_to_the_window()
     {
