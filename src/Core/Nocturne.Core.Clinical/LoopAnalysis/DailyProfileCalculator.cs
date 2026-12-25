@@ -93,7 +93,7 @@ public static class DailyProfileCalculator
     /// How long after a dose or carb entry it is taken to still act at least. Eight hours covers the
     /// longest DIA an AID profile commonly runs (Loop's and the oref systems' curves end by 6 to 8
     /// hours) and the absorption of a common meal. Carbs that take longer still count in <see cref="IobCobSeries"/>, but
-    /// a clamped reader can take a zero where a hidden one is on board, as for insulin with a longer DIA. It decides where
+    /// a clamped reader can take a zero where a hidden one is on board. It decides where
     /// Loop analysis takes a calculated insulin or carbs on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
     /// long insulin counts in it: that is the DIA, over <see cref="IobCobSeriesWindow.InsulinReadStart"/>.
     /// </summary>
