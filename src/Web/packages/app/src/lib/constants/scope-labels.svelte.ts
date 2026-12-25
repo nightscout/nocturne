@@ -14,8 +14,8 @@ export type ScopeCategoryGroup =
 
 /**
  * A category groups the scopes one row of a permission picker or summary grants. `read` and
- * `readwrite` are the two levels of a data category, `full` the single scope of a toggle.
- * The `oauth` group is scopes that only OAuth clients and tokens hold, never a role.
+ * `readwrite` are the two levels of a data category, `full` the single scope of a toggle. The
+ * `oauth` group is scopes that only OAuth clients and tokens hold, never a role.
  */
 export interface ScopeCategory {
   label: string;

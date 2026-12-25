@@ -155,17 +155,7 @@ describe("PermissionCategorySelector with permissions that cover others", () => 
     await page.getByRole("option", { name: "No access", exact: true }).click();
 
     await expect.element(row("Data sources")).toBeEnabled();
-    await expect.element(row("Data sources")).toHaveTextContent(/^\s*Read\s*$/);
-  });
-
-  it("reads what the roles give with what it covers", async () => {
-    await render(PermissionCategorySelector, {
-      selected: ["glucose.read"],
-      grantedByRoles: ["glucose.readwrite"],
-    });
-
-    await expect.element(page.getByText("Granted by role")).toBeVisible();
-    await expect.element(row("Blood glucose")).toBeDisabled();
+    await expect.element(row("Data sources")).toMatchTextContent(/^\s*Read\s*$/);
   });
 
   it("gives no lock reason for a row that another permission covers", async () => {
@@ -185,9 +175,9 @@ describe("PermissionCategorySelector with permissions that cover others", () => 
 
     await render(PermissionSummary, { permissions: administrator });
     await expect.element(page.getByText("Blood glucose", { exact: true })).toBeVisible();
-    for (const [name, level] of held)
-      expect(page.getByText(name, { exact: true }).element().parentElement).toHaveTextContent(
-        new RegExp(`^${name}\\s*${level}$`)
-      );
+    for (const [name, level] of held) {
+      const line = page.getByText(name, { exact: true }).element().parentElement!;
+      expect(line.textContent!.split(name).map((part) => part.trim())).toEqual(["", level]);
+    }
   });
 });

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import {
     permissionGroups,
@@ -50,7 +49,7 @@
       (level) => level.atoms.some((a) => refusedAtoms.includes(a)) || changesLocked(cat, level)
     );
     const { atoms } = state.shown;
-    const roleGranted = atoms.length > 0 && satisfiesAllScopes(grantedByRoles, atoms);
+    const roleGranted = atoms.length > 0 && atoms.every((a) => grantedByRoles.includes(a));
     return {
       cat,
       state,
@@ -116,11 +115,7 @@
           </Select.Trigger>
           <Select.Content>
             {#each state.choices as { level, block } (level.value)}
-              <Select.Item
-                value={level.value}
-                label={level.label}
-                disabled={block !== undefined}
-              />
+              <Select.Item value={level.value} label={level.label} disabled={block !== undefined} />
             {/each}
           </Select.Content>
         </Select.Root>

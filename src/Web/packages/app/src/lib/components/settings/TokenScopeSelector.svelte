@@ -91,7 +91,6 @@
       .filter((cat) => cat.full === "*")
       .map((cat) => row(cat))
   );
-
 </script>
 
 {#snippet scopeRow(cat: PermissionCategory, id: string)}

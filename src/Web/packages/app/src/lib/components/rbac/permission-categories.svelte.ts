@@ -66,8 +66,8 @@ export interface RowState {
   coveredInFull: boolean;
 }
 
-function highestHeld(levels: AccessLevel[], held: ReadonlySet<string>): number {
-  return levels.findLastIndex((level) => level.atoms.every((atom) => held.has(atom)));
+function highestHeld(levels: AccessLevel[], held: readonly string[]): number {
+  return levels.findLastIndex((level) => level.atoms.every((atom) => held.includes(atom)));
 }
 
 /**
@@ -80,11 +80,11 @@ export function rowState(
   selected: readonly string[],
   refuses: (level: AccessLevel) => boolean = () => false
 ): RowState {
-  const own = new Set(levels.flatMap((level) => level.atoms));
-  const parents = selected.filter((scope) => !own.has(scope));
+  const own = levels.flatMap((level) => level.atoms);
+  const parents = selected.filter((scope) => !own.includes(scope));
 
-  const floor = highestHeld(levels, new Set(parents.flatMap(coversOf)));
-  const shown = highestHeld(levels, new Set([...selected, ...selected.flatMap(coversOf)]));
+  const floor = highestHeld(levels, parents.flatMap(coversOf));
+  const shown = highestHeld(levels, [...selected, ...selected.flatMap(coversOf)]);
 
   return {
     shown: levels[shown],
@@ -106,9 +106,9 @@ export function withLevel(
   selected: readonly string[],
   value: string
 ): string[] {
-  const own = new Set(levels.flatMap((level) => level.atoms));
+  const own = levels.flatMap((level) => level.atoms);
   const atoms = levels.find((level) => level.value === value)?.atoms ?? [];
-  return distinct([...selected.filter((scope) => !own.has(scope)), ...atoms]);
+  return distinct([...selected.filter((scope) => !own.includes(scope)), ...atoms]);
 }
 
 function groupHeaders(): [ScopeCategoryGroup, string][] {
