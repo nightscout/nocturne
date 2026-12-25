@@ -118,6 +118,35 @@ public class StateSpanRecordChangeSubscriberTests
     }
 
     [Fact]
+    public async Task An_edited_span_that_reads_hide_is_sent_as_the_delete_of_its_id()
+    {
+        var hidden = Span(StateSpanCategory.Override);
+        hidden.RecordId = Guid.CreateVersion7();
+
+        await new StateSpanRecordChangeSubscriber(_broadcast.Object).OnChangedAsync(
+            new RecordsChanged(
+                [new RecordTypeChange(typeof(StateSpan), WriteOrigin.Live, [], [hidden], []) { Hidden = [hidden.RecordId.Value] }]),
+            CancellationToken.None);
+
+        var (kind, _, payload) = _sent.Should().ContainSingle().Subject;
+        kind.Should().Be("delete");
+        Prop(payload, "id").Should().Be(hidden.Id);
+    }
+
+    [Fact]
+    public async Task A_span_written_again_under_the_id_of_a_deleted_one_is_not_deleted()
+    {
+        var id = Guid.NewGuid().ToString();
+
+        await PublishAsync(
+            WriteOrigin.Live,
+            created: [Span(StateSpanCategory.Override, id)],
+            deleted: [Span(StateSpanCategory.Override, id)]);
+
+        _sent.Should().ContainSingle().Which.Kind.Should().Be("create");
+    }
+
+    [Fact]
     public async Task A_live_delete_is_sent_by_id_to_the_category_the_span_rode()
     {
         var span = Span(StateSpanCategory.Override);

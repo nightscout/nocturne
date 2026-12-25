@@ -157,6 +157,21 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await HeldAsync()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("v1 POST")]
+    [InlineData("v1 PUT")]
+    public async Task AMealWithAPreBolusTimeTakenBack_LeavesNightscoutWithTheCarbsItWasSplitFrom(string over)
+    {
+        JsonObject Meal(bool? isValid = null) => And(Uploaded(2, carbs: 30, isValid), d => d["preBolus"] = 15);
+        await UploadAsync("v1 POST", Meal());
+        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (0d, 30d)]);
+
+        await UploadAsync(over, Meal(isValid: false));
+
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
     /// <summary>The document is the other app's own, which takes it back there itself.</summary>
     [Fact]
     public async Task ABolusPulledFromNightscout_ThatAnUploadTakesBack_KeepsItsDocument()

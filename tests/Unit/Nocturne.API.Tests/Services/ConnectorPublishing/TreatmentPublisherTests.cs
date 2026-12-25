@@ -774,8 +774,11 @@ public class TreatmentPublisherTests
         var publisher = CreatePublisher(auditContext);
         var shortened = new Treatment
         {
-            Id = "ov-1", EventType = "Temporary Override", Duration = 30,
-            Created_at = "2026-03-01T12:00:00.000Z", DataSource = "nightscout-connector",
+            Id = "ov-1",
+            EventType = "Temporary Override",
+            Duration = 30,
+            Created_at = "2026-03-01T12:00:00.000Z",
+            DataSource = "nightscout-connector",
         };
         _mockTreatmentService
             .Setup(d => d.SelectForRepublishAsync(
@@ -1784,6 +1787,108 @@ public class TreatmentPublisherTests
     }
 
     #endregion
+
+    private static readonly ChangedRecord<Bolus>[] OneChange =
+        [new(["glooko_old"], 6, new Bolus { SyncIdentifier = "glooko_new", Insulin = 1.5 })];
+
+    private void Replaces(params Bolus[] changed) =>
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(changed);
+
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_SendsTheRowsItChangedToWriteBack()
+    {
+        var changed = new Bolus { Id = Guid.CreateVersion7() };
+        Replaces(changed);
+
+        (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
+
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == changed),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0)), Times.Once);
+    }
+
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_ThatChangedNoRow_SendsNothing()
+    {
+        Replaces();
+
+        (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(0);
+
+        _mockTreatmentService.VerifyNoOtherCalls();
+    }
+
+    /// <summary>A failed write must reach the connector, which then does not store the changed bolus a second time.</summary>
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_WhenTheWriteFails_Throws()
+    {
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var replace = () => _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live);
+
+        await replace.Should().ThrowAsync<TimeoutException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUnchangedBolusesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool stillHeld)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        Bolus[] rows = [new Bolus { Id = Guid.CreateVersion7(), Insulin = 4 }];
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(stillHeld);
+
+        (await CreatePublisher(actor).DeleteUnchangedBolusesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
+    }
+
+    /// <summary>The next sync does not find the first row again, so its document has to go now.</summary>
+    [Fact]
+    public async Task DeleteUnchangedBolusesAsync_WhenTheStoreFailsPartWay_HasTakenTheDeletedOnesOutOfNightscout()
+    {
+        Bolus[] rows = [new Bolus { Id = Guid.CreateVersion7() }, new Bolus { Id = Guid.CreateVersion7() }];
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[1], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var delete = () => _publisher.DeleteUnchangedBolusesAsync(rows, "glooko-connector");
+
+        await delete.Should().ThrowAsync<TimeoutException>();
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.IsAny<IReadOnlyCollection<IV4Record>>(),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Once);
+    }
+
+    /// <summary>A person can start the sync, and the source's new amount must not be kept as that person's edit.</summary>
+    [Fact]
+    public async Task ReplaceChangedBolusesAsync_WritesAsTheSystem()
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync([]);
+
+        await CreatePublisher(actor).ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live);
+
+        asSystem.Should().BeTrue();
+        actor.IsSystem.Should().BeFalse();
+    }
 
     [Fact]
     public async Task GetStoredCarbIntakesAsync_AnswersEachHeldLegacyIdWithItsRow()
