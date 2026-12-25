@@ -441,6 +441,8 @@ interface SideExtent {
   max: number;
   /** The highest step of a steps layer, which needs {@link STEP_ROOM} over it. */
   step: number | null;
+  /** Whether a value is above its field's `axisMax`, so it is cut at the top of the scale. */
+  cut: boolean;
 }
 
 /** The pixels kept clear over the highest step, for its mark and the mark's words. */
@@ -457,19 +459,22 @@ function sideExtent(
   let max = 0;
   let step: number | null = null;
   let glucose = false;
+  let cut = false;
   for (const layer of drawnLayers(track).filter((l) => l.side === which))
     for (const field of valueFields(layer)) {
       glucose ||= field.glucoseScale === true;
       for (const row of layer.rows) {
-        const v = num(row, field.name);
-        if (v === null) continue;
+        const value = num(row, field.name);
+        if (value === null) continue;
+        const v = Math.min(value, field.axisMax ?? Infinity);
+        cut ||= v < value;
         min = Math.min(min, v);
         max = Math.max(max, v);
         if (layer.mark === "steps") step = Math.max(step ?? v, v);
       }
     }
   if (glucose && highLimit !== null) max = Math.max(max, highLimit);
-  return { unit: placed.unit ?? null, min, max, step };
+  return { unit: placed.unit ?? null, min, max, step, cut };
 }
 
 /** The values each side of a track must cover beyond its own, as `sharedValueExtents` gives them. */
@@ -503,7 +508,8 @@ export function sideScales(
     const overStep = own.step === null || also ? -Infinity : from + (own.step - from) / (1 - room);
     const domain: [number, number] = [from, Math.max(max + span * 0.08, overStep)];
     const scale = scaleLinear().domain(domain).range([band.bottom, band.top]);
-    return { unit: own.unit, domain, toPixel: (v: number) => scale(v) };
+    const top = own.cut ? domain[1] : Infinity;
+    return { unit: own.unit, domain, toPixel: (v: number) => scale(Math.min(v, top)) };
   }
   return { left: side("left"), right: side("right") };
 }

@@ -1217,8 +1217,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
             var timeDelta = (nextTime - currentTime) / (1000.0 * 60); // Convert to minutes
 
-            if (timeDelta > 15)
-                continue; // Skip gaps > 15 minutes
+            if (timeDelta > GlucoseCadence.MaxCadenceEvidenceMinutes)
+                continue;
 
             var glucoseDelta = Math.Abs(nextValue - currentValue);
             var distance = Math.Sqrt(Math.Pow(timeDelta, 2) + Math.Pow(glucoseDelta, 2));
@@ -2633,12 +2633,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var result = new List<TempBasal>();
         var covered = IntervalSet.Empty;
         var endedUnknown = new List<List<(TempBasal Temp, long End)>>();
-        var openUnknown = new List<(TempBasal Temp, long End)>();
+        var openUnknown = new List<List<(TempBasal Temp, long End)>>();
         for (var rank = 0; rank < streams.Count; rank++)
         {
             var sorted = streams[rank].Temps;
             var own = new List<MillsInterval>(sorted.Count);
             var ownUnknown = new List<(TempBasal Temp, long End)>();
+            var ownOpenUnknown = new List<(TempBasal Temp, long End)>();
             for (var i = 0; i < sorted.Count; i++)
             {
                 var tb = sorted[i];
@@ -2653,7 +2654,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var end = last ? declaredEnd : Math.Min(declaredEnd, sorted[i + 1].StartMills);
                 if (isUnknown)
                 {
-                    (tb.EndMills is null ? openUnknown : ownUnknown).Add((tb, end));
+                    (tb.EndMills is null ? ownOpenUnknown : ownUnknown).Add((tb, end));
                     continue;
                 }
 
@@ -2662,6 +2663,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             }
             covered = covered.Union(IntervalSet.Of(own));
             endedUnknown.Add(ownUnknown);
+            openUnknown.Add(ownOpenUnknown);
         }
 
         var stops = suspensions.Until(untilMills).ToList();
@@ -2697,17 +2699,23 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             covered = covered.Union(IntervalSet.Of(own));
         }
 
+        // In start order, so the suspensions before one cover its time up to the latest of their ends. A union for each
+        // would sort all the covered time again.
+        var stoppedUntil = long.MinValue;
         foreach (var suspension in stops)
         {
-            var (start, end) = (suspension.StartMills, suspension.EndMills!.Value);
-            covered.ForEachGap(start, end, (from, to) => result.Add(suspension.WithSpan(from, to)));
-            covered = covered.Union(IntervalSet.Of(start, end));
+            var end = suspension.EndMills!.Value;
+            covered.ForEachGap(Math.Max(suspension.StartMills, stoppedUntil), end, (from, to) => result.Add(suspension.WithSpan(from, to)));
+            stoppedUntil = Math.Max(stoppedUntil, end);
         }
+        covered = covered.Union(IntervalSet.Of(stretches));
 
-        foreach (var (temp, end) in openUnknown)
+        // The records of one stream do not overlap, so only another stream's cover their time.
+        foreach (var stream in openUnknown.Where(s => s.Count > 0))
         {
-            covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
-            covered = covered.Union(IntervalSet.Of(temp.StartMills, end));
+            foreach (var (temp, end) in stream)
+                covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
+            covered = covered.Union(IntervalSet.Of(stream.Select(s => new MillsInterval(s.Temp.StartMills, s.End))));
         }
 
         return [.. result.OrderBy(tb => tb.StartMills)];

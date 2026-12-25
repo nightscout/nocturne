@@ -104,6 +104,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
             SentenceAbout = GlucoseFields,
             Context = context,
             Omitted = omitted,
+            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima("basalRate", data.BasalSeries.Select(p => (p.Rate, p.IsMomentary))),
             Thresholds = ReportThresholds.Of(thresholds, request.UseMmol),
             Resolution = new ReportResolution(1, interval, data.GlucoseData.Count, sampled.Count, sampled.Count < data.GlucoseData.Count),
         };
