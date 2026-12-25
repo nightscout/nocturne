@@ -21,7 +21,7 @@ async function choose(name: string) {
 }
 
 describe("ReportActionsMenu", () => {
-  it("lists the report's links, then Print and Filters", async () => {
+  it("lists the report's links, then printing and Filters", async () => {
     await render(ReportActionsMenu, {
       print: printFlow,
       openFilters: () => {},
@@ -33,7 +33,7 @@ describe("ReportActionsMenu", () => {
     const items = page.getByRole("menuitem").elements();
     expect(items.map((item) => item.textContent?.trim())).toEqual([
       "Open as custom report",
-      "Print",
+      "Print or save PDF",
       "Filters",
     ]);
     expect(items[0].getAttribute("href")).toBe("/reports/custom/new?template=agp");
@@ -44,7 +44,7 @@ describe("ReportActionsMenu", () => {
 
     await page.getByRole("button", { name: "Report actions" }).click();
 
-    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Print or save PDF" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Filters" }).query()).toBeNull();
   });
 
@@ -68,7 +68,7 @@ describe("ReportActionsMenu", () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
     await render(ReportActionsMenu, { print: printFlow });
 
-    await choose("Print");
+    await choose("Print or save PDF");
 
     await expect.element(page.getByText("Sent to print")).toBeVisible();
     expect(print).toHaveBeenCalledOnce();
@@ -77,7 +77,7 @@ describe("ReportActionsMenu", () => {
   it("says nothing when the print dialog never opened", async () => {
     await render(ReportActionsMenu, { print: async () => false });
 
-    await choose("Print");
+    await choose("Print or save PDF");
 
     await expect.element(page.getByText("Sent to print")).not.toBeInTheDocument();
   });
@@ -85,7 +85,7 @@ describe("ReportActionsMenu", () => {
   it("keeps the note off the printed page", async () => {
     vi.spyOn(window, "print").mockImplementation(() => {});
     await render(ReportActionsMenu, { print: printFlow });
-    await choose("Print");
+    await choose("Print or save PDF");
     await expect.element(page.getByText("Sent to print")).toBeVisible();
 
     await cdp().send("Emulation.setEmulatedMedia", { media: "print" });

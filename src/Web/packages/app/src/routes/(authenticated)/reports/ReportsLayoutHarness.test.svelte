@@ -5,10 +5,14 @@
   import { coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import { coachAudience, sequences } from "#lib/coach-marks/sequences.js";
   import { page } from "$app/state";
+  import type { Component } from "svelte";
   import Probe from "./loop-analysis/CoachContextProbe.test.svelte";
   import Layout from "./+layout.svelte";
 
-  let { oncontext }: { oncontext: (ctx: CoachMarkContext) => void } = $props();
+  let {
+    oncontext = () => {},
+    report: Report,
+  }: { oncontext?: (ctx: CoachMarkContext) => void; report?: Component } = $props();
 
   const adapter: CoachMarkAdapter = { fetchAll: async () => [], update: async () => {} };
 
@@ -27,6 +31,6 @@
 >
   <Probe {oncontext} />
   <Layout>
-    <p>Report body</p>
+    {#if Report}<Report />{:else}<p>Report body</p>{/if}
   </Layout>
 </CoachMarkProvider>

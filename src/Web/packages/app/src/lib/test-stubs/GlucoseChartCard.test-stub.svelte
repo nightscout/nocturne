@@ -8,6 +8,7 @@
     initialChartData,
     initialDataPending = false,
     readChartData,
+    title,
   }: {
     deferDrawing?: boolean;
     showPredictions?: boolean;
@@ -17,6 +18,7 @@
     readChartData?: (window: { startTime: number; endTime: number; intervalMinutes: number }) => {
       current: unknown;
     };
+    title?: string;
   } = $props();
 
   let hours = $state(1);
@@ -33,6 +35,7 @@
   data-pending={initialDataPending}
   data-from={dateRange?.from}
   data-to={dateRange?.to}
+  data-title={title}
 >
   glucose chart
   {#if read}

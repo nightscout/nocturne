@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { printReport, ReportPrintContext } from "./report-print.svelte";
+import { installPrintFitFallback, printReport, ReportPrintContext } from "./report-print.svelte";
+import { millimetresToPx, paperContentWidthMm, type PrintOrientation } from "./paper";
 
 describe("report print preparation", () => {
   it("cancels printing when the prepared report unmounts during layout settling", async () => {
@@ -67,6 +68,49 @@ describe("report print preparation", () => {
       expect(print).not.toHaveBeenCalled();
     } finally {
       print.mockRestore();
+    }
+  });
+});
+
+describe("the paper's orientation", () => {
+  it.each<PrintOrientation>(["portrait", "landscape"])(
+    "lays a %s report out at that sheet's width while it prints",
+    async (orientation) => {
+      const root = document.createElement("div");
+      root.dataset.reportRoot = "";
+      document.body.append(root);
+      let printedAt = 0;
+      const print = vi.spyOn(window, "print").mockImplementation(() => {
+        printedAt = root.getBoundingClientRect().width;
+      });
+      try {
+        await printReport(undefined, undefined, orientation);
+        expect(printedAt).toBeCloseTo(millimetresToPx(paperContentWidthMm(orientation)), 0);
+      } finally {
+        print.mockRestore();
+        root.remove();
+      }
+    }
+  );
+
+  it.each<[PrintOrientation, boolean]>([
+    ["portrait", true],
+    ["landscape", false],
+  ])("the browser's own Print scales an 800px chart in %s: %s", (orientation, scaled) => {
+    const root = document.createElement("div");
+    root.innerHTML = '<svg style="width: 800px; height: 100px; display: block"></svg>';
+    document.body.append(root);
+    const dispose = installPrintFitFallback(
+      () => root,
+      () => orientation
+    );
+    try {
+      window.dispatchEvent(new Event("beforeprint"));
+      expect(root.querySelector("svg")!.style.width).toBe(scaled ? "100%" : "800px");
+    } finally {
+      window.dispatchEvent(new Event("afterprint"));
+      dispose();
+      root.remove();
     }
   });
 });
