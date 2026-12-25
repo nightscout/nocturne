@@ -133,6 +133,89 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    /// <summary>The notes are stored in a row of their own beside a dose that stays as it was.</summary>
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Carb Correction")]
+    [InlineData("Meal Bolus")]
+    [InlineData("Temp Basal")]
+    [InlineData("Bolus Wizard")]
+    [InlineData("Bolus Wizard", false)]
+    public async Task A_treatment_sent_again_with_notes_for_the_first_time_is_one_update(string eventType, bool insulin = true)
+    {
+        var first = Dose(eventType, Pump);
+        var key = first.Id;
+        first.Insulin = insulin ? first.Insulin : null;
+        var served = await UploadAsync(first);
+        Forget();
+
+        var again = Resent(Dose(eventType, Pump), key);
+        again.Insulin = first.Insulin;
+        again.Notes = "before lunch";
+        await UploadAsync(again);
+
+        _sent.Should().Equal(("update", served));
+        _writeBack.Should().Equal(("update", served));
+        _v1.Should().ContainSingle();
+        JsonSerializer.Deserialize<Treatment>(_v1[0].Json)!.Notes.Should().Be("before lunch");
+        await HoldsWhatReadsServeAsync(served);
+    }
+
+    /// <summary>Another record is added beside one that stays as it was: the first carbs, dose or calculation of a treatment.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", "Meal Bolus")]
+    [InlineData("Carb Correction", "Meal Bolus")]
+    [InlineData("Correction Bolus", "Bolus Wizard")]
+    [InlineData("Carb Correction", "Bolus Wizard")]
+    public async Task A_treatment_sent_again_with_a_part_more_is_not_a_second_document(string before, string after)
+    {
+        var first = Dose(before, Pump);
+        await UploadAsync(first);
+        var key = _v1.Single().Id;
+        Forget();
+
+        var served = await UploadAsync(Resent(Dose(after, Pump), first.Id));
+
+        _writeBack.Should().OnlyContain(w => w.Action == "update").And.NotBeEmpty();
+        _sent.Should().Equal(served == key ? [("update", key)] : [("delete", key), ("create", served)]);
+        await HoldsWhatReadsServeAsync(served);
+        HoldsOnce(insulin: 2.35, carbs: 24);
+    }
+
+    /// <summary>Reads show the other source's dose, and the notes as a treatment of their own.</summary>
+    [Fact]
+    public async Task A_hidden_dose_sent_again_with_notes_creates_the_notes_and_no_dose()
+    {
+        var first = await UploadAsync(Dose("Correction Bolus", Pump));
+        var copy = Dose("Correction Bolus", OtherPump);
+        var key = copy.Id;
+        await UploadAsync(copy);
+        Forget();
+
+        var again = Resent(Dose("Correction Bolus", OtherPump), key);
+        again.Notes = "before lunch";
+        await UploadAsync(again);
+
+        _sent.Where(s => s.Action == "create").Should().ContainSingle().Which.Id.Should().NotBe(first);
+        _writeBack.Should().OnlyContain(w => w.Action == "update").And.NotBeEmpty();
+        HoldsOnce(insulin: 2.35, carbs: 0);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Fact]
+    public async Task A_treatment_sent_twice_in_one_batch_and_the_second_time_with_notes_is_one_create()
+    {
+        var first = Dose("Correction Bolus", Pump);
+        var again = Resent(Dose("Correction Bolus", Pump), first.Id);
+        again.Notes = "before lunch";
+
+        await Service.CreateTreatmentsAsync([first, again]);
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        _writeBack.Should().ContainSingle().Which.Action.Should().Be("create");
+        await HoldsWhatReadsServeAsync();
+    }
+
     public static TheoryData<string> Doses => ["Correction Bolus", "Carb Correction"];
 
     [Theory]
@@ -1949,15 +2032,17 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     }
 
     /// <summary>The re-upload is stored and has told no legacy client yet when the late create finds its row.</summary>
-    [Fact]
-    public async Task A_temp_basal_stored_again_is_created_once_when_its_own_event_comes_last()
+    [Theory]
+    [InlineData(nameof(WriteStep.AfterTheReadBack))]
+    [InlineData(nameof(WriteStep.BeforeTheSend))]
+    public async Task A_temp_basal_stored_again_is_created_once_when_its_own_event_comes_last(string againHeldAt)
     {
         var temp = Dose("Temp Basal", Pump);
         var key = temp.Id!;
         var readBack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lateSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task? again = null;
-        var againWriter = Writer(new Between(WriteStep.AfterTheReadBack, () =>
+        var againWriter = Writer(new Between(Enum.Parse<WriteStep>(againHeldAt), () =>
         {
             readBack.SetResult();
             return lateSent.Task;
@@ -1975,6 +2060,98 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         _v1.Should().ContainSingle();
         await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The delete is stored and its event is held while the temp basal is uploaded again under its id.</summary>
+    [Theory]
+    [InlineData(nameof(WriteStep.BeforeTheLink))]
+    [InlineData(nameof(WriteStep.BeforeTheEvent))]
+    [InlineData(nameof(WriteStep.AfterTheReadBack))]
+    [InlineData(nameof(WriteStep.BeforeTheSend))]
+    [InlineData(nameof(WriteStep.OnceClientsHaveIt))]
+    [InlineData(null)]
+    [InlineData(nameof(WriteStep.BeforeTheLink), nameof(WriteStep.OnceClientsHaveIt))]
+    [InlineData(nameof(WriteStep.BeforeTheSend), nameof(WriteStep.OnceClientsHaveIt))]
+    [InlineData(nameof(WriteStep.OnceClientsHaveIt), nameof(WriteStep.OnceClientsHaveIt))]
+    [InlineData(null, nameof(WriteStep.OnceClientsHaveIt))]
+    public async Task A_temp_basal_stored_again_before_a_late_delete_stays_on_clients(
+        string? againHeldAt, string deleteHeldAt = nameof(WriteStep.BeforeTheSend))
+    {
+        var temp = Dose("Temp Basal", Pump);
+        var key = temp.Id!;
+        await UploadAsync(temp);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deleteSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? again = null;
+        var againWriter = Writer(againHeldAt is null
+            ? null
+            : new Between(Enum.Parse<WriteStep>(againHeldAt), () =>
+            {
+                held.SetResult();
+                return deleteSent.Task;
+            }));
+        var deleter = Writer(new Between(Enum.Parse<WriteStep>(deleteHeldAt), async () =>
+        {
+            again = againWriter.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 45)]);
+            await Task.WhenAny(held.Task, again);
+        }));
+
+        await deleter.CreateTreatmentsAsync([Invalid(Dose("Temp Basal", Pump), key)]);
+        deleteSent.SetResult();
+        await again!;
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync(key);
+    }
+
+    /// <summary>The upload of a temp basal is sent and still under way when it is taken back, and sent again or not.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_temp_basal_taken_back_while_its_create_is_sent_leaves_clients_what_reads_serve(bool again)
+    {
+        var temp = Dose("Temp Basal", Pump);
+        var key = temp.Id!;
+        var writer = Writer(new Between(WriteStep.OnceClientsHaveIt, async () =>
+        {
+            await Service.CreateTreatmentsAsync([Invalid(Dose("Temp Basal", Pump), key)]);
+            if (again)
+                await Service.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 45)]);
+        }));
+
+        await writer.CreateTreatmentsAsync([temp]);
+
+        _v1.Should().HaveCount(again ? 1 : 0);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The late create finds the row of the second upload before that upload has noted it or told a client of it.</summary>
+    [Fact]
+    public async Task A_late_create_that_finds_a_temp_basal_no_one_noted_does_not_make_a_second_document()
+    {
+        var key = Dose("Temp Basal", Pump).Id!;
+        var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lateSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? again = null;
+        var againWriter = Writer(new Between(WriteStep.BeforeTheEvent, () =>
+        {
+            stored.SetResult();
+            return lateSent.Task;
+        }));
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            await Service.CreateTreatmentsAsync([Invalid(Dose("Temp Basal", Pump), key)]);
+            again = againWriter.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 45)]);
+            await Task.WhenAny(stored.Task, again);
+        }));
+
+        await writer.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 30)]);
+        _v1.Should().ContainSingle();
+        lateSent.SetResult();
+        await again!;
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync(key);
     }
 
     /// <summary>The V4 repositories tell no legacy client, so the late event is the one to tell of what is left.</summary>
@@ -2452,6 +2629,23 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync(id);
     }
 
+    /// <summary>The restore is sent whole while the event of the delete, which leaves the carbs apart, is on its way.</summary>
+    [Fact]
+    public async Task A_meal_whose_bolus_is_restored_before_the_event_of_its_delete_stays_whole_on_clients()
+    {
+        await UploadAsync(Meal(Pump));
+        var bolus = await BolusOfAsync(Pump);
+        var scope = Scope();
+        var restore = new Between(WriteStep.BeforeTheSend, () => Writer(scope: scope).AnnouncingRowsAsync(
+            typeof(Bolus), () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus]),
+            () => V4Boluses(scope).RestoreAsync(bolus, WriteOrigin.Live)));
+
+        await DeleteThroughV4Async(bolus, restore);
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
     /// <summary>Another write makes the dose a part of a meal, or the Note a part of a dose, and removes its document.</summary>
     [Theory]
     [InlineData("Carb Correction", "Meal Bolus")]
@@ -2863,6 +3057,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         {
             await between.ReachedAsync(WriteStep.BeforeTheSend);
             await sink.OnServedChangedAsync(created, updated, removed, ct);
+            await between.ReachedAsync(WriteStep.OnceClientsHaveIt);
         }
 
         public Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default) => sink.OnCreatedAsync(items, ct);
