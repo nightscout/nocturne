@@ -6,6 +6,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 
@@ -14,7 +15,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 /// </summary>
 [Trait("Category", "Integration")]
 public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Database database)
-    : IClassFixture<WriteBackSentIdsPostgresTests.Database>
+    : IClassFixture<WriteBackSentIdsPostgresTests.Database>, IAsyncLifetime
 {
     private const string Pulled = DataSources.NightscoutConnector;
 
@@ -24,6 +25,15 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
     private readonly string _id = MongoObjectId.NewObjectId();
 
     public sealed class Database() : MigratedDatabase("write_back_sent_ids");
+
+    public async Task InitializeAsync()
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await conn.SeedTenantAsync(_tenant, $"ids-{_tenant:N}", "write-back-sent-ids-test");
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private NocturneDbContext Context() => TestContexts.Context(database.AppConnectionString, _tenant);
 
@@ -259,7 +269,7 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
     public async Task AStoreThatFails_DoesNotFailTheSend()
     {
         var gone = new FoodSentIds(
-            new SuppliedContextFactory(() => TestContexts.Context("Host=127.0.0.1;Port=1;Timeout=1", _tenant)), NullLogger<FoodSentIds>.Instance);
+            new SuppliedContextFactory(() => throw new NpgsqlException("gone")), NullLogger<FoodSentIds>.Instance);
 
         await gone.Invoking(ids => SendAsync(ids, _id)).Should().NotThrowAsync();
     }
