@@ -304,8 +304,25 @@ public class DeviceStatusProjectionServiceTests
         result.Uploader.Temperature.Should().Be(32.5);
         result.Uploader.Name.Should().Be("Pixel 7");
         result.Uploader.Type.Should().Be("phone");
-        result.IsCharging.Should().BeTrue();
+        (result.IsCharging, result.Uploader.IsCharging).Should().Be((null, true));
         result.UploaderBattery.Should().Be(85);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public void ProjectFromSnapshots_AChargingValueThatAV4EditChanged_IsTheTopLevelOneOfAStatusSentWithIt(bool? edited)
+    {
+        var sent = new DeviceStatus { IsCharging = true, Uploader = new UploaderStatus { Battery = 85, IsCharging = true } };
+        var uploader = CreateUploaderSnapshot();
+        uploader.Battery = 85;
+        uploader.IsCharging = edited;
+        uploader.AdditionalProperties = UploadedExtras.OfUploader(sent);
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null);
+
+        result.ReportedCharging.Should().Be(edited);
+        result.Uploader!.ExtensionData.Should().BeNull();
     }
 
     #endregion

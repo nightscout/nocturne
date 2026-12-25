@@ -1824,8 +1824,11 @@ public class PropertiesServiceTests
         Assert.Equal($"Battery: {expected}", upbat["displayLine"]);
     }
 
-    [Fact]
-    public async Task GetAllPropertiesAsync_ACharger_IsShownOnUpbatAndOnThePumpsUploader()
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(true, null)]
+    [InlineData(true, false)]
+    public async Task GetAllPropertiesAsync_ACharger_IsShownOnUpbatAndOnThePumpsUploader(bool? topLevel, bool? ofUploader)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ddata = CreateTestDData();
@@ -1835,7 +1838,8 @@ public class PropertiesServiceTests
             {
                 Device = "phone-a",
                 Mills = now - 60_000,
-                Uploader = new UploaderStatus { Battery = 64, IsCharging = true },
+                IsCharging = topLevel,
+                Uploader = new UploaderStatus { Battery = 64, IsCharging = ofUploader },
                 Pump = new PumpStatus { Reservoir = 50 },
             },
         ];

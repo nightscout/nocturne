@@ -1912,11 +1912,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             Name = ds.Uploader?.Name,
             Battery = ds.Uploader?.Battery ?? ds.UploaderBattery,
             BatteryVoltage = ds.Uploader?.BatteryVoltage,
-            IsCharging = ds.IsCharging ?? ds.Uploader?.IsCharging,
+            IsCharging = ds.ReportedCharging,
             Temperature = ds.Uploader?.Temperature,
             Type = ds.Uploader?.Type,
             HasUploaderBlock = ds.HasUploaderKey,
-            AdditionalProperties = UploadedExtras.OfUploader(ds.Uploader),
+            AdditionalProperties = UploadedExtras.OfUploader(ds),
         };
     }
 

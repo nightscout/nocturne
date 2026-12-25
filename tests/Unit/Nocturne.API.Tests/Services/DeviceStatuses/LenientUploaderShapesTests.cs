@@ -50,38 +50,38 @@ public class LenientUploaderShapesTests
     [Fact]
     public void AStringUploader_SurvivesTheSnapshotsStoredExtras()
     {
-        var sent = Read("""[{ "uploader": "GG-Host" }]""").Single().Uploader!;
+        var sent = Read("""[{ "uploader": "GG-Host" }]""").Single();
         var stored = JsonSerializer.Deserialize<Dictionary<string, object?>>(
             JsonSerializer.Serialize(UploadedExtras.OfUploader(sent)));
 
-        var restored = new UploaderStatus { Name = sent.Name };
+        var restored = new DeviceStatus { Uploader = new UploaderStatus { Name = sent.Uploader!.Name } };
         UploadedExtras.RestoreUploader(restored, stored);
 
-        restored.SentAsName.Should().BeTrue();
-        restored.ExtensionData.Should().BeNull();
+        restored.Uploader.SentAsName.Should().BeTrue();
+        restored.Uploader.ExtensionData.Should().BeNull();
     }
 
     [Fact]
     public void AStringUploader_IsStoredAsASingleTrueMarker() =>
-        UploadedExtras.OfUploader(Read("""[{ "uploader": "GG-Host" }]""").Single().Uploader)!
+        UploadedExtras.OfUploader(Read("""[{ "uploader": "GG-Host" }]""").Single())!
             .Values.Should().ContainSingle().Which.Should().Be(true);
 
     [Fact]
     public void AnUploaderWithNothingExtra_StoresNothing() =>
-        UploadedExtras.OfUploader(new UploaderStatus { Name = "phone" }).Should().BeNull();
+        UploadedExtras.OfUploader(new DeviceStatus { Uploader = new UploaderStatus { Name = "phone" } }).Should().BeNull();
 
     [Fact]
     public void AnObjectUploadersExtraKeys_RoundTripWithoutTheStringMarker()
     {
-        var sent = Read("""[{ "uploader": { "name": "x", "voltagea": 296 } }]""").Single().Uploader!;
+        var sent = Read("""[{ "uploader": { "name": "x", "voltagea": 296 } }]""").Single();
         var stored = JsonSerializer.Deserialize<Dictionary<string, object?>>(
             JsonSerializer.Serialize(UploadedExtras.OfUploader(sent)));
 
-        var restored = new UploaderStatus();
+        var restored = new DeviceStatus { Uploader = new UploaderStatus() };
         UploadedExtras.RestoreUploader(restored, stored);
 
-        restored.SentAsName.Should().BeFalse();
-        restored.ExtensionData!["voltagea"].GetInt32().Should().Be(296);
+        restored.Uploader.SentAsName.Should().BeFalse();
+        restored.Uploader.ExtensionData!["voltagea"].GetInt32().Should().Be(296);
     }
 
     [Theory]

@@ -130,8 +130,17 @@ public class DeviceStatus : ProcessableDocumentBase
     [JsonPropertyName("device")]
     public string Device { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The top-level charging value, which some uploaders send beside, or instead of,
+    /// <see cref="UploaderStatus.IsCharging"/>. Each is served only where it was sent, so an edit of one key is not
+    /// undone by a key the client never sent.
+    /// </summary>
     [JsonPropertyName("isCharging")]
     public bool? IsCharging { get; set; }
+
+    /// <summary>Whether the uploader charges: of a status with both values, the top-level one, which Nightscout reads.</summary>
+    [JsonIgnore]
+    public bool? ReportedCharging => IsCharging ?? Uploader?.IsCharging;
 
     [JsonPropertyName("uploader")]
     [JsonConverter(typeof(UploaderStatusConverter))]

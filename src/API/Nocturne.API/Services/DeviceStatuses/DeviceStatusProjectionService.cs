@@ -499,11 +499,11 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             Temperature = uploaderSnapshot.Temperature,
             Name = uploaderSnapshot.Name,
             Type = uploaderSnapshot.Type,
-            IsCharging = uploaderSnapshot.IsCharging,
+            IsCharging = uploaderSnapshot.HasUploaderBlock ? uploaderSnapshot.IsCharging : null,
         };
-        UploadedExtras.RestoreUploader(ds.Uploader, uploaderSnapshot.AdditionalProperties);
-
-        ds.IsCharging = uploaderSnapshot.IsCharging;
+        if (!uploaderSnapshot.HasUploaderBlock)
+            ds.IsCharging = uploaderSnapshot.IsCharging;
+        UploadedExtras.RestoreUploader(ds, uploaderSnapshot.AdditionalProperties);
     }
 
     internal static void ProjectOverrideData(DeviceStatus ds, StateSpan overrideSpan)
