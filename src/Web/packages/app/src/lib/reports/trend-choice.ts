@@ -13,7 +13,10 @@ export function tooLongForDays(period: TrendPeriod): boolean {
 }
 
 /** The choice an address names, with the default for a part it leaves out or that cannot be shown. */
-export function resolveTrendChoice(period?: string | null, bucketSize?: string | null): TrendChoice {
+export function resolveTrendChoice(
+  period?: string | null,
+  bucketSize?: string | null
+): TrendChoice {
   const chosen = enumValue(TrendPeriod, period) ?? TrendPeriod.ThreeMonths;
   const size = enumValue(TrendBucketSize, bucketSize) ?? TrendBucketSize.Week;
   return {

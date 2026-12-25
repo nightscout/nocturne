@@ -19,13 +19,19 @@ describe("resolveTrendChoice", () => {
     expect(resolveTrendChoice(period, Day)).toEqual({ period, bucketSize });
   });
 
-  it.each([SixWeeks, ThreeMonths, SixMonths, TwelveMonths])("keeps weeks and months for %s", (p) => {
-    expect(resolveTrendChoice(p, Week)).toEqual({ period: p, bucketSize: Week });
-    expect(resolveTrendChoice(p, Month)).toEqual({ period: p, bucketSize: Month });
-  });
+  it.each([SixWeeks, ThreeMonths, SixMonths, TwelveMonths])(
+    "keeps weeks and months for %s",
+    (p) => {
+      expect(resolveTrendChoice(p, Week)).toEqual({ period: p, bucketSize: Week });
+      expect(resolveTrendChoice(p, Month)).toEqual({ period: p, bucketSize: Month });
+    }
+  );
 
   it("keeps the part of an address it knows", () => {
-    expect(resolveTrendChoice("TwoYears", "Month")).toEqual({ period: ThreeMonths, bucketSize: Month });
+    expect(resolveTrendChoice("TwoYears", "Month")).toEqual({
+      period: ThreeMonths,
+      bucketSize: Month,
+    });
     expect(resolveTrendChoice("SixWeeks", "Hour")).toEqual({ period: SixWeeks, bucketSize: Week });
   });
 });

@@ -20,7 +20,13 @@
   import TimeInRangeTrendChart from "#lib/components/reports/TimeInRangeTrendChart.svelte";
   import { bucketName } from "#lib/components/reports/trend-bucket-names.svelte.js";
   import { resolveTrendChoice, tooLongForDays } from "#lib/reports/trend-choice.js";
-  import { bgLabel, bgRange, bgText, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    bgRange,
+    bgText,
+    onePlacePercent,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
 
   const urlParams = useSearchParams(
     z.object({
@@ -124,7 +130,8 @@
         {#if canOpenYearOverview}
           To see each day of a year, open
           <a class="underline" href={resolve("/(authenticated)/reports/year-overview")}>
-            Year overview</a>.
+            Year overview
+          </a>.
         {/if}
       </p>
     {/if}
@@ -146,10 +153,8 @@
         <TimeInRangeTrendChart {buckets} bucketSize={choice.bucketSize} />
         <div class="space-y-1 text-center text-xs text-muted-foreground">
           <p>
-            In range is {bgRange(
-              trend.thresholds?.targetBottom ?? 0,
-              trend.thresholds?.targetTop ?? 0
-            )}.
+            In range is
+            {bgRange(trend.thresholds?.targetBottom ?? 0, trend.thresholds?.targetTop ?? 0)}.
           </p>
           {#if unfinished}
             <p>
@@ -161,49 +166,53 @@
       </Card.Content>
     </Card.Root>
 
-    <Table.Root>
-      <Table.Header>
-        <Table.Row>
-          <Table.Head>Period</Table.Head>
-          <Table.Head class="text-right">Below range</Table.Head>
-          <Table.Head class="text-right">In range</Table.Head>
-          <Table.Head class="text-right">Above range</Table.Head>
-          <Table.Head class="text-right">CV</Table.Head>
-          <Table.Head class="text-right">SD ({bgLabel()})</Table.Head>
-          <Table.Head class="text-right">Time with readings</Table.Head>
-        </Table.Row>
-      </Table.Header>
-      <Table.Body>
-        {#each buckets.toReversed() as bucket (bucket.firstDay)}
-          {@const range = bucket.timeInRange}
-          <Table.Row class="tabular-nums">
-            <Table.Cell>
-              {bucketName(bucket, choice.bucketSize)}
-              {#if bucket.isInProgress}
-                <span class="text-muted-foreground">(not finished)</span>
-              {/if}
-            </Table.Cell>
-            <Table.Cell class="text-right">
-              {range ? onePlacePercent(range.belowRange ?? 0) : "–"}
-            </Table.Cell>
-            <Table.Cell class="text-right font-medium">
-              {range ? onePlacePercent(range.target ?? 0) : "–"}
-            </Table.Cell>
-            <Table.Cell class="text-right">
-              {range ? onePlacePercent(range.aboveRange ?? 0) : "–"}
-            </Table.Cell>
-            <Table.Cell class="text-right">
-              {bucket.coefficientOfVariation != null
-                ? onePlacePercent(bucket.coefficientOfVariation)
-                : "–"}
-            </Table.Cell>
-            <Table.Cell class="text-right">
-              {bucket.standardDeviation != null ? bgText(bucket.standardDeviation) : "–"}
-            </Table.Cell>
-            <Table.Cell class="text-right">{wholePercent(bucket.coveragePercent ?? 0)}</Table.Cell>
+    <div class="tabular-nums">
+      <Table.Root>
+        <Table.Header>
+          <Table.Row>
+            <Table.Head>Period</Table.Head>
+            <Table.Head class="text-right">Below range</Table.Head>
+            <Table.Head class="text-right">In range</Table.Head>
+            <Table.Head class="text-right">Above range</Table.Head>
+            <Table.Head class="text-right">CV</Table.Head>
+            <Table.Head class="text-right">SD ({bgLabel()})</Table.Head>
+            <Table.Head class="text-right">Time with readings</Table.Head>
           </Table.Row>
-        {/each}
-      </Table.Body>
-    </Table.Root>
+        </Table.Header>
+        <Table.Body>
+          {#each buckets.toReversed() as bucket (bucket.firstDay)}
+            {@const range = bucket.timeInRange}
+            <Table.Row>
+              <Table.Cell>
+                {bucketName(bucket, choice.bucketSize)}
+                {#if bucket.isInProgress}
+                  <span class="text-muted-foreground">(not finished)</span>
+                {/if}
+              </Table.Cell>
+              <Table.Cell class="text-right">
+                {range ? onePlacePercent(range.belowRange ?? 0) : "–"}
+              </Table.Cell>
+              <Table.Cell class="text-right font-medium">
+                {range ? onePlacePercent(range.target ?? 0) : "–"}
+              </Table.Cell>
+              <Table.Cell class="text-right">
+                {range ? onePlacePercent(range.aboveRange ?? 0) : "–"}
+              </Table.Cell>
+              <Table.Cell class="text-right">
+                {bucket.coefficientOfVariation != null
+                  ? onePlacePercent(bucket.coefficientOfVariation)
+                  : "–"}
+              </Table.Cell>
+              <Table.Cell class="text-right">
+                {bucket.standardDeviation != null ? bgText(bucket.standardDeviation) : "–"}
+              </Table.Cell>
+              <Table.Cell class="text-right">
+                {wholePercent(bucket.coveragePercent ?? 0)}
+              </Table.Cell>
+            </Table.Row>
+          {/each}
+        </Table.Body>
+      </Table.Root>
+    </div>
   {/if}
 </div>

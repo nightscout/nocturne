@@ -9,6 +9,7 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -235,7 +236,10 @@ public class TimeInRangeTrendReaderTests
         var subjects = new Mock<ISubjectRepository>();
         if (caller.SubjectId is { } id)
             subjects.Setup(s => s.GetAsync(id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Subject { Id = id, Preferences = $$"""{ "regionFormat": "{{region}}" }""" });
+                .ReturnsAsync(new SubjectRecord(
+                    id, "Reader", null, null, null, null, true, false, false, SubjectKind.Local, false, "Approved", null,
+                    PreferredLanguage: null, Preferences: $$"""{ "regionFormat": "{{region}}" }""",
+                    null, default, default, null, []));
 
         return new TimeInRangeTrendReader(
             _glucose.Object,
