@@ -33,9 +33,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// No scheduled purge reaches these tables, so the rows stay until a later release erases those this scope names.
     /// </para>
     /// <para>
-    /// It commits after each tenant, and running it again changes nothing: no repeat is left. Nested loops are off,
-    /// since with statistics older than a long tenant's rows the planner expects a few and compares every document
-    /// with every other: over 45 seconds for 2,000 documents, which hashed joins take in about one.
+    /// It commits after each tenant, and running it again changes nothing: no repeat is left. With statistics older
+    /// than a long tenant's rows the planner expects a few, and would compare every document with every other: hence
+    /// no nested loops, and <c>tenant</c> read once. The one loop left, over that single row, is costed so high that
+    /// the statement would be compiled, hence no JIT.
     /// </para>
     /// </remarks>
     [NotOverlapSafe("Soft-deletes existing rows of therapy_settings and the four schedule tables. A build older than the one that publishes a Tandem profile only when it changes stores a repeat on every sync, and this migration does not revisit the rows it writes meanwhile.")]
@@ -70,6 +71,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 FOR t IN SELECT id FROM tenants ORDER BY id LOOP
                     PERFORM set_config('app.current_tenant_id', t.id::text, true);
                     PERFORM set_config('enable_nestloop', 'off', true);
+                    PERFORM set_config('jit', 'off', true);
                     marked_at := date_trunc('milliseconds', clock_timestamp());
 
                     CONTINUE WHEN NOT EXISTS (
@@ -87,7 +89,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         UNION ALL
             {{RowsOf("TargetRangeSchedule", "target_range_schedules")}}
                     ),
-                    tenant AS (
+                    tenant AS MATERIALIZED (
                         SELECT (array_agg(store ORDER BY at DESC, id DESC) FILTER (WHERE marked))[1] AS chosen,
                                max(at) FILTER (WHERE uploaded) AS last_uploaded
                         FROM live

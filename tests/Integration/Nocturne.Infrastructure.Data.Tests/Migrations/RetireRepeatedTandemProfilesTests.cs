@@ -19,7 +19,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
 {
     internal const string Previous = "20261224212031_EndOpenUploadedExercises";
-    internal const int Many = 2_000;
+    internal const int Many = 10_000;
     private const string Both = "both stores";
 
     internal static readonly string[] Tables =
@@ -97,8 +97,9 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
         await using (var context = new NocturneDbContext(TestContexts.MigrationsOptions(Migrator)))
         {
             var clock = Stopwatch.StartNew();
-            await context.GetService<IMigrator>().MigrateAsync();
+            await context.GetService<IMigrator>().MigrateAsync("20261225034243_RetireRepeatedTandemProfiles");
             Took = clock.Elapsed;
+            await context.GetService<IMigrator>().MigrateAsync();
         }
 
         AfterUp = await RowsAsync();
@@ -114,7 +115,8 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
     {
         await conn.SeedTenantAsync(@case.Tenant, $"tandem-{@case.Tenant:N}", @case.Name);
         await conn.PinTenantAsync(@case.Tenant);
-        for (var i = 0; i < @case.Docs.Length; i++)
+        var longTenant = @case.Name == nameof(Many);
+        foreach (var i in longTenant ? [0, Many - 1] : Enumerable.Range(0, @case.Docs.Length))
         {
             var doc = @case.Docs[i];
             foreach (var store in new[] { "Weekday", "Sport" })
@@ -154,6 +156,18 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
                 }
             }
         }
+
+        foreach (var table in Tables.Where(_ => longTenant))
+            await conn.ExecuteAsync($"""
+                INSERT INTO {table}
+                SELECT copy.*
+                FROM {table} r
+                CROSS JOIN generate_series(1, {Many - 2}) i
+                CROSS JOIN LATERAL jsonb_populate_record(r, jsonb_build_object(
+                    'id', gen_random_uuid(), 'correlation_id', gen_random_uuid(), 'timestamp', r.timestamp + make_interval(hours => i),
+                    'legacy_id', '00000000-0000-7000-8000-' || lpad(to_hex(i), 12, '0') || ':' || r.profile_name)) copy
+                WHERE r.tenant_id = '{@case.Tenant}' AND r.legacy_id LIKE '{DocumentId(0)}:%'
+                """);
 
         if (@case.LoneBasalAtHour is { } hour)
             await conn.ExecuteAsync($"""
@@ -265,7 +279,7 @@ public class RetireRepeatedTandemProfilesTests(RetireRepeatedTandemProfilesFixtu
     [Fact]
     public void Up_does_not_compare_every_document_of_a_long_tenant_with_every_other()
     {
-        fixture.Took.Should().BeLessThan(TimeSpan.FromSeconds(15), "joins that hash their rows take under two seconds");
+        fixture.Took.Should().BeLessThan(TimeSpan.FromSeconds(15), "a plan that reads each row once takes about three seconds");
     }
 
     [Fact]
