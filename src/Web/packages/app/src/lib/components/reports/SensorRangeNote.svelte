@@ -25,7 +25,8 @@
   <p class={cn("m-0 text-xs text-muted-foreground", className)} data-testid="sensor-range-note">
     {#if ofReadings}
       {#if below > 0 && above > 0}
-        The sensor showed LOW for {shareText(below)} and HIGH for {shareText(above)} of the readings.
+        The sensor showed LOW for {shareText(below)} and HIGH for {shareText(above)} of the
+        readings.
       {:else if below > 0}
         The sensor showed LOW for {shareText(below)} of the readings.
       {:else}

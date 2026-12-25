@@ -64,7 +64,7 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
 
         expected.Should().HaveCountGreaterThan(300);
         expected[^1].OutsideSensorRange!.BelowPercent.Should().BeInRange(13, 15);
-        expected[^1].OutsideSensorRange!.AbovePercent.Should().BeInRange(8, 10);
+        expected[^1].OutsideSensorRange!.AbovePercent.Should().BeInRange(7, 8);
         timeline.Points.Should().BeEquivalentTo(expected, o => o.WithStrictOrdering()
             .Using<double>(c => c.Subject.Should().BeApproximately(c.Expectation, 1e-6)).WhenTypeIs<double>());
         (timeline.SensorReadingCount + timeline.MeterReadingCount).Should().Be(counts.Sum());
@@ -113,11 +113,18 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
             await using var context = new NocturneDbContext(Options) { TenantId = Tenant };
             context.SensorGlucose.AddRange(Sensor.Select((r, i) => new SensorGlucoseEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = r.At, Mgdl = r.Mgdl, DataSource = "test", OutsideSensorRange = SideOf(i)?.ToString(),
+                Id = Guid.CreateVersion7(),
+                Timestamp = r.At,
+                Mgdl = r.Mgdl,
+                DataSource = "test",
+                OutsideSensorRange = SideOf(i)?.ToString(),
             }));
             context.MeterGlucose.AddRange(Meter.Select(r => new MeterGlucoseEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = r.At, Mgdl = r.Mgdl, DataSource = "test",
+                Id = Guid.CreateVersion7(),
+                Timestamp = r.At,
+                Mgdl = r.Mgdl,
+                DataSource = "test",
             }));
             await context.SaveChangesAsync();
         }

@@ -839,7 +839,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var found = new GlucosePercentileSides
         {
-            P5 = At(5), P10 = At(10), P25 = At(25), P50 = At(50), P75 = At(75), P90 = At(90), P95 = At(95),
+            P5 = At(5),
+            P10 = At(10),
+            P25 = At(25),
+            P50 = At(50),
+            P75 = At(75),
+            P90 = At(90),
+            P95 = At(95),
         };
         return found == new GlucosePercentileSides() ? null : found;
     }

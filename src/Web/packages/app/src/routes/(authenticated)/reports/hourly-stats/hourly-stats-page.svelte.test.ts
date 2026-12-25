@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
-import { SensorRangeSide } from "#lib/api/index.js";
+import { HourlyComparison, SensorRangeSide } from "#lib/api/index.js";
 import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const hour = (at: number, over: object) => ({
@@ -19,6 +19,7 @@ const hour = (at: number, over: object) => ({
 });
 
 const report = {
+  comparison: HourlyComparison.Ranked,
   hours: [
     hour(0, {
       median: 401,
@@ -42,7 +43,9 @@ vi.mock("#lib/components/reports/hourly-patterns/HourlyGlance.svelte", async () 
 vi.mock("#lib/components/reports/hourly-patterns/HourlyRangeBars.svelte", async () => ({
   default: (await import("#lib/components/reports/year-overview/Empty.test-stub.svelte")).default,
 }));
-vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({ getHourlyPatterns: vi.fn() }));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getHourlyPatterns: vi.fn(),
+}));
 vi.mock("#lib/hooks/report-range-read.js", () => ({ readOverReportRange: vi.fn() }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({
@@ -52,7 +55,10 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: () => contextQuery(() => report),
+  contextResource: () =>
+    contextQuery(() => report, {
+      date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 7), dayCount: 7 },
+    }),
 }));
 
 import HourlyStatsPage from "./+page.svelte";

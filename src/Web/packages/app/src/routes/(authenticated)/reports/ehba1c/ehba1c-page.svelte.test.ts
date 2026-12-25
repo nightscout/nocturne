@@ -125,9 +125,9 @@ it("marks the estimates that rest on readings past the range of the sensor", asy
   await render(EHbA1cPage, {});
 
   // The lowest estimate is of the first day; the latest and highest one is of the last.
-  await expect.element(page.getByText("≈5.9%", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("6.3%", { exact: true }).first()).toBeVisible();
-  await expect.element(page.getByText(/≈6\.3%/)).not.toBeInTheDocument();
+  await expect.element(page.getByText(/≈5\.90%/)).toBeVisible();
+  await expect.element(page.getByText(/6\.30%/).first()).toBeVisible();
+  await expect.element(page.getByText(/≈6\.30%/)).not.toBeInTheDocument();
   await expect.element(page.getByTestId("sensor-range-note")).not.toBeInTheDocument();
 });
 

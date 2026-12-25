@@ -169,7 +169,7 @@ public class DataOverviewZoneCharacterisationTests : IDisposable
 
         var period = _service.BuildGriPeriod(
             3, 2026, 72,
-            new Dictionary<int, List<(DateTime Timestamp, double Mgdl)>> { [3] = readings },
+            new Dictionary<int, List<(DateTime Timestamp, double Mgdl, SensorRangeSide? Side)>> { [3] = readings },
             [], [], new DateOnly(2027, 1, 1)
         );
 
@@ -198,7 +198,7 @@ public class DataOverviewZoneCharacterisationTests : IDisposable
 
         _service.BuildGriPeriod(
             3, 2026, 72,
-            new Dictionary<int, List<(DateTime Timestamp, double Mgdl)>> { [3] = readings },
+            new Dictionary<int, List<(DateTime Timestamp, double Mgdl, SensorRangeSide? Side)>> { [3] = readings },
             [], [], new DateOnly(2027, 1, 1)
         );
 

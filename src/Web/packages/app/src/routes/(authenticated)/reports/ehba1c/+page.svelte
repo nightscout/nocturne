@@ -481,23 +481,27 @@
               </span>
             </div>
             <div class="text-sm text-muted-foreground">
-              Weighted mean glucose: {estimated(
-                bgText(latest.weightedAverageGlucoseMgdl),
-                !!latest.outsideSensorRange
-              )}
+              Weighted mean glucose:
+              {estimated(bgText(latest.weightedAverageGlucoseMgdl), !!latest.outsideSensorRange)}
               {bgLabel()}
             </div>
             <div class="text-sm text-muted-foreground">
               Highest:
               <span class="font-medium text-foreground">
-                {estimated(formatA1c(extremes.highest.a1cDisplay), !!extremes.highest.outsideSensorRange)}
+                {estimated(
+                  formatA1c(extremes.highest.a1cDisplay),
+                  !!extremes.highest.outsideSensorRange
+                )}
               </span>
               ({formatLongDate(extremes.highest.date)})
             </div>
             <div class="text-sm text-muted-foreground">
               Lowest:
               <span class="font-medium text-foreground">
-                {estimated(formatA1c(extremes.lowest.a1cDisplay), !!extremes.lowest.outsideSensorRange)}
+                {estimated(
+                  formatA1c(extremes.lowest.a1cDisplay),
+                  !!extremes.lowest.outsideSensorRange
+                )}
               </span>
               ({formatLongDate(extremes.lowest.date)})
             </div>
@@ -563,7 +567,10 @@
                           <span>{a1cLabel(true)}</span>
                         </span>
                         <span class="font-mono font-medium tabular-nums">
-                          {estimated(formatA1c(eHbA1cPoint.a1cDisplay), !!eHbA1cPoint.outsideSensorRange)}
+                          {estimated(
+                            formatA1c(eHbA1cPoint.a1cDisplay),
+                            !!eHbA1cPoint.outsideSensorRange
+                          )}
                         </span>
                       </div>
                     {/if}

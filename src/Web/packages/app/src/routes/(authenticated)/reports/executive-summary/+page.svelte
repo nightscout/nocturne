@@ -457,7 +457,11 @@
               {#each
                 [
                   { label: "Average", value: stats?.mean, side: undefined },
-                  { label: "Median", value: stats?.median, side: stats?.percentiles?.outsideSensorRange?.p50 },
+                  {
+                    label: "Median",
+                    value: stats?.median,
+                    side: stats?.percentiles?.outsideSensorRange?.p50,
+                  },
                   { label: "Lowest", value: stats?.min, side: stats?.minOutsideSensorRange },
                   { label: "Highest", value: stats?.max, side: stats?.maxOutsideSensorRange },
                 ] as { label, value, side } (label)

@@ -148,7 +148,9 @@
               </dt>
               {#if side.window?.readings}
                 <dd class="m-0 mt-1 text-sm tabular-nums">
-                  <span class="font-semibold">{estimated(bgText(side.window.average ?? 0), !!side.window.outsideSensorRange)}</span>
+                  <span class="font-semibold">
+                    {estimated(bgText(side.window.average ?? 0), !!side.window.outsideSensorRange)}
+                  </span>
                   <span class="text-xs text-muted-foreground">{bgLabel()} average</span>
                 </dd>
                 <dd class="m-0 text-sm tabular-nums">
