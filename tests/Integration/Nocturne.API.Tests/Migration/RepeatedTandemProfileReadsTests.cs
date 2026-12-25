@@ -84,7 +84,10 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
                 case 2:
                     db.BasalSchedules.Add(new BasalScheduleEntity
                     {
-                        Id = Guid.CreateVersion7(), Timestamp = at, ProfileName = "Weekday", EntriesJson = Entries(9),
+                        Id = Guid.CreateVersion7(),
+                        Timestamp = at,
+                        ProfileName = "Weekday",
+                        EntriesJson = Entries(9),
                     });
                     break;
                 default:
