@@ -75,6 +75,15 @@ public interface ISensorGlucoseRepository
         DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default);
 
     /// <summary>
+    /// The newest reading of one registered device with a usable value timestamped in [<paramref name="from"/>,
+    /// <paramref name="to"/>], or null. A reading of a bucket its stream lost and a copy deduplication hides count, since
+    /// both show that the device sends. With no <paramref name="source"/>, ephemeral sources
+    /// (<see cref="Nocturne.Core.Constants.DataSources.IsEphemeral"/>) are left out.
+    /// </summary>
+    Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default);
+
+    /// <summary>
     /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
     /// streams: every source, the canonical stream.
     /// </summary>

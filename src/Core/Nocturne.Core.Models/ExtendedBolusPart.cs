@@ -64,6 +64,7 @@ public readonly record struct ExtendedBolusPart(double Rate, long DurationMs)
         var uploadedMinutes = asUploaded ? TempBasalUploadedFields.UploadedDuration(kept) : null;
         treatment.Duration = uploadedMinutes ?? ms / 60_000.0;
         treatment.DurationIsUploaded = uploadedMinutes is not null;
+        treatment.DurationIsNotKept = false;
         treatment.DurationInMilliseconds = UploadedLength.ExactOf(kept) is null ? null : ms;
 
         if (asUploaded)
