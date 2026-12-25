@@ -124,17 +124,131 @@ public class NocturneRemoteStateSpanMirrorTests
         stored.EndTimestamp.Should().BeNull();
     }
 
-    private static StateSpan Stored(DateTime start, DateTime? end, string id = Mirrored) => new()
+    [Fact]
+    public async Task An_exclusion_the_remote_ended_before_the_resume_point_gets_its_end()
     {
-        OriginalId = id,
-        Category = StateSpanCategory.Exercise,
-        State = "Exercise",
-        StartTimestamp = start,
-        EndTimestamp = end,
-    };
+        var fixture = await Fixture.StoringAsync(Stored(Start, end: null, category: StateSpanCategory.DataExclusion));
 
-    private static string Remote(DateTime start, DateTime? end, string state = "Exercise", string id = Id) =>
-        $$"""{"id":"{{Guid.CreateVersion7()}}","originalId":"{{id}}","category":"Exercise","state":"{{state}}","startTimestamp":"{{Iso(start)}}"{{(end is { } e ? $",\"endTimestamp\":\"{Iso(e)}\"" : "")}}}""";
+        var result = await fixture.ResumeAsync(new RemoteFake(ended: RemoteExclusion(End)));
+
+        result.Errors.Should().BeEmpty();
+        fixture.StoredSpans().Should().ContainSingle().Which.EndTimestamp.Should().Be(End);
+    }
+
+    [Fact]
+    public async Task An_exclusion_refused_while_it_was_open_arrives_after_the_remote_ends_it()
+    {
+        var fixture = new Fixture();
+
+        await fixture.ResumeAsync(new RemoteFake(ended: RemoteExclusion(End)));
+
+        fixture.StoredSpans().Should().ContainSingle().Which.Should().BeEquivalentTo(new
+        {
+            OriginalId = Mirrored,
+            Category = StateSpanCategory.DataExclusion,
+            StartTimestamp = Start,
+            EndTimestamp = (DateTime?)End,
+        });
+    }
+
+    [Fact]
+    public async Task An_exclusion_a_person_ended_here_keeps_that_end()
+    {
+        var fixture = await Fixture.StoringAsync(Stored(Start, End, category: StateSpanCategory.DataExclusion));
+
+        await fixture.ResumeAsync(new RemoteFake(ended: RemoteExclusion(LaterEnd)));
+
+        fixture.StoredSpans().Should().ContainSingle().Which.EndTimestamp.Should().Be(End);
+    }
+
+    [Fact]
+    public async Task An_exclusion_a_person_moved_to_another_category_here_stays_there()
+    {
+        var fixture = await Fixture.StoringAsync(Stored(Start, end: null));
+
+        await fixture.ResumeAsync(new RemoteFake(ended: RemoteExclusion(End)));
+
+        var stored = fixture.StoredSpans().Should().ContainSingle().Subject;
+        stored.Category.Should().Be(StateSpanCategory.Exercise);
+        stored.EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_exclusion_a_person_deleted_here_does_not_come_back()
+    {
+        var fixture = new Fixture();
+        fixture.DeletedKeys.Add(Mirrored);
+
+        await fixture.ResumeAsync(new RemoteFake(ended: RemoteExclusion(End)));
+
+        fixture.StoredSpans().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_exclusion_the_remote_does_not_list_as_ended_stays_open()
+    {
+        var fixture = await Fixture.StoringAsync(Stored(Start, end: null, category: StateSpanCategory.DataExclusion));
+
+        var result = await fixture.ResumeAsync(new RemoteFake());
+
+        result.Errors.Should().BeEmpty();
+        fixture.StoredSpans().Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_remote_that_does_not_answer_for_its_ended_exclusions_ends_none_and_is_reported()
+    {
+        var fixture = await Fixture.StoringAsync(Stored(Start, end: null, category: StateSpanCategory.DataExclusion));
+
+        var result = await fixture.ResumeAsync(
+            new RemoteFake(ended: RemoteExclusion(End), endedStatus: HttpStatusCode.InternalServerError));
+
+        result.Errors.Should().NotBeEmpty();
+        fixture.StoredSpans().Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_resumed_sync_reads_the_ended_exclusions_in_one_request()
+    {
+        var remote = new RemoteFake(ended: RemoteExclusion(End));
+
+        await new Fixture().ResumeAsync(remote);
+
+        remote.EndedReads.Should().ContainSingle().Which.Should()
+            .StartWith("?category=DataExclusion&active=false&limit=50&offset=0");
+    }
+
+    [Fact]
+    public async Task A_full_crawl_and_a_token_without_glucose_do_not_read_the_ended_exclusions()
+    {
+        var full = new RemoteFake(ended: RemoteExclusion(End));
+        var refused = new RemoteFake(ended: RemoteExclusion(End), glucoseStatus: HttpStatusCode.Forbidden);
+
+        await new Fixture().SyncAsync(full);
+        await new Fixture().ResumeAsync(refused);
+
+        full.Crawls.Should().BePositive();
+        full.EndedReads.Should().BeEmpty();
+        refused.Crawls.Should().BePositive();
+        refused.EndedReads.Should().BeEmpty();
+    }
+
+    private static string RemoteExclusion(DateTime end) =>
+        Remote(Start, end, nameof(DataExclusionState.SensorError), category: nameof(StateSpanCategory.DataExclusion));
+
+    private static StateSpan Stored(
+        DateTime start, DateTime? end, string id = Mirrored,
+        StateSpanCategory category = StateSpanCategory.Exercise) => new()
+        {
+            OriginalId = id,
+            Category = category,
+            State = "Exercise",
+            StartTimestamp = start,
+            EndTimestamp = end,
+        };
+
+    private static string Remote(DateTime start, DateTime? end, string state = "Exercise", string id = Id, string category = "Exercise") =>
+        $$"""{"id":"{{Guid.CreateVersion7()}}","originalId":"{{id}}","category":"{{category}}","state":"{{state}}","startTimestamp":"{{Iso(start)}}"{{(end is { } e ? $",\"endTimestamp\":\"{Iso(e)}\"" : "")}}}""";
 
     private static string Iso(DateTime at) => at.ToString("o", CultureInfo.InvariantCulture);
 
@@ -160,7 +274,18 @@ public class NocturneRemoteStateSpanMirrorTests
         internal IEnumerable<StateSpan> StoredSpans() =>
             _publisher.Stored.Where(held => held.Key.Type == nameof(StateSpan)).Select(held => (StateSpan)held.Value);
 
-        internal Task<SyncResult> SyncAsync(string remoteSpan)
+        internal HashSet<string> DeletedKeys => _publisher.DeletedStateSpanKeys;
+
+        /// <summary>A sync that resumes after every span of the test, so the crawl lists none of them.</summary>
+        internal Task<SyncResult> ResumeAsync(RemoteFake remote)
+        {
+            _publisher.StateSpanWatermark = LaterEnd.AddDays(30);
+            return SyncAsync(remote);
+        }
+
+        internal Task<SyncResult> SyncAsync(string remoteSpan) => SyncAsync(new RemoteFake(remoteSpan));
+
+        internal Task<SyncResult> SyncAsync(RemoteFake remote)
         {
             var publisher = new Mock<IConnectorPublisher>();
             publisher.Setup(p => p.IsAvailable).Returns(true);
@@ -170,7 +295,7 @@ public class NocturneRemoteStateSpanMirrorTests
             publisher.Setup(p => p.Metadata).Returns(_publisher.Metadata);
             publisher.Setup(p => p.State).Returns(_publisher.State);
             var service = new NocturneRemoteConnectorService(
-                new HttpClient(new RemoteFake(remoteSpan)),
+                new HttpClient(remote),
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
@@ -181,10 +306,22 @@ public class NocturneRemoteStateSpanMirrorTests
         }
     }
 
-    /// <summary>A remote that holds one state span and nothing else.</summary>
-    private sealed class RemoteFake(string span) : HttpMessageHandler
+    /// <summary>
+    /// A remote that lists one state span to a crawl, one ended exclusion to a read of those, and nothing else.
+    /// </summary>
+    private sealed class RemoteFake(
+        string? span = null,
+        string? ended = null,
+        HttpStatusCode endedStatus = HttpStatusCode.OK,
+        HttpStatusCode glucoseStatus = HttpStatusCode.OK) : HttpMessageHandler
     {
         internal const string BaseUrl = "https://remote.example";
+
+        /// <summary>The query of each read of the ended exclusions.</summary>
+        internal List<string> EndedReads { get; } = [];
+
+        /// <summary>How many times the crawl asked for state spans.</summary>
+        internal int Crawls { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
@@ -193,10 +330,22 @@ public class NocturneRemoteStateSpanMirrorTests
             if (uri.AbsolutePath == NocturneRemoteConstants.ProfileActivations)
                 return Task.FromResult(Json("[]"));
 
-            var first = uri.AbsolutePath == NocturneRemoteConstants.StateSpans
-                && HttpUtility.ParseQueryString(uri.Query)["offset"] == "0";
-            return Task.FromResult(Json(first
-                ? $$$"""{"data":[{{{span}}}],"pagination":{"limit":50,"offset":0,"total":1}}"""
+            if (uri.AbsolutePath == NocturneRemoteConstants.SensorGlucose && glucoseStatus != HttpStatusCode.OK)
+                return Task.FromResult(new HttpResponseMessage(glucoseStatus));
+
+            var query = HttpUtility.ParseQueryString(uri.Query);
+            var endedRead = query["category"] is not null;
+            if (endedRead)
+                EndedReads.Add(uri.Query);
+            else if (uri.AbsolutePath == NocturneRemoteConstants.StateSpans)
+                Crawls++;
+            if (endedRead && endedStatus != HttpStatusCode.OK)
+                return Task.FromResult(new HttpResponseMessage(endedStatus));
+
+            var listed = endedRead ? ended : span;
+            var first = uri.AbsolutePath == NocturneRemoteConstants.StateSpans && query["offset"] == "0";
+            return Task.FromResult(Json(first && listed is not null
+                ? $$$"""{"data":[{{{listed}}}],"pagination":{"limit":50,"offset":0,"total":1}}"""
                 : """{"data":[],"pagination":{"limit":50,"offset":0,"total":0}}"""));
         }
 
