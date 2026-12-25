@@ -247,8 +247,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
         new(PeriodComparisonMetric.Gmi, "gmi", "Overview", "GMI", "%", Better.Lower),
         new(PeriodComparisonMetric.Cv, "cv", "Overview", "Variability (CV)", "%", Better.Lower),
-        new(PeriodComparisonMetric.Gri, "gri", "Overview", "Glycemic risk index", "", Better.Lower)
-            { Description = "Glycemic risk index: a score from 0 to 100 computed from the percent of time very low, low, high and very high." },
+        new(PeriodComparisonMetric.Gri, "gri", "Overview", "Glycemia Risk Index", "", Better.Lower)
+            { Description = "Glycemia Risk Index: a score from 0 to 100 computed from the percent of time very low, low, high and very high." },
         new(PeriodComparisonMetric.Mean, "mean", "Overview", "Mean glucose", GlucoseUnitToken, Better.Neither),
         new(PeriodComparisonMetric.HyperMinutesPerDay, "highMinutesPerDay", "Overview", "Time high per day", "min", Better.Lower)
             { Description = "Minutes per day with glucose above the consensus range (high and very high), over the days the readings cover." },
