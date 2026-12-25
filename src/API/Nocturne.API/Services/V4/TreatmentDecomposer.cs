@@ -1295,7 +1295,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             BloodGlucoseInputSource = treatment.BloodGlucoseInputSource,
             CarbInput = treatment.Carbs,
             InsulinOnBoard = treatment.InsulinOnBoard,
-            InsulinRecommendation = treatment.InsulinRecommendationForCorrection,
+            InsulinRecommendation = V4Models.BolusCalculation.WholeRecommendation(
+                treatment.InsulinRecommendationForCarbs, treatment.InsulinRecommendationForCorrection),
             InsulinRecommendationForCorrection = treatment.InsulinRecommendationForCorrection,
             CarbRatio = treatment.CR,
             CalculationType = MapCalculationType(treatment.CalculationType),
@@ -2847,7 +2848,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <see cref="DecomposerBase.RemovesNothing"/> leaves the invalidated treatments as they are.
     /// <para>
     /// An upload takes the carbs keyed apart from an invalidated meal that go with it
-    /// (<see cref="MealCarbsOwnership.GoWithTheirBolus"/>). A pull takes only those its source held:
+    /// (<see cref="MealCarbsOwnership.GoWithTheirBolus(StoredCarbIntake, Guid?, bool)"/>). A pull takes only those its source held:
     /// carbs with a legacy id, of the pulling source, that do not <paramref name="outliveMeal"/>. Write-back may have
     /// sent the carbs with the meal whatever their source, so an upstream edit of a sent meal
     /// (<see cref="UpstreamEditOf"/>) takes carbs of any source that do not, and carbs with no legacy id when the
@@ -2948,7 +2949,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// same dose is promoted in place of a deleted primary (<see cref="DuplicateDelete.PromoteSurvivor"/>),
     /// since that source still reports the dose as given. Of the carbs keyed apart, a pull's
     /// <paramref name="keepsCarbs"/> names those that stay, by the meal's legacy id, and is asked before anything is
-    /// deleted. Without it those that do not go with their bolus stay (<see cref="MealCarbsOwnership.GoWithTheirBolus"/>).
+    /// deleted. Without it those that do not go with their bolus stay (<see cref="MealCarbsOwnership.GoWithTheirBolus(StoredCarbIntake, Guid?, bool)"/>).
     /// </summary>
     private async Task<int> InvalidateAsync(
         string[] legacyIds, StoredRows stored, IReadOnlyDictionary<string, Guid> storedCorrelations,
@@ -4065,14 +4066,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Each stored event is projected back to the treatment it was decomposed from, under the legacy id
     /// its span is keyed to, and arrives when its device event was stored.
     /// </remarks>
-    public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    public async Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken ct = default)
     {
         var stored = (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, ct)).Where(V4Models.PumpSuspensionEvents.Reads).ToList();
-        return stored.Count == 0
-            ? new Dictionary<string, DateTime>()
-            : (await FoldStoredAsync(stored, stored.Max(e => e.CreatedAt), rewriteSpans: true, origin, ct)).OpenedArrivals();
+        if (stored.Count == 0)
+            return;
+
+        var (spans, _) = await FoldStoredAsync(stored, stored.Max(e => e.CreatedAt), rewriteSpans: true, ct);
+        await _stateSpanService.WriteRefoldedPumpModeSpansAsync(spans.Changed, spans.Opened, origin, cancellationToken: ct);
     }
 
     /// <inheritdoc />
@@ -4080,8 +4083,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IReadOnlyList<V4Models.DeviceEvent> stored, WriteOrigin origin, CancellationToken ct = default)
     {
         var folded = stored.Where(V4Models.PumpSuspensionEvents.Reads).ToList();
-        if (folded.Count > 0)
-            await FoldStoredAsync(folded, storedBy: null, rewriteSpans: false, origin, ct);
+        if (folded.Count == 0)
+            return;
+
+        var (spans, sources) = await FoldStoredAsync(folded, storedBy: null, rewriteSpans: false, ct);
+        var result = new TreatmentDecomposition();
+        foreach (var (span, source) in sources)
+            result.SpanOwners[span] = source.CorrelationId;
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
     }
 
     /// <inheritdoc />
@@ -4106,12 +4115,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [.. await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, CancellationToken.None)], origin, CancellationToken.None);
 
     /// <summary>
-    /// Folds <paramref name="stored"/> as one upload and writes the spans it changed. Given <paramref name="storedBy"/>,
-    /// only the events stored by then are folded again after them. <paramref name="rewriteSpans"/> is
-    /// <see cref="BatchTreatment.RewritesItsSpan"/>.
+    /// Folds <paramref name="stored"/> as one upload, and gives the spans with the event each was changed by. Given
+    /// <paramref name="storedBy"/>, only the events stored by then are folded again after them.
+    /// <paramref name="rewriteSpans"/> is <see cref="BatchTreatment.RewritesItsSpan"/>.
     /// </summary>
-    private async Task<SpanState> FoldStoredAsync(
-        List<V4Models.DeviceEvent> stored, DateTime? storedBy, bool rewriteSpans, WriteOrigin origin, CancellationToken ct)
+    private async Task<(SpanState Spans, Dictionary<StateSpan, BatchTreatment> Sources)> FoldStoredAsync(
+        List<V4Models.DeviceEvent> stored, DateTime? storedBy, bool rewriteSpans, CancellationToken ct)
     {
         var events = new List<(BatchTreatment Treatment, DeviceEventType Type)>(stored.Count);
         var arrivals = new Dictionary<int, DateTime>(stored.Count);
@@ -4122,13 +4131,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             (arrivals[index], storedAs[index]) = (deviceEvent.CreatedAt, deviceEvent);
         }
 
-        var result = new TreatmentDecomposition();
         var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
-        var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, storedBy, sources, ct, uploaded: false);
-        foreach (var (span, source) in sources)
-            result.SpanOwners[span] = source.CorrelationId;
-        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
-        return spans;
+        return (await FoldPumpSuspensionsAsync(events, storedAs, arrivals, storedBy, sources, ct, uploaded: false), sources);
     }
 
     /// <inheritdoc />
@@ -4720,14 +4724,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 calculation.CarbInput = held?.CarbInput;
             if (!c.Writes<V4Models.CarbIntake>() && (treatment.Carbs is > 0 || (carbsAreUnread && held is not null && CalculationCarbs.AreItsOwn(held))))
                 CalculationCarbs.Mark(calculation);
-            // v1 has no field for the whole recommendation, so a client that sends its parts back as served did not change it.
+            // v1 has no field for the whole recommendation, so a client that sends the parts back as served did not change it.
             if (held is not null
                 && treatment.InsulinRecommendationForCarbs == held.InsulinRecommendationForCarbs
-                && treatment.InsulinRecommendationForCorrection == LegacyTreatmentTables.RecommendedCorrection(held))
-            {
+                && treatment.InsulinRecommendationForCorrection == held.InsulinRecommendationForCorrection)
                 calculation.InsulinRecommendation = held.InsulinRecommendation;
-                calculation.InsulinRecommendationForCorrection = held.InsulinRecommendationForCorrection;
-            }
         }
         var deviceEvent = c.Writes<V4Models.DeviceEvent>()
             ? Added(Attributed(Mapped(() => MapToDeviceEvent(treatment, correlationId, c.ParsedDeviceEventType)), stored.Of<V4Models.DeviceEvent>(), (m, d) => m.DeviceId = d))

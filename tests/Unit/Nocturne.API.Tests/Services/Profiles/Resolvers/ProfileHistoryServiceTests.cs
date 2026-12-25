@@ -595,7 +595,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
     private void TargetsStored(params StateSpan[] targets) => _stateSpans
         .Setup(s => s.GetByCategories(
-            It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            It.Is<IEnumerable<StateSpanCategory>>(c => c.Single() == StateSpanCategory.TemporaryTarget), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
         .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [StateSpanCategory.TemporaryTarget] = [.. targets] });
 
     private static StateSpan Target(long start, long? end, string state, double top, double bottom, string? units)
@@ -611,5 +611,44 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
             Metadata = metadata,
         };
+    }
+
+    [Fact]
+    public async Task AnEditThatAddsATimeOfDay_ShowsTheRowItAdds()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        BasalVersions(
+            "Default",
+            Basal("Default", From + 10 * Hour, (0, 0.8), (6, 1.2)),
+            Basal("Default", From - 24 * Hour, (0, 0.8)));
+
+        var history = await Service().GetHistoryAsync(From, To);
+
+        history.Changes.Single().Attributes.Single().Rows.Select(r => (r.TimeAsSeconds, r.Before, r.After, r.Changed))
+            .Should().Equal((0, 0.8, 0.8, false), (6 * 3600, 0.8, 1.2, true));
+    }
+
+    [Fact]
+    public async Task ALaneOfTargets_StepsWhereOnlyTheHighChanges()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        _targets.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new TargetRangeSchedule
+            {
+                ProfileName = "Default",
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - Hour).UtcDateTime,
+                Entries =
+                [
+                    new TargetRangeEntry { TimeAsSeconds = 0, Low = 90, High = 110 },
+                    new TargetRangeEntry { TimeAsSeconds = 12 * 3600, Low = 90, High = 140 },
+                ],
+            },
+        ]);
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: false, temporaryTargets: false);
+
+        lanes.Targets.Select(t => (t.StartMills, t.EndMills, t.Value, t.High)).Should().Equal(
+            (From, From + 12 * Hour, 90, 110), (From + 12 * Hour, To, 90, 140));
     }
 }

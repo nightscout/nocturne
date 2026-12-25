@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Nocturne.API.Attributes;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
