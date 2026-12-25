@@ -87,7 +87,7 @@ internal sealed class HealthSourceRule(IServiceProvider services, ITenantAccesso
             });
         }
 
-        return new HealthSourceList { Chosen = order.Chosen, Sources = shown };
+        return new HealthSourceList { Chosen = order.Chosen, Sources = shown, LeavesOutOlder = shown.Count < extents.Count };
 
         static DateTime After(DateTime time) => time.AddMilliseconds(1);
     }

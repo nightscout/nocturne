@@ -58,6 +58,7 @@ While the setting is **Automatic**, Nocturne uses the first of these that has da
 3. xDrip+
 4. Any other app that sends its own data
 5. A service that copies data from other apps, such as Glooko or a Nightscout site
+6. Records that do not name their source
 
 A day without data from the chosen source shows the next one. If the chosen source has only a part of the
 day, the day shows only that part.
