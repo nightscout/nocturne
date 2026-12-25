@@ -8,7 +8,12 @@ import {
   ALERT_SETTING_OPTIONS,
   TIGHT_ALERT_SETTING_OPTIONS,
 } from "#lib/test-stubs/alert-setting-options.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import {
+  pendingQuery,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 
 const RULE_ID = "11111111-1111-1111-1111-111111111111";
 const OTHER_RULE_ID = "22222222-2222-2222-2222-222222222222";
