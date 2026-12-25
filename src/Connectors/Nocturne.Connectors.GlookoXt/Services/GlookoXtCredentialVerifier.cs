@@ -2,9 +2,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.GlookoXt.Configurations;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.GlookoXt.Services;
@@ -38,9 +38,9 @@ public class GlookoXtCredentialVerifier(
         {
             return ConnectorCredentialVerificationResult.Failed(ex.Reason);
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        catch (Exception ex) when (ConnectorFaults.IsFinalRefusal(ex))
         {
-            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.SignInUnavailable);
+            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.RequestRefused);
         }
     }
 }
