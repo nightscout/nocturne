@@ -107,7 +107,7 @@ The **Nocturne Loop** widget shows the latest report of your AID system:
 - When the report is 30 minutes old, the widget shows "Not recent" in yellow. The
   text becomes red at 60 minutes.
 - When the report says that the loop failed, or that the pump did not confirm a
-  command, the widget shows "Error" in red.
+  command, the widget shows "Error" in red. The age of the report does not change this.
 
 ## Refreshing
 
