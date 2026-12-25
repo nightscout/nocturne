@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Uploads;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
@@ -21,7 +21,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// the same however small the tenant's share of the table is.
 /// </para>
 /// </remarks>
-public sealed class StoredCredentialSweep(INocturneDbContextFactory contexts, ILegacyReadCacheInvalidation caches) : IStoredCredentialSweep
+public sealed class StoredCredentialSweep(INocturneDbContextFactory contexts, IRecordChangePublisher changes) : IStoredCredentialSweep
 {
     /// <param name="Name">The table.</param>
     /// <param name="Column">Its JSON column.</param>
@@ -110,7 +110,7 @@ public sealed class StoredCredentialSweep(INocturneDbContextFactory contexts, IL
                 WHERE tenant_id = {0} AND id = ANY({1}) AND ({{Holds(from)}})
                 """, [db.TenantId, page.Holding.ToArray()], ct);
         if (removed > 0)
-            await caches.WrittenAsync([from.Model]);
+            await changes.PublishAsync(RecordsChanged.Written([from.Model]), CancellationToken.None);
         return removed;
     }
 

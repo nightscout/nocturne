@@ -16,8 +16,8 @@ public interface IStoredCredentialSweep
     Task<StoredCredentialPage> ReadAsync(int table, StoredCredentialPosition? after, int pageSize, CancellationToken ct = default);
 
     /// <summary>
-    /// Removes the credentials from the rows <paramref name="page"/> holds, and nothing else of them: no other column, no
-    /// audit row, no change event. A read that is cached from them is cleared.
+    /// Removes the credentials from the rows <paramref name="page"/> holds, and nothing else of them: no other column and no
+    /// audit row. The write is published without its records, which clears the reads cached from them and tells no client.
     /// </summary>
     /// <returns>How many rows lost one.</returns>
     Task<int> RemoveAsync(int table, StoredCredentialPage page, CancellationToken ct = default);
