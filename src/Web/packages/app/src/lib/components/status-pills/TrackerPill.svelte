@@ -85,9 +85,7 @@
   const label = $derived(instance.definitionName ?? definition?.name ?? "Tracker");
   const ageDisplay = $derived(formatAge(ageHours));
 
-  const category = $derived(
-    instance.category ?? definition?.category ?? TrackerCategory.Custom
-  );
+  const category = $derived(instance.category ?? definition?.category ?? TrackerCategory.Custom);
 
   const sensorRows = $derived.by(() => {
     if (category !== TrackerCategory.Sensor || !sensorReadings) return [];

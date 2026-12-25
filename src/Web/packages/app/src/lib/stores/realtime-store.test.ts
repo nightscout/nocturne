@@ -117,6 +117,7 @@ type TestStore = StoreInternals &
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
     | "pumpValuesMills"
+    | "sensorReadings"
     | "chartThresholds"
     | "entries"
     | "boluses"

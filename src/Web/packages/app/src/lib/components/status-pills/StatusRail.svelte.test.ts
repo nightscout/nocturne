@@ -136,7 +136,10 @@ describe("StatusRail", () => {
     onTestFinished(() => void (store.sensorReadings = undefined));
     await render(CurrentBGDisplay);
 
-    await page.getByTestId(DESKTOP).getByRole("button", { name: /Sensor/ }).click();
+    await page
+      .getByTestId(DESKTOP)
+      .getByRole("button", { name: /Sensor/ })
+      .click();
 
     const details = page.getByTestId("tracker-pill-popover");
     await expect.element(details.getByText("Transmitter battery")).toBeVisible();

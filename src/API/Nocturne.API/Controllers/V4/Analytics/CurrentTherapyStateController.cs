@@ -66,12 +66,13 @@ public class CurrentTherapyStateController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var grantedScopes = HttpContext.GetGrantedScopes();
-        var (pumpMode, pumpModeStart) = CurrentTherapyStateReadScopeGuard.ReadsPumpState(grantedScopes)
+        var readsDevices = CurrentTherapyStateReadScopeGuard.ReadsDevices(grantedScopes);
+        var (pumpMode, pumpModeStart) = readsDevices
             ? await CurrentPumpModeAsync(cancellationToken)
             : (null, null);
         var sensitivityPercent = await _sensitivityResolver.GetCurrentSensitivityPercentAsync(cancellationToken);
         var latestPump = await _pumpSnapshotRepository.GetLatestAsync(asOf: null, cancellationToken);
-        var sensor = await _sensorStateReports.GetLastReadingsAsync(cancellationToken);
+        var sensor = readsDevices ? await _sensorStateReports.GetLastReadingsAsync(cancellationToken) : null;
         var thresholds = await ChartThresholdsBuilder.BuildAsync(
             _targetRangeResolver,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
@@ -88,10 +89,10 @@ public class CurrentTherapyStateController : ControllerBase
                 LinkBatteryVoltage = LinkBatteryVoltage(latestPump),
                 PumpValuesMills = latestPump is null ? null : ChartDataService.PumpContactMills(latestPump),
                 PumpLastReportedMills = await PumpLastReportedAsync(latestPump, pumpModeStart, cancellationToken),
-                TransmitterBatteryPercent = sensor.TransmitterBatteryPercent?.Value,
-                TransmitterBatteryMills = sensor.TransmitterBatteryPercent?.ArrivedAt.ToMills(),
-                SensorLifeLeftMinutes = sensor.SensorLifeLeftMinutes?.Value,
-                SensorLifeLeftMills = sensor.SensorLifeLeftMinutes?.ArrivedAt.ToMills(),
+                TransmitterBatteryPercent = sensor?.TransmitterBatteryPercent?.Value,
+                TransmitterBatteryMills = sensor?.TransmitterBatteryPercent?.ArrivedAt.ToMills(),
+                SensorLifeLeftMinutes = sensor?.SensorLifeLeftMinutes?.Value,
+                SensorLifeLeftMills = sensor?.SensorLifeLeftMinutes?.ArrivedAt.ToMills(),
                 Thresholds = thresholds,
             },
             grantedScopes));

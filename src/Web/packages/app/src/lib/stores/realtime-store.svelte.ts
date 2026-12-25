@@ -583,7 +583,10 @@ export class RealtimeStore {
    */
   pumpValuesMills = $state<number | null>(null);
 
-  /** The sensor's last readings, held while it is silent; undefined until the therapy state's first load. */
+  /**
+   * The sensor's last readings, held while it is silent; undefined until the therapy state's first
+   * load.
+   */
   sensorReadings = $state.raw<SensorReadings | undefined>(undefined);
 
   /** Glucose thresholds in force now, from the current therapy state; null until its first load. */
