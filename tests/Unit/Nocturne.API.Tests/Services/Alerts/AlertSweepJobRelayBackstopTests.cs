@@ -133,7 +133,7 @@ public class AlertSweepJobRelayBackstopTests
     [Fact]
     public async Task One_fallback_that_fails_does_not_hold_back_the_others()
     {
-        var sends = new[] { Send(TimeSpan.FromMinutes(3), pending: false), Send(TimeSpan.FromMinutes(3), pending: false) };
+        var sends = new[] { Send(TimeSpan.FromMinutes(3), pending: false, reason: "send_failed"), Send(TimeSpan.FromMinutes(3), pending: false, reason: "send_failed") };
         _owing.AddRange(sends);
         _unsent.AddRange([Guid.NewGuid(), Guid.NewGuid()]);
         _deliveries
