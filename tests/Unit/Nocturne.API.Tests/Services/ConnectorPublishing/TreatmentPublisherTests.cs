@@ -1,4 +1,4 @@
-using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;

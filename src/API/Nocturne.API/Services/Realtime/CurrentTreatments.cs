@@ -2,7 +2,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.API.Services.Realtime;
 
 /// <summary>
 /// The treatments a live client keeps: those of the last <see cref="Window"/>, those that still run, and the latest of
