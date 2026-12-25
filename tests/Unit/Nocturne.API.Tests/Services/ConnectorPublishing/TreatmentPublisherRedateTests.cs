@@ -157,6 +157,24 @@ public class TreatmentPublisherRedateTests
     }
 
     [Fact]
+    public async Task With_a_start_to_move_from_only_a_row_still_there_moves_and_keeps_its_length()
+    {
+        var there = Span("there", Noon, Noon.AddHours(5));
+        var movedByAPerson = Span("moved", Noon.AddMinutes(7), Noon.AddHours(1));
+        var unnamed = Span("unnamed", Noon, Noon.AddHours(1));
+        _tempBasals.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([there, movedByAPerson, unnamed]);
+
+        var redated = await _publisher.RedateTempBasalsAsync(
+            [.. new[] { "there", "moved", "unnamed" }.Select(id => Span(id, Noon.AddHours(-1), Noon))], Source,
+            movesFrom: new Dictionary<string, DateTime> { ["there"] = Noon, ["moved"] = Noon });
+
+        redated.Should().BeTrue();
+        _writtenSpans.Select(b => (b.Id, b.StartTimestamp, b.EndTimestamp)).Should()
+            .Equal((there.Id, Noon.AddHours(-1), Noon.AddHours(4)));
+    }
+
+    [Fact]
     public async Task Spans_that_did_not_move_are_neither_settled_nor_written()
     {
         var stored = Span("a", Noon, Noon.AddHours(1));

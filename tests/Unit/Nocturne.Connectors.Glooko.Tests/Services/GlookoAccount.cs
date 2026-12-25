@@ -93,7 +93,7 @@ internal sealed class GlookoAccount
         _service = new GlookoConnectorService(
             new HttpClient(_glooko),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-            NullLogger<GlookoConnectorService>.Instance,
+            new LoggerFactory([Log]).CreateLogger<GlookoConnectorService>(),
             Mock.Of<IRetryDelayStrategy>(),
             new StaticGlookoTokenProvider(Clock),
             Clock,
@@ -103,6 +103,8 @@ internal sealed class GlookoAccount
             endpointPause: TimeSpan.Zero,
             therapySettings: settings.Object);
     }
+
+    public ListLoggerProvider Log { get; } = new();
 
     /// <summary>What Glooko answers, by path. A path that is missing holds no records.</summary>
     public Dictionary<string, string> Answers { get; init; } = [];

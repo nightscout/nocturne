@@ -2197,7 +2197,8 @@ public partial class TandemE2eSyncTests
         public List<DeviceEvent> RedatedDeviceEvents { get; } = [];
 
         public Task<bool> RedateTempBasalsAsync(
-            IEnumerable<TempBasal> records, string source, CancellationToken ct = default, DateTime? keepLengthAt = null)
+            IEnumerable<TempBasal> records, string source, CancellationToken ct = default, DateTime? keepLengthAt = null,
+            IReadOnlyDictionary<string, DateTime>? movesFrom = null)
         {
             TempBasalsKeepLengthAt.Add(keepLengthAt);
             return FailRedates ? Task.FromResult(false) : Record(RedatedTempBasals, records);

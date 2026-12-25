@@ -1,0 +1,64 @@
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Glooko.Mappers;
+using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Tests.Shared.Connectors;
+using Xunit;
+
+namespace Nocturne.Connectors.Glooko.Tests.Mappers;
+
+/// <summary>A V2 basal starts by the pump's clock, as a bolus does, and keeps the id of its general time.</summary>
+public class GlookoBasalClockTests
+{
+    private const string General = "2026-11-02T09:00:00.000Z";
+    private static readonly DateTime GeneralUtc = new(2026, 11, 2, 14, 0, 0, DateTimeKind.Utc);
+
+    private readonly GlookoTimeMapper _time = OneZoneGlookoTime.In("America/New_York");
+
+    private static GlookoBatchData Batch(string feed, string? pump) =>
+        JsonSerializer.Deserialize<GlookoBatchData>(
+            $$"""{"{{feed}}":[{"timestamp":"{{General}}","pumpTimestamp":{{JsonSerializer.Serialize(pump)}},"rate":1,"duration":600,"insulinDelivered":2}]}""")!;
+
+    private (DateTime Start, DateTime? End, string? Id) Basal(string feed, string? pump)
+    {
+        var span = new GlookoTempBasalMapper("glooko-connector", _time, NullLogger.Instance)
+            .TransformV2ToTempBasals(Batch(feed, pump)).Spans.Should().ContainSingle().Which;
+        return (span.StartTimestamp, span.EndTimestamp, span.LegacyId);
+    }
+
+    private (DateTime Start, DateTime? End, string? Id) Suspension(string? pump)
+    {
+        var span = new GlookoStateSpanMapper("glooko-connector", _time, NullLogger.Instance)
+            .TransformV2ToStateSpans(Batch("suspendBasals", pump)).Should().ContainSingle().Which;
+        return (span.StartTimestamp, span.EndTimestamp, span.OriginalId);
+    }
+
+    [Theory]
+    [InlineData("scheduledBasals")]
+    [InlineData("temporaryBasals")]
+    [InlineData("suspendBasals")]
+    public void A_basal_starts_with_a_bolus_of_the_same_two_times_and_keeps_its_id(string feed)
+    {
+        const string pump = "2026-11-02T08:00:00.000Z";
+        var bolus = new GlookoV4TreatmentMapper("glooko-connector", _time, NullLogger.Instance)
+            .MapBatchData(Batch("normalBoluses", pump)).Item1.Should().ContainSingle().Which.Timestamp;
+        bolus.Should().Be(GeneralUtc.AddHours(-1));
+
+        Basal(feed, pump).Should().Be((bolus, bolus.AddMinutes(10), Basal(feed, null).Id));
+        Suspension(pump).Should().Be((bolus, bolus.AddMinutes(10), Suspension(null).Id));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("not a time")]
+    [InlineData(General)]
+    public void A_basal_with_no_other_pump_time_starts_at_its_general_time(string? pump)
+    {
+        foreach (var feed in new[] { "scheduledBasals", "temporaryBasals", "suspendBasals" })
+            Basal(feed, pump).Start.Should().Be(GeneralUtc);
+        Suspension(pump).Start.Should().Be(GeneralUtc);
+    }
+}

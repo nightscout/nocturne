@@ -343,10 +343,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
-        DateTime? keepLengthAt = null)
+        DateTime? keepLengthAt = null, IReadOnlyDictionary<string, DateTime>? movesFrom = null)
         => RedateAsync(
             records, _repositories.TempBasals, source,
-            (stored, span) => StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == keepLengthAt),
+            (stored, span) => movesFrom is null
+                ? StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == keepLengthAt)
+                : movesFrom.TryGetValue(span.LegacyId!, out var from) && stored.StartTimestamp == from
+                    && StoredRedate.Span(stored, span, keepLength: true),
             cancellationToken,
             beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
 

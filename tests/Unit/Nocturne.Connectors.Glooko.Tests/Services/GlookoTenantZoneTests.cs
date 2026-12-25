@@ -536,7 +536,8 @@ public class GlookoTenantZoneTests
                     return true;
                 });
             publisher.Setup(p => p.Treatments.RedateTempBasalsAsync(
-                    It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()))
+                    It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>(),
+                    It.IsAny<IReadOnlyDictionary<string, DateTime>?>()))
                 .ReturnsAsync(true);
             publisher.Setup(p => p.Treatments.RedateBolusesAsync(
                     It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))

@@ -171,9 +171,9 @@ public class GlookoTempBasalMapper
 
         // TempBasals -> origin=Manual
         if (batchData.TempBasals != null)
-            foreach (var (tempBasal, rawTimestamp) in Timed(batchData.TempBasals, record => record.Timestamp, "V2 temp basal", ref skipped))
+            foreach (var (tempBasal, rawTimestamp, clock) in Timed(batchData.TempBasals, record => record.Timestamp, record => record.PumpTimestamp, "V2 temp basal", ref skipped))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
                 var durationSeconds = tempBasal.Duration;
                 var endTimestamp =
                     durationSeconds > 0
@@ -201,9 +201,9 @@ public class GlookoTempBasalMapper
         // ScheduledRate is left null so the publisher can resolve it from the user's
         // programmed basal_schedules and reclassify algorithm-driven adjustments.
         if (batchData.ScheduledBasals != null)
-            foreach (var (basal, rawTimestamp) in Timed(batchData.ScheduledBasals, record => record.Timestamp, "V2 scheduled basal", ref skipped))
+            foreach (var (basal, rawTimestamp, clock) in Timed(batchData.ScheduledBasals, record => record.Timestamp, record => record.PumpTimestamp, "V2 scheduled basal", ref skipped))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
                 var durationSeconds = basal.Duration;
                 var endTimestamp =
                     durationSeconds > 0
@@ -229,9 +229,9 @@ public class GlookoTempBasalMapper
 
         // SuspendBasals -> rate=0, origin=Suspended
         if (batchData.SuspendBasals != null)
-            foreach (var (suspend, rawTimestamp) in Timed(batchData.SuspendBasals, record => record.Timestamp, "V2 suspend basal", ref skipped))
+            foreach (var (suspend, rawTimestamp, clock) in Timed(batchData.SuspendBasals, record => record.Timestamp, record => record.PumpTimestamp, "V2 suspend basal", ref skipped))
             {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
                 var durationSeconds = suspend.Duration;
                 var endTimestamp =
                     durationSeconds > 0
@@ -296,17 +296,17 @@ public class GlookoTempBasalMapper
         return readable;
     }
 
-    private List<(T Record, DateTime RawTimestamp)> Timed<T>(
-        T?[] records, Func<T, string> timestamp, string recordType, ref int skipped)
+    private List<(T Record, DateTime RawTimestamp, DateTime Clock)> Timed<T>(
+        T?[] records, Func<T, string> timestamp, Func<T, string?> pumpTimestamp, string recordType, ref int skipped)
         where T : class
     {
-        var timed = new List<(T, DateTime)>();
+        var timed = new List<(T, DateTime, DateTime)>();
         foreach (var record in Readable(records, recordType, ref skipped))
         {
             if (DateTime.TryParse(
                     timestamp(record), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var rawTimestamp))
             {
-                timed.Add((record, rawTimestamp));
+                timed.Add((record, rawTimestamp, GlookoTimeMapper.BasalClock(rawTimestamp, pumpTimestamp(record))));
                 continue;
             }
 

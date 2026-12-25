@@ -21,7 +21,7 @@ public class GlookoBatchData
     [JsonPropertyName("temporaryBasals")] public GlookoTempBasal[]? TempBasals { get; set; }
 }
 
-public class GlookoFood
+public class GlookoFood : GlookoStampedRecord
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
@@ -67,8 +67,6 @@ public class GlookoFood
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 
     [JsonPropertyName("favoriteGuid")] public string? FavoriteGuid { get; set; }
-
-    [JsonPropertyName("updatedAt")] public string? UpdatedAt { get; set; }
 
     [JsonPropertyName("manuallyEnteredText")]
     public JsonElement? ManuallyEnteredText { get; set; }
@@ -133,6 +131,8 @@ public class GlookoSuspendBasal
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
+    [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
+
     [JsonPropertyName("duration")] public int Duration { get; set; }
 
     [JsonPropertyName("suspendReason")] public string? SuspendReason { get; set; }
@@ -141,6 +141,8 @@ public class GlookoSuspendBasal
 public class GlookoTempBasal
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
+
+    [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("rate")]
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]

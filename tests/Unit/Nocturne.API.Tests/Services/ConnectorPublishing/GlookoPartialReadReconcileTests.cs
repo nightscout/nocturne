@@ -45,6 +45,9 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     private string? _profileZone;
     private double[] _boluses = [];
 
+    /// <summary>How many hours the pump's clock is behind the general time of a V2 basal, or null when Glooko sends no pump time.</summary>
+    private double? _pumpBehind;
+
     /// <summary>The amounts of each V3 bolus, or null for none beside its graph value.</summary>
     private object? _bolusData;
 
@@ -119,7 +122,10 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         return FakeHttpHandler.Json(JsonSerializer.Serialize(new Dictionary<string, object>
         {
             [property.Records] = Hours(path)
-                .Select(hour => (object?)new { timestamp = Wall(hour), rate = 1, duration = 600 })
+                .Select(hour => (object?)new
+                {
+                    timestamp = Wall(hour), pumpTimestamp = _pumpBehind is { } behind ? Wall(hour - behind) : null, rate = 1, duration = 600,
+                })
                 .Concat(Unreadable(path)),
             ["lastPage"] = true,
             ["lastUpdatedAt"] = "2026-12-05T00:00:00.000Z",
@@ -169,6 +175,43 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         V2,
         V3,
         Ssv2,
+    }
+
+    [Theory]
+    [InlineData(Api.V2)]
+    [InlineData(Api.Ssv2)]
+    public async Task A_stored_basal_moves_to_the_pump_clock_when_it_is_read_again_and_is_stored_once(Api api)
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11, 12];
+        _feeds[GlookoConstants.TemporaryBasalsPath] = [10.5];
+        _feeds[GlookoConstants.SuspendBasalsPath] = [11.5];
+        await SyncAsync(api, ranged: true);
+        var ids = await IdsAsync(deleted: false);
+
+        _pumpBehind = 1;
+        (await SyncAsync(api, ranged: true)).Success.Should().BeTrue();
+
+        (await StartsAsync()).Should().Equal(new[] { 9, 9.5, 10, 10.5, 11 }.Select(hour => Midnight.AddHours(hour)));
+        (await IdsAsync(deleted: false)).Should().BeEquivalentTo(ids);
+        (await IdsAsync(deleted: true)).Should().BeEmpty();
+        (await _store.Context.TempBasals.AsNoTracking().ToListAsync()).Should()
+            .OnlyContain(span => span.EndTimestamp == span.Timestamp.AddMinutes(10));
+    }
+
+    [Fact]
+    public async Task A_basal_a_person_moved_stays_when_it_is_read_again()
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 12];
+        _pumpBehind = 1;
+        await SyncAsync(Api.V2, ranged: true);
+        var edited = Midnight.AddHours(9.25);
+        var stored = await _store.Context.TempBasals.SingleAsync(span => span.Timestamp == Midnight.AddHours(9));
+        stored.Timestamp = edited;
+        await _store.Context.SaveChangesAsync();
+
+        (await SyncAsync(Api.V2, ranged: true)).Success.Should().BeTrue();
+
+        (await StartsAsync()).Should().Equal(edited, Midnight.AddHours(11));
     }
 
     [Fact]

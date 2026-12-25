@@ -292,7 +292,8 @@ public class GlookoStateSpanMapper
                     continue;
                 }
 
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(
+                    GlookoTimeMapper.BasalClock(rawTimestamp, suspend.PumpTimestamp));
                 var durationSeconds = suspend.Duration;
                 var endTimestamp =
                     durationSeconds > 0

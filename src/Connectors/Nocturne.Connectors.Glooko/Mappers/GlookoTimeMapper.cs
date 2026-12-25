@@ -53,6 +53,16 @@ public class GlookoTimeMapper
         return GetCorrectedGlookoTime(rawUtc);
     }
 
+    /// <summary>
+    ///     The wall clock a basal starts at: the pump's when Glooko sends it, as <see cref="GetRawGlookoDate"/> reads
+    ///     a bolus, so the insulin of one pump is on one clock. The id of a basal holds <paramref name="timestamp"/>,
+    ///     which the stored ones are known by.
+    /// </summary>
+    public static DateTime BasalClock(DateTime timestamp, string? pumpTimestamp) =>
+        DateTime.TryParse(pumpTimestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var pump)
+            ? pump
+            : timestamp;
+
     public DateTime GetRawGlookoDate(string timestamp, string? pumpTimestamp)
     {
         var dateString = !string.IsNullOrWhiteSpace(pumpTimestamp) ? pumpTimestamp : timestamp;

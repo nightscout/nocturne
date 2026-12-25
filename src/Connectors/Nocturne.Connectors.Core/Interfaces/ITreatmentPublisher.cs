@@ -134,12 +134,17 @@ public interface ITreatmentPublisher
     /// The start of the span that keeps its stored length, so its end moves with its start, because what
     /// ends it lies beyond the events read.
     /// </param>
+    /// <param name="movesFrom">
+    /// The start a row must still have to move, by legacy id, for a source that moves its rows at every read. Such a
+    /// row keeps its stored length, and one a person moved stays where it is. Null moves every row.
+    /// </param>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         CancellationToken cancellationToken = default,
-        DateTime? keepLengthAt = null);
+        DateTime? keepLengthAt = null,
+        IReadOnlyDictionary<string, DateTime>? movesFrom = null);
 
     /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
     /// <returns>Whether the store took the moves.</returns>
