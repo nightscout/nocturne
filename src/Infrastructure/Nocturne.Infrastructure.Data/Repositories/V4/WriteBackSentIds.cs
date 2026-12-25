@@ -4,6 +4,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -110,8 +111,16 @@ public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts, IL
 public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILogger<DeviceStatusSentIds> logger)
     : WriteBackSentIds<DeviceStatus>(contexts, logger)
 {
-    private sealed record Part(
-        Guid Id, string? LegacyId, Guid? CorrelationId, string? DataSource, string? SentId, bool IsDeleted, bool IsSnapshot);
+    private sealed class Part
+    {
+        public Guid Id { get; init; }
+        public string? LegacyId { get; init; }
+        public Guid? CorrelationId { get; init; }
+        public string? DataSource { get; init; }
+        public string? SentId { get; init; }
+        public bool IsDeleted { get; init; }
+        public bool IsSnapshot { get; init; }
+    }
 
     protected override async Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> RowsAsync(
         NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct)
@@ -136,14 +145,16 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILog
             // An edit keys a snapshot it adds to a status without a legacy id by the ObjectId of the row that anchored
             // it. A sibling under any other legacy id is another status that an old batch stored under one correlation id.
             var parts = own.Concat(siblings.Where(s => own.Any(o => o.CorrelationId == s.CorrelationId))).DistinctBy(p => p.Id).ToList();
-            var keys = own.Select(p => p.LegacyId).Concat(parts.Select(p => MongoObjectId.FromGuid(p.Id))).ToHashSet(StringComparer.Ordinal);
-            parts.RemoveAll(p => p.LegacyId is not null && !keys.Contains(p.LegacyId));
+            var keys = own.Select(p => LegacyIdCase.Stored(p.LegacyId)).Concat(parts.Select(p => MongoObjectId.FromGuid(p.Id))).ToHashSet(StringComparer.Ordinal);
+            parts.RemoveAll(p => p.LegacyId is not null && !keys.Contains(LegacyIdCase.Stored(p.LegacyId)));
 
+            // A row without a legacy id may be such another status's, so what it keeps counts only when it names this one.
+            keys.UnionWith(parts.Select(p => p.Id.ToString()));
             var hasSnapshot = parts.Any(p => p is { IsSnapshot: true, IsDeleted: false });
             documents[id] =
             [
                 .. parts.Select(p => new Row(
-                    p.Id, p.SentId, p.IsDeleted, DataSources.IsNightscoutConnector(p.DataSource), p.IsSnapshot || !hasSnapshot)),
+                    p.Id, keys.Contains(LegacyIdCase.Stored(p.SentId)) ? p.SentId : null, p.IsDeleted, DataSources.IsNightscoutConnector(p.DataSource), p.IsSnapshot || !hasSnapshot)),
             ];
         }
 
@@ -151,14 +162,30 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILog
     }
 
     private static IQueryable<Part> Parts(NocturneDbContext db) =>
-        db.ApsSnapshots.IncludingDeleted()
-            .Select(e => new Part(e.Id, e.LegacyId, e.CorrelationId, e.DataSource, e.WriteBackSentId, e.DeletedAt != null, true))
-            .Concat(db.PumpSnapshots.IncludingDeleted()
-                .Select(e => new Part(e.Id, e.LegacyId, e.CorrelationId, e.DataSource, e.WriteBackSentId, e.DeletedAt != null, true)))
-            .Concat(db.UploaderSnapshots.IncludingDeleted()
-                .Select(e => new Part(e.Id, e.LegacyId, e.CorrelationId, e.DataSource, e.WriteBackSentId, e.DeletedAt != null, true)))
-            .Concat(db.DeviceStatusExtras.IncludingDeleted()
-                .Select(e => new Part(e.Id, null, e.CorrelationId, null, e.WriteBackSentId, e.DeletedAt != null, false)));
+        Snapshots(db.ApsSnapshots).Concat(Snapshots(db.PumpSnapshots)).Concat(Snapshots(db.UploaderSnapshots))
+            .Concat(db.DeviceStatusExtras.IncludingDeleted().Select(e => new Part
+            {
+                Id = e.Id,
+                LegacyId = null,
+                CorrelationId = e.CorrelationId,
+                DataSource = null,
+                SentId = e.WriteBackSentId,
+                IsDeleted = e.DeletedAt != null,
+                IsSnapshot = false,
+            }));
+
+    private static IQueryable<Part> Snapshots<TEntity>(IQueryable<TEntity> rows)
+        where TEntity : V4TimeSeriesEntityBase, IWriteBackSentId =>
+        rows.IncludingDeleted().Select(e => new Part
+        {
+            Id = e.Id,
+            LegacyId = e.LegacyId,
+            CorrelationId = e.CorrelationId,
+            DataSource = e.DataSource,
+            SentId = e.WriteBackSentId,
+            IsDeleted = e.DeletedAt != null,
+            IsSnapshot = true,
+        });
 
     protected override async Task WriteAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct)
     {

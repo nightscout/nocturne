@@ -38,7 +38,8 @@ internal static class DetachedUpstreamSend
     }
 
     /// <summary>Waits for <paramref name="send"/>, and no longer than <see cref="AnswerWithin"/>.</summary>
-    public static Task BeforeAnswerAsync(Task send) => Task.WhenAny(send, Task.Delay(AnswerWithin));
+    public static Task BeforeAnswerAsync(Task send, TimeProvider? time = null) =>
+        Task.WhenAny(send, Task.Delay(AnswerWithin, time ?? TimeProvider.System));
 }
 
 /// <summary>
@@ -46,7 +47,7 @@ internal static class DetachedUpstreamSend
 /// <see cref="DetachedUpstreamSend.BeforeAnswerAsync"/> says.
 /// </summary>
 internal sealed class DetachedUpstreamRemoval(
-    IServiceScopeFactory scopes, ITenantAccessor tenant, ILogger<DetachedUpstreamRemoval> logger)
+    IServiceScopeFactory scopes, ITenantAccessor tenant, TimeProvider time, ILogger<DetachedUpstreamRemoval> logger)
 {
     private const string AuditEndpoint = "write-back:delete";
 
@@ -54,8 +55,10 @@ internal sealed class DetachedUpstreamRemoval(
     public Task RemoveAsync<T>(IReadOnlyCollection<string> sentIds) =>
         sentIds.Count == 0
             ? Task.CompletedTask
-            : DetachedUpstreamSend.BeforeAnswerAsync(DetachedUpstreamSend.RunAsync(
-                scopes, tenant.Context, AuditEndpoint,
-                services => services.GetService<IUpstreamDeletion<T>>()?.RemoveAsync(sentIds) ?? Task.CompletedTask,
-                ex => logger.LogWarning(ex, "The upstream copies of {Count} deleted records were not removed", sentIds.Count)));
+            : DetachedUpstreamSend.BeforeAnswerAsync(
+                DetachedUpstreamSend.RunAsync(
+                    scopes, tenant.Context, AuditEndpoint,
+                    services => services.GetService<IUpstreamDeletion<T>>()?.RemoveAsync(sentIds) ?? Task.CompletedTask,
+                    ex => logger.LogWarning(ex, "The upstream copies of {Count} deleted records were not removed", sentIds.Count)),
+                time);
 }

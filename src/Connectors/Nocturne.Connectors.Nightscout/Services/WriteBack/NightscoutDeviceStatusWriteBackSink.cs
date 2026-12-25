@@ -44,21 +44,34 @@ public class NightscoutDeviceStatusWriteBackSink(
         if (item.Id is not { Length: > 0 } id)
             return await SendAsync(config, HttpMethod.Post, new[] { item }, SerializerOptions, ct);
 
-        var held = new List<UpstreamCopy>();
-        foreach (var name in new[] { MongoObjectId.Coerce(id)!, id }.Distinct(StringComparer.Ordinal))
-        {
-            if (await FindHeldAsync(config, name, _ => false, ct) is not { } copies)
-                    return false;
-            held.AddRange(copies);
-        }
+        if (await FindEveryCopyAsync(config, id, ct) is not { } held)
+            return false;
 
         if (!await SendAsync(
                 config, HttpMethod.Post, new[] { UpstreamIdentityJson.Payload(item, id: null, id) }, null, ct))
             return false;
 
-        foreach (var old in held.DistinctBy(copy => copy.Id))
+        foreach (var old in held)
             await RemoveAsync(config, old, ct);
         return true;
+    }
+
+    /// <remarks>
+    /// A create goes under the ObjectId its id comes to, which up to 15.0.6 is stored as a string, and only a lookup of
+    /// that <c>_id</c> tells the two forms apart.
+    /// </remarks>
+    protected override async Task<IReadOnlyList<UpstreamCopy>?> FindEveryCopyAsync(
+        NightscoutConnectorConfiguration config, string id, CancellationToken ct)
+    {
+        var held = new List<UpstreamCopy>();
+        foreach (var name in new[] { MongoObjectId.Coerce(id)!, id }.Distinct(StringComparer.Ordinal))
+        {
+            if (await FindHeldAsync(config, name, _ => false, ct) is not { } copies)
+                return null;
+            held.AddRange(copies);
+        }
+
+        return [.. held.DistinctBy(copy => copy.Id)];
     }
 
     protected override Task AfterWrittenAsync(

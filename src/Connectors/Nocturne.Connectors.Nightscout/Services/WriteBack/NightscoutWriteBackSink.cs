@@ -233,6 +233,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             config, HttpMethod.Delete,
             copy.IsStringId ? $"{Endpoint}/?{In("_id", [copy.Id]).TrimEnd('&')}" : $"{Endpoint}/{copy.Id}", ct) is not null;
 
+    /// <summary>
+    /// Every copy upstream holds of the record <paramref name="id"/> names (<see cref="FindHeldAsync"/>), or null when it
+    /// could not say.
+    /// </summary>
+    protected virtual Task<IReadOnlyList<UpstreamCopy>?> FindEveryCopyAsync(
+        NightscoutConnectorConfiguration config, string id, CancellationToken ct) => FindHeldAsync(config, id, _ => false, ct);
+
     /// <summary>Whether a delete the collection offers reaches <paramref name="copy"/>.</summary>
     protected virtual bool CanRemove(UpstreamCopy copy) => true;
 
@@ -243,7 +250,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// </summary>
     protected virtual async Task RemoveSentAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct)
     {
-        var held = await FindHeldAsync(config, key, _ => false, ct) ?? [];
+        var held = await FindEveryCopyAsync(config, key, ct) ?? [];
         foreach (var copy in held.Where(copy => LegacyIdCase.NamesUpstream(copy.Identifier, key)))
         {
             if (CanRemove(copy))

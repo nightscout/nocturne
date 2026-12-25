@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
 using Xunit;
@@ -17,11 +18,11 @@ namespace Nocturne.API.Tests.Integration;
 public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
 {
     /// <summary>A status that no snapshot holds, which the extras alone store.</summary>
-    private static readonly Kind MeterStatus = new("devicestatus", AnyCreatedAt, ["meter", "battery"], (at, v) => new JsonObject
+    private static readonly Kind MeterStatus = new("devicestatus", AnyCreatedAt, ["meter", "batteryLevel"], (at, v) => new JsonObject
     {
         ["created_at"] = Iso(at),
         ["device"] = OtherApp,
-        ["meter"] = new JsonObject { ["battery"] = v },
+        ["meter"] = new JsonObject { ["batteryLevel"] = v },
     });
 
     private static Kind Document(string name) => name == "meter status" ? MeterStatus : Kinds[name];
@@ -84,6 +85,26 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         (await StoredAsync(Kinds[name])).Should().BeEmpty();
         (await UpstreamAsync(Kinds[name])).Should().BeEmpty();
+    }
+
+    /// <summary>The v1 and v3 endpoints give a status without an id one, and a connector may store it with none.</summary>
+    [Fact]
+    public async Task ADeleteOfAStatusStoredWithoutAnId_RemovesItsCopy()
+    {
+        var kind = Kinds["device status"];
+        await using (var scope = OpenScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(
+                [new DeviceStatus { Device = OtherApp, Mills = _at.ToUnixTimeMilliseconds(), Uploader = new UploaderStatus { Battery = 40 } }]);
+        }
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.UploaderSnapshots.SingleAsync()).LegacyId.Should().BeNull();
+        (await OneUpstreamAsync(kind)).Should().Be(40);
+
+        await DeleteAsync($"/api/v1/devicestatus/{await StoredIdAsync(kind, 40)}");
+
+        (await UpstreamAsync(kind)).Should().BeEmpty();
     }
 
     [Theory]
@@ -239,7 +260,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await AssertStaysUpstreamAsync(kind);
     }
 
-    /// <summary>The cleanup deletes the copies of one pump status and keeps the earliest stored.</summary>
+    /// <summary>The cleanup deletes the copies of one pump status stored without an id and keeps the earliest stored.</summary>
     [Fact]
     public async Task TheCleanupOfTandemsCopies_StaysHere()
     {
@@ -251,13 +272,13 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/devicestatus", new JsonArray(kind.Document(_at, 40)));
         (await UpstreamAsync(kind)).Should().HaveCount(2);
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
-            await db.PumpSnapshots.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, TandemRedate.Source));
+            await db.PumpSnapshots.ExecuteUpdateAsync(u => u.SetProperty(r => r.DataSource, TandemRedate.Source).SetProperty(r => r.LegacyId, (string?)null));
 
         await using (var scope = OpenScope())
         {
             var report = await ActivatorUtilities.CreateInstance<TandemSnapshotDedupe>(scope.ServiceProvider)
                 .RunAsync(null, null, apply: true, CancellationToken.None, CancellationToken.None);
-            report.Deleted.Should().Be(1);
+            report.Deleted.Should().Be(1, "{0}", report);
         }
 
         (await UpstreamAsync(kind)).Should().HaveCount(2);
