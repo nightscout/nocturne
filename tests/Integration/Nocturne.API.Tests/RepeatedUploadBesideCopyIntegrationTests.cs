@@ -2,12 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using Moq;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -424,36 +420,6 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
         others.Should().BeEquivalentTo([(Pump, PumpAmount), (DataSources.AndroidAps, PumpAmount)]);
         (await StoredAsync("bolus")).Where(row => row.Source == App).Should().HaveCount(write == "repeat" ? 1 : 0);
         await ShouldShowAsync("bolus", PumpAmount);
-    }
-
-    /// <summary>
-    /// Other carbs of the meal are the ones served with its bolus, so these are served apart, while upstream holds them and
-    /// the bolus as one document. That document is not deleted with them.
-    /// </summary>
-    [Fact]
-    public async Task Carbs_served_apart_that_are_taken_back_leave_the_document_of_their_bolus_upstream()
-    {
-        var id = NewId();
-        var meal = Document("bolus", AppAmount, id, App);
-        (meal["eventType"], meal["carbs"]) = ("Meal Bolus", 20);
-        await PostV1Async(meal);
-        await ExecuteAsync(
-            """
-            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, correlation_id, carbs, "timestamp")
-            SELECT gen_random_uuid(), tenant_id, 'other-carbs', data_source, correlation_id, 50, "timestamp" FROM boluses WHERE legacy_id = @key
-            """, id);
-        await PostV1Async(Document("carbs", PumpAmount, NewId(), Pump, secondsLater: 5));
-        await ExecuteAsync("UPDATE carb_intakes SET write_back_sent_fingerprint = 'sent' WHERE legacy_id = @key", id);
-        await ExecuteAsync("UPDATE boluses SET write_back_sent_fingerprint = 'sent' WHERE legacy_id = @key", id);
-        var upstream = new Mock<ITreatmentUpstreamDeletion>();
-
-        var served = await IdAsync("carbs", id, "served");
-        (await WithTenantScopeAsync(sp =>
-            ActivatorUtilities.CreateInstance<TreatmentService>(sp, upstream.Object).TakeBackTreatmentAsync(served))).Should().BeTrue();
-
-        (await ColumnAsync<double>("SELECT carbs FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().BeEmpty();
-        (await StoredAsync("bolus")).Should().Equal((App, AppAmount));
-        upstream.VerifyNoOtherCalls();
     }
 
     /// <summary>A delete is of the dose, and not of one source's report of it.</summary>

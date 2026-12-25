@@ -497,6 +497,67 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         Identifiers(upstream).Should().BeEquivalentTo(accepted ? [AnotherClient] : [legacyId, AnotherClient]);
     }
 
+    [Fact]
+    public async Task AnUploadBesideAnotherSourcesCopy_TakenBackByItsApp_LosesItsOwnCopyUpstream()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var pumpId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+        await CreateAsync(upstream, Bolus(legacyId, slot));
+        await CreateAsync(upstream, new Treatment
+        {
+            Id = pumpId, EventType = "Correction Bolus", Insulin = 0.7, CreatedAt = At(slot.AddSeconds(5)), DataSource = DataSources.MyLifeConnector,
+        }, writeBackEnabled: false);
+
+        (await WithWriteBackAsync(upstream, s => s.TakeBackTreatmentAsync(legacyId))).Should().BeTrue();
+
+        Deletes(upstream).Should().Be(1);
+        Identifiers(upstream).Should().Contain(AnotherClient).And.NotContain(legacyId);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Boluses.Where(b => b.LegacyId == pumpId || b.LegacyId == legacyId).Select(b => b.LegacyId).ToListAsync()).Should().Equal(pumpId);
+    }
+
+    /// <summary>
+    /// Other carbs of the meal are the ones served with its bolus, so its own are served apart, while upstream holds them
+    /// and the bolus as one document.
+    /// </summary>
+    [Fact]
+    public async Task CarbsServedApartFromTheirBolus_TakenBackByTheirApp_LeaveItsDocumentUpstream()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+        await CreateAsync(upstream, new Treatment
+        {
+            Id = legacyId, EventType = "Meal Bolus", Insulin = 0.7, Carbs = 20, CreatedAt = At(slot), DataSource = "careportal",
+        });
+        await UpstreamAcceptedAsync(legacyId);
+        var own = await WithWriteBackAsync(upstream, async (_, services) =>
+        {
+            var carbs = services.GetRequiredService<ICarbIntakeRepository>();
+            var sent = (await carbs.GetByLegacyIdAsync(legacyId))!;
+            await carbs.CreateAsync(new CarbIntake
+            {
+                Timestamp = sent.Timestamp, CorrelationId = sent.CorrelationId, Carbs = 50, DataSource = "careportal", LegacyId = MongoObjectId.NewObjectId(),
+            }, WriteOrigin.Live);
+            return sent.Id;
+        });
+        await CreateAsync(upstream, new Treatment
+        {
+            Id = MongoObjectId.NewObjectId(), EventType = "Carb Correction", Carbs = 20, CreatedAt = At(slot.AddSeconds(5)),
+            DataSource = DataSources.MyLifeConnector,
+        }, writeBackEnabled: false);
+
+        (await WithWriteBackAsync(upstream, s => s.TakeBackTreatmentAsync(MongoObjectId.FromGuid(own)))).Should().BeTrue();
+
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().Contain(legacyId);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.CarbIntakes.AnyAsync(c => c.Id == own)).Should().BeFalse();
+        (await db.Boluses.CountAsync(b => b.LegacyId == legacyId)).Should().Be(1);
+    }
+
     /// <summary>Answers every find from <paramref name="upstream"/> and refuses every write.</summary>
     private sealed class RefusingWrites(HttpMessageHandler upstream) : DelegatingHandler(upstream)
     {
