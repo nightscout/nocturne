@@ -1,4 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Connectors.Glooko.Mappers;
+using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -46,6 +49,62 @@ public class ConnectorFoodEntryBatchDedupeTests(ConnectorFoodEntryBatchDedupeTes
         stored.Should().ContainSingle();
         upsert.Entries.Should().ContainSingle().Which.Id.Should().Be(stored[0].Id);
         upsert.EntriesToMatch.Should().Equal(stored[0].Id);
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(300)]
+    public async Task A_Glooko_food_with_a_long_name_fits_its_columns(int length)
+    {
+        var tenant = await SeedTenantAsync();
+        await using var context = Context(tenant);
+        var mapper = new GlookoV4TreatmentMapper(
+            Source, new GlookoTimeMapper(new GlookoConnectorConfiguration(), NullLogger.Instance), NullLogger.Instance);
+        GlookoV3HistoryEntry Meal(string? guid) => new()
+        {
+            Type = "meals",
+            Item = new GlookoV3HistoryMeal
+            {
+                Guid = guid, Timestamp = "2026-07-20T08:00:00Z", Carbs = 20,
+                Foods = [new GlookoV3HistoryFood { Name = new string('x', length), Carbs = 20 }],
+            },
+        };
+        List<ConnectorFoodEntryImport> Imports() =>
+        [
+            .. mapper.MapV3HistoryMealsToConnectorEntries(new GlookoV3HistoriesResponse
+            {
+                Histories = [Meal("4f0c2d86-8c1e-4f43-9d0b-0a3a5f1c7e55"), Meal(null)],
+            }).Select(import => import.Entry),
+        ];
+
+        await Repository(context).UpsertAsync(Imports());
+        await Repository(context).UpsertAsync(Imports());
+
+        var stored = await context.ConnectorFoodEntries.AsNoTracking().ToListAsync();
+        stored.Should().HaveCount(2);
+        var food = await context.Foods.AsNoTracking().SingleAsync();
+        food.Name.Should().Be(new string('x', length));
+        stored.Should().OnlyContain(entry => entry.FoodId == food.Id && entry.ExternalFoodId == food.ExternalId);
+    }
+
+    [Fact]
+    public async Task A_shared_id_is_replaced_in_the_row_that_holds_it()
+    {
+        var tenant = await SeedTenantAsync();
+        await using var context = Context(tenant);
+        await Repository(context).UpsertAsync([Import("shared", 10)]);
+        context.ChangeTracker.Clear();
+        var row = await context.ConnectorFoodEntries.AsNoTracking().SingleAsync();
+        var import = Import("own", 10);
+        import.FormerExternalEntryId = "shared";
+
+        await Repository(context).UpsertAsync([import]);
+
+        var stored = await context.ConnectorFoodEntries.AsNoTracking().SingleAsync();
+        (stored.Id, stored.ExternalEntryId).Should().Be((row.Id, "own"));
+        (await Repository(context).GetTakenIdsAsync(Source, ["own", "shared"])).Keys.Should().Equal("own");
     }
 
     [Fact]

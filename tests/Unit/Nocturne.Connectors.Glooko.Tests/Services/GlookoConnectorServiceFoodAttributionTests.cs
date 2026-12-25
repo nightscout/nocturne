@@ -176,6 +176,14 @@ public class GlookoConnectorServiceFoodAttributionTests
                     ];
                 });
 
+            Metadata
+                .Setup(m => m.GetTakenFoodEntryIdsAsync(
+                    It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, string?>());
+            Metadata
+                .Setup(m => m.GetMealNamesAsStoredAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<string> names, CancellationToken _) => names.ToDictionary(name => name));
+
             var publisher = new Mock<IConnectorPublisher>();
             publisher.SetupGet(p => p.IsAvailable).Returns(true);
             publisher.SetupGet(p => p.Treatments).Returns(Store);
