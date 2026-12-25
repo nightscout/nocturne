@@ -230,21 +230,34 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
     /// <remarks>
     /// One activation can apply over several stretches, as a permanent one does either side of a
-    /// temporary one, so each stretch is keyed by its activation and start.
+    /// temporary one, so each stretch is keyed by its activation and start. Two that touch are one: only
+    /// where its schedules come from changed, which is no switch.
     /// </remarks>
-    private static List<ChartStateSpanDto> MapProfileSegments(IReadOnlyList<ResolvedProfileSegment> segments) =>
-        segments
-            .Select(segment => new ChartStateSpanDto
-            {
-                Id = $"{segment.Active.Activation.Id}:{segment.StartMills}",
-                Category = StateSpanCategory.Profile,
-                State = segment.Active.Activation.Phase.ToString(),
-                StartMills = segment.StartMills,
-                EndMills = segment.EndMills,
-                Color = ChartColor.Profile,
-                ProfileActivation = ProfileActivationDto.From(segment.Active.Activation),
-            })
-            .ToList();
+    private static List<ChartStateSpanDto> MapProfileSegments(IReadOnlyList<ResolvedProfileSegment> segments)
+    {
+        var spans = new List<ChartStateSpanDto>();
+        ResolvedProfileSegment? previous = null;
+        foreach (var segment in segments)
+        {
+            var activation = segment.Active.Activation;
+            if (previous?.EndMills == segment.StartMills && previous.Active.Activation.Id == activation.Id)
+                spans[^1].EndMills = segment.EndMills;
+            else
+                spans.Add(new ChartStateSpanDto
+                {
+                    Id = $"{activation.Id}:{segment.StartMills}",
+                    Category = StateSpanCategory.Profile,
+                    State = activation.Phase.ToString(),
+                    StartMills = segment.StartMills,
+                    EndMills = segment.EndMills,
+                    Color = ChartColor.Profile,
+                    ProfileActivation = ProfileActivationDto.From(activation),
+                });
+            previous = segment;
+        }
+
+        return spans;
+    }
 
     /// <summary>
     /// Projects sleep sessions into activity-span DTOs so they appear on the chart's activity layer.
