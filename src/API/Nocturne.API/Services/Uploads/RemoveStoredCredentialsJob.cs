@@ -24,7 +24,7 @@ namespace Nocturne.API.Services.Uploads;
 /// </para>
 /// <para>
 /// A pass that removed something is followed by another, for a row an older replica wrote behind it during a deploy.
-/// <see cref="JobCursor.Page"/> is the table, plus the number of tables once the pass has removed something.
+/// <see cref="JobCursor.Page"/> is the table, plus <see cref="PassRemoved"/> once the pass has removed something.
 /// </para>
 /// </remarks>
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Removes the secret and token an upload left in the unknown fields a record keeps (additional_properties, metadata, extras), in SQL. The upstream copy keeps them, and no identity or fingerprint column is written.")]
@@ -35,6 +35,9 @@ internal sealed class RemoveStoredCredentialsJob(
     internal const string JobName = "remove-stored-credentials";
 
     internal const int PagesPerRun = 20;
+
+    /// <summary>More than the tables ever are, so a table added to the walk moves no saved cursor.</summary>
+    internal const int PassRemoved = 1000;
 
     /// <summary>The source and the ledger kind of the notice.</summary>
     internal const string NoticeSource = "stored-credentials";
@@ -49,8 +52,9 @@ internal sealed class RemoveStoredCredentialsJob(
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var sweep = run.Services.GetRequiredService<IStoredCredentialSweep>();
-        var (pass, table) = Math.DivRem(run.Cursor?.Page ?? 0, sweep.TableCount);
-        var (after, passRemoved, removed) = (run.Cursor?.Id ?? Guid.Empty, pass > 0, 0);
+        var (pass, table) = Math.DivRem(run.Cursor?.Page ?? 0, PassRemoved);
+        var after = run.Cursor is { At: { } at, Id: { } id } ? new StoredCredentialPosition(at, id) : null;
+        var (passRemoved, removed) = (pass > 0, 0);
         try
         {
             for (var pages = 0; pages < pagesPerRun; pages++)
@@ -70,7 +74,7 @@ internal sealed class RemoveStoredCredentialsJob(
                     continue;
                 }
 
-                (table, after) = (table + 1, Guid.Empty);
+                (table, after) = (table + 1, null);
                 if (table < sweep.TableCount)
                     continue;
                 if (!passRemoved)
@@ -78,7 +82,7 @@ internal sealed class RemoveStoredCredentialsJob(
                 (table, passRemoved) = (0, false);
             }
 
-            return JobOutcome.Resume(new JobCursor(Id: after, Page: table + (passRemoved ? sweep.TableCount : 0)), run.StartedAt);
+            return JobOutcome.Resume(new JobCursor(after?.At, after?.Id, table + (passRemoved ? PassRemoved : 0)), run.StartedAt);
         }
         finally
         {

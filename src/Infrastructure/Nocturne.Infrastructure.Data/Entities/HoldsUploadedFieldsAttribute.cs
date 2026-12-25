@@ -12,6 +12,11 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class HoldsUploadedFieldsAttribute : Attribute
 {
+    /// <summary>As deep as an upload may be nested.</summary>
+    private const int MaxDepth = 1024;
+
+    private static readonly JsonSerializerOptions Output = new(JsonSerializerOptions.Default) { MaxDepth = MaxDepth };
+
     /// <summary>
     /// The objects of such a column that hold the fields of the document itself: of a treatment
     /// (<see cref="UploadedRest"/>), of an activity's span, of a profile, and of a device status, whose are the column.
@@ -37,7 +42,7 @@ public sealed class HoldsUploadedFieldsAttribute : Attribute
         JsonNode? document;
         try
         {
-            document = JsonNode.Parse(json);
+            document = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth });
         }
         catch (JsonException)
         {
@@ -56,6 +61,6 @@ public sealed class HoldsUploadedFieldsAttribute : Attribute
             }
         }
 
-        return removed ? document!.ToJsonString() : null;
+        return removed ? document!.ToJsonString(Output) : null;
     }
 }

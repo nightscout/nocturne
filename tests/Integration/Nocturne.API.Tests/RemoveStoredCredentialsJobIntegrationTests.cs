@@ -10,6 +10,8 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -182,11 +184,13 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         await StoreRecordsAsync();
         await AddCredentialsAsync();
         var client = AuthenticatedClient;
-        (await client.GetStringAsync("/api/v1/treatments.json?count=50")).Should().Contain("synthetic-secret");
+        string[] paths = ["treatments", "devicestatus", "profiles", "activity"];
+        foreach (var path in paths)
+            (await client.GetStringAsync($"/api/v1/{path}.json?count=50")).Should().Contain("synthetic-secret");
 
         await RunAsync();
 
-        foreach (var path in (string[])["treatments", "devicestatus", "profiles", "activity"])
+        foreach (var path in paths)
             (await client.GetStringAsync($"/api/v1/{path}.json?count=50")).Should().NotContain("synthetic-secret").And.Contain("otherField");
     }
 
@@ -212,6 +216,62 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         JsonNode.DeepEquals(JsonNode.Parse(changes["AdditionalPropertiesJson"]!["old"]!.GetValue<string>()), JsonNode.Parse(clean)).Should().BeTrue();
         changes["Text"]!.GetValue<string>().Should().Be("the \"secret\" of a note");
         changes["ExtrasJson"]!.GetValue<string>().Should().Be(held.Replace("uploadedRest", "other"), "the fields of a nested object are not the document's");
+    }
+
+    /// <summary>A permanent delete empties the audit rows of its record while the job holds what it read of them.</summary>
+    [Fact]
+    public async Task An_audit_row_erased_at_the_same_time_stays_empty()
+    {
+        await ExecuteAsync(
+            """
+            INSERT INTO mutation_audit_log (id, tenant_id, entity_type, action, changes, created_at)
+            VALUES (gen_random_uuid(), @tenant, 'Erased', 'delete', jsonb_build_object('Text', 'erased text', 'AdditionalPropertiesJson', '{"uploadedRest":{"fields":{"token":"synthetic-token"}}}'), now())
+            """, ("tenant", Fixture.TenantId));
+        await using var scope = TenantJobScope.Open(Fixture.Services, Tenant, JobScheduler.AuditEndpointOf(RemoveStoredCredentialsJob.JobName));
+        var sweep = scope.ServiceProvider.GetRequiredService<IStoredCredentialSweep>();
+        var audit = sweep.TableCount - 1;
+        var page = await sweep.ReadAsync(audit, null, 500);
+        page.Holding.Should().ContainSingle();
+
+        await using var erasing = await OpenPinnedAsync();
+        await using var transaction = await erasing.BeginTransactionAsync();
+        await erasing.ExecuteAsync("UPDATE mutation_audit_log SET changes = NULL WHERE entity_type = 'Erased'");
+        var removing = sweep.RemoveAsync(audit, page);
+        await using (var probe = await OpenPostgresAsync())
+        {
+            await using var waits = new NpgsqlCommand("SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = 'transactionid' AND transactionid = (SELECT backend_xid FROM pg_stat_activity WHERE pid = @pid)", probe);
+            waits.Parameters.AddWithValue("pid", erasing.ProcessID);
+            for (var tries = 0; tries < 200 && (long)(await waits.ExecuteScalarAsync())! == 0; tries++)
+                await Task.Delay(50);
+        }
+        removing.IsCompleted.Should().BeFalse("it waits for the erasure");
+        await transaction.CommitAsync();
+
+        (await removing).Should().Be(0);
+        (await RowsAsync("mutation_audit_log")).Single(row => row.Contains("Erased")).Should().Contain("\"changes\": null");
+    }
+
+    /// <summary>A treatment too long to keep whole is kept as the start of its JSON, which can end inside a value.</summary>
+    [Fact]
+    public async Task The_cut_text_of_a_long_refused_treatment_loses_them()
+    {
+        var key = await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_in \"an\" excerpt"));
+        foreach (var excerpt in (string[])
+            [
+                """{"eventType":"Note","token":"noc_in \"an\" excerpt","otherField":"kept"}""",
+                """{"eventType":"Note","otherField":"kept","secret":"synthetic-sec""",
+            ])
+            await ExecuteAsync(
+                """
+                INSERT INTO rejected_uploads (id, tenant_id, record_type, identity, payload, payload_bytes, reason, occurrences, first_seen_at, last_seen_at)
+                VALUES (gen_random_uuid(), @tenant, 'treatment', gen_random_uuid()::text, @payload::jsonb, 20, 'synthetic', 1, now(), now())
+                """, ("tenant", Fixture.TenantId), ("payload", new JsonObject { ["excerpt"] = excerpt }.ToJsonString()));
+
+        await RunAsync();
+
+        (await RowsAsync("rejected_uploads")).Select(row => JsonNode.Parse(row["rejected_uploads ".Length..])!["payload"]!["excerpt"]!.GetValue<string>())
+            .Should().BeEquivalentTo("""{"eventType":"Note","otherField":"kept"}""", """{"eventType":"Note","otherField":"kept",""");
+        (await NoticesAsync()).Select(n => n.SourceId).Distinct().Should().Equal(key.ToString());
     }
 
     [Fact]
@@ -325,6 +385,38 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         (await RowsAsync("oauth_grants")).Where(row => keys.Any(key => row.Contains(key.ToString())))
             .Select(row => JsonNode.Parse(row["oauth_grants ".Length..])!["last_used_at"])
             .Should().HaveCount(keys.Length).And.OnlyContain(used => used == null, "a lookup is no use of the key");
+    }
+
+    /// <summary>The values must still be there to look up when a notice could not be sent.</summary>
+    [Fact]
+    public async Task A_notice_that_fails_fails_the_run_before_the_values_are_removed()
+    {
+        var key = await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_not-told"));
+        await HoldAsync("noc_not-told");
+        await using (var scope = TenantJobScope.Open(Fixture.Services, Tenant, JobScheduler.AuditEndpointOf(RemoveStoredCredentialsJob.JobName)))
+        {
+            var job = new RemoveStoredCredentialsJob(scope.ServiceProvider.GetRequiredService<OwnerNotices>(), _log);
+            var run = new JobRun(Tenant, null, 0, new WithoutNotifications(scope.ServiceProvider), DateTimeOffset.UtcNow);
+
+            var act = () => job.RunAsync(run, default);
+
+            (await act.Should().ThrowAsync<InvalidOperationException>()).Which.ToString().Should().NotContain("noc_not-told");
+        }
+
+        (await RowsAsync("rejected_uploads")).Should().ContainSingle(row => row.Contains("noc_not-told"));
+        (await NoticesAsync()).Should().BeEmpty();
+
+        await RunAsync();
+
+        (await RowsAsync("rejected_uploads")).Should().NotContain(row => row.Contains("noc_not-told"));
+        (await NoticesAsync()).Should().NotBeEmpty().And.OnlyContain(n => n.SourceId == key.ToString());
+    }
+
+    private sealed class WithoutNotifications(IServiceProvider services) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(IInAppNotificationService)
+            ? throw new InvalidOperationException("The notice could not be sent.")
+            : services.GetService(serviceType);
     }
 
     [Fact]
