@@ -45,8 +45,8 @@ Choose the sounds in **Alerts > In-app alarm**. The settings there are for all
 people who sign in to the site. If you set **Sound** or **In-app alarm** to off,
 alerts are silent in each browser. A critical alert still fills the screen.
 
-During Do not disturb, an alert that still reaches you is silent in the browser
-if **Sound and vibration during Do not disturb** is off in its profile.
+Each profile also has **Sound and vibration during Do not disturb**. When it is
+off, an alert that still reaches you then is silent in the browser.
 
 You can add your own sounds. They stay in the browser that you add them in. In
 other browsers, the alert plays the default sound.

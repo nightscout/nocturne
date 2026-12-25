@@ -69,6 +69,7 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
   };
 });
 
+import AlertSurfaces from "./AlertSurfaces.svelte";
 import Harness from "./WarningAlertSoundHarness.test.svelte";
 
 const answer = (overrides: Partial<EffectiveAlarm> = {}): EffectiveAlarm => ({
@@ -132,6 +133,21 @@ describe("soundWarningAlerts", () => {
     expect(calls.sounds).toEqual(["bell"]);
     expect(calls.options).toMatchObject([{ urgency: AlarmUrgency.Warning, volume: 40 }]);
     expect(calls.options[0].minDurationSeconds).toBeUndefined();
+  });
+
+  it("sounds a warning wherever the alert surfaces are mounted, and leaves a critical alert to the takeover", async () => {
+    activeAlerts = [warning()];
+    const view = await render(AlertSurfaces);
+    await settled();
+    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Warning }]);
+    expect(calls.sounds).toEqual(["bell"]);
+    await view.unmount();
+
+    calls.reads = [];
+    activeAlerts = [warning({ severity: AlertRuleSeverity.Critical })];
+    await render(AlertSurfaces);
+    await settled();
+    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Urgent }]);
   });
 
   it("plays it once for each alert: not on a poll, after a snooze, or when the page mounts again", async () => {
