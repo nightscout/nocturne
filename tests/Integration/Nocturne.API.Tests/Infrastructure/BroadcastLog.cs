@@ -99,8 +99,8 @@ public sealed class BroadcastLog
             foreach (var item in removed)
                 log._deletedTreatments.Enqueue(item.Id);
             foreach (var (action, items) in new[] { ("delete", removed), ("create", created), ("update", updated) })
-            foreach (var item in items)
-                log._served.Enqueue((action, item));
+                foreach (var item in items)
+                    log._served.Enqueue((action, item));
             return inner.OnServedChangedAsync(created, updated, removed, ct);
         }
 

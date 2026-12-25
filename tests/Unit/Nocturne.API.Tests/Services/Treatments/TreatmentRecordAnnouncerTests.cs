@@ -299,7 +299,13 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     {
         Treatment Meal(DateTime at, string id) => new()
         {
-            Id = id, EventType = "Meal Bolus", Mills = at.ToMills(), Insulin = 2, Carbs = 20, Notes = "lunch", DataSource = DataSources.NightscoutConnector,
+            Id = id,
+            EventType = "Meal Bolus",
+            Mills = at.ToMills(),
+            Insulin = 2,
+            Carbs = 20,
+            Notes = "lunch",
+            DataSource = DataSources.NightscoutConnector,
         };
 
         await SyncAsync(scope => scope.Service.CreateTreatmentsAsync(
@@ -351,7 +357,12 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
             .Callback((Treatment t, CancellationToken _) => upstream.Add(t.Id)).Returns(Task.CompletedTask);
         Treatment Upload(double? insulin) => new()
         {
-            Id = "65f000000000000000000003", EventType = "Meal Bolus", Mills = Now.ToMills(), Carbs = 20, Insulin = insulin, Notes = "lunch",
+            Id = "65f000000000000000000003",
+            EventType = "Meal Bolus",
+            Mills = Now.ToMills(),
+            Carbs = 20,
+            Insulin = insulin,
+            Notes = "lunch",
             DataSource = DataSources.AndroidAps,
         };
         await new Scope(this).Service.CreateTreatmentsAsync([Upload(null)]);
@@ -413,7 +424,12 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     {
         StateSpan Span(StateSpanCategory of) => new()
         {
-            Category = of, State = "Active", OriginalId = "span-1", Source = Source, StartTimestamp = Now.AddHours(-1), EndTimestamp = Now.AddHours(1),
+            Category = of,
+            State = "Active",
+            OriginalId = "span-1",
+            Source = Source,
+            StartTimestamp = Now.AddHours(-1),
+            EndTimestamp = Now.AddHours(1),
             Metadata = new Dictionary<string, object>
             {
                 [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
