@@ -300,15 +300,16 @@ describe("CriticalAlertTakeover", () => {
         activeAlerts = [excursion("a")];
         const { reject } = await press(name);
 
-        expect(calls.stops + calls.stopAlls).toBe(1);
+        expect(calls.stopAlls).toBeGreaterThan(0);
+        const stopped = calls.stopAlls;
         await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
         reject(new Error("offline"));
 
         await expect
           .element(page.getByRole("alert"))
           .toMatchTextContent(/could not record.*5 minutes/);
-        // Every sound of the page, so no alarm sounds whose buttons this screen covers.
-        expect(calls.stopAlls).toBeGreaterThan(0);
+        // Acknowledge lowered the alarm for a moment, which can bring an alarm under this screen back.
+        if (name === "Acknowledge") expect(calls.stopAlls).toBeGreaterThan(stopped);
         await expect.element(page.getByRole("alertdialog")).toBeVisible();
         activeAlerts = [excursion("a")];
         flushSync();
@@ -340,6 +341,9 @@ describe("CriticalAlertTakeover", () => {
         const { reject } = await press(name);
         expect(JSON.stringify([calls.acks, calls.snoozes])).toMatch(/"(inst-)?a"/);
         await expect.element(page.getByRole("heading", { name: "Rule b" })).toBeVisible();
+        // A second tap of the same press must not answer the alert that took its place.
+        for (const button of ["Acknowledge", "Snooze for 15 minutes"])
+          await expect.element(page.getByRole("button", { name: button })).toBeDisabled();
         const stopped = calls.stopAlls;
         reject(new Error("offline"));
         await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
@@ -349,6 +353,13 @@ describe("CriticalAlertTakeover", () => {
         expect(calls.sounds).toEqual([null, null]);
         expect(calls.stopAlls).toBe(stopped);
         await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+
+        // An in-app alarm took the sound, then b ends: a is back, quiet, under that alarm.
+        takeoverAlarm().wait(AlarmUrgency.Urgent);
+        activeAlerts = [excursion("a")];
+        flushSync();
+        await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
+        expect(calls.stopAlls).toBe(stopped);
       }
     );
 
@@ -374,7 +385,7 @@ describe("CriticalAlertTakeover", () => {
     });
   });
 
-  it("reads the alerts on in a hidden tab only while it sounds, so an answer elsewhere stops it", async () => {
+  it("reads the alerts on in a hidden tab only while an alert is up, so an answer elsewhere stops it", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     try {
@@ -389,12 +400,6 @@ describe("CriticalAlertTakeover", () => {
       expect(calls.refreshes).toBe(3);
 
       hidden.mockReturnValue(true);
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      calls.answer = () => Promise.reject(new Error("offline"));
-      await page.getByRole("button", { name: "Snooze for 15 minutes" }).click();
-      vi.advanceTimersByTime(30_000);
-      expect(calls.refreshes).toBe(3);
-
       activeAlerts = [];
       flushSync();
       vi.advanceTimersByTime(30_000);

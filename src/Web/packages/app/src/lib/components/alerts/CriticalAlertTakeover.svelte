@@ -63,6 +63,7 @@
       id,
       setTimeout(() => answered.delete(id), QUIET_MINUTES * 60_000)
     );
+    stopAlarmSound();
     action(alert).catch((err: unknown) => {
       console.error("The answer to a critical alert was not recorded", err);
     });
@@ -90,8 +91,9 @@
       return;
     }
     if (answered.has(currentId)) {
-      // Another alarm that waits stays silent: this screen covers its buttons.
-      stopAlarmSound();
+      // An alarm this screen covers stays silent, as nobody can reach its buttons. One that took the
+      // sound from this alert is on top of it and plays on.
+      if (!alarm.waiting) stopAlarmSound();
       alarm.renew(AlarmUrgency.Urgent);
       return;
     }
@@ -104,7 +106,7 @@
     });
   });
   $effect(() => () => alarm.lower());
-  pollHiddenWhile(() => currentId !== undefined && !answered.has(currentId));
+  pollHiddenWhile(() => currentId !== undefined);
 
   // A new alert can replace the one shown without the dialog closing.
   $effect(() => {
@@ -166,7 +168,7 @@
           size="xl"
           variant="secondary"
           onclick={() => answer(current, (alert) => actions.seen(alert.id ?? ""))}
-          disabled={actions.busyId === current.id}
+          disabled={actions.busyId !== null}
         >
           <Check />
           Seen
@@ -176,7 +178,7 @@
           size="xl"
           variant="secondary"
           onclick={() => answer(current, (alert) => actions.acknowledge(alert.id ?? ""))}
-          disabled={actions.busyId === current.id}
+          disabled={actions.busyId !== null}
         >
           {#if current.acknowledgesForEveryone}
             <Check />
@@ -198,7 +200,7 @@
               variant="overlay"
               size="lg"
               onclick={() => answer(current, (alert) => actions.snooze(alert, minutes))}
-              disabled={actions.busyId === current.id}
+              disabled={actions.busyId !== null}
               aria-label="Snooze for {minutesText(minutes)}"
             >
               {minutes}m
