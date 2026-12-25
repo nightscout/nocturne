@@ -345,7 +345,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
         CancellationToken ct)
     {
         var timeOffset = request.TimeOffsetMinutes ?? existing?.TimeOffsetMinutes ?? 0;
-        var note = request.Note ?? existing?.Note;
+        var note = request.Note is null ? existing?.Note : request.Note.Trim() is { Length: > 0 } text ? text : null;
 
         if (existing != null
             && request.FoodId == null
@@ -455,7 +455,12 @@ public class CarbIntakeFoodRequest : IRepeatableCreateRequest
     public decimal? Portions { get; set; }
     public decimal? Carbs { get; set; }
     public int? TimeOffsetMinutes { get; set; }
+
+    /// <summary>
+    /// The note of the entry. In an update, leave it out to keep the stored note, and send an empty text to remove it.
+    /// </summary>
     public string? Note { get; set; }
+
     public CarbIntakeFoodInputMode? InputMode { get; set; }
 }
 
