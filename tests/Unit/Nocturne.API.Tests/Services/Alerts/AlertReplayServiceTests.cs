@@ -1651,7 +1651,7 @@ public class AlertReplayServiceTests
         var replayed = await FiringSearch().ReplayDryRunAsync(null, null, at.AddHours(-1), at.AddHours(1), backup, CancellationToken.None);
 
         searched.Total.Should().Be(backupFires ? 1 : 0);
-        replayed.Events.Count(e => e.RuleId != low.Id).Should().Be(searched.Total);
+        replayed.Events.Count(e => e.RuleId != low.Id && e.Kind == AlertReplayEventKind.Fired).Should().Be(searched.Total);
     }
 
     /// <summary>A draft over another alert's state is searched with that rule replayed, whose own firings are not the draft's.</summary>
