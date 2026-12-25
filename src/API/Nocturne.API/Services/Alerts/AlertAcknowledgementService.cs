@@ -35,7 +35,8 @@ internal sealed class AlertAcknowledgementService(
     ExcursionLifecycle lifecycle,
     ILogger<AlertAcknowledgementService> logger,
     TimeProvider timeProvider,
-    IRecordChangePublisher? changes = null)
+    IRecordChangePublisher? changes = null,
+    IWebhookFollowUps? followUps = null)
     : IAlertAcknowledgementService
 {
     /// <summary>
@@ -251,9 +252,10 @@ internal sealed class AlertAcknowledgementService(
     /// The first excursion's origin is that of all: <see cref="AcknowledgementOrigin.CredibleGivenAt"/> differs
     /// between excursions only for one that opened after the answer, which an acknowledge-all leaves out.
     /// </remarks>
-    private Task BroadcastAcknowledgedAsync(
-        Guid tenantId, IReadOnlyList<AlertExcursionEntity> acknowledged, string acknowledgedBy, DateTime now) =>
-        broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
+    private async Task BroadcastAcknowledgedAsync(
+        Guid tenantId, IReadOnlyList<AlertExcursionEntity> acknowledged, string acknowledgedBy, DateTime now)
+    {
+        await broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
         {
             TenantId = tenantId,
             ExcursionIds = [.. acknowledged.Select(e => e.Id)],
@@ -262,6 +264,9 @@ internal sealed class AlertAcknowledgementService(
             AcknowledgedApp = acknowledged[0].AcknowledgedApp,
             AcknowledgementGivenAt = acknowledged[0].AcknowledgementGivenAt,
         });
+        if (followUps is not null)
+            await followUps.AcknowledgedAsync([.. acknowledged.Select(e => e.Id)], acknowledgedBy, now);
+    }
 
     private async Task MuteAsync(
         NocturneDbContext db, AlertExcursionEntity excursion, Guid subjectId, AcknowledgementOrigin? origin,

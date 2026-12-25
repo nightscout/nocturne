@@ -659,6 +659,9 @@ public class AlertRuleRepository : IAlertRuleRepository
             : channel.RecipientSubjectId ?? stamps?.RecipientSubjectId;
         entity.SortOrder = sortOrder;
         entity.FromLevel = channel.FromLevel;
+        // A row is only ever written over by a channel of its own type and destination (RowsFor), so
+        // the value it holds is the one to keep.
+        entity.SendsFollowUps = channel.SendsFollowUps ?? entity.SendsFollowUps;
     }
 
     /// <summary>

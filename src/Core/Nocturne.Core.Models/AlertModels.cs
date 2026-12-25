@@ -1202,6 +1202,14 @@ public record AlertPayload
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SensorRangeSide? OutsideSensorRange { get; init; }
 
+    /// <summary>
+    /// <see cref="GlucoseValue"/> as text with its unit (<see cref="V4.GlucoseUnits.ToText"/>), or LOW or HIGH when
+    /// <see cref="OutsideSensorRange"/> is set. Only a webhook gets it, in the units its channel is read in; absent
+    /// on every other channel and without a value.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? GlucoseText { get; init; }
+
     /// <summary>Glucose trend direction string (e.g., "Flat", "SingleUp").</summary>
     public required string? Trend { get; init; }
 
@@ -1245,4 +1253,23 @@ public record AlertPayload
     /// <summary>Why the alert was sent again; absent on the opening's send.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Alerts.AlertRenotifyCause? Cause { get; init; }
+
+    /// <summary>On a <see cref="Alerts.AlertPayloadKind.Resolved"/> message, when the alert ended; absent on every other kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ResolvedAt { get; init; }
+
+    /// <summary>On a <see cref="Alerts.AlertPayloadKind.Resolved"/> message, why the alert ended, when that is stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.ExcursionCloseReason? Reason { get; init; }
+
+    /// <summary>On an <see cref="Alerts.AlertPayloadKind.Acknowledged"/> message, when the alert was acknowledged; absent on every other kind.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? AcknowledgedAt { get; init; }
+
+    /// <summary>
+    /// On an <see cref="Alerts.AlertPayloadKind.Acknowledged"/> message, who acknowledged the alert, as
+    /// <c>alert_acknowledged</c> names them: usually a name, but it can be an id or the name of a clock.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedBy { get; init; }
 }

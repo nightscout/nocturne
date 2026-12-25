@@ -281,7 +281,7 @@ internal sealed class AlertDeliveryService(
     /// names no channel of the rule, every channel holding its <see cref="ChannelDestinations.Key"/>
     /// (<see cref="IAlertDeliveryService.DispatchAsync"/>). A row of no channel is empty.
     /// </summary>
-    private sealed class RowChannels(IReadOnlyList<AlertRuleChannelSnapshot> channels)
+    internal sealed class RowChannels(IReadOnlyList<AlertRuleChannelSnapshot> channels)
     {
         private readonly HashSet<Guid> _ids = channels.Select(c => c.Id).ToHashSet();
 
@@ -993,7 +993,7 @@ internal sealed class AlertDeliveryService(
             case ChannelType.Webhook:
                 if (serviceProvider.GetService<Providers.WebhookProvider>() is not { } webhookProvider)
                     return SendOutcome.Unsettled;
-                await webhookProvider.SendAsync(delivery.Destination, channel.Secret, payload, ct);
+                await webhookProvider.SendAsync(delivery.Destination, channel.Secret, payload, channel.AddedBySubjectId, ct);
                 return SendOutcome.Delivered;
 
             case var ch when Providers.ChatBotProvider.SupportedChannelTypes.Contains(ch):
