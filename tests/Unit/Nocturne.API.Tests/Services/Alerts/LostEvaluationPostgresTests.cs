@@ -761,4 +761,36 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
     /// </summary>
     private static Task WaitForHeldPassAsync(Tenant tenant) =>
         Eventually.UntilAsync("the write's pass to be held", () => Volatile.Read(ref tenant.Held) > 0);
+
+    /// <summary>
+    /// While the primary CGM reads 84 the other CGM's low opens nothing. Nothing is written when the primary falls
+    /// silent, so the sweep is what evaluates the reading alerts fall back to.
+    /// </summary>
+    [NativeFact]
+    public async Task A_low_of_another_cgm_opens_by_the_first_sweep_after_the_primary_stopped_sending()
+    {
+        var tenant = await SeedAsync();
+        var dexcom = tenant.Store(mgdl: 84);
+        tenant.Canonical
+            .Setup(c => c.GetPrimaryAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime now, CancellationToken _) => now - dexcom.Timestamp <= TimeSpan.FromMinutes(12) ? dexcom : null);
+        var process = tenant.Process();
+        var libre = tenant.Store(mgdl: 62, storedAt: Stored.AddMinutes(10));
+
+        tenant.Time.SetUtcNow(new DateTimeOffset(Stored.AddMinutes(10)));
+        await process.WriteEvaluationAsync();
+        await process.SweepAsync(Stored.AddMinutes(12));
+        tenant.Openings.Should().Be(0);
+        tenant.PassesOf(libre).Should().Be(0);
+
+        await process.SweepAsync(Stored.AddMinutes(12.5));
+        tenant.PassesOf(libre).Should().Be(1);
+        tenant.Openings.Should().Be(1);
+
+        // A reading of the primary dated before the other's is the current one again.
+        dexcom = tenant.Store(mgdl: 82, storedAt: Stored.AddMinutes(13), at: Stored.AddMinutes(9));
+        tenant.Time.SetUtcNow(new DateTimeOffset(Stored.AddMinutes(13)));
+        await process.WriteEvaluationAsync();
+        tenant.PassesOf(dexcom).Should().Be(1);
+    }
 }

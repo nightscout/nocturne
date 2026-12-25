@@ -951,8 +951,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         return (recentLanded || recent.Count == 0) && (olderLanded || older.Count == 0);
     }
 
-    /// <summary>How far back a reading is still published live, so alerts and followers see it.</summary>
-    private static readonly TimeSpan LiveGlucoseSpan = TimeSpan.FromHours(24);
+    /// <summary>How far back a reading or a dose is still published live, so alerts and followers see it.</summary>
+    protected static readonly TimeSpan LiveGlucoseSpan = TimeSpan.FromHours(24);
 
     /// <summary>
     ///     Publishes through a route that hands back its publisher's result, for a caller that needs

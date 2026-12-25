@@ -508,4 +508,23 @@ public class MetadataPublisherTests
             It.Is<IReadOnlyList<RefusedUpload>>(u => u.Single().RecordType == "food entry" && u.Single().Origin == "c"), It.IsAny<CancellationToken>()));
         _skips.Refused.Should().Be(1);
     }
+
+    [Fact]
+    public async Task WithdrawStateSpansAsync_WithdrawsOnlyTheSpansTheSourceStored()
+    {
+        HashSet<string> ids = ["a", "b"];
+        _mockStateSpanService
+            .Setup(s => s.GetStateSpansKeyedAsync(ids, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan { Id = "row-a", Source = "glooko-connector" }, new StateSpan { Id = "row-b", Source = "other" }]);
+        _mockStateSpanService
+            .Setup(s => s.WithdrawStateSpanAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan()]);
+
+        (await CreatePublisher().WithdrawStateSpansAsync("glooko-connector", ids)).Should().Be(1);
+
+        _mockStateSpanService.Verify(
+            s => s.WithdrawStateSpanAsync("row-a", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _mockStateSpanService.Verify(
+            s => s.WithdrawStateSpanAsync("row-b", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }
