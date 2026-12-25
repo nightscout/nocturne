@@ -992,7 +992,10 @@ public class IobCobReaderTests
         last.After.Should().BeGreaterThanOrEqualTo(last.Before);
     }
 
-    /// <summary>A suspended status five minutes before it says when the pump resumed, so the end is its own. No status near the bolus says suspended, so until then the bolus ended the suspension.</summary>
+    /// <summary>
+    /// A suspended status five minutes before it says when the pump resumed, so the end is its own. No status near the bolus
+    /// says suspended, so until then the bolus ended the suspension.
+    /// </summary>
     [Fact]
     public async Task ADeliveringStatusJustAfterASuspendedOne_EndsTheSuspensionAtItsOwnTime_AlsoPastADeliveryNoStatusContradicts()
     {
@@ -1008,11 +1011,13 @@ public class IobCobReaderTests
     /// recorded at 2. The first status after it says that the pump is still suspended, so insulin on board does not fall at 6.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ADeliveryBetweenSuspendedStatuses_IsReadAsNoResume_BeforeAndAfterThePumpResumed(bool bolus)
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task ADeliveryBetweenSuspendedStatuses_IsReadAsNoResume_BeforeAndAfterThePumpResumed(bool bolus, int clockAheadHours)
     {
-        var uploads = string.Join(" | ", Enumerable.Range(0, 72).Select(i => $"{i / 12}:{i % 12 * 5:00}").Select(t => $"{t} S{t}"));
+        var uploads = string.Join(" | ", Enumerable.Range(0, 72).Select(i => (Hour: i / 12, Minute: $"{i % 12 * 5:00}"))
+            .Select(t => $"{t.Hour}:{t.Minute} S{t.Hour}:{t.Minute}{(clockAheadHours == 0 ? "" : $"@{t.Hour + clockAheadHours}:{t.Minute}")}"));
         var undisturbed = (await ArriveAsync($"{uploads} | 6 D6"))[^1];
         var at = FirstStatus.AddHours(2);
         if (bolus)

@@ -193,21 +193,32 @@ public class PumpSuspensionsTests
     }
 
     /// <summary>
-    /// The status after the bolus at hour 3 was sent five minutes after it, with a pump clock at a minute from the bolus:
-    /// an old reading sent again says nothing of the bolus.
+    /// Statuses around a bolus at hour 3, each at a minute from it with what its pump clock reads. An old reading sent again
+    /// says nothing of the bolus. A clock that is wrong by the same time in each status is no old reading.
     /// </summary>
     [Theory]
-    [InlineData(5, 25)]
-    [InlineData(4, 25)]
-    [InlineData(65, 25)]
-    [InlineData(-4, 3)]
-    [InlineData(-60, 3)]
-    public void AStatusThatSendsAnOldPumpReadingAgain_ContradictsNoDelivery(int clock, double ends)
+    [InlineData("S-5@-5 S5@5", 25)]
+    [InlineData("S-5@-65 S5@-55", 25)]
+    [InlineData("S-5@55 S5@65", 25)]
+    [InlineData("S-5@-5 S5@4", 25)]
+    [InlineData("S-5@-5 S5@-5", 3)]
+    [InlineData("S-5@-65 S5@-65 S10@-65", 3)]
+    [InlineData("S-5@-5 S5@-2", 3)]
+    [InlineData("S-5@-5 D2@-58 S5@5", 3)]
+    public void AStatusThatSendsAnOldPumpReadingAgain_ContradictsNoDelivery(string around, double ends)
     {
-        var after = Status(3 + (5 / 60.0), true);
-        after.Clock = Start.AddHours(3).AddMinutes(clock).ToString("o");
+        PumpSnapshot[] statuses =
+        [
+            .. around.Split(' ').Select(s =>
+            {
+                var times = s[1..].Split('@').Select(int.Parse).ToArray();
+                var status = Status(3 + (times[0] / 60.0), s[0] == 'S');
+                status.Clock = Start.AddHours(3).AddMinutes(times[1]).ToString("o");
+                return status;
+            }),
+        ];
 
-        Resumed(Span(1, null), [], [BolusAt(3)], statuses: [Status(3 - (5 / 60.0), true), after]).Should().Equal((1, ends));
+        Resumed(Span(1, null), [], [BolusAt(3)], statuses: statuses).Should().Equal((1, ends));
     }
 
     [Fact]

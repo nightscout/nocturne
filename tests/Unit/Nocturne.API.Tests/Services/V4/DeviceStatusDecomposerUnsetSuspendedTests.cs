@@ -773,8 +773,9 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         await FoldAsync(uploads);
 
         var last = uploads.Split(' ').Where(s => s[0] == 'S').Max(SentAt);
-        (await SuspensionsAsync()).Where(s => s.End is not null).Should()
-            .OnlyContain(s => s.End <= At(last).Add(PumpSuspensions.Confirmed));
+        var spans = await SuspensionsAsync();
+        spans.Should().OnlyContain(s => s.End != null && s.End <= At(last).Add(PumpSuspensions.Confirmed));
+        Joined(spans)[0].Should().Match<(DateTime Start, DateTime? End)>(s => s.Start == T && s.End >= At(24 * Hour));
         await SendAgainAsync(uploads);
         var live = Text(await SuspensionsAsync());
         Text(await RebuiltAsync()).Should().Be(live);

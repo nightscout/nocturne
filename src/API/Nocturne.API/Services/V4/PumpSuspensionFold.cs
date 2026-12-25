@@ -533,10 +533,9 @@ internal sealed class PumpSuspensionFold
     }
 
     /// <summary>
-    /// The end <paramref name="pair"/> gives <paramref name="span"/>, as a resume at its second status
-    /// (<see cref="PumpModeSpanClock.EndAt"/>), or at the first of the run when that one says when the pump resumed and
-    /// was sent after the span starts, when the span is an open suspension keyed to a status that was sent
-    /// before both.
+    /// The end <paramref name="pair"/> gives <paramref name="span"/>, an open suspension keyed to a status that was sent before
+    /// both: as a resume at its second status (<see cref="PumpModeSpanClock.EndAt"/>), or at the first of the run, if that
+    /// one was sent after the span starts and says when the pump resumed.
     /// </summary>
     private DateTime? ContradictedAt(StateSpan span, RepeatedDelivery pair) =>
         PumpModeLines.IsSuspension(span.State) && _ends.EndOf(span) is null

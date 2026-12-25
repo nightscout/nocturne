@@ -92,8 +92,9 @@ public sealed class PumpSuspensions
     /// basal injection is another kind of record and ends none.</para>
     /// <para>A delivery the statuses contradict was a pen's, or its record is wrong: the pump was still suspended, so to
     /// end the suspension there would lower insulin on board later, when a status says that the pump resumed.</para>
-    /// <para>A status counts from when it was sent or, when its pump clock is behind that, from what that clock reads: an app
-    /// that cannot reach the pump sends its last reading again, which says nothing of a delivery since.</para>
+    /// <para>An app that cannot reach the pump sends its last reading again, which says nothing of a delivery since. So a
+    /// status that says suspended counts from when the pump was read: what its pump clock reads, less the error of that
+    /// clock, which is the least that the statuses of the device around the delivery were sent after their clocks.</para>
     /// <para>No record says when the pump resumed from a suspension that expired, so a delivery says more than its end
     /// does. With the same reading before and after it expires, the status that ends it does not lower insulin on board.
     /// It is decided at each read, so a delivery that arrives after the end counts too.</para>
@@ -103,9 +104,9 @@ public sealed class PumpSuspensions
     {
         (long At, bool Suspended)[] reports =
         [
-            .. statuses.Where(s => s.Suspended is not null)
-                .GroupBy(ReadAt)
-                .Select(at => (at.Key, at.All(s => s.Suspended == true)))
+            .. Readings(statuses)
+                .GroupBy(r => r.At)
+                .Select(at => (at.Key, at.All(r => r.Suspended)))
                 .OrderBy(r => r.Key),
         ];
         long[] deliveries = [.. DeliveriesIn(tempBasals, boluses).Where(at => !SuspendedAround(reports, at))];
@@ -131,8 +132,18 @@ public sealed class PumpSuspensions
             .Concat(boluses.Select(b => b.Mills))
             .Order();
 
-    private static long ReadAt(PumpSnapshot status) =>
-        TimeBounds.Earlier(status.Timestamp, RecordTime.ParseUploaded(status.Clock) ?? status.Timestamp).ToMills();
+    private static IEnumerable<(long At, bool Suspended)> Readings(IEnumerable<PumpSnapshot> statuses)
+    {
+        foreach (var device in statuses.Select(s => (Status: s, Clock: RecordTime.ParseUploaded(s.Clock)?.ToMills())).GroupBy(s => s.Status.Device))
+        {
+            var error = device.Min(s => s.Status.Mills - s.Clock) ?? 0;
+            foreach (var (status, clock) in device)
+            {
+                if (status.Suspended is { } suspended)
+                    yield return (suspended && clock is { } read ? read + error : status.Mills, suspended);
+            }
+        }
+    }
 
     private static bool SuspendedAround((long At, bool Suspended)[] reports, long at)
     {
