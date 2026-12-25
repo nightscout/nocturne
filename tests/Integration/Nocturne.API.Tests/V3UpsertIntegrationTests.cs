@@ -207,7 +207,7 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     {
         const string Target = "Temporary Target";
         const string Fields = """{"targetTop":120,"targetBottom":100,"units":"mg/dl"}""";
-        var id = await CreateAsync("treatments", WithADose(Target, Fields, identified));
+        await CreateAsync("treatments", WithADose(Target, Fields, identified));
         var other = new StateSpanEntity
         {
             Id = Guid.CreateVersion7(),
@@ -216,7 +216,7 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(_at).UtcDateTime.AddSeconds(secondsApart),
             Source = DataSources.DexcomConnector,
             LegacyId = $"pump-{_device}",
-            MetadataJson = """{"targetTop":110,"targetBottom":110}""",
+            MetadataJson = $$"""{"{{StateSpanMetadataExtensions.UtcOffsetKey}}":0,"targetTop":110,"targetBottom":110}""",
         };
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {
@@ -227,14 +227,18 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
             await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, other.Id, own);
         }
 
+        (await ReadAsync($"treatments?eventType$eq={Uri.EscapeDataString(Target)}")).AsArray()
+            .Should().ContainSingle().Which!["targetTop"]!.GetValue<double>().Should().Be(110, "the other source's span is the one shown");
+
         var changed = WithADose(Target, Fields, identified);
         changed["insulin"] = 3;
         var answer = await SendAsync(HttpMethod.Post, "treatments", changed);
 
         answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
         await using var stored = Fixture.CreateDbContext(Fixture.TenantId);
-        (await stored.Boluses.AsNoTracking().SingleAsync()).Insulin.Should().Be(3);
-        answer.Body["identifier"]!.GetValue<string>().Should().Be(id);
+        var dose = await stored.Boluses.AsNoTracking().SingleAsync();
+        dose.Insulin.Should().Be(3);
+        answer.Body["identifier"]!.GetValue<string>().Should().Be(MongoObjectId.FromGuid(dose.Id));
         (await stored.StateSpans.AsNoTracking().SingleAsync(s => s.Id == other.Id)).MetadataJson.Should().Contain("110");
     }
 
