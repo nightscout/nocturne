@@ -53,6 +53,7 @@
       try {
         await query.refresh();
       } catch {
+        // The choice is stored, so the reason and advice of a failed save would mislead here.
         toast.error(
           "Nocturne saved the source, but could not load the list again. Refresh the page."
         );
