@@ -192,8 +192,11 @@ public sealed class DuplicateReconciler(
             .Distinct();
     }
 
-    /// <summary>How long one slice of <see cref="RepickRelayPrimariesAsync"/> lasts before it hands back to the scheduler.</summary>
-    internal TimeSpan RepickSliceLength { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// How long one slice of <see cref="RepickRelayPrimariesAsync"/> or <see cref="SplitHiddenDosesAsync"/>
+    /// lasts before it hands back to the scheduler.
+    /// </summary>
+    internal TimeSpan SliceLength { get; init; } = TimeSpan.FromMinutes(5);
 
     /// <inheritdoc />
     /// <remarks><see cref="RelayPrimaryRepick"/> says how.</remarks>
@@ -203,11 +206,37 @@ public sealed class DuplicateReconciler(
         try
         {
             await using var db = await contexts.CreateAsync(cancellationToken);
-            return await RelayPrimaryRepick.RunAsync(db, from, RepickSliceLength, outranked, cancellationToken);
+            return await RelayPrimaryRepick.RunAsync(db, from, SliceLength, outranked, cancellationToken);
         }
         finally
         {
             await TrackerRepicks.TellAsync(contexts, reactor, outranked, logger, CancellationToken.None);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks><see cref="HiddenDoseSplit"/> says how.</remarks>
+    public async Task<JobCursor?> SplitHiddenDosesAsync(JobCursor? from, CancellationToken cancellationToken = default)
+    {
+        var split = new HashSet<RecordType>();
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        try
+        {
+            return await HiddenDoseSplit.RunAsync(db, from, SliceLength, Committed, cancellationToken);
+        }
+        finally
+        {
+            await RepickAnnouncement.PublishAsync(changes, split);
+        }
+
+        // Each batch as it commits: a run started again finds nothing left to split in it, and could not tell of it.
+        void Committed(RecordType recordType, HiddenDoseTally tally)
+        {
+            if (tally.Split > 0)
+                split.Add(recordType);
+            logger.LogInformation(
+                "Split {SplitGroups} {RecordType} duplicate groups of tenant {TenantId} into {NewGroups} more; left {UnnamedGroups} that may hide a dose whose copy names no app, and {UnsureGroups} whose split could show a dose twice",
+                tally.Split, recordType, db.TenantId, tally.Added, tally.Unnamed, tally.Unsure);
         }
     }
 

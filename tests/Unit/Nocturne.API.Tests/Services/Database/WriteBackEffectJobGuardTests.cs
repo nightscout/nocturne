@@ -154,6 +154,7 @@ public class WriteBackEffectJobGuardTests
     [InlineData("RepairBatchCorrelationIdsJob", true)]
     [InlineData("LegacyIdCaseBackfillJob", true)]
     [InlineData("RelayPrimaryRepickJob", true)]
+    [InlineData("HiddenDoseSplitJob", true)]
     [InlineData("SoftDeleteCleanupJob", true)]
     [InlineData("AuditRetentionJob", true)]
     [InlineData("OAuthCodeCleanupJob", false)]

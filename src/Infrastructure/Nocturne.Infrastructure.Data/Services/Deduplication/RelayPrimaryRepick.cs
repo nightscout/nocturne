@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -23,9 +22,8 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// </para>
 /// <para>
 /// Each batch is one transaction holding the tenant's dedup write lock, which the linker takes too, and
-/// planned for its arrays (<see cref="ArrayFilterPlans"/>). Groups are walked by canonical id from
-/// <see cref="JobCursor.Id"/> within the type at <see cref="JobCursor.Page"/> of
-/// <see cref="LinkedRecordTypes.TypePhases"/>; a moved group no longer has a relay primary, so a run
+/// planned for its arrays (<see cref="ArrayFilterPlans"/>). Groups are walked by canonical id (<see cref="DuplicateGroupWalk"/>);
+/// a moved group no longer has a relay primary, so a run
 /// started again from the beginning moves nothing twice.
 /// </para>
 /// </remarks>
@@ -65,14 +63,11 @@ internal static class RelayPrimaryRepick
             // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
             await db.ExecuteInTransactionAsync(token => GlucoseStreamFlags.RequestHistoryAsync(db, stamp: false, token), ct: ct);
 
-        var slice = Stopwatch.StartNew();
         try
         {
-            var after = from?.Id;
-            for (var index = from?.Page ?? 0; index < LinkedRecordTypes.TypePhases.Length; index++, after = null)
-            {
-                var recordType = LinkedRecordTypes.TypePhases[index].RecordType;
-                while (await NextBatchAsync(db, recordType, after, ct) is { Length: > 0 } batch)
+            return await DuplicateGroupWalk.RunAsync(
+                from, sliceLength, _ => true, (recordType, after) => NextBatchAsync(db, recordType, after, ct),
+                async (recordType, batch) =>
                 {
                     var repicked = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
                     {
@@ -84,14 +79,7 @@ internal static class RelayPrimaryRepick
                         moved[recordType] = moved.GetValueOrDefault(recordType) + repicked.Live.Count;
                     if (recordType == RecordType.DeviceEvent)
                         outrankedEvents.AddRange(repicked.Demoted);
-
-                    after = batch[^1];
-                    if (slice.Elapsed >= sliceLength)
-                        return new JobCursor(Id: after, Page: index);
-                }
-            }
-
-            return null;
+                });
         }
         finally
         {

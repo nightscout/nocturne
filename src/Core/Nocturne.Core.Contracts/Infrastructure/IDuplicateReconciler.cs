@@ -67,6 +67,14 @@ public interface IDuplicateReconciler
     /// </summary>
     /// <returns>Where the next slice resumes, and the model types of the groups it moved.</returns>
     Task<RelayPrimaryRepickSlice> RepickRelayPrimariesAsync(JobCursor? from, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Splits, for the current tenant, the duplicate groups that hide a second dose the same app sent, a
+    /// slice at a time. No client is sent the doses it shows: it announces the types it split with no
+    /// record, and logs how many groups it split and left. The caller's reads must not be history-clamped.
+    /// </summary>
+    /// <returns>Where the next slice resumes, or null when every group has been walked.</returns>
+    Task<JobCursor?> SplitHiddenDosesAsync(JobCursor? from, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A run of <see cref="IDuplicateReconciler.LinkMissedAsync"/>.</summary>
