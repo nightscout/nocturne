@@ -169,7 +169,7 @@ public static class SharedPostgres
                 "-c", "shared_buffers=64MB", "-c", "max_connections=300", "-c", "jit=off")
             .Build();
 
-        await container.StartAsync();
+        await ContainerStart.WithinLimitAsync("The shared test Postgres container", container.StartAsync);
         return new Server(
             new NpgsqlConnectionStringBuilder
             {
