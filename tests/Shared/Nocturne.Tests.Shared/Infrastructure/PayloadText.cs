@@ -18,6 +18,6 @@ public static class PayloadText
 
         return metadata.TryGetValue(key, out var value) && value?.ToString() is { } text
             ? text
-            : throw new InvalidOperationException($"The metadata has no '{key}', only: {string.Join(", ", metadata.Keys)}.");
+            : throw new InvalidOperationException($"The metadata has no text at '{key}'. Its keys are: {string.Join(", ", metadata.Keys)}.");
     }
 }

@@ -11,8 +11,8 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.Identity;
-using Xunit;
 using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
