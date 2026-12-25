@@ -44,6 +44,8 @@ metadata:
 spec:
   serviceName: {{ $name }}
   replicas: 1
+  # With the default, OrderedReady, a pod that never became ready also keeps a wrong image after it is corrected.
+  podManagementPolicy: Parallel
   selector:
     matchLabels: {{- include "nocturne.postgres.selectorLabels" . | nindent 6 }}
   template:
@@ -57,7 +59,7 @@ spec:
     spec:
       serviceAccountName: {{ include "nocturne.serviceAccountName" . }}
       # 999 is the postgres user of the Debian image, which owns the files on the volume.
-      securityContext: {{- toYaml (mergeOverwrite (deepCopy .Values.podSecurityContext) (dict "runAsUser" 999 "runAsGroup" 999 "fsGroup" 999 "fsGroupChangePolicy" "OnRootMismatch")) | nindent 8 }}
+      securityContext: {{- toYaml (mergeOverwrite (deepCopy (.Values.podSecurityContext | default dict)) (dict "runAsUser" 999 "runAsGroup" 999 "fsGroup" 999 "fsGroupChangePolicy" "OnRootMismatch")) | nindent 8 }}
       {{- with .Values.image.pullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}

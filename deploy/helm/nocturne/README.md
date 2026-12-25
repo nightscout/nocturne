@@ -175,9 +175,14 @@ Caveats:
 
 ### Moving from the Bitnami database
 
-Up to `0.1.0-alpha.11`, `postgresql.enabled` installed the Bitnami chart. Its image is no longer on Docker Hub. The database is now a new one with a new volume, and your data does not move by itself. An upgrade that finds the old database stops before it changes anything.
+In the chart versions `0.4.1` and older, and `0.1.0-alpha.11` and older, `postgresql.enabled` installed the Bitnami chart. Its image is no longer on Docker Hub. The database is now a new one with a new volume, and your data does not move by itself. An upgrade or install that finds the old database or its volume stops before it changes anything. For this check, the account that runs Helm needs the right to read StatefulSets, Deployments and PersistentVolumeClaims.
 
-**With Argo CD, or another tool that renders the chart without the cluster, nothing stops the upgrade.** Turn automatic sync off and do step 2 before you change the chart version.
+**With Argo CD, or another tool that renders the chart without the cluster, nothing stops the upgrade.** Before you change the chart version:
+
+- Turn automatic sync off, and do steps 1 and 2.
+- Create the Secret for `postgresql.auth.existingSecret`, if you do not have one.
+- Do not use `helm upgrade` in steps 3 and 5. In step 3, set the new chart version and `web.replicaCount: 0`, `web.pdb.enabled: false` and `ingress.enabled: false` in the application, and sync it. In step 5, put your own values back, and sync again.
+- For a rollback, sync the old chart version again.
 
 Nocturne is not available during these steps. They are for a release and a Deployment name of `nocturne`, in the current namespace, with the database `nocturne`.
 
@@ -194,6 +199,8 @@ Nocturne is not available during these steps. They are for a release and a Deplo
    ```bash
    kubectl set image statefulset/nocturne-postgresql \
      postgresql=docker.io/bitnamilegacy/postgresql:17.6.0-debian-12-r4
+   kubectl delete pod nocturne-postgresql-0
+   kubectl rollout status statefulset/nocturne-postgresql
    ```
 
 2. Export the data. Go on only if the second command prints `The export is complete`:
@@ -234,7 +241,7 @@ Nocturne is not available during these steps. They are for a release and a Deplo
    helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne --version 0.1.0-alpha.12 -f my-values.yaml
    ```
 
-6. Sign in and look at your data. The old volume is still there: until you delete it, `helm rollback` to the revision before step 3 brings the old database back, with the data up to the export. To delete it for good:
+6. Sign in and look at your data. The old volume is still there: until you delete it, `helm rollback` to the revision before step 3 brings the old database back, with the data up to the export. The rollback also brings back the old image name, so do the image commands of step 1 again if the pod does not start. Until you delete the old volume, a new install after `helm uninstall` also stops, and needs `postgresql.bitnamiDataExported=true`. To delete it for good:
 
    ```bash
    kubectl delete pvc data-nocturne-postgresql-0

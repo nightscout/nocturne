@@ -8,6 +8,7 @@
 #   - an install or upgrade that would leave a Bitnami database of an older chart behind is refused
 #     before it changes anything, until postgresql.bitnamiDataExported says that the data is safe
 #   - a change of postgresql.enabled is refused until postgresql.uninstallAcknowledge, both ways
+#   - a wrong database image can be corrected with the next upgrade
 #   - the database runs the release and the settings that the values name, and the roles sign in
 #   - data and passwords outlive an upgrade with a restart, an uninstall and a new install
 #   - values that only the Bitnami chart understood are refused
@@ -52,6 +53,7 @@ refuses() { # label expected namespace, helm arguments
   if chart_do "$@"; then fail "$label: not refused"; fi
   grep -qF "$expected" "$work/out" || { cat "$work/out" >&2; fail "$label: refused for another reason"; }
 }
+db_image() { kubectl -n "$ns" get pod t-postgres-0 -o 'jsonpath={.spec.containers[0].image}'; }
 objects() { kubectl -n "$1" get statefulset,deployment,service,secret,pvc,job -o name | sort; }
 
 kubectl create namespace "$ns" >/dev/null
@@ -112,14 +114,20 @@ sql() { # role password-key statement
     psql -h t-postgres -U "$1" -d nocturne -XtAc "$3"
 }
 admin() { sql postgres postgres-password "$1"; }
-ready() { # revision
+ready_database() { # revision
   kubectl -n "$ns" rollout status statefulset/t-postgres --timeout=180s >/dev/null || fail "revision $1: the database did not start"
+}
+ready() { # revision
+  ready_database "$1"
   kubectl -n "$ns" wait --for=condition=complete "job/t-nocturne-bootstrap-$1" --timeout=120s >/dev/null \
     || fail "revision $1: the bootstrap Job did not finish"
 }
 
-accepts "exported" "$ns" "${bundled[@]}" --set postgresql.bitnamiDataExported=true
-ready 1
+accepts "exported" "$ns" "${bundled[@]}" --set postgresql.bitnamiDataExported=true --set postgresql.image.tag=wrong
+for _ in $(seq 30); do [[ "$(db_image 2>/dev/null)" == *:wrong ]] && break; sleep 1; done
+[[ "$(db_image)" == *:wrong ]] || fail "the database pod was not made"
+accepts "a corrected image" "$ns" "${bundled[@]}"
+ready 2
 tag="$(awk '/^postgresql:/ { on = 1 } on && $1 == "tag:" { gsub(/"/, "", $2); print $2; exit }' "$chart/values.yaml")"
 [ "$(admin 'show server_version' | cut -d' ' -f1)" = "$tag" ] || fail "the server is not Postgres $tag"
 [ "$(admin 'show max_connections')" = 130 ] || fail "extendedConfiguration is not in effect"
@@ -131,12 +139,17 @@ fi
 sql nocturne_migrator migrator-password "create table kept as select 42 as v" >/dev/null
 
 secret_uid() { kubectl -n "$ns" get secret t-postgres -o 'jsonpath={.metadata.uid}'; }
-uid="$(secret_uid)"
+password_before="$(kubectl -n "$ns" get secret t-postgres -o 'jsonpath={.data.postgres-password}')"
 accepts "a second upgrade, with other settings" "$ns" "${bundled[@]}" \
-  --set-string 'postgresql.primary.extendedConfiguration=max_connections = 140'
-ready 2
+  --set-string 'postgresql.primary.extendedConfiguration=max_connections = 140' --set postgresql.auth.secretKeys.adminPasswordKey=renamed
+ready_database 3
 [ "$(admin 'show max_connections')" = 140 ] || fail "a changed extendedConfiguration does not restart the database"
 [ "$(sql nocturne_app app-password 'select v from kept')" = 42 ] || fail "the data did not outlive an upgrade"
+[ "$(kubectl -n "$ns" get secret t-postgres -o 'jsonpath={.data.postgres-password}')" = "$password_before" ] \
+  || fail "a new adminPasswordKey lost the only copy of the superuser password"
+uid="$(secret_uid)"
+accepts "a third upgrade" "$ns" "${bundled[@]}"
+ready 4
 [ "$(secret_uid)" = "$uid" ] || fail "an upgrade replaced the Secret with the only copy of the passwords"
 
 old_set t
@@ -146,6 +159,7 @@ kubectl -n "$ns" delete statefulset t-postgresql >/dev/null
 # --- 3. A change of postgresql.enabled -----------------------------------------
 
 refuses "bundled to external" "postgresql.enabled is now false" "$ns" "${external[@]}"
+refuses "bundled to external, with another name" "postgresql.enabled is now false" "$ns" "${external[@]}" --set fullnameOverride=other
 accepts "bundled to external, confirmed" "$ns" "${external[@]}" --set postgresql.uninstallAcknowledge=true --dry-run=server
 
 accepts "external" "$ext" "${external[@]}"
@@ -157,6 +171,9 @@ accepts "external to bundled, confirmed" "$ext" "${bundled[@]}" --set postgresql
 
 helm uninstall t -n "$ns" --wait >/dev/null
 kubectl -n "$ns" get pvc data-t-postgres-0 data-t-postgresql-0 >/dev/null || fail "uninstall deleted a volume"
+refuses "both volumes" "PersistentVolumeClaim data-t-postgresql-0" "$ns" "${bundled[@]}"
+kubectl -n "$ns" delete pvc data-t-postgresql-0 --wait=false >/dev/null
+kubectl -n "$ns" wait --for=delete pvc/data-t-postgresql-0 --timeout=60s >/dev/null
 accepts "a new install" "$ns" "${bundled[@]}"
 ready 1
 [ "$(sql nocturne_app app-password 'select v from kept')" = 42 ] || fail "a new install does not use the volume again"

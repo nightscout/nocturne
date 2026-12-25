@@ -20,7 +20,7 @@ chart instead of this chart's defaults, and with them the Bitnami image, which c
 {{- define "nocturne.postgres.image" -}}
 {{- $image := .Values.postgresql.image | default dict -}}
 {{- if or (not $image.repository) (contains "bitnami" (toString $image.repository)) -}}
-{{- fail "postgresql.image must name the official postgres image or a copy of it. Remove postgresql.image from your values, and upgrade with --reset-then-reuse-values instead of --reuse-values." -}}
+{{- fail "postgresql.image must name the official postgres image or a copy of it. Remove postgresql.image from your values, and pass your values file with -f, or use --reset-then-reuse-values (Helm 3.14) instead of --reuse-values." -}}
 {{- end -}}
 {{- if $image.digest -}}
 {{- printf "%s/%s@%s" $image.registry $image.repository $image.digest -}}
@@ -42,9 +42,17 @@ nothing is stopped there; the README says so.
 {{- fail "Set EITHER postgresql.enabled OR externalDatabase.host, not both" -}}
 {{- end -}}
 
+{{- $name := include "nocturne.postgres.fullname" . -}}
+{{- $oldName := printf "%s-postgresql" .Release.Name -}}
+{{- $set := lookup "apps/v1" "StatefulSet" $ns $name -}}
+{{- $oldSet := lookup "apps/v1" "StatefulSet" $ns $oldName -}}
+{{- $hasSet := eq (dig "metadata" "labels" "app.kubernetes.io/instance" "" $set) .Release.Name -}}
+{{- $hasOldSet := eq (dig "metadata" "labels" "app.kubernetes.io/instance" "" $oldSet) .Release.Name -}}
+
+{{- /* The StatefulSets are found also when fullnameOverride changes the Deployment's name. */ -}}
 {{- $api := lookup "apps/v1" "Deployment" $ns (include "nocturne.api.fullname" .) -}}
-{{- if and $api (not $pg.uninstallAcknowledge) -}}
-{{- $wasBundled := false -}}
+{{- if and (or $api $hasSet $hasOldSet) (not $pg.uninstallAcknowledge) -}}
+{{- $wasBundled := or $hasSet $hasOldSet -}}
 {{- range (dig "spec" "template" "spec" "initContainers" list $api) -}}
 {{- if eq .name "wait-for-postgres" -}}{{- $wasBundled = true -}}{{- end -}}
 {{- end -}}
@@ -56,16 +64,12 @@ nothing is stopped there; the README says so.
 {{- end -}}
 
 {{- if and $pg.enabled (not $pg.bitnamiDataExported) -}}
-{{- $name := include "nocturne.postgres.fullname" . -}}
-{{- $oldName := printf "%s-postgresql" .Release.Name -}}
+{{- /* The new volume proves nothing: it is there too after a rollback to the old database. */ -}}
 {{- $old := "" -}}
-{{- $oldSet := lookup "apps/v1" "StatefulSet" $ns $oldName -}}
 {{- $oldClaim := lookup "v1" "PersistentVolumeClaim" $ns (printf "data-%s-0" $oldName) -}}
-{{- if eq (dig "metadata" "labels" "app.kubernetes.io/instance" "" $oldSet) .Release.Name -}}
+{{- if $hasOldSet -}}
 {{- $old = printf "StatefulSet %s" $oldName -}}
-{{- else if and (eq (dig "metadata" "labels" "app.kubernetes.io/instance" "" $oldClaim) .Release.Name)
-      (not (lookup "apps/v1" "StatefulSet" $ns $name))
-      (not (lookup "v1" "PersistentVolumeClaim" $ns (printf "data-%s-0" $name))) -}}
+{{- else if and (eq (dig "metadata" "labels" "app.kubernetes.io/instance" "" $oldClaim) .Release.Name) (not $hasSet) -}}
 {{- $old = printf "PersistentVolumeClaim data-%s-0" $oldName -}}
 {{- end -}}
 {{- if $old -}}
