@@ -36,7 +36,7 @@ public sealed class SlowestClassesFirst : ITestCollectionOrderer
         (typeof(RollingFiguresDatasetTests), 2),
         (typeof(HiddenCopyAnnouncementTests), 1),
         (typeof(IobCobReaderTests), 2),
-        (typeof(PerOperationContextGuardTests), 2),
+        (typeof(PerOperationContextGuardTests), 1),
         (typeof(InfrastructureRegistrationGuardTests), 1),
         (typeof(AlertRowQueryGuardTests), 2),
         (typeof(ServicesDoNotNameControllersGuardTests), 2),
