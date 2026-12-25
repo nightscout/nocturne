@@ -192,4 +192,10 @@ internal static class MyLifeMapperHelpers
         && element.TryGetProperty(name, out var value)
         && value.ValueKind == JsonValueKind.String
         && !string.IsNullOrWhiteSpace(value.GetString());
+
+    /// <summary>Whether the field was sent with a value, readable or not.</summary>
+    internal static bool IsSent(JsonElement? info, string name) =>
+        HoldsText(info, name)
+        || (info is { } element && element.TryGetProperty(name, out var value)
+            && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.String));
 }

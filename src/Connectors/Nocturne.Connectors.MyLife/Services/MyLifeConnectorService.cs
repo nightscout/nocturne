@@ -248,13 +248,14 @@ public class MyLifeConnectorService(
                                 [.. batch.Events.Where(e => e.EventDateTime >= treatmentSinceTicks)], treatmentContext, withoutRate)
                             .Where(basal => Ticks(basal.StartTimestamp) <= endTicks)
                             .ToList();
-                        if (Unread.Take(
-                                UnreadRecordKind.Insulin,
-                                MyLifeStateSpanMapper.BasalRecordsOf(
-                                    [.. batch.Events], treatmentSinceTicks, endTicks, withoutRate)) is > 0 and var unreadBasals)
+                        withoutRate.RemoveAll(ev => ev.EventDateTime > endTicks);
+                        Unread.Take(
+                            UnreadRecordKind.Insulin,
+                            MyLifeStateSpanMapper.BasalRecordsOf([.. batch.Events], treatmentSinceTicks, endTicks, withoutRate));
+                        if (withoutRate.Count > 0)
                             _logger.LogWarning(
                                 "[{ConnectorSource}] {Count} basal events of {Month} have no rate or amount that can be read",
-                                ConnectorSource, unreadBasals, batch.Month);
+                                ConnectorSource, withoutRate.Count, batch.Month);
 
                         await PublishRecordTypeAsync(result, activeTypes,
                             tempBasals, config, cancellationToken, batch.Month, dataType: SyncDataType.StateSpans);

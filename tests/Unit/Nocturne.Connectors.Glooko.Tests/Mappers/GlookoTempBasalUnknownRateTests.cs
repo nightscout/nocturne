@@ -153,6 +153,29 @@ public class GlookoTempBasalUnknownRateTests
     }
 
     [Theory]
+    [InlineData("null", false)]
+    [InlineData("\"\"", false)]
+    [InlineData("\"0,8\"", true)]
+    [InlineData("\"NaN\"", true)]
+    [InlineData("-1", true)]
+    [InlineData("[]", true)]
+    public void Only_a_rate_that_was_sent_is_unread(string rate, bool isUnread)
+    {
+        foreach (var feed in new[] { "temporaryBasal", "scheduledBasal", "temporaryBasals", "scheduledBasals" })
+        {
+            var mapped = Map(At(feed, 0, rate, 3600));
+
+            mapped.Spans.Should().ContainSingle().Which.Rate.Should().BeNull();
+            mapped.Records.Should().ContainSingle().Which.IsUnread.Should().Be(isUnread, feed);
+        }
+    }
+
+    [Fact]
+    public void A_temp_basal_sent_as_a_percentage_alone_is_not_unread() =>
+        Map(("temporaryBasals", $"{{\"timestamp\":\"{Start:s}Z\",\"duration\":1800,\"percent\":50,\"tempBasalType\":\"percent\"}}"))
+            .Records.Should().ContainSingle().Which.IsUnread.Should().BeFalse();
+
+    [Theory]
     [InlineData("temporaryBasals")]
     [InlineData("scheduledBasals")]
     [InlineData("suspendBasals")]
@@ -161,7 +184,9 @@ public class GlookoTempBasalUnknownRateTests
         var mapped = Map((feed, "{\"timestamp\":\"someday\",\"rate\":1,\"duration\":3600}"), At(feed, 0, "1", 3600));
 
         mapped.Spans.Should().ContainSingle();
-        mapped.Records.Should().ContainSingle(record => record.IsUnread).Which.At.Should().BeNull();
+        var untimed = mapped.Records.Should().ContainSingle(record => record.IsUnread).Subject;
+        untimed.At.Should().BeNull();
+        untimed.Key.Should().NotContain("someday");
         mapped.Records.Should().ContainSingle(record => !record.IsUnread);
     }
 }

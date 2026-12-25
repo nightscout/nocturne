@@ -246,7 +246,7 @@ public class MyLifeConnectorServiceSyncWindowTests
             .Should().Equal(starts[..2]);
     }
 
-    /// <summary>A temp basal program that gives a percentage alone is no fault.</summary>
+    /// <summary>A temp basal program that gives a percentage alone is no fault, and is not logged either.</summary>
     [Fact]
     public async Task SyncDataAsync_ReportsTheBasalEventsWithNoReadableRate_AndStoresThemWithAnUnknownOne()
     {
@@ -257,7 +257,9 @@ public class MyLifeConnectorServiceSyncWindowTests
             EventAt(MyLifeEventType.BasalRate, at.AddHours(2), info: "{\"BasalRate\":0}"),
             EventAt(MyLifeEventType.TempBasal, at.AddHours(3), info: "{\"Percentage\":150,\"Minutes\":30}"),
             EventAt(MyLifeEventType.TempBasal, at.AddHours(4), info: "{\"Percentage\":150,\"ValueInUperH\":\"1.234,5\",\"Minutes\":30}"),
-            EventAt(MyLifeEventType.TempBasal, at.AddHours(5), info: "{\"Minutes\":30}"));
+            EventAt(MyLifeEventType.TempBasal, at.AddHours(5), info: "{\"Minutes\":30}"),
+            EventAt(MyLifeEventType.TempBasal, at.AddHours(6), info: "{\"Percentage\":50,\"ValueInUperH\":-1,\"Minutes\":30}"),
+            EventAt(MyLifeEventType.TempBasal, at.AddHours(7), info: "{\"Percentage\":\"half\",\"Minutes\":30}"));
 
         var result = await fixture.RunAsync(new SyncRequest
         {
@@ -265,10 +267,24 @@ public class MyLifeConnectorServiceSyncWindowTests
             DataTypes = [SyncDataType.StateSpans],
         });
 
-        fixture.TempBasals.Select(b => b.Rate).Should().Equal(null, null, 0.0, null, null, null);
-        fixture.Logger.Warnings.Should().ContainSingle(message => message.Contains("4 basal events", StringComparison.Ordinal));
-        result.DosesUnreadable.Should().Be(4);
+        fixture.TempBasals.Select(b => b.Rate).Should().Equal(null, null, 0.0, null, null, null, null, null);
+        fixture.Logger.Warnings.Should().ContainSingle(message => message.Contains("6 basal events", StringComparison.Ordinal));
+        result.DosesUnreadable.Should().Be(4, "one that was sent no number is only logged, as for Nightscout");
         result.ItemsUnreadable.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("1.234,5", 1)]
+    [InlineData("", 0)]
+    [InlineData("0.8", 0)]
+    public async Task SyncDataAsync_ReportsABasalAmountThatCannotBeRead(string amount, int reported)
+    {
+        var fixture = new Fixture(EventAt(MyLifeEventType.Basal, new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc), value: amount));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.StateSpans] });
+
+        fixture.TempBasals.Should().ContainSingle();
+        result.DosesUnreadable.Should().Be(reported);
     }
 
     [Theory]

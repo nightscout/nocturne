@@ -93,7 +93,8 @@ internal sealed class MyLifeStateSpanMapper
 
     /// <summary>
     ///     The basal events of <paramref name="events"/> from <paramref name="sinceTicks"/> to
-    ///     <paramref name="endTicks"/>, those of <paramref name="withoutRate"/> as unread, and the deleted ones of any age.
+    ///     <paramref name="endTicks"/>, those of <paramref name="withoutRate"/> that were
+    ///     sent a number as unread, and the deleted ones of any age.
     /// </summary>
     internal static IReadOnlyList<FeedRecord> BasalRecordsOf(
         IReadOnlyCollection<MyLifeEvent> events, long sinceTicks, long endTicks, IReadOnlyCollection<MyLifeEvent> withoutRate)
@@ -103,9 +104,21 @@ internal sealed class MyLifeStateSpanMapper
         return
         [
             .. basals.Where(ev => !ev.Deleted && ev.EventDateTime >= sinceTicks && ev.EventDateTime <= endTicks)
-                .Select(ev => MyLifeMapperHelpers.ServedRecordOf(feed, ev, isUnread: withoutRate.Contains(ev))),
+                .Select(ev => MyLifeMapperHelpers.ServedRecordOf(feed, ev, isUnread: withoutRate.Contains(ev) && IsSentANumber(ev))),
             .. MyLifeMapperHelpers.DeletedRecordsOf(feed, basals),
         ];
+    }
+
+    private static bool IsSentANumber(MyLifeEvent ev)
+    {
+        var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
+        return ev.EventTypeId switch
+        {
+            MyLifeEventType.Basal => !string.IsNullOrWhiteSpace(ev.Value),
+            MyLifeEventType.BasalRate => MyLifeMapperHelpers.IsSent(info, MyLifeJsonKeys.BasalRate),
+            _ => MyLifeMapperHelpers.IsSent(info, MyLifeJsonKeys.ValueInUperH)
+                || MyLifeMapperHelpers.IsSent(info, MyLifeJsonKeys.Percentage),
+        };
     }
 
     /// <summary>

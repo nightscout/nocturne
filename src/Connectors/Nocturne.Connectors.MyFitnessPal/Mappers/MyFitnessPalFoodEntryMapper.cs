@@ -90,6 +90,12 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     internal static string KeyOf(string entryId) => UnreadRecord.KeyOf("entry", entryId);
 
     /// <summary>
+    ///     The key of a diary entry with no usable date. Any date ends it, also one outside the window, where
+    ///     <see cref="KeyOf"/> stands until the entry is imported.
+    /// </summary>
+    internal static string UndatedKeyOf(string entryId) => UnreadRecord.KeyOf("undated", entryId);
+
+    /// <summary>
     ///     The catalogue food of an entry, with its nutrients and the serving they are for, or null when
     ///     the entry does not tell which serving that is, or how many of it were eaten.
     /// </summary>

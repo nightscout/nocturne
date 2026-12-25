@@ -138,7 +138,7 @@ public class TwiistDoseAndMealMapperTests
         string.Join(' ', mapped.Select(meal => $"{ids.IndexOf(meal.LegacyId!) + 1}:{meal.Carbs}").Order()).Should().Be(expected);
     }
 
-    /// <summary>The last case of no amount has no end, so the bolus can still run.</summary>
+    /// <summary>The cases of no amount that are passed over have no end that has passed, so the bolus can still run.</summary>
     [Theory]
     [InlineData(true, null, -1, true)]
     [InlineData(true, null, 0, true)]
@@ -166,6 +166,27 @@ public class TwiistDoseAndMealMapperTests
 
         records.Select(record => (bool?)record.IsUnread).Should().Equal(isUnread is null ? [] : [isUnread]);
         records.Should().OnlyContain(record => record.Key == "bolus:dose-1" && record.At == (timed ? At : null));
+    }
+
+    [Theory]
+    [InlineData(59, null, 0)]
+    [InlineData(59, 1, 0)]
+    [InlineData(60, null, 1)]
+    [InlineData(60, 1, 1)]
+    public void BolusRecords_ABolusWithNoAmountIsNotTakenToRunForever(int startedAgo, int? endsIn, int reported)
+    {
+        var dose = new TwiistInsulinDose
+        {
+            Identifier = "dose-1",
+            DoseType = "Bolus",
+            StartDate = At,
+            EndDate = At.AddMinutes(startedAgo + endsIn ?? 0),
+        };
+        if (endsIn is null)
+            dose.EndDate = null;
+
+        new TwiistInsulinMapper(NullLogger.Instance).BolusRecords([dose], At.AddMinutes(startedAgo))
+            .Count(record => record.IsUnread).Should().Be(reported);
     }
 
     private static List<Bolus> Boluses(params TwiistInsulinDose[] doses) =>

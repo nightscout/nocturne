@@ -45,7 +45,8 @@ public class TwiistInsulinMapper(ILogger logger)
     /// </summary>
     /// <remarks>
     /// No capture shows whether a bolus that still runs has an amount. One without an amount is therefore passed over until
-    /// its end is past <paramref name="now"/>. A later package holds it again.
+    /// its end is past <paramref name="now"/>, or with no such end for <see cref="LongestRun"/> from its start. A package
+    /// holds the last hours again, so a later sync judges it.
     /// </remarks>
     public IReadOnlyList<FeedRecord> BolusRecords(List<TwiistInsulinDose>? doses, DateTime now) =>
     [
@@ -55,8 +56,13 @@ public class TwiistInsulinMapper(ILogger logger)
             IsUnread: d.Value is null or < 0 || (d.StartDate is null && d.Value > 0))),
     ];
 
+    /// <summary>How long a bolus with no amount and no end that has passed is taken to run.</summary>
+    internal static readonly TimeSpan LongestRun = TimeSpan.FromHours(1);
+
     private static bool CanStillRun(TwiistInsulinDose dose, DateTime now) =>
-        dose is { Value: null, StartDate: not null } && !(dose.EndDate?.ToUniversalTime() <= now);
+        dose is { Value: null, StartDate: { } start }
+        && !(dose.EndDate?.ToUniversalTime() <= now)
+        && now - start.ToUniversalTime() < LongestRun;
 
     private Bolus? ConvertBolus(TwiistInsulinDose dose)
     {

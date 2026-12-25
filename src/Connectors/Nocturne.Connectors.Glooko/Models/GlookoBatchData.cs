@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Serializers;
@@ -80,9 +81,14 @@ public class GlookoBasal
 
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
+    /// <summary>The rate in U/h, null when it is absent or cannot be read.</summary>
     [JsonPropertyName("rate")]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
-    public double? Rate { get; set; }
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    public double? Rate { get; set => (field, RateIsUnread) = (ReportedBasalRate.Known(value), value is not null && ReportedBasalRate.Known(value) is null); }
+
+    /// <summary>Whether Glooko sent a rate that cannot be read, and not none.</summary>
+    [JsonIgnore]
+    public bool RateIsUnread { get; private set; }
 
     [JsonPropertyName("duration")] public int Duration { get; set; }
 
@@ -142,9 +148,14 @@ public class GlookoTempBasal
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
+    /// <summary>The rate in U/h, null when it is absent or cannot be read.</summary>
     [JsonPropertyName("rate")]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
-    public double? Rate { get; set; }
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    public double? Rate { get; set => (field, RateIsUnread) = (ReportedBasalRate.Known(value), value is not null && ReportedBasalRate.Known(value) is null); }
+
+    /// <summary>Whether Glooko sent a rate that cannot be read, and not none.</summary>
+    [JsonIgnore]
+    public bool RateIsUnread { get; private set; }
 
     [JsonPropertyName("duration")] public int Duration { get; set; }
 

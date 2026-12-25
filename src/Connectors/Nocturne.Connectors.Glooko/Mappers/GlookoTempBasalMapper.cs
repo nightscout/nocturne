@@ -27,6 +27,7 @@ public class GlookoTempBasalMapper
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var unreadRates = new HashSet<string>();
 
         if (graphData?.Series == null)
             return new GlookoTempBasals(tempBasals, skipped);
@@ -100,7 +101,9 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = ReportedBasalRate.Known(tempBasal.Y);
+                var rate = tempBasal.Y;
+                if (tempBasal.RateIsUnread)
+                    unreadRates.Add(GlookoTempBasalId.V3Temporary.Of(tempBasal.X));
 
                 tempBasals.Add(
                     new TempBasal
@@ -134,7 +137,9 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = ReportedBasalRate.Known(basal.Y);
+                var rate = basal.Y;
+                if (basal.RateIsUnread)
+                    unreadRates.Add(GlookoTempBasalId.V3Scheduled.Of(basal.X));
 
                 tempBasals.Add(
                     new TempBasal
@@ -159,13 +164,14 @@ public class GlookoTempBasalMapper
             tempBasals.Count
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, UnreadRateIds = unreadRates };
     }
 
     public GlookoTempBasals TransformV2ToTempBasals(GlookoBatchData batchData)
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var unreadRates = new HashSet<string>();
         var untimed = new List<string>();
 
         if (batchData == null)
@@ -182,7 +188,9 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = ReportedBasalRate.Known(tempBasal.Rate);
+                var rate = tempBasal.Rate;
+                if (tempBasal.RateIsUnread)
+                    unreadRates.Add(GlookoTempBasalId.V2Temporary.Of(rawTimestamp.Ticks));
 
                 tempBasals.Add(
                     new TempBasal
@@ -212,7 +220,9 @@ public class GlookoTempBasalMapper
                         ? startTimestamp.AddSeconds(durationSeconds)
                         : (DateTime?)null;
 
-                var rate = ReportedBasalRate.Known(basal.Rate);
+                var rate = basal.Rate;
+                if (basal.RateIsUnread)
+                    unreadRates.Add(GlookoTempBasalId.V2Scheduled.Of(rawTimestamp.Ticks));
 
                 tempBasals.Add(
                     new TempBasal
@@ -266,7 +276,7 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, UntimedKeys = untimed };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, UnreadRateIds = unreadRates, UntimedKeys = untimed };
     }
 
     /// <summary>
@@ -315,7 +325,7 @@ public class GlookoTempBasalMapper
             _logger.LogWarning(
                 "[{ConnectorSource}] Skipping {RecordType} with a timestamp that cannot be read: '{Timestamp}'",
                 _connectorSource, recordType, timestamp(record));
-            untimed.Add(UnreadRecord.KeyOf(recordType, timestamp(record)));
+            untimed.Add(UnreadRecord.KeyOf(recordType, UnreadRecord.DigestOf(timestamp(record))));
             skipped++;
         }
 
