@@ -18,8 +18,8 @@ public interface ITherapyTimelineResolver
     /// <summary>
     /// Build a timeline covering <c>[fromMills, toMills)</c>. The timeline always contains
     /// at least one segment; multiple segments are emitted when Profile state-span boundaries
-    /// fall within the window. When <paramref name="specProfile"/> is given no profile switch is honored: the
-    /// timeline is a single segment with the data of that profile.
+    /// fall within the window. When <paramref name="specProfile"/> is given its schedules are
+    /// read in place of the active profile's, under the percentage and timeshift of the switch in force at each time.
     /// </summary>
     Task<TherapyTimeline> BuildAsync(
         long fromMills,

@@ -396,17 +396,38 @@ public interface IStateSpanRepository
         PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Writes what a rebuild's fold made, all of it or none: <paramref name="changed"/> as
+    /// <see cref="UpdateStateSpansAsync"/> writes them, then <paramref name="opened"/> as <see cref="BulkUpsertAsync"/>
+    /// does, each given what its replaced row held (<see cref="CarryPumpModeSpansAsync"/>) and dated
+    /// <see cref="StateSpan.CreatedAt"/>, the arrival the fold gave it. A span opened under a key that has a live span
+    /// keeps the metadata of that span, save the keys the fold sets: a fold run again opens an open suspension again.
+    /// </summary>
+    /// <param name="changed">The stored spans the fold changed.</param>
+    /// <param name="opened">The spans the fold opened.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset; others are written and not carried.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task WriteRefoldedPumpModeSpansAsync(
+        IReadOnlyList<StateSpan> changed,
+        IReadOnlyList<StateSpan> opened,
+        WriteOrigin origin,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gives each live suspension span keyed in <paramref name="opened"/> what the row
     /// <see cref="ResetPumpModeSpansAsync"/> deleted under its key held that a fold does not make again:
-    /// the arrival of the record that opened it, where the store dates the span later, and each metadata
-    /// key the span lacks. The deleted row is the latest the system deleted under the key.
+    /// the arrival of the record that opened it, and each metadata key the span lacks. A span dated no later than
+    /// that arrival has been carried, and is left as it is, so what a person removed from it since stays removed.
+    /// The deleted row is the latest the system deleted under the key, with those before it while the later one
+    /// was itself never carried and the one before it is not dated before the record arrived.
     /// </summary>
     /// <remarks>
     /// A span folded again is a new row, which the store dates when it is written, and the pump-mode clock
     /// judges a span by when the record that opened it arrived; without its arrival, a span the rebuild
     /// opens reads as arriving then. Metadata is what a user adds to a span, which no fold writes.
     /// </remarks>
-    /// <param name="opened">The keys of the spans a fold opened, each with when the record that opened it arrived.</param>
+    /// <param name="opened">The keys of the spans, each with when the record that opened it arrived.</param>
     /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset; keys of others are left out.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -418,16 +439,34 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The start and the end of the row <see cref="ResetPumpModeSpansAsync"/> deleted under <paramref name="key"/>, the
-    /// latest the system deleted under it; null when there is none.
+    /// <see cref="CarryPumpModeSpansAsync"/> for every live span a record dated from <paramref name="from"/> on opened:
+    /// a rebuild carries the spans of each upload as it folds it, and an upload that arrives meanwhile can open the span
+    /// of a record already folded.
     /// </summary>
-    Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
+    /// <param name="from">The start of the window <see cref="ResetPumpModeSpansAsync"/> reset.</param>
+    /// <param name="spans">The spans it reset.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>How many spans it changed.</returns>
+    Task<int> CarryPumpModeSpansFromAsync(
+        DateTime from,
+        WriteOrigin origin,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The start and the end of the row <see cref="ResetPumpModeSpansAsync"/> deleted under <paramref name="key"/>, the
+    /// latest the system deleted under it, and whether it expired at that end
+    /// (<see cref="StateSpanMetadataExtensions.EndedByExpiry"/>); null when there is none.
+    /// </summary>
+    Task<(DateTime Start, DateTime? End, bool Expired)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ends each open span <see cref="ResetPumpModeSpansAsync"/> deletes for <paramref name="from"/> whose
     /// deleted row (<see cref="CarryPumpModeSpansAsync"/>) had an end, at that end, so a suspension ended by
     /// hand with no resume stored stays ended. A span ended at its own start ends nothing, so the spans it
-    /// ended are released and judged in turn.
+    /// ended are released and judged in turn. One whose deleted row expired at its end is marked as expired at the end it
+    /// gets (<see cref="StateSpanMetadataExtensions.MarkExpired"/>).
     /// </summary>
     /// <param name="from">The window's start.</param>
     /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset.</param>
@@ -495,6 +534,16 @@ public interface IStateSpanRepository
     Task<bool> IsOverrunAtAsync(
         StateSpanCategory category,
         string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The spans of <paramref name="category"/> with no end that decide what <see cref="GetActiveAtAsync"/> and
+    /// <see cref="IsOverrunAtAsync"/> answer at <paramref name="at"/>, newest first: each within its
+    /// <see cref="StateSpanLongestRun"/>, and an older one only when no span of the category started after it.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetOpenAtAsync(
+        StateSpanCategory category,
         DateTime at,
         CancellationToken cancellationToken = default);
 

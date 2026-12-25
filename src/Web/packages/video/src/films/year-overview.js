@@ -49,11 +49,11 @@ export default {
     },
     {
       selector: "div.mt-4.border-t",
-      heading: "Glycemic Risk Index, month by month",
+      heading: "Glycemia Risk Index, month by month",
       beats: [
         {
           element: "dl",
-          note: "Your latest Glycemic Risk Index is 23, in zone B. A lower score means less risk.",
+          note: "Your latest Glycemia Risk Index is 23, in zone B. A lower score means less risk.",
         },
         {
           at: [0.17, 0.7],
