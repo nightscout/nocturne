@@ -1,4 +1,4 @@
-using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -109,6 +109,23 @@ public class TreatmentPublisherTests
             .ReturnsAsync(new BulkWrite<Treatment>([], 0));
 
         await CreatePublisher(new AuditContext(), telling).PublishTreatmentsAsync([new Treatment { Id = "a" }], "nightscout-connector", origin);
+
+        ofASync.Should().BeTrue();
+        telling.IsOfASync.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_StoresThemAsASync()
+    {
+        var telling = new TreatmentTelling();
+        var ofASync = false;
+        _mockBolusRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() => ofASync = telling.IsOfASync)
+            .ReturnsAsync(new BulkWrite<Bolus>([], 0));
+
+        await CreatePublisher(new AuditContext(), telling)
+            .PublishBolusesAsync([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], "glooko-connector", WriteOrigin.Backfill);
 
         ofASync.Should().BeTrue();
         telling.IsOfASync.Should().BeFalse();

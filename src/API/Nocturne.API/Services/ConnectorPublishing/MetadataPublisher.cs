@@ -1,4 +1,4 @@
-using Nocturne.API.Services.Treatments;
+using Nocturne.API.Services.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.ProfileActivations;

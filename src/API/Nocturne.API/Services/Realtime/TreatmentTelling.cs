@@ -1,11 +1,10 @@
 using System.Collections.Concurrent;
-using Nocturne.API.Services.Realtime;
 
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.API.Services.Realtime;
 
 /// <summary>
 /// Who tells v1 and v3 clients of the treatment records a scope writes. By default
-/// <see cref="TreatmentRecordAnnouncer"/> does, of each write as the repositories report it. A writer that tells of its
+/// <see cref="Treatments.TreatmentRecordAnnouncer"/> does, of each write as the repositories report it. A writer that tells of its
 /// own write says so for as long as it runs (<see cref="ByTheWriter"/>), and a connector's sync says what it is
 /// (<see cref="OfASync"/>).
 /// </summary>
