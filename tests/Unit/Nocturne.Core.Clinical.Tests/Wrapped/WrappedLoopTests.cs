@@ -84,6 +84,28 @@ public class WrappedLoopTests
     public void A_cancel_and_the_temp_that_starts_with_it_are_one_change() =>
         Changes(Temp(At(0, 1), At(0, 1), 0), Temp(At(0, 1), At(0, 2), 2.0)).Should().Be(1);
 
+    [Theory]
+    [InlineData(-1, null)]
+    [InlineData(1, null)]
+    [InlineData(2, 1)]
+    [InlineData(-1, 1)]
+    public void A_cancel_and_the_temp_that_starts_with_it_are_one_change_when_a_second_device_reports_them(
+        int tempCopyLater, int? cancelCopyLater)
+    {
+        List<TempBasal> temps =
+        [
+            Temp(At(0, 1), At(0, 1), 0),
+            Temp(At(0, 1), At(0, 2), 2.0),
+            Temp(At(0, 1, tempCopyLater), At(0, 2, tempCopyLater), 2.0, device: "service"),
+        ];
+        if (cancelCopyLater is { } later)
+            temps.Add(Temp(At(0, 1, later), At(0, 1, later), 0, device: "service"));
+
+        Changes([.. temps]).Should().Be(1);
+        temps.Reverse();
+        Changes([.. temps]).Should().Be(1);
+    }
+
     [Fact]
     public void A_copy_that_starts_in_the_window_of_a_temp_before_it_is_no_change_in_the_window() =>
         Changes(

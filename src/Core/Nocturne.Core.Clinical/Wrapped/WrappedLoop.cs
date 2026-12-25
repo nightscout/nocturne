@@ -228,18 +228,26 @@ public static class WrappedLoop
 
     /// <summary>
     /// The algorithm's temp basals starting in <c>[from, to)</c>, each once however many devices reported it
-    /// (<see cref="DistinctTempBasals"/>) and once per start, at the start of its first copy, with whether a copy gave
-    /// more than the rate it replaced: above <see cref="TempBasal.ScheduledRate"/> where both are known, else a positive
-    /// <see cref="TempBasal.Percent"/>.
+    /// (<see cref="DistinctTempBasals"/>), at the start of its first copy, with whether a copy gave more than the rate it
+    /// replaced: above <see cref="TempBasal.ScheduledRate"/> where both are known, else a positive
+    /// <see cref="TempBasal.Percent"/>. Records that start together, as a cancel and the temp after it, are one change,
+    /// also where their copies do not start together.
     /// </summary>
-    internal static List<(long Mills, bool Up)> AlgorithmTempStarts(IReadOnlyCollection<TempBasal> tempBasals, long from, long to) =>
-    [
-        .. new DistinctTempBasals(tempBasals).Of(tempBasals.Where(IsAlgorithmTemp))
-            .GroupBy(copies => copies.Min(t => t.StartMills), copies => copies.Any(GaveMore))
-            .Where(start => start.Key >= from && start.Key < to)
-            .OrderBy(start => start.Key)
-            .Select(start => (start.Key, start.Any(up => up))),
-    ];
+    internal static List<(long Mills, bool Up)> AlgorithmTempStarts(IReadOnlyCollection<TempBasal> tempBasals, long from, long to)
+    {
+        var startOf = new Dictionary<(string Stream, long Start), long>();
+        var changes = new Dictionary<long, bool>();
+        foreach (var copies in new DistinctTempBasals(tempBasals).Of(tempBasals.Where(IsAlgorithmTemp))
+            .OrderBy(copies => copies.Min(t => t.StartMills)))
+        {
+            var records = copies.Select(t => (StatisticsService.TempBasalStreamKey(t), t.StartMills)).ToList();
+            var start = records.Min(record => startOf.GetValueOrDefault(record, record.StartMills));
+            foreach (var record in records)
+                startOf.TryAdd(record, start);
+            changes[start] = changes.GetValueOrDefault(start) || copies.Any(GaveMore);
+        }
+        return [.. changes.Where(c => c.Key >= from && c.Key < to).OrderBy(c => c.Key).Select(c => (c.Key, c.Value))];
+    }
 
     private static bool IsAlgorithmTemp(TempBasal temp) => temp.Origin == TempBasalOrigin.Algorithm;
 
