@@ -134,7 +134,7 @@
   // a scheduled-rate step line under the delivered rate, colored by origin.
   const basalFloor = $derived(basalTop + BASAL_LANE_HEIGHT - 2);
   function basalLaneY(rate: number, max: number): number {
-    return basalFloor - (rate / max) * (BASAL_LANE_HEIGHT - 4);
+    return basalFloor - Math.min(rate / max, 1) * (BASAL_LANE_HEIGHT - 4);
   }
 
   // Matches BasalTrack.getBasalOpacity so temp/manual delivery reads stronger
