@@ -27,21 +27,25 @@ public static class DailyStepTotals
     {
         var totals = new HashSet<StepCount>(ReferenceEqualityComparer.Instance);
 
-        // Records read through another server all carry the reading connector as their data source; the device tells the
-        // apps that wrote them apart.
-        var perSourceDay = records.GroupBy(r => (
-            Source: r.DataSource ?? string.Empty,
-            Writer: r.Device ?? r.EnteredBy ?? string.Empty,
-            Day: LocalSlotBinning.LocalDay(r.Mills, zone)));
+        var perSourceDay = records.GroupBy(r => (Source: SourceOf(r), Day: LocalSlotBinning.LocalDay(r.Mills, zone)));
         foreach (var group in perSourceDay)
         {
             var midnight = LocalSlotBinning.DayStartMills(group.Key.Day, zone);
             if (DayTotalSources.Contains(group.Key.Source)
-                || DayTotalSources.Contains(group.Key.Writer)
                 || group.All(r => r.Mills == midnight))
                 totals.UnionWith(group);
         }
 
         return totals;
     }
+
+    /// <summary>
+    /// The data source, or the device where a relay (<see cref="DataSources.IsRelay"/>) or no source is named. A relayed
+    /// Glooko record names the connector as its device; a relayed Oura one names a device that other apps can send too,
+    /// so it is a day total only at midnight.
+    /// </summary>
+    private static string SourceOf(StepCount record) =>
+        string.IsNullOrEmpty(record.DataSource) || DataSources.IsRelay(record.DataSource)
+            ? record.Device ?? record.EnteredBy ?? string.Empty
+            : record.DataSource;
 }

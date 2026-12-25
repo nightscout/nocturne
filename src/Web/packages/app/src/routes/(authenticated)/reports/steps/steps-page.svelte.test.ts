@@ -116,7 +116,7 @@ describe("steps report", () => {
       .element(page.getByTestId("untimed-key"))
       .toMatchTextContent(/\*\s*Day total, no times sent/);
     expect(rowOf(first.date).querySelector("[data-testid='day-total']")!.textContent).toMatch(
-      /9,000\*/
+      /9,000\*\s+steps\s+Day total, no times sent/
     );
     expect(rowOf(second.date).querySelector("[data-testid='untimed-mark']")).toBeNull();
   });

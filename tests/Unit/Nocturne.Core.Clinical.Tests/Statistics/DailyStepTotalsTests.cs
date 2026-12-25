@@ -69,6 +69,14 @@ public class DailyStepTotalsTests
     }
 
     [Fact]
+    public void Two_devices_of_one_app_are_one_source()
+    {
+        DayTotals(
+            Record("2026-11-09T23:00:00Z", steps: 40, device: "phone"),
+            Record("2026-11-10T07:00:00Z", steps: 700, device: "watch")).Should().Equal(false, false);
+    }
+
+    [Fact]
     public void Another_source_that_day_does_not_change_what_a_record_is()
     {
         DayTotals(
@@ -82,7 +90,7 @@ public class DailyStepTotalsTests
         DayTotals(
             Record("2026-11-09T23:00:00Z", source: null, device: "a"),
             Record("2026-11-10T07:00:00Z", source: null, device: "b"),
-            Record("2026-11-10T23:00:00Z", source: null, device: "b"),
+            Record("2026-11-10T23:00:00Z", source: "", device: "b"),
             Record("2026-11-11T07:00:00Z", source: null, device: "b")).Should().Equal(true, false, false, false);
     }
 
