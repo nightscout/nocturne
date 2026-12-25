@@ -66,6 +66,7 @@ export function apsSnapshotToPrediction(snapshot: ApsSnapshot): PredictionData |
     cob: snapshot.cob ?? null,
     sensitivityRatio: snapshot.sensitivityRatio ?? null,
     intervalMinutes: 5,
+    isEstimate: snapshot.forecastIsEstimate ?? false,
     curves: {
       main: effectiveMain,
       iobOnly,

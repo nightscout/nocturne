@@ -1,6 +1,6 @@
 import { SensorRangeSide } from "@nocturne/api-client";
 import type { GlucoseUnits } from "@nocturne/ui/glucose";
-import { bgText } from "#lib/utils/formatting.js";
+import { bgLabel, bgText } from "#lib/utils/formatting.js";
 
 /**
  * The side of the sensor's range a reading says it was past. An entry holds it as the text it was
@@ -26,6 +26,20 @@ export function shownGlucose(
   // @wc-include
   if (side === SensorRangeSide.Above) return "HIGH";
   return bgText(mgdl, units);
+}
+
+/**
+ * The glucose a loop dosed from, with its unit: for a reading past the range of the sensor, the word
+ * and the number the loop used in its place, since the number explains the dose but was not measured.
+ */
+export function loopGlucoseText(
+  mgdl: number,
+  side: SensorRangeSide | null | undefined,
+  units?: GlucoseUnits
+): string {
+  const used = `${bgText(mgdl, units)} ${bgLabel(units)}`;
+  // @wc-include
+  return side ? `${shownGlucose(mgdl, side)}, loop used ${used}` : used;
 }
 
 /** A forecast value as text, marked when the forecast starts from a reading past the sensor's range. */

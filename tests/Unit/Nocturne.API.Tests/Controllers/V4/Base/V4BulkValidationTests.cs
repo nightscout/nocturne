@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Entries;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Health;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -45,7 +47,7 @@ public class V4BulkValidationTests
 
     private readonly Mock<IApsSnapshotRepository> _aps = new();
 
-    private ApsSnapshotController ApsController() => WithContext(new ApsSnapshotController(_aps.Object, Mock.Of<ILoopClosedLoopStamper>()));
+    private ApsSnapshotController ApsController() => WithContext(new ApsSnapshotController(_aps.Object, Mock.Of<ILoopClosedLoopStamper>(), Mock.Of<IEntryService>(), NullLogger<ApsSnapshotController>.Instance));
 
     private static TController WithContext<TController>(TController controller)
         where TController : ControllerBase

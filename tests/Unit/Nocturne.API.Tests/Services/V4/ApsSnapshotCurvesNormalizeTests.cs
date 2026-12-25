@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Entries;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -60,7 +62,7 @@ public class ApsSnapshotCurvesNormalizeTests
         repo.Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.ApsSnapshot>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<V4Models.ApsSnapshot>, WriteOrigin, CancellationToken>((records, _, _) => saved = [.. records])
             .ReturnsAsync(() => new BulkWrite<V4Models.ApsSnapshot>(saved, 0));
-        var controller = new ApsSnapshotController(repo.Object, Mock.Of<ILoopClosedLoopStamper>())
+        var controller = new ApsSnapshotController(repo.Object, Mock.Of<ILoopClosedLoopStamper>(), Mock.Of<IEntryService>(), NullLogger<ApsSnapshotController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

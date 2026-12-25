@@ -25,6 +25,12 @@ describe("apsSnapshotToPrediction", () => {
     });
   });
 
+  it.each([true, undefined])("marks a forecast from a reading past the sensor's range: %s", (mark) => {
+    expect(apsSnapshotToPrediction(snapshot({ forecastIsEstimate: mark }))!.isEstimate).toBe(
+      mark ?? false
+    );
+  });
+
   it("keeps a recorded zero as zero", () => {
     const data = apsSnapshotToPrediction(snapshot({ iob: 0, cob: 0 }))!;
 

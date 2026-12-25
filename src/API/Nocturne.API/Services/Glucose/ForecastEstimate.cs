@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -25,7 +26,7 @@ internal static class ForecastEstimate
         if (read.Count == 0)
             return false;
         var from = read.Max(r => r.Mills) - (long)OrefGlucose.StatusWindow.TotalMilliseconds;
-        return read.Any(r => r.Mills >= from && SensorGlucoseWireFields.ParseRangeSide(r.OutsideSensorRange) is not null);
+        return read.Any(r => r.Mills >= from && SideOf(r) is not null);
     }
 
     /// <summary>
@@ -53,4 +54,64 @@ internal static class ForecastEstimate
             return false;
         }
     }
+
+    /// <summary>How far the glucose a loop recorded may be from the reading it is taken to be: a unit conversion apart.</summary>
+    private const double SameReadingMgdl = 1;
+
+    /// <summary>
+    /// Marks each of <paramref name="snapshots"/> as <see cref="OfLoopAsync"/> does, and with the side of the newest
+    /// reading up to then when the loop recorded that reading's value. One read serves them all. They are left unmarked
+    /// when it fails.
+    /// </summary>
+    public static async Task MarkAsync(
+        IEntryService entries, IReadOnlyCollection<ApsSnapshot> snapshots, ILogger logger, CancellationToken ct)
+    {
+        if (snapshots.Count == 0)
+            return;
+
+        static long ComputedAt(ApsSnapshot snapshot) => snapshot.PredictedStartMills ?? snapshot.Mills;
+        var window = (long)OrefGlucose.StatusWindow.TotalMilliseconds;
+        List<Entry> readings;
+        try
+        {
+            readings =
+            [
+                .. (await entries.QueryEntriesAsync(
+                    new EntryQuery
+                    {
+                        Type = "sgv",
+                        Count = int.MaxValue,
+                        FromMills = snapshots.Min(ComputedAt) - window,
+                        ToMills = snapshots.Max(ComputedAt) + WholeSecondMills,
+                    },
+                    ct)).OrderBy(r => r.Mills),
+            ];
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "The readings behind recorded loop decisions could not be read, so no decision is marked");
+            return;
+        }
+
+        var standIns = readings.Where(r => SideOf(r) is not null).ToList();
+        if (standIns.Count == 0)
+            return;
+
+        foreach (var snapshot in snapshots)
+        {
+            var computedAt = ComputedAt(snapshot);
+            snapshot.ForecastIsEstimate = NewestIn(standIns, computedAt) is not null;
+            if (NewestIn(readings, computedAt) is { } read && SideOf(read) is { } side
+                && snapshot.CurrentBg is { } used && Math.Abs(used - read.GlucoseMgdl()) <= SameReadingMgdl)
+                snapshot.CurrentBgOutsideSensorRange = side;
+        }
+
+        Entry? NewestIn(List<Entry> sorted, long computedAt)
+        {
+            var i = SortedSearch.FirstEndingAfter(sorted, computedAt + WholeSecondMills, static r => r.Mills) - 1;
+            return i >= 0 && sorted[i].Mills >= computedAt - window ? sorted[i] : null;
+        }
+    }
+
+    private static SensorRangeSide? SideOf(Entry reading) => SensorGlucoseWireFields.ParseRangeSide(reading.OutsideSensorRange);
 }

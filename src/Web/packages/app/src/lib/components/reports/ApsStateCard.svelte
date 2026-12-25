@@ -4,6 +4,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { formatClock, getUnitLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
+  import { estimated, loopGlucoseText } from "#lib/utils/shown-glucose.svelte.js";
   import Brain from "@lucide/svelte/icons/brain";
   import Syringe from "@lucide/svelte/icons/syringe";
   import Apple from "@lucide/svelte/icons/apple";
@@ -77,7 +78,7 @@
           <div class="text-muted-foreground">Current BG</div>
           <div class="font-medium tabular-nums">
             {#if snapshot.currentBg}
-              {bgText(snapshot.currentBg, units)} {unitLabel}
+              {loopGlucoseText(snapshot.currentBg, snapshot.currentBgOutsideSensorRange, units)}
             {:else}
               <Minus class="h-4 w-4 text-muted-foreground" />
             {/if}
@@ -92,7 +93,8 @@
           </div>
           <div class="font-medium tabular-nums">
             {#if snapshot.eventualBg}
-              {bgText(snapshot.eventualBg, units)} {unitLabel}
+              {estimated(bgText(snapshot.eventualBg, units), snapshot.forecastIsEstimate)}
+              {unitLabel}
             {:else}
               <Minus class="h-4 w-4 text-muted-foreground" />
             {/if}

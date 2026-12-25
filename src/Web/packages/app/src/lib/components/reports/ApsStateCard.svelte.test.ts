@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
-import type { ApsSnapshot } from "#lib/api/index.js";
+import { SensorRangeSide, type ApsSnapshot } from "#lib/api/index.js";
 import ApsStateCard from "./ApsStateCard.svelte";
 
 const snapshot = {
@@ -20,6 +20,32 @@ describe("ApsStateCard", () => {
 
     await expect.element(page.getByText("Reason", { exact: true })).toBeVisible();
     await expect.element(page.getByText(reason)).toBeVisible();
+  });
+
+  it("says HIGH and the number the loop used, and marks its forecast as an estimate", async () => {
+    await render(ApsStateCard, {
+      props: {
+        snapshot: {
+          ...snapshot,
+          currentBg: 401,
+          currentBgOutsideSensorRange: SensorRangeSide.Above,
+          eventualBg: 250,
+          forecastIsEstimate: true,
+        },
+      },
+    });
+
+    await expect.element(page.getByText("HIGH, loop used 401 mg/dL", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("≈250 mg/dL", { exact: true })).toBeVisible();
+  });
+
+  it("shows a measured glucose and its forecast as numbers alone", async () => {
+    await render(ApsStateCard, {
+      props: { snapshot: { ...snapshot, currentBg: 180, eventualBg: 120 } },
+    });
+
+    await expect.element(page.getByText("180 mg/dL", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("120 mg/dL", { exact: true })).toBeVisible();
   });
 
   it("has no reason row when the snapshot carries none", async () => {
