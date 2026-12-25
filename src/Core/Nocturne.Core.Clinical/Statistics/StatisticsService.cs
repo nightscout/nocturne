@@ -2568,10 +2568,20 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// as a successor, so a reader fetches with lookback before the window.
     /// </para>
     /// <para>
+    /// Where a stream's start would end it, that stream can hold a copy of the same temp with no known rate. The copy
+    /// does not say that the rate changed, but its end, or the next record of its stream, says when the temp stopped.
+    /// A copy starts within the tolerance after the temp. It can start with it or that much before it too, where it
+    /// still runs then and neither stream has a record that fits better. A stream has one copy of a temp, so a record
+    /// after the copy is another temp.
+    /// </para>
+    /// <para>
     /// A record with no known rate (<see cref="TempBasalOriginExtensions.DeliveredRate"/>) does not say how much was
     /// delivered, so it keeps only the time that no record of a known rate covers, whatever their ranks. It still ends
     /// the record before it in its stream, and a record with no end as any other start does. One with no end does not
     /// say how long either, so it also ends where the pump next suspends or resumes, and leaves a suspension its time.
+    /// One with an end leaves its time to a suspension that starts after it. One that starts during a suspension stays
+    /// unknown there, since the pump may have resumed, also in a suspension that overlaps that one, which can be another
+    /// source's record of it. One that starts where that one ends was reported after the temp, so it counts.
     /// </para>
     /// <para>
     /// A patient wears one pump, so where streams overlap only one of them describes its delivery.
@@ -2592,9 +2602,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// are missing.
     /// </para>
     /// <para>
-    /// A suspended pump delivers nothing, so the time of <paramref name="suspensions"/> that no piece
+    /// A suspended pump delivers nothing, so the time of <paramref name="suspensions"/> that no such piece
     /// covers is a zero-rate <see cref="TempBasalOrigin.Suspended"/> piece of the suspension's own.
-    /// A temp basal recorded over part of a suspension keeps that part, and a source that writes a
+    /// A temp basal of a known rate recorded over part of a suspension keeps that part, and a source that writes a
     /// suspended temp as well as the suspension counts it once.
     /// </para>
     /// <para>
@@ -2602,7 +2612,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// </para>
     /// </remarks>
     /// <param name="tempBasals">The temp basal records, in any order.</param>
-    /// <param name="suspensions">Read as no delivery wherever no temp basal covers them.</param>
+    /// <param name="suspensions">Read as no delivery wherever no temp basal of a known rate covers them, except as the remarks say.</param>
     /// <param name="untilMills">
     /// Where a record with no end stops: now, or the end of the window read when that ends first. A
     /// suspension with no end stops as <see cref="PumpSuspensions.Until"/> says.
@@ -2612,7 +2622,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     {
         var streams = tempBasals
             .GroupBy(TempBasalStreamKey)
-            .Select(g => (g.Key, Temps: g.OrderBy(tb => tb.StartMills).ThenBy(tb => tb.EndMills != tb.StartMills).ToList()))
+            .Select(g => (g.Key, Temps: g.OrderBy(tb => tb.StartMills).ThenBy(tb => tb.EndMills != tb.StartMills).ThenBy(tb => tb.DeliveredRate() is not null).ToList()))
             .OrderByDescending(s => s.Temps.Any(IsLoopTemp))
             .ThenByDescending(s => s.Temps.Any(IsAidUploaderTemp))
             .ThenBy(s => s.Temps.Any(tb => tb.OriginEvidence == TempBasalOriginEvidence.OtherDevice))
@@ -2634,7 +2644,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var tb = sorted[i];
                 var last = i == sorted.Count - 1;
                 var bound = tb.EndMills is null
-                    ? Math.Min(untilMills, OpenEndBound(streams, rank, tb.StartMills))
+                    ? Math.Min(untilMills, OpenEndBound(streams, rank, i))
                     : untilMills;
                 var isUnknown = tb.DeliveredRate() is null;
                 if (isUnknown && tb.EndMills is null)
@@ -2654,14 +2664,40 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             endedUnknown.Add(ownUnknown);
         }
 
+        var stops = suspensions.Until(untilMills).ToList();
+        var stretches = OverlappingAsOne(stops);
         foreach (var stream in endedUnknown.Where(s => s.Count > 0))
         {
+            var own = new List<MillsInterval>(stream.Count);
             foreach (var (temp, end) in stream)
-                covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
-            covered = covered.Union(IntervalSet.Of(stream.Select(u => new MillsInterval(u.Temp.StartMills, u.End))));
+            {
+                covered.ForEachGap(temp.StartMills, end, (gapStart, gapEnd) =>
+                {
+                    var from = gapStart;
+                    for (var i = SortedSearch.FirstEndingAfter(stretches, gapStart, static s => s.End);
+                        i < stretches.Count && stretches[i].Start < gapEnd;
+                        i++)
+                    {
+                        if (stretches[i].Start <= temp.StartMills)
+                            continue;
+                        Keep(from, stretches[i].Start);
+                        from = stretches[i].End;
+                    }
+                    Keep(from, gapEnd);
+                });
+
+                void Keep(long from, long to)
+                {
+                    if (to <= from)
+                        return;
+                    result.Add(temp.WithSpan(from, to));
+                    own.Add(new MillsInterval(from, to));
+                }
+            }
+            covered = covered.Union(IntervalSet.Of(own));
         }
 
-        foreach (var suspension in suspensions.Until(untilMills))
+        foreach (var suspension in stops)
         {
             var (start, end) = (suspension.StartMills, suspension.EndMills!.Value);
             covered.ForEachGap(start, end, (from, to) => result.Add(suspension.WithSpan(from, to)));
@@ -2709,21 +2745,80 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, DateTime startDate, long untilMills) =>
         new(DeliveredWithin(tempBasals, suspensions, startDate, untilMills), startDate.ToMills());
 
-    private static long OpenEndBound(List<(string Key, List<TempBasal> Temps)> rankedStreams, int rank, long startMills)
+    /// <summary>The time of <paramref name="suspensions"/>, in start order. Two that only touch stay two.</summary>
+    private static List<MillsInterval> OverlappingAsOne(List<TempBasal> suspensions)
     {
+        var stretches = new List<MillsInterval>(suspensions.Count);
+        foreach (var suspension in suspensions)
+        {
+            var (start, end) = (suspension.StartMills, suspension.EndMills!.Value);
+            if (stretches.Count > 0 && start < stretches[^1].End)
+                stretches[^1] = stretches[^1] with { End = Math.Max(stretches[^1].End, end) };
+            else
+                stretches.Add(new MillsInterval(start, end));
+        }
+        return stretches;
+    }
+
+    private static long OpenEndBound(List<(string Key, List<TempBasal> Temps)> rankedStreams, int rank, int index)
+    {
+        var own = rankedStreams[rank].Temps;
+        var startMills = own[index].StartMills;
         var bound = startMills + (long)TempBasal.MaxDuration.TotalMilliseconds;
         for (var r = 0; r < rankedStreams.Count; r++)
         {
             if (r == rank)
                 continue;
             var temps = rankedStreams[r].Temps;
-            var endsAtNextStart = r < rank || temps[0].StartMills > startMills;
-            var after = endsAtNextStart ? startMills : startMills + (long)MirrorSkewTolerance.TotalMilliseconds;
-            var next = SortedSearch.FirstEndingAfter(temps, after, static tb => tb.StartMills);
+            if (r < rank || temps[0].StartMills > startMills)
+            {
+                bound = Math.Min(bound, EndGivenBy(temps, own, index));
+                continue;
+            }
+            var next = SortedSearch.FirstEndingAfter(
+                temps, startMills + (long)MirrorSkewTolerance.TotalMilliseconds, static tb => tb.StartMills);
             if (next < temps.Count)
                 bound = Math.Min(bound, temps[next].StartMills);
         }
         return bound;
+    }
+
+    /// <summary>
+    /// Where <paramref name="temps"/>, a stream whose starts end the open temp at <paramref name="index"/> of
+    /// <paramref name="own"/>, ends it: the end of its copy of that temp when the copy has no known rate, else its first
+    /// later start. See <see cref="ClipOverlappingTempBasals"/>.
+    /// </summary>
+    private static long EndGivenBy(List<TempBasal> temps, List<TempBasal> own, int index)
+    {
+        var openStart = own[index].StartMills;
+        var tolerance = (long)MirrorSkewTolerance.TotalMilliseconds;
+        var next = SortedSearch.FirstEndingAfter(temps, openStart, static tb => tb.StartMills);
+        var nextStart = next < temps.Count ? temps[next].StartMills : long.MaxValue;
+
+        if (next > 0)
+        {
+            var before = temps[next - 1];
+            var skew = openStart - before.StartMills;
+            var previous = index - 1;
+            while (previous >= 0 && (own[previous].StartMills == openStart || own[previous].EndMills == own[previous].StartMills))
+                previous--;
+            if (skew <= tolerance
+                && (before.EndMills ?? long.MaxValue) > openStart
+                && skew < nextStart - openStart
+                && (previous < 0 || skew < before.StartMills - own[previous].StartMills))
+                return before.DeliveredRate() is null ? Math.Min(before.EndMills ?? long.MaxValue, nextStart) : nextStart;
+        }
+
+        if (next == temps.Count || nextStart - openStart > tolerance)
+            return nextStart;
+        // The last record at one start is the one that runs from it.
+        while (next + 1 < temps.Count && temps[next + 1].StartMills == nextStart)
+            next++;
+        if (temps[next].DeliveredRate() is not null)
+            return nextStart;
+        return Math.Min(
+            temps[next].EndMills ?? long.MaxValue,
+            next + 1 < temps.Count ? temps[next + 1].StartMills : long.MaxValue);
     }
 
     private static bool IsLoopTemp(TempBasal tb) =>
@@ -2765,9 +2860,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var scheduledBasalInsulin = 0.0;
         var additionalBasalInsulin = 0.0;
         var extendedBolusInsulin = 0.0;
-        var extendedBolusCount = 0;
         var splitKnown = true;
-        var tempBasalCount = 0;
+        var counted = new List<TempBasal>();
         var delivered = DeliveredTempBasalsWithin(tempBasals, suspensions, startDate, untilMills);
         foreach (var tb in delivered.Pieces)
         {
@@ -2781,11 +2875,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             extendedBolusInsulin += split.Bolus;
             splitKnown &= split.Known;
 
-            if (tb.Origin == TempBasalOrigin.ExtendedBolus && split.Known)
-                extendedBolusCount++;
-            else if (tb.Device != ScheduledBasalFillDevice)
-                tempBasalCount++;
+            if (tb.Device != ScheduledBasalFillDevice)
+                counted.Add(tb);
         }
+
+        var temps = new DistinctTempBasals(tempBasals).Of(counted);
+        var extendedBolusCount = temps.Count(pieces =>
+            pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && DeliveredPieceSplit.Of(tb).Known));
 
         var stats = CalculateBolusDeliveryStatistics(
             boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin,
@@ -2823,7 +2919,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             totalInsulin > 0 ? ScaledRounding.Round(stats.TotalBolus / totalInsulin * 100, 1) : 0;
         stats.BasalInjectionInsulin = ScaledRounding.Round(basalInjectionInsulin, 2);
         stats.BasalInjectionCount = basalInjectionCount;
-        stats.BasalCount = tempBasalCount + basalInjectionCount;
+        stats.BasalCount = temps.Count - extendedBolusCount + basalInjectionCount;
         stats.InsulinEventCount =
             stats.ManualBolusCount + stats.AutomaticBolusCount + stats.BasalCount + extendedBolusCount;
 
@@ -3029,7 +3125,6 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         double totalDelivered = 0;
         double rateTimeMs = 0;
         long totalDurationMs = 0;
-        int tempBasalCount = 0;
         int highTempCount = 0;
         int lowTempCount = 0;
         int zeroTempCount = 0;
@@ -3050,41 +3145,44 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 DistributeAcrossHourOfDay(segment.Start, segment.End, segment.Rate, userTimeZone, hourlyRates);
         }
 
-        foreach (var tb in recordedTempBasals)
+        var distinct = new DistinctTempBasals(tempBasals);
+        var temps = distinct.Of(recordedTempBasals.Where(tb =>
+            tb.DeliveredRate() is not null
+            && tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus)));
+        foreach (var temp in temps.Select(pieces => pieces
+            .OrderByDescending(tb => tb.ScheduledRate.HasValue)
+            .ThenByDescending(tb => tb.EndMills - tb.StartMills)
+            .First()))
         {
-            if (tb.DeliveredRate() is not { } rate)
-                continue;
-
-            if (tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus))
+            var rate = temp.DeliveredRate()!.Value;
+            if (rate == 0)
             {
-                tempBasalCount++;
-
-                if (rate == 0)
-                {
-                    zeroTempCount++;
-                }
-                else if (tb.ScheduledRate.HasValue)
-                {
-                    if (rate > tb.ScheduledRate.Value) highTempCount++;
-                    else if (rate < tb.ScheduledRate.Value) lowTempCount++;
-                }
+                zeroTempCount++;
+            }
+            else if (temp.ScheduledRate is { } scheduled)
+            {
+                if (rate > scheduled) highTempCount++;
+                else if (rate < scheduled) lowTempCount++;
             }
         }
 
+        var heldRates = ConcurrentRates([.. tempBasalList.Where(tb => !tb.IsMomentary || tb.Device == ScheduledBasalFillDevice)], injectionPieces).Select(s => s.Rate);
+        var maxRate = heldRates.DefaultIfEmpty().Max() is > 0 and var held ? held : allRates.DefaultIfEmpty().Max();
+
         var basalStats = new BasalStats
         {
-            Count = recordedTempBasals.Count + injectionPieces.Count,
+            Count = distinct.Of(recordedTempBasals).Count + injectionPieces.Count,
             AvgRate = totalDurationMs > 0 ? ScaledRounding.Round(rateTimeMs / totalDurationMs, 2) : 0,
             MinRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Min(), 2) : 0,
-            MaxRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Max(), 2) : 0,
+            MaxRate = ScaledRounding.Round(maxRate, 2),
             TotalDelivered = ScaledRounding.Round(totalDelivered, 2),
             TotalDeliveredPerDay = ScaledRounding.Round(totalDelivered / dayCount, 2),
         };
 
         var tempBasalInfo = new TempBasalInfo
         {
-            Total = tempBasalCount,
-            PerDay = dayCount > 0 ? ScaledRounding.Round(tempBasalCount / (double)dayCount, 1) : 0,
+            Total = temps.Count,
+            PerDay = dayCount > 0 ? ScaledRounding.Round(temps.Count / (double)dayCount, 1) : 0,
             HighTemps = highTempCount,
             LowTemps = lowTempCount,
             ZeroTemps = zeroTempCount,
@@ -3191,9 +3289,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var basalDays = new HashSet<DateOnly>();
         var bolusDays = new HashSet<DateOnly>();
 
-        var basal = DeliveredWithin(tempBasals, suspensions, startDate, untilMills)
-            .Concat(BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills));
-        foreach (var tb in basal)
+        var pumpPieces = DeliveredWithin(tempBasals, suspensions, startDate, untilMills);
+        var injectionPieces = BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills);
+        foreach (var tb in pumpPieces.Concat(injectionPieces))
         {
             if (tb.DeliveredRate() is null)
                 continue;
@@ -3211,8 +3309,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             if (split.Bolus > 0)
                 DistributeInsulinAcrossHourOfDay(
                     tb.StartMills, tb.EndMills!.Value, split.Bolus / spanHours, tz, manualBolus, bolusDays);
-            counts[LocalHourOfDay(tb.StartMills, tz)]++;
         }
+
+        var countedStarts = new DistinctTempBasals(tempBasals).Of(pumpPieces.Where(tb => tb.DeliveredRate() is not null))
+            .Select(pieces => pieces.Min(tb => tb.StartMills))
+            .Concat(injectionPieces.Select(tb => tb.StartMills));
+        foreach (var start in countedStarts)
+            counts[LocalHourOfDay(start, tz)]++;
 
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {

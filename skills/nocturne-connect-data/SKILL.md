@@ -41,7 +41,8 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 | Medtronic (MiniMed, 780G) | Connector **Medtronic CareLink** | The CareLink account and country |
 | Tandem (t:slim X2, Mobi) | Connector **Tandem Source** | The Tandem Source account and region |
 | twiist | Connector **Twiist Insight** (follower) | The follower account |
-| CamAPS FX or YpsoPump | Connector **MyLife** | The mylife account |
+| CamAPS FX or YpsoPump | Connector **Glooko** | The Glooko account that the CamAPS FX data goes to, and the server. See the limits below the table |
+| mylife Cloud (ends 2026) | Connector **MyLife**, only to copy the history while mylife Cloud answers | The mylife account |
 | Glooko (also Omnipod data) | Connector **Glooko** | The Glooko account and server |
 | Glooko XT (formerly Diabnext) | Connector **Glooko XT** | The Glooko XT email and password, then the code that Glooko XT emails. The sign-in lasts about a year. |
 | Tidepool | Connector **Tidepool** | The Tidepool account |
@@ -56,6 +57,13 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 
 Paths are under `https://getnocturne.dev`. Omnipod has no account to sign in to; its data comes
 through Glooko, twiist or a looping app.
+
+mylife Cloud ends on 31 December 2026 in Australia and Canada, and soon in other countries. CamAPS FX
+data then comes through Glooko. Tell the person the limits before they rely on it: the data arrives
+about 2 hours late, so alerts on it are late too, and it has no reservoir level or pump battery. For
+sensor readings, turn on **Include CGM backfill** under **Advanced** in the Glooko connector. To save
+older mylife history before the end, an owner of the site opens the mylife connector and uses **Fill
+in missing history**.
 
 ## 2. Set up a connector
 

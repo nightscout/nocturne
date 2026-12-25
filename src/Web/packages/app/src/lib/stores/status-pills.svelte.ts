@@ -16,7 +16,8 @@ import {
   type IOBPillData,
   type LoopPillData,
 } from "#lib/types/status-pills.js";
-import { keptSummary, serverTime } from "./current-glucose-status.svelte";
+import { keptSummary } from "./current-glucose-status.svelte";
+import { serverTime } from "./server-clock.svelte";
 import { DAY_MS } from "./initial-reads";
 
 const MINUTE_MS = 60_000;
