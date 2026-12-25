@@ -45,16 +45,16 @@ public partial class NocturneRemoteConnectorService
     };
 
     /// <summary>
-    ///     The remote's devices an earlier sync copied, or null when a reading waits for none: the tenant copies no
-    ///     devices, or this cannot be read.
+    ///     The remote's devices an earlier sync copied, or null when a reading waits for none, since the tenant copies
+    ///     no devices.
     /// </summary>
-    private HashSet<Guid>? _knownDevices;
+    private HashSet<Guid>? _knownDevices = [];
 
     /// <summary>Has the readings of the run refer to the device copies of earlier syncs, from the store alone.</summary>
     private async Task UseKnownDevicesAsync(IReadOnlySet<SyncDataType> activeTypes, CancellationToken ct)
     {
         _links = PatientLinks.None;
-        _knownDevices = null;
+        _knownDevices = [];
         if (!activeTypes.Contains(SyncDataType.Glucose) || Publisher is not { IsAvailable: true } publisher)
             return;
 
@@ -62,13 +62,19 @@ public partial class NocturneRemoteConnectorService
             "read which devices were copied", false,
             async () =>
             {
-                var copied = await VendorStateAsync<List<Guid>>(CopiedDevicesKey, ct) ?? [];
+                // No list is not an empty one: the tenant can hold copies that a connector removed since has made.
+                var copied = await VendorStateAsync<List<Guid>>(CopiedDevicesKey, ct);
                 var refused = await VendorStateAsync<List<string>>(ConnectorTypesNotPermitted.VendorStateKey, ct) ?? [];
-                if (copied.Count > 0 && await publisher.Device.MirrorPatientDevicesAsync([], copied, [], ConnectorSource, ct) is { } devices)
+                if (copied is { Count: > 0 }
+                    && await publisher.Device.MirrorPatientDevicesAsync([], copied, [], ConnectorSource, ct) is { } devices)
+                {
                     _links = _links with { Devices = devices };
-                if (!refused.Contains(nameof(SyncDataType.PatientDevices))
-                    && (copied.Count > 0 || !await publisher.Device.HasPatientDevicesAsync(ct)))
                     _knownDevices = [.. copied];
+                }
+
+                if (refused.Contains(nameof(SyncDataType.PatientDevices))
+                    || (copied is { Count: 0 } && await publisher.Device.HasPatientDevicesAsync(ct)))
+                    _knownDevices = null;
                 return true;
             }, ct);
     }
@@ -158,7 +164,8 @@ public partial class NocturneRemoteConnectorService
         var failed = false;
         try
         {
-            before = await VendorStateAsync<List<Guid>>(copiedKey, ct) ?? [];
+            var stored = await VendorStateAsync<List<Guid>>(copiedKey, ct);
+            before = stored ?? [];
             List<Guid> redo = unfinishedKey is null ? [] : await VendorStateAsync<List<Guid>>(unfinishedKey, ct) ?? [];
             // A copy of a row with no id cannot be recognized, so every sync would add another.
             T[] sent =
@@ -175,6 +182,10 @@ public partial class NocturneRemoteConnectorService
                 : null;
             if (rows is not null)
                 unfinished = [];
+            if (rows is { Follows: false } && stored is null && sent.Length > 0)
+                await WriteStateBestEffortAsync(
+                    $"record that no {type} are copied",
+                    () => SetVendorStateAsync<List<Guid>>(copiedKey, [], ct), ct);
             if (rows is { Follows: true })
             {
                 RecordPublishOutcome(result, type, sent.Length, success: true);

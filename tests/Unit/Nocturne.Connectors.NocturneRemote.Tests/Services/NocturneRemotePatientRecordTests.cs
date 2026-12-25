@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Connectors.NocturneRemote.Services;
@@ -191,6 +192,19 @@ public class NocturneRemotePatientRecordTests
         await SyncAsync(SyncDataType.Glucose, SyncDataType.Boluses);
 
         _remote.Paths.Should().Contain(NocturneRemoteConstants.PatientDevices);
+        Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+    }
+
+    /// <summary>The connector was removed and set up again, or the ids could not be stored: the devices are still copies.</summary>
+    [Fact]
+    public async Task AReadingWaitsForTheDevicesWhenItIsNotKnownWhetherTheyAreCopied()
+    {
+        await SyncAsync(SyncDataType.PatientDevices);
+        await _publisher.State.ClearAsync("nocturne-remote-connector", ConnectorStateSlots.Vendor);
+        _remote.GlucoseDevice = Pump;
+
+        await SyncAsync(SyncDataType.Glucose);
+
         Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
     }
 
