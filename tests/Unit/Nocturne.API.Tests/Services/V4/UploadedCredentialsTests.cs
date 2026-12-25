@@ -4,7 +4,7 @@ using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Models;
 
-namespace Nocturne.API.Tests.Services.Legacy;
+namespace Nocturne.API.Tests.Services.V4;
 
 /// <summary>
 /// A document is stored without a <c>secret</c> or <c>token</c> of its own, and its fingerprint does not change with that.
