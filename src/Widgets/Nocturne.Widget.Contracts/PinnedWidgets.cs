@@ -191,8 +191,6 @@ public sealed class PinnedWidgets(Func<IReadOnlyList<HostWidgetInfo>?> readHost,
 
     private PinnedWidget Known(HostWidget host)
     {
-        _removedEarly.Remove(host.Id);
-        _deactivatedEarly.Remove(host.Id);
         if (_widgets.TryGetValue(host.Id, out var widget))
             widget.Size = host.Size;
         else
