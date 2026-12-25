@@ -107,7 +107,7 @@ public static class WrappedLoop
     /// </summary>
     /// <param name="insulin">From <see cref="WrappedInsulin.Build"/>; corroborates a rise.</param>
     public static WrappedLoopResult? Loop(
-        IEnumerable<TempBasal> tempBasals, NetInsulinAboveSchedule insulin, IEnumerable<GlucoseSample> glucose,
+        IReadOnlyCollection<TempBasal> tempBasals, NetInsulinAboveSchedule insulin, IEnumerable<GlucoseSample> glucose,
         IReadOnlyList<CarbEvent> carbs, long from, long to)
     {
         var changes = AlgorithmTempStarts(tempBasals, from, to).Count
@@ -173,7 +173,7 @@ public static class WrappedLoop
     /// with a change qualifies.
     /// </summary>
     public static WrappedBusyNightResult? BusyNight(
-        IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, IEnumerable<GlucoseSample> glucose,
+        IReadOnlyCollection<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, IEnumerable<GlucoseSample> glucose,
         TimeZoneInfo zone, long from, long to)
     {
         var readings = WrappedTherapyMath.Readings(glucose);
@@ -221,19 +221,26 @@ public static class WrappedLoop
     /// leave them out), not that the schedule ran; what the schedule fill stands in for is then not known.
     /// </summary>
     public static bool AlgorithmTempsMissing(IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, long from, long to) =>
-        doses.Any(d => d.Automatic && d.Mills >= from && d.Mills < to) && AlgorithmTempStarts(tempBasals, from, to).Count == 0;
+        doses.Any(d => d.Automatic && d.Mills >= from && d.Mills < to)
+        && !tempBasals.Any(t => IsAlgorithmTemp(t) && t.StartMills >= from && t.StartMills < to);
 
     /// <summary>
-    /// The algorithm's temp basal records starting in <c>[from, to)</c>, once per start, each with whether it gave more
-    /// than the rate it replaced: above <see cref="TempBasal.ScheduledRate"/> where both are known, else a positive
+    /// The algorithm's temp basals starting in <c>[from, to)</c>, each once however many devices reported it
+    /// (<see cref="DistinctTempBasals"/>) and once per start, at the start of its first copy, with whether a copy gave
+    /// more than the rate it replaced: above <see cref="TempBasal.ScheduledRate"/> where both are known, else a positive
     /// <see cref="TempBasal.Percent"/>.
     /// </summary>
-    internal static List<(long Mills, bool Up)> AlgorithmTempStarts(IEnumerable<TempBasal> tempBasals, long from, long to) =>
+    internal static List<(long Mills, bool Up)> AlgorithmTempStarts(IReadOnlyCollection<TempBasal> tempBasals, long from, long to) =>
     [
-        .. tempBasals.Where(t => t.Origin == TempBasalOrigin.Algorithm && t.StartMills >= from && t.StartMills < to)
-            .GroupBy(t => t.StartMills)
-            .Select(g => g.First())
-            .OrderBy(t => t.StartMills)
-            .Select(t => (t.StartMills, t.Rate is { } rate && t.ScheduledRate is { } scheduled ? rate > scheduled : t.Percent > 0)),
+        .. new DistinctTempBasals(tempBasals).Of(tempBasals.Where(IsAlgorithmTemp))
+            .GroupBy(copies => copies.Min(t => t.StartMills), copies => copies.Any(GaveMore))
+            .Where(start => start.Key >= from && start.Key < to)
+            .OrderBy(start => start.Key)
+            .Select(start => (start.Key, start.Any(up => up))),
     ];
+
+    private static bool IsAlgorithmTemp(TempBasal temp) => temp.Origin == TempBasalOrigin.Algorithm;
+
+    private static bool GaveMore(TempBasal temp) =>
+        temp.Rate is { } rate && temp.ScheduledRate is { } scheduled ? rate > scheduled : temp.Percent > 0;
 }

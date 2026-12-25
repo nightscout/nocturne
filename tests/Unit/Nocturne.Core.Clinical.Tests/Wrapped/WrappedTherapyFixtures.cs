@@ -35,7 +35,7 @@ internal static class WrappedTherapyFixtures
 
     public static CarbEvent Carbs(long at, double grams, Guid? correlation = null) => new(at, grams, correlation);
 
-    public static TempBasal Temp(long start, long end, double rate, double? scheduled = 1.0, TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()
+    public static TempBasal Temp(long start, long end, double rate, double? scheduled = 1.0, TempBasalOrigin origin = TempBasalOrigin.Algorithm, string device = "pump") => new()
     {
         Id = Guid.NewGuid(),
         StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
@@ -43,7 +43,7 @@ internal static class WrappedTherapyFixtures
         Rate = rate,
         ScheduledRate = scheduled,
         Origin = origin,
-        Device = "pump",
+        Device = device,
     };
 
     public static DeviceEvent Event(long at, DeviceEventType type) => new()

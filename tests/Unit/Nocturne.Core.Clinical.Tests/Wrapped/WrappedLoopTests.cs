@@ -55,6 +55,42 @@ public class WrappedLoopTests
         result.Should().Be(new WrappedLoopResult(49, 1));
     }
 
+    /// <summary>The loop changes of <paramref name="temps"/> alone.</summary>
+    private static int? Changes(params TempBasal[] temps) =>
+        WrappedLoop.Loop(temps, WrappedInsulin.Build(temps, [], To), [], [], From, To)?.Changes;
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 2)]
+    [InlineData(11, 3)]
+    public void A_loop_change_that_two_devices_report_counts_once(int copyStartsLater, int expected) =>
+        Changes(
+            Temp(At(0, 1), At(0, 2), 2.0),
+            Temp(At(0, 1, copyStartsLater), At(0, 2, copyStartsLater), 2.0, device: "service"),
+            Temp(At(0, 2, 30), At(0, 3), 2.0)).Should().Be(expected);
+
+    [Fact]
+    public void Two_changes_of_one_device_a_minute_apart_count_twice() =>
+        Changes(Temp(At(0, 1), At(0, 1, 1), 2.0), Temp(At(0, 1, 1), At(0, 2), 1.5)).Should().Be(2);
+
+    [Fact]
+    public void A_cancel_that_two_devices_report_counts_once_and_is_no_copy_of_a_temp() =>
+        Changes(
+            Temp(At(0, 1), At(0, 1), 0),
+            Temp(At(0, 1, 1), At(0, 1, 1), 0, device: "service"),
+            Temp(At(0, 1, 2), At(0, 2), 0, device: "third")).Should().Be(2);
+
+    [Fact]
+    public void A_cancel_and_the_temp_that_starts_with_it_are_one_change() =>
+        Changes(Temp(At(0, 1), At(0, 1), 0), Temp(At(0, 1), At(0, 2), 2.0)).Should().Be(1);
+
+    [Fact]
+    public void A_copy_that_starts_in_the_window_of_a_temp_before_it_is_no_change_in_the_window() =>
+        Changes(
+            Temp(From - Minute, From + Hour, 2.0),
+            Temp(From, From + Hour, 2.0, device: "service"),
+            Temp(At(0, 2), At(0, 3), 2.0)).Should().Be(1);
+
     [Fact]
     public void A_rise_a_carb_entry_announced_is_not_unannounced()
     {
@@ -152,6 +188,26 @@ public class WrappedLoopTests
         result.Changes.Should().Equal(new WrappedLoopChange(60, true), new WrappedLoopChange(240, false), new WrappedLoopChange(300, true));
         result.Trace.Should().HaveCount(WrappedLoop.NightTracePoints).And.OnlyContain(v => v == 120);
         result.WakeMgdl.Should().Be(120);
+    }
+
+    [Fact]
+    public void Copies_from_a_second_device_do_not_make_a_night_the_busiest()
+    {
+        var (temps, doses) = NightChanges();
+        foreach (var minute in new[] { 0, 40 })
+        {
+            temps.Add(Temp(At(0, 22, minute), At(0, 22, minute + 15), 2.0, scheduled: null));
+            temps.Add(Temp(At(0, 22, minute + 1), At(0, 22, minute + 16), 2.0, device: "service"));
+        }
+        doses.Add(Automatic(At(2, 4), 0.3));
+
+        WrappedLoop.BusyNight(temps, doses, Flat(NightsFrom, NightsTo, 120), TimeZoneInfo.Utc, NightsFrom, NightsTo)!
+            .Date.Should().Be(new DateOnly(2026, 3, 3), "five records of the night before are three changes");
+
+        var night = WrappedLoop.BusyNight(temps, [], Flat(NightsFrom, NightsTo, 120), TimeZoneInfo.Utc, NightsFrom, NightsTo)!;
+        night.Changes.Should().Equal(
+            [new WrappedLoopChange(0, true), new WrappedLoopChange(40, true), new WrappedLoopChange(90, true)],
+            "the copy that knows the rate it replaced says that it gave more");
     }
 
     [Fact]
