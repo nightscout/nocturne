@@ -1773,10 +1773,15 @@ leaves the excursion open, and an evaluation reads only rules that are on. The b
 (`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
 with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
 was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
-lock, is still off: a rule turned on again before it keeps its excursion. A delete removes the excursion with
-the rule, so the excursion of a rule that is deleted is closed first, whether the rule is on or off. When
+lock, is still off: a rule turned on again before it keeps its excursion. When
 another process moves the rule between active and hysteresis as it is closed, the close is decided again.
-An excursion that opens between that close and the delete is still removed without a close.
+
+A delete removes the excursion with the rule, so the excursion of a rule that is deleted is closed
+first, whether the rule is on or off. The delete then takes the rule's transition lock, holds it to
+its commit and reads the excursions again. While one is open, or its close is not finished, it lets
+the lock go and closes again; after five closes it fails and the rule stays. While an alert is being
+sent it waits, for at most 5 seconds, so that the send finds the excursion ended and tells the
+clients. An evaluation that waited for the lock finds no rule and opens nothing.
 
 ### 6.3 Re-arm after auto-resolve
 
