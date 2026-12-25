@@ -18,8 +18,8 @@ import {
 import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
 /**
- * Whether `err` is the body of a declared OAuth error, which the generated client throws as it is. It
- * has no status, so {@link deviceCodeRetryMessage} would read the refusal as an outage.
+ * Whether `err` is the body of a declared OAuth error, which the generated client throws as it is.
+ * It has no status, so {@link deviceCodeRetryMessage} would read the refusal as an outage.
  */
 function isOAuthRefusal(err: unknown): boolean {
   return !!err && typeof err === "object" && "error" in err && typeof err.error === "string";
