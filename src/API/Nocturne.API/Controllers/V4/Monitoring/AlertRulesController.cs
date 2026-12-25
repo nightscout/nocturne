@@ -530,9 +530,7 @@ public class AlertRulesController : ControllerBase
             if (referencing.Count > 0)
                 return Conflict(new ReferencingRulesResponse(referencing));
 
-            // AlertRuleRetirement's remarks: a delete closes first. An abort here leaves the rule in
-            // place with its excursion closed.
-            await _retirement.CloseAsync([id], _tenantAccessor.TenantId, token);
+            await _retirement.CloseForDeleteAsync(unit, [id], token);
 
             if (!await rules.DeleteAsync(id, token))
                 return NotFound();

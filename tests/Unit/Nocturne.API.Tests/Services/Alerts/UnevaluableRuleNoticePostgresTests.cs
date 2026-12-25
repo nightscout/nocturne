@@ -197,6 +197,13 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             await db.SaveChangesAsync();
         }
 
+        /// <summary>Closes the rule as a delete does, short of removing it, so what it wrote can be read.</summary>
+        public async Task CloseForDeleteAsync(AlertRuleRetirement retirement)
+        {
+            await using var unit = await DbUnitOfWork.OpenAsync(new SuppliedContextFactory(Context));
+            await unit.CommitAsync(ct => retirement.CloseForDeleteAsync(unit, [RuleId], ct));
+        }
+
         public AlertRuleSnapshot Rule(string body, AlertRuleSeverity severity = AlertRuleSeverity.Warning, Guid? id = null) =>
             new(id ?? RuleId, Tenant, "Urgent Low", AlertConditionType.Threshold, body,
                 severity, "{}", 0, false, null);
@@ -918,19 +925,22 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         run.VerifyResolved(notice, ExcursionCloseReason.Manual);
     }
 
-    [Fact]
-    public async Task Retiring_the_rule_by_disabling_or_deleting_it_resolves_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retiring_the_rule_by_disabling_or_deleting_it_resolves_it(bool delete)
     {
         var run = await SeedAsync();
         await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
         var notice = (await run.StandingAsync()).Single();
         var tracker = new Mock<IExcursionTracker>();
-        tracker
-            .Setup(t => t.ForceCloseAsync(run.RuleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
+        tracker.SetReturnsDefault(Task.FromResult(new ExcursionTransition(ExcursionTransitionType.None)));
 
-        await new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(), Mock.Of<IAlertSupersessionCheck>())
-            .CloseAsync([run.RuleId], run.Tenant, CancellationToken.None);
+        var retirement = new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(), Mock.Of<IAlertSupersessionCheck>());
+        if (delete)
+            await run.CloseForDeleteAsync(retirement);
+        else
+            await retirement.CloseDisabledAsync([run.RuleId], run.Tenant, CancellationToken.None);
 
         run.VerifyResolved(notice, ExcursionCloseReason.RuleDisabled);
         (await run.StandingAsync()).Should().BeEmpty();
@@ -943,13 +953,11 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         var run = await SeedAsync();
         var log = new ConditionVersionLog();
         var tracker = new Mock<IExcursionTracker>();
-        tracker
-            .Setup(t => t.ForceCloseAsync(run.RuleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
+        tracker.SetReturnsDefault(Task.FromResult(new ExcursionTransition(ExcursionTransitionType.None)));
 
         await run.CheckAsync(run.Process(log), Enabled(run.Rule(Broken)), CancellationToken.None);
         await new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(log), Mock.Of<IAlertSupersessionCheck>())
-            .CloseAsync([run.RuleId], run.Tenant, CancellationToken.None);
+            .CloseDisabledAsync([run.RuleId], run.Tenant, CancellationToken.None);
         await run.CheckAsync(run.Process(log), Enabled(run.Rule(Broken)), CancellationToken.None);
 
         run.VerifySent(Times.Exactly(2));
