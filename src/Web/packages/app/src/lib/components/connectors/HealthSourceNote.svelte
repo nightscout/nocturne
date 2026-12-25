@@ -7,6 +7,7 @@
     healthSourceName,
     healthSourceQuery,
     healthSourceScopes,
+    healthSourceWriteScope,
     preferredSource,
     type HealthSourceMetric,
   } from "#lib/components/settings/health-sources.svelte.js";
@@ -35,18 +36,18 @@
 
 {#if shared.length > 0}
   <div class="space-y-2 rounded-lg border p-4 text-sm" data-testid="health-source-note">
-    <p>
-      More than one source sends this data. Each day shows one source, and this one comes first:
-    </p>
+    <p>More than one source sent this data. Each day shows one source, and this one comes first:</p>
     <ul class="list-disc space-y-1 pl-5">
       {#each shared as { metric, preferred } (metric)}
         <li>{healthMetricLabel(metric)}: {healthSourceName(preferred.dataSource)}</li>
       {/each}
     </ul>
-    <p>
-      <a class="underline" href={resolve("/(authenticated)/settings/data-quality")}>
-        Choose the source in Data quality
-      </a>
-    </p>
+    {#if satisfiesScope(page.data.effectivePermissions ?? [], healthSourceWriteScope)}
+      <p>
+        <a class="underline" href={resolve("/(authenticated)/settings/data-quality")}>
+          Choose the source in Data quality
+        </a>
+      </p>
+    {/if}
   </div>
 {/if}

@@ -23,8 +23,8 @@ import HealthSourceNote from "./HealthSourceNote.svelte";
 
 const both: HealthSourceList = {
   sources: [
-    { dataSource: "google", counts: true, isPreferred: true },
-    { dataSource: "glooko", counts: true },
+    { dataSource: "google-health-connector", counts: true, isPreferred: true },
+    { dataSource: "glooko-connector", counts: true },
   ],
 };
 
@@ -32,19 +32,30 @@ describe("HealthSourceNote", () => {
   beforeEach(() => {
     pageState.data = { effectivePermissions: ["*"] };
     lists.steps = both;
-    lists.heartRate = { sources: [{ dataSource: "glooko", counts: true, isPreferred: true }] };
+    lists.heartRate = {
+      sources: [{ dataSource: "glooko-connector", counts: true, isPreferred: true }],
+    };
   });
 
   it("names the source in use where the connector is one of several, and links to the choice", async () => {
-    await render(HealthSourceNote, { dataSource: "glooko" });
+    await render(HealthSourceNote, { dataSource: "glooko-connector" });
     const note = page.getByTestId("health-source-note");
-    await expect.element(note.getByRole("listitem")).toHaveTextContent("Steps: Google");
+    await expect
+      .element(note.getByRole("listitem"))
+      .toHaveTextContent("Steps: Google Health Connector");
     await expect.element(note.getByRole("link")).toHaveAttribute("href", "/settings/data-quality");
   });
 
+  it("names the source without the link to a member who cannot change it", async () => {
+    pageState.data = { effectivePermissions: ["stepcount.read"] };
+    await render(HealthSourceNote, { dataSource: "glooko-connector" });
+    await expect.element(page.getByTestId("health-source-note")).toBeVisible();
+    await expect.element(page.getByRole("link")).not.toBeInTheDocument();
+  });
+
   it.each([
-    ["a connector that sent none of it", "oura", ["*"]],
-    ["a member who cannot read it", "glooko", ["glucose.read"]],
+    ["a connector that sent none of it", "oura-connector", ["*"]],
+    ["a member who cannot read it", "glooko-connector", ["glucose.read"]],
   ])("shows nothing for %s", async (_, dataSource, effectivePermissions) => {
     pageState.data = { effectivePermissions };
     await render(HealthSourceNote, { dataSource });

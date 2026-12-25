@@ -11,6 +11,9 @@ export const healthSourceScopes: Record<HealthSourceMetric, string> = {
   heartRate: "heartrate.read",
 };
 
+/** What saving any of the interface settings takes. */
+export const healthSourceWriteScope = "alerts.readwrite";
+
 export function healthSourceQuery(metric: HealthSourceMetric) {
   return metric === "steps" ? getStepCountSources() : getHeartRateSources();
 }

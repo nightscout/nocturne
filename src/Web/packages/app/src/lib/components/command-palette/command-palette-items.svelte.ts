@@ -130,7 +130,7 @@ const ENGLISH_PALETTE_KEYWORDS = {
     "integrations",
     "alerts",
   ],
-  settingsDataQuality: ["data quality", "gaps", "thresholds"],
+  settingsDataQuality: ["data quality", "gaps", "thresholds", "steps", "heart rate", "source"],
   settingsTherapy: ["therapy", "treatment", "insulin type"],
   settingsPatient: ["patient", "demographic", "details", "target group", "consensus"],
   settingsSharingPrivacy: [
@@ -234,7 +234,7 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
       "alerts",
     ],
     // @wc-include
-    settingsDataQuality: ["data quality", "gaps", "thresholds"],
+    settingsDataQuality: ["data quality", "gaps", "thresholds", "steps", "heart rate", "source"],
     // @wc-include
     settingsTherapy: ["therapy", "treatment", "insulin type"],
     // @wc-include
