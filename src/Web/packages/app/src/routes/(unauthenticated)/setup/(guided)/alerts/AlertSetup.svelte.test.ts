@@ -663,7 +663,7 @@ describe("alerts guided page", () => {
       await vi.waitFor(() => expect(api.save).toHaveBeenCalledOnce());
     });
 
-    it("says that some alerts go elsewhere when the test does not finish the setup", async () => {
+    it("says why the setup is not complete when the test does not finish it", async () => {
       api.confirm.mockImplementation(() =>
         status({
           saved: true,

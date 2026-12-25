@@ -34,7 +34,7 @@ public enum AlertThresholdSource
 }
 
 /// <param name="Kind">Which starter alert the rule is.</param>
-/// <param name="RuleId">Null until the starter rules are first saved.</param>
+/// <param name="RuleId">Null when there is no such rule: not saved yet, or deleted since.</param>
 /// <param name="IsEnabled">Whether the rule is on; before any starter rule is saved, whether it starts on. A rule deleted since is off.</param>
 /// <param name="Threshold">
 /// In <see cref="AlertSetupStatus.GlucoseUnits"/>; null for <see cref="StarterAlertKind.NoReadings"/> and when
