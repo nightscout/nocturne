@@ -4,6 +4,8 @@ import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
 
+const aps = vi.hoisted(() => ({ sensitivityRatio: undefined as number | undefined }));
+
 vi.mock("#lib/api/generated/apsSnapshots.generated.remote.js", () => ({
   getAll: vi.fn(() =>
     remoteQuery(() => ({
@@ -14,6 +16,7 @@ vi.mock("#lib/api/generated/apsSnapshots.generated.remote.js", () => ({
           currentBg: 185,
           eventualBg: 150,
           targetBg: 99,
+          sensitivityRatio: aps.sensitivityRatio,
         },
       ],
     }))
@@ -54,14 +57,50 @@ describe("inspection dialogs in the chart's units", () => {
       glucoseValue: 120,
       glucoseColor: "green",
       previousGlucoseValue: 102,
+      minutesSincePrevious: 15,
       hasDeliveryContext: false,
       hasTreatmentContext: false,
     });
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("6.7", { exact: true })).toBeVisible();
-    await expect.element(dialog.getByText("+1.0 mmol/L")).toBeVisible();
+    await expect.element(dialog.getByText("+1.0 mmol/L in 15 min")).toBeVisible();
     await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
+  });
+
+  it("says that there is no reading, with no value and no range, and shows what else is known", async () => {
+    await render(GlucoseInspectionDialog, {
+      ...shared,
+      iob: 1.5,
+      hasDeliveryContext: false,
+      hasTreatmentContext: false,
+    });
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("No glucose reading at this time")).toBeVisible();
+    await expect.element(dialog.getByText("1.5 U")).toBeVisible();
+    await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
+    await expect.element(dialog.getByText(/^(Low|High|In range)$/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [1.2, "+20% (less sensitive)"],
+    [0.8, "-20% (more sensitive)"],
+    [1, "0% (nominal)"],
+  ])("words the loop's sensitivity ratio %d as %s", async (ratio, words) => {
+    aps.sensitivityRatio = ratio;
+    try {
+      await render(DeliveryInspectionDialog, {
+        ...shared,
+        isStaleBasal: false,
+        hasGlucoseContext: false,
+        hasTreatmentContext: false,
+      });
+
+      await expect.element(page.getByRole("dialog").getByText(words)).toBeVisible();
+    } finally {
+      aps.sensitivityRatio = undefined;
+    }
   });
 
   it("writes the reading and its range in the range's text grade, and tints the badge with its fill", async () => {
@@ -172,6 +211,60 @@ describe("inspection dialogs in the chart's units", () => {
 
     await expect.element(page.getByRole("dialog").getByText("150 mg/dL")).toBeVisible();
   });
+});
+
+describe("treatment inspection dialog recommendation", () => {
+  const labels = ["Recommended", "Recommended for carbs", "Recommended for correction"];
+
+  it.each([
+    [
+      "the whole alone when it is known",
+      {
+        insulinRecommendation: 3.5,
+        insulinRecommendationForCarbs: 3,
+        insulinRecommendationForCorrection: 0.5,
+      },
+      { Recommended: "3.50 U" },
+    ],
+    [
+      "the carb part under its own name",
+      { insulinRecommendationForCarbs: 4 },
+      { "Recommended for carbs": "4.00 U" },
+    ],
+    [
+      "the correction part under its own name",
+      { insulinRecommendationForCorrection: -0.5 },
+      { "Recommended for correction": "-0.50 U" },
+    ],
+    [
+      "both parts, and no sum of them, when a client gave no whole",
+      { insulinRecommendationForCarbs: 3, insulinRecommendationForCorrection: 0.5 },
+      { "Recommended for carbs": "3.00 U", "Recommended for correction": "0.50 U" },
+    ],
+    ["nothing when nothing is known", { insulinProgrammed: 7 }, {}],
+  ] as [string, object, Record<string, string>][])(
+    "shows %s",
+    async (_name, calculation, shown) => {
+      vi.mocked(getBolusCalculations).mockReturnValueOnce(
+        remoteQuery(() => ({ data: [{ carbInput: 41, ...calculation }] })) as never
+      );
+      await render(TreatmentInspectionDialog, {
+        ...shared,
+        bolusInsulin: 2,
+        hasGlucoseContext: false,
+        hasDeliveryContext: false,
+      });
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("41 g")).toBeVisible();
+      for (const label of labels) {
+        const row = dialog.getByText(label, { exact: true });
+        expect(row.elements()).toHaveLength(label in shown ? 1 : 0);
+        if (label in shown)
+          expect(row.element().nextElementSibling?.textContent?.trim()).toBe(shown[label]);
+      }
+    }
+  );
 });
 
 describe("treatment inspection dialog meal period", () => {

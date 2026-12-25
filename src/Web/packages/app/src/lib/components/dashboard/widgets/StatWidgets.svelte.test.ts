@@ -37,7 +37,8 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 }));
 
 import { afterHydration } from "#lib/utils/after-hydration.js";
-import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
+import { openDocument, silentPulse } from "#lib/test-utils/document-pulse.js";
+import { ARRIVAL_LIMIT_MS, type DocumentPulse } from "#lib/utils/served-with-document.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
 import TirChartWidget from "./TirChartWidget.svelte";
@@ -111,8 +112,12 @@ describe("stat widgets", () => {
   });
 
   describe("in a document that came with statistics", () => {
-    const show = async (served: unknown, servedAt = Date.now()) => {
-      pageState.data = { statistics: served, servedAt };
+    const show = async (
+      served: unknown,
+      servedAt = Date.now(),
+      pulse: DocumentPulse = silentPulse
+    ) => {
+      pageState.data = { statistics: served, servedAt, pulse };
       await render(WidgetContainerHarness, { props: { component: TddWidget, wide: true } });
     };
     const total = () => page.getByText("40.0", { exact: true });
@@ -156,6 +161,20 @@ describe("stat widgets", () => {
         await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS);
 
         expect(statistics.reads).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not read them while the server says that it still does", async () => {
+      await new Promise<void>((resolve) => afterHydration(resolve));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { pulse, outlastLimit } = openDocument();
+        await show(new Promise(() => {}), Date.now(), pulse);
+        await outlastLimit();
+
+        expect(statistics.reads).toBe(0);
       } finally {
         vi.useRealTimers();
       }
@@ -246,6 +265,25 @@ describe("stat widgets", () => {
     statistics.resolve(missing);
 
     await expect.element(page.getByText("Basal schedule missing for 6 h")).toBeVisible();
+  });
+
+  it.each([
+    ["very high", { veryHigh: 100 }, "Above 100%"],
+    ["very low", { veryLow: 100 }, "Below 100%"],
+  ])("Time in range shows its figures when every reading was %s", async (_name, part, shown) => {
+    await page.viewport(1440, 900);
+    const out = structuredClone(stats);
+    const percentages = { veryLow: 0, low: 0, target: 0, high: 0, veryHigh: 0, ...part };
+    out.lastDay.analytics.timeInRange.percentages = percentages;
+    out.last90Days.analytics.timeInRange.percentages = percentages;
+    await render(TirChartWidget);
+    statistics.resolve(out);
+
+    await expect.element(page.getByText("0%", { exact: true }).last()).toBeVisible();
+    await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Last 24h" }).click();
+    await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
+    expect(page.getByText(/No (90-day )?data available/).elements()).toHaveLength(0);
   });
 
   it("Total Daily Dose shows an Auto row only for accounts with automatic boluses", async () => {

@@ -15,6 +15,7 @@ import {
 } from "@nocturne/api-client";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import PeopleRoster, { FIRST_ROWS } from "./PeopleRoster.svelte";
+import { readServerClock } from "#lib/stores/server-clock.svelte.js";
 import { makePerson, minutesAgo } from "./people-fixtures.js";
 import { aClickReaches } from "./roster-clicks.js";
 
@@ -318,6 +319,28 @@ describe("a person's row", () => {
     expect(row().getByText("401").elements()).toHaveLength(0);
     expect(row().getByRole("img", { name: "stable" }).elements()).toHaveLength(0);
     expect(row().getByTestId("bg-unit").elements()).toHaveLength(0);
+  });
+
+  it("shows no value, unit or trend for a newest reading without a value", async () => {
+    const latest = { ...makePerson().latest!, mgdl: 0 };
+    await renderOne({ latest, status: GlucoseStatus.UrgentLow });
+
+    await expect.element(row().getByText("—", { exact: true }).first()).toBeVisible();
+    expect(row().getByText("0", { exact: true }).elements()).toHaveLength(0);
+    expect(row().getByTestId("bg-unit").elements()).toHaveLength(0);
+    expect(row().getByRole("img", { name: "stable" }).elements()).toHaveLength(0);
+  });
+
+  it("states the age by the server's clock on a device that is 10 minutes slow", async () => {
+    const asked = Date.now();
+    readServerClock(asked + 10 * 60_000, asked);
+    try {
+      await renderOne({ status: GlucoseStatus.Stale, lastReadingAt: minutesAgo(10) });
+
+      await expect.element(row().getByTestId("reading-age")).toMatchTextContent(/20\s*m/);
+    } finally {
+      readServerClock(Date.now(), Date.now());
+    }
   });
 
   it("states the age of a reading that is not current beside its value", async () => {

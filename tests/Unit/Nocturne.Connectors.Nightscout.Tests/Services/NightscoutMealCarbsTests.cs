@@ -49,6 +49,24 @@ public class NightscoutMealCarbsTests
         document["carbs"] = 30;
     }
 
+    [Fact]
+    public async Task A_find_of_every_document_of_a_meal_that_fails_does_not_make_the_carbs_gone()
+    {
+        const string sentAs = "0198c2a4-9999-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness { OtherIds = [sentAs] };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d => { Carbs(d); d["identifier"] = sentAs; });
+        for (var i = 0; i < 14; i++)
+            harness.Upstream.Add($"65f1a2b3c4d5e6f7a8b9{i:x4}", MealAt.AddDays(-5).AddSeconds(i + 1), d =>
+            {
+                d["eventType"] = "Correction Bolus";
+                d["insulin"] = 1;
+                d["identifier"] = sentAs;
+            });
+        harness.Upstream.FailsWithBadGateway = q => q.Contains("find[identifier]") && !q.Contains("count=10&");
+        await harness.SyncAsync();
+        harness.Answers.Should().Equal(true);
+    }
+
     [Theory]
     [InlineData(ObjectIdKey, "_id")]
     [InlineData(UuidKey, "_id")]
@@ -118,6 +136,40 @@ public class NightscoutMealCarbsTests
         await harness.SyncAsync();
 
         harness.Answers.Should().Equal(true);
+    }
+
+    /// <summary>
+    /// The newest documents come first, so the one with the carbs is served last. Of a thousand and more, which one
+    /// answer can leave out, the carbs are not taken as gone.
+    /// </summary>
+    [Theory]
+    [InlineData(9, true, 1)]
+    [InlineData(14, true, 2)]
+    [InlineData(1000, true, 2)]
+    [InlineData(9, false, 1)]
+    [InlineData(14, false, 2)]
+    public async Task Carbs_of_a_meal_in_more_documents_than_a_find_asks_for_are_not_taken_as_gone(int boluses, bool held, int finds)
+    {
+        const string sentAs = "0198c2a4-9999-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness { OtherIds = [sentAs] };
+        if (held)
+            harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d =>
+            {
+                Carbs(d);
+                d["identifier"] = sentAs;
+            });
+        for (var i = 0; i < boluses; i++)
+            harness.Upstream.Add($"65f1a2b3c4d5e6f7a8b9{i:x4}", MealAt.AddDays(-5).AddSeconds(i + 1), d =>
+            {
+                d["eventType"] = "Correction Bolus";
+                d["insulin"] = 1;
+                d["identifier"] = sentAs;
+            });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(held);
+        harness.Upstream.IdReads.Count(q => q.Contains("find[identifier]")).Should().Be(finds);
     }
 
     [Theory]

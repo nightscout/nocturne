@@ -47,8 +47,8 @@ internal sealed record AnswerDecision(bool Ended, bool Renotify, DateTime? Watch
 /// <param name="Transition">The decision's transition with the host's excursion id.</param>
 /// <param name="AutoResolve">The auto-resolve close, when the same evaluation closed an excursion.</param>
 /// <param name="StateMoved">
-/// Nothing was written because the stored state the decision read has changed without a transition, so
-/// the caller decides again (<see cref="ExcursionTransitionWriter.UntilStateStandsAsync"/>).
+/// Nothing was written because the stored state the decision read has changed, and no other process made
+/// this decision, so the caller decides again (<see cref="ExcursionTransitionWriter.UntilStateStandsAsync"/>).
 /// </param>
 internal sealed record ExcursionWrite(
     ExcursionTransition Transition, ExcursionTransition? AutoResolve, bool StateMoved = false);
@@ -113,6 +113,11 @@ internal static class ExcursionTransitionWriter
     /// which could lose an opening, but reported (<see cref="ExcursionWrite.StateMoved"/>) for the caller
     /// to evaluate again. The smart snooze's timers are left out of the comparison, since no decision
     /// written here reads them.
+    /// </para>
+    /// <para>
+    /// A close with no <paramref name="decidedAgainst"/> is reported the same way after a transition that
+    /// left the same excursion open, a move between active and hysteresis: that process did not make the
+    /// close, and a rule deleted next would take the open excursion with it.
     /// </para>
     /// <para>
     /// A dropped decision drops its <paramref name="timerOps"/> too. They were made against the same
@@ -312,6 +317,14 @@ internal static class ExcursionTransitionWriter
         var current = await repository.GetTrackerStateAsync(ruleId, ct);
         if (Transitioned(current, prior))
         {
+            if (decision.Type == ExcursionTransitionType.ExcursionClosed && decidedAgainst is null
+                && current?.ActiveExcursionId is { } open && open == prior?.ActiveExcursionId)
+            {
+                logger.LogInformation(
+                    "Alert rule {AlertRuleId} moved between active and hysteresis since its state was read; its close is decided again",
+                    ruleId);
+                return Written.Dropped(stateMoved: true);
+            }
             logger.LogInformation(
                 "Tracker state of alert rule {AlertRuleId} changed since it was read; its transition was decided elsewhere",
                 ruleId);

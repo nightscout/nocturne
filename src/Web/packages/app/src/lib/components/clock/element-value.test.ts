@@ -31,6 +31,7 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
 }));
 
 const { renderClockElementValue } = await import("./element-value");
+const { readServerClock } = await import("#lib/stores/server-clock.svelte.js");
 const store = await import("#lib/stores/appearance-store.svelte.js");
 
 const now = new Date(2026, 11, 31, 14, 5);
@@ -90,6 +91,23 @@ const faceData: ClockFaceData = {
 };
 
 describe("renderClockElementValue", () => {
+  it("takes the reading's age by the server's clock, and the time by the device's", () => {
+    const serverAhead = (ms: number) => {
+      const asked = Date.now();
+      readServerClock(asked + ms, asked);
+    };
+    const age = render(el({ type: "age" }));
+    const time = render(el({ type: "time" }));
+    serverAhead(10 * 60_000);
+    try {
+      const lastUpdated = glucose.lastUpdated + 10 * 60_000;
+      expect(render(el({ type: "age" }), mgdl12, { ...glucose, lastUpdated })).toBe(age);
+      expect(render(el({ type: "time" }))).toBe(time);
+    } finally {
+      serverAhead(0);
+    }
+  });
+
   it("shows a mmol, 24 hour face in mmol/L and 24 hour time to a viewer with no preferences", () => {
     asViewer("mg/dl", "12", () => {
       expect(render(el({ type: "sg" }), mmol24)).toBe("6.7 mmol/L");
