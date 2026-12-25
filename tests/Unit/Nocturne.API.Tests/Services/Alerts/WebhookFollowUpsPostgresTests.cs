@@ -125,7 +125,17 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
         var alert = await AlertAsync(Asking());
         await EndAsync(alert);
 
-        await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => FollowUps().ResolvedAsync(alert.Excursion)));
+        // Both stand between their read and their mark, unless one waits for the other before it reads.
+        await using var holder = new NpgsqlConnection(database.MigratorConnectionString);
+        await holder.OpenAsync();
+        await holder.PinTenantAsync(_tenant);
+        await using var hold = await holder.BeginTransactionAsync();
+        (await holder.ExecuteAsync("UPDATE alert_deliveries SET retry_count = 0")).Should().Be(1);
+        var closes = Task.WhenAll(FollowUps().ResolvedAsync(alert.Excursion), FollowUps().ResolvedAsync(alert.Excursion));
+        for (var waited = 0; waited < 100 && await holder.ScalarAsync<long>("SELECT count(*) FROM pg_locks WHERE NOT granted") < 2; waited++)
+            await Task.Delay(100);
+        await hold.CommitAsync();
+        await closes;
 
         (await ToldAsync()).Should().ContainSingle();
     }
