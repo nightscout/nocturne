@@ -11,6 +11,7 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 /// The Helm chart has no gateway: its Ingress splits the paths between the API and the web app, and the
 /// split has to be the one of the gateway in the Compose bundle.
 /// </summary>
+[Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
 public class HelmIngressPathsTests
 {

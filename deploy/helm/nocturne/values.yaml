@@ -139,6 +139,8 @@ ingress:
   # nocturne.ingress.apiPaths in templates/_helpers.tpl).
   api:
     externalPath: ""            # one more path for the API, e.g. "/api"
+    pathType: Prefix            # ImplementationSpecific for an ingress-nginx that refuses
+                                # /.well-known (see the README, "Ingress")
   tls:
     enabled: false
     secretName: ""              # the certificate must cover every host; wildcards need DNS-01

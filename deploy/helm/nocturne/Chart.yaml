@@ -3,7 +3,7 @@ name: nocturne
 description: Nocturne — modern Nightscout for diabetes data, on Kubernetes.
 type: application
 # A release publishes the chart with its own version in both fields (helm-publish.yml).
-version: 0.1.0-alpha.12
+version: 0.1.0-alpha.13
 appVersion: "latest"
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/nightscout/nocturne

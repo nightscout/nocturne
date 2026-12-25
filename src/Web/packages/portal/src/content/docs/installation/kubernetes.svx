@@ -12,7 +12,11 @@ installSteps:
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import CodeBlock from '#lib/components/docs/CodeBlock.svelte';
+  import { docsSite } from '#lib/components/docs/site/site.svelte.js';
   import guideValues from '#lib/release/helm/guide-values.yaml?raw';
+
+  // The file's domain is the placeholder of the docs, in two parts so that the build leaves it alone.
+  const values = $derived(guideValues.replaceAll(['nocturne', 'example.com'].join('.'), docsSite.shown));
 </script>
 
 # Kubernetes
@@ -58,11 +62,16 @@ number, increase it.
 
 ## Step 2: Create the Secrets
 
-Put the administrator password of the database in `ADMIN_PASSWORD`. If the administrator
-is not `postgres`, change `admin-username` too.
+Run this command. Type the administrator password of the database and press Enter. The
+terminal shows nothing while you type.
 
 ```bash
 read -rs ADMIN_PASSWORD
+```
+
+Then create the Secrets. If the administrator is not `postgres`, change `admin-username`.
+
+```bash
 kubectl create namespace nocturne
 kubectl -n nocturne create secret generic nocturne-keys \
   --from-literal=instance-key="$(openssl rand -hex 32)" \
@@ -89,7 +98,7 @@ Copy these lines to a file with the name `my-values.yaml`. Change the domain, th
 of the database, the class of your ingress controller and the name of your certificate
 issuer.
 
-<CodeBlock code={guideValues} />
+<CodeBlock code={values} />
 
 If you do not use cert-manager, remove the `annotations` lines and put your certificate in
 the Secret `nocturne-tls`.
@@ -100,7 +109,7 @@ You do not list the three names. The chart makes them from `baseDomain`. If you 
 ## Step 4: Install
 
 ```bash
-helm install nocturne oci://ghcr.io/nightscout/charts/nocturne \
+helm upgrade --install nocturne oci://ghcr.io/nightscout/charts/nocturne \
   --namespace nocturne -f my-values.yaml
 ```
 
@@ -119,11 +128,14 @@ curl https://nocturne.example.com/api/v1/status.json
 
 Before your first site exists, the answer contains `"setupRequired":true`. This is correct.
 
-If a pod does not start, read its log:
+If Helm does not finish or a pod does not start, read the logs:
 
 ```bash
-kubectl -n nocturne logs deploy/nocturne-api
+kubectl -n nocturne logs -l app.kubernetes.io/instance=nocturne --all-containers --tail=50
 ```
+
+The usual cause is a wrong address or password of the database. Correct it, then run the same
+`helm` command again.
 
 ## Step 5: Create your first site
 
@@ -140,10 +152,10 @@ back on.
 ## Update
 
 A chart starts the Nocturne release that has the same version. Nocturne does not update by
-itself on Kubernetes. To install the newest release, run:
+itself on Kubernetes. To install the newest release, run the command from Step 4 again:
 
 ```bash
-helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne \
+helm upgrade --install nocturne oci://ghcr.io/nightscout/charts/nocturne \
   --namespace nocturne -f my-values.yaml
 ```
 

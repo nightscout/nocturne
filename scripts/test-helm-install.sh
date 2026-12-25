@@ -8,7 +8,7 @@
 #   - the base domain, a site and a share link answer over HTTPS, on a certificate for the three names
 #     of the Ingress and no others
 #   - the paths that the API serves itself reach it, and an app's OAuth form post is not refused
-#   - an upgrade finishes, and Nocturne answers again
+#   - chart 0.4.1 upgrades, with its old values and with the guide's, and keeps the host that it was given
 #
 # The images are :develop, which main publishes; NOCTURNE_TEST_TAG names another tag. It makes the
 # namespaces nocturne, databases and ingress, the class traefik and a cluster role, so it is meant for a
@@ -125,47 +125,68 @@ kubectl -n ingress wait --for=condition=ready pod/traefik --timeout=120s >/dev/n
 
 # --- Install and ask --------------------------------------------------------------
 
-deploy() { # install|upgrade
-  helm "$1" nocturne "$chart" -n nocturne -f "$values" --set externalDatabase.host=postgres.databases.svc \
-    --set api.image.tag="$tag" --set web.image.tag="$tag" --wait --timeout 6m >/dev/null || fail "helm $1 did not finish"
+deploy() { # chart, helm arguments
+  local source="$1"
+  shift
+  helm upgrade --install nocturne "$source" -n nocturne "$@" --set externalDatabase.host=postgres.databases.svc \
+    --set api.image.tag="$tag" --set web.image.tag="$tag" --wait --timeout 6m >/dev/null || fail "helm did not finish: $source $*"
 }
 reply="$work/reply"
-ask() { # host path, curl arguments: prints the status code
+ask() { # host path, curl arguments
   local host="$1" path="$2"
   shift 2
   curl -sS --noproxy '*' --max-time 20 --cacert "$work/tls.crt" --resolve "$host:$port:127.0.0.1" \
-    -o "$reply" -w '%{http_code}' "$@" "https://$host:$port$path"
+    -o "$reply" "$@" "https://$host:$port$path"
 }
-answers() { # host, text of the reply
-  local deadline=$((SECONDS + 60))
-  until ask "$1" /api/v1/status.json >/dev/null && grep -q "$2" "$reply"; do
-    ((SECONDS < deadline)) || { head -c 400 "$reply" >&2; fail "$1 does not answer"; }
+answers() { # text of the reply, host path, curl arguments
+  local expected="$1" deadline=$((SECONDS + 60))
+  shift
+  until ask "$@" && grep -q "$expected" "$reply"; do
+    ((SECONDS < deadline)) || { head -c 400 "$reply" >&2; fail "$1$2 does not answer with $expected"; }
     sleep 2
   done
 }
+status=/api/v1/status.json
 new_instance='"setupRequired":true'
 # The API's own answer for a site or a share link that does not exist.
 unknown_site='"title":"Not Found"'
 
-deploy install
 kubectl -n ingress port-forward pod/traefik "$port:8443" >/dev/null &
 forward=$!
-answers "$domain" "$new_instance"
-answers "anna.$domain" "$unknown_site"
-answers "token.share.$domain" "$unknown_site"
 
-names="$(kubectl -n nocturne get ingress nocturne -o 'jsonpath={.spec.tls[*].hosts[*]}')"
-[ "$names" = "$domain *.$domain *.share.$domain" ] || fail "the Ingress asks for a certificate for: $names"
+every_host_and_path_answers() {
+  answers "$new_instance" "$domain" "$status"
+  answers "$unknown_site" "anna.$domain" "$status"
+  answers "$unknown_site" "token.share.$domain" "$status"
+  answers '<!doctype html' "$domain" /setup
+  # The web app would answer the first three with a page, and refuse the last as a cross-site form.
+  answers "$new_instance" "$domain" /pebble
+  answers "$new_instance" "$domain" /.well-known/openid-configuration
+  answers "$new_instance" "$domain" /hubs/data/negotiate
+  answers "$new_instance" "$domain" /api/oauth/token -d grant_type=refresh_token
+  local names
+  names="$(kubectl -n nocturne get ingress nocturne -o 'jsonpath={.spec.tls[*].hosts[*]}')"
+  [ "$names" = "$domain *.$domain *.share.$domain" ] || fail "the Ingress asks for a certificate for: $names"
+}
 
-# The web app answers a path it does not know with a page.
-for path in /pebble /.well-known/openid-configuration /hubs/data/negotiate /api/auth/platform-access; do
-  code="$(ask "$domain" "$path")"
-  if grep -qi '<!doctype html' "$reply"; then fail "$path reaches the web app (status $code), not the API"; fi
-done
-code="$(ask "$domain" /api/oauth/token -d grant_type=refresh_token)"
-if grep -qi 'cross-site' "$reply"; then fail "the form post of an app to /api/oauth/token is refused (status $code)"; fi
+deploy "$chart" -f "$values"
+every_host_and_path_answers
 
-deploy upgrade
-answers "$domain" "$new_instance"
+# --- Upgrade from the last chart before this one ----------------------------------
 
-echo "OK: the guide's values install and upgrade Nocturne, and each of its hosts and API paths answers"
+# Chart 0.4.1 needs a host, and an account that exists before its bootstrap Job.
+helm uninstall nocturne -n nocturne --wait >/dev/null
+deploy "oci://ghcr.io/nightscout/charts/nocturne" --version 0.4.1 -f "$values" \
+  --set ingress.host="$domain" --set serviceAccount.create=false
+answers "$new_instance" "$domain" "$status"
+
+deploy "$chart" --reuse-values
+answers "$new_instance" "$domain" "$status"
+answers "$new_instance" "$domain" /pebble
+names="$(kubectl -n nocturne get ingress nocturne -o 'jsonpath={.spec.rules[*].host}')"
+[ "$names" = "$domain" ] || fail "an upgrade changed the hosts that the values name: $names"
+
+deploy "$chart" --reset-values -f "$values"
+every_host_and_path_answers
+
+echo "OK: the guide's values install Nocturne and upgrade chart 0.4.1, and each host and API path answers"

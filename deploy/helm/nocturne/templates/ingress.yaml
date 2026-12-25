@@ -30,7 +30,7 @@ spec:
         paths:
           {{- range $apiPaths }}
           - path: {{ . }}
-            pathType: Prefix
+            pathType: {{ $.Values.ingress.api.pathType | default "Prefix" }}
             backend:
               service:
                 name: {{ include "nocturne.api.fullname" $ }}

@@ -8,7 +8,7 @@ Helm chart for deploying [Nocturne](https://github.com/nightscout/nocturne) on K
 
 The [Kubernetes guide](https://getnocturne.dev/docs/installation/kubernetes) goes through a first install step by step. This file has the same steps and everything else.
 
-The chart is published to GitHub Container Registry as an OCI artifact. Each Nocturne release publishes a chart with the same version, and that chart starts that release: chart `0.5.0` starts Nocturne `0.5.0`. Versions such as `0.1.0-alpha.12` are development builds of the chart, which start the `latest` images.
+The chart is published to GitHub Container Registry as an OCI artifact. Each Nocturne release publishes a chart with the same version, and that chart starts that release: chart `0.5.0` starts Nocturne `0.5.0`. Versions such as `0.1.0-alpha.13` are development builds of the chart, which start the `latest` images.
 
 To install via Argo CD, point an Application at the published chart:
 
@@ -74,7 +74,13 @@ Choose the names before the first install. To change them later, stop the API an
 
 1. Create the database, as an administrator of the server: `CREATE DATABASE nocturne;`
 
-2. Create the Secrets. `ADMIN_PASSWORD` is the password of that administrator, here `postgres`:
+2. Put the password of that administrator, here `postgres`, in `ADMIN_PASSWORD`. Type it and press Enter; the terminal shows nothing:
+
+   ```bash
+   read -rs ADMIN_PASSWORD
+   ```
+
+   Then create the Secrets:
 
    ```bash
    kubectl create namespace nocturne
@@ -136,8 +142,14 @@ ingress:
 4. Install:
 
    ```bash
-   helm install nocturne oci://ghcr.io/nightscout/charts/nocturne \
+   helm upgrade --install nocturne oci://ghcr.io/nightscout/charts/nocturne \
      --namespace nocturne -f my-values.yaml
+   ```
+
+   If it does not finish, read the logs, correct the cause and run the same command again. The first pod is the bootstrap Job, which waits for the database and signs in to it:
+
+   ```bash
+   kubectl -n nocturne logs -l app.kubernetes.io/instance=nocturne --all-containers --tail=50
    ```
 
 ## Update
@@ -145,7 +157,7 @@ ingress:
 A chart starts the images of its own version, so an update is one command:
 
 ```bash
-helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne \
+helm upgrade --install nocturne oci://ghcr.io/nightscout/charts/nocturne \
   --namespace nocturne -f my-values.yaml
 ```
 
@@ -160,6 +172,8 @@ With `ingress.enabled: true` and neither `ingress.host` nor `ingress.hosts`, the
 `ingress.tls.secretName` names one certificate for all of the hosts. Certificate authorities issue wildcards only with a DNS-01 challenge, for which cert-manager needs access to your DNS provider.
 
 The web app gets every path except the ones that the API serves itself: `/.well-known`, `/api/auth/oidc`, `/api/auth/platform-access`, `/api/oauth`, `/hubs`, `/openapi`, `/pebble` and `/scalar`. If you do not use the chart's Ingress, route those to the `<release>-api` Service and the rest to `<release>-web`. Do not send all of `/api` to the API: chat bot webhooks under `/api` are served by the web app.
+
+Some versions of ingress-nginx, such as 1.12.0, 1.12.1 and 1.13.0, refuse a path with a dot: `path /.well-known cannot be used with pathType Prefix`. Update ingress-nginx, or set `ingress.api.pathType: ImplementationSpecific`, which ingress-nginx also reads as a prefix. Do not set it for a controller that reads such a path as an exact match, such as the AWS Load Balancer Controller.
 
 The API records the caller's address from the rightmost `X-Forwarded-For` entry, so the ingress controller must set or append it.
 
