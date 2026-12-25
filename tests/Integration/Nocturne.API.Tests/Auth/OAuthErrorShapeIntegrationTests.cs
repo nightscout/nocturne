@@ -110,16 +110,6 @@ public class OAuthErrorShapeIntegrationTests(ApiIntegrationTestFixture fixture, 
     }
 
     [Fact]
-    public async Task The_media_type_is_json_whatever_the_client_accepts()
-    {
-        using var client = CreateHttpClient(ServiceNames.NocturneApi);
-        client.DefaultRequestHeaders.Accept.ParseAdd("application/problem+json");
-
-        await ShouldBeInvalidRequestAsync(
-            await client.GetAsync("/api/oauth/client-info"), "Missing or invalid parameters: client_id.");
-    }
-
-    [Fact]
     public async Task A_token_request_with_no_grant_type_keeps_the_answer_of_the_action()
     {
         using var client = CreateHttpClient(ServiceNames.NocturneApi);

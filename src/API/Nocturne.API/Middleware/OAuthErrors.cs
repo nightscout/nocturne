@@ -26,10 +26,7 @@ internal sealed class OAuthErrors : IPostConfigureOptions<ApiBehaviorOptions>
     {
         Error = OAuthErrorCode.InvalidRequest,
         ErrorDescription = Describe(context),
-    })
-    {
-        ContentTypes = { "application/json" },
-    };
+    });
 
     /// <summary>What could not be read, without the binder's own words, which repeat the value and name the server's types.</summary>
     private static string Describe(ActionContext context)
