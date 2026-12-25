@@ -123,6 +123,24 @@ public class PeriodComparisonTests
             .ToDictionary(r => (string)r["metric"]!);
 
     [Fact]
+    public void A_figure_that_one_period_cannot_give_is_neither_better_nor_worse()
+    {
+        var a = Side(60, 160, 38);
+        a.Analysis.Analysis.GlycemicVariability!.MeanAmplitudeGlycemicExcursions = 80;
+
+        var rows = Rows(a, Side(70, 150, 34), treatments: false);
+
+        rows["mage"].Should().Contain(new Dictionary<string, object?>
+        {
+            ["a"] = 80.0,
+            ["b"] = null,
+            ["delta"] = null,
+            ["direction"] = null,
+            ["verdict"] = null,
+        });
+    }
+
+    [Fact]
     public void Each_figure_is_a_row_with_both_values_the_change_and_a_verdict_only_where_one_way_is_better()
     {
         var rows = Rows(Side(60, 160, 38), Side(70, 150, 34), treatments: false);

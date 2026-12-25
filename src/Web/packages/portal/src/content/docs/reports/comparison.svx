@@ -90,3 +90,5 @@ page, it shows the same comparison.
   you can compare two periods of different lengths. The number of days shows
   next to each period name.
 - If a period has no readings, its figures show **No data in this range**.
+- If a period has too few readings for a figure, that figure also shows **No
+  data in this range**, and the app shows no change for it.

@@ -47,6 +47,8 @@ day: how long you were in range, low and high.
   Your care team sets your own target. **Clinical details** shows the formula.
 - **Glucose stability** shows the **Standard deviation** and **MAGE** (mean
   amplitude of glycemic excursions). Lower values mean steadier glucose.
+  If your readings have no swing that is large enough to count, **MAGE** shows
+  a dash.
 
 ### Low and high events
 
