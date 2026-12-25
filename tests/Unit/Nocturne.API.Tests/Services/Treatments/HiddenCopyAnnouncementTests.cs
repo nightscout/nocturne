@@ -978,6 +978,77 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HistoryLeavesWhatReadsServeAsync(before, since);
     }
 
+    /// <summary>The app names its own upload. A patch says nothing of the carbs, and a whole document without them takes them out.</summary>
+    [Theory]
+    [InlineData("patch", 0, 24)]
+    [InlineData("patch", 15, 24)]
+    [InlineData("edit", 0, 0)]
+    [InlineData("delete", 0, 0)]
+    public async Task A_write_by_the_id_of_the_upload_reaches_its_hidden_carbs(string write, int minutes, double left)
+    {
+        await UploadAsync(Dose("Carb Correction", Pump));
+        var meal = Meal(OtherPump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        await MoveCarbsAsync(minutes);
+        await ReloadAsync();
+
+        if (write == "patch")
+            await Service.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+        else if (write == "edit")
+            await Service.UpdateTreatmentAsync(key, Resent(Dose("Correction Bolus", OtherPump), key));
+        else
+            await Service.DeleteTreatmentAsync(key);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(write switch { "patch" => 3, "edit" => 2.35, _ => 0 }, left);
+    }
+
+    /// <summary>Upstream holds the meal of the hidden bolus as one document, which reads serve nobody.</summary>
+    [Theory]
+    [InlineData("edit", 0)]
+    [InlineData("edit", 15)]
+    [InlineData("patch", 0)]
+    [InlineData("delete", 0)]
+    [InlineData("delete", 15)]
+    public async Task A_write_of_carbs_whose_bolus_is_hidden_sends_upstream_the_whole_meal(string write, int minutes)
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var meal = Meal(OtherPump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        await MoveCarbsAsync(minutes);
+        await ReloadAsync();
+        var carbs = (await ServedAsync()).Single(t => t.Carbs is not null).Id!;
+        _documents.Clear();
+
+        await WriteCarbsByAsync(write, MongoObjectId.FromGuid(Guid.Parse(carbs)), At + minutes * 60_000L);
+
+        var sent = _documents.Should().ContainSingle().Subject;
+        (sent.LegacyId, sent.Insulin, sent.Carbs).Should().Be((key, 2.35, write == "delete" ? null : 20.0));
+    }
+
+    /// <summary>The calculation is stored with the hidden bolus, and is served with the carbs of the same upload.</summary>
+    [Theory]
+    [MemberData(nameof(CarbWrites))]
+    public async Task A_write_of_carbs_beside_a_hidden_wizard_bolus_leaves_its_calculation(string write)
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var wizard = Dose("Bolus Wizard", Relay);
+        wizard.BloodGlucoseInput = 180;
+        await UploadAsync(wizard);
+        await ReloadAsync();
+        var carbs = (await ServedAsync()).Single(t => t.Carbs is not null).Id!;
+        await ReadsByIdServeWhatListsServeAsync();
+
+        await WriteCarbsByAsync(write, MongoObjectId.FromGuid(Guid.Parse(carbs)));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, write is "edit" or "send again" or "patch" ? 20 : 0);
+        await using var db = await _contexts.CreateAsync();
+        (await db.Boluses.AsNoTracking().CountAsync(), await db.BolusCalculations.AsNoTracking().CountAsync()).Should().Be((2, 1));
+    }
+
     /// <summary>
     /// Stores one bolus from two sources and carbs of the relay's, <paramref name="minutes"/> after it, and answers the
     /// ids lists serve the two treatments by.
