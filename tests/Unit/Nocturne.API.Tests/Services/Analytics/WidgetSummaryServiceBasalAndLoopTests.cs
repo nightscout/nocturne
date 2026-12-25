@@ -493,15 +493,19 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.HoldsUntilMills.Should().Be(NowMills + 20 * Minute);
     }
 
-    [Fact]
-    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnow()
+    [Theory]
+    [InlineData(TempBasalOrigin.ExtendedBolus, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnowAndNamedBesideIt(
+        TempBasalOrigin stored, bool isExtendedBolus)
     {
         Schedule("Default", (0, 0.8));
-        _temps.Add(Temp(10, 20, 2.5, TempBasalOrigin.ExtendedBolus));
+        _temps.Add(Temp(10, 20, 2.5, stored));
 
         var basal = (await SummaryAsync()).Basal!;
 
         basal.Origin.Should().Be(BasalDeliveryOrigin.Manual);
+        basal.IsExtendedBolus.Should().Be(isExtendedBolus);
         basal.Rate.Should().Be(2.5);
     }
 
