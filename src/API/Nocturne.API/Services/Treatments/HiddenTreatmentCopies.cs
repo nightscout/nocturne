@@ -23,8 +23,8 @@ internal sealed record LinkedCopies(
     /// <summary>The boluses and carbs it inserted, or whose dose or time it changed.</summary>
     public IReadOnlySet<Guid> Dosed { get; init; } = new HashSet<Guid>();
 
-    /// <summary>The boluses and carbs it deleted.</summary>
-    public IReadOnlyList<V4TreatmentChanges.Row> DeletedHalves { get; init; } = [];
+    /// <summary>The records it deleted that v1 and v3 serve as treatments, or in one.</summary>
+    public IReadOnlyList<V4TreatmentChanges.Row> DeletedRows { get; init; } = [];
 
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
@@ -43,7 +43,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _dosed = new();
     private readonly ConcurrentQueue<IV4Record> _resized = new();
 
-    private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedHalves = new();
+    private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedRows = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -59,8 +59,8 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
             Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
             Keep(_deletedCopies, change.DeletedCopies);
             Keep(_dosed, DosedBy(change));
-            foreach (var half in change.Deleted.Where(record => record is Bolus or CarbIntake).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
-                _deletedHalves.Enqueue(half);
+            foreach (var row in change.Deleted.Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
+                _deletedRows.Enqueue(row);
             var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
             foreach (var before in change.Vacated.OfType<IV4Record>())
             {
@@ -109,14 +109,14 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         DrainResized())
     {
         Dosed = Ids(Drain(_dosed)),
-        DeletedHalves = DrainHalves(),
+        DeletedRows = DrainDeleted(),
     };
 
-    private List<V4TreatmentChanges.Row> DrainHalves()
+    private List<V4TreatmentChanges.Row> DrainDeleted()
     {
         var taken = new List<V4TreatmentChanges.Row>();
-        while (_deletedHalves.TryDequeue(out var half))
-            taken.Add(half);
+        while (_deletedRows.TryDequeue(out var row))
+            taken.Add(row);
         return taken;
     }
 

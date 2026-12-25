@@ -1008,6 +1008,11 @@ export function conditionBody(condition: ConditionNode) {
   };
 }
 
+/** Whether Do Not Disturb leaves the rule alone. */
+export function passesDnd(rule: Pick<RuleEditorState, "severity" | "allowThroughDnd">): boolean {
+  return rule.severity === AlertRuleSeverity.Critical || rule.allowThroughDnd;
+}
+
 /**
  * Serialise the editor's {@link RuleEditorState} into the wire-format body shared by
  * {@link CreateAlertRuleRequest} and {@link UpdateAlertRuleRequest}.
@@ -1141,9 +1146,15 @@ export function renotifyIssue(
   return null;
 }
 
-/** Brings the repeat fields in line with what a save stored. */
-export function markRenotifySaved(state: RuleEditorState): void {
-  state.hasStoredRenotify = state.renotify !== null;
+/**
+ * Brings the fields that say what is stored in line with a save of `sent`: the state as it was when
+ * the save started, which `state` can have moved on from.
+ */
+export function markSaved(state: RuleEditorState, sent: RuleEditorState): void {
+  state.hasStoredRenotify = sent.renotify !== null;
+  state.hasStoredFreshnessBound = sent.glucoseFreshnessMinutes !== undefined;
+  state.clearGlucoseFreshness =
+    state.hasStoredFreshnessBound && state.glucoseFreshnessMinutes === undefined;
 }
 
 /**
@@ -1171,12 +1182,6 @@ export function toReplayRule(
       ? defaultGlucoseFreshnessMinutes
       : body.glucoseFreshnessMinutes,
   };
-}
-
-/** Brings the freshness fields in line with what a save stored. */
-export function markFreshnessSaved(state: RuleEditorState): void {
-  state.hasStoredFreshnessBound = state.glucoseFreshnessMinutes !== undefined;
-  state.clearGlucoseFreshness = false;
 }
 
 /** Why the rule's glucose freshness bound cannot be saved, or `null` when it can. */
@@ -1298,17 +1303,6 @@ export function validateChannels(channels: ChannelDef[]): string | null {
 // Existing client-config / schedule shapes (unchanged)
 // ---------------------------------------------------------------------------
 
-export interface AudioConfig {
-  enabled: boolean;
-  sound: string;
-  customSoundId: string | null;
-  ascending: boolean;
-  startVolume: number;
-  maxVolume: number;
-  ascendDurationSeconds: number;
-  repeatCount: number;
-}
-
 export interface VisualConfig {
   flashEnabled: boolean;
   flashColor: string;
@@ -1330,7 +1324,6 @@ export interface SnoozeConfig {
 }
 
 export interface ClientConfiguration {
-  audio: AudioConfig;
   visual: VisualConfig;
   snooze: SnoozeConfig;
 }
@@ -1435,16 +1428,6 @@ export interface RuleEditorState {
 
 export function defaultClientConfig(): ClientConfiguration {
   return {
-    audio: {
-      enabled: true,
-      sound: "alarm-default",
-      customSoundId: null,
-      ascending: false,
-      startVolume: 50,
-      maxVolume: 80,
-      ascendDurationSeconds: 30,
-      repeatCount: 2,
-    },
     visual: {
       flashEnabled: false,
       flashColor: "#ff0000",
@@ -1561,16 +1544,6 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
   const cc = r.clientConfiguration;
   const clientConfig: ClientConfiguration = cc
     ? {
-        audio: {
-          enabled: cc.audio?.enabled ?? true,
-          sound: cc.audio?.sound ?? "alarm-default",
-          customSoundId: cc.audio?.customSoundId ?? null,
-          ascending: cc.audio?.ascending ?? false,
-          startVolume: cc.audio?.startVolume ?? 50,
-          maxVolume: cc.audio?.maxVolume ?? 80,
-          ascendDurationSeconds: cc.audio?.ascendDurationSeconds ?? 30,
-          repeatCount: cc.audio?.repeatCount ?? 2,
-        },
         visual: {
           flashEnabled: cc.visual?.flashEnabled ?? false,
           flashColor: cc.visual?.flashColor ?? "#ff0000",

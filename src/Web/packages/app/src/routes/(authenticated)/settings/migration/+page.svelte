@@ -59,6 +59,7 @@
     MigrationPhase,
   } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { plural } from "#lib/utils/plural.js";
 
   // State
   let activeTab = $state("migrate");
@@ -811,6 +812,14 @@
                           {:else}
                             Ended: {formatMediumDateTime(job.completedAt)}
                           {/if}
+                        </p>
+                      {/if}
+                      {#if job.documentsFailed}
+                        <p class="text-sm text-warning">
+                          {plural(job.documentsFailed, [
+                            "# record could not be imported.",
+                            "# records could not be imported.",
+                          ])}
                         </p>
                       {/if}
                       {#if note}

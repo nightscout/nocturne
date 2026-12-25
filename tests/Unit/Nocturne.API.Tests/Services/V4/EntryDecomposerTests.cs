@@ -238,10 +238,9 @@ public class EntryDecomposerTests : IDisposable
     private EntryService NewEntryService(string id)
     {
         _context.ChangeTracker.Clear();
-        var projected = EntryProjection.FromSensorGlucose(
-            SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id)));
+        var stored = SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id));
         var store = new Mock<IEntryStore>();
-        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(projected, null));
+        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(EntryProjection.FromSensorGlucose(stored), stored, null));
         return new EntryService(store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
     }
 
@@ -381,7 +380,9 @@ public class EntryDecomposerTests : IDisposable
             Device = "dexcom-g6",
             App = "xDrip",
             DataSource = "dexcom-connector",
-            UtcOffset = -300
+            UtcOffset = -300,
+            Units = "mg/dl",
+            IsReadOnly = true,
         };
 
         // Act
@@ -402,6 +403,9 @@ public class EntryDecomposerTests : IDisposable
         cal.DataSource.Should().Be("dexcom-connector");
         cal.UtcOffset.Should().Be(-300);
         cal.CorrelationId.Should().Be(result.CorrelationId);
+        var served = EntryProjection.FromCalibration(cal);
+        served.Units.Should().Be("mg/dl");
+        served.IsReadOnly.Should().BeTrue();
     }
 
     #endregion

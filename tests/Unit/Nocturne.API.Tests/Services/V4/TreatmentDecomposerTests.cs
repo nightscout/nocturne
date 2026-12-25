@@ -3598,8 +3598,10 @@ public class TreatmentDecomposerTests : IDisposable
             written.Metadata![StateSpanMetadataExtensions.UploadedDurationKey].Should().Be(60.0);
     }
 
-    [Fact]
-    public async Task DecomposeAsync_TemporaryTargetCancel_CreatesSpanWithCancelledState()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30.0)]
+    public async Task DecomposeAsync_TemporaryTargetCancel_CreatesSpanWithCancelledState(double? duration)
     {
         // Arrange
         var treatment = new Treatment
@@ -3607,6 +3609,7 @@ public class TreatmentDecomposerTests : IDisposable
             Id = "temptarget-cancel-1",
             EventType = "Temporary Target Cancel",
             Mills = 1700000000000,
+            Duration = duration,
             EnteredBy = "AAPS"
         };
 

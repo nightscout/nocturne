@@ -94,13 +94,10 @@ public class NightscoutTreatmentWriteBackSink(
     /// </summary>
     protected override async Task<Treatment> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
     {
-        if (item.RecordId is not { } recordId
-            || await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is not { } pulled
-            || pulled == item.LegacyId)
-            return item;
-
+        // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        held.LegacyId = pulled;
+        if (item is { RecordId: { } recordId, StaysUnderItsId: false } && await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is { } pulled)
+            held.LegacyId = pulled;
         return held;
     }
 
@@ -113,39 +110,57 @@ public class NightscoutTreatmentWriteBackSink(
             : null;
 
     /// <remarks>
-    /// In that order, so a failure between the two leaves both documents, and the next edit removes the one left
-    /// behind. The exception is a document of the same time and event type under a string <c>_id</c>, as up to 15.0.6
+    /// In that order, so a failure between the two leaves both documents, and the next edit that absorbs the one left
+    /// behind removes it. The exception is a document of the same time and event type under a string <c>_id</c>, as up to 15.0.6
     /// a POST stores it, which is removed first: there a POST upserts onto it and is refused for the <c>_id</c> it
     /// would change. The identifier of a document cannot be changed
     /// instead, since from 15.0.7 a PUT finds the document to replace by the identifier it carries.
     /// </remarks>
-    public async Task AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default)
+    public async Task<bool> AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default)
     {
         if (NightscoutPull.IsUnderWay || await ResolveIfReadyAsync(ct) is not { } config)
-            return;
+            return false;
 
         treatment = await AsHeldUpstreamAsync(treatment, ct);
+        if (treatment is { StaysUnderItsId: true, LegacyId: { } ownKey })
+        {
+            if (await FindOwnAsync(config, ownKey, ct) is not { } own)
+                return false;
+            if (own.Count == 0)
+                return true;
+        }
+
         var absorbed = new List<UpstreamCopy>();
+        var splitCarbs = new List<IReadOnlyList<string>>();
         foreach (var key in absorbedKeys)
         {
             if (await FindOwnAsync(config, key, ct) is not { } held)
-                return;
+                return false;
             absorbed.AddRange(held.Where(copy => IsWritten(copy, key)));
+
+            var carbsForms = WriteBackCarbsForms(key);
+            if (await FindAsync(config, IdentifierQuery($"{Endpoint}.json", carbsForms), ct) is not { } split)
+                return false;
+            if (split.Count > 0)
+                splitCarbs.Add(carbsForms);
         }
 
         foreach (var copy in absorbed.Where(IsInItsWay).ToList())
         {
             if (!await RemoveAsync(config, copy, ct))
-                return;
+                return false;
             absorbed.Remove(copy);
         }
 
         if (!await SendUpdatedAsync(config, treatment, ct))
-            return;
+            return false;
 
         await AfterWrittenAsync(config, [treatment], ct);
         foreach (var copy in absorbed)
             await RemoveAsync(config, copy, ct);
+        foreach (var carbsForms in splitCarbs)
+            await RemoveAsync(config, carbsForms, ct);
+        return true;
 
         bool IsInItsWay(UpstreamCopy copy) =>
             copy.IsStringId && Mills(copy.CreatedAt) == treatment.Mills && copy.Read<Treatment>().EventType == treatment.EventType;
@@ -437,7 +452,7 @@ public class NightscoutTreatmentWriteBackSink(
         if (Preferred(copies, forms) is { } copy)
         {
             var identifier = copy.Identifier!;
-            await ReplacesAsync(edited, WriteBackFingerprint.Of(copy.Read<Treatment>()), ct);
+            await ReplacesAsync(edited, item, copy, ct);
             // A read serves an ObjectId as lowercase hex, so any other _id is a string.
             if (!MongoObjectId.IsObjectId(copy.Id))
                 return await PostAsync(config, item, copy, copy.Id, identifier, ct);
@@ -457,7 +472,7 @@ public class NightscoutTreatmentWriteBackSink(
             return false;
         if (byId.FirstOrDefault() is { } original)
         {
-            await ReplacesAsync(edited, WriteBackFingerprint.Of(original.Read<Treatment>()), ct);
+            await ReplacesAsync(edited, item, original, ct);
             return await PutAsync(config, item, original, key, original.Identifier, ct);
         }
 
@@ -467,12 +482,26 @@ public class NightscoutTreatmentWriteBackSink(
                 return false;
             if (byStringId.FirstOrDefault(c => LegacyIdCase.NamesUpstream(c.Id, legacyId)) is { } imported)
             {
-                await ReplacesAsync(edited, WriteBackFingerprint.Of(imported.Read<Treatment>()), ct);
+                await ReplacesAsync(edited, item, imported, ct);
                 return await PostAsync(config, item, imported, imported.Id, imported.Identifier ?? imported.Id, ct);
             }
         }
 
         return await SendCreateAsync(config, new[] { UpstreamIdentityJson.Payload(item, key, key) }, [item], null, ct);
+    }
+
+    /// <summary>
+    /// Notes that <paramref name="edited"/>, or its half <paramref name="item"/>, takes the place of
+    /// <paramref name="copy"/>, and gives both the values of it they would lose (<see cref="UploadedRest.TakeLost"/>), so
+    /// the fingerprint the rows keep is of the document as it goes.
+    /// </summary>
+    private Task ReplacesAsync(Treatment edited, Treatment item, UpstreamCopy copy, CancellationToken ct)
+    {
+        var replaced = copy.Read<Treatment>();
+        UploadedRest.TakeLost(item, replaced);
+        if (!ReferenceEquals(edited, item))
+            UploadedRest.TakeLost(edited, replaced);
+        return ReplacesAsync(edited, WriteBackFingerprint.Of(replaced), ct);
     }
 
     /// <summary>
