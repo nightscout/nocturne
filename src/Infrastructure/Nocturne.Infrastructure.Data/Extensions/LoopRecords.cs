@@ -305,7 +305,9 @@ public static class LoopRecords
                     copies.Add(record.RecordId);
             }
 
-            await MarkAsync<T>(db, [.. copies], LoopWithholding.Copy, ct, liveOnly: true);
+            // The whole group of each: two records of one source can start one together, and reads show either.
+            if (copies.Count > 0)
+                await MarkCopiesOfAsync<T>(db, copies, ct);
 
             bool SaidBy(LinkedRecordTypes.GroupMember record, long at, MatchCriteria criteria)
             {

@@ -845,6 +845,28 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         _v3.Should().BeEquivalentTo(held);
     }
 
+    /// <summary>Tidepool can report one event as two food records, which reads show as one.</summary>
+    [Fact]
+    public async Task Both_records_of_a_late_copy_are_held_back_from_the_loop()
+    {
+        var own = Carbs(Now.AddHours(-1));
+        (own.DataSource, own.App, own.LegacyId) = (DataSources.AndroidAps, UploadedAppFields.AapsApp, "loop carbs");
+        await new Scope(this).Carbs.CreateAsync(own, WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+        var held = _v3.ToDictionary();
+        CarbIntake Twin(int seconds, string id)
+        {
+            var twin = Carbs(Now.AddHours(-1).AddSeconds(seconds));
+            (twin.DataSource, twin.LegacyId) = (DataSources.TidepoolConnector, id);
+            return twin;
+        }
+
+        await SyncAsync(scope => scope.Carbs.BulkCreateAsync([Twin(4, "later"), Twin(1, "earlier")], WriteOrigin.Live));
+
+        _v1.Should().ContainSingle();
+        _v3.Should().BeEquivalentTo(held);
+    }
+
     /// <summary>The import stores the dose under an id the loop was never given.</summary>
     [Fact]
     public async Task A_loops_own_dose_that_is_imported_again_is_held_back_from_it()

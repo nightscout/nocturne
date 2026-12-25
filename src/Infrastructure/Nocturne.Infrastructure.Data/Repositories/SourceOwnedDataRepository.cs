@@ -431,17 +431,22 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// of such a span is not deleted with it.
     /// </summary>
     private async Task<int> DeleteSpansAsync(
-        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, ISet<Guid> reopened, CancellationToken ct) =>
-        ids == 0
-            ? 0
-            : await db.ExecuteInTransactionJudgedByCommitAsync(
-                async token =>
-                {
-                    await db.PlanForEachArrayAsync(ids, token);
-                    return await V4RecordTable<StateSpanEntity>.DeleteWithholdingAsync(db, spans, _audit, scope, reopened, token);
-                },
-                standsWithoutCheck: _ => false,
-                ct: ct);
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, ISet<Guid> reopened, CancellationToken ct)
+    {
+        if (ids == 0)
+            return 0;
+
+        var (count, kept) = await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await db.PlanForEachArrayAsync(ids, token);
+                return await V4RecordTable<StateSpanEntity>.DeleteMarkingAsync(db, spans, _audit, scope, reopened, token);
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
+        await LoopRecords.WithholdCopiesAsync<StateSpanEntity>(db, kept, CancellationToken.None);
+        return count;
+    }
 
     /// <inheritdoc/>
     public virtual async Task AllowReimportAsync(RecordSelector selector, CancellationToken ct)

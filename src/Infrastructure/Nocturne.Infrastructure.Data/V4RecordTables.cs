@@ -893,7 +893,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct) =>
         DeleteWithholdingAsync(db, Selected(db, selector), audit, selector.Scope, reopened, ct);
 
-    /// <summary>Soft-deletes <paramref name="rows"/> and marks those v3 clients are not told of (<see cref="LoopRecords"/>), in one transaction.</summary>
+    /// <summary>Soft-deletes <paramref name="rows"/> and marks those v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
     internal static async Task<int> DeleteWithholdingAsync(
         NocturneDbContext db, IQueryable<T> rows, IAuditContext? audit, string scope, ISet<Guid> reopened, CancellationToken ct)
     {
@@ -901,15 +901,20 @@ internal sealed class V4RecordTable<T> : V4RecordTable
             return await db.AuditedSoftDeleteAsync(rows, audit, scope, reopened: reopened, ct: ct);
 
         var (count, kept) = await db.ExecuteInTransactionJudgedByCommitAsync(
-            async token =>
-            {
-                var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, token);
-                return (deleted.Count, await LoopRecords.WithholdAsync<T>(db, deleted.Entities, token));
-            },
-            standsWithoutCheck: _ => false,
-            ct: ct);
+            token => DeleteMarkingAsync(db, rows, audit, scope, reopened, token), standsWithoutCheck: _ => false, ct: ct);
         await LoopRecords.WithholdCopiesAsync<T>(db, kept, CancellationToken.None);
         return count;
+    }
+
+    /// <summary>
+    /// The part of <see cref="DeleteWithholdingAsync"/> its transaction holds, for a caller with one of its own, which calls
+    /// <see cref="LoopRecords.WithholdCopiesAsync{T}"/> once that has committed.
+    /// </summary>
+    internal static async Task<(int Count, IReadOnlyList<Guid> Kept)> DeleteMarkingAsync(
+        NocturneDbContext db, IQueryable<T> rows, IAuditContext? audit, string scope, ISet<Guid> reopened, CancellationToken ct)
+    {
+        var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, ct);
+        return (deleted.Count, await LoopRecords.WithholdAsync<T>(db, deleted.Entities, ct));
     }
 
     public override Task<List<Guid>> CurrentAsync(NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
