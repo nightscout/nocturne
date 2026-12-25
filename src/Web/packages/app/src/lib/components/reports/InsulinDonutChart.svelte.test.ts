@@ -45,6 +45,20 @@ describe("InsulinDonutChart", () => {
     await expect.element(page.getByText("12.8U", { exact: true })).toBeVisible();
   });
 
+  it("names each manual bolus by its time in the zone it is given", async () => {
+    const mills = Date.UTC(2026, 10, 18, 17, 10);
+    await render(InsulinDonutChart, {
+      props: { ...props, boluses: [{ insulin: 4.5, mills }], timeZone: "Asia/Kathmandu" },
+    });
+
+    await clickArc("Bolus 12.8U");
+    await clickArc("Manual bolus 9.8U");
+
+    await expect
+      .element(page.getByRole("button", { name: /^Bolus @ (22|10):55/ }))
+      .toBeInTheDocument();
+  });
+
   it("splits basal into scheduled and additional", async () => {
     await render(InsulinDonutChart, { props });
 

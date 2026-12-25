@@ -22,6 +22,12 @@ describe("ApsStateCard", () => {
     await expect.element(page.getByText(reason)).toBeVisible();
   });
 
+  it("reads the time of the decision in the zone it is given", async () => {
+    await render(ApsStateCard, { props: { snapshot, timeZone: "Asia/Kathmandu" } });
+
+    await expect.element(page.getByText(/decision at (22|10):55/)).toBeVisible();
+  });
+
   it("has no reason row when the snapshot carries none", async () => {
     await render(ApsStateCard, { props: { snapshot } });
 

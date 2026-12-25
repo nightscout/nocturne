@@ -6,8 +6,12 @@
   let {
     ref = $bindable(null),
     class: className,
+    isToday,
     ...restProps
-  }: RangeCalendarPrimitive.DayProps = $props();
+  }: Omit<RangeCalendarPrimitive.DayProps, "child" | "children"> & {
+    /** Marks the day as today or not; bits-ui decides by the viewer's zone when not given. */
+    isToday?: boolean;
+  } = $props();
 </script>
 
 <RangeCalendarPrimitive.Day
@@ -36,4 +40,13 @@
     className
   )}
   {...restProps}
-/>
+>
+  {#snippet child({ props, day })}
+    <div
+      {...props}
+      data-today={isToday === undefined ? props["data-today"] : isToday ? "" : undefined}
+    >
+      {day}
+    </div>
+  {/snippet}
+</RangeCalendarPrimitive.Day>

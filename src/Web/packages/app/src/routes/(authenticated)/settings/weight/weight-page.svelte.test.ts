@@ -1,17 +1,18 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import type { BodyWeight } from "#lib/api/index.js";
-import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteCommand, remoteQuery, remoteQueryError, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
 const entries: BodyWeight[] = [{ _id: "bw-1", weightKg: 72.5, mills: 1_700_000_000_000 }];
 
 const server = vi.hoisted(() => ({
   deleteAnswer: (): Promise<unknown> => Promise.resolve(),
+  unread: undefined as unknown,
 }));
 
 vi.mock("#lib/api/generated/bodyWeights.generated.remote.js", () => ({
-  getBodyWeights: () => remoteQuery(() => entries),
+  getBodyWeights: () => server.unread ?? remoteQuery(() => entries),
   create: remoteCommand(() => Promise.resolve()),
   deleteBodyWeight: remoteCommand(() => server.deleteAnswer()),
 }));
@@ -60,5 +61,27 @@ describe("weight settings page", () => {
 
     await expect.element(page.getByText("72.5 kg")).toBeVisible();
     await expect.element(page.getByText("Failed to delete entry")).toBeVisible();
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    server.unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    server.unread = pendingQuery();
+    await render(WeightPage, {});
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No entries yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    server.unread = remoteQueryError(new Error("no answer"));
+    await render(WeightPage, {});
+
+    await expect.element(page.getByText(/Could not load the weights/)).toBeVisible();
+    expect(page.getByText("No entries yet").elements()).toHaveLength(0);
   });
 });

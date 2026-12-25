@@ -1,22 +1,23 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import { formatLocale } from "#lib/utils/formatting.js";
 import { GuestLinkStatus, type GuestLinkInfo } from "@nocturne/api-client";
-import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteCommand, remoteQuery, remoteQueryError, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
 let createImpl: (request?: { scopes?: string[] }) => Promise<unknown>;
 let revokeImpl: () => Promise<unknown>;
 let dismissImpl: () => Promise<unknown>;
 let links: GuestLinkInfo[];
+let unread: unknown;
 
 vi.mock("$app/state", () => ({
   page: { data: { effectivePermissions: ["*"] } },
 }));
 
 vi.mock("#lib/api/generated/guestLinks.generated.remote.js", () => ({
-  getGuestLinks: () => remoteQuery(() => links),
+  getGuestLinks: () => unread ?? remoteQuery(() => links),
   getGuestLinkScopeOptions: () =>
     remoteQuery(() => ({
       available: ["alerts.read", "glucose.read", "therapy.read"],
@@ -303,5 +304,27 @@ describe("GuestLinksSection", () => {
     await render(GuestLinksSection);
 
     await expect.element(page.getByText("Sees: Blood glucose and Therapy settings")).toBeVisible();
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(GuestLinksSection);
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No guest links yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(GuestLinksSection);
+
+    await expect.element(page.getByText(/Could not load the guest links/)).toBeVisible();
+    expect(page.getByText("No guest links yet").elements()).toHaveLength(0);
   });
 });

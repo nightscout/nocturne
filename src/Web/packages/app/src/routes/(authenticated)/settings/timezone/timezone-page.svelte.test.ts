@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { pendingQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { RecorrectOutcomeKind } from "#lib/api/index.js";
 import { formatDateTime, formatMediumDate } from "#lib/utils/formatting.js";
 
@@ -14,12 +15,13 @@ const state = vi.hoisted(() => ({
   }[],
   recorrect: vi.fn(),
   query: undefined as unknown,
+  timeline: undefined as unknown,
 }));
 
 vi.mock("#lib/api/generated/timezoneTimelines.generated.remote.js", async () => {
   const { remoteQuery, remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getTimeline: () => remoteQuery(() => []),
+    getTimeline: () => state.timeline ?? remoteQuery(() => []),
     getConnectors: () =>
       (state.query as (() => unknown) | undefined)?.() ?? remoteQuery(() => state.connectors),
     upsert: remoteCommand(() => ({})),
@@ -234,5 +236,27 @@ describe("timezone history page", () => {
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(page.getByText(/No connected source can re-import/).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Re-import data" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    state.timeline = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    state.timeline = pendingQuery();
+    await render(Page);
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No entries yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    state.timeline = remoteQueryError(new Error("no answer"));
+    await render(Page);
+
+    await expect.element(page.getByText(/Could not load the timezone history/)).toBeVisible();
+    expect(page.getByText("No entries yet").elements()).toHaveLength(0);
   });
 });

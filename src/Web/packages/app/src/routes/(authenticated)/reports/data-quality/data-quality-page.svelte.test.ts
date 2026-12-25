@@ -5,10 +5,11 @@ import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 let suggestions: { id: string; status: string }[] = [];
+let detect: () => unknown = () => ({});
 
 vi.mock("#lib/api/generated/compressionLows.generated.remote.js", () => ({
   getSuggestions: () => remoteQuery(() => suggestions),
-  triggerDetection: remoteCommand(() => ({})),
+  triggerDetection: remoteCommand(() => detect()),
 }));
 vi.mock("#lib/api/generated/rejectedUploads.generated.remote.js", () => ({
   getRejectedUploads: () => remoteQuery(() => undefined),
@@ -48,5 +49,37 @@ describe("data quality page", () => {
 
     await expect.element(page.getByRole("link", { name: "Signal integrity" })).toBeVisible();
     await expect.element(erroneousReadings()).not.toBeInTheDocument();
+  });
+
+  describe("run detection", () => {
+    const run = () => page.getByRole("button", { name: "Run detection" });
+
+    it.each([[["glucose.read", "reports.read"]], [undefined]])(
+      "is not offered to a viewer with the scopes %s",
+      async (effectivePermissions) => {
+        pageState.data = { effectivePermissions };
+
+        await render(DataQualityPage, {});
+
+        await expect.element(page.getByText("Pending review")).toBeVisible();
+        await expect.element(run()).not.toBeInTheDocument();
+        await expect.element(page.getByText(/Manually scan/)).not.toBeInTheDocument();
+      }
+    );
+
+    it("says why it failed, until it runs again", async () => {
+      pageState.data = { effectivePermissions: ["glucose.readwrite"] };
+      detect = () => Promise.reject({ status: 403, body: { message: "Forbidden" } });
+
+      await render(DataQualityPage, {});
+      await page.getByLabelText("Start date").fill("2026-03-01");
+      await run().click();
+      await expect.element(page.getByRole("alert")).toBeVisible();
+
+      detect = () => ({ totalSuggestionsCreated: 2, nightsProcessed: 1 });
+      await run().click();
+      await expect.element(page.getByText(/Found 2 compression/)).toBeVisible();
+      await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    });
   });
 });

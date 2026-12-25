@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { pendingQuery, remoteForm, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 
 const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
@@ -11,11 +11,13 @@ const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
 }));
 
 let insulinsCurrent: unknown[] = [];
+/** Stands in for the read of the insulins when it has no answer. */
+let unread: unknown;
 let catalogCurrent: unknown[] = [];
 let nameMatches: Record<string, unknown> = {};
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
-  getInsulins: () => remoteQuery(() => insulinsCurrent),
+  getInsulins: () => unread ?? remoteQuery(() => insulinsCurrent),
   createInsulin: remoteForm((data: unknown) => createInsulin(data)),
   updateInsulin: remoteForm((data: unknown) => updateInsulin(data)),
   deleteInsulin: (...args: unknown[]) => deleteInsulin(...args),
@@ -669,5 +671,27 @@ describe("PatientInsulinManager", () => {
       await expect.element(page.getByLabelText("Brand / name")).toHaveValue("Tresiba");
       await expect.element(page.getByLabelText("Start date")).toHaveValue("2026-01-15");
     });
+  });
+});
+
+describe.each(["inline", "dialog"] as const)("a list that is not read, %s", (variant) => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(PatientInsulinManager, { variant });
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText(/insulins added yet/).elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(PatientInsulinManager, { variant });
+
+    await expect.element(page.getByText(/Could not load the insulins/)).toBeVisible();
+    expect(page.getByText(/insulins added yet/).elements()).toHaveLength(0);
   });
 });

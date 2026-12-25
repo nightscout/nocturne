@@ -1,15 +1,18 @@
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
 import { visibleReportCategories } from "#lib/navigation/report-navigation.svelte.js";
-import { toDayString } from "#lib/utils/date-range.js";
+import { reportDay } from "#lib/reports/report-day.js";
 
 const PATH = "/reports/day-in-review";
 
-/** The address of Day in Review on the day of a time, or on today when there is none. */
-export function dayInReviewHref(time?: Date | number): string {
-  return resolve(
-    time === undefined ? "reports/day-in-review" : `reports/day-in-review?date=${toDayString(time)}`
-  );
+/**
+ * The address of Day in Review on the patient's day of a time, on a day given by its name
+ * (`YYYY-MM-DD`), or on today when there is none.
+ */
+export function dayInReviewHref(at?: Date | number | string): string {
+  if (at === undefined) return resolve("reports/day-in-review");
+  const day = typeof at === "string" ? at : reportDay(new Date(at));
+  return resolve(`reports/day-in-review?date=${day}`);
 }
 
 /**

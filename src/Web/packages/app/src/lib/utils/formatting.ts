@@ -328,13 +328,15 @@ export function chartFormat(): ChartFormat {
  * @param date - Date object or Unix milliseconds
  * @param opts.compact - If true, use numeric minutes in 12h mode
  * @param opts.seconds - If true, append 2-digit seconds
+ * @param opts.timeZone - The zone to read the time in; the viewer's when absent, here and in every
+ *   function of this module that takes one
  * @returns Formatted time string (e.g. "2:30 pm" or "14:30")
  */
 export function time(
   date: Date | string | number | null | undefined,
-  opts: { compact?: boolean; seconds?: boolean } = {}
+  { timeZone, ...opts }: { compact?: boolean; seconds?: boolean; timeZone?: string } = {}
 ): string {
-  return formatClockTime(date, chartFormat(), opts);
+  return formatClockTime(date, { ...chartFormat(), timeZone }, opts);
 }
 
 /** A time axis's hour label under the viewer's preferences; see {@link formatHourLabel}. */
@@ -551,13 +553,14 @@ const localeHourFields = (() => {
  */
 export function formatClock(
   date: Date | string | number | null | undefined,
-  opts: { seconds?: boolean } = {}
+  opts: { seconds?: boolean; timeZone?: string } = {}
 ): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleTimeString(formatLocale(), {
     timeStyle: opts.seconds ? "medium" : "short",
+    timeZone: opts.timeZone,
   });
 }
 
