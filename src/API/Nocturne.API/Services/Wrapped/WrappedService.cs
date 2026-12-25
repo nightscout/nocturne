@@ -220,7 +220,7 @@ public sealed class WrappedService(
             Zone = c.Zone,
             From = c.FromUtc.ToMills(),
             To = c.ToUtc.ToMills(),
-            Glucose = [.. c.Sources.Glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl))],
+            Glucose = [.. c.Sources.Glucose.Select(GlucoseSample.Of)],
             Carbs = [.. records.Carbs.Select(WrappedTherapyRecords.CarbOf)],
             Doses = [.. insulin.ManualBoluses.Concat(insulin.AlgorithmBoluses).Select(WrappedTherapyRecords.DoseOf)],
             BasalInjections = [.. insulin.BasalInjections.Select(i => new InsulinDose(i.Mills, i.Units, false))],
