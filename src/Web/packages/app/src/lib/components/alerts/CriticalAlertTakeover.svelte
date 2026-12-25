@@ -37,6 +37,15 @@
 
   const QUIET_MINUTES = 5;
 
+  /**
+   * How long a press waits for the server with the buttons off. After it the answer counts as not
+   * recorded, so a request that hangs cannot keep a person from an alarm that sounds.
+   */
+  const ANSWER_DEADLINE_MS = 10_000;
+  let overdue = $state(false);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const pending = $derived(actions.busyId !== null && !overdue);
+
   /** The alerts whose action was pressed and that are still here, each with the end of its quiet. */
   const answered = new SvelteMap<string, ReturnType<typeof setTimeout>>();
 
@@ -63,6 +72,9 @@
       id,
       setTimeout(() => answered.delete(id), QUIET_MINUTES * 60_000)
     );
+    overdue = false;
+    clearTimeout(deadline);
+    deadline = setTimeout(() => (overdue = true), ANSWER_DEADLINE_MS);
     stopAlarmSound();
     action(alert).catch((err: unknown) => {
       console.error("The answer to a critical alert was not recorded", err);
@@ -74,12 +86,11 @@
     for (const id of answered.keys()) if (!critical.some((a) => a.id === id)) forget(id);
   });
   $effect(() => () => {
+    clearTimeout(deadline);
     for (const timer of answered.values()) clearTimeout(timer);
   });
 
-  const notRecorded = $derived(
-    currentId !== undefined && actions.busyId === null && answered.has(currentId)
-  );
+  const notRecorded = $derived(currentId !== undefined && !pending && answered.has(currentId));
 
   // Keyed on the id, so the sound starts once for each new critical alert and not
   // on every poll. The browser can block audio until the page has had a click;
@@ -168,7 +179,7 @@
           size="xl"
           variant="secondary"
           onclick={() => answer(current, (alert) => actions.seen(alert.id ?? ""))}
-          disabled={actions.busyId !== null}
+          disabled={pending}
         >
           <Check />
           Seen
@@ -178,7 +189,7 @@
           size="xl"
           variant="secondary"
           onclick={() => answer(current, (alert) => actions.acknowledge(alert.id ?? ""))}
-          disabled={actions.busyId !== null}
+          disabled={pending}
         >
           {#if current.acknowledgesForEveryone}
             <Check />
@@ -200,7 +211,7 @@
               variant="overlay"
               size="lg"
               onclick={() => answer(current, (alert) => actions.snooze(alert, minutes))}
-              disabled={actions.busyId !== null}
+              disabled={pending}
               aria-label="Snooze for {minutesText(minutes)}"
             >
               {minutes}m

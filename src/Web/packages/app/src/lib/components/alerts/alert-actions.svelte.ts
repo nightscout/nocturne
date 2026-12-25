@@ -34,7 +34,7 @@ export function createAlertActions() {
     try {
       await action();
     } finally {
-      busyId = null;
+      if (busyId === id) busyId = null;
     }
   }
 

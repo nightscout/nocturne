@@ -363,6 +363,31 @@ describe("CriticalAlertTakeover", () => {
       }
     );
 
+    it("lets a person silence the next alert while the server never answers the first", async () => {
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      activeAlerts = [excursion("a"), excursion("b")];
+      const { reject } = await press("Snooze for 15 minutes");
+      const snooze = page.getByRole("button", { name: "Snooze for 15 minutes" });
+      await expect.element(snooze).toBeDisabled();
+      expect(calls.sounds).toEqual([null, null]);
+
+      const overdue = timers.mock.calls.find(([, ms]) => ms === 10_000)?.[0] as () => void;
+      overdue();
+      const stopped = calls.stopAlls;
+      const first = calls.answer;
+      calls.answer = () => new Promise(() => {});
+      await snooze.click();
+
+      expect(calls.snoozes).toHaveLength(2);
+      expect(calls.stopAlls).toBeGreaterThan(stopped);
+      await expect.element(snooze).toBeDisabled();
+      reject(new Error("offline"));
+      await first().catch(() => {});
+      await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
+      flushSync();
+      await expect.element(snooze).toBeDisabled();
+    });
+
     it("sounds again 5 minutes after an answer that was not recorded", async () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
