@@ -40,8 +40,9 @@ Nocturne shows how many sleep sessions, heart rate readings and days of steps it
 
 If the export has two heart rate readings for the same instant, Nocturne keeps one.
 
-If Google Health, xDrip+ or Glooko sends steps or heart rate for the same days, Nocturne keeps the data
-of both. The same steps then count two times in your totals, and your average heart rate can be wrong.
+If Google Health, xDrip+ or Glooko sent steps for the same days, Nocturne keeps the data of both. The same
+steps then count two times in your totals, and your average heart rate can be wrong. For those days, do
+not import the export. If you imported it already, you can delete the Oura data.
 
 Nocturne does not import the readiness score, the activity score, skin temperature, stress,
 workouts or tags.

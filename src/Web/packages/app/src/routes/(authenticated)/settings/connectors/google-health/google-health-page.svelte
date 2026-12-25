@@ -474,10 +474,11 @@
             </div>
           {/if}
           {#if selected.includes("steps") || selected.includes("heart-rate")}
-            <p class="rounded-lg border p-4 text-sm" data-testid="google-health-overlap">
-              Import your steps and your heart rate from one source only. If xDrip+, Glooko or Oura
-              also sends them to Nocturne, clear them here or turn them off there. With two sources,
-              the same steps count two times, and your average heart rate can be wrong.
+            <p class="rounded-lg border p-4 text-sm">
+              Import your steps and your heart rate from one source only. With two sources, the same
+              steps count two times, and your average heart rate can be wrong. If xDrip+, Glooko or
+              an Oura import also adds them, clear Steps and Heart rate here, then save. This
+              changes new data only. Days that already have two sources stay as they are.
             </p>
           {/if}
           {#if selected.includes("nutrition-log")}

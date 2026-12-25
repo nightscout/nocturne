@@ -30,13 +30,21 @@ Access is read-only: Nocturne never writes to Google Health.
 
 ### Steps and heart rate from two sources
 
-A tracker can send the same steps and heart rate to Nocturne on more than one path. For example, xDrip+
-can upload them from Health Connect, Glooko can send them when **Use Granular Sync** is on, and an
-[Oura](/docs/data-sources/oura) export contains them. Nocturne keeps the data of each source. The same
-steps then count two times in your totals, and your average heart rate can be wrong.
+A tracker can send the same data to Nocturne on more than one path. Nocturne keeps the data of each
+source. The same steps then count two times in your totals, and your average heart rate can be wrong.
 
-Use one source only. Clear **Steps** and **Heart rate** in the Google Health data types, or turn them off
-in the other app.
+Use one source only. To stop the steps and the heart rate of a source:
+
+- **Google Health**: clear **Steps** and **Heart rate** in the data types, then select **Save import settings**.
+- **xDrip+**: in the Nocturne settings under **Cloud Upload**, clear the upload of the step count and the
+  heart rate.
+- **Glooko**: Nocturne imports daily steps and resting heart rate only when **Use Granular Sync
+  (Experimental)** is on. On the Glooko connector page, disable **Sync activity**. This also stops exercise
+  and weight.
+- **[Oura](/docs/data-sources/oura)**: an export always contains both. Do not import it for days that have
+  steps from another source.
+
+This changes new data only. Days that already have two sources stay as they are.
 
 ### Meals and fluid intake
 

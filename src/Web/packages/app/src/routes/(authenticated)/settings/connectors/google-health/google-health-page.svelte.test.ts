@@ -109,16 +109,17 @@ describe("Google Health connector page", () => {
     expect(googleHealthMocks.purge).toHaveBeenCalledTimes(2);
   });
 
-  it("warns of a second source while steps or heart rate are selected", async () => {
-    googleHealthMocks.status.mockResolvedValue(connected());
+  it.each([
+    [["steps"], true],
+    [["heart-rate"], true],
+    [["weight"], false],
+  ])("warns of a second source of %s: %s", async (selectedTypes, warns) => {
+    googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes }));
     await render(GoogleHealthPage);
-    const warning = page.getByTestId("google-health-overlap");
-    await expect.element(warning).toBeVisible();
-
-    await page.getByRole("checkbox", { name: "Import Steps" }).click();
-    await expect.element(warning).toBeVisible();
-    await page.getByRole("checkbox", { name: "Import Heart rate" }).click();
-    await expect.element(warning).not.toBeInTheDocument();
+    await expect.element(page.getByRole("checkbox", { name: "Import Steps" })).toBeVisible();
+    const warning = page.getByText(/the same steps count two times/);
+    if (warns) await expect.element(warning).toBeVisible();
+    else await expect.element(warning).not.toBeInTheDocument();
   });
 
   it("loads connection status without automatically scanning inventory", async () => {
