@@ -46,7 +46,7 @@
   $effect(() => {
     const pending = data.streamedChartData;
     if (!pending) return;
-    void arrivesWithDocument(pending).then((chartData) => {
+    void arrivesWithDocument(pending, data.pulse).then((chartData) => {
       if (pending === data.streamedChartData) arrived = { pending, chartData };
     });
   });

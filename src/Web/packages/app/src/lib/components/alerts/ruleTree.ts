@@ -1,4 +1,10 @@
-import { childrenOf, defaultPayload, marginPayload, type ConditionNode } from "./types";
+import {
+  childrenOf,
+  defaultPayload,
+  marginPayload,
+  type ConditionNode,
+  type StateSpanCategory,
+} from "./types";
 import type { LeafKind } from "./factCatalog";
 
 // All mutations operate in place on the Svelte 5 deep-proxy state passed in by
@@ -130,4 +136,23 @@ export function clearMargins(node: ConditionNode): void {
 export function eyebrow(index: number, op: "and" | "or"): string {
   if (index === 0) return "IF";
   return op === "and" ? "AND" : "OR";
+}
+
+/** A state a "State active" condition reads; no `state` reads any state of the category. */
+export interface ReadState {
+  category: StateSpanCategory;
+  state?: string;
+}
+
+/** The states that the "State active" conditions of `trees` read. */
+export function statesRead(trees: readonly (ConditionNode | null | undefined)[]): ReadState[] {
+  const found: ReadState[] = [];
+  const visit = (node: ConditionNode): void => {
+    const { category, state } = node.state_span_active ?? {};
+    if (node.type === "state_span_active" && category)
+      found.push({ category, state: state ?? undefined });
+    childrenOf(node).forEach(visit);
+  };
+  for (const tree of trees) if (tree) visit(tree);
+  return found;
 }

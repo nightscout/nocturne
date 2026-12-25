@@ -294,6 +294,43 @@ public class PumpSuspensionDeliveryTests
         Shape(read.Until(Until)).Should().Equal((1, 2, 0, TempBasalOrigin.Suspended));
     }
 
+    /// <summary>A suspension that expired reads its deliveries, twice, and one a status ended reads none.</summary>
+    [Fact]
+    public async Task ReadPumpSuspensions_ASuspensionThatExpired_EndsAtTheFirstDeliveryReadAfterItsStart()
+    {
+        var expired = Span(1, 25);
+        expired.MarkExpired();
+        var temps = TempsAfterHourOne(Temp(3, 4, 0.8, TempBasalOrigin.Algorithm));
+        var boluses = FirstBolusAfterHourOne(2.5);
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(expired, Span(30, 31)).Object, temps.Object, boluses.Object, Start, Start.AddDays(2), CancellationToken.None);
+
+        Shape(read.Until(T0 + 48 * Hour)).Should().Equal(
+            (1, 2.5, 0, TempBasalOrigin.Suspended), (30, 31, 0, TempBasalOrigin.Suspended));
+        temps.Invocations.Should().ContainSingle();
+        boluses.Invocations.Should().ContainSingle();
+    }
+
+    /// <summary>The pump was silent from hour 0 to hour 72: the first day has no basal, and the other two have all of it.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 24)]
+    [InlineData(2, 24)]
+    public void TheDailyDose_OfAThreeDayGap_WithholdsTheBasalOfTheFirstDayOnly(int day, double basal)
+    {
+        var expired = Span(0, 24);
+        expired.MarkExpired();
+        var from = Start.AddDays(day);
+
+        var delivered = StatisticsService.DeliveredWithin(
+            day == 0 ? [] : [Temp(day * 24, (day + 1) * 24, 1.0, TempBasalOrigin.Scheduled)],
+            PumpSuspensions.Of([expired]), from, T0 + (day + 1) * 24 * Hour);
+
+        delivered.Sum(p => (p.Rate ?? 0) * (p.EndMills!.Value - p.StartMills) / Hour).Should().Be(basal);
+        delivered.Any(p => p.Origin == TempBasalOrigin.Suspended).Should().Be(day == 0);
+    }
+
     [Fact]
     public void ClippingThePiecesAgain_ChangesNothing()
     {
