@@ -52,6 +52,24 @@ public class ShippedBundleTests
         Text(environment[ServiceNames.ConfigKeys.DataProtectionKey]).Should().Be("${DATA_PROTECTION_KEY}");
     }
 
+    /// <summary>Optional, so no installer generates a value for one and an unset one gives no warning.</summary>
+    [Theory]
+    [MemberData(nameof(Bundles))]
+    public void TheApiTakesEachImportSettingFromTheEnvFileAsAnOptionalOne(string bundle)
+    {
+        string[] names =
+        [
+            "MIGRATION_MODE", "MIGRATION_NS_URL", "MIGRATION_NS_API_SECRET",
+            "MIGRATION_MONGO_CONNECTION_STRING", "MIGRATION_MONGO_DATABASE_NAME",
+        ];
+        var environment = (YamlMappingNode)ShippedService(bundle, "nocturne-api")["environment"];
+
+        foreach (var name in names)
+            Text(environment[name]).Should().Be($"${{{name}:-}}");
+
+        File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "install", "install.sh")).Should().NotContainAny(names);
+    }
+
     [Theory]
     [MemberData(nameof(Bundles))]
     public void TheApiContainerOutwaitsTheHostShutdownTimeout(string bundle)

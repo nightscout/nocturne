@@ -338,12 +338,16 @@ public class ConfiguredMigrationSourceTests
 
         var tested = await service.TestConnectionAsync(new TestMigrationConnectionRequest
         {
-            Mode = MigrationMode.MongoDb, MongoConnectionString = malformed, MongoDatabaseName = Database,
+            Mode = MigrationMode.MongoDb,
+            MongoConnectionString = malformed,
+            MongoDatabaseName = Database,
         });
         await service.StartMigrationAsync(
             new StartMigrationRequest
             {
-                Mode = MigrationMode.MongoDb, MongoConnectionString = malformed, MongoDatabaseName = Database,
+                Mode = MigrationMode.MongoDb,
+                MongoConnectionString = malformed,
+                MongoDatabaseName = Database,
             },
             tenant, starter: null);
         await MigrationJobHarness.RunToEndAsync(service, tenant);

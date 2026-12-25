@@ -356,28 +356,13 @@ class Program
         var resendFromName = builder.AddParameter("resend-from-name", "", secret: false);
         var resendWebhookSecret = builder.AddParameter("resend-webhook-secret", "", secret: true);
 
-        // The Nightscout source an operator can name for the import page (ConfiguredMigrationSource
-        // in the API reads these). All optional, and only needed until the import is done.
-        var migrationMode = builder.AddParameter("migration-mode", "", secret: false)
-            .WithPublishMetadata(
-                "Nightscout import: mode",
-                "Api or MongoDb. Turns on the import settings below and selects what the import page opens with. Leave empty if you do not import from the server settings.");
-        var migrationNightscoutUrl = builder.AddParameter("migration-ns-url", "", secret: false)
-            .WithPublishMetadata(
-                "Nightscout import: address",
-                "Address of the Nightscout site, for the mode Api, e.g. https://nightscout.example.com.");
-        var migrationNightscoutSecret = builder.AddParameter("migration-ns-api-secret", "", secret: true)
-            .WithPublishMetadata(
-                "Nightscout import: API secret",
-                "API secret of that site. Nocturne sends it only to the address above. Remove it after the import.");
-        var migrationMongoConnection = builder.AddParameter("migration-mongo-connection-string", "", secret: true)
-            .WithPublishMetadata(
-                "Nightscout import: MongoDB connection string",
-                "Connection string of the Nightscout database, for the mode MongoDb. Remove it after the import.");
-        var migrationMongoDatabase = builder.AddParameter("migration-mongo-database-name", "", secret: false)
-            .WithPublishMetadata(
-                "Nightscout import: MongoDB database name",
-                "The only database that Nocturne opens with that connection string. If it is empty, the import page asks for a name.");
+        // The Nightscout source an operator can name for the import page (ConfiguredMigrationSource in
+        // the API). No publish metadata: with it, the installers would generate a value for the secrets.
+        var migrationMode = builder.AddParameter("migration-mode", "", secret: false);
+        var migrationNightscoutUrl = builder.AddParameter("migration-ns-url", "", secret: false);
+        var migrationNightscoutSecret = builder.AddParameter("migration-ns-api-secret", "", secret: true);
+        var migrationMongoConnection = builder.AddParameter("migration-mongo-connection-string", "", secret: true);
+        var migrationMongoDatabase = builder.AddParameter("migration-mongo-database-name", "", secret: false);
 
         // OpenTelemetry export. Optional and off by default: the OTLP exporters
         // (API .NET SDK and web Node SDK) only start when the endpoint is set, so

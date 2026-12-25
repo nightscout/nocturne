@@ -130,6 +130,9 @@ MIGRATION_NS_URL=https://nightscout.example.com
 MIGRATION_NS_API_SECRET='your-api-secret'
 ```
 
+With Portainer, the deployment form does not show these settings. Add them to the
+environment variables of the stack.
+
 Docker Compose reads a `$` in `.env` as the start of a variable. If a value contains
 a `$`, put the value in single quotes.
 
