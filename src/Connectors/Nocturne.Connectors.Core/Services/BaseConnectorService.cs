@@ -1567,7 +1567,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     /// <param name="operation">One attempt. Its result is returned as it is; a failure is an exception it throws.</param>
     /// <param name="reAuthenticateOnUnauthorized">
-    ///     Called at most once, on a 401 or a refusal <see cref="RefusesSession"/> recognises. <c>true</c>
+    ///     Called at most once, on a 401 or a refusal <see cref="RefusesSession"/> recognises, and not when the
+    ///     run signs in no more (<see cref="TokenSession"/>). <c>true</c>
     ///     asks at once with the new session, also when no attempt is left.
     /// </param>
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
@@ -1590,10 +1591,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         Exception? lastException = null;
         ConnectorSyncReason? lastFailure = null;
         var signedInAgain = false;
+        var session = reAuthenticateOnUnauthorized is null ? null : RunSession;
 
         return await ConnectorRetryLoop.RunAsync<T>(
             async (attempt, attempts) =>
             {
+                var renewals = session?.Renewals ?? 0;
                 try
                 {
                     _logger.LogDebug(
@@ -1606,6 +1609,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
                     var result = await operation();
 
+                    session?.Served(renewals);
                     TrackSuccessfulRequest();
                     if (result is null)
                         NoteRequestFailure(null);
@@ -1618,7 +1622,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized || RefusesSession(ex))
                 {
-                    if (signedInAgain)
+                    if (!signedInAgain && session?.Overtaken(renewals) == true)
+                    {
+                        signedInAgain = true;
+                        return RetryStep<T>.RetryImmediately;
+                    }
+
+                    if (session?.RefusedForGood(renewals) == true || signedInAgain)
                     {
                         _logger.LogWarning(
                             "[{ConnectorSource}] {Operation} was refused again on a new session: {StatusCode}",
@@ -1743,6 +1753,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             cancellationToken
         );
     }
+
+    /// <summary>The session the run's requests are sent with, for a connector that signs in for one.</summary>
+    private protected virtual TokenSession? RunSession => null;
 
     /// <summary>
     ///     Whether <paramref name="ex"/> is the source refusing the session that sent the request,
