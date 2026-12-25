@@ -2,6 +2,7 @@ using System.Text.Json;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.AidConfigurations;
 
@@ -71,6 +72,7 @@ internal static class AapsConfigurationReader
                 ColumnText.DeviceOrApp(document.App), configuration);
     }
 
+    /// <remarks>The upload repairs the text it stores, not the JSON inside it, whose names and values are read here.</remarks>
     private static JsonElement? Signed(Settings document)
     {
         if (document.AdditionalProperties is not { } fields || !fields.TryGetValue("signed", out var signed)
@@ -79,10 +81,10 @@ internal static class AapsConfigurationReader
 
         try
         {
-            using var parsed = JsonDocument.Parse(signed.GetString()!);
+            using var parsed = JsonDocument.Parse(StorableText.RepairJsonEscapes(signed.GetString()!));
             return parsed.RootElement.Clone();
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        catch (JsonException)
         {
             return null;
         }
@@ -113,7 +115,9 @@ internal static class AapsConfigurationReader
 
     private static JsonElement? Scalar(JsonElement value) => value.ValueKind switch
     {
-        JsonValueKind.True or JsonValueKind.False or JsonValueKind.Number => value,
+        JsonValueKind.True or JsonValueKind.False => value,
+        // Through a decimal, since jsonb refuses a number of too large an exponent.
+        JsonValueKind.Number => value.TryGetDecimal(out var number) ? JsonSerializer.SerializeToElement(number) : null,
         JsonValueKind.String => Text(value) is { } text ? JsonSerializer.SerializeToElement(text) : null,
         _ => null,
     };
@@ -135,20 +139,12 @@ internal static class AapsConfigurationReader
     /// <summary>A text or number as its column holds it: without the null character, which PostgreSQL refuses, and cut.</summary>
     private static string? Text(JsonElement value)
     {
-        try
+        var text = value.ValueKind switch
         {
-            var text = value.ValueKind switch
-            {
-                JsonValueKind.String => value.GetString()!.Replace("\0", "").Trim(),
-                JsonValueKind.Number => value.GetRawText(),
-                _ => "",
-            };
-            return text.Length == 0 ? null : ColumnText.Fit(text, ColumnLengths.AidConfiguration.Name);
-        }
-        catch (InvalidOperationException)
-        {
-            // A lone surrogate, which no string can hold.
-            return null;
-        }
+            JsonValueKind.String => value.GetString()!.Replace("\0", "").Trim(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => "",
+        };
+        return text.Length == 0 ? null : ColumnText.Fit(text, ColumnLengths.AidConfiguration.Name);
     }
 }

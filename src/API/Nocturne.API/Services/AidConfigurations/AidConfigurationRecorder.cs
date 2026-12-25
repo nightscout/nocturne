@@ -18,6 +18,7 @@ internal sealed class AidConfigurationRecorder(
     IAidConfigurationRepository history, TimeProvider time, ILogger<AidConfigurationRecorder> logger)
     : IRecordChangeSubscriber
 {
+    /// <remarks>Before clients are told, so that a client fan-out that throws cannot lose the report.</remarks>
     public RecordChangeStage Stage => RecordChangeStage.HandOff;
 
     public Task OnChangedAsync(RecordsChanged batch, CancellationToken ct) =>

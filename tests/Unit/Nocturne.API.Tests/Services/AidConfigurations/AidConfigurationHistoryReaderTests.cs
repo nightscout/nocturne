@@ -55,6 +55,18 @@ public class AidConfigurationHistoryReaderTests
     }
 
     [Fact]
+    public async Task A_configuration_that_ran_on_both_sides_of_a_silence_is_one_entry()
+    {
+        var before = Period(Status, 0, 10, 200);
+
+        var answer = await GetAsync(0, 500, before, Period(Status, 200, 490, null) with { Configuration = before.Configuration });
+
+        var entry = answer.Configurations.Should().ContainSingle().Subject;
+        (Hour(entry.Mills), Hour(entry.LastSeenMills), entry.EndMills, Hour(entry.KnownUntilMills)).Should().Be((0, 490, null, 500));
+        Unknown(answer).Should().Equal((10, 200));
+    }
+
+    [Fact]
     public async Task A_document_holds_until_the_next_one() =>
         Unknown(await GetAsync(100, 500, Period(Document, 0, 0, null))).Should().BeEmpty();
 

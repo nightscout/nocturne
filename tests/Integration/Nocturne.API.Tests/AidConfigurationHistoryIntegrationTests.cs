@@ -73,7 +73,7 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
     {
         await PostStatusAsync(-50, Configuration("3.4.0"));
         await PostStatusAsync(-40, Configuration("3.4.1"));
-        await PostStatusAsync(-2, Configuration("3.4.1"));
+        await PostStatusAsync(-20, Configuration("3.4.1"));
         await PostStatusAsync(-1, Configuration("3.4.2"));
         using var limited = await CreateHistoryClampedClientAsync();
 
@@ -94,6 +94,28 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
     }
 
     [Fact]
+    public async Task A_deleted_status_sent_again_adds_nothing()
+    {
+        var id = await PostStatusAsync(-9, Configuration("3.3.0"));
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/devicestatus/{id}")).EnsureSuccessStatusCode();
+        await ClearHistoryAsync();
+
+        await PostStatusAsync(-9, Configuration("3.3.0"), id);
+
+        (await ConfigurationsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_document_with_text_the_store_cannot_hold_is_stored_and_read()
+    {
+        var document = Document("""{"runningConfig":{"version":"4.0.0","syncedPrefs":{"openapsmb_max_iob":1e999999}},"\ud800\ud800":1}""");
+
+        (await AuthenticatedClient.PutAsJsonAsync("/api/v3/settings/aaps", document)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await ConfigurationsAsync()).Select(c => (string?)c!["version"]).Should().Equal("4.0.0");
+    }
+
+    [Fact]
     public async Task The_backfill_gives_the_history_the_uploads_gave_and_leaves_deleted_statuses_out()
     {
         var deleted = await PostStatusAsync(-9, Configuration("3.3.0"));
@@ -105,6 +127,9 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
         await PutDocumentAsync(-2, "Dana-i", clients: 1);
         (await AuthenticatedClient.DeleteAsync($"/api/v1/devicestatus/{deleted}")).EnsureSuccessStatusCode();
         await ClearHistoryAsync();
+        await PostStatusAsync(1, Configuration("9.9.9"));
+        await ClearHistoryAsync();
+        await PostStatusAsync(-1, null);
 
         var runs = await RunBackfillAsync();
 
@@ -138,10 +163,10 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
         ["insulin"] = 5, ["sensitivity"] = 2, ["pump"] = "Dana-i", ["version"] = version,
     };
 
-    private async Task<string> PostStatusAsync(int hour, JsonObject? configuration)
+    private async Task<string> PostStatusAsync(int hour, JsonObject? configuration, string? sentAs = null)
     {
         var at = _now.AddHours(hour);
-        var id = Guid.NewGuid().ToString("N")[..24];
+        var id = sentAs ?? Guid.NewGuid().ToString("N")[..24];
         var status = new JsonObject
         {
             ["_id"] = id, ["app"] = "AAPS", ["device"] = "openaps://phone", ["date"] = at.ToUnixTimeMilliseconds(),
@@ -165,13 +190,14 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
 
     private async Task PutDocumentAsync(int hour, string pump, int clients)
     {
-        var document = new JsonObject
-        {
-            ["date"] = _now.AddDays(-9).ToUnixTimeMilliseconds(), ["app"] = "AAPS", ["device"] = "phone", ["schemaVersion"] = 2,
-            ["signed"] = Signed(hour, pump, clients), ["signature"] = $"{hour}",
-        };
-        (await AuthenticatedClient.PutAsJsonAsync("/api/v3/settings/aaps", document)).EnsureSuccessStatusCode();
+        (await AuthenticatedClient.PutAsJsonAsync("/api/v3/settings/aaps", Document(Signed(hour, pump, clients)))).EnsureSuccessStatusCode();
     }
+
+    private JsonObject Document(string signed) => new()
+    {
+        ["date"] = _now.AddDays(-9).ToUnixTimeMilliseconds(), ["app"] = "AAPS", ["device"] = "phone", ["schemaVersion"] = 2,
+        ["signed"] = signed, ["signature"] = Guid.NewGuid().ToString(),
+    };
 
     private async Task ClearHistoryAsync()
     {

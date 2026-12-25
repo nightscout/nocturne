@@ -6,8 +6,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 public interface IAidConfigurationRepository
 {
     /// <summary>
-    /// Adds reports to the history, in any order and any number of times: a report of the configuration already
-    /// known for its time starts no new period. One dated after now counts as made now.
+    /// Adds reports to the history, in any order and any number of times: a report of a configuration
+    /// already known for its time changes nothing. One dated after now counts as made now.
     /// </summary>
     Task RecordAsync(IReadOnlyCollection<AidConfigurationObservation> observations, CancellationToken ct = default);
 

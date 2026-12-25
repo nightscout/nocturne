@@ -1154,8 +1154,16 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);
         await _pumpModes.FoldAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
-        await _configurations.RecordAsync(models.Select(m => m.Extras).OfType<V4Models.DeviceStatusExtras>(), ct);
+        await RecordConfigurationsAsync();
         return result;
+
+        // Of the extras stored, as those of a status deleted here before are withheld. The result can hold earlier batches.
+        Task RecordConfigurationsAsync()
+        {
+            var groups = models.Select(m => m.Extras?.CorrelationId).OfType<Guid>().ToHashSet();
+            return _configurations.RecordAsync(
+                result.StoredRecords.OfType<V4Models.DeviceStatusExtras>().Where(e => groups.Contains(e.CorrelationId)), ct);
+        }
     }
 
     /// <summary>
@@ -1378,10 +1386,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var replacement = extrasList.SingleOrDefault()
                     ?? new V4Models.DeviceStatusExtras
                     {
-                        CorrelationId = alone.CorrelationId,
-                        Timestamp = alone.Timestamp,
-                        Device = alone.Device,
-                        UtcOffset = alone.UtcOffset,
+                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
                     };
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)

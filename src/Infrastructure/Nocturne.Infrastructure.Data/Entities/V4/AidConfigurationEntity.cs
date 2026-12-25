@@ -6,7 +6,7 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Infrastructure.Data.Entities.V4;
 
 /// <summary>One <see cref="AidConfigurationPeriod"/>. Derived from uploads, so it is not audited.</summary>
-/// <remarks>A row ends where the next one starts, so the rows of a tenant leave no gap and never overlap.</remarks>
+/// <remarks>A row ends where the next one starts, so the rows of a tenant never overlap.</remarks>
 [Table("aid_configurations")]
 public class AidConfigurationEntity : ITenantScoped, ISystemTimestamped
 {

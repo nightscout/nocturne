@@ -63,46 +63,66 @@ public class AidConfigurationRepository(INocturneDbContextFactory contexts) : IA
     }
 
     /// <summary>
-    /// Settles one report among the periods. A report inside the confirmed part of a period that names another
-    /// configuration splits it: the period is known again only from its last report. The first of two reports of one
-    /// instant stands, so a report sent again changes nothing.
+    /// Settles one report among the periods. The first of two reports of one instant stands, so a report sent again
+    /// changes nothing. A report inside a period that names another configuration splits it, and each part keeps what
+    /// its reports must have confirmed: they were at most <see cref="AidConfigurationPeriod.KnownAfterStatus"/> apart, so
+    /// one lies within that of the split on either side. Reports of the split part that are sent again widen it.
     /// </summary>
     private static void Fold(NocturneDbContext db, List<Period> timeline, AidConfigurationObservation report)
     {
         var index = timeline.FindLastIndex(p => p.Row.StartTimestamp <= report.At);
-        if (index >= 0)
+        var previous = index >= 0 ? timeline[index] : null;
+        var next = index + 1 < timeline.Count ? timeline[index + 1] : null;
+
+        if (previous is not null && report.At <= previous.Row.LastSeenAt)
         {
-            var (row, configuration) = timeline[index];
-            if (configuration.Equals(report.Configuration))
-            {
-                if (report.At > row.LastSeenAt)
-                    row.LastSeenAt = report.At;
-                return;
-            }
-
-            if (report.At == row.StartTimestamp || report.At == row.LastSeenAt)
+            var row = previous.Row;
+            if (previous.Configuration.Equals(report.Configuration)
+                || report.At == row.StartTimestamp || report.At == row.LastSeenAt)
                 return;
 
-            if (report.At < row.LastSeenAt)
-            {
-                Insert(index + 1, new(row.LastSeenAt, row.Source, row.App, configuration));
-                row.LastSeenAt = row.StartTimestamp;
-                Insert(index + 1, report);
-                return;
-            }
+            var (left, right) = row.Source == AidConfigurationSource.SettingsDocument
+                ? (row.StartTimestamp, row.LastSeenAt)
+                : (Later(row.StartTimestamp, report.At - AidConfigurationPeriod.KnownAfterStatus),
+                    Earlier(row.LastSeenAt, report.At + AidConfigurationPeriod.KnownAfterStatus));
+            Insert(index + 1, new(right, row.LastSeenAt, row.EndTimestamp, row.Source, row.App, previous.Configuration));
+            row.LastSeenAt = left;
+            InsertReport();
+            return;
         }
 
-        if (index + 1 < timeline.Count && timeline[index + 1].Configuration.Equals(report.Configuration))
-            timeline[index + 1].Row.StartTimestamp = report.At;
+        var joinsPrevious = previous is not null && previous.Configuration.Equals(report.Configuration)
+            && AidConfigurationPeriod.Joins(report.Source, previous.Row.LastSeenAt, report.At);
+        var joinsNext = next is not null && next.Configuration.Equals(report.Configuration)
+            && AidConfigurationPeriod.Joins(report.Source, report.At, next.Row.StartTimestamp);
+
+        if (joinsPrevious && joinsNext)
+        {
+            previous!.Row.LastSeenAt = next!.Row.LastSeenAt;
+            previous.Row.EndTimestamp = next.Row.EndTimestamp;
+            db.AidConfigurations.Remove(next.Row);
+            timeline.Remove(next);
+        }
+        else if (joinsPrevious)
+            previous!.Row.LastSeenAt = report.At;
+        else if (joinsNext)
+            next!.Row.StartTimestamp = report.At;
         else
-            Insert(index + 1, report);
+            InsertReport();
 
-        void Insert(int at, AidConfigurationObservation o)
+        void InsertReport() =>
+            Insert(index + 1, new(report.At, report.At, null, report.Source, report.App, report.Configuration));
+
+        void Insert(int at, AidConfigurationPeriod period)
         {
-            var added = AidConfigurationMapper.ToEntity(new(o.At, o.At, null, o.Source, o.App, o.Configuration));
+            var added = AidConfigurationMapper.ToEntity(period);
             db.AidConfigurations.Add(added);
-            timeline.Insert(at, new(added, o.Configuration));
+            timeline.Insert(at, new(added, period.Configuration));
         }
+
+        static DateTime Later(DateTime a, DateTime b) => a > b ? a : b;
+
+        static DateTime Earlier(DateTime a, DateTime b) => a < b ? a : b;
     }
 
     private sealed record Period(AidConfigurationEntity Row, AidConfiguration Configuration);

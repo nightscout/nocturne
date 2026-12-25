@@ -108,14 +108,24 @@ public class AapsConfigurationReaderTests
     public void Text_the_store_cannot_hold_is_left_out_or_cut()
     {
         var configuration = OfDocument(
-            """{"runningConfig":{"version":"4\u0000.0","pump":"\ud800","syncedPrefs":{"age":"a\u0000dult","active_plugin_aps":"LONG"}}}"""
+            """{"runningConfig":{"version":"4\u0000.0","pump":"\ud800","syncedPrefs":{"age":"\ud800dult","active_plugin_aps":"LONG"}}}"""
                 .Replace("LONG", new string('x', 300)))!.Configuration;
 
-        configuration.Version.Should().Be("4.0");
-        configuration.Pump.Should().BeNull();
+        configuration.Version.Should().Be("4\ufffd.0");
+        configuration.Pump.Should().Be("\ufffd");
         configuration.ApsPlugin.Should().Be(new string('x', 256));
-        configuration.Settings["age"].GetString().Should().Be("adult");
+        configuration.Settings["age"].GetString().Should().Be("\ufffddult");
     }
+
+    [Fact]
+    public void A_name_that_no_text_can_hold_does_not_stop_the_read() =>
+        OfDocument("""{"\ud800\ud800\ud800":1,"runningConfig":{"\ud800\ud800":1,"version":"4","syncedPrefs":{"\udc00":1}}}""")!
+            .Configuration.Version.Should().Be("4");
+
+    [Fact]
+    public void A_number_the_store_cannot_hold_is_left_out() =>
+        OfDocument("""{"runningConfig":{"syncedPrefs":{"openapsmb_max_iob":1e999999,"autosens_max":-1e999999,"autosens_min":7e-1}}}""")!
+            .Configuration.Settings.Should().ContainSingle().Which.Value.GetDecimal().Should().Be(0.7m);
 
     [Fact]
     public void No_therapy_setting_is_listed_twice() =>

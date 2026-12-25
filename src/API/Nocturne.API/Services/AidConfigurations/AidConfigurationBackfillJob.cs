@@ -5,7 +5,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -34,22 +34,26 @@ internal sealed class AidConfigurationBackfillJob(
     {
         var history = run.Services.GetRequiredService<IAidConfigurationRepository>();
         var after = run.Cursor is { At: { } at, Id: { } id } ? (At: at.UtcDateTime, Id: id) : default;
-        if (run.Cursor is null)
-            await RecordDocumentAsync(run, history, ct);
 
         for (var page = 0; page < pagesPerRun; page++)
         {
-            var statuses = await ReadPageAsync(run, after, ct);
-            await history.RecordAsync(
-                [.. statuses.Select(AapsConfigurationReader.OfStatus).OfType<AidConfigurationObservation>()], ct);
-            if (statuses.Count < pageSize)
+            var rows = await ReadPageAsync(run, after, ct);
+            // A status dated in the future says nothing of now, which the history would take it for.
+            var reports = rows
+                .Where(row => row.Extras is not null && row.Timestamp <= run.StartedAt.UtcDateTime)
+                .Select(AapsConfigurationReader.OfStatus)
+                .OfType<AidConfigurationObservation>()
+                .ToList();
+            await history.RecordAsync(reports, ct);
+            if (rows.Count < pageSize)
             {
+                await RecordDocumentAsync(run, history, ct);
                 logger.LogInformation("Filled the AID configuration history of tenant {TenantId}", run.RequiredTenant.TenantId);
                 return JobOutcome.Done;
             }
 
-            after = (statuses[^1].Timestamp, statuses[^1].Id);
-            await Task.Delay(TenantSweepPaging.PauseAfterWrite, ct);
+            after = (rows[^1].Timestamp, rows[^1].Id);
+            await Task.Delay(reports.Count > 0 ? TenantSweepPaging.PauseAfterWrite : TenantSweepPaging.PauseAfterRead, ct);
         }
 
         return JobOutcome.Resume(new JobCursor(At: new DateTimeOffset(after.At, TimeSpan.Zero), Id: after.Id), run.StartedAt);
@@ -64,18 +68,23 @@ internal sealed class AidConfigurationBackfillJob(
             await history.RecordAsync([report], ct);
     }
 
+    /// <summary>
+    /// The next rows in time, each with its extras only when they hold a configuration. A page is counted in rows read,
+    /// since most tenants have many and none that match.
+    /// </summary>
     private async Task<List<DeviceStatusExtras>> ReadPageAsync(JobRun run, (DateTime At, Guid Id) after, CancellationToken ct)
     {
         await using var db = await run.Services.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct);
-        var rows = await db.DeviceStatusExtras
-            .FromSql(LiveRows.Apply(db.TenantId, $"""
-                SELECT * FROM device_status_extras e
-                WHERE LIVE_ROWS(e) AND jsonb_exists(extras, {AapsConfigurationReader.StatusKey})
-                """, "e"))
-            .AsNoTracking()
-            .Where(e => e.Timestamp > after.At || (e.Timestamp == after.At && e.Id > after.Id))
+        var rows = await db.DeviceStatusExtras.AsNoTracking()
+            .Where(e => e.Timestamp >= after.At && (e.Timestamp > after.At || e.Id > after.Id))
             .OrderBy(e => e.Timestamp).ThenBy(e => e.Id)
             .Take(pageSize)
+            .Select(e => new DeviceStatusExtrasEntity
+            {
+                Id = e.Id,
+                Timestamp = e.Timestamp,
+                ExtrasJson = EF.Functions.JsonExists(e.ExtrasJson!, AapsConfigurationReader.StatusKey) ? e.ExtrasJson : null,
+            })
             .ToListAsync(ct);
         return rows.ConvertAll(DeviceStatusExtrasMapper.ToDomainModel);
     }

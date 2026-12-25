@@ -33,7 +33,7 @@ public sealed record AidConfigurationDto
 
     /// <summary>
     /// The time up to which this configuration is known to have run. Earlier than <see cref="EndMills"/>, or than now,
-    /// when the app stopped saying what it runs.
+    /// when the app stopped saying what it runs. A silence before that is in <see cref="AidConfigurationHistory.Unknown"/>.
     /// </summary>
     public required long KnownUntilMills { get; init; }
 

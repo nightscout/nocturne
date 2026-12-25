@@ -9,16 +9,10 @@ namespace Nocturne.API.Services.AidConfigurations;
 /// <summary>Reads the configuration history with the stretches in which nothing says what ran.</summary>
 public sealed class AidConfigurationHistoryReader(IAidConfigurationRepository history, TimeProvider time)
 {
-    /// <summary>
-    /// How long after its last device status a configuration still counts as known. AAPS 3.4 repeats it about every
-    /// hour while it uploads, so a day covers a phone that is off for a night. A settings document counts until the
-    /// next one, since the app writes it only when something changes.
-    /// </summary>
-    internal static readonly TimeSpan KnownAfterStatus = TimeSpan.FromDays(1);
-
     /// <remarks>
-    /// The window is cut to what is answered: to now, to the last 24 hours for a <paramref name="clamped"/> caller, to whom the rest is hidden and not unknown, and to the
-    /// oldest period returned when there are more than <paramref name="limit"/>.
+    /// The window is cut to what is answered: to now, to the last 24 hours for a <paramref name="clamped"/> caller, to
+    /// whom the rest is hidden and not unknown, and to the oldest period read when there are more than
+    /// <paramref name="limit"/>. A configuration that ran on both sides of a silence is one entry.
     /// </remarks>
     public async Task<AidConfigurationHistory> GetAsync(DateTime from, DateTime to, int limit, bool clamped, CancellationToken ct)
     {
@@ -47,7 +41,7 @@ public sealed class AidConfigurationHistoryReader(IAidConfigurationRepository hi
 
         AddUnknown(known, to);
         return new AidConfigurationHistory(
-            from.ToMills(), to.ToMills(), [.. periods.Select(p => AidConfigurationDto.From(p, KnownUntil(p, now)))], unknown);
+            from.ToMills(), to.ToMills(), Changes(periods, now), unknown);
 
         void AddUnknown(DateTime start, DateTime end)
         {
@@ -58,11 +52,23 @@ public sealed class AidConfigurationHistoryReader(IAidConfigurationRepository hi
         }
     }
 
+    private static List<AidConfigurationDto> Changes(IReadOnlyList<AidConfigurationPeriod> periods, DateTime now)
+    {
+        List<AidConfigurationPeriod> changes = [];
+        foreach (var period in periods)
+        {
+            if (changes.Count > 0 && changes[^1].Configuration.Equals(period.Configuration))
+                changes[^1] = changes[^1] with { LastSeen = period.LastSeen, End = period.End };
+            else
+                changes.Add(period);
+        }
+
+        return changes.ConvertAll(change => AidConfigurationDto.From(change, KnownUntil(change, now)));
+    }
+
     private static DateTime KnownUntil(AidConfigurationPeriod period, DateTime now)
     {
         var end = period.End ?? now;
-        return period.Source == AidConfigurationSource.DeviceStatus && end - period.LastSeen > KnownAfterStatus
-            ? period.LastSeen
-            : end;
+        return AidConfigurationPeriod.Joins(period.Source, period.LastSeen, end) ? end : period.LastSeen;
     }
 }

@@ -37,6 +37,13 @@ public class AidConfigurationRepositoryTests(AidConfigurationRepositoryTests.Dat
     [InlineData("A1 A9 B5", "A1-1|5 B5-5|9 A9-9")]
     [InlineData("A1 A9 B5 A3 A7 B4 B6", "A1-3|4 B4-6|7 A7-9")]
     [InlineData("A1 B200 B300", "A1-1|100 B100-100")]
+    [InlineData("A1 A25", "A1-25")]
+    [InlineData("A1 A26", "A1-1|26 A26-26")]
+    [InlineData("A26 A1", "A1-1|26 A26-26")]
+    [InlineData("A1 A40 A20", "A1-40")]
+    [InlineData("A1 A40 B60 A20 B50", "A1-40|50 B50-60")]
+    [InlineData("A90 A1 A2 A3 B5 A8", "A1-3|5 B5-5|8 A8-8|90 A90-90")]
+    [InlineData("A1 A20 A40 A60 A80 B41 A40 A42", "A1-40|41 B41-41|42 A42-80")]
     public async Task The_history_holds_one_period_per_change_in_whatever_order_the_reports_come(string reports, string expected)
     {
         var (singly, together) = (await TenantAsync(), await TenantAsync());
@@ -83,6 +90,31 @@ public class AidConfigurationRepositoryTests(AidConfigurationRepositoryTests.Dat
         await Repository(tenant).RecordAsync([Report(2, new() { Settings = Settings(second) })]);
 
         (await Repository(tenant).GetOverlappingAsync(Origin, Now, 10)).Should().HaveCount(periods);
+    }
+
+    [Fact]
+    public async Task A_late_report_leaves_known_what_was_surely_confirmed_and_reports_sent_again_give_back_the_rest()
+    {
+        var tenant = await TenantAsync();
+        await Repository(tenant).RecordAsync([.. Reports("A1 A20 A40 A60 A80")]);
+
+        await Repository(tenant).RecordAsync([.. Reports("B41")]);
+        (await HistoryAsync(tenant)).Should().Be("A1-17|41 B41-41|65 A65-80", "some report lies within a day of the split on either side");
+
+        await Repository(tenant).RecordAsync([.. Reports("A20 A40 A60 A80")]);
+        (await HistoryAsync(tenant)).Should().Be("A1-40|41 B41-41|60 A60-80");
+    }
+
+    [Fact]
+    public async Task A_document_confirms_the_time_up_to_the_next_one()
+    {
+        var tenant = await TenantAsync();
+        foreach (var hour in new[] { 1, 90 })
+            await Repository(tenant).RecordAsync([Report(hour, new() { ApsPlugin = "A" }) with { Source = AidConfigurationSource.SettingsDocument }]);
+
+        (await HistoryAsync(tenant)).Should().Be("A1-90");
+        await Repository(tenant).RecordAsync([.. Reports("B40")]);
+        (await HistoryAsync(tenant)).Should().Be("A1-1|40 B40-40|90 A90-90");
     }
 
     [Fact]

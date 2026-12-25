@@ -56,13 +56,31 @@ public enum AidConfigurationSource
 public sealed record AidConfigurationObservation(
     DateTime At, AidConfigurationSource Source, string? App, AidConfiguration Configuration);
 
-/// <summary>A stretch of the history in which every report named the same configuration.</summary>
+/// <summary>
+/// A stretch of the history that reports of one configuration confirm throughout: no two of its reports are further
+/// apart than <see cref="Joins"/> allows. After a longer silence the same configuration starts another period.
+/// </summary>
 /// <param name="Start">The first report.</param>
 /// <param name="LastSeen">The last report.</param>
-/// <param name="End">The first report of the configuration after it, or null for the newest.</param>
+/// <param name="End">The start of the next period, or null for the newest.</param>
 /// <param name="Source">How the first report came.</param>
 /// <param name="App">The app that made the first report, when it named itself.</param>
 /// <param name="Configuration">What was reported.</param>
 public sealed record AidConfigurationPeriod(
     DateTime Start, DateTime LastSeen, DateTime? End, AidConfigurationSource Source, string? App,
-    AidConfiguration Configuration);
+    AidConfiguration Configuration)
+{
+    /// <summary>
+    /// How long after a device status its configuration still counts as known. AAPS 3.4 repeats it about every hour
+    /// while it uploads, so a day covers a phone that is off for a night.
+    /// </summary>
+    public static readonly TimeSpan KnownAfterStatus = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// Whether two reports of one configuration with none between them confirm the time between: always for a settings
+    /// document, which the app writes again when something changes, and within <see cref="KnownAfterStatus"/> for a
+    /// device status.
+    /// </summary>
+    public static bool Joins(AidConfigurationSource source, DateTime earlier, DateTime later) =>
+        source == AidConfigurationSource.SettingsDocument || later - earlier <= KnownAfterStatus;
+}
