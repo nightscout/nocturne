@@ -446,6 +446,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         Add(entries);
         return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>([]);
     }
+
+    /// <summary>Whether the store says that it holds a profile of the source.</summary>
+    public bool HoldsProfile { get; set; }
+
+    public Task<bool> HoldsProfileAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult(HoldsProfile);
     public Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(string source, IReadOnlyCollection<string> profileNames, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BasalSchedule>>([]);
 
     public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());

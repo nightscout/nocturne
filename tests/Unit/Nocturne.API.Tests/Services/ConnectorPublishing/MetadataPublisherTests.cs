@@ -103,6 +103,7 @@ public class MetadataPublisherTests
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IBasalScheduleRepository>(),
+            Mock.Of<ITherapySettingsRepository>(),
             new AuditContext(),
             _skips,
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance, _rejected.Object

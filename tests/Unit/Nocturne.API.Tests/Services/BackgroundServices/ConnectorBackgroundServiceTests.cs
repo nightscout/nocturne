@@ -342,6 +342,33 @@ public class ConnectorBackgroundServiceTests
         VerifyHealth(configServiceMock, "detail", healthy: false, reason: reason);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedSync_StoresTheFailedReadUnlessTheSignInFailed(bool signInFailed)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var configServiceMock = BuildEnabledConfigMock();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
+        var read = new ConnectorFailedRead(ConnectorRead.Profiles, 400);
+        var sut = FailingSync(
+            tenant,
+            new SyncResult { Success = false, Reason = ConnectorSyncReason.FetchFailed, FailedRead = read, Errors = ["detail"] },
+            onSync: () => tokenCache.SetSignInFailure(
+                "TestConnector", tenant, signInFailed ? ConnectorSyncReason.SignInUnavailable : null));
+
+        await RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache), tenant);
+
+        configServiceMock.Verify(
+            x => x.UpdateHealthStateAsync(
+                "TestConnector", null, null, It.IsAny<string?>(),
+                signInFailed ? ConnectorSyncReason.SignInUnavailable : ConnectorSyncReason.FetchFailed,
+                signInFailed ? null : read,
+                It.IsAny<DateTime?>(), false, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     [Fact]
     public async Task FailedSync_WithNoErrors_FallsBackToMessage()
     {

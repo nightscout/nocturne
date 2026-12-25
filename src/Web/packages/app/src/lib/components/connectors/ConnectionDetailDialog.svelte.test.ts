@@ -6,6 +6,8 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorRead,
+  ConnectorSyncReason,
   ConnectorTimeZoneSource,
   type Connection,
 } from "@nocturne/api-client";
@@ -223,6 +225,20 @@ describe("ConnectionDetailDialog", () => {
     await expect.element(page.getByText("Dexcom").first()).toBeVisible();
     expect(page.getByRole("link", { name: "Configure" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Sync now" }).elements()).toHaveLength(0);
+  });
+
+  it("names the read that failed after the error", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnavailable,
+        errorRead: { read: ConnectorRead.Treatments, status: 503 },
+      },
+      SETTINGS
+    );
+
+    await expect.element(page.getByText("(Treatments, 503)")).toBeVisible();
   });
 
   it("says a stopped connector syncs but brings no readings", async () => {

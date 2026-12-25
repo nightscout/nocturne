@@ -656,6 +656,7 @@ public class ConnectionServiceTests
             Id = "myfitnesspal", Name = "myfitnesspal", Status = ConnectionStatus.Error, IsEnabled = true,
             HasDatabaseConfig = true,
             StateReason = ConnectorSyncReason.SignInFailed,
+            StateRead = new ConnectorFailedRead(ConnectorRead.Profiles, 400),
         });
 
         var overview = await ListAsync();
@@ -663,6 +664,7 @@ public class ConnectionServiceTests
         var connector = overview.Connections.Single();
         connector.Status.Should().Be(ConnectionStatus.Error);
         connector.ErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
+        connector.ErrorRead.Should().Be(new ConnectorFailedRead(ConnectorRead.Profiles, 400));
     }
 
     [Fact]
@@ -673,12 +675,14 @@ public class ConnectionServiceTests
             Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Stopped, IsEnabled = true,
             HasDatabaseConfig = true,
             StateReason = ConnectorSyncReason.Stalled,
+            StateRead = new ConnectorFailedRead(ConnectorRead.Profiles, 400),
         });
 
         var connector = (await ListAsync()).Connections.Single();
 
         connector.Status.Should().Be(ConnectionStatus.Stopped);
         connector.ErrorReason.Should().BeNull();
+        connector.ErrorRead.Should().BeNull();
     }
 
     private ConnectionService Service() =>

@@ -931,7 +931,7 @@ public class BaseConnectorServiceTests
     public sealed class ForbiddenRefusesSessionService(IRetryDelayStrategy delays)
         : TestConnectorService(new HttpClient(), NullLogger<TestConnectorService>.Instance, retryDelayStrategy: delays)
     {
-        public ConnectorSyncReason Failure => RequestFailure;
+        public ConnectorSyncReason Failure => RequestFailure.Reason;
 
         protected override bool RefusesSession(HttpRequestException ex) => ex.StatusCode == HttpStatusCode.Forbidden;
     }

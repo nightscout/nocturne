@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorRead, ConnectorSyncReason } from "#lib/api/index.js";
 import { knownSyncReasonText, syncReasonText } from "./connector-sync-reason.svelte";
 
 const generic = "The last sync failed. Try again, or check the connector settings.";
@@ -7,6 +7,25 @@ const generic = "The last sync failed. Try again, or check the connector setting
 describe("connector sync reasons", () => {
   it.each(Object.values(ConnectorSyncReason))("has a sentence for %s", (reason) => {
     expect(knownSyncReasonText(reason)).toBeTruthy();
+  });
+
+  it.each([
+    [{ read: ConnectorRead.Profiles, status: 400 }, " (Profiles, 400)"],
+    [{ read: ConnectorRead.Treatments, status: 503 }, " (Treatments, 503)"],
+    [{ read: ConnectorRead.DeviceStatus }, " (Device status)"],
+    [{ read: ConnectorRead.Profiles, status: null }, " (Profiles)"],
+    [null, ""],
+    [undefined, ""],
+  ])("names the failed read %j after the sentence", (failedRead, suffix) => {
+    expect(syncReasonText(ConnectorSyncReason.FetchFailed, failedRead as never)).toBe(
+      `${syncReasonText(ConnectorSyncReason.FetchFailed)}${suffix}`
+    );
+  });
+
+  it.each(Object.values(ConnectorRead))("has a name of its own for a read of %s", (read) => {
+    expect(syncReasonText(ConnectorSyncReason.FetchFailed, { read })).not.toMatch(
+      /Legacy|\([A-Z][a-z]+[A-Z]/
+    );
   });
 
   it.each([null, undefined, "", "NotAReason"])("shows the generic line for %j", (reason) => {

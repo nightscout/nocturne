@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   ConnectionStatus,
+  ConnectorRead,
   ConnectorWriteBackPause,
   HistoryReachUnit,
   SyncDataType,
@@ -117,6 +118,33 @@ describe("ConnectorDetailsDialog", () => {
     expect(page.getByRole("button", { name: "Sync a date range" }).elements()).toHaveLength(
       offersSync ? 1 : 0
     );
+  });
+
+  it.each([
+    [{ read: ConnectorRead.Profiles, status: 400 }, " (Profiles, 400)"],
+    [undefined, ""],
+  ])("names the failed read %j after the error", async (stateRead, suffix) => {
+    await renderIn({
+      props: {
+        open: true,
+        selectedConnector: {
+          id: "gluroo",
+          name: "Gluroo",
+          status: ConnectionStatus.Error,
+          stateReason: ConnectorSyncReason.FetchFailed,
+          stateRead,
+        },
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          `Nocturne could not fetch data from the service. Try again later.${suffix}`,
+          { exact: true }
+        )
+      )
+      .toBeVisible();
   });
 
   it("says a stalled connector brings no new readings, and still offers a sync", async () => {

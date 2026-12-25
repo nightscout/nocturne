@@ -1,4 +1,5 @@
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorRead, ConnectorSyncReason, type ConnectorFailedRead } from "#lib/api/index.js";
+import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
 import { ownMessage } from "#lib/utils/own-message.js";
 
 const reasonMessages: Record<ConnectorSyncReason, string> = {
@@ -149,10 +150,23 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
 
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
- * one.
+ * one. The read that failed follows it, with the status number of the answer: "(Profiles, 400)".
  */
-export function syncReasonText(reason: ConnectorSyncReason | string | null | undefined): string {
-  return knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
+export function syncReasonText(
+  reason: ConnectorSyncReason | string | null | undefined,
+  failedRead?: ConnectorFailedRead | null
+): string {
+  const sentence = knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
+  if (!failedRead?.read) return sentence;
+
+  const read = readLabel(failedRead.read);
+  return failedRead.status == null
+    ? `${sentence} (${read})`
+    : `${sentence} (${read}, ${failedRead.status})`;
+}
+
+function readLabel(read: ConnectorRead): string {
+  return read === ConnectorRead.Treatments ? "Treatments" : dataTypeLabel(read);
 }
 
 export function knownSyncReasonText(
