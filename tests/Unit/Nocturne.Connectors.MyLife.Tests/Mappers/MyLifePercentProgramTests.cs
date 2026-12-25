@@ -140,6 +140,20 @@ public class MyLifePercentProgramTests
             .Should().Equal((0.4, 0.0, 30.0));
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AProgramThatGivesNoRateAndNoPercentageIsCountedUnlessThePumpReportsItsRate(bool reported)
+    {
+        var program = Program("""{"Minutes": 30}""");
+        MyLifeEvent[] events = reported ? [program, Rate("0.4")] : [program];
+        var withoutRate = new List<MyLifeEvent>();
+
+        MyLifeStateSpanMapper.MapTempBasals(events, MyLifeContext.Create(events, false), withoutRate).Should().NotBeEmpty();
+
+        withoutRate.Should().Equal(reported ? [] : [program]);
+    }
+
+    [Theory]
     [InlineData("0.4", false)]
     [InlineData("\"nothing\"", true)]
     public void AnUnreadableRateEventIsCountedOnlyWhenNoOtherGivesTheRateOfItsTime(string other, bool counted)

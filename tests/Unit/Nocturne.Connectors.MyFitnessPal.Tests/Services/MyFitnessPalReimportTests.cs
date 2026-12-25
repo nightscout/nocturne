@@ -221,6 +221,21 @@ public class MyFitnessPalReimportTests
         _unread.Standing.Keys.Should().Equal("entry:same");
     }
 
+    /// <summary>The run sends it to its new day although that is before the window.</summary>
+    [Fact]
+    public async Task An_entry_with_no_usable_date_that_got_a_date_before_the_window_does_not_stand()
+    {
+        Stored("moved");
+        await ScheduledAsync(MyFitnessPalDiary.WithNoCursor(new("moved", "someday"), Entry("other")));
+        _unread.Standing.Keys.Should().Equal("entry:moved");
+        _imported.Clear();
+
+        await ScheduledAsync(MyFitnessPalDiary.WithNoCursor(new("moved", "2025-01-10", "12:00:00"), Entry("other")));
+
+        _imported.Select(e => e.ExternalEntryId).Should().Contain("moved");
+        _unread.Standing.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_entry_the_whole_diary_no_longer_holds_does_not_stand()
     {
