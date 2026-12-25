@@ -13,6 +13,7 @@ import { deferredQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 const served = vi.hoisted(() => ({
   trend: undefined as unknown,
   pending: undefined as unknown,
+  pendingNote: undefined as unknown,
   asked: [] as unknown[],
   excluded: [] as unknown[],
 }));
@@ -23,7 +24,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   },
   getExcludedTime: (range: unknown) => {
     served.excluded.push(range);
-    return remoteQuery(() => ({ minutes: 0, periods: 0 }));
+    return served.pendingNote ?? remoteQuery(() => ({ minutes: 0, periods: 0 }));
   },
 }));
 vi.mock("#lib/components/reports/TimeInRangeTrendChart.svelte", async () => ({
@@ -74,6 +75,7 @@ describe("Trends report", () => {
   beforeEach(() => {
     served.trend = TREND;
     served.pending = undefined;
+    served.pendingNote = undefined;
     printContexts.length = 0;
     served.asked = [];
     served.excluded = [];
@@ -147,19 +149,30 @@ describe("Trends report", () => {
     await expect.element(page.getByRole("row").nth(2)).toMatchTextContent(/November 2026/);
   });
 
-  it("holds a printout until the figures are there", async () => {
+  it("holds a printout until the figures and the note on excluded time are there", async () => {
     const answer = deferredQuery<unknown>();
+    const note = deferredQuery<unknown>();
     served.pending = answer.query;
+    served.pendingNote = note.query;
     await render(ReportPrintHarness, { props: { report: TrendsPage } });
+    const [print] = printContexts;
+    const version = print.preparationVersion;
     let ready = false;
-    const prepared = printContexts[0].prepare().then(() => (ready = true));
+    const prepared = print.prepare().then(() => (ready = true));
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await pause();
     expect(ready).toBe(false);
 
     answer.settle(TREND);
-    await prepared;
     await expect.element(page.getByRole("table")).toBeInTheDocument();
+    await pause();
+    expect(ready).toBe(false);
+
+    note.settle({ minutes: 0, periods: 0 });
+    await prepared;
+    // A part that registers meanwhile makes the layout give up the printout.
+    expect(print.preparationVersion).toBe(version);
   });
 
   it("asks for the excluded time of the days that the figures cover", async () => {
