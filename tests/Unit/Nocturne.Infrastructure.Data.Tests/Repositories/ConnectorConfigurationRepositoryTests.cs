@@ -301,6 +301,15 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
         (await After(new(LastErrorReason: ConnectorSyncReason.SignInUnavailable))).Should().BeNull();
 
         await After(failed);
+        await using (var older = _db.CreateContext(_tenant))
+        {
+            var row = await older.ConnectorConfigurations.SingleAsync(c => c.ConnectorName == "gluroo");
+            row.LastErrorReason = ConnectorSyncReason.SignInSecretRefused;
+            await older.SaveChangesAsync();
+        }
+
+        (await Configurations().FindAsync("gluroo", CancellationToken.None))!.LastErrorRead
+            .Should().BeNull("an older version writes the reason alone");
         (await After(new(ClearLastErrorReason: true, IsHealthy: true))).Should().BeNull();
     }
 

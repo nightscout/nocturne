@@ -506,7 +506,10 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         entity.LastSuccessfulSync,
         entity.LastErrorMessage,
         entity.LastErrorReason,
-        entity.LastErrorRead is { } read ? new ConnectorFailedRead(read, entity.LastErrorReadStatus) : null,
+        // An older version writes a new reason and leaves the read of the one before.
+        entity.LastErrorRead is { } read && ConnectorFailedRead.Explains(entity.LastErrorReason)
+            ? new ConnectorFailedRead(read, entity.LastErrorReadStatus)
+            : null,
         entity.LastErrorAt,
         entity.IsHealthy,
         entity.VendorStateJson,

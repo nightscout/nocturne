@@ -236,6 +236,26 @@ public class GlurooProfileReadTests
         ProfileCame.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("""[{"_id":"5f8d0c1e8a7b4c3d9e5f0001","defaultProfile":"Default","startDate":"2026-01-01T00:00:00.000Z"}]""")]
+    [InlineData("""[{"_id":"5f8d0c1e8a7b4c3d9e5f0001","defaultProfile":"Default","startDate":"2026-01-01T00:00:00.000Z","store":{}}]""")]
+    public async Task A_document_without_a_store_is_no_profile(string document)
+    {
+        (await SyncAsync(Answers(HttpStatusCode.OK, document))).Success.Should().BeTrue();
+
+        ProfileCame.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_failed_read_after_an_older_version_read_the_history_still_says_that_no_profile_came()
+    {
+        _state.Resume[ProfileStamp] = DateTime.UtcNow.AddDays(-1);
+
+        (await SyncAsync(Answers(HttpStatusCode.BadRequest))).Success.Should().BeFalse();
+
+        ProfileCame.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Once_a_profile_came_an_empty_answer_does_not_take_that_back()
     {

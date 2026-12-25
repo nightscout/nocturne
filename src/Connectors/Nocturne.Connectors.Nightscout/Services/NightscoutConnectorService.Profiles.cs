@@ -33,18 +33,19 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                                    && !ConnectorFaults.IsFinalRefusal(ex)
                                    && ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
+            await RememberProfileCameAsync(false, cancellationToken);
             if (await ProfilesReadBeforeAsync(cancellationToken))
                 throw;
 
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] The profiles could not be read, and no read of them has worked yet; the sync goes on without them",
                 ConnectorSource);
-            await RememberProfileCameAsync(false, cancellationToken);
             return;
         }
 
+        // A document that names no store holds no basal rates, and nothing of it is stored.
         if (MayServeNoProfiles)
-            await RememberProfileCameAsync(profiles is { Count: > 0 }, cancellationToken);
+            await RememberProfileCameAsync(profiles?.Any(profile => profile.Store is { Count: > 0 }) == true, cancellationToken);
 
         var published = await PublishRecordTypeAsync(result, activeTypes,
             profiles?.ToList() ?? [], config, cancellationToken);
