@@ -2,7 +2,7 @@ import { ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import { SyncPhase, type SyncResult } from "@nocturne/api-client";
+import { SyncDataType, SyncPhase, type SyncResult } from "@nocturne/api-client";
 import type { SyncProgressEvent } from "#lib/websocket/types.js";
 
 import ManualSyncDialog from "./ManualSyncDialog.svelte";
@@ -203,6 +203,20 @@ describe("ManualSyncDialog", () => {
       .element(
         page.getByText(/1 dose was not added or updated because Nocturne could not read the amount/)
       )
+      .toBeVisible();
+  });
+
+  it("names a type the token has no right to read under a good sync", async () => {
+    await renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Glucose: 3 },
+        typesNotPermitted: [SyncDataType.Sleep],
+      },
+    });
+
+    await expect
+      .element(page.getByText(/The token has no right to read sleep sessions/))
       .toBeVisible();
   });
 

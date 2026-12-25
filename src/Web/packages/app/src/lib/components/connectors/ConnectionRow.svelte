@@ -19,6 +19,7 @@
   import ConnectionLogo from "./ConnectionLogo.svelte";
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
+  import TypesNotPermittedNote from "./TypesNotPermittedNote.svelte";
 
   let {
     connection,
@@ -87,6 +88,10 @@
           {syncReasonText(connection.errorReason)}
         </span>
       {/if}
+      <TypesNotPermittedNote
+        types={connection.typesNotPermitted}
+        class="text-sm text-muted-foreground"
+      />
     </span>
 
     <span class="max-w-1/3 shrink-0">
