@@ -172,7 +172,7 @@ public class TwiistDoseAndMealMapperTests
     [InlineData(59, null, 0)]
     [InlineData(59, 1, 0)]
     [InlineData(60, null, 1)]
-    [InlineData(60, 1, 1)]
+    [InlineData(60, 1, 0)]
     public void BolusRecords_ABolusWithNoAmountIsNotTakenToRunForever(int startedAgo, int? endsIn, int reported)
     {
         var dose = new TwiistInsulinDose

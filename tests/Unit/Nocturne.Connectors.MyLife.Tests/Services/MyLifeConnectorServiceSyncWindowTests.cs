@@ -274,6 +274,20 @@ public class MyLifeConnectorServiceSyncWindowTests
     }
 
     [Theory]
+    [InlineData("{\"BasalRate\":0,8}", 1)]
+    [InlineData("", 0)]
+    [InlineData(null, 0)]
+    public async Task SyncDataAsync_ReportsABasalRateInATextThatCannotBeParsed(string? info, int reported)
+    {
+        var fixture = new Fixture(EventAt(MyLifeEventType.BasalRate, new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc), info: info));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.StateSpans] });
+
+        result.Success.Should().BeTrue();
+        result.DosesUnreadable.Should().Be(reported);
+    }
+
+    [Theory]
     [InlineData("1.234,5", 1)]
     [InlineData("", 0)]
     [InlineData("0.8", 0)]

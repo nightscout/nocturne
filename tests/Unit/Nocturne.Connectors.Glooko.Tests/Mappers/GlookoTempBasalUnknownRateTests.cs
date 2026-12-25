@@ -170,18 +170,25 @@ public class GlookoTempBasalUnknownRateTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(Feeds))]
+    public void A_rate_that_cannot_be_read_beside_a_known_one_of_the_same_record_is_not_unread(string feed, TempBasalOrigin _) =>
+        Map(At(feed, 0, "\"0,8\"", null), At(feed, 0, "0.8", 3600))
+            .Records.Should().NotBeEmpty().And.OnlyContain(record => !record.IsUnread);
+
     [Fact]
     public void A_temp_basal_sent_as_a_percentage_alone_is_not_unread() =>
         Map(("temporaryBasals", $"{{\"timestamp\":\"{Start:s}Z\",\"duration\":1800,\"percent\":50,\"tempBasalType\":\"percent\"}}"))
             .Records.Should().ContainSingle().Which.IsUnread.Should().BeFalse();
 
     [Theory]
-    [InlineData("temporaryBasals")]
-    [InlineData("scheduledBasals")]
-    [InlineData("suspendBasals")]
-    public void A_record_with_no_time_that_can_be_read_is_unread(string feed)
+    [InlineData("temporaryBasals", "\"someday\"")]
+    [InlineData("scheduledBasals", "\"someday\"")]
+    [InlineData("suspendBasals", "\"someday\"")]
+    [InlineData("temporaryBasals", "null")]
+    public void A_record_with_no_time_that_can_be_read_is_unread(string feed, string time)
     {
-        var mapped = Map((feed, "{\"timestamp\":\"someday\",\"rate\":1,\"duration\":3600}"), At(feed, 0, "1", 3600));
+        var mapped = Map((feed, $"{{\"timestamp\":{time},\"rate\":1,\"duration\":3600}}"), At(feed, 0, "1", 3600));
 
         mapped.Spans.Should().ContainSingle();
         var untimed = mapped.Records.Should().ContainSingle(record => record.IsUnread).Subject;

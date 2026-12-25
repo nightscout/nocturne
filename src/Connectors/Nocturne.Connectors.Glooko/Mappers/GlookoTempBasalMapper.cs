@@ -325,7 +325,7 @@ public class GlookoTempBasalMapper
             _logger.LogWarning(
                 "[{ConnectorSource}] Skipping {RecordType} with a timestamp that cannot be read: '{Timestamp}'",
                 _connectorSource, recordType, timestamp(record));
-            untimed.Add(UnreadRecord.KeyOf(recordType, UnreadRecord.DigestOf(timestamp(record))));
+            untimed.Add(UnreadRecord.KeyOf(recordType, UnreadRecord.DigestOf(timestamp(record) ?? "")));
             skipped++;
         }
 

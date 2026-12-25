@@ -112,6 +112,9 @@ internal sealed class MyLifeStateSpanMapper
     private static bool IsSentANumber(MyLifeEvent ev)
     {
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
+        if (ev.EventTypeId != MyLifeEventType.Basal && info is null)
+            return !string.IsNullOrWhiteSpace(ev.InformationFromDevice);
+
         return ev.EventTypeId switch
         {
             MyLifeEventType.Basal => !string.IsNullOrWhiteSpace(ev.Value),

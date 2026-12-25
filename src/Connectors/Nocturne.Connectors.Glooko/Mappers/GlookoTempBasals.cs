@@ -33,7 +33,7 @@ public sealed record GlookoTempBasals(List<TempBasal> Spans, int SkippedRecords)
     /// </summary>
     public IReadOnlyList<FeedRecord> Records =>
     [
-        .. Spans.Select(span => new FeedRecord(KeyOf(span.LegacyId!), span.StartTimestamp, IsUnread: UnreadRateIds.Contains(span.LegacyId!))),
+        .. Spans.Select(span => new FeedRecord(KeyOf(span.LegacyId!), span.StartTimestamp, IsUnread: span.Rate is null && UnreadRateIds.Contains(span.LegacyId!))),
         .. LeftOutIds.Select(id => new FeedRecord(KeyOf(id), At: null, IsUnread: false)),
         .. UntimedKeys.Select(key => new FeedRecord(key, At: null, IsUnread: true)),
     ];
