@@ -24,6 +24,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -42,11 +43,6 @@ public class RecordDatasetTests
     }
 
     internal static readonly ReportSpecValidator Validator = new(ReportSpecValidatorTests.Registry, new FixedTime(Now));
-
-    private static ReportSpec Spec(string json) =>
-        Validator.Validate(JsonDocument.Parse(json).RootElement) is { IsValid: true } v
-            ? v.Spec!
-            : throw new InvalidOperationException(string.Join("; ", Validator.Validate(JsonDocument.Parse(json).RootElement).Errors));
 
     /// <summary>The services the datasets read, every repository a mock; glucose every five minutes over 15 days, cycling 50 to 340.</summary>
     internal sealed class Harness
@@ -202,6 +198,26 @@ public class RecordDatasetTests
     // ---- treatments ----
 
     [Fact]
+    public async Task Treatments_hold_of_a_running_extended_bolus_what_it_has_given()
+    {
+        var harness = new Harness();
+        harness.Boluses.Setup(b => b.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Bolus
+            {
+                Timestamp = Now.AddHours(-1).UtcDateTime, Insulin = 6, ImmediateInsulin = 2, BolusType = Nocturne.Core.Models.V4.BolusType.Dual, Duration = 240,
+            }]);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead);
+
+        var result = await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [
+              { "dataset": { "name": "treatments", "types": ["bolus"] }, "kind": "table" } ] }
+            """), context, CancellationToken.None);
+
+        result.Panels.Single().Summary.Should().Contain("3 U in all");
+    }
+
+    [Fact]
     public async Task Treatments_read_only_the_kinds_asked_for_over_the_panel_range_and_filter_amounts_by_kind()
     {
         var harness = new Harness();
@@ -326,9 +342,8 @@ public class RecordDatasetTests
                 { "derived": { "op": "rolling_mean", "minutes": 120, "a": { "dataset": { "name": "treatments" }, "field": "insulin" } } },
                 { "derived": { "op": "rolling_mean", "minutes": 240, "a": { "dataset": { "name": "treatments" }, "field": "insulin" } } } ] } ] } ] }
             """).RootElement);
-        validation.Errors.Should().BeEmpty();
 
-        await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
+        await runner.RunAsync(validation.ValidSpec(), context, CancellationToken.None);
 
         validation.Reads.Should().Be(3, "boluses and carbs for the markers, boluses for both bars layers, and every bolus once for both sources");
         context.Cache.Reads.Should().Be(validation.Reads);
@@ -1077,10 +1092,10 @@ public class RecordDatasetTests
         harness.WithTargetRange(("00:00", 80, 160));
         var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TherapyRead);
         var end = Now.AddDays(-3);
-        var spec = Validator.Validate(JsonDocument.Parse($$"""
+        var spec = Spec($$"""
             { "version": 1, "range": { "from": "{{Now.AddDays(-5):O}}", "to": "{{end:O}}" }, "panels": [ { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles",
               "bindings": { "columns": ["timeInOwnRange"] } } ] }
-            """).RootElement).Spec!;
+            """);
 
         await runner.RunAsync(spec, context, CancellationToken.None);
 

@@ -145,9 +145,9 @@ If Nocturne can evaluate the condition but not the auto-resolve conditions or
 the smart snooze conditions, the rule still fires. But the auto-resolve does
 not close the alert, and the smart snooze does not extend. Nocturne sends a
 different notice for this, through the rule's channels. This notice has the
-**Info** severity, and Do not disturb stops it, also for a critical rule. It
-sends it again only when the broken auto-resolve or smart snooze conditions
-change.
+**Info** severity, and Do not disturb holds it back until it ends, also for a
+critical rule. Nocturne sends the notice again only when the broken auto-resolve
+or smart snooze conditions change.
 
 ### Webhook messages
 
@@ -221,8 +221,8 @@ member who added it can end. If no channel at or below the level of an alert
 sends, Nocturne sends the alert to the lowest level with a channel that sends.
 The alert keeps its level. If no channel at level 0 sends, Nocturne also sends
 a notice through the rule's channels. This notice has the **Info** severity,
-and Do not disturb stops it, also for a critical rule. When a channel at level
-0 sends again, the notice closes.
+and Do not disturb holds it back until it ends, also for a critical rule. When a
+channel at level 0 sends again, the notice closes.
 
 ## Auto-resolve
 
