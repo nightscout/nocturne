@@ -96,8 +96,10 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         {
             var pinned = WidgetManager.GetDefault().GetWidgetInfos() ?? [];
             _logger.LogInformation("The host has {Count} pinned widgets", pinned.Length);
-            return [.. pinned.Select(info =>
-                new HostWidgetInfo(HostWidgetOf(info.WidgetContext), info.LastUpdateTime, info.CustomState))];
+            return pinned
+                .Select(info => new HostWidgetInfo(
+                    HostWidgetOf(info.WidgetContext), info.LastUpdateTime, info.CustomState))
+                .ToArray();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
