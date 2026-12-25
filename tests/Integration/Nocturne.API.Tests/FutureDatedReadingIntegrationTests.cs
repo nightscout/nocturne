@@ -1,0 +1,101 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// A reading dated too far ahead (<see cref="FutureDatedReadings"/>) is refused alone, whoever sends it, and the owner
+/// finds the cause and the count in the rejected uploads.
+/// </summary>
+[Collection(ApiIntegrationShards.Three)]
+[Trait("Category", "Integration")]
+public class FutureDatedReadingIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Source = "test-connector";
+
+    private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+    private Entry Reading(DateTimeOffset at) => new()
+    {
+        Id = MongoObjectId.NewObjectId(),
+        Type = "sgv",
+        Sgv = 120,
+        Mills = at.ToUnixTimeMilliseconds(),
+        Device = "G7",
+        DataSource = Source,
+    };
+
+    [Theory]
+    [InlineData("synced entries")]
+    [InlineData("synced readings")]
+    [InlineData("import")]
+    public async Task A_refused_reading_is_listed_with_its_cause(string path)
+    {
+        DateTimeOffset[] times = [_now.AddYears(2), _now.AddMinutes(-5), _now.AddYears(3)];
+        await WithTenantScopeAsync(async sp =>
+        {
+            switch (path)
+            {
+                case "synced entries":
+                    await sp.GetRequiredService<IGlucosePublisher>().PublishEntriesAsync(times.Select(Reading), Source, WriteOrigin.Live);
+                    break;
+                case "synced readings":
+                    await sp.GetRequiredService<IGlucosePublisher>().PublishSensorGlucoseAsync(
+                        times.Select(at => new SensorGlucose { Timestamp = at.UtcDateTime, Mgdl = 120, Device = "G7", DataSource = Source }),
+                        Source, WriteOrigin.Live);
+                    break;
+                default:
+                    var imported = await sp.GetRequiredService<IEntryService>().ImportEntriesAsync([.. times.Select(Reading)]);
+                    (imported.RefusedAlone, imported.SkippedUnsupported).Should().Be((2, 0));
+                    break;
+            }
+
+            return true;
+        });
+
+        await ShouldListAsync(Source, 2);
+    }
+
+    [Fact]
+    public async Task An_uploader_reads_why_its_reading_is_not_stored()
+    {
+        JsonObject Upload(DateTimeOffset at) => new()
+        {
+            ["type"] = "sgv",
+            ["sgv"] = 120,
+            ["date"] = at.ToUnixTimeMilliseconds(),
+            ["device"] = "G7",
+        };
+
+        var response = await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/entries", new JsonArray(Upload(_now.AddYears(2)), Upload(_now.AddMinutes(-5))));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var echoed = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray();
+        echoed.Select(e => e!["nocturneError"]?.GetValue<string>()).Should().Equal(FutureDatedReadings.Message, null);
+        await ShouldListAsync("api", 1);
+    }
+
+    private async Task ShouldListAsync(string origin, int occurrences)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.SensorGlucose.CountAsync()).Should().Be(1);
+        var kept = await db.RejectedUploads.SingleAsync();
+        (kept.RecordType, kept.Reason, kept.Origin, kept.Device, kept.Occurrences)
+            .Should().Be(("entry", FutureDatedReadings.Message, origin, "G7", occurrences));
+        kept.Payload.Should().Be("{}", "the list keeps no glucose value");
+    }
+}

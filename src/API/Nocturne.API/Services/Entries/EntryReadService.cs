@@ -201,13 +201,15 @@ internal class EntryReadService : IEntryStore
     /// 410 as for a deleted entry.
     /// </remarks>
     public async Task<Entry?> GetByIdAsync(string id, CancellationToken ct = default)
-        => await ProjectAsync((await ReachedByIdAsync(id, ct)).Stored, ct);
+        => await ProjectAsync(await GetStoredByIdAsync(id, ct), ct);
 
     /// <inheritdoc />
     public async Task<EditedEntry?> GetForEditAsync(string id, CancellationToken ct = default)
     {
-        var (stored, primaryId) = await ReachedByIdAsync(id, ct);
-        return await ProjectAsync(stored, ct) is { } entry ? new EditedEntry(entry, primaryId) : null;
+        var (named, primary) = await ReachedByIdAsync(id, ct);
+        return named is not null && await ProjectAsync(primary ?? named, ct) is { } entry
+            ? new EditedEntry(entry, named, primary)
+            : null;
     }
 
     private async Task<Entry?> ProjectAsync(IV4Record? stored, CancellationToken ct) => stored switch
@@ -220,21 +222,22 @@ internal class EntryReadService : IEntryStore
     };
 
     /// <inheritdoc />
-    public async Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default) =>
-        (await ReachedByIdAsync(id, ct)).Stored;
+    public async Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default)
+    {
+        var (named, primary) = await ReachedByIdAsync(id, ct);
+        return primary ?? named;
+    }
 
     /// <summary>
-    /// The stored record <paramref name="id"/> reaches, and, when that is not the one it names, the id of
-    /// the primary of the duplicate group served under the named reading's identity.
+    /// The stored record <paramref name="id"/> names, and the primary of the duplicate group served under the named
+    /// reading's identity when that is another record.
     /// </summary>
-    private async Task<(IV4Record? Stored, Guid? PrimaryId)> ReachedByIdAsync(string id, CancellationToken ct)
+    private async Task<(IV4Record? Named, SensorGlucose? Primary)> ReachedByIdAsync(string id, CancellationToken ct)
     {
         var named = await GetNamedByIdAsync(id, ct);
-        return named is SensorGlucose sg
-            && await _sgRepo.GetServedPrimaryIdAsync(sg.Id, ct) is { } primaryId
-            && await _sgRepo.GetByIdAsync(primaryId, ct) is { } primary
-                ? (primary, primaryId)
-                : (named, null);
+        return named is SensorGlucose sg && await _sgRepo.GetServedPrimaryIdAsync(sg.Id, ct) is { } primaryId
+            ? (named, await _sgRepo.GetByIdAsync(primaryId, ct))
+            : (named, null);
     }
 
     /// <summary>The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary.</summary>
@@ -303,7 +306,7 @@ internal class EntryReadService : IEntryStore
     {
         var (from, to) = MillisecondOf(mills);
 
-        return type switch
+        return type.ToLowerInvariant() switch
         {
             "sgv" => await CheckSgvDuplicateAsync(device, from, to, ct),
             "mbg" => await CheckMbgDuplicateAsync(device, from, to, ct),
@@ -322,7 +325,7 @@ internal class EntryReadService : IEntryStore
         for (var i = 0; i < probes.Count; i++)
         {
             var probe = probes[i];
-            if (string.Equals(probe.Type, "sgv", StringComparison.Ordinal))
+            if (string.Equals(probe.Type, "sgv", StringComparison.OrdinalIgnoreCase))
             {
                 sgvProbes.Add((probe, i));
                 continue;
