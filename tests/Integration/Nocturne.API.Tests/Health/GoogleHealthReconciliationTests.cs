@@ -89,7 +89,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         await db.SaveChangesAsync();
         await UseTenantAsync(db, tenantId);
         var service = new HeartRateService(new HeartRateRepository(db.AsFactory(), TimeProvider.System), Mock.Of<IDocumentProcessingService>(),
-            Mock.Of<ISignalRBroadcastService>());
+            Mock.Of<ISignalRBroadcastService>(), NoneHidden());
 
         var averages = (await service.GetHeartRateMinuteAveragesByDateRangeAsync(start, end)).ToArray();
 
@@ -120,7 +120,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
             });
         await db.SaveChangesAsync();
         var service = new HeartRateService(new HeartRateRepository(db.AsFactory(), TimeProvider.System), Mock.Of<IDocumentProcessingService>(),
-            Mock.Of<ISignalRBroadcastService>());
+            Mock.Of<ISignalRBroadcastService>(), NoneHidden());
 
         var averages = (await service.GetHeartRateMinuteAveragesByDateRangeAsync(
             new DateTime(2025, 11, 2, 5, 0, 0, DateTimeKind.Utc),
@@ -611,6 +611,12 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
             NullLogger<GoogleHealthReadingWriter>.Instance);
     }
 
-}
 
-public sealed class GoogleHealthPostgresFixture() : MigratedDatabase("google_health");
+    private static IHealthSourceRule NoneHidden()
+    {
+        var rule = new Mock<IHealthSourceRule>();
+        rule.Setup(r => r.HiddenAsync(It.IsAny<HealthMetric>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(HiddenSourceSpans.None);
+        return rule.Object;
+    }
+}

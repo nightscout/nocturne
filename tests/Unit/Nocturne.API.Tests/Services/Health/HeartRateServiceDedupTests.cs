@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -36,7 +37,7 @@ public class HeartRateServiceDedupTests
         var service = new HeartRateService(
             new HeartRateRepository(context.AsFactory(), TimeProvider.System),
             processing.Object,
-            Mock.Of<ISignalRBroadcastService>());
+            Mock.Of<ISignalRBroadcastService>(), new NoHiddenSources());
 
         return (service, context);
     }

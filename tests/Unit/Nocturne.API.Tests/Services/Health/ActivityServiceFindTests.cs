@@ -68,6 +68,22 @@ public class ActivityServiceFindTests
                 (IEnumerable<StepCount>)_storedStepCounts
                     .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
                     .ToList());
+        _heartRates
+            .Setup(s => s.GetStoredHeartRatesAsync(
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? from, DateTime? to, CancellationToken _) =>
+                (IEnumerable<HeartRate>)_storedHeartRates
+                    .Where(h => (from is null || h.Timestamp >= from) && (to is null || h.Timestamp <= to))
+                    .ToList());
+        _stepCounts
+            .Setup(s => s.GetStoredStepCountsAsync(
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? from, DateTime? to, CancellationToken _) =>
+                (IEnumerable<StepCount>)_storedStepCounts
+                    .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
+                    .ToList());
         _sleep
             .Setup(s => s.GetSessionsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<SleepSessionType?>(),
@@ -105,9 +121,9 @@ public class ActivityServiceFindTests
         result.Select(a => a.Id).Should().Equal("d1");
         _stateSpans.Verify(s => s.GetActivitiesAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
-        _heartRates.Verify(s => s.GetHeartRatesAsync(
+        _heartRates.Verify(s => s.GetStoredHeartRatesAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
-        _stepCounts.Verify(s => s.GetStepCountsAsync(
+        _stepCounts.Verify(s => s.GetStoredStepCountsAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
         _sleep.Verify(s => s.GetSessionsAsync(
             from, to, It.IsAny<SleepSessionType?>(), It.IsAny<SleepSource?>(), It.IsAny<int>(), 0,
@@ -122,15 +138,10 @@ public class ActivityServiceFindTests
         _stored = [Run("d1", Day1)];
 
         var result = await _service.GetActivitiesAsync(find: find, count: 10);
-        var counts = await _service.CountActivitiesByCategoryAsync(
-            new HashSet<string>
-            {
-                Nocturne.Core.Models.Authorization.Scope.TreatmentsRead,
-                Nocturne.Core.Models.Authorization.Scope.HeartRateRead,
-            }, find);
+        var count = await _service.CountActivitiesAsync(find);
 
         result.Should().BeEmpty();
-        counts.Should().NotBeEmpty().And.OnlyContain(c => c.Value == 0);
+        count.Should().Be(0);
         _stateSpans.VerifyNoOtherCalls();
         _heartRates.VerifyNoOtherCalls();
         _stepCounts.VerifyNoOtherCalls();
@@ -257,9 +268,9 @@ public class ActivityServiceFindTests
         result.Select(a => a.Id).Should().BeEquivalentTo("span-in", "hr-in", "steps-in", "sleep-in");
         _stateSpans.Verify(s => s.GetActivitiesAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
-        _heartRates.Verify(s => s.GetHeartRatesAsync(
+        _heartRates.Verify(s => s.GetStoredHeartRatesAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
-        _stepCounts.Verify(s => s.GetStepCountsAsync(
+        _stepCounts.Verify(s => s.GetStoredStepCountsAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
         _sleep.Verify(s => s.GetSessionsAsync(
             from, to, It.IsAny<SleepSessionType?>(), It.IsAny<SleepSource?>(), It.IsAny<int>(), 0,
@@ -303,7 +314,7 @@ public class ActivityServiceFindTests
             find: find, count: 10, from: Day1.AddHours(4), to: Day1.AddHours(18));
 
         result.Select(a => a.Id).Should().Equal("inside");
-        _heartRates.Verify(s => s.GetHeartRatesAsync(
+        _heartRates.Verify(s => s.GetStoredHeartRatesAsync(
             It.IsAny<int>(), 0, Day1.AddHours(4), Day1.AddHours(10), It.IsAny<CancellationToken>()), Times.Once);
     }
 

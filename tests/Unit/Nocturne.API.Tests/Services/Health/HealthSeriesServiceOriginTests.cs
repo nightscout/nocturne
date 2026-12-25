@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Legacy;
@@ -54,7 +55,7 @@ public class HealthSeriesServiceOriginTests
     private static async Task<int> CreateHeartRateAsync(WriteOrigin origin, ISignalRBroadcastService broadcast)
     {
         var service = new HeartRateService(
-            Repository<IHeartRateRepository, HeartRate>().Object, Processing<HeartRate>().Object, broadcast);
+            Repository<IHeartRateRepository, HeartRate>().Object, Processing<HeartRate>().Object, broadcast, new NoHiddenSources());
         var created = await service.CreateHeartRatesAsync(
             [new HeartRate { Mills = 1_000, Bpm = 60 }], origin, CancellationToken.None);
         return created.Count();
@@ -64,7 +65,7 @@ public class HealthSeriesServiceOriginTests
     {
         var service = new StepCountService(
             Repository<IObservedHealthSeriesRepository<StepCount>, StepCount>().Object,
-            Processing<StepCount>().Object, broadcast);
+            Processing<StepCount>().Object, broadcast, new NoHiddenSources());
         var created = await service.CreateStepCountsAsync(
             [new StepCount { Mills = 1_000, Metric = 10 }], origin, CancellationToken.None);
         return created.Count();

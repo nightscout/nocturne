@@ -1,0 +1,235 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Models.Responses;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Authorization;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration.Health;
+
+/// <summary>
+/// Steps and heart rate of several sources over HTTP: each local day shows the records of one source, in every read but
+/// the legacy one, and the choice of the source changes the days that are already stored.
+/// </summary>
+[Collection(ApiIntegrationShards.Six)]
+[Trait("Category", "Integration")]
+public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Google = DataSources.GoogleHealthConnector;
+    private const string Glooko = DataSources.GlookoConnector;
+
+    /// <summary>Midnight of 2 March 2026 in Auckland, 13 hours ahead of UTC.</summary>
+    private static readonly DateTime Monday = new(2026, 3, 1, 11, 0, 0, DateTimeKind.Utc);
+
+    private static readonly DateTime Tuesday = Monday.AddDays(1);
+    private static readonly DateTime Wednesday = Monday.AddDays(2);
+
+    [Fact]
+    public async Task ADayShowsTheFirstSource_AndADayWithoutItShowsTheOther()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync(
+            (Google, Monday.AddHours(8), 2000), (Google, Monday.AddHours(15), 3000), (Glooko, Monday, 6000), (Glooko, Tuesday, 6000));
+
+        (await StepsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal((Google, 2000), (Google, 3000), (Glooko, 6000));
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(5000, 6000);
+    }
+
+    [Fact]
+    public async Task TheChosenSourceOwnsEachDayItHasARecordFor_AlsoWhenItHasLess()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync(
+            (Google, Monday.AddHours(8), 9000), (Glooko, Monday, 100), (Google, Tuesday.AddHours(8), 7000));
+
+        await ChooseAsync(new { steps = Glooko });
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(100, 7000);
+
+        await ChooseAsync(new { steps = (string?)null });
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(9000, 7000);
+    }
+
+    [Fact]
+    public async Task TheDayIsTheLocalDay()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync((Google, Monday.AddMinutes(-30), 500), (Glooko, Monday.AddHours(1), 600));
+
+        (await StepsAsync(AuthenticatedClient, Monday.AddDays(-1), Tuesday))
+            .Should().Equal([(Google, 500), (Glooko, 600)], "both are on 1 March in UTC, but on two days in Auckland");
+    }
+
+    [Fact]
+    public async Task AReadOfAPartOfTheDay_NamesTheOwnerOfTheWholeDay()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync((Google, Monday.AddHours(8), 2000), (Glooko, Monday.AddHours(20), 6000));
+
+        (await StepsAsync(AuthenticatedClient, Monday.AddHours(18), Tuesday)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ARunningCounterNeverOwnsADay()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        var counters = new[] { new { type = "steps-total", steps = 4000, created_at = Monday.AddHours(9).ToString("O", CultureInfo.InvariantCulture) } };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/activity", counters)).EnsureSuccessStatusCode();
+        await PostStepsAsync((Glooko, Monday, 6000));
+        await ChooseAsync(new { steps = DataSources.XDrip });
+
+        (await StepsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal((Glooko, 6000));
+        var sources = await JsonAsync(AuthenticatedClient, "/api/v4/stepcount/sources");
+        sources.GetProperty("chosen").GetString().Should().Be(DataSources.XDrip);
+        sources.GetProperty("preferred").GetString().Should().Be(Glooko);
+        sources.GetProperty("sources").EnumerateArray()
+            .Select(s => (s.GetProperty("dataSource").GetString(), s.GetProperty("counts").GetBoolean()))
+            .Should().Equal((DataSources.XDrip, false), (Glooko, true));
+    }
+
+    [Fact]
+    public async Task HeartRateHasItsOwnChoice_AndItsAveragesReadOneSource()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync((Google, Monday.AddHours(8), 2000), (DataSources.XDrip, Monday.AddHours(8), 1000));
+        var noon = Monday.AddHours(12);
+        await PostHeartRatesAsync((Google, noon, 60), (DataSources.XDrip, noon.AddSeconds(5), 90), (DataSources.XDrip, noon.AddSeconds(10), 100), (null, noon.AddMinutes(2), 200));
+
+        await ChooseAsync(new { heartRate = DataSources.XDrip });
+
+        (await StepsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal((Google, 2000));
+        var records = await JsonAsync(AuthenticatedClient, $"/api/v4/heartrate?{Range(Monday, Tuesday)}");
+        records.EnumerateArray().Select(r => r.GetProperty("bpm").GetInt32()).Should().Equal(90, 100);
+        var report = await ReportAsync(AuthenticatedClient, Monday, Tuesday);
+        report.GetProperty("heartRates").EnumerateArray().Select(r => r.GetProperty("bpm").GetInt32()).Should().Equal(95);
+    }
+
+    [Fact]
+    public async Task ThePageAndTheActivityListAgree_AndTheLegacyReadKeepsEveryRecord()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync(
+            (Google, Monday.AddHours(8), 1), (Google, Monday.AddHours(9), 2), (Glooko, Monday.AddHours(10), 3), (Glooko, Tuesday, 4));
+
+        var page = await JsonAsync(AuthenticatedClient, "/api/v4/stepcount?count=2&skip=1");
+        page.EnumerateArray().Select(r => r.GetProperty("metric").GetInt32()).Should().Equal(2, 1);
+
+        var shown = await JsonAsync(AuthenticatedClient, "/api/v4/activity?limit=50");
+        shown.GetProperty("data").GetArrayLength().Should().Be(3);
+        shown.GetProperty("pagination").GetProperty("total").GetInt32().Should().Be(3);
+
+        var legacy = await JsonAsync(AuthenticatedClient, "/api/v1/activity?count=50");
+        legacy.GetArrayLength().Should().Be(4);
+    }
+
+    [Fact]
+    public async Task AShareSeesTheSourceTheTenantChose()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync((Google, Monday.AddMinutes(-30), 500), (Google, Monday.AddHours(8), 2000), (Glooko, Monday, 6000));
+        await ChooseAsync(new { steps = Glooko });
+        using var share = await CreateShareClientAsync(fullHistory: true);
+
+        (await StepsAsync(share, Monday.AddDays(-1), Tuesday)).Should().Equal((Google, 500), (Glooko, 6000));
+        (await share.GetAsync("/api/v4/stepcount/sources")).StatusCode
+            .Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
+    }
+
+    /// <remarks>
+    /// The zone puts now at noon, so 30 hours ago and 23 hours ago are on yesterday, and only the second is in reach.
+    /// </remarks>
+    [Fact]
+    public async Task AReaderOfTheLastDayOnly_DoesNotGetARecordThatTheWholeDayHides()
+    {
+        var now = DateTime.UtcNow;
+        var ahead = 12 - now.Hour;
+        await SetZoneAsync(ahead == 0 ? "Etc/GMT" : $"Etc/GMT{-ahead:+0;-0}");
+        await PostStepsAsync((Google, now.AddHours(-30), 2000), (Glooko, now.AddHours(-23), 6000), (Glooko, now.AddHours(-1), 700));
+        using var share = await CreateShareClientAsync(fullHistory: false);
+
+        (await StepsAsync(share, now.AddDays(-3), now)).Should().Equal((Glooko, 700));
+    }
+
+    private async Task SetZoneAsync(string zone)
+    {
+        var profile = new
+        {
+            defaultProfile = "Default",
+            store = new Dictionary<string, object>
+            {
+                ["Default"] = new
+                {
+                    dia = 4,
+                    carbratio = new[] { new { time = "00:00", value = 10, timeAsSeconds = 0 } },
+                    sens = new[] { new { time = "00:00", value = 50, timeAsSeconds = 0 } },
+                    basal = new[] { new { time = "00:00", value = 0.85, timeAsSeconds = 0 } },
+                    target_low = new[] { new { time = "00:00", value = 80, timeAsSeconds = 0 } },
+                    target_high = new[] { new { time = "00:00", value = 120, timeAsSeconds = 0 } },
+                    units = "mg/dl",
+                    timezone = zone,
+                },
+            },
+            startDate = "2026-01-01T00:00:00Z",
+        };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/profile", profile)).EnsureSuccessStatusCode();
+        ((MemoryCache)Fixture.Services.GetRequiredService<IMemoryCache>()).Clear();
+    }
+
+    private async Task PostStepsAsync(params (string? Source, DateTime Time, int Steps)[] records) =>
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v4/stepcount",
+            records.Select(r => new { timestamp = r.Time, metric = r.Steps, dataSource = r.Source }))).EnsureSuccessStatusCode();
+
+    private async Task PostHeartRatesAsync(params (string? Source, DateTime Time, int Bpm)[] records) =>
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v4/heartrate",
+            records.Select(r => new { timestamp = r.Time, bpm = r.Bpm, dataSource = r.Source }))).EnsureSuccessStatusCode();
+
+    private async Task ChooseAsync(object choice) =>
+        (await AuthenticatedClient.PatchAsync("/api/v4/ui-settings/dataQuality",
+            new StringContent(JsonSerializer.Serialize(new { healthSources = choice }), Encoding.UTF8, "application/json")))
+            .EnsureSuccessStatusCode();
+
+    private static async Task<List<(string?, int)>> StepsAsync(HttpClient client, DateTime from, DateTime to) =>
+        (await JsonAsync(client, $"/api/v4/stepcount?{Range(from, to)}")).EnumerateArray()
+            .Select(r => (r.GetProperty("data_source").GetString(), r.GetProperty("metric").GetInt32())).ToList();
+
+    private static async Task<List<int>> DayTotalsAsync(HttpClient client, DateTime from, DateTime to) =>
+        (await ReportAsync(client, from, to)).GetProperty("stepDayTotals").EnumerateObject()
+            .OrderBy(day => day.Name, StringComparer.Ordinal).Select(day => day.Value.GetInt32()).ToList();
+
+    private static Task<JsonElement> ReportAsync(HttpClient client, DateTime from, DateTime to) =>
+        JsonAsync(client, $"/api/v4/actogram?startTime={Mills(from)}&endTime={Mills(to)}");
+
+    private static string Range(DateTime from, DateTime to) => $"from={from:yyyy-MM-ddTHH:mm:ssZ}&to={to:yyyy-MM-ddTHH:mm:ssZ}";
+
+    private static long Mills(DateTime time) => new DateTimeOffset(time).ToUnixTimeMilliseconds();
+
+    private static async Task<JsonElement> JsonAsync(HttpClient client, string path)
+    {
+        var response = await client.GetAsync(path);
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue($"{(int)response.StatusCode} {body}");
+        return JsonDocument.Parse(body).RootElement;
+    }
+
+    private async Task<HttpClient> CreateShareClientAsync(bool fullHistory)
+    {
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        var link = await (await owner.PostAsync("/api/v4/share/rotate", null))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ShareLinkDto>();
+        (await owner.PutAsJsonAsync("/api/v4/share/scopes", new { scopes = new[] { Scope.StepCountRead } })).EnsureSuccessStatusCode();
+        (await owner.PutAsJsonAsync("/api/v4/share/full-history", new { fullHistory })).EnsureSuccessStatusCode();
+
+        var client = Fixture.CreateApexClient();
+        client.DefaultRequestHeaders.Host = new Uri(link!.Url!).Authority;
+        return client;
+    }
+}

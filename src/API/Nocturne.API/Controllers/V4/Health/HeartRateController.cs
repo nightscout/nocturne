@@ -27,7 +27,7 @@ namespace Nocturne.API.Controllers.V4.Health;
 [Tags("Health")]
 [Route("api/v4/[controller]")]
 [Produces("application/json")]
-public class HeartRateController(IHeartRateService heartRateService, IHealthSourceRule sources)
+public class HeartRateController(IHeartRateService heartRateService)
     : HealthSeriesControllerBase<HeartRate, UpsertHeartRateRequest>
 {
     protected override string RecordTypeName => "Heart rate";
@@ -102,7 +102,8 @@ public class HeartRateController(IHeartRateService heartRateService, IHealthSour
     [RemoteQuery]
     [ProducesResponseType(typeof(HealthSourceList), 200)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<HealthSourceList>> GetHeartRateSources(CancellationToken cancellationToken = default) =>
+    public async Task<ActionResult<HealthSourceList>> GetHeartRateSources(
+        [FromServices] IHealthSourceRule sources, CancellationToken cancellationToken = default) =>
         Ok(await sources.ListAsync(HealthMetric.HeartRate, cancellationToken));
 
     /// <summary>
