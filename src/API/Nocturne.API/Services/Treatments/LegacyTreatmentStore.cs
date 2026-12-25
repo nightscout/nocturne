@@ -529,16 +529,27 @@ internal sealed class LegacyTreatmentStore(
                 named = [half, other, .. named.Skip(1)];
         }
 
-        // Beside an upload that reads show another copy of, its extended part is hidden too, and not among those served.
-        if (stored is { AsUploaded: true, Named.LegacyId: { Length: > 0 } key } && named.All(r => r.Record is not TempBasal))
-        {
-            var table = LegacyTreatmentTables.KeyedTableOf<TempBasal>();
-            if (await table.Records.FindAsync(_repositories, new LegacyRecordKey.LegacyId(key), ct) is TempBasal { ExtendedBolusRate: not null } extended
-                && extended.LegacyId == key)
-                named = [.. named, stored with { Table = table, Record = extended, Named = extended }];
-        }
+        if (stored.AsUploaded)
+            named = await WithHiddenExtendedAsync(stored, named, ct);
 
         return ([.. named.Select(r => r.Record)], ReferenceEquals(named, together));
+    }
+
+    /// <summary>
+    /// <paramref name="named"/>, the records of an upload, with its extended part where reads show the copy of another app
+    /// for that part: it is then not among those served.
+    /// </summary>
+    private async Task<IReadOnlyList<StoredRecord>> WithHiddenExtendedAsync(
+        StoredRecord upload, IReadOnlyList<StoredRecord> named, CancellationToken ct)
+    {
+        if (upload.Named.LegacyId is not { Length: > 0 } key || named.Any(r => r.Record is TempBasal))
+            return named;
+
+        var table = LegacyTreatmentTables.KeyedTableOf<TempBasal>();
+        return await table.Records.FindAsync(_repositories, new LegacyRecordKey.LegacyId(key), ct) is TempBasal { ExtendedBolusRate: not null } extended
+            && extended.LegacyId == key
+                ? [.. named, upload with { Table = table, Record = extended, Named = extended }]
+                : named;
     }
 
     /// <inheritdoc cref="ITreatmentStore.GetUpstreamDocumentAsync"/>
@@ -1103,20 +1114,21 @@ internal sealed class LegacyTreatmentStore(
             var own = Uploaded();
             var together = await Store.ServedTogetherAsync(own, ct);
             var named = NamedOf(own, together);
+            var uploaded = await Store.WithHiddenExtendedAsync(own, named, ct);
             var copies = await Store._projection.GetCopiesAsync(
-                [.. named.Select(r => new StoredTreatmentRow(r.Table.Model, r.Record.Id))], ct);
+                [.. uploaded.Select(r => new StoredTreatmentRow(r.Table.Model, r.Record.Id))], ct);
             if (copies.All(copy => copy.IsOf(Named.DataSource)))
                 return await DeleteAsync(findUpstreamCopies: true, ct);
 
             var served = await Store.ProjectDeletedAsync(Invalidated(), ct) ?? await Store.ProjectDeletedAsync(own, ct);
             var apart = await Store.ApartAsync(own, together, withInsulin: false, ct);
-            IReadOnlySet<string> upstream = apart is null ? await Store.UpstreamCopiesMayBeDeletedAsync(named, ct) : new HashSet<string>();
+            IReadOnlySet<string> upstream = apart is null ? await Store.UpstreamCopiesMayBeDeletedAsync(uploaded, ct) : new HashSet<string>();
             var leftId = apart is var (_, bolus) ? bolus.ToString()
                 : named.Count < together.Count ? together[0].Record.Id.ToString()
                 : await Store.MealOfItsCarbsAsync(named, ct);
             // An app can store one dose twice, and one it takes back is not to be served from its second record.
             List<StoredTreatmentRow> second =
-                [.. copies.Where(copy => copy.IsOf(Named.DataSource) && named.All(r => r.Record.Id != copy.Row.Id)).Select(copy => copy.Row)];
+                [.. copies.Where(copy => copy.IsOf(Named.DataSource) && uploaded.All(r => r.Record.Id != copy.Row.Id)).Select(copy => copy.Row)];
             var deleted = 0;
             await Store.KeyedAsync(own, withInsulin: false, async key =>
             {

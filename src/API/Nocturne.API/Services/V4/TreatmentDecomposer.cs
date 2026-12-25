@@ -3059,12 +3059,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         var extended = await ExtendedPartsThatGoAsync(legacyIds, ct);
+        var parts = extended.Select(ExtendedPartScope.Of).OfType<V4Models.TempBasal>().DistinctBy(p => p.Id)
+            .Select(p => new StoredTreatmentRow(typeof(V4Models.TempBasal), p.Id));
         using (asWriter ? null : SystemAttributedBatchWrites(_auditContext))
         {
-            var deleted = await DeleteByLegacyIdsAsync(
-                legacyIds, origin, ct, DuplicateDelete.PromoteSurvivor, [.. keyedApart], withSpans: true, rows);
-            await DeleteExtendedPartsAsync(extended, origin);
-            return deleted;
+            return await DeleteByLegacyIdsAsync(
+                legacyIds, origin, ct, DuplicateDelete.PromoteSurvivor, [.. keyedApart], withSpans: true, [.. rows ?? [], .. parts]);
         }
     }
 

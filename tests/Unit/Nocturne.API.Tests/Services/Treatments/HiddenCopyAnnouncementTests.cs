@@ -1288,6 +1288,21 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         (await ServedAsync()).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_combo_bolus_taken_back_leaves_the_extended_part_that_alone_another_app_reports()
+    {
+        await UploadAsync(Combo(ExtendedOnly, OtherPump));
+        var whole = Combo("Combo Bolus");
+        var key = whole.Id!;
+        await UploadAsync(whole);
+
+        await Service.TakeBackTreatmentAsync(key);
+
+        var left = (await ServedAsync()).Should().ContainSingle().Which;
+        (left.SetRelative, left.Insulin).Should().Be((0.8, null));
+        await HoldsWhatReadsServeAsync();
+    }
+
     private Treatment Combo(string combo, string source = Pump)
     {
         var treatment = Dose("Combo Bolus", source);
