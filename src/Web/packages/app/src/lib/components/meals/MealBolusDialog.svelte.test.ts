@@ -5,11 +5,14 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 
 const removeBolus = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
+const bulkRestore = vi.hoisted(() => vi.fn(async (_ids: string[]) => ({})));
+type ToastOptions = { action: { onClick: () => Promise<void> } };
+const toastSaid = vi.hoisted(() => vi.fn((_message: string, _options: ToastOptions) => {}));
 const createBolus = vi.hoisted(() => vi.fn());
 const updateBolus = vi.hoisted(() => vi.fn());
 
 vi.mock("svelte-sonner", () => ({
-  toast: { success: vi.fn(), error: toastError },
+  toast: Object.assign(toastSaid, { success: vi.fn(), error: toastError }),
 }));
 // Built with the `form` the generated module imports, so a submission meets the schema as the
 // generated `create` and `update` do.
@@ -26,6 +29,7 @@ vi.mock("#lib/api/generated/bolus.generated.remote.js", async () => {
       updateBolus
     ),
     remove: removeBolus,
+    bulkRestore,
   };
 });
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
@@ -62,6 +66,8 @@ async function deleteBolus() {
 describe("MealBolusDialog", () => {
   beforeEach(() => {
     toastError.mockClear();
+    toastSaid.mockClear();
+    bulkRestore.mockClear();
     createBolus.mockReset();
     updateBolus.mockReset();
     createBolus.mockResolvedValue({ id: "new" });
@@ -89,6 +95,49 @@ describe("MealBolusDialog", () => {
     await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(store.treatmentRevision).toBe(before);
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("offers the Undo of what it deleted once it is closed", async () => {
+    removeBolus.mockResolvedValue(undefined);
+    const { store, onSave } = await mount();
+
+    await deleteBolus();
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(toastSaid).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Close" }).click();
+
+    await vi.waitFor(() => expect(toastSaid).toHaveBeenCalledOnce());
+    const [message, { action }] = toastSaid.mock.calls[0];
+    expect(message).toBe("Deleted 4 U");
+    const before = store.treatmentRevision;
+    await action.onClick();
+    expect(bulkRestore.mock.calls).toEqual([[["b1"]]]);
+    expect(store.treatmentRevision).toBe(before + 1);
+  });
+
+  it("offers the Undo of a delete that ends after the dialog is closed", async () => {
+    let finish!: () => void;
+    removeBolus.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    await mount();
+
+    await deleteBolus();
+    await page.getByRole("button", { name: "Close" }).click();
+    expect(toastSaid).not.toHaveBeenCalled();
+    finish();
+
+    await vi.waitFor(() => expect(toastSaid.mock.calls[0]?.[0]).toBe("Deleted 4 U"));
+  });
+
+  it("offers no Undo when it is closed after a failed delete", async () => {
+    removeBolus.mockRejectedValueOnce({ status: 403 });
+    await mount();
+
+    await deleteBolus();
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+    await page.getByRole("button", { name: "Close" }).click();
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(toastSaid).not.toHaveBeenCalled();
   });
 
   it("tells the realtime store a treatment changed once a save succeeds", async () => {

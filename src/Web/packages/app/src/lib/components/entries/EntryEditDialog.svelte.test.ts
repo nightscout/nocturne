@@ -38,13 +38,17 @@ const handlers = vi.hoisted(() => {
   );
 });
 
-// What each kind's delete and restore was called with, keyed by record kind and `remove` or `restore`.
+// What each kind's delete and restore was called with, keyed by record kind and `remove` or
+// `bulkRestore`.
 const commands = vi.hoisted(() => {
   const names = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
   return Object.fromEntries(
     names.flatMap((name) => [
       [`${name}.remove`, vi.fn(async (_id: unknown): Promise<unknown> => ({ success: true }))],
-      [`${name}.restore`, vi.fn(async (_id: unknown): Promise<unknown> => ({}))],
+      [
+        `${name}.bulkRestore`,
+        vi.fn(async (_ids: unknown): Promise<unknown> => ({ restored: [], conflicts: [] })),
+      ],
     ])
   );
 });
@@ -59,7 +63,7 @@ async function kit() {
   const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   const removal = (kind: string) => ({
     remove: remoteCommand(commands[`${kind}.remove`]),
-    restore: remoteCommand(commands[`${kind}.restore`]),
+    bulkRestore: remoteCommand(commands[`${kind}.bulkRestore`]),
   });
   return { form, formCoerce, z, schemas, removal };
 }
@@ -1003,7 +1007,7 @@ describe("EntryEditDialog saves", () => {
       });
 
       it("says that a newer record is in the place of one that Undo cannot restore", async () => {
-        commands["bolus.restore"].mockRejectedValueOnce({ status: 409, body: { message: "held" } });
+        commands["bolus.bulkRestore"].mockResolvedValueOnce({ restored: [], conflicts: [id(1)] });
         await open();
 
         await deleteButton.click();
@@ -1027,14 +1031,14 @@ describe("EntryEditDialog saves", () => {
         await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
 
         await action.onClick();
-        expect(commands["bolus.restore"].mock.calls).toEqual([[id(1)]]);
-        expect(commands["carbs.restore"].mock.calls).toEqual([[id(2)]]);
-        expect(commands["note.restore"].mock.calls).toEqual([[id(4)]]);
+        expect(commands["bolus.bulkRestore"].mock.calls).toEqual([[[id(1)]]]);
+        expect(commands["carbs.bulkRestore"].mock.calls).toEqual([[[id(2)]]]);
+        expect(commands["note.bulkRestore"].mock.calls).toEqual([[[id(4)]]]);
         expect(refreshAll).toHaveBeenCalledTimes(2);
       });
 
       it("offers what an Undo could not restore again", async () => {
-        commands["carbs.restore"].mockRejectedValueOnce({ status: 500 });
+        commands["carbs.bulkRestore"].mockRejectedValueOnce({ status: 500 });
         await open();
 
         await deleteButton.click();
@@ -1044,8 +1048,8 @@ describe("EntryEditDialog saves", () => {
         const [message, { action }] = toastError.mock.calls[0];
         expect(message).toBe("Nocturne did not restore 45 g. Try again.");
         await action.onClick();
-        expect(commands["carbs.restore"]).toHaveBeenCalledTimes(2);
-        expect(commands["bolus.restore"]).toHaveBeenCalledOnce();
+        expect(commands["carbs.bulkRestore"]).toHaveBeenCalledTimes(2);
+        expect(commands["bolus.bulkRestore"]).toHaveBeenCalledOnce();
       });
 
       it("takes the carbs this dialog created, with the amounts that are stored", async () => {

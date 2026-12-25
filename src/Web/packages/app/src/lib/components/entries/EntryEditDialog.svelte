@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { refreshAll } from "$app/navigation";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
   import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
@@ -56,6 +55,7 @@
     lockedText,
     mayHaveWorked,
     offerUndo,
+    refreshPage,
     removalText,
     type Deletion,
     type StoredEntry,
@@ -760,21 +760,6 @@
   });
 
   /**
-   * The refresh that SvelteKit runs after each form by itself, which {@link saveSection} turns off.
-   *
-   * It brings the remote queries up to date. The `load` results can be dropped: closing the dialog
-   * also steps the history back, and SvelteKit discards the page data of a refresh that a history
-   * step overtakes.
-   */
-  async function refreshPage() {
-    try {
-      await refreshAll();
-    } catch (err) {
-      console.error("Failed to refresh the page after a save:", err);
-    }
-  }
-
-  /**
    * Opens or closes the dialog. It stays open during a save or a delete: its parent drops the entry
    * when it closes, and a section still to be saved would then create a record instead of updating
    * one.
@@ -785,10 +770,7 @@
     if (next) return;
     onClose();
     if (taken.length === 0) return;
-    offerUndo(taken, () => {
-      realtimeStore?.noteTreatmentWrite();
-      void refreshPage();
-    });
+    offerUndo(taken, realtimeStore);
     taken = [];
   }
 

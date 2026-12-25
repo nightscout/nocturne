@@ -77,11 +77,13 @@ Carb entries are editable after the fact, from the graph or the **Meals** page.
 Correcting the amount is the usual reason: you guessed 40 g at the table and
 worked out later it was closer to 55 g.
 
-Deleting one is a real delete from your point of view, but Nocturne keeps a
-tombstone behind the scenes. That tombstone is what stops a connector's next
-sync from cheerfully re-importing the entry you just deleted. A record that
-Nocturne itself swept away (as opposed to one you deleted) carries no such
-block, so ordinary resyncs still work.
+When you delete an entry, it leaves the graph, the reports and carbs on board.
+To restore it, select **Undo** in the message that follows. The message shows
+for 10 seconds.
+
+Nocturne keeps a record of what you deleted, so the next sync of a connector
+does not add the entry again. An entry that Nocturne itself removed has no such
+block, and a later sync can add it.
 
 ## Through the API
 

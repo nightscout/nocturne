@@ -11,9 +11,23 @@ const remote = vi.hoisted(() => ({
   bulkDelete: vi.fn(),
   refresh: vi.fn(),
 }));
-const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+type ToastOptions = { action: { label: string; onClick: () => Promise<void> } };
+const toasts = vi.hoisted(() => ({
+  said: vi.fn((_message: string, _options: ToastOptions) => {}),
+  success: vi.fn(),
+  error: vi.fn(),
+}));
+const restored = vi.hoisted(() => vi.fn(async (_kind: string, _ids: string[]) => ({})));
 
-vi.mock("svelte-sonner", () => ({ toast: toasts }));
+vi.mock("svelte-sonner", () => ({
+  toast: Object.assign(toasts.said, { success: toasts.success, error: toasts.error }),
+}));
+vi.mock("#lib/api/generated/bolus.generated.remote.js", () => ({
+  bulkRestore: (ids: string[]) => restored("bolus", ids),
+}));
+vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
+  bulkRestoreStateSpans: (ids: string[]) => restored("stateSpan", ids),
+}));
 vi.mock("./data.remote", () => ({
   getTreatmentsData: vi.fn(),
   deleteEntryForm: remoteForm(
@@ -94,6 +108,10 @@ describe("Treatment Log page", () => {
     });
     await expect.element(dialog).not.toBeInTheDocument();
     expect(remote.refresh).toHaveBeenCalled();
+    const [message, { action }] = toasts.said.mock.calls[0];
+    expect([message, action.label]).toEqual(["Deleted an override", "Undo"]);
+    await action.onClick();
+    expect(restored.mock.calls).toEqual([["stateSpan", ["override-1"]]]);
   });
 
   it("says that a refused delete failed, and keeps the dialog", async () => {
@@ -104,7 +122,7 @@ describe("Treatment Log page", () => {
     await dialog.getByRole("button", { name: "Delete" }).click();
 
     await expect.poll(() => toasts.error.mock.calls).toEqual([["The entry was not deleted."]]);
-    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.said).not.toHaveBeenCalled();
     await expect.element(dialog).toBeInTheDocument();
   });
 
@@ -139,5 +157,43 @@ describe("Treatment Log page", () => {
           ],
         ],
       ]);
+    await expect.poll(() => toasts.said.mock.calls.length).toBe(1);
+    expect(toasts.said.mock.calls[0][0]).toBe("Deleted 3 U and an override");
+  });
+
+  it("offers the Undo of only the selected records that went", async () => {
+    remote.bulkDelete.mockResolvedValue({
+      success: false,
+      deletedEntryIds: ["bolus-1"],
+      failedEntryIds: ["override-1"],
+    });
+    await render(TreatmentsPage);
+
+    await page.getByRole("checkbox", { name: "Select all" }).click();
+    await page.getByRole("button", { name: /Delete selected/ }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+
+    await expect.poll(() => toasts.error.mock.calls).toEqual([["1 entry was not deleted."]]);
+    const [message, { action }] = toasts.said.mock.calls[0];
+    expect(message).toBe("Deleted 3 U");
+    await action.onClick();
+    expect(restored.mock.calls).toEqual([["bolus", ["bolus-1"]]]);
+    await expect.element(dialog).toMatchTextContent(/Delete 1 record/);
+  });
+
+  it("offers no Undo when no selected record went", async () => {
+    remote.bulkDelete.mockResolvedValue({
+      success: false,
+      deletedEntryIds: [],
+      failedEntryIds: ["bolus-1", "override-1"],
+    });
+    await render(TreatmentsPage);
+
+    await page.getByRole("checkbox", { name: "Select all" }).click();
+    await page.getByRole("button", { name: /Delete selected/ }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+
+    await expect.poll(() => toasts.error.mock.calls).toEqual([["2 entries were not deleted."]]);
+    expect(toasts.said).not.toHaveBeenCalled();
   });
 });

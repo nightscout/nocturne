@@ -8,15 +8,19 @@
   import BolusFormFields from "#lib/components/treatments/edit-dialog/BolusFormFields.svelte";
   import RequestFields from "#lib/components/entries/RequestFields.svelte";
   import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
+  import {
+    deleteEntries,
+    offerUndo,
+    type StoredEntry,
+  } from "#lib/components/entries/entry-deletion.svelte.js";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import {
     create as createBolusForm,
     update as updateBolusForm,
-    remove as removeBolus,
   } from "#lib/api/generated/bolus.generated.remote.js";
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { useSubmission, useToastSubmission } from "#lib/forms/index.js";
+  import { useSubmission } from "#lib/forms/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
   import Plus from "@lucide/svelte/icons/plus";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -39,7 +43,10 @@
   let newBolusAttempted = $state(false);
   let isSaving = $state(false);
   let deletingBolusId = $state<string | null>(null);
-  const deletion = useToastSubmission("Failed to delete bolus");
+  let isDeleting = $state(false);
+  /** The boluses this dialog deleted, offered again once it is closed. */
+  let taken: StoredEntry[] = [];
+  let unsure: string[] = [];
   const saving = useSubmission({ fallback: "Failed to save bolus" });
 
   const realtimeStore = tryGetRealtimeStore();
@@ -84,8 +91,14 @@
       mode = "list";
       editingBolus = null;
       deletingBolusId = null;
-    }
+    } else offerTaken();
   });
+
+  function offerTaken() {
+    if (taken.length === 0) return;
+    offerUndo(taken, realtimeStore);
+    taken = [];
+  }
 
   // The locale's own medium date with a short time. Not the shared
   // `formatMediumDateTime`, whose explicit field set spells the month out where
@@ -144,15 +157,26 @@
   }
 
   async function handleDelete(bolus: Bolus) {
-    const bolusId = bolus.id;
-    if (!bolusId) return;
-    await deletion.run(async () => {
-      await removeBolus(bolusId);
+    if (!bolus.id || isDeleting) return;
+    isDeleting = true;
+    try {
+      const outcome = await deleteEntries(
+        [{ kind: "bolus", id: bolus.id, amount: bolus.insulin }],
+        unsure
+      );
+      unsure = outcome.unsure;
+      taken.push(...outcome.taken);
+      if (outcome.error) {
+        toast.error(outcome.error);
+        return;
+      }
       realtimeStore?.noteTreatmentWrite();
-      toast.success("Bolus deleted");
       onSave();
       deletingBolusId = null;
-    });
+    } finally {
+      isDeleting = false;
+      if (!open) offerTaken();
+    }
   }
 
   function formatBolusTime(mills: number | undefined): string {
@@ -263,14 +287,16 @@
           {#each meal.boluses as bolus (bolus.id)}
             <div class="flex items-center justify-between rounded-md border p-3">
               {#if deletingBolusId === bolus.id}
-                <div class="flex w-full items-center justify-between">
-                  <span class="text-sm text-muted-foreground">Delete this bolus?</span>
+                <div class="flex w-full items-center justify-between gap-3">
+                  <span class="text-sm text-muted-foreground">
+                    Delete this bolus? You can undo this when you close the window.
+                  </span>
                   <div class="flex gap-2">
                     <Button
                       variant="ghost"
                       size="sm"
                       onclick={() => (deletingBolusId = null)}
-                      disabled={deletion.busy}
+                      disabled={isDeleting}
                     >
                       Cancel
                     </Button>
@@ -278,7 +304,7 @@
                       variant="destructive"
                       size="sm"
                       onclick={() => handleDelete(bolus)}
-                      disabled={deletion.busy}
+                      disabled={isDeleting}
                     >
                       Delete
                     </Button>

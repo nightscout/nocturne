@@ -54,6 +54,12 @@
     bgText,
   } from "#lib/utils/formatting.js";
   import { toast } from "svelte-sonner";
+  import {
+    amountOf,
+    offerUndo,
+    type LoggedRecord,
+  } from "#lib/components/entries/entry-deletion.svelte.js";
+  import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
@@ -130,6 +136,8 @@
     },
     { errorTitle: "Error loading treatments" }
   );
+
+  const realtimeStore = tryGetRealtimeStore();
 
   function refreshData() {
     reportsResource.refresh();
@@ -229,7 +237,15 @@
     setCategory("all");
   }
 
-  const deletedText = (count: number) => plural(count, ["Deleted # entry.", "Deleted # entries."]);
+  /** Refreshes the page after a delete, and offers to undo it. */
+  function noteDeleted(rows: LogRecord[]) {
+    realtimeStore?.noteTreatmentWrite();
+    refreshData();
+    const taken = rows.map(
+      (row): LoggedRecord => ({ kind: row.kind, id: row.data.id ?? "", amount: amountOf(row) })
+    );
+    if (taken.length > 0) offerUndo(taken, realtimeStore);
+  }
 
   const failedText = (count: number) =>
     plural(count, ["# entry was not deleted.", "# entries were not deleted."]);
@@ -504,7 +520,8 @@
         <Card.Header>
           <Card.Title>Delete record</Card.Title>
           <Card.Description>
-            Are you sure you want to delete this record? This action cannot be undone.
+            Are you sure you want to delete this record? You can restore it with Undo in the message that
+            follows.
           </Card.Description>
         </Card.Header>
 
@@ -552,10 +569,10 @@
                   toast.error(deleteForm.fields.allIssues()?.[0]?.message ?? "Failed to delete");
                   return;
                 }
-                toast.success("Deleted successfully");
                 showDeleteConfirm = false;
+                const deleted = rowToDelete;
                 rowToDelete = null;
-                refreshData();
+                if (deleted) noteDeleted([deleted]);
               } catch (error) {
                 console.error("Delete error:", error);
                 toast.error("Failed to delete");
@@ -590,8 +607,8 @@
           </Card.Title>
           <Card.Description>
             {plural(rowsToDelete.length, [
-              "Are you sure you want to delete # selected record? This action cannot be undone.",
-              "Are you sure you want to delete # selected records? This action cannot be undone.",
+              "Are you sure you want to delete # selected record? You can restore it with Undo in the message that follows.",
+              "Are you sure you want to delete # selected records? You can restore them with Undo in the message that follows.",
             ])}
           </Card.Description>
         </Card.Header>
@@ -652,20 +669,16 @@
               try {
                 const items = rowsToDelete.map((r) => ({ id: r.data.id!, kind: r.kind }));
                 const result = await bulkDeleteEntries(items);
+                const deletedIds = new Set(result.deletedEntryIds);
+                const deleted = rowsToDelete.filter((r) => deletedIds.has(r.data.id!));
                 if (result.success) {
-                  toast.success(deletedText(result.deletedEntryIds.length));
                   showBulkDeleteConfirm = false;
                   rowsToDelete = [];
-                  refreshData();
                 } else {
-                  const deletedIds = new Set(result.deletedEntryIds);
-                  const failed = failedText(result.failedEntryIds?.length ?? 0);
-                  toast.error(
-                    deletedIds.size > 0 ? `${deletedText(deletedIds.size)} ${failed}` : failed
-                  );
+                  toast.error(failedText(result.failedEntryIds?.length ?? 0));
                   rowsToDelete = rowsToDelete.filter((r) => !deletedIds.has(r.data.id!));
-                  refreshData();
                 }
+                noteDeleted(deleted);
               } catch (error) {
                 console.error("Bulk delete error:", error);
                 toast.error("Failed to delete records");

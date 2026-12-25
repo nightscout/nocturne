@@ -1,43 +1,63 @@
+import { refreshAll } from "$app/navigation";
 import { toast } from "svelte-sonner";
 import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
-import type { EntryCategoryId, EntryRecord } from "#lib/constants/entry-categories.js";
+import type {
+  EntryCategoryId,
+  LogCategoryId,
+  LogRecord,
+} from "#lib/constants/entry-categories.js";
 import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { formatList, formatNumber } from "#lib/utils/formatting.js";
+import { plural } from "#lib/utils/plural.js";
 import * as bolus from "#lib/api/generated/bolus.generated.remote.js";
 import * as carbs from "#lib/api/generated/carbIntakes.generated.remote.js";
 import * as bgCheck from "#lib/api/generated/bgChecks.generated.remote.js";
 import * as note from "#lib/api/generated/notes.generated.remote.js";
 import * as deviceEvent from "#lib/api/generated/deviceEvents.generated.remote.js";
 import * as basalInjection from "#lib/api/generated/basalInjections.generated.remote.js";
+import * as stateSpan from "#lib/api/generated/stateSpans.generated.remote.js";
 
-interface EntryCommands {
-  remove: (id: string) => Promise<unknown>;
-  restore: (id: string) => Promise<unknown>;
+interface RestoreAnswer {
+  /** The records left deleted, because a newer record holds their place. */
+  conflicts?: string[];
 }
 
 /** Each call is written out, as `remote-invalidation-guard.test.ts` reads who calls a command. */
-const REMOTES: Record<EntryCategoryId, EntryCommands> = {
-  bolus: { remove: (id) => bolus.remove(id), restore: (id) => bolus.restore(id) },
-  carbs: { remove: (id) => carbs.remove(id), restore: (id) => carbs.restore(id) },
-  bgCheck: { remove: (id) => bgCheck.remove(id), restore: (id) => bgCheck.restore(id) },
-  note: { remove: (id) => note.remove(id), restore: (id) => note.restore(id) },
-  deviceEvent: { remove: (id) => deviceEvent.remove(id), restore: (id) => deviceEvent.restore(id) },
-  basalInjection: {
-    remove: (id) => basalInjection.remove(id),
-    restore: (id) => basalInjection.restore(id),
-  },
+const REMOVE: Record<EntryCategoryId, (id: string) => Promise<unknown>> = {
+  bolus: (id) => bolus.remove(id),
+  carbs: (id) => carbs.remove(id),
+  bgCheck: (id) => bgCheck.remove(id),
+  note: (id) => note.remove(id),
+  deviceEvent: (id) => deviceEvent.remove(id),
+  basalInjection: (id) => basalInjection.remove(id),
 };
 
-/** One stored record, with the amount that names it when its kind has one. */
-export interface StoredEntry {
-  kind: EntryCategoryId;
+const RESTORE: Record<LogCategoryId, (ids: string[]) => Promise<RestoreAnswer>> = {
+  bolus: (ids) => bolus.bulkRestore(ids),
+  carbs: (ids) => carbs.bulkRestore(ids),
+  bgCheck: (ids) => bgCheck.bulkRestore(ids),
+  note: (ids) => note.bulkRestore(ids),
+  deviceEvent: (ids) => deviceEvent.bulkRestore(ids),
+  basalInjection: (ids) => basalInjection.bulkRestore(ids),
+  override: (ids) => stateSpan.bulkRestoreStateSpans(ids),
+  temporaryTarget: (ids) => stateSpan.bulkRestoreStateSpans(ids),
+};
+
+/** One record of the log, with the amount that names it when its kind has one. */
+export interface LoggedRecord {
+  kind: LogCategoryId;
   id: string;
   /** Units of a bolus or an injection, or grams of carbs. */
   amount?: number;
 }
 
+export interface StoredEntry extends LoggedRecord {
+  kind: EntryCategoryId;
+}
+
 /** The amount a record's kind is named by. */
-export function amountOf(record: EntryRecord): number | undefined {
+export function amountOf(record: LogRecord): number | undefined {
   switch (record.kind) {
     case "bolus":
       return record.data.insulin;
@@ -51,15 +71,18 @@ export function amountOf(record: EntryRecord): number | undefined {
 }
 
 /** A record as a part of a sentence: "4 U", "45 g", "a note". */
-function phrase({ kind, amount }: StoredEntry): string {
+function phrase({ kind, amount }: LoggedRecord): string {
   const value = formatNumber(amount);
   switch (kind) {
     case "bolus":
-      return `${value} U`;
+      // @wc-include
+      return amount == null ? "a bolus" : `${value} U`;
     case "carbs":
-      return `${value} g`;
+      // @wc-include
+      return amount == null ? "a carb entry" : `${value} g`;
     case "basalInjection":
-      return `${value} U of long-acting insulin`;
+      // @wc-include
+      return amount == null ? "a long-acting injection" : `${value} U of long-acting insulin`;
     case "bgCheck":
       // @wc-include
       return "a BG check";
@@ -69,7 +92,22 @@ function phrase({ kind, amount }: StoredEntry): string {
     case "deviceEvent":
       // @wc-include
       return "a device event";
+    case "override":
+      // @wc-include
+      return "an override";
+    case "temporaryTarget":
+      // @wc-include
+      return "a temporary target";
   }
+}
+
+/** The most records a sentence names one by one. */
+const NAMED_AT_MOST = 6;
+
+function namesOf(records: readonly LoggedRecord[]): string {
+  return records.length > NAMED_AT_MOST
+    ? plural(records.length, ["# entry", "# entries"])
+    : formatList(records.map(phrase));
 }
 
 /** What the dialog shows in place of a section whose record goes with the next save. */
@@ -91,29 +129,9 @@ export function removalText({ kind, amount }: StoredEntry): string {
   }
 }
 
-interface Outcome {
-  /** The records the calls changed. */
-  done: StoredEntry[];
-  /** The records that were already as a call would leave them. */
-  already: StoredEntry[];
-  failed: { record: StoredEntry; reason: unknown }[];
-}
-
-async function each(
-  records: readonly StoredEntry[],
-  act: (record: StoredEntry) => Promise<unknown>
-): Promise<Outcome> {
-  const settled = await Promise.allSettled(records.map(act));
-  const outcome: Outcome = { done: [], already: [], failed: [] };
-  settled.forEach((result, i) => {
-    if (result.status === "fulfilled") outcome.done.push(records[i]);
-    else if (errorStatus(result.reason) === 404) outcome.already.push(records[i]);
-    else {
-      console.error("Failed to delete or restore an entry:", result.reason);
-      outcome.failed.push({ record: records[i], reason: result.reason });
-    }
-  });
-  return outcome;
+interface Failure<R extends LoggedRecord> {
+  record: R;
+  reason: unknown;
 }
 
 /**
@@ -121,13 +139,13 @@ async function each(
  * also ask the person to sign in again.
  */
 function failureText(
-  failed: Outcome["failed"],
+  failed: readonly Failure<LoggedRecord>[],
   sentence: (names: string) => string
 ): string | null {
   if (failed.length === 0) return null;
   const [{ reason }] = failed;
   confirmIdentity.askAfterRefusal(reason);
-  return describeSubmitError(reason, sentence(formatList(failed.map((f) => phrase(f.record)))));
+  return describeSubmitError(reason, sentence(namesOf(failed.map((f) => f.record))));
 }
 
 /** Whether a failed call can have reached the server and worked, its answer lost. */
@@ -155,7 +173,18 @@ export async function deleteEntries(
   records: readonly StoredEntry[],
   unsure: readonly string[]
 ): Promise<Deletion> {
-  const { done, already, failed } = await each(records, ({ kind, id }) => REMOTES[kind].remove(id));
+  const done: StoredEntry[] = [];
+  const already: StoredEntry[] = [];
+  const failed: Failure<StoredEntry>[] = [];
+  const settled = await Promise.allSettled(records.map(({ kind, id }) => REMOVE[kind](id)));
+  settled.forEach((result, i) => {
+    if (result.status === "fulfilled") done.push(records[i]);
+    else if (errorStatus(result.reason) === 404) already.push(records[i]);
+    else {
+      console.error("Failed to delete an entry:", result.reason);
+      failed.push({ record: records[i], reason: result.reason });
+    }
+  });
   const gone = [...done, ...already];
   const lost = failed.filter((f) => mayHaveWorked(f.reason));
   const errors = [
@@ -182,30 +211,71 @@ export function lockedText(locked: readonly StoredEntry[]): string {
 }
 
 /**
- * Says what a delete took, with an Undo that restores all of it. Records an Undo could not restore
- * are offered again. `onRestored` runs after each Undo that restored something.
+ * Brings the page up to date after a write: the remote queries, as SvelteKit does after each form.
+ *
+ * The `load` results can be dropped: closing a dialog also steps the history back, and SvelteKit
+ * discards the page data of a refresh that a history step overtakes.
  */
-export function offerUndo(taken: readonly StoredEntry[], onRestored: () => void): void {
-  const names = formatList(taken.map(phrase));
+export async function refreshPage(): Promise<void> {
+  try {
+    await refreshAll();
+  } catch (err) {
+    console.error("Failed to refresh the page after a write:", err);
+  }
+}
+
+/**
+ * Says what a delete took, with an Undo that restores all of it. Records an Undo could not restore
+ * are offered again. An open dialog makes the page behind it inert, the toasts too, so a dialog
+ * calls this once it is closed.
+ */
+export function offerUndo(
+  taken: readonly LoggedRecord[],
+  realtimeStore: RealtimeStore | null | undefined
+): void {
+  const names = namesOf(taken);
   toast(`Deleted ${names}`, {
     duration: 10_000,
-    action: { label: "Undo", onClick: () => restore(taken, onRestored) },
+    action: { label: "Undo", onClick: () => restore(taken, realtimeStore) },
   });
 }
 
-async function restore(records: readonly StoredEntry[], onRestored: () => void): Promise<void> {
-  const { done, failed } = await each(records, ({ kind, id }) => REMOTES[kind].restore(id));
-  if (done.length > 0) onRestored();
-
+/** Restores records with one call for each kind. A record that is live already counts as restored. */
+async function restore(
+  records: readonly LoggedRecord[],
+  realtimeStore: RealtimeStore | null | undefined
+): Promise<void> {
   // The app that uploaded a record can have sent it again since, and that one stays.
-  const replaced = failed.filter((f) => errorStatus(f.reason) === 409);
+  const replaced: LoggedRecord[] = [];
+  const failed: Failure<LoggedRecord>[] = [];
+  const kinds = [...new Set(records.map((record) => record.kind))];
+  await Promise.all(
+    kinds.map(async (kind) => {
+      const ofKind = records.filter((record) => record.kind === kind);
+      try {
+        const { conflicts = [] } = await RESTORE[kind](ofKind.map((record) => record.id));
+        replaced.push(...ofKind.filter((record) => conflicts.includes(record.id)));
+      } catch (reason) {
+        console.error("Failed to restore entries:", reason);
+        // A newer record that arrives during the call refuses the whole call. The next one names it.
+        const told = errorStatus(reason) === 409 ? { status: 409 } : reason;
+        failed.push(...ofKind.map((record) => ({ record, reason: told })));
+      }
+    })
+  );
+
+  const restored = records.length - replaced.length - failed.length;
+  if (restored > 0 || failed.some((f) => mayHaveWorked(f.reason))) {
+    realtimeStore?.noteTreatmentWrite();
+    void refreshPage();
+  }
+
   if (replaced.length > 0) {
-    const names = formatList(replaced.map((f) => phrase(f.record)));
+    const names = namesOf(replaced);
     toast.error(`Nocturne did not restore ${names}, because newer records exist.`);
   }
 
-  const rest = failed.filter((f) => !replaced.includes(f));
-  const error = failureText(rest, (names) => `Nocturne did not restore ${names}. Try again.`);
+  const error = failureText(failed, (names) => `Nocturne did not restore ${names}. Try again.`);
   if (error) {
     toast.error(error, {
       duration: 10_000,
@@ -213,11 +283,13 @@ async function restore(records: readonly StoredEntry[], onRestored: () => void):
         label: "Try again",
         onClick: () =>
           restore(
-            rest.map((f) => f.record),
-            onRestored
+            failed.map((f) => f.record),
+            realtimeStore
           ),
       },
     });
   }
-  if (failed.length === 0) toast.success("Entry restored");
+  if (restored === records.length) {
+    toast.success(plural(restored, ["Entry restored", "# entries restored"]));
+  }
 }

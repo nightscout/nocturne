@@ -64,8 +64,11 @@ at the start of the rows, and then select **Delete selected**.
 
 ## Good to know
 
-- A delete cannot be undone. The confirmation shows the time, type and value of
-  the record before you delete it.
+- The confirmation shows the time, type and value of the record before you delete
+  it. To restore what you deleted, select **Undo** in the message that follows.
+  The message shows for 10 seconds.
+- Nocturne cannot restore a record when a newer record is in its place, for
+  example after your app sends it again.
 - An override that you delete does not come back while your app goes on with it.
   The delete does not stop the override in the app. To stop it, use the app.
 - When you stop an override in Trio, Trio sends it again with the time it ran.
