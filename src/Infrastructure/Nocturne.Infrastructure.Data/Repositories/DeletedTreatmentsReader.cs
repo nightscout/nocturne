@@ -35,25 +35,25 @@ public class DeletedTreatmentsReader(INocturneDbContextFactory contexts) : IDele
 
     private static Task<List<DeletedTreatment>> LatestAsync(
         NocturneDbContext db, TreatmentRecordKind kind, int limit, CancellationToken ct) => kind switch
-    {
-        TreatmentRecordKind.Bolus => LatestAsync(db.Boluses, kind, limit,
-            (e, r) => r with { Bolus = BolusMapper.ToDomainModel(e) }, ct),
-        TreatmentRecordKind.Carbs => LatestAsync(db.CarbIntakes, kind, limit,
-            (e, r) => r with { Carbs = CarbIntakeMapper.ToDomainModel(e) }, ct),
-        TreatmentRecordKind.BgCheck => LatestAsync(db.BGChecks, kind, limit,
-            (e, r) => r with { BgCheck = BGCheckMapper.ToDomainModel(e) }, ct),
-        TreatmentRecordKind.Note => LatestAsync(db.Notes, kind, limit,
-            (e, r) => r with { Note = NoteMapper.ToDomainModel(e) }, ct),
-        TreatmentRecordKind.DeviceEvent => LatestAsync(db.DeviceEvents, kind, limit,
-            (e, r) => r with { DeviceEvent = DeviceEventMapper.ToDomainModel(e) }, ct),
-        TreatmentRecordKind.BasalInjection => LatestAsync(db.BasalInjections, kind, limit,
-            (e, r) => r with { BasalInjection = BasalInjectionMapper.ToDomainModel(e) }, ct),
-        TreatmentRecordKind.TempBasal => LatestAsync(db.TempBasals, kind, limit,
-            (e, r) => r with { TempBasal = TempBasalMapper.ToDomainModel(e) }, ct),
-        TreatmentRecordKind.Override => LatestSpansAsync(db, kind, StateSpanCategory.Override, limit, ct),
-        TreatmentRecordKind.TemporaryTarget => LatestSpansAsync(db, kind, StateSpanCategory.TemporaryTarget, limit, ct),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
-    };
+        {
+            TreatmentRecordKind.Bolus => LatestAsync(db.Boluses, kind, limit,
+                (e, r) => r with { Bolus = BolusMapper.ToDomainModel(e) }, ct),
+            TreatmentRecordKind.Carbs => LatestAsync(db.CarbIntakes, kind, limit,
+                (e, r) => r with { Carbs = CarbIntakeMapper.ToDomainModel(e) }, ct),
+            TreatmentRecordKind.BgCheck => LatestAsync(db.BGChecks, kind, limit,
+                (e, r) => r with { BgCheck = BGCheckMapper.ToDomainModel(e) }, ct),
+            TreatmentRecordKind.Note => LatestAsync(db.Notes, kind, limit,
+                (e, r) => r with { Note = NoteMapper.ToDomainModel(e) }, ct),
+            TreatmentRecordKind.DeviceEvent => LatestAsync(db.DeviceEvents, kind, limit,
+                (e, r) => r with { DeviceEvent = DeviceEventMapper.ToDomainModel(e) }, ct),
+            TreatmentRecordKind.BasalInjection => LatestAsync(db.BasalInjections, kind, limit,
+                (e, r) => r with { BasalInjection = BasalInjectionMapper.ToDomainModel(e) }, ct),
+            TreatmentRecordKind.TempBasal => LatestAsync(db.TempBasals, kind, limit,
+                (e, r) => r with { TempBasal = TempBasalMapper.ToDomainModel(e) }, ct),
+            TreatmentRecordKind.Override => LatestSpansAsync(db, kind, StateSpanCategory.Override, limit, ct),
+            TreatmentRecordKind.TemporaryTarget => LatestSpansAsync(db, kind, StateSpanCategory.TemporaryTarget, limit, ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+        };
 
     private static Task<List<DeletedTreatment>> LatestSpansAsync(
         NocturneDbContext db, TreatmentRecordKind kind, StateSpanCategory category, int limit, CancellationToken ct)

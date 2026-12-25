@@ -55,8 +55,16 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
         await using var db = Context(tenant);
         db.Add(new MutationAuditLogEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = type, EntityId = id, Action = "delete",
-            ActorName = actor, ActorSubjectId = subject, AuthType = auth.ToString(), TokenId = token, CreatedAt = at,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            EntityType = type,
+            EntityId = id,
+            Action = "delete",
+            ActorName = actor,
+            ActorSubjectId = subject,
+            AuthType = auth.ToString(),
+            TokenId = token,
+            CreatedAt = at,
         });
         await db.SaveChangesAsync();
     }
