@@ -50,6 +50,9 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
+    protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;
+
+    /// <inheritdoc />
     protected override async Task<int> SaveWriteAsync(
         NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct)
     {
@@ -85,6 +88,17 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         await ctx.BolusCalculations.Where(c => ids.Contains(c.Id) && c.CorrelationId == null)
             .ForEachAsync(c => c.CorrelationId = groups[c.Id], ct);
         return ctx.ChangeTracker.Entries<BolusCalculationEntity>().Any(e => e.State == EntityState.Modified);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteUnchangedAsync(
+        string dataSource, Bolus row, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var (id, insulin) = (row.Id, row.Insulin);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin),
+            $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
     }
 
     /// <summary>

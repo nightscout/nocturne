@@ -764,6 +764,70 @@ public class StaleRuleDecisionSeamTests
         locks.Taken.Should().Be(2, "the first decision was dropped and the second written");
     }
 
+    /// <summary>
+    /// A rule whose excursion is open, which another process moves to <paramref name="after"/> as the
+    /// first transition lock is taken.
+    /// </summary>
+    private static async Task<(ExcursionTracker Tracker, EditAtLockRepository Locks, InMemoryTrackerRepository Store, Guid Excursion)>
+        OpenThenMovedAsync(string before, Func<Guid, AlertTrackerState> after, bool enabled = true)
+    {
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(T0);
+        var rule = Low();
+        rule.IsEnabled = enabled;
+        var store = new InMemoryTrackerRepository([rule]);
+        var excursion = (await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-10), null, null)).Id;
+        await store.UpsertTrackerStateAsync(Tracked(before, excursion, hysteresisStartedAt: StartOf(before)));
+        var locks = new EditAtLockRepository(store, () => store.UpsertTrackerStateAsync(after(excursion)));
+        return (EngineTestHarness.BuildRustTracker(time, locks), locks, store, excursion);
+    }
+
+    private static DateTime? StartOf(string state) => state == "hysteresis" ? T0.AddMinutes(-3) : null;
+
+    [NativeTheory]
+    [InlineData("deleted", "active", "hysteresis")]
+    [InlineData("deleted", "hysteresis", "active")]
+    [InlineData("turned off", "active", "hysteresis")]
+    public async Task A_close_is_still_made_when_another_process_moved_the_rule_into_or_out_of_hysteresis(
+        string close, string before, string after)
+    {
+        var (tracker, locks, store, excursion) = await OpenThenMovedAsync(
+            before, id => Tracked(after, id, hysteresisStartedAt: StartOf(after)), enabled: close != "turned off");
+
+        var transition = await CloseAsync(tracker, close);
+
+        transition.Should().Be(new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, excursion, ExcursionCloseReason.RuleDisabled, T0));
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(
+            new { State = "idle", ActiveExcursionId = (Guid?)null });
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().Be(T0);
+        locks.Taken.Should().Be(2, "the first decision was dropped and the second written");
+    }
+
+    [NativeFact]
+    public async Task A_close_of_an_excursion_another_process_closed_reports_nothing()
+    {
+        var (tracker, locks, store, excursion) = await OpenThenMovedAsync("active", _ => Tracked());
+
+        var transition = await CloseAsync(tracker, "deleted");
+
+        transition.Should().Be(new ExcursionTransition(ExcursionTransitionType.None));
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().BeNull("the other process reports its own close");
+        locks.Taken.Should().Be(1);
+    }
+
+    [NativeFact]
+    public async Task An_elapsed_hysteresis_that_another_process_ended_leaves_the_alert_open()
+    {
+        var (tracker, _, store, excursion) = await OpenThenMovedAsync("hysteresis", id => Tracked("active", id));
+
+        await CloseAsync(tracker, "hysteresis");
+
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(
+            new { State = "active", ActiveExcursionId = (Guid?)excursion });
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().BeNull();
+    }
+
     [NativeFact]
     public async Task A_close_whose_rule_moves_every_time_fails_rather_than_reads_as_nothing_to_close()
     {

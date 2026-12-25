@@ -101,6 +101,34 @@ describe("PlotSnapshot", () => {
     expect(html).not.toContain("<circle");
   });
 
+  it("draws a run too short for a line as points when they are off", () => {
+    const minutesAgo = (minutes: number, startsRun = false) => ({
+      time: now - minutes * 60 * 1000,
+      sgv: 120,
+      startsRun,
+    });
+    const chartData = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [
+        minutesAgo(600),
+        minutesAgo(500),
+        minutesAgo(305, true),
+        minutesAgo(300),
+        minutesAgo(200, true),
+        minutesAgo(100),
+      ],
+      thresholds,
+    });
+
+    const at = (lookbackHours: number) =>
+      circleXs(snapshot(props({ showPoints: false }, { chartData, lookbackHours })));
+    expect(at(24)).toHaveLength(2);
+    expect(at(6)).toHaveLength(0);
+  });
+
   it("labels the glucose axis in the viewer's units", () => {
     const labels = [
       ...snapshot(props({ units: "mmol" })).matchAll(/class="lc-text-tspan">([^<]*)</g),
