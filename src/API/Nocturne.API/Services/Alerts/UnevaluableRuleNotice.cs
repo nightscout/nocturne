@@ -5,6 +5,7 @@ using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -60,6 +61,16 @@ namespace Nocturne.API.Services.Alerts;
 /// or any refusal that is not a setting, sends nothing.
 /// </para>
 /// <para>
+/// A rule that reads a state with no recorded end that is past its longest run
+/// (<see cref="StateSpanLongestRun"/>) is sent <see cref="AlertPayloadKind.OpenState"/>, on its own row per
+/// rule, category and effect (<see cref="UnevaluableRuleNotice.OpenStateVersion"/>). It does not wait for a hold to
+/// reach its bound: a rule that joins the state with a condition that is often false is known to be false in
+/// between, which ends each hold. It is sent at the rule's severity when the rule cannot alert
+/// (<see cref="RuleOpenStates.Silence"/>), else as a partly notice is, but one that Do Not Disturb silences is
+/// sent when the scope ends, since the rule itself stays silent. It is taken back once the state is known
+/// or the rule no longer reads it.
+/// </para>
+/// <para>
 /// Only <see cref="AlertSweepJob"/> sends, as the system, so that no upload waits on a webhook
 /// before its rules are evaluated. The notice goes through the rule's own channels at the rule's
 /// severity, behind the same Do Not Disturb gate as its excursions (<see cref="DndGatedDispatch"/>).
@@ -80,7 +91,7 @@ namespace Nocturne.API.Services.Alerts;
 /// Each run is also the backstop for those: it resolves every standing notice whose rule is not
 /// enabled or no longer has that broken version, whatever path missed it (a disable that raced the
 /// run, a retirement that failed), so a rule enabled again while still broken is told again. A rule
-/// that cannot be read has no level 0 notice either, so the run resolves the one it had.
+/// that cannot be read has only the notice that says so, and the run resolves any other it had.
 /// </para>
 /// </remarks>
 public interface IUnevaluableRuleNotice
@@ -119,6 +130,7 @@ internal sealed class UnevaluableRuleNotice(
     IExcursionResolutionHandler resolutionHandler,
     ConditionVersionLog conditionLog,
     IAlertRuleConditionValidator conditionValidator,
+    IStateSpanService stateSpans,
     TimeProvider timeProvider,
     ILogger<UnevaluableRuleNotice> logger,
     IPredictionService? predictions = null)
@@ -144,6 +156,21 @@ internal sealed class UnevaluableRuleNotice(
     /// </summary>
     internal static string ForecastOffVersion(MissingTherapySetting missing) =>
         ForecastOffPrefix + EnumWireNames<MissingTherapySetting>.Of(missing);
+
+    private const string OpenStatePrefix = "open_state:";
+
+    /// <summary>Whether <paramref name="conditionVersion"/> is an <see cref="OpenStateVersion"/>.</summary>
+    internal static bool IsOpenStateVersion(string conditionVersion) =>
+        conditionVersion.StartsWith(OpenStatePrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The version an <see cref="AlertPayloadKind.OpenState"/> notice is sent for: the category of the state, and
+    /// whether the rule cannot alert, so that a rule that becomes silent is told so at its own severity.
+    /// A new state of it is known for its whole longest run, which resolves the notice, so the next one that
+    /// passes the run sends a new one.
+    /// </summary>
+    internal static string OpenStateVersion(AlertOpenState state) =>
+        $"{OpenStatePrefix}{state.Category}{(state.RuleCannotAlert ? ":silent" : "")}";
 
     /// <summary>The version of a rule's condition a notice is sent for.</summary>
     internal static string VersionOf(AlertRuleSnapshot rule) =>
@@ -269,7 +296,8 @@ internal sealed class UnevaluableRuleNotice(
         var all = await repository.GetStandingUnevaluableNoticesAsync(null, ct);
         var levelZero = all.Where(n => n.ConditionVersion == NoLevelZeroChannelVersion).ToList();
         var forecastOff = all.Where(n => IsForecastOffVersion(n.ConditionVersion)).ToList();
-        var standing = all.Except(levelZero).Except(forecastOff).ToList();
+        var openState = all.Where(n => IsOpenStateVersion(n.ConditionVersion)).ToList();
+        var standing = all.Except(levelZero).Except(forecastOff).Except(openState).ToList();
         var enabledIds = enabled.Rules.Select(r => r.Id).Concat(enabled.Unreadable.Select(r => r.Id)).ToHashSet();
 
         var missingTarget = await RulesMissingTargetsAsync(enabled, tenantId, ct);
@@ -311,9 +339,10 @@ internal sealed class UnevaluableRuleNotice(
             await CheckLevelZeroAsync(enabled.Rules, levelZero, channels, tenantId, ct);
 
         await CheckForecastAsync(enabled.Rules, forecastOff, tenantId, ct);
+        await CheckOpenStatesAsync(enabled.Rules, openState, tenantId, ct);
 
         var unreadableIds = enabled.Unreadable.Select(r => r.Id).ToHashSet();
-        foreach (var unread in levelZero.Where(n => unreadableIds.Contains(n.AlertRuleId)))
+        foreach (var unread in all.Except(standing).Where(n => unreadableIds.Contains(n.AlertRuleId)))
             await TryResolveAsync(unread, ExcursionCloseReason.Manual, ct);
 
         foreach (var orphan in all.Where(n => !enabledIds.Contains(n.AlertRuleId)))
@@ -442,6 +471,62 @@ internal sealed class UnevaluableRuleNotice(
         }
     }
 
+    /// <summary>
+    /// Sends <see cref="AlertPayloadKind.OpenState"/> for each rule in <paramref name="rules"/> and category it
+    /// reads a state of that is past its longest run, and resolves the <paramref name="standing"/> notice of each
+    /// that no longer does. A rule whose trees, or any state it reads, cannot be read keeps its notices until the
+    /// next run: whether it can alert depends on all of them.
+    /// </summary>
+    private async Task CheckOpenStatesAsync(
+        IReadOnlyList<AlertRuleSnapshot> rules,
+        IReadOnlyList<StandingUnevaluableNotice> standing,
+        Guid tenantId,
+        CancellationToken ct)
+    {
+        var reads = rules
+            .Select(rule => (Rule: rule, Keys: ReadTrees(rule, tenantId, () => RuleOpenStates.ReadBy(rule))))
+            .ToList();
+        var overrun = new HashSet<(StateSpanCategory Category, string? State)>();
+        var unread = new HashSet<StateSpanCategory>();
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        foreach (var key in reads.SelectMany(r => r.Keys ?? new HashSet<(StateSpanCategory, string?)>()).Distinct())
+        {
+            try
+            {
+                if (await stateSpans.IsOverrunAtAsync(key.Category, key.State, now, ct)
+                    && await stateSpans.GetActiveAtAsync(key.Category, key.State, now, ct) is null)
+                    overrun.Add(key);
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                logger.LogError(ex,
+                    "Reading the open {Category} states of tenant {TenantId} failed; its notices are checked again next run",
+                    key.Category, tenantId);
+                unread.Add(key.Category);
+            }
+        }
+
+        foreach (var (rule, keys) in reads)
+        {
+            if (keys is null || keys.Any(key => unread.Contains(key.Category)))
+                continue;
+            foreach (var category in Enum.GetValues<StateSpanCategory>().Where(c => StateSpanLongestRun.Of(c) is not null))
+            {
+                var unknown = overrun.Where(key => key.Category == category && keys.Contains(key)).ToHashSet();
+                var state = new AlertOpenState(category, unknown.Count > 0 && RuleOpenStates.Silence(rule, overrun));
+                var version = OpenStateVersion(state);
+                await SendOnceAsync(
+                    state.RuleCannotAlert ? NoticeRule.Of(rule) : PartlyNoticeRule(rule),
+                    unknown.Count > 0 ? version : null,
+                    AlertPayloadKind.OpenState,
+                    at => repository.RecordUnevaluableNoticeAsync(rule, version, at, ct),
+                    [.. standing.Where(n => n.ConditionVersion == version
+                        || n.ConditionVersion == OpenStateVersion(state with { RuleCannotAlert = !state.RuleCannotAlert }))],
+                    tenantId, ct, openState: state);
+            }
+        }
+    }
+
     /// <summary><see cref="RuleForecastUse.Of"/>, or null when the engine cannot read the rule's trees.</summary>
     private AlertForecastUse? ForecastUseOf(AlertRuleSnapshot rule, Guid tenantId) =>
         ReadTrees<AlertForecastUse?>(rule, tenantId, () => RuleForecastUse.Of(rule));
@@ -486,7 +571,8 @@ internal sealed class UnevaluableRuleNotice(
         IReadOnlyList<StandingUnevaluableNotice> standing,
         Guid tenantId,
         CancellationToken ct,
-        MissingTherapySetting? missingSetting = null)
+        MissingTherapySetting? missingSetting = null,
+        AlertOpenState? openState = null)
     {
         foreach (var stale in standing.Where(n => n.AlertRuleId == rule.Id && n.ConditionVersion != version))
             await TryResolveAsync(stale, ExcursionCloseReason.Manual, ct);
@@ -497,7 +583,7 @@ internal sealed class UnevaluableRuleNotice(
 
         try
         {
-            await NotifyAsync(rule, kind, record, tenantId, missingSetting, ct);
+            await NotifyAsync(rule, kind, record, tenantId, missingSetting, openState, ct);
         }
         catch (Exception ex) when (ProviderFailure.Is(ex))
         {
@@ -570,23 +656,26 @@ internal sealed class UnevaluableRuleNotice(
         Func<DateTime, Task<NoticeRecorded?>> record,
         Guid tenantId,
         MissingTherapySetting? missingSetting,
+        AlertOpenState? openState,
         CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
         if (await record(now) is not { Dispatched: false } notice)
             return;
 
-        await RuleNoticeDispatch.DispatchAsync(
+        var sent = await RuleNoticeDispatch.DispatchAsync(
             rule,
             notice,
             (tenant, activeExcursionCount) => AlertPayloads.Unevaluable(
                 rule.Name, rule.ConditionType, rule.Severity, tenantId, notice.ExcursionId, notice.InstanceId,
-                tenant, activeExcursionCount, now, kind, missingSetting),
-            tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct);
+                tenant, activeExcursionCount, now, kind, missingSetting) with { OpenState = openState },
+            tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct,
+            owedWhileSilenced: openState is not null);
 
-        logger.LogInformation(
-            "Notice {InstanceId} sent that {Problem} for alert rule {AlertRuleId}",
-            notice.InstanceId, ProblemOf(kind), rule.Id);
+        if (sent)
+            logger.LogInformation(
+                "Notice {InstanceId} sent that {Problem} for alert rule {AlertRuleId}",
+                notice.InstanceId, ProblemOf(kind), rule.Id);
     }
 
     /// <summary>What a notice of <paramref name="kind"/> says of the rule, for the log.</summary>
@@ -595,6 +684,7 @@ internal sealed class UnevaluableRuleNotice(
         AlertPayloadKind.PartlyUnevaluable => "the auto-resolve or smart-snooze conditions cannot be evaluated until it is edited",
         AlertPayloadKind.RepeatUnevaluable => "the repeat settings cannot be evaluated until it is edited",
         AlertPayloadKind.NoLevelZeroChannel => "no level 0 channel sends",
+        AlertPayloadKind.OpenState => "it reads a state with no recorded end that is past its longest run",
         AlertPayloadKind.ForecastOff => "it reads the forecast and a setting the forecast needs is not set",
         _ => "the condition cannot be evaluated, or reads a rule that is gone, until it is edited",
     };
