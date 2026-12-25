@@ -53,6 +53,7 @@ public class ResponseCachePolicyTests
     [InlineData(typeof(ProfileController), nameof(ProfileController.GetActiveSchedules))]
     [InlineData(typeof(PredictionController), nameof(PredictionController.GetProfileSnapshot))]
     [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetStats))]
+    [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetDeleted))]
     public void MutableReads_AreNeverStored(Type controller, string action)
     {
         var cache = CacheOn(controller, action);

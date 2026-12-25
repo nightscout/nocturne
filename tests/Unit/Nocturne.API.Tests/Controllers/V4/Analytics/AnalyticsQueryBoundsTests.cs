@@ -121,7 +121,8 @@ public class AnalyticsQueryBoundsTests
                 .AddSingleton(new Mock<IBasalInjectionRepository>(repositories).Object)
                 .AddSingleton(StateSpans(repositories))
                 .BuildServiceProvider()),
-            new StatisticsService(TimeProvider.System));
+            new StatisticsService(TimeProvider.System),
+            new Mock<IDeletedTreatmentsReader>(repositories).Object);
 
     [Theory]
     [InlineData(TreatmentLogController.MinDayCount - 1)]

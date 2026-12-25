@@ -7,7 +7,7 @@
  * 0.1 + 0.2 is held as 0.30000000000000004 and has to read as 0.30.
  */
 
-import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import type { EntryRecord, LogRecord } from "#lib/constants/entry-categories.js";
 import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
 import {
   bgLabel,
@@ -105,4 +105,29 @@ export function entrySummary(entry: EntryRecord): string {
       break;
   }
   return parts.join(" · ") || entryCategoryName(entry.kind);
+}
+
+/** What a record of the log holds, for a row beside the name of its kind. */
+export function recordValue(record: LogRecord): string {
+  switch (record.kind) {
+    case "bolus":
+      return record.data.insulin ? `${formatInsulinDisplay(record.data.insulin)}U` : "Bolus";
+    case "carbs":
+      return record.data.carbs ? `${formatCarbDisplay(record.data.carbs)}g` : "Carb intake";
+    case "bgCheck":
+      return record.data.mgdl ? `${bgText(record.data.mgdl)} ${bgLabel()}` : "BG check";
+    case "note":
+      return record.data.text
+        ? record.data.text.length > 50
+          ? record.data.text.slice(0, 50) + "..."
+          : record.data.text
+        : "Note";
+    case "deviceEvent":
+      return record.data.eventType ?? "Device event";
+    case "basalInjection":
+      return record.data.units ? `${record.data.units}U basal` : "Long-acting injection";
+    case "override":
+    case "temporaryTarget":
+      return `${spanName(record.data)} · ${spanDetails(record.data)}`;
+  }
 }

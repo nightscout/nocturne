@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -29,6 +31,7 @@ public class TreatmentLogControllerTests
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IBasalInjectionRepository> _basalInjections = new();
     private readonly Mock<IStateSpanService> _spans = new();
+    private readonly Mock<IDeletedTreatmentsReader> _deleted = new();
     private readonly TreatmentLogController _controller;
 
     public TreatmentLogControllerTests()
@@ -76,7 +79,7 @@ public class TreatmentLogControllerTests
             .AddSingleton(_notes.Object).AddSingleton(_deviceEvents.Object).AddSingleton(_basalInjections.Object)
             .AddSingleton(_spans.Object)
             .BuildServiceProvider();
-        _controller = new TreatmentLogController(new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System));
+        _controller = new TreatmentLogController(new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System), _deleted.Object);
         Grant(Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead);
     }
 
@@ -268,4 +271,74 @@ public class TreatmentLogControllerTests
         TreatmentLogCategory.TemporaryTarget => counts.TemporaryTarget,
         _ => counts.All,
     };
+
+    private IReadOnlyCollection<TreatmentRecordKind> KindsAsked() =>
+        (IReadOnlyCollection<TreatmentRecordKind>)_deleted.Invocations.Single().Arguments[0];
+
+    private void Deleted(int count) =>
+        _deleted.Setup(r => r.GetLatestAsync(
+                It.IsAny<IReadOnlyCollection<TreatmentRecordKind>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<TreatmentRecordKind> _, int limit, CancellationToken _) =>
+                [.. Enumerable.Range(0, Math.Min(count, limit)).Select(_ => new DeletedTreatment
+                {
+                    Kind = TreatmentRecordKind.Note, Id = Guid.NewGuid(), DeletedAt = To,
+                })]);
+
+    [Theory]
+    [InlineData(2, 2, false)]
+    [InlineData(3, 2, true)]
+    public async Task Deleted_answers_no_more_than_the_limit_and_says_whether_older_ones_exist(
+        int stored, int answered, bool hasMore)
+    {
+        Grant(Scope.ReportsRead, Scope.TreatmentsReadWrite);
+        Deleted(stored);
+
+        var result = await _controller.GetDeleted(limit: 2);
+
+        var page = (DeletedTreatmentsPage)result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
+        page.Records.Should().HaveCount(answered);
+        page.HasMore.Should().Be(hasMore);
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseReadWrite, TreatmentRecordKind.BgCheck)]
+    [InlineData(Scope.DevicesReadWrite, TreatmentRecordKind.DeviceEvent)]
+    [InlineData(Scope.TreatmentsReadWrite, TreatmentRecordKind.Bolus, TreatmentRecordKind.Carbs, TreatmentRecordKind.Note,
+        TreatmentRecordKind.BasalInjection, TreatmentRecordKind.TempBasal, TreatmentRecordKind.Override,
+        TreatmentRecordKind.TemporaryTarget)]
+    public async Task Deleted_lists_the_kinds_the_caller_may_write(string scope, params TreatmentRecordKind[] kinds)
+    {
+        Grant(Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, scope);
+        Deleted(0);
+
+        await _controller.GetDeleted();
+
+        KindsAsked().Should().BeEquivalentTo(kinds);
+    }
+
+    [Fact]
+    public async Task Deleted_reads_only_the_kind_asked_for()
+    {
+        Grant(Scope.ReportsRead, Scope.TreatmentsReadWrite);
+        Deleted(0);
+
+        await _controller.GetDeleted(TreatmentRecordKind.Carbs);
+
+        KindsAsked().Should().Equal(TreatmentRecordKind.Carbs);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(TreatmentRecordKind.BgCheck)]
+    public async Task Deleted_is_refused_to_a_caller_who_may_write_none_of_the_kinds(TreatmentRecordKind? kind)
+    {
+        Grant(kind is null
+            ? [Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead]
+            : [Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsReadWrite]);
+
+        var result = await _controller.GetDeleted(kind);
+
+        result.Result.Should().BeOfType<ScopeForbiddenResult>();
+        _deleted.VerifyNoOtherCalls();
+    }
 }

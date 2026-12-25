@@ -12,7 +12,11 @@ import * as bgCheck from "#lib/api/generated/bgChecks.generated.remote.js";
 import * as note from "#lib/api/generated/notes.generated.remote.js";
 import * as deviceEvent from "#lib/api/generated/deviceEvents.generated.remote.js";
 import * as basalInjection from "#lib/api/generated/basalInjections.generated.remote.js";
+import * as tempBasal from "#lib/api/generated/tempBasals.generated.remote.js";
 import * as stateSpan from "#lib/api/generated/stateSpans.generated.remote.js";
+
+/** What a person can restore: what the log lists, and the temp basals that an app deleted. */
+export type RestorableKind = LogCategoryId | "tempBasal";
 
 interface RestoreAnswer {
   /** The records left deleted, because a newer record holds their place. */
@@ -29,20 +33,21 @@ const REMOVE: Record<EntryCategoryId, (id: string) => Promise<unknown>> = {
   basalInjection: (id) => basalInjection.remove(id),
 };
 
-const RESTORE: Record<LogCategoryId, (ids: string[]) => Promise<RestoreAnswer>> = {
+const RESTORE: Record<RestorableKind, (ids: string[]) => Promise<RestoreAnswer>> = {
   bolus: (ids) => bolus.bulkRestore(ids),
   carbs: (ids) => carbs.bulkRestore(ids),
   bgCheck: (ids) => bgCheck.bulkRestore(ids),
   note: (ids) => note.bulkRestore(ids),
   deviceEvent: (ids) => deviceEvent.bulkRestore(ids),
   basalInjection: (ids) => basalInjection.bulkRestore(ids),
+  tempBasal: (ids) => tempBasal.bulkRestore(ids),
   override: (ids) => stateSpan.bulkRestoreStateSpans(ids),
   temporaryTarget: (ids) => stateSpan.bulkRestoreStateSpans(ids),
 };
 
-/** One record of the log, with the amount that names it when its kind has one. */
+/** One record of the log or a temp basal, with the amount that names it when its kind has one. */
 export interface LoggedRecord {
-  kind: LogCategoryId;
+  kind: RestorableKind;
   id: string;
   /** Units of a bolus or an injection, or grams of carbs. */
   amount?: number;
@@ -91,6 +96,9 @@ function phrase({ kind, amount }: LoggedRecord): string {
     case "override":
       // @wc-include
       return "an override";
+    case "tempBasal":
+      // @wc-include
+      return "a temp basal";
     case "temporaryTarget":
       // @wc-include
       return "a temporary target";
@@ -248,7 +256,7 @@ export function offerUndo(
 }
 
 /** Restores records with one call for each kind. A record that is live already counts as restored. */
-async function restore(
+export async function restore(
   records: readonly LoggedRecord[],
   realtimeStore: RealtimeStore | null | undefined
 ): Promise<void> {
