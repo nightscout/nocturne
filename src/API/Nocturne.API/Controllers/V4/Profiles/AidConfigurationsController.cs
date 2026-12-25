@@ -19,6 +19,7 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 [Route("api/v4/profile/aid-configurations")]
 [Authorize]
 [Produces("application/json")]
+[ErrorEnvelope]
 public class AidConfigurationsController : ControllerBase
 {
     private static readonly TimeSpan DefaultWindow = TimeSpan.FromDays(30);

@@ -67,7 +67,8 @@ internal static class DeviceStatusDecomposerDoubles
         IStateSpanService? stateSpans = null,
         IRecordChangePublisher? uploaderBroadcaster = null,
         TimeProvider? time = null,
-        IPumpSnapshotRepository? pump = null) =>
+        IPumpSnapshotRepository? pump = null,
+        IAidConfigurationRepository? configurations = null) =>
         Build(
             aps: new ApsSnapshotRepository(contexts, audit, NullLogger<ApsSnapshotRepository>.Instance),
             pump: pump ?? new PumpSnapshotRepository(contexts, audit, NullLogger<PumpSnapshotRepository>.Instance),
@@ -76,7 +77,8 @@ internal static class DeviceStatusDecomposerDoubles
             sensorState: new SensorStateReportRepository(contexts, audit, NullLogger<SensorStateReportRepository>.Instance),
             stateSpans: stateSpans,
             audit: audit,
-            time: time);
+            time: time,
+            configurations: configurations);
 
     /// <summary>Uploads device statuses live through <see cref="Stored"/>, each call one upload.</summary>
     public static Func<IReadOnlyList<DeviceStatus>, Task> StoredUploads(

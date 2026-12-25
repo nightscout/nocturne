@@ -23,6 +23,7 @@ public class UploadedTextLengthGuardTests
     [
         typeof(DeviceStatusExtrasEntity), typeof(DeviceEntity), typeof(FoodEntity), typeof(TreatmentFoodEntity),
         typeof(SettingsEntity), typeof(ConnectorFoodEntryEntity), typeof(SystemEventEntity), typeof(SleepSessionEntity),
+        typeof(AidConfigurationEntity),
     ];
 
     /// <summary>
@@ -64,6 +65,7 @@ public class UploadedTextLengthGuardTests
     private const string ParsedValue = "the name of a value the upload is parsed to";
     private const string ObjectId = "only a 24-character ObjectId is stored in it";
     private const string ConnectorConstant = "a constant of the connector";
+    private const string ConfigurationText = "AapsConfigurationReader cuts it";
     private const string SleepLabel = "written by a health import or a V4 body, not by a legacy upload";
 
     /// <summary>Columns no text of an upload reaches at a length of its sender's choice, each with the reason.</summary>
@@ -109,6 +111,13 @@ public class UploadedTextLengthGuardTests
         ["system_events.category"] = ParsedValue,
         ["system_events.code"] = "a code of the connector's service, or a V4 body",
         ["system_events.source"] = ConnectorConstant,
+        ["aid_configurations.app"] = ConfigurationText,
+        ["aid_configurations.version"] = ConfigurationText,
+        ["aid_configurations.aps_plugin"] = ConfigurationText,
+        ["aid_configurations.sensitivity_plugin"] = ConfigurationText,
+        ["aid_configurations.insulin_plugin"] = ConfigurationText,
+        ["aid_configurations.smoothing_plugin"] = ConfigurationText,
+        ["aid_configurations.pump"] = ConfigurationText,
         ["sleep_sessions.timezone"] = SleepLabel,
         ["sleep_sessions.source_device"] = SleepLabel,
         ["sleep_sessions.source_app"] = SleepLabel,

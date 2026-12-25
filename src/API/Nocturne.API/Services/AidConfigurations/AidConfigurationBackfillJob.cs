@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -15,6 +16,7 @@ namespace Nocturne.API.Services.AidConfigurations;
 /// statuses, oldest first.
 /// </summary>
 /// <remarks>A report counts once however often it is recorded, so uploads meanwhile and a repeated page do no harm.</remarks>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Reads device statuses and the aaps settings document, and writes aid_configurations alone, which write-back never sends.")]
 internal sealed class AidConfigurationBackfillJob(
     ILogger<AidConfigurationBackfillJob> logger,
     int pageSize = TenantSweepPaging.PageSize, int pagesPerRun = AidConfigurationBackfillJob.PagesPerRun)

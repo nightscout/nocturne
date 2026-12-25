@@ -186,6 +186,7 @@ public class DataPassPinTests
     /// <see cref="History"/> entry.
     /// </summary>
     private const string SharePoliciesWhenAdded = """
+        aid_configurations: a8bc6fb1702f9920
         alert_condition_not_true: f73f7decb3807323
         alert_condition_timers: 4040f2ce6519620e
         alert_custom_sounds: 302494ed57e38569

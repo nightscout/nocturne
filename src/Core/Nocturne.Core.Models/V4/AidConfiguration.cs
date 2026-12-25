@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.V4;
 
@@ -41,6 +42,7 @@ public sealed record AidConfiguration
 }
 
 /// <summary>How a configuration reached the server, which decides how long it is known to hold.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AidConfigurationSource>))]
 public enum AidConfigurationSource
 {
     /// <summary>The <c>configuration</c> of a device status (AAPS 3.4), which the app repeats about every hour.</summary>

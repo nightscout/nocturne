@@ -3,12 +3,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.AidConfigurations;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.AidConfigurations;
 
@@ -57,7 +59,8 @@ public class AidConfigurationRecorderTests
     [Fact]
     public async Task A_batch_of_statuses_records_each_configuration_at_the_time_of_its_status()
     {
-        var decomposer = DeviceStatusDecomposerDoubles.Build(configurations: _history.Object);
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(
+            TestDbContextFactory.ForInMemoryDatabase($"aid_configurations_{Guid.NewGuid()}", Guid.NewGuid()), new AuditContext(), configurations: _history.Object);
         DeviceStatus Status(long mills, string? version) => new()
         {
             Mills = mills,

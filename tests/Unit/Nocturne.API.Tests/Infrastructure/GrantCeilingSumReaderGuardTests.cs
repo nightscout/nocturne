@@ -107,6 +107,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/Realtime/LegacySocketController.cs"] = (Reads.AccessCheck, "gates a classic socket's write on the caller's own scopes"),
         ["src/API/Nocturne.API/Controllers/V4/TenantAdmin/RejectedUploadsController.cs"] = (Reads.AccessCheck, "refuses a clamped caller a history read"),
         ["src/API/Nocturne.API/Controllers/V4/Wrapped/WrappedController.cs"] = (Reads.AccessCheck, "reads the sources the caller may read and refuses a clamped caller the year"),
+        ["src/API/Nocturne.API/Services/AidConfigurations/AidConfigurationHistoryReader.cs"] = (Reads.AccessCheck, "does not call the history a clamped caller may not read unknown"),
         ["src/API/Nocturne.API/Extensions/CallerUnderLocks.cs"] = (Reads.Accessor, "narrows the sum and the ceiling to what the caller holds under the locks of a change"),
         ["src/API/Nocturne.API/Extensions/HttpContextExtensions.cs"] = (Reads.Accessor, "defines the readers and the ceiling's fallback"),
         ["src/API/Nocturne.API/Hubs/HubAuthorization.cs"] = (Reads.AccessCheck, "carries the connection's scopes to its hub checks"),

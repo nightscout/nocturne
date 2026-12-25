@@ -53,7 +53,7 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
         var document = await AuthenticatedClient.GetFromJsonAsync<JsonObject>("/api/v3/settings/aaps");
         ((string?)document!["result"]!["signed"]).Should().Be(Signed(-1, "Dana-i", 2));
         var statuses = await AuthenticatedClient.GetFromJsonAsync<JsonArray>("/api/v1/devicestatus.json?count=10");
-        statuses!.Select(s => s!["configuration"]!.ToJsonString()).Should().Contain(Configuration("3.4.0").ToJsonString());
+        statuses!.Count(s => JsonNode.DeepEquals(s!["configuration"], Configuration("3.4.0"))).Should().Be(2);
     }
 
     [Theory]
@@ -93,12 +93,12 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
         var runs = await RunBackfillAsync();
 
         runs.Should().BeGreaterThan(1, "a run stops after its pages and the next goes on from there");
-        var history = (await ReadAsync(AuthenticatedClient, -24))["configurations"]!.ToJsonString();
-        JsonNode.Parse(history)!.AsArray().Select(c => ((string?)c!["version"], Hour(c["mills"]), Hour(c["lastSeenMills"])))
+        var history = await ConfigurationsAsync();
+        history.Select(c => ((string?)c!["version"], Hour(c["mills"]), Hour(c["lastSeenMills"])))
             .Should().Equal(("3.4.0", -8, -7), ("3.4.1", -5, -5), ("3.4.0", -4, -4), ("4.0.0", -2, -2));
 
         await RunBackfillAsync();
-        (await ReadAsync(AuthenticatedClient, -24))["configurations"]!.ToJsonString().Should().Be(history);
+        JsonNode.DeepEquals(await ConfigurationsAsync(), history).Should().BeTrue("a second run changes nothing");
     }
 
     private int? Hour(JsonNode? mills) =>
@@ -106,6 +106,15 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
 
     private async Task<JsonObject> ReadAsync(HttpClient client, int fromHour) =>
         (await client.GetFromJsonAsync<JsonObject>($"{Route}?from={Uri.EscapeDataString(_now.AddHours(fromHour).ToString("O"))}"))!;
+
+    /// <summary>The configurations without the time they are known until, which for the newest is now.</summary>
+    private async Task<JsonArray> ConfigurationsAsync()
+    {
+        var configurations = (await ReadAsync(AuthenticatedClient, -24))["configurations"]!.AsArray();
+        foreach (var configuration in configurations)
+            configuration!.AsObject().Remove("knownUntilMills");
+        return configurations;
+    }
 
     private static JsonObject Configuration(string version) => new()
     {
@@ -166,7 +175,7 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
             var outcome = await job.RunAsync(new JobRun(tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
             if (outcome == JobOutcome.Done)
                 return runs;
-            cursor = outcome.Cursor;
+            cursor = outcome.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor;
         }
     }
 }

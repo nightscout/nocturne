@@ -22,6 +22,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
     [
         ("aaps-icfg-insulin-repair-v3", JobEnrolment.PerTenant),
         ("abandoned-enrolment-cleanup", JobEnrolment.Platform),
+        ("aid-configuration-backfill", JobEnrolment.PerTenant),
         ("alarm-reraise-into-renotify", JobEnrolment.PerTenant),
         ("alert-rule-scope-class-backfill-v3", JobEnrolment.PerTenant),
         ("alert-sweep", JobEnrolment.PerTenant),
