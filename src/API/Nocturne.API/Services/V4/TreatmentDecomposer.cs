@@ -2042,6 +2042,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ? []
             :
             [
+                .. await DecomposedTreatmentTables.LockSpansAsync(db, spanDrops, ct),
                 .. drop.KeptRows.GetValueOrDefault(typeof(StateSpan)) ?? [],
                 .. await SpanRowIdsAsync(db, drop.KeptSpans, ct),
             ];
@@ -5205,6 +5206,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (delete.Spans is not null)
         {
+            await DecomposedTreatmentTables.LockSpansAsync(db, delete.LegacyIds, ct);
             removed.Add(typeof(StateSpan), await db.AuditedSoftDeleteWithIdsAsync(
                 delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct));
         }

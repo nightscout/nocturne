@@ -43,6 +43,9 @@ public class StateSpanRepository : IStateSpanRepository
     private static readonly List<string> NonActivityCategories =
         StateSpanMapper.CategoryNames.Except(StateSpanOrigin.ActivityCategories).ToList();
 
+    private static readonly IReadOnlySet<StateSpanCategory> ActivityCategories =
+        ActivityStateSpanMapper.ActivityCategories.ToHashSet();
+
     /// <summary>
     /// Open spans per non-exclusive category that <see cref="GetByCategories"/> returns from
     /// before its window.
@@ -1167,7 +1170,8 @@ public class StateSpanRepository : IStateSpanRepository
         RefuseUnwritable(await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(ct), writable);
     }
 
-    private static async Task LockRowsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
+    /// <summary>Locks the spans <paramref name="ids"/> the context can read to the commit, in the order every writer of several takes them in.</summary>
+    internal static async Task LockRowsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
     {
         if (db.Database.IsNpgsql())
             await db.Database.ExecuteSqlAsync(
@@ -1193,11 +1197,14 @@ public class StateSpanRepository : IStateSpanRepository
         NocturneDbContext db, Guid[] ids, Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
         IReadOnlySet<StateSpanCategory>? writable, CancellationToken ct)
     {
-        await LockRowsAsync(db, ids, ct);
         var (live, inScope) = await db.WriteWithHistoryClampLiftedAsync(
-            async token => (
-                await db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token),
-                await scope(db.StateSpans).AnyAsync(s => s.Id == ids[0], token)), ct);
+            async token =>
+            {
+                await LockRowsAsync(db, ids, token);
+                return (
+                    await db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token),
+                    await scope(db.StateSpans).AnyAsync(s => s.Id == ids[0], token));
+            }, ct);
         if (writable is not null)
             RefuseUnwritable(live, writable);
         if (!inScope)
@@ -1524,12 +1531,15 @@ public class StateSpanRepository : IStateSpanRepository
             ? []
             : await SoftDeleteWithCopiesAsync(
                 db, entity, origin, cancellationToken,
-                async token =>
-                {
-                    Guid[] ids = [entity.Id, .. await DuplicateGroupPrimaries.GroupMatesAsync(db, RecordType.StateSpan, [entity.Id], token)];
-                    await LockToWriteAsync(db, ids, spans => spans, writable, token);
-                });
+                token => LockGroupToDeleteAsync(db, entity.Id, spans => spans, writable, token));
     }
+
+    /// <summary><see cref="LockToWriteAsync"/> over the span <paramref name="id"/> and the copies a delete of it takes with it.</summary>
+    private static async Task LockGroupToDeleteAsync(
+        NocturneDbContext db, Guid id, Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
+        IReadOnlySet<StateSpanCategory> writable, CancellationToken ct) =>
+        await LockToWriteAsync(
+            db, [id, .. await DuplicateGroupPrimaries.GroupMatesAsync(db, RecordType.StateSpan, [id], ct)], scope, writable, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -3041,9 +3051,9 @@ public class StateSpanRepository : IStateSpanRepository
         {
             return await SoftDeleteWithCopiesAsync(
                 db, entity, origin, cancellationToken,
-                token => LockToWriteAsync(db, [entity.Id], Activities, writable: null, token));
+                token => LockGroupToDeleteAsync(db, entity.Id, Activities, ActivityCategories, token));
         }
-        catch (LeftScopeException)
+        catch (Exception ex) when (ex is LeftScopeException or StateSpanCategoryRefusedException)
         {
             return [];
         }

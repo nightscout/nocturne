@@ -701,7 +701,8 @@ public interface IStateSpanRepository
     /// Deletes an activity state span by ID, with every other copy in its duplicate group.
     /// </summary>
     /// <returns>
-    /// The spans deleted, the requested one first; empty if not found or no longer an activity when it is deleted.
+    /// The spans deleted, the requested one first; empty if not found, or if it or a copy that would go with it is no
+    /// longer an activity when it is deleted.
     /// </returns>
     Task<IReadOnlyList<StateSpan>> DeleteActivityStateSpanAsync(
         string id,

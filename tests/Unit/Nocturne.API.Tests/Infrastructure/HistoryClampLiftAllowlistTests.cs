@@ -104,6 +104,10 @@ public class HistoryClampLiftAllowlistTests
         // A fold hands back the spans it read past the clamp. One the clamp hides may end earlier, never inside the
         // window, and is not answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.UpdateBatchAsync",
+        // The category a span and its copies are stored in when they are written, hidden copies included, only decides
+        // whether the write goes on.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.LockToWriteAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentTables.cs: DecomposedTreatmentTables.LockSpansAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SystemEventRepository.cs: SystemEventRepository.HiddenRowsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SystemEventRepository.cs: SystemEventRepository.SaveBatchAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.SplitUpsertsAsync",

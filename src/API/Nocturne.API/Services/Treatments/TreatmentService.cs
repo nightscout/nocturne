@@ -805,6 +805,8 @@ internal class TreatmentService : ITreatmentService
             await RecordKeptAsync([new KeptSpan<Treatment>(0, sent, kept[0])]);
             if (updated is not null)
                 await AnnounceWrittenAsync(updated, began, cancellationToken);
+            else
+                await AnnounceServedAsync(ToldChanges.None, [], WrittenCopies(), began);
             return sent;
         }
 
@@ -884,7 +886,10 @@ internal class TreatmentService : ITreatmentService
         {
             await RecordKeptAsync([new KeptSpan<Treatment>(0, existing, kept[0])]);
             if (served is null)
+            {
+                await AnnounceServedAsync(ToldChanges.None, [], WrittenCopies(), began);
                 return existing;
+            }
         }
 
         if (served is null)

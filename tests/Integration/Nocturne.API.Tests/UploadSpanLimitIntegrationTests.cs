@@ -49,7 +49,7 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
         ? new() { ["_id"] = _id, ["type"] = "running", ["created_at"] = Iso(_at), ["duration"] = minutes, ["enteredBy"] = "it-app" }
         : new()
         {
-            [IsV3(path) ? "identifier" : "_id"] = _id, ["eventType"] = "Exercise",
+            [path is Path.V3TreatmentPost or Path.V3TreatmentPut ? "identifier" : "_id"] = _id, ["eventType"] = "Exercise",
             ["created_at"] = Iso(_at), ["date"] = _at.ToUnixTimeMilliseconds(), ["utcOffset"] = 0, ["app"] = "it",
             ["duration"] = minutes, ["enteredBy"] = "it-app",
         };
@@ -276,6 +276,74 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
         (await StoredAsync()).Should().Be(stored);
         (await RejectedUploadsAsync()).Should().ContainSingle().Which.GetProperty("occurrences").GetInt32().Should().Be(again ? 2 : 1);
         Broadcasts.Sent.Should().Contain(sent => sent.Contains("CarbIntake")).And.NotContain(sent => sent.Contains("\"StateSpan\"") && sent.Contains(_id));
+    }
+
+    [Fact]
+    public async Task A_dose_that_a_treatment_whose_span_stays_no_longer_holds_is_taken_from_clients()
+    {
+        const Path put = Path.V1TreatmentPut;
+        await StoreMovedAsync(put);
+        using var app = await UploaderAsync(Scope.TreatmentsReadWrite);
+        var dosed = Sent(put);
+        dosed["insulin"] = 1.5;
+        dosed["carbs"] = 20;
+        await SendAsync(app, put, dosed);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var bolus = await db.Boluses.AsNoTracking().Where(b => b.LegacyId == _id).Select(b => b.Id).SingleAsync();
+        Broadcasts.Clear();
+
+        ShouldBeAnsweredAsStored(put, await SendAsync(app, put, Sent(put)));
+
+        (await db.Boluses.AsNoTracking().AnyAsync(b => b.LegacyId == _id)).Should().BeFalse();
+        Broadcasts.DeletedTreatments.Should().ContainSingle().Which.Should().Be(bolus.ToString());
+    }
+
+    /// <summary>
+    /// Two apps reported one exercise, and a person made the copy shown a data exclusion. The other app writes over its
+    /// own copy, or deletes it.
+    /// </summary>
+    [Theory]
+    [InlineData("retyped")]
+    [InlineData("invalid")]
+    [InlineData("deleted treatment")]
+    [InlineData("deleted activity")]
+    public async Task A_data_exclusion_stays_when_another_app_changes_the_copy_hidden_behind_it(string change)
+    {
+        var activity = change == "deleted activity";
+        var path = activity ? Path.V1ActivityPost : Path.V1TreatmentPost;
+        await StoreMovedAsync(path);
+        var stored = await StoredAsync();
+        var copy = Guid.NewGuid().ToString("N")[..24];
+        using var app = await UploaderAsync(Scope.TreatmentsReadWrite);
+        var sent = Sent(path);
+        sent["_id"] = copy;
+        sent["created_at"] = Iso(_at.AddDays(1));
+        sent.Remove("date");
+        await SendAsync(app, path, sent);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var rows = await db.Set<StateSpanEntity>().AsNoTracking().Where(s => s.LegacyId == _id || s.LegacyId == copy)
+                .ToDictionaryAsync(s => s.LegacyId!, s => s.Id);
+            Guid[] ids = [.. rows.Values];
+            await db.LinkedRecords.Where(l => ids.Contains(l.RecordId)).ExecuteDeleteAsync();
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, rows[_id], rows[copy]);
+        }
+
+        if (change.StartsWith("deleted", StringComparison.Ordinal))
+        {
+            await app.DeleteAsync(activity ? $"/api/v4/activity/{copy}" : $"/api/v1/treatments/{copy}");
+        }
+        else
+        {
+            var again = (JsonObject)sent.DeepClone();
+            if (change == "invalid")
+                again["isValid"] = false;
+            else
+                (again["eventType"], again["notes"]) = ("Note", "not an exercise");
+            (await SendAsync(app, path, again)).Status.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await StoredAsync()).Should().Be(stored);
     }
 
     [Fact]
