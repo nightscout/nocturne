@@ -3,7 +3,13 @@ import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import RuleBuilder from "./RuleBuilder.svelte";
-import { defaultPayload, ensureCompositeRoot, type ConditionNode, type RulePurpose } from "./types";
+import {
+  defaultPayload,
+  ensureCompositeRoot,
+  stripEditorFields,
+  type ConditionNode,
+  type RulePurpose,
+} from "./types";
 import { addLeaf } from "./ruleTree";
 
 const forecast = vi.hoisted(() => ({
@@ -107,6 +113,165 @@ describe("RuleBuilder clear margin", () => {
     await expect
       .element(page.getByRole("menuitem", { name: "Add a clear margin" }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("RuleBuilder wrapped conditions", () => {
+  const openMenu = async (name: string) => {
+    const actions = page.getByRole("button", { name });
+    await expect.poll(() => actions.elements().length).toBe(1);
+    await actions.click();
+  };
+  const choose = async (menu: string, item: string) => {
+    await openMenu(menu);
+    await page.getByRole("menuitem", { name: item }).click();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  };
+  const NOT = "Make it the opposite (NOT)";
+  const FOR = "Add “for at least”";
+  const row = "Condition actions";
+  const group = "Group actions";
+
+  const build = async (condition: ConditionNode) => {
+    const node = $state(ensureCompositeRoot(condition));
+    await render(RuleBuilder, { props: { node, purpose: "notify" } });
+    return node;
+  };
+
+  it.each([
+    [[NOT, FOR], "Not (Glucose below 70 mg/dL) for 15 minutes"],
+    [[FOR, NOT], "Not (Glucose below 70 mg/dL for 15 minutes)"],
+  ])("shows and edits a condition after %j", async (steps, words) => {
+    const leaf = defaultPayload("threshold");
+    const node = await build(leaf);
+    for (const step of steps) await choose(row, step);
+
+    await expect.element(page.getByText("NOT", { exact: true })).toBeVisible();
+    await expect.element(page.getByTestId("alert-row-in-words")).toMatchTextContent(words);
+    await page.getByRole("spinbutton", { name: "Value" }).fill("65");
+    await page.getByRole("spinbutton", { name: "Minutes" }).fill("10");
+
+    const saved = JSON.stringify(stripEditorFields(node));
+    expect(saved).toContain('"value":65');
+    expect(saved).toContain('"minutes":10');
+  });
+
+  it("keeps the minutes when the field is emptied", async () => {
+    const node = await build(defaultPayload("threshold"));
+    await choose(row, FOR);
+    const minutes = page.getByRole("spinbutton", { name: "Minutes" });
+
+    await minutes.fill("");
+    (minutes.element() as HTMLInputElement).blur();
+
+    await expect.element(minutes).toHaveValue(15);
+    expect(node.composite?.conditions[0].sustained?.minutes).toBe(15);
+  });
+
+  it("shows and edits the conditions of a group after NOT and “for at least”", async () => {
+    const node = await build({
+      type: "composite",
+      composite: {
+        operator: "or",
+        conditions: [
+          { type: "threshold", threshold: { operator: "<", value: 70, clear_margin: 5 } },
+        ],
+      },
+    });
+    // The root is the group itself, so put it in one.
+    const inner = { ...node, _uid: "inner" };
+    node.composite = { operator: "and", conditions: [inner] };
+
+    await choose(group, NOT);
+    await expect.element(page.getByText("NOT", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("spinbutton", { name: "Value" })).toHaveValue(70);
+
+    await choose(group, FOR);
+    await expect.element(page.getByRole("spinbutton", { name: "Minutes" })).toHaveValue(15);
+    await page.getByRole("spinbutton", { name: "Value" }).fill("65");
+
+    expect(stripEditorFields(node.composite!.conditions[0])).toMatchObject({
+      type: "sustained",
+      sustained: {
+        minutes: 15,
+        child: {
+          type: "not",
+          not: {
+            child: { composite: { operator: "or", conditions: [{ threshold: { value: 65 } }] } },
+          },
+        },
+      },
+    });
+    // "For at least" refuses a margin on any condition in it, so it goes and is not offered again.
+    expect(JSON.stringify(node)).not.toContain("clear_margin");
+    await openMenu(row);
+    await expect.element(page.getByRole("menuitem", { name: FOR })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Add a clear margin" }).elements()).toHaveLength(0);
+    await page.getByRole("menuitem", { name: NOT }).click();
+
+    await choose(group, "Remove “for at least”");
+    await choose(group, "Remove NOT");
+    await expect.element(page.getByRole("spinbutton", { name: "Value" })).toHaveValue(65);
+    expect(node.composite!.conditions[0].type).toBe("composite");
+  });
+
+  it("takes a row dropped onto a group inside a NOT, and not that group itself", async () => {
+    const node = await build({
+      type: "not",
+      not: {
+        child: {
+          type: "composite",
+          _uid: "inner",
+          composite: { operator: "or", conditions: [defaultPayload("threshold")] },
+        },
+      },
+    });
+    addLeaf(node, "iob");
+    const group = page.getByTestId("alert-condition-group");
+    const rows = page.getByTestId("alert-condition-row");
+    await expect.poll(() => rows.elements().length).toBe(2);
+    const send = (target: Element, type: string) =>
+      target.dispatchEvent(
+        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })
+      );
+
+    send(group.element(), "dragstart");
+    // Not cancelled: the browser refuses the drop.
+    expect(send(group.element(), "dragover")).toBe(true);
+    send(group.element(), "dragend");
+
+    send(rows.elements()[1], "dragstart");
+    expect(send(group.element(), "dragover")).toBe(false);
+    await expect.element(group).toHaveClass("ring-2");
+    send(group.element(), "drop");
+
+    await expect.poll(() => node.composite?.conditions.length).toBe(1);
+    const inside = () => node.composite?.conditions.at(-1)?.not?.child.composite?.conditions;
+    expect(inside()).toMatchObject([{ type: "threshold" }, { type: "iob" }]);
+
+    // Out again: the row moves, not the group that it is in.
+    await expect.poll(() => group.getByTestId("alert-condition-row").elements().length).toBe(2);
+    send(rows.elements()[1], "dragstart");
+    const above = () => group.element().parentElement!.querySelector('[role="presentation"]')!;
+    send(above(), "drop");
+    await expect.poll(() => node.composite?.conditions.map((c) => c.type)).toEqual(["iob", "not"]);
+    expect(inside()).toMatchObject([{ type: "threshold" }]);
+  });
+
+  it("adds a condition to a group inside a NOT", async () => {
+    const node = await build({
+      type: "not",
+      not: {
+        child: {
+          type: "composite",
+          composite: { operator: "or", conditions: [defaultPayload("threshold")] },
+        },
+      },
+    });
+    const inside = page.getByTestId("alert-condition-group");
+    await expect.element(inside.getByTestId("alert-condition-row")).toBeVisible();
+    addLeaf(node.composite!.conditions[0].not!.child, "iob");
+    await expect.poll(() => inside.getByTestId("alert-condition-row").elements().length).toBe(2);
   });
 });
 
