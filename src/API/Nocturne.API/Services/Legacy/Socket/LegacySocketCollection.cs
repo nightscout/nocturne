@@ -91,6 +91,10 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     /// </summary>
     protected abstract Task<IReadOnlyList<T>> GetAsync(string id, CancellationToken cancellationToken);
 
+    /// <summary><see cref="GetAsync"/> for the id of a <c>dbAdd</c>, which mostly names nothing yet.</summary>
+    protected virtual Task<IReadOnlyList<T>> GetUploadedAsync(string id, CancellationToken cancellationToken) =>
+        GetAsync(id, cancellationToken);
+
     /// <summary>The records stored for <paramref name="record"/>, or none when the domain refused it.</summary>
     protected abstract Task<IReadOnlyList<T>> CreateAsync(T record, CancellationToken cancellationToken);
 
@@ -178,7 +182,7 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
 
         if (SentId(document) is { } id)
         {
-            if ((await GetAsync(id, cancellationToken)).Count > 0)
+            if ((await GetUploadedAsync(id, cancellationToken)).Count > 0)
                 return [];
             SetId(record, id);
         }

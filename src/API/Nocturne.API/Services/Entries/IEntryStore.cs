@@ -46,8 +46,8 @@ internal interface IEntryStore
     Task<IV4Record?> GetStoredByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="GetByIdAsync"/> of <paramref name="id"/>, resolved once for an edit, with the reading the
-    /// edit is written onto when it is not the one <paramref name="id"/> names (<see cref="EditedEntry.PrimaryId"/>).
+    /// <see cref="GetByIdAsync"/> of <paramref name="id"/>, with the stored readings an edit of it is written onto
+    /// (<see cref="EditedEntry.StoredFor"/>).
     /// </summary>
     Task<EditedEntry?> GetForEditAsync(string id, CancellationToken ct = default);
 
@@ -80,9 +80,17 @@ internal interface IEntryStore
     Task<ModifiedSincePage<Entry>> GetModifiedSinceAsync(long cursorMills, int limit, CancellationToken ct = default);
 }
 
-/// <summary>
-/// An entry as <see cref="IEntryStore.GetByIdAsync"/> serves it, and the primary of the duplicate group
-/// served under the identity the id named when an edit is written onto it rather than onto the reading
-/// the id names.
-/// </summary>
-internal sealed record EditedEntry(Entry Entry, Guid? PrimaryId);
+/// <summary>An entry as <see cref="IEntryStore.GetByIdAsync"/> serves it, and the readings its id reached.</summary>
+/// <param name="Entry">The entry served.</param>
+/// <param name="Named">The reading the id names.</param>
+/// <param name="Primary">The primary of the duplicate group served under the named reading's identity, when that is another reading.</param>
+internal sealed record EditedEntry(Entry Entry, IV4Record Named, SensorGlucose? Primary)
+{
+    /// <summary>
+    /// The reading an edit that leaves the entry of <paramref name="type"/> is written onto: a duplicate group's
+    /// primary. An edit that changes the type moves the named reading alone, and leaves the group's other copies
+    /// where they are.
+    /// </summary>
+    public IV4Record StoredFor(string type) =>
+        Primary is not null && string.Equals(type, "sgv", StringComparison.OrdinalIgnoreCase) ? Primary : Named;
+}

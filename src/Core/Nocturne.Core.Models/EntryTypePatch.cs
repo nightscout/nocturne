@@ -19,7 +19,7 @@ public static class EntryTypePatch
     /// </summary>
     public static void SettleCalibration(Entry patched, string storedType, bool namesIsCalibration)
     {
-        if (storedType == "cal" && patched.Type != storedType && !namesIsCalibration)
+        if (storedType == "cal" && !string.Equals(patched.Type, storedType, StringComparison.OrdinalIgnoreCase) && !namesIsCalibration)
             patched.IsCalibration = null;
     }
 }

@@ -18,7 +18,7 @@ public static class EntryUploadedFields
         var record = KeptField.Add(null, Units, entry.Units);
         record = KeptField.Add(record, UploadedAppFields.IsReadOnlyKey, entry.IsReadOnly);
         // Loop sends false with every sensor reading, where it says nothing.
-        record = KeptField.Add(record, IsCalibration, entry.IsCalibration is true || entry.Type == "mbg" ? entry.IsCalibration : null);
+        record = KeptField.Add(record, IsCalibration, entry.IsCalibration is true || string.Equals(entry.Type, "mbg", StringComparison.OrdinalIgnoreCase) ? entry.IsCalibration : null);
         record = KeptField.Add(record, SensorMgdlAtPairing, entry.SensorMgdlAtPairing);
         return KeptField.Add(record, CreatedAt, entry.CreatedAtIsStored ? entry.CreatedAt : null);
     }

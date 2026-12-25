@@ -208,7 +208,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     public async Task<SensorGlucose?> GetServedForEntriesAsync(SensorGlucose reading, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(ctx, [reading], ToDomain, ct);
+        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(ctx, [reading], ToDomain, ct, fresh: true);
         return served[0] is { } record && (record.ServedAsAnother || !ReferenceEquals(record.Record, reading))
             ? ServedUnderIdentity(record)
             : null;
@@ -522,9 +522,9 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     public override async Task<BulkWrite<SensorGlucose>> MoveHereAsync(
-        SensorGlucose record, Guid? onto, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
+        SensorGlucose record, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
     {
-        var written = await base.MoveHereAsync(record, onto, from, origin, ct);
+        var written = await base.MoveHereAsync(record, from, origin, ct);
         await AdvanceTenantLastReadingAsync([.. written], ct);
         return written;
     }
