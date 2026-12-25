@@ -283,6 +283,23 @@ public class SignalDatasetTests
         spans[0].End.Should().BeGreaterThan(spans[0].Start);
     }
 
+    [Theory]
+    [InlineData(39, SensorRangeSide.Below, "Very low, lowest LOW")]
+    [InlineData(401, SensorRangeSide.Above, "Very high, highest HIGH")]
+    public void A_glucose_episode_says_that_its_extreme_was_past_the_range_of_the_sensor(double mgdl, SensorRangeSide side, string label)
+    {
+        var start = To.AddHours(-3).UtcDateTime;
+        var readings = Enumerable.Range(0, 36).Select(i => new SensorGlucose
+        {
+            Timestamp = start.AddMinutes(i * 5),
+            Mgdl = i is >= 6 and < 12 ? mgdl : 120,
+            OutsideSensorRange = i is >= 6 and < 12 ? side : null,
+        }).ToList();
+
+        GlucoseEpisodesDataset.Spans(GlucoseEpisodes.Find(readings, new GlycemicThresholds()), useMmol: true)
+            .Should().ContainSingle().Which.Label.Should().Be(label);
+    }
+
     [Fact]
     public void Each_sleep_session_is_a_row_on_the_night_it_ended_and_its_body_figures_are_left_out_without_the_scope()
     {

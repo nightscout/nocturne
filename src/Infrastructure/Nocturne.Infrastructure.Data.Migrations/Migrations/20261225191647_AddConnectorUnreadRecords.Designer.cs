@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261225151924_AddConnectorUnreadRecords")]
+    [Migration("20261225191647_AddConnectorUnreadRecords")]
     partial class AddConnectorUnreadRecords
     {
         /// <inheritdoc />
@@ -218,6 +218,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("platform_thread_id");
+
+                    b.Property<bool?>("ReceiptConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("receipt_confirmed");
 
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()

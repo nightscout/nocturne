@@ -229,6 +229,26 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
+    public async Task Entries_with_no_id_stand_until_a_read_of_the_whole_diary_has_fewer()
+    {
+        const string noId = """{"node":{"date":"2026-07-18"}}""";
+        static FakeHttpHandler Diary(params string[] edges) => MyFitnessPalDiary.Answering(
+            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":[EDGES],"pageInfo":{"hasPreviousPage":false}}}}}"""
+                .Replace("EDGES", string.Join(',', [.. edges, """{"node":{"id":"kept","date":"2026-07-18","consumedNutrientSet":{"totalCarbohydrates":30}}}"""])));
+
+        (await ScheduledAsync(Diary(noId, noId))).ItemsUnreadable.Should().Be(2);
+        _unread.Standing.Keys.Should().BeEquivalentTo("entry-without-id:1", "entry-without-id:2");
+
+        _state.Resume.Clear();
+        await ScheduledAsync(Diary(noId));
+        _unread.Standing.Keys.Should().Equal("entry-without-id:1");
+
+        _state.Resume.Clear();
+        await ScheduledAsync(Diary());
+        _unread.Standing.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task An_entry_moved_out_of_the_window_with_no_carbs_value_stands_until_a_sync_reads_one()
     {
         Stored("moved");
@@ -296,14 +316,12 @@ public class MyFitnessPalReimportTests
         _imported.Select(e => (e.ExternalEntryId, e.MealName)).Should().Equal(("good", "Breakfast"), ("bad", null));
     }
 
-    [Theory]
-    [InlineData("null")]
-    [InlineData("[null]")]
-    public async Task A_diary_page_with_an_unreadable_entry_fails_the_run_and_withdraws_nothing(string edges)
+    [Fact]
+    public async Task A_diary_page_with_no_list_of_entries_fails_the_run_and_withdraws_nothing()
     {
         Stored("stored");
         var source = MyFitnessPalDiary.Answering(
-            $$$"""{"data":{"batchSync":{"foodDiaryEntries":{"edges":{{{edges}}},"pageInfo":{"hasPreviousPage":false} } } } }""");
+            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":null,"pageInfo":{"hasPreviousPage":false} } } } }""");
 
         var result = await ScheduledAsync(source);
 
