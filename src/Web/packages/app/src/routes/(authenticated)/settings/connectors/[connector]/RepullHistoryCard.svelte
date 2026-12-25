@@ -225,6 +225,7 @@
               carbsInExchanges={result.carbsInExchanges}
               unreadableBasalPrograms={result.unreadableBasalPrograms}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
+              historyToCome={result.historyToCome}
             />
           </Alert.Description>
         </Alert.Root>
