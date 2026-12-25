@@ -376,8 +376,8 @@
           .filter((l) => l.mark === "steps" && l.side === layer.side)
           .map((l) => stepValueAt(l, now))
           .find((value) => value !== null);
-        return lineEnds(layer, now).map(({ field, value, color }) => {
-          const words = formatReportValueWithUnit(value, field, format);
+        return lineEnds(layer, now).map(({ field, value, word, color }) => {
+          const words = word ?? formatReportValueWithUnit(value, field, format);
           const fits =
             x + END_GAP + words.length * WORD_PIXELS <= chart.width + chart.padding.right;
           const under = step != null && value < step;

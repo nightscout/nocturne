@@ -7,6 +7,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { FormError } from "#lib/forms/index.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+  import { CannotChangeNote } from "#lib/components/shared/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { bgRange } from "#lib/utils/formatting.js";
   import { targetGroupDescription, targetGroupLabel } from "#lib/utils/target-group-text.svelte.js";
@@ -16,6 +17,12 @@
     setTargetGroup,
   } from "#lib/api/generated/patientRecords.generated.remote.js";
   import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
+
+  interface Props {
+    explainReadOnly?: boolean;
+  }
+
+  let { explainReadOnly = false }: Props = $props();
 
   const canWrite = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
@@ -29,10 +36,10 @@
     return profiles.current?.therapySettings?.find((ts) => ts.profileName === name);
   });
   const profileName = $derived(defaultProfile?.profileName ?? undefined);
+  const origin = $derived(profiles.current?.origins?.find((o) => o.profileName === profileName));
+  const shownName = $derived(origin?.displayName ?? profileName);
   /** The profile was not entered here, so its target range does not change here. */
-  const readOnly = $derived(
-    profiles.current?.origins?.find((o) => o.profileName === profileName)?.isEditable !== true
-  );
+  const readOnly = $derived(origin?.isEditable !== true);
 
   const setting = getTargetGroup();
   const group = $derived(setting.current?.group ?? setting.current?.default);
@@ -109,6 +116,9 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
+    {#if !canWrite && explainReadOnly}
+      <CannotChangeNote of="card" />
+    {/if}
     {#if canWrite}
       <RadioGroup.Root
         class="grid gap-2 @3xl:grid-cols-2"
@@ -147,8 +157,8 @@
           </Button>
           <p class="basis-full text-xs text-muted-foreground">
             {#if readOnly}
-              Your default profile, “{profileName}”, was not entered in Nocturne, so its target
-              range cannot change here. Change it in the app that manages the profile, or
+              Your default profile, “{shownName}”, was not entered in Nocturne, so its target range
+              cannot change here. Change it in the app that manages the profile, or
               <a
                 class="underline underline-offset-2"
                 href={resolve("/(authenticated)/settings/profile")}
@@ -156,8 +166,8 @@
                 copy the profile
               </a>.
             {:else}
-              This range becomes the target range of your default profile, “{profileName}”, from
-              now. An app that imports its settings from Nocturne can dose with it.
+              This range becomes the target range of your default profile, “{shownName}”, from now.
+              An app that imports its settings from Nocturne can dose with it.
             {/if}
           </p>
         {:else if profiles.current?.therapySettings?.length === 0}

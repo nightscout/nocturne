@@ -29,6 +29,8 @@ export interface ChartThresholdsDto {
 export interface TimeSeriesPointDto {
   timestamp?: number;
   value?: number | null;
+  /** On insulin on board: it holds an extended bolus as if all of it was given at its start. */
+  extendedBolusCountedWhole?: boolean;
 }
 
 export interface BasalPointDto {
@@ -98,6 +100,7 @@ export interface BgCheckMarkerDto {
 export interface ProfileActivationDto {
   id?: string;
   baseProfileName?: string;
+  displayName?: string;
   percentage?: number;
   timeshiftHours?: number;
   phase?: string;

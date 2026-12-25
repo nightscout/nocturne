@@ -51,6 +51,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public ITreatmentPublisher Treatments => this;
     public IDevicePublisher Device => this;
     public IMetadataPublisher Metadata => this;
+    public ICopiedRecords Copied { get; } = new NothingCopied();
     public IConnectorStateStore State { get; } = state ?? new InMemoryConnectorStateStore();
     public int SkippedDeleted => 0;
 
@@ -286,6 +287,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .Where(reading => reading.LegacyId is not null && reading.Timestamp >= from && reading.Timestamp <= to)
                 .ToDictionary(reading => reading.LegacyId!, reading => reading.Timestamp));
     }
+    public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<DateTime>>([.. _stored.Values.OfType<SensorGlucose>()
+                .Select(reading => reading.Timestamp).Where(at => at >= from && at <= to)]);
+    }
     public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
@@ -297,13 +304,14 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public async Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
-        var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, false));
+        var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, row.EditedFields is { Length: > 0 }));
         var settled = MealCarbs.Settle([.. records], entries, live, new Dictionary<string, HeldCarbs>(), new HashSet<string>());
         await Keep(settled.Write);
         await Remove(key => key.Type == nameof(CarbIntake) && settled.Delete.Contains(key.Key));
         return true;
     }
 
+    public Task<int> DeleteTempBasalsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(TempBasal) && legacyIds.Contains(key.Key));
     public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type is nameof(Bolus) or nameof(BolusCalculation) && legacyIds.Contains(key.Key));
 
     public Task<int> DeleteUnchangedBolusesAsync(IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default) =>
@@ -338,7 +346,16 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private Task<DateTime?> WatermarkBy(DateTime notAfter) => Task.FromResult(Watermark <= notAfter ? Watermark : null);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpanTreatmentsAsync(string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
-    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(_stored
+                .Where(row => row.Value is Bolus or CarbIntake)
+                .Select(row => (IV4Record)row.Value)
+                .Where(record => record.LegacyId is not null && record.Timestamp >= from && record.Timestamp <= to)
+                .DistinctBy(record => record.LegacyId)
+                .ToDictionary(record => record.LegacyId!, record => record.Timestamp));
+    }
     public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
     public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
     public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<Bolus>(legacyIds);
@@ -440,6 +457,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(string source, IReadOnlyCollection<string> profileNames, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BasalSchedule>>([]);
 
     public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+    public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
     public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>?>([]);
     public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(0);
     public Task<bool> PublishActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activities);
@@ -456,6 +474,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                     && held.Value is StateSpan { EndTimestamp: null } span && span.Category == category)
                 .ToDictionary(held => held.Key.Key, held => ((StateSpan)held.Value).StartTimestamp));
     }
+
+    public Task<int> WithdrawStateSpansAsync(string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(StateSpan) && originalIds.Contains(key.Key));
 
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
     {

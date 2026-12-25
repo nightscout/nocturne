@@ -160,6 +160,9 @@ public class MyFitnessPalClockTests
                 .ReturnsAsync(new Dictionary<string, string>());
 
             var metadata = new Mock<IMetadataPublisher>();
+            metadata.Setup(p => p.GetFoodEntriesByIdAsync(
+                    It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
             metadata
                 .Setup(p => p.PublishConnectorFoodEntriesAsync(
                     It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(),

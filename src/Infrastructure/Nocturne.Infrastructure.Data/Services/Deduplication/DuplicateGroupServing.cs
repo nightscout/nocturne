@@ -54,7 +54,7 @@ public sealed record ShownPage(
 /// A group's primary can move to a copy that arrived later (a device's own record taking it from a
 /// relay's copy, <see cref="DuplicateMatching.RankOf(Nocturne.Core.Models.RecordType, Nocturne.Core.Models.MatchCriteria?, string?)"/>),
 /// and a client that already holds the group under one id must go on being sent that id, or it would
-/// count the record twice. A by-id read, update or delete that names that id reaches the primary
+/// count the record twice. A by-id read, edit or delete that names that id reaches the primary
 /// (<see cref="ServedPrimaryIdsAsync{TEntity}"/>). A state span group is shown through a member the
 /// reading table serves (<see cref="ReadShownOnceAsync{TResult}"/>), which need not be its primary.
 /// </summary>
@@ -345,7 +345,7 @@ public static class DuplicateGroupServing
 
     /// <summary>
     /// For each of <paramref name="recordIds"/> that is the identity of a live duplicate group whose primary
-    /// is another row, that primary: the row a by-id read, update or delete naming the identity reaches.
+    /// is another row, that primary: the row a by-id read, edit or delete naming the identity reaches.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, Guid>> ServedPrimaryIdsAsync<TEntity>(
         NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
@@ -493,6 +493,18 @@ public static class DuplicateGroupServing
         }
 
         return null;
+    }
+
+    /// <summary>Which of <paramref name="recordIds"/> share a duplicate group with another record that is live.</summary>
+    public static async Task<IReadOnlySet<Guid>> WithLiveCopiesAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] recordIds, CancellationToken ct)
+    {
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(ctx, recordType, recordIds, ct);
+        var live = await DuplicateGroupPrimaries.LiveIdsAsync(ctx, recordType, [.. links.Select(l => l.RecordId).Distinct()], ct);
+        return links.GroupBy(l => l.CanonicalId)
+            .SelectMany(group => group.Select(l => l.RecordId)
+                .Where(id => recordIds.Contains(id) && group.Any(l => l.RecordId != id && live.Contains(l.RecordId))))
+            .ToHashSet();
     }
 
     /// <summary>

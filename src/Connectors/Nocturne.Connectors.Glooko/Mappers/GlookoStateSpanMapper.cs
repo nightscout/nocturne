@@ -14,6 +14,7 @@ public class GlookoStateSpanMapper
     private readonly string _connectorSource;
     private readonly ILogger _logger;
     private readonly GlookoTimeMapper _timeMapper;
+    private readonly GlookoV2Spans _v2Spans;
 
     public GlookoStateSpanMapper(
         string connectorSource,
@@ -23,6 +24,7 @@ public class GlookoStateSpanMapper
         _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
         _timeMapper = timeMapper ?? throw new ArgumentNullException(nameof(timeMapper));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _v2Spans = new GlookoV2Spans(connectorSource, timeMapper, logger);
     }
 
     public List<StateSpan> TransformV3ToStateSpans(GlookoV3GraphResponse graphData)
@@ -264,6 +266,12 @@ public class GlookoStateSpanMapper
         }
     }
 
+    private static string V2SuspendId(DateTime raw) => LegacyIds.Of("v2_suspend", raw.Ticks);
+
+    /// <summary>The original ids of the suspensions Glooko sent as deleted.</summary>
+    public IReadOnlySet<string> DeletedV2StateSpans(GlookoBatchData batchData) =>
+        _v2Spans.Read(batchData.SuspendBasals, "V2 suspend basal").Deleted.Select(V2SuspendId).ToHashSet();
+
     public List<StateSpan> TransformV2ToStateSpans(GlookoBatchData batchData)
     {
         var stateSpans = new List<StateSpan>();
@@ -272,38 +280,22 @@ public class GlookoStateSpanMapper
             return stateSpans;
 
         // Pump mode only: the zero-rate delivery is a TempBasal from GlookoTempBasalMapper.
-        if (batchData.SuspendBasals != null)
-            foreach (var suspend in ConnectorFaults.NonNullRecords(batchData.SuspendBasals, _logger, _connectorSource, "V2 suspend basal"))
-            {
-                if (GlookoTimeMapper.BasalTimes(suspend.Timestamp, suspend.PumpTimestamp) is not var (rawTimestamp, clock))
+        foreach (var span in _v2Spans.Read(batchData.SuspendBasals, "V2 suspend basal").Spans)
+            stateSpans.Add(
+                new StateSpan
                 {
-                    _logger.LogWarning("Skipping SuspendBasal with a timestamp that cannot be read: '{Timestamp}'", suspend.Timestamp);
-                    continue;
-                }
-
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
-                var durationSeconds = suspend.Duration;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
-
-                stateSpans.Add(
-                    new StateSpan
+                    OriginalId = V2SuspendId(span.Raw) + (span.Again ? GlookoTempBasalId.Again : ""),
+                    Category = StateSpanCategory.PumpMode,
+                    State = PumpModeState.Suspended.ToString(),
+                    StartTimestamp = span.Start,
+                    EndTimestamp = span.End,
+                    Metadata = new Dictionary<string, object>
                     {
-                        OriginalId = LegacyIds.Of("v2_suspend", rawTimestamp.Ticks),
-                        Category = StateSpanCategory.PumpMode,
-                        State = PumpModeState.Suspended.ToString(),
-                        StartTimestamp = startTimestamp,
-                        EndTimestamp = endTimestamp,
-                        Metadata = new Dictionary<string, object>
-                        {
-                            { "suspendReason", suspend.SuspendReason ?? "unknown" },
-                            { "durationSeconds", durationSeconds }
-                        }
+                        { "suspendReason", span.Record.SuspendReason ?? "unknown" },
+                        { "durationSeconds", span.Record.Duration ?? 0 }
                     }
-                );
-            }
+                }
+            );
 
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} state spans from v2 data (Suspends={SuspendCount})",

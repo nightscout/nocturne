@@ -10,6 +10,7 @@ public class GlookoTempBasalMapper
     private readonly string _connectorSource;
     private readonly ILogger _logger;
     private readonly GlookoTimeMapper _timeMapper;
+    private readonly GlookoV2Spans _v2Spans;
 
     public GlookoTempBasalMapper(
         string connectorSource,
@@ -19,6 +20,7 @@ public class GlookoTempBasalMapper
         _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
         _timeMapper = timeMapper ?? throw new ArgumentNullException(nameof(timeMapper));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _v2Spans = new GlookoV2Spans(connectorSource, timeMapper, logger);
     }
 
     public GlookoTempBasals TransformV3ToTempBasals(GlookoV3GraphResponse graphData)
@@ -160,98 +162,78 @@ public class GlookoTempBasalMapper
         return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
     }
 
+    /// <inheritdoc cref="GlookoV2Spans.UnsettledFrom{T}"/>
+    internal DateTime? UnsettledFrom<T>(IEnumerable<T?> records) where T : class, IGlookoV2Span =>
+        _v2Spans.UnsettledFrom(records);
+
     public GlookoTempBasals TransformV2ToTempBasals(GlookoBatchData batchData)
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var deletedIds = new HashSet<string>();
+        var replacedIds = new HashSet<string>();
         var generalStarts = new Dictionary<string, DateTime>();
 
         if (batchData == null)
             return new GlookoTempBasals(tempBasals, skipped);
 
         // TempBasals -> origin=Manual
-        if (batchData.TempBasals != null)
-            foreach (var (tempBasal, rawTimestamp, clock) in Timed(batchData.TempBasals, record => (record.Timestamp, record.PumpTimestamp), "V2 temp basal", GlookoTempBasalId.V2Temporary, generalStarts, ref skipped))
-            {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
-                var durationSeconds = tempBasal.Duration;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
-
-                var rate = ReportedBasalRate.Known(tempBasal.Rate);
-
-                tempBasals.Add(
-                    new TempBasal
-                    {
-                        StartTimestamp = startTimestamp,
-                        EndTimestamp = endTimestamp,
-                        Rate = rate,
-                        ScheduledRate = null,
-                        Origin = TempBasalOrigin.Manual,
-                        Device = null,
-                        App = null,
-                        LegacyId = GlookoTempBasalId.V2Temporary.Of(rawTimestamp.Ticks),
-                    }
-                );
-            }
+        foreach (var span in Read(batchData.TempBasals, "V2 temp basal", GlookoTempBasalId.V2Temporary))
+        {
+            var rate = ReportedBasalRate.Known(span.Record.Rate);
+            tempBasals.Add(
+                new TempBasal
+                {
+                    StartTimestamp = span.Start,
+                    EndTimestamp = span.End,
+                    Rate = rate,
+                    ScheduledRate = null,
+                    Origin = TempBasalOrigin.Manual,
+                    Device = null,
+                    App = null,
+                    LegacyId = GlookoTempBasalId.V2Temporary.Of(span.Raw.Ticks, span.Again),
+                }
+            );
+        }
 
         // ScheduledBasals -> origin=Scheduled. See note on the v3 path above:
         // ScheduledRate is left null so the publisher can resolve it from the user's
         // programmed basal_schedules and reclassify algorithm-driven adjustments.
-        if (batchData.ScheduledBasals != null)
-            foreach (var (basal, rawTimestamp, clock) in Timed(batchData.ScheduledBasals, record => (record.Timestamp, record.PumpTimestamp), "V2 scheduled basal", GlookoTempBasalId.V2Scheduled, generalStarts, ref skipped))
-            {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
-                var durationSeconds = basal.Duration;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
-
-                var rate = ReportedBasalRate.Known(basal.Rate);
-
-                tempBasals.Add(
-                    new TempBasal
-                    {
-                        StartTimestamp = startTimestamp,
-                        EndTimestamp = endTimestamp,
-                        Rate = rate,
-                        ScheduledRate = null,
-                        Origin = TempBasalOrigin.Scheduled,
-                        Device = null,
-                        App = null,
-                        LegacyId = GlookoTempBasalId.V2Scheduled.Of(rawTimestamp.Ticks),
-                    }
-                );
-            }
+        foreach (var span in Read(batchData.ScheduledBasals, "V2 scheduled basal", GlookoTempBasalId.V2Scheduled))
+        {
+            var rate = ReportedBasalRate.Known(span.Record.Rate);
+            tempBasals.Add(
+                new TempBasal
+                {
+                    StartTimestamp = span.Start,
+                    EndTimestamp = span.End,
+                    Rate = rate,
+                    ScheduledRate = null,
+                    Origin = TempBasalOrigin.Scheduled,
+                    Device = null,
+                    App = null,
+                    LegacyId = GlookoTempBasalId.V2Scheduled.Of(span.Raw.Ticks, span.Again),
+                }
+            );
+        }
 
         // SuspendBasals -> rate=0, origin=Suspended
-        if (batchData.SuspendBasals != null)
-            foreach (var (suspend, rawTimestamp, clock) in Timed(batchData.SuspendBasals, record => (record.Timestamp, record.PumpTimestamp), "V2 suspend basal", GlookoTempBasalId.V2Suspend, generalStarts, ref skipped))
-            {
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
-                var durationSeconds = suspend.Duration;
-                var endTimestamp =
-                    durationSeconds > 0
-                        ? startTimestamp.AddSeconds(durationSeconds)
-                        : (DateTime?)null;
-
-                tempBasals.Add(
-                    new TempBasal
-                    {
-                        StartTimestamp = startTimestamp,
-                        EndTimestamp = endTimestamp,
-                        Rate = 0.0,
-                        ScheduledRate = null,
-                        Origin = TempBasalOrigin.Suspended,
-                        Device = null,
-                        App = null,
-                        LegacyId = GlookoTempBasalId.V2Suspend.Of(rawTimestamp.Ticks),
-                    }
-                );
-            }
+        foreach (var span in Read(batchData.SuspendBasals, "V2 suspend basal", GlookoTempBasalId.V2Suspend))
+        {
+            tempBasals.Add(
+                new TempBasal
+                {
+                    StartTimestamp = span.Start,
+                    EndTimestamp = span.End,
+                    Rate = 0.0,
+                    ScheduledRate = null,
+                    Origin = TempBasalOrigin.Suspended,
+                    Device = null,
+                    App = null,
+                    LegacyId = GlookoTempBasalId.V2Suspend.Of(span.Raw.Ticks, span.Again),
+                }
+            );
+        }
 
         (tempBasals, var leftOutIds) = WithoutUnknownsAtAKnownStart(tempBasals);
 
@@ -264,7 +246,20 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, GeneralStarts = generalStarts };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, DeletedIds = deletedIds, ReplacedIds = replacedIds, GeneralStarts = generalStarts };
+
+        IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, GlookoTempBasalId kind)
+            where T : class, IGlookoV2Span
+        {
+            var feed = _v2Spans.Read(records, recordType);
+            skipped += feed.Skipped;
+            deletedIds.UnionWith(feed.Deleted.Select(raw => kind.Of(raw.Ticks)));
+            replacedIds.UnionWith(feed.Replaced.Select(raw => kind.Of(raw.Ticks)));
+            foreach (var span in feed.Spans)
+                if (span.GeneralStart is { } generalStart)
+                    generalStarts[kind.Of(span.Raw.Ticks, span.Again)] = generalStart;
+            return feed.Spans;
+        }
     }
 
     /// <summary>
@@ -294,31 +289,5 @@ public class GlookoTempBasalMapper
         var readable = ConnectorFaults.NonNullRecords(records, _logger, _connectorSource, recordType);
         skipped += records.Length - readable.Count;
         return readable;
-    }
-
-    private List<(T Record, DateTime RawTimestamp, DateTime Clock)> Timed<T>(
-        T?[] records, Func<T, (string? General, string? Pump)> timesOf, string recordType, GlookoTempBasalId kind,
-        Dictionary<string, DateTime> generalStarts, ref int skipped)
-        where T : class
-    {
-        var timed = new List<(T, DateTime, DateTime)>();
-        foreach (var record in Readable(records, recordType, ref skipped))
-        {
-            var (general, pump) = timesOf(record);
-            if (GlookoTimeMapper.BasalTimes(general, pump) is var (raw, clock))
-            {
-                timed.Add((record, raw, clock));
-                if (raw != clock)
-                    generalStarts[kind.Of(raw.Ticks)] = _timeMapper.GetCorrectedGlookoTime(raw);
-                continue;
-            }
-
-            _logger.LogWarning(
-                "[{ConnectorSource}] Skipping {RecordType} with a timestamp that cannot be read: '{Timestamp}'",
-                _connectorSource, recordType, general);
-            skipped++;
-        }
-
-        return timed;
     }
 }
