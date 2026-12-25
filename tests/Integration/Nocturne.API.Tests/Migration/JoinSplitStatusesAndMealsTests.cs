@@ -349,18 +349,39 @@ public partial class JoinSplitStatusesAndMealsTests(ApiIntegrationTestFixture fi
     public async Task The_batch_repair_that_runs_afterwards_leaves_a_joined_group_whole()
     {
         var (shared, id, other) = (Guid.NewGuid(), NewId(), NewId());
-        await SeedAsync("boluses", id, shared);
-        await SeedAsync("carb_intakes", id, Guid.NewGuid());
-        await SeedAsync("notes", other, shared);
+        var ofCarbs = Guid.NewGuid();
+        List<Guid> meal =
+        [
+            await SeedAsync("boluses", id, shared), await SeedAsync("bg_checks", id, shared),
+            await SeedAsync("carb_intakes", id, ofCarbs), await SeedAsync("bolus_calculations", null, ofCarbs),
+        ];
+        List<Guid> staying = [await SeedAsync("notes", other, shared), await SeedAsync("notes", null, shared)];
         await SeedAsync("pump_snapshots", id, Guid.NewGuid());
         await SeedAsync("aps_snapshots", id, Guid.NewGuid());
         await RunAsync();
+        var joined = await RowsAsync();
+        meal.Select(row => joined[row].Correlation).Distinct().Should().ContainSingle().Which.Should().NotBe(shared);
+        staying.Should().OnlyContain(row => joined[row].Correlation == shared);
 
         await using (var scope = TenantJobScope.Open(
             Fixture.Services, new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false), "job:test"))
-            (await scope.ServiceProvider.GetRequiredService<ICorrelationIdRepair>().RepairAsync()).Batches.Should().Be(1);
+            (await scope.ServiceProvider.GetRequiredService<ICorrelationIdRepair>().RepairAsync()).Batches.Should().Be(0);
 
+        (await RowsAsync()).Should().Equal(joined);
         (await CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_meal_whose_bolus_a_connector_linked_to_another_record_keeps_the_id_of_the_bolus()
+    {
+        var (linked, id) = (Guid.NewGuid(), "glooko_" + NewId());
+        await SeedAsync("boluses", id, linked);
+        await SeedAsync("notes", "glooko_" + NewId(), linked);
+        await SeedAsync("carb_intakes", id, Guid.NewGuid());
+
+        await RunAsync();
+
+        (await RowsAsync()).Values.Should().OnlyContain(r => r.Correlation == linked);
     }
 
     private sealed record Row(string Table, Guid Tenant, Guid? Correlation, DateTime Stamp, bool Deleted);

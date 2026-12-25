@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore.Migrations;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 
 #nullable disable
@@ -15,16 +16,17 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <para>
     /// A status takes the id of its first stored snapshot. An id that another row of the status holds at another time
     /// goes before it, so that the join takes no row away from one it is with. An id that a row of another legacy id
-    /// holds, live or deleted, is batch damage, which <c>CorrelationIdRepair</c> takes apart, and is not used: with
+    /// holds, live or deleted, is not used, since <c>CorrelationIdRepair</c> can take it apart: with
     /// no other left the status gets a new one. The extras rows and sensor state reports of a replaced id name no
     /// status, so they follow by their time, and stay where a snapshot of another status has that id and time.
     /// </para>
     /// <para>
-    /// A meal takes the id of its bolus, and the rows sent or entered with its carbs follow. It stays split when either id is
-    /// on another live bolus or carb intake, since the join could pair the wrong amounts.
+    /// A meal takes the id of its bolus. The rows on the replaced id follow when they have the legacy id of the meal or
+    /// none. An id of the bolus that is batch damage as <c>CorrelationIdRepair</c> tells it is replaced as well: that
+    /// repair moves no row without a legacy id, and would leave those that had followed. A meal stays split when either
+    /// id is on another live bolus or carb intake, since the join could pair the wrong amounts.
     /// </para>
     /// <para>
-    /// The two statements each read the rows as they were before it, so every update names the id it replaces.
     /// Each changed row moves its <c>sys_updated_at</c>, <see cref="NocturneDbContext.SystemTimestampGroupSize"/> rows of a
     /// table to a millisecond, so that a history client reads the joined record. A tenant with a split raises
     /// one notice of what was joined and what stayed apart. Running it again changes nothing. <c>Down</c> does nothing:
@@ -39,14 +41,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
         private static readonly string[] SnapshotParts = ["device_status_extras", "sensor_state_reports"];
 
-        private static readonly string[] CarbCompanions =
+        private static readonly string[] MealCompanions =
             ["bolus_calculations", "bg_checks", "notes", "device_events", "temp_basals"];
 
         /// <summary>The tables <c>CorrelationIdRepair</c> tells a shared id by.</summary>
         private static readonly string[] Keyed =
         [
             .. Snapshots, "sensor_glucose", "meter_glucose", "calibrations", "boluses", "carb_intakes",
-            .. CarbCompanions, "profile_activations",
+            .. MealCompanions, "profile_activations",
         ];
 
         /// <summary><see cref="LegacyIdCase.Stored"/> of a legacy id column.</summary>
@@ -99,10 +101,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         SELECT s.* FROM stored s JOIN several USING (key)),
                     split AS MATERIALIZED (
                         SELECT key, at FROM candidates GROUP BY key, at HAVING min(cid::text) <> max(cid::text)),
+                    times AS MATERIALIZED (
+                        SELECT key, cid, min(at) <> max(at) AS held_at_another_time FROM candidates GROUP BY key, cid),
                     members AS MATERIALIZED (
-                        SELECT c.*, EXISTS (
-                                SELECT 1 FROM candidates o WHERE o.key = c.key AND o.cid = c.cid AND o.at <> c.at) AS held_at_another_time
-                        FROM candidates c JOIN split USING (key, at)),
+                        SELECT c.*, times.held_at_another_time
+                        FROM candidates c JOIN split USING (key, at) JOIN times USING (key, cid)),
                     shared AS MATERIALIZED (
                         {{Each(Keyed, "\nUNION\n", table => $"""
                             SELECT m.key, m.cid FROM members m
@@ -156,35 +159,54 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     carbs AS MATERIALIZED (
                         {{LiveRows("carb_intakes")}}),
                     halves AS MATERIALIZED (
-                        SELECT b.key, b.at = c.at AS same_time, b.id AS bolus_id, b.cid AS target, c.id AS carbs_id, c.cid
+                        SELECT b.key, b.at = c.at AS same_time, b.id AS bolus_id, b.cid AS bolus_cid, c.id AS carbs_id, c.cid
                         FROM bolus b JOIN carbs c USING (key)
                         WHERE b.cid <> c.cid),
                     ids AS MATERIALIZED (
-                        SELECT target AS cid FROM halves WHERE same_time UNION SELECT cid FROM halves WHERE same_time),
+                        SELECT bolus_cid AS cid FROM halves WHERE same_time UNION SELECT cid FROM halves WHERE same_time),
                     doses AS MATERIALIZED (
                         SELECT o.id, o.correlation_id AS cid FROM ids JOIN boluses o ON o.tenant_id = t.id AND o.correlation_id = ids.cid AND o.deleted_at IS NULL
                         UNION ALL
                         SELECT o.id, o.correlation_id FROM ids JOIN carb_intakes o ON o.tenant_id = t.id AND o.correlation_id = ids.cid AND o.deleted_at IS NULL),
-                    joined AS MATERIALIZED (
+                    clear AS MATERIALIZED (
                         SELECT h.* FROM halves h
-                        WHERE h.same_time AND NOT EXISTS (
-                            SELECT 1 FROM doses d WHERE d.cid IN (h.target, h.cid) AND d.id NOT IN (h.bolus_id, h.carbs_id))
+                        WHERE h.same_time
+                          AND NOT EXISTS (SELECT 1 FROM doses d WHERE d.cid = h.bolus_cid AND d.id <> h.bolus_id)
+                          AND NOT EXISTS (SELECT 1 FROM doses d WHERE d.cid = h.cid AND d.id <> h.carbs_id)
                           AND NOT EXISTS (
                             SELECT 1 FROM halves o
                             WHERE o.key = h.key AND (o.bolus_id, o.carbs_id) <> (h.bolus_id, h.carbs_id))),
+                    damaged AS MATERIALIZED (
+                        SELECT cid FROM (
+                            {{Each(Keyed, "\nUNION ALL\n", table => $"""
+                                SELECT c.bolus_cid AS cid, {Key("o.legacy_id")} <> c.key AS of_another,
+                                       {ConnectorWrittenRows.SqlPredicate(table, "o.data_source", "o.legacy_id")} AS linked
+                                FROM clear c JOIN {table} o ON o.tenant_id = t.id AND o.correlation_id = c.bolus_cid
+                                WHERE o.legacy_id <> ''
+                                """)}}) held
+                        GROUP BY cid HAVING bool_or(of_another) AND NOT bool_or(linked)),
+                    joined AS MATERIALIZED (
+                        SELECT c.*, CASE WHEN d.cid IS NULL THEN c.bolus_cid ELSE {{AddJobLedger.UuidV7}} END AS target
+                        FROM clear c LEFT JOIN damaged d ON d.cid = c.bolus_cid),
                     changes AS MATERIALIZED (
                         SELECT tbl, id, cid, target, row_number() OVER (PARTITION BY tbl ORDER BY id) AS position
                         FROM (
                             SELECT 'carb_intakes' AS tbl, carbs_id AS id, cid, target FROM joined
                             UNION ALL
-                            {{Each(CarbCompanions, "\nUNION ALL\n", table => $"""
+                            SELECT 'boluses', bolus_id, bolus_cid, target FROM joined WHERE target <> bolus_cid
+                            UNION ALL
+                            {{Each(MealCompanions, "\nUNION ALL\n", table => $"""
                                 SELECT '{table}', o.id, j.cid, j.target FROM joined j
                                 JOIN {table} o ON o.tenant_id = t.id AND o.correlation_id = j.cid AND o.deleted_at IS NULL
                                 WHERE coalesce(o.legacy_id, '') = '' OR {Key("o.legacy_id")} = j.key
+                                UNION ALL
+                                SELECT '{table}', o.id, j.bolus_cid, j.target FROM joined j
+                                JOIN {table} o ON o.tenant_id = t.id AND o.correlation_id = j.bolus_cid AND o.deleted_at IS NULL
+                                WHERE j.target <> j.bolus_cid AND {Key("o.legacy_id")} = j.key
                                 """)}}) moved),
-                    {{Each(["carb_intakes", .. CarbCompanions], ",\n", table => Rewrite(table, "changes"))}}
+                    {{Each(["boluses", "carb_intakes", .. MealCompanions], ",\n", table => Rewrite(table, "changes"))}}
                     SELECT (SELECT count(*) FROM joined),
-                           {{Each(["carb_intakes", .. CarbCompanions], " + ", table => $"(SELECT count(*) FROM {table}_joined)")}},
+                           {{Each(["boluses", "carb_intakes", .. MealCompanions], " + ", table => $"(SELECT count(*) FROM {table}_joined)")}},
                            (SELECT count(DISTINCT key) FROM halves WHERE same_time) - (SELECT count(*) FROM joined),
                            (SELECT count(*) FROM (SELECT key FROM halves GROUP BY key HAVING NOT bool_or(same_time)) apart)
                     INTO meals, meal_rows, meals_shared, meals_other_time;
