@@ -55,8 +55,9 @@ public class DecompositionResult
     public int SkippedUnsupported { get; set; }
 
     /// <summary>
-    /// Legacy records refused before the write, each kept by its cause in the rejected uploads: an identity or a unit in
-    /// them is longer than its column, or <see cref="FutureDatedReadings"/> refuses them. An import counts each as failed.
+    /// Legacy records an import refused for what they hold: before the write, each kept by its cause in the rejected
+    /// uploads (an identity or a unit in them is longer than its column, or <see cref="FutureDatedReadings"/> refuses
+    /// them), or by the store. It counts each as failed.
     /// </summary>
     public int RefusedAlone { get; set; }
 

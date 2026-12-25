@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { toast } from "svelte-sonner";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { resolve } from "$app/paths";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
@@ -52,6 +54,10 @@
   }
 
   let { variant = "dialog" }: Props = $props();
+
+  const canWrite = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "devices.readwrite")
+  );
 
   const sensorChangeSettingsHref = resolve("/(authenticated)/settings/data-quality");
 
@@ -471,7 +477,7 @@
 {:else}
   <!-- ── Dialog variant (settings-style) ───────────────────────── -->
 
-  {#if nextPrimaries.length > 0}
+  {#if canWrite && nextPrimaries.length > 0}
     <Alert.Root variant="info" class="mb-3">
       <Star />
       <Alert.Title>Your primary CGM is not in use: {primary?.name ?? "Unknown device"}</Alert.Title>
@@ -501,7 +507,7 @@
       art="cgm-sensor"
       variant="outline"
       title="No devices added yet"
-      body="Add your first device to get started."
+      body={canWrite ? "Add your first device to get started." : undefined}
     />
   {:else}
     <div class="space-y-3">
@@ -552,15 +558,17 @@
                   Alerts and the current glucose use this CGM.
                 {/if}
               </p>
-              <Button
-                variant="link"
-                size="inline-xs"
-                disabled={isNaming}
-                onclick={() => namePrimary(null)}
-              >
-                Remove as primary
-              </Button>
-            {:else if canBePrimary(device)}
+              {#if canWrite}
+                <Button
+                  variant="link"
+                  size="inline-xs"
+                  disabled={isNaming}
+                  onclick={() => namePrimary(null)}
+                >
+                  Remove as primary
+                </Button>
+              {/if}
+            {:else if canWrite && canBePrimary(device)}
               <Button
                 variant="link"
                 size="inline-xs"
@@ -571,58 +579,62 @@
               </Button>
             {/if}
           </div>
-          <div class="flex items-center gap-1 ml-2">
-            {#if deviceList.items.length > 1}
-              <div class="flex flex-col">
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Move device up in priority"
-                  disabled={!canMove(i, -1)}
-                  onclick={() => moveDevice(i, -1)}
-                >
-                  <ChevronUp class="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Move device down in priority"
-                  disabled={!canMove(i, 1)}
-                  onclick={() => moveDevice(i, 1)}
-                >
-                  <ChevronDown class="h-4 w-4" />
-                </Button>
-              </div>
-            {/if}
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Edit device"
-              onclick={() => openDialog(device)}
-            >
-              <Pencil class="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Delete {deviceName(device)}"
-              onclick={() => askToDelete(device)}
-            >
-              <Trash2 class="h-4 w-4 text-destructive" />
-            </Button>
-          </div>
+          {#if canWrite}
+            <div class="flex items-center gap-1 ml-2">
+              {#if deviceList.items.length > 1}
+                <div class="flex flex-col">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Move device up in priority"
+                    disabled={!canMove(i, -1)}
+                    onclick={() => moveDevice(i, -1)}
+                  >
+                    <ChevronUp class="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Move device down in priority"
+                    disabled={!canMove(i, 1)}
+                    onclick={() => moveDevice(i, 1)}
+                  >
+                    <ChevronDown class="h-4 w-4" />
+                  </Button>
+                </div>
+              {/if}
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Edit device"
+                onclick={() => openDialog(device)}
+              >
+                <Pencil class="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Delete {deviceName(device)}"
+                onclick={() => askToDelete(device)}
+              >
+                <Trash2 class="h-4 w-4 text-destructive" />
+              </Button>
+            </div>
+          {/if}
         </div>
       {/each}
     </div>
   {/if}
 
   <!-- Add button for dialog variant -->
-  <div class="pt-2">
-    <Button size="sm" onclick={() => openDialog()}>
-      <Plus class="mr-2 h-4 w-4" />
-      Add device
-    </Button>
-  </div>
+  {#if canWrite}
+    <div class="pt-2">
+      <Button size="sm" onclick={() => openDialog()}>
+        <Plus class="mr-2 h-4 w-4" />
+        Add device
+      </Button>
+    </div>
+  {/if}
 
   <!-- Discovered sources: unattributed streams seen recently -->
   {#if deviceList.discoveredSources.length > 0}
@@ -630,8 +642,10 @@
       <div>
         <h4 class="text-sm font-medium">Discovered sources</h4>
         <p class="text-xs text-muted-foreground">
-          Streams seen in recent readings that are not linked to a device yet. Register one to
-          attribute its readings.
+          Streams seen in recent readings that are not linked to a device yet.
+          {#if canWrite}
+            Register one to attribute its readings.
+          {/if}
         </p>
       </div>
       <div class="space-y-2">
@@ -658,14 +672,16 @@
                 <span>Last seen {formatLastSeen(source.lastSeen)}</span>
               </div>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              class="ml-2 shrink-0"
-              onclick={() => registerDiscovered(source)}
-            >
-              Register as device
-            </Button>
+            {#if canWrite}
+              <Button
+                variant="outline"
+                size="sm"
+                class="ml-2 shrink-0"
+                onclick={() => registerDiscovered(source)}
+              >
+                Register as device
+              </Button>
+            {/if}
           </div>
         {/each}
       </div>

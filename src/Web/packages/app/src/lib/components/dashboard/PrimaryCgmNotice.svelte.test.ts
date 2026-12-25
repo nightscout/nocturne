@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { V4SummaryResponse } from "#lib/api/index.js";
 
@@ -22,6 +23,7 @@ const withNotice = (state: string, name?: string) =>
 
 describe("PrimaryCgmNotice", () => {
   beforeEach(() => {
+    pageState.data = { effectivePermissions: ["devices.readwrite"] };
     served.kept = undefined;
     served.first = undefined;
   });
@@ -43,6 +45,15 @@ describe("PrimaryCgmNotice", () => {
     await expect
       .element(page.getByRole("link", { name: "Choose the new primary CGM" }))
       .toHaveAttribute("href", "/settings/patient");
+  });
+
+  it("offers a reader who cannot change the devices no choice", async () => {
+    pageState.data = { effectivePermissions: ["devices.read"] };
+    served.kept = withNotice("NotInUse", "Dexcom G7");
+    await render(PrimaryCgmNotice);
+
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(page.getByRole("link").elements()).toHaveLength(0);
   });
 
   it("shows nothing when the kept summary has no notice, whatever the document's said", async () => {

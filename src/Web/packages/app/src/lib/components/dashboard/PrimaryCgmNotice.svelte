@@ -1,5 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { PrimaryCgmState } from "#lib/api/index.js";
   import { keptSummary } from "#lib/stores/current-glucose-status.svelte.js";
@@ -8,6 +10,9 @@
 
   const realtimeStore = tryGetRealtimeStore();
   const notice = $derived((keptSummary() ?? realtimeStore?.firstSummary)?.primaryCgm);
+  const canChoose = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "devices.readwrite")
+  );
   const devicesHref = resolve("/(authenticated)/settings/patient");
 </script>
 
@@ -39,7 +44,9 @@
     <Alert.Description>
       <p>
         Alerts and the current glucose use the newest reading of any CGM.
-        <a class="underline" href={devicesHref}>Choose the new primary CGM</a>
+        {#if canChoose}
+          <a class="underline" href={devicesHref}>Choose the new primary CGM</a>
+        {/if}
       </p>
     </Alert.Description>
   </Alert.Root>

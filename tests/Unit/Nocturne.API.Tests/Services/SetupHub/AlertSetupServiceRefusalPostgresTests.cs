@@ -61,7 +61,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
 
     private async Task<(AlertSetupService Service, Guid Tenant)> CreateAsync(
         Mock<IAlertDeliveryService>? delivery = null, TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected,
-        IExcursionTracker? excursions = null)
+        IExcursionTracker? excursions = null, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -75,6 +75,9 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         classifier
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
             .Returns(scope);
+        classifier
+            .Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
+            .Returns(on);
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -111,10 +114,13 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         await Refused<InputRefusedException>(() => service.SaveAsync(Caller, null, twice, CancellationToken.None), "Each starter rule may be given once.");
     }
 
-    [Fact]
-    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused()
+    [Theory]
+    [InlineData(RuleScopeClass.Low, RuleAlertsOn.None)]
+    [InlineData(RuleScopeClass.Undirected, RuleAlertsOn.Low)]
+    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused(RuleScopeClass scope, RuleAlertsOn on)
     {
-        var (service, _) = await CreateAsync(relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: RuleScopeClass.Low);
+        var (service, _) = await CreateAsync(
+            relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: scope, on: on);
 
         await Refused<InputRefusedException>(
             () => service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None),

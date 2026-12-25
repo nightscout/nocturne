@@ -7,6 +7,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { FormError } from "#lib/forms/index.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+  import { CannotChangeNote } from "#lib/components/shared/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { bgRange } from "#lib/utils/formatting.js";
   import { targetGroupDescription, targetGroupLabel } from "#lib/utils/target-group-text.svelte.js";
@@ -16,6 +17,12 @@
     setTargetGroup,
   } from "#lib/api/generated/patientRecords.generated.remote.js";
   import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
+
+  interface Props {
+    explainReadOnly?: boolean;
+  }
+
+  let { explainReadOnly = false }: Props = $props();
 
   const canWrite = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
@@ -109,6 +116,9 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
+    {#if !canWrite && explainReadOnly}
+      <CannotChangeNote of="card" />
+    {/if}
     {#if canWrite}
       <RadioGroup.Root
         class="grid gap-2 @3xl:grid-cols-2"

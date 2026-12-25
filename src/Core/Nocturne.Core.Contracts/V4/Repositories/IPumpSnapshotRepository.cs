@@ -51,7 +51,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
         CancellationToken ct = default);
 
     /// <summary>
-    /// The snapshots that say whether the pump is suspended (<see cref="PumpSnapshot.Suspended"/> is set) at the
+    /// The snapshots that say whether the pump is suspended (<see cref="PumpSnapshotSuspension"/>) at the
     /// latest such date before <paramref name="before"/> and at the first such date after <paramref name="after"/>,
     /// each read only when given. Given <paramref name="storedBy"/>, only the snapshots the server stored by then
     /// are read.
@@ -72,6 +72,9 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
     /// </remarks>
     Task<PumpSnapshot?> GetFirstOfSilenceAsync(
         DateTime reportedAt, DateTime expiresAt, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>When the oldest snapshot is dated whose status text is an AAPS running mode; null when none is.</summary>
+    Task<DateTime?> GetFirstAapsModeAsync(CancellationToken ct = default);
 
     /// <summary>
     /// The first snapshot that says the pump is suspended dated from <paramref name="from"/> on and, when given, before
@@ -106,7 +109,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
 
     /// <summary>
     /// What the snapshots dated from <paramref name="from"/> through <paramref name="through"/> say of a suspension, by date
-    /// then id: their id, date, arrival, pump clock and <see cref="PumpSnapshot.Suspended"/>, and nothing else. Given
+    /// then id: their id, date, arrival, pump clock and what <see cref="PumpSnapshotSuspension"/> reads, and nothing else. Given
     /// <paramref name="storedBy"/>, only the snapshots the server stored by then are read.
     /// </summary>
     /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>

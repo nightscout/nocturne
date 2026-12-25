@@ -79,9 +79,9 @@ public class WrappedDataReaderTests
                 Mock.Of<INocturneDbContextFactory>(), NullLogger<WrappedDataReader>.Instance);
         }
 
-        public Task<WrappedSources> ReadAsync(IReadOnlySet<string> scopes, bool hasAccount = true) =>
+        public Task<WrappedSources> ReadAsync(IReadOnlySet<string> scopes, bool hasAccount = true, TimeZoneInfo? zone = null) =>
             Reader().ReadAsync(
-                new WrappedReadRequest(From, To, Week, TimeZoneInfo.Utc, WrappedAccess.Of(scopes, hasAccount), Viewer), default);
+                new WrappedReadRequest(From, To, Week, zone ?? TimeZoneInfo.Utc, WrappedAccess.Of(scopes, hasAccount), Viewer), default);
     }
 
     private static async IAsyncEnumerable<BasalSegment> AsAsync(IEnumerable<BasalSegment> segments)
@@ -143,6 +143,32 @@ public class WrappedDataReaderTests
         await harness.ReadAsync(Scopes(Scope.GlucoseRead, scope));
 
         source(harness).Invocations.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task ADayTotalOfStepsIsKeptAndSaysItHasNoTime()
+    {
+        var harness = new Harness();
+        var midnight = From.AddHours(-1);
+        harness.Steps
+            .Setup(s => s.GetStepCountsByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new StepCount { Timestamp = midnight, Metric = 9_000 },
+                new StepCount { Timestamp = midnight.AddDays(1), Metric = 40 },
+                new StepCount { Timestamp = midnight.AddDays(1).AddHours(9), Metric = 700 },
+                new StepCount { Timestamp = midnight.AddDays(2), Metric = 0 },
+                new StepCount
+                {
+                    Timestamp = midnight.AddDays(3), Metric = 9_999,
+                    Source = StepCount.PossibleRunningTotalFlag, Type = StepCount.XDripStepsTotalType,
+                },
+            ]);
+
+        var sources = await harness.ReadAsync(
+            Scopes(Scope.GlucoseRead, Scope.StepCountRead), zone: TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+
+        sources.Steps!.Select(s => (s.Steps, s.IsDayTotal)).Should().Equal((9_000, true), (40, false), (700, false));
     }
 
     [Fact]
