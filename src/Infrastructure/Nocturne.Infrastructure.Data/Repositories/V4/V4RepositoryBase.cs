@@ -147,7 +147,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// so clients aren't flooded), and <see cref="RaiseEntriesWrittenAsync"/> for every origin. Every
     /// write that broadcasts routes through here; a write that does not (an update the material gate
     /// does not count, a collapsed bulk delete, or a subclass's own bulk statement) calls
-    /// <see cref="ReportWrittenAsync"/> itself.
+    /// <see cref="ReportWrittenAsync()"/> itself.
     /// <c>vacated</c> holds the stored state of updated records before the write, for
     /// <see cref="RaiseEntriesWrittenAsync"/> and <see cref="RecordTypeChange.Vacated"/>: it is not a record any more, so
     /// the V4 broadcast and the legacy projection never send it. It may name a row the history clamp hides from the writer
