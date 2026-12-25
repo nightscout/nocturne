@@ -19,6 +19,7 @@ const calls = vi.hoisted(() => ({
   sounds: [] as (string | null)[],
   options: [] as { urgency: unknown }[],
   stops: 0,
+  stopAlls: 0,
   dropped: false,
   refreshes: 0,
   answer: () => Promise.resolve() as Promise<void>,
@@ -59,15 +60,16 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
       stop: () => {
         calls.stops++;
       },
-      stopUpTo: () => {
-        calls.stops++;
-      },
+      stopUpTo: () => {},
     };
   });
   return {
     trackAlarm: channel.tracked.trackAlarm,
     isOutrankedByAlarm: channel.tracked.isOutrankedByAlarm,
-    stopAlarmSound: () => channel.tracked.stopAll(),
+    stopAlarmSound: () => {
+      calls.stopAlls++;
+      channel.tracked.stopAll();
+    },
   };
 });
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
@@ -111,6 +113,7 @@ describe("CriticalAlertTakeover", () => {
     calls.sounds = [];
     calls.options = [];
     calls.stops = 0;
+    calls.stopAlls = 0;
     calls.dropped = false;
     calls.refreshes = 0;
     calls.answer = () => Promise.resolve();
@@ -297,11 +300,15 @@ describe("CriticalAlertTakeover", () => {
         activeAlerts = [excursion("a")];
         const { reject } = await press(name);
 
-        expect(calls.stops).toBe(1);
+        expect(calls.stops + calls.stopAlls).toBe(1);
         await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
         reject(new Error("offline"));
 
-        await expect.element(page.getByRole("alert")).toMatchTextContent(/could not record/);
+        await expect
+          .element(page.getByRole("alert"))
+          .toMatchTextContent(/could not record.*5 minutes/);
+        // Every sound of the page, so no alarm sounds whose buttons this screen covers.
+        expect(calls.stopAlls).toBeGreaterThan(0);
         await expect.element(page.getByRole("alertdialog")).toBeVisible();
         activeAlerts = [excursion("a")];
         flushSync();
@@ -326,17 +333,44 @@ describe("CriticalAlertTakeover", () => {
       await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     });
 
-    it("leaves the next critical alert its sound", async () => {
-      activeAlerts = [excursion("a"), excursion("b")];
-      const { reject } = await press("Snooze for 15 minutes");
-      reject(new Error("offline"));
-      await expect.element(page.getByRole("alert")).toBeVisible();
+    it.each(["Acknowledge", "Snooze for 15 minutes"])(
+      "shows and sounds an alert nobody answered while %s of another one fails",
+      async (name) => {
+        activeAlerts = [excursion("a"), excursion("b")];
+        const { reject } = await press(name);
+        expect(JSON.stringify([calls.acks, calls.snoozes])).toMatch(/"(inst-)?a"/);
+        await expect.element(page.getByRole("heading", { name: "Rule b" })).toBeVisible();
+        const stopped = calls.stopAlls;
+        reject(new Error("offline"));
+        await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
+        flushSync();
 
-      activeAlerts = [excursion("b")];
-      flushSync();
+        await expect.element(page.getByRole("heading", { name: "Rule b" })).toBeVisible();
+        expect(calls.sounds).toEqual([null, null]);
+        expect(calls.stopAlls).toBe(stopped);
+        await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+      }
+    );
 
-      expect(calls.sounds).toEqual([null, null]);
-      await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    it("sounds again 5 minutes after an answer that was not recorded", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        activeAlerts = [excursion("a")];
+        const quiet = vi.spyOn(globalThis, "setTimeout");
+        const { reject } = await press("Snooze for 15 minutes");
+        reject(new Error("offline"));
+        await expect.element(page.getByRole("alert")).toBeVisible();
+        const end = quiet.mock.calls.find(([, ms]) => ms === 300_000)?.[0] as () => void;
+        expect(calls.sounds).toEqual([null]);
+
+        end();
+        flushSync();
+
+        expect(calls.sounds).toEqual([null, null]);
+        await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -355,6 +389,12 @@ describe("CriticalAlertTakeover", () => {
       expect(calls.refreshes).toBe(3);
 
       hidden.mockReturnValue(true);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      calls.answer = () => Promise.reject(new Error("offline"));
+      await page.getByRole("button", { name: "Snooze for 15 minutes" }).click();
+      vi.advanceTimersByTime(30_000);
+      expect(calls.refreshes).toBe(3);
+
       activeAlerts = [];
       flushSync();
       vi.advanceTimersByTime(30_000);

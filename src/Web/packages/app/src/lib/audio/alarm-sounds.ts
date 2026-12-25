@@ -749,8 +749,10 @@ async function playBuiltIn(
     if (!begun) return;
 
     const ctx = getAudioContext();
+    const resume = () =>
+      options.untilStopped ? resumeAudio(ctx).catch(() => false) : resumeAudio(ctx);
 
-    await resumeAudio(ctx);
+    await resume();
     if (ended()) return;
 
     gainNode = ctx.createGain();
@@ -777,7 +779,7 @@ async function playBuiltIn(
       : definition.loops + Math.ceil(riseMs / loopDuration);
 
     for (let loop = 0; loop < totalLoops; loop++) {
-      if (options.untilStopped && loop > 0) await resumeAudio(ctx).catch(() => false);
+      if (options.untilStopped && loop > 0) await resume();
       if (ended()) break;
 
       for (const pattern of definition.patterns) {

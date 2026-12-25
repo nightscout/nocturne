@@ -1290,8 +1290,8 @@
   {#if node.type === "iob"}
     <p class="w-full text-xs text-muted-foreground" data-testid="iob-no-data">
       {#if purpose === "notify"}
-        If no insulin is recorded for 8 hours and no device reports insulin on board, the rule
-        waits. To change this, open Advanced and find “When data is missing”.
+        If no insulin is recorded for 8 hours and no device reports insulin on board, the rule waits
+        by default. To change this, open Advanced and find “When data is missing”.
       {:else}
         If no insulin is recorded for 8 hours and no device reports insulin on board, this condition
         is not true.
@@ -1299,8 +1299,8 @@
     </p>
   {:else if node.type === "cob"}
     <p class="w-full text-xs text-muted-foreground" data-testid="cob-no-data">
-      If no carbs are recorded for 6 hours, the dashboard shows no value for carbs on board. This
-      condition then counts 0 g.
+      If no carbs are recorded for 6 hours and no device reports carbs on board, the dashboard shows
+      no value. This condition then counts 0 g.
     </p>
   {/if}
 </div>

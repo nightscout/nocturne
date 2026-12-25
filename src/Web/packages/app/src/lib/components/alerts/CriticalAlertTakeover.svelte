@@ -4,15 +4,15 @@
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import BellOff from "@lucide/svelte/icons/bell-off";
   import Check from "@lucide/svelte/icons/check";
-  import { trackAlarm } from "#lib/audio/alarm-sounds.js";
+  import { stopAlarmSound, trackAlarm } from "#lib/audio/alarm-sounds.js";
   import AlarmBanner from "#lib/components/settings/alarm-preview/AlarmBanner.svelte";
-  import { AlarmUrgency } from "#lib/api/index.js";
+  import { AlarmUrgency, type ActiveExcursionResponse } from "#lib/api/index.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatDateTimeCompact, relativeAge, toDate } from "#lib/utils/formatting.js";
   import { focusHeading, heldModal } from "#lib/utils/held-modal.js";
   import { plural } from "#lib/utils/plural.js";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap } from "svelte/reactivity";
   import { pollHiddenWhile } from "./active-alerts-poll.svelte";
   import { createAlertActions, SNOOZE_MINUTES } from "./alert-actions.svelte";
 
@@ -22,8 +22,8 @@
    * also goes when the server closes the excursion. Warning and info alerts stay in the banner.
    *
    * It sounds until it goes or the person presses one of those actions. The press alone stops the
-   * sound, so a server that cannot be reached leaves the screen up but not an alarm that nobody can
-   * stop.
+   * sound of this page, so an alarm can be stopped while the server cannot be reached. The screen
+   * then stays up, and the sound comes back after {@link QUIET_MINUTES}.
    */
   const actions = createAlertActions();
   const clock = new Now();
@@ -34,31 +34,51 @@
         a.severity === "critical" && !a.snoozedUntil && !a.silencedAt && actions.isOutstanding(a)
     )
   );
-  const current = $derived(critical[0]);
+
+  const QUIET_MINUTES = 5;
+
+  /** The alerts whose action was pressed and that are still here, each with the end of its quiet. */
+  const answered = new SvelteMap<string, ReturnType<typeof setTimeout>>();
+
+  // An alert nobody answered shows and sounds before one whose answer was not recorded.
+  const current = $derived(critical.find((a) => !answered.has(a.id ?? "")) ?? critical[0]);
   const currentId = $derived(current?.id);
 
   let dialog = $state<HTMLDialogElement | null>(null);
 
   const alarm = trackAlarm();
 
-  /** The alerts whose action was pressed, kept while they stay on this screen. */
-  const answered = new SvelteSet<string>();
+  function forget(id: string) {
+    clearTimeout(answered.get(id));
+    answered.delete(id);
+  }
 
-  function answer(action: () => Promise<void>) {
-    if (currentId) answered.add(currentId);
-    action().catch((err: unknown) => {
+  function answer(
+    alert: ActiveExcursionResponse,
+    action: (alert: ActiveExcursionResponse) => Promise<void>
+  ) {
+    const id = alert.id ?? "";
+    clearTimeout(answered.get(id));
+    answered.set(
+      id,
+      setTimeout(() => answered.delete(id), QUIET_MINUTES * 60_000)
+    );
+    action(alert).catch((err: unknown) => {
       console.error("The answer to a critical alert was not recorded", err);
     });
   }
 
+  $effect(() => {
+    if (actions.busyId !== null) return;
+    for (const id of answered.keys()) if (!critical.some((a) => a.id === id)) forget(id);
+  });
+  $effect(() => () => {
+    for (const timer of answered.values()) clearTimeout(timer);
+  });
+
   const notRecorded = $derived(
     currentId !== undefined && actions.busyId === null && answered.has(currentId)
   );
-
-  $effect(() => {
-    if (actions.busyId !== null) return;
-    for (const id of answered) if (!critical.some((a) => a.id === id)) answered.delete(id);
-  });
 
   // Keyed on the id, so the sound starts once for each new critical alert and not
   // on every poll. The browser can block audio until the page has had a click;
@@ -70,8 +90,9 @@
       return;
     }
     if (answered.has(currentId)) {
+      // Another alarm that waits stays silent: this screen covers its buttons.
+      stopAlarmSound();
       alarm.renew(AlarmUrgency.Urgent);
-      alarm.stopUpTo(AlarmUrgency.Urgent);
       return;
     }
     const playback = alarm.play(null, {
@@ -83,7 +104,7 @@
     });
   });
   $effect(() => () => alarm.lower());
-  pollHiddenWhile(() => currentId !== undefined);
+  pollHiddenWhile(() => currentId !== undefined && !answered.has(currentId));
 
   // A new alert can replace the one shown without the dialog closing.
   $effect(() => {
@@ -134,8 +155,8 @@
 
     {#if notRecorded}
       <p role="alert" class="max-w-sm text-center font-semibold">
-        Nocturne could not record your answer. The sound is off on this screen, but the alert is
-        still active. Try again.
+        Nocturne could not record your answer. The alert is still active. The sound is off on this
+        screen for {minutesText(QUIET_MINUTES)}. Try again.
       </p>
     {/if}
 
@@ -144,7 +165,7 @@
         <Button
           size="xl"
           variant="secondary"
-          onclick={() => answer(() => actions.seen(current.id ?? ""))}
+          onclick={() => answer(current, (alert) => actions.seen(alert.id ?? ""))}
           disabled={actions.busyId === current.id}
         >
           <Check />
@@ -154,7 +175,7 @@
         <Button
           size="xl"
           variant="secondary"
-          onclick={() => answer(() => actions.acknowledge(current.id ?? ""))}
+          onclick={() => answer(current, (alert) => actions.acknowledge(alert.id ?? ""))}
           disabled={actions.busyId === current.id}
         >
           {#if current.acknowledgesForEveryone}
@@ -176,7 +197,7 @@
             <Button
               variant="overlay"
               size="lg"
-              onclick={() => answer(() => actions.snooze(current, minutes))}
+              onclick={() => answer(current, (alert) => actions.snooze(alert, minutes))}
               disabled={actions.busyId === current.id}
               aria-label="Snooze for {minutesText(minutes)}"
             >

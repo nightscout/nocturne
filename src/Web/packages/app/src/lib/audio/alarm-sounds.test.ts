@@ -361,6 +361,24 @@ describe("a sound that plays until it is stopped", () => {
     playback.stop();
   });
 
+  it("sounds when the first try to start audio is refused and a later one is not", async () => {
+    const p = await loadPlayer();
+    const refused = Promise.reject(new Error("interrupted"));
+    refused.catch(() => {});
+    FakeAudioContext.resumeGate = refused;
+    let failed = false;
+    const playback = p.startAlarmSound("alarm-urgent", ENDLESS)!;
+    playback.done.catch(() => (failed = true));
+    await p.flush();
+    FakeAudioContext.resumeGate = undefined;
+    const before = FakeAudioContext.oscillators;
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(failed).toBe(false);
+    expect(FakeAudioContext.oscillators).toBeGreaterThan(before);
+    playback.stop();
+  });
+
   /** Plays the custom sound as one of 2 s, each play answered by `answer`. */
   async function customEndless(answer: (play: number) => Promise<void>, options: object = {}) {
     const p = await loadPlayer();
@@ -1697,6 +1715,24 @@ describe("tracked alarms", () => {
     expect(FakeAudioContext.gains).toBe(gainsBefore + 1);
     expect(p.vibrate).toHaveBeenLastCalledWith([400]);
     expect(p.locks).toHaveLength(locksBefore + 1);
+    p.stopAlarmSound();
+  });
+
+  it("keeps the in-app alarm silent while a takeover stays up after a stop of every playback, and brings it back when the takeover goes", async () => {
+    const { p, inApp, takeover } = await inAppUnderTakeover();
+
+    p.stopAlarmSound();
+    takeover.renew(AlarmUrgency.Urgent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const silent = FakeAudioContext.oscillators;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(FakeAudioContext.oscillators).toBe(silent);
+    expect(inApp.waiting).toBe(true);
+
+    takeover.lower();
+    await p.flush();
+    expect(inApp.waiting).toBe(false);
+    expect(p.vibrate).toHaveBeenLastCalledWith([400]);
     p.stopAlarmSound();
   });
 
