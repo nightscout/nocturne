@@ -913,6 +913,18 @@ in §3 plus:
   replay, whose reading is at or before its tick. Stored readings, and what charts and statistics
   read, are not filtered. A reading within the tolerance is selected, and the engine reads its
   instant as `now`.
+- **The primary CGM.** A person can name one CGM the primary (`IPrimaryCgm`). While that CGM has a
+  reading with a glucose value dated at most 12 minutes before `now` (`GlucoseConstants.StaleAfterMinutes`)
+  and no later than the clock tolerance allows, every context the backend builds reads the newest such
+  reading in place of the newest reading, even when another CGM has a newer one, and a copy
+  deduplication hides counts. The recent readings, the derived trend and the snooze's trend are then that
+  CGM's too, and `LastReadingAt` is its reading's, so a `signal_loss` of under 12 minutes measures the
+  primary. A reading of it with no value does not count: the context stays on its last value until
+  that is 12 minutes old. After that, or with no primary named and in use, the selection is the one above. The
+  selected reading can therefore move back in time, to a reading the primary sent before the other CGM's.
+  Nothing is written at the instant the primary falls silent, so the sweep evaluates the reading the
+  selection falls back to, as a reading with no recorded evaluation (§5.2).
+  The forecast Nocturne computes itself is not the primary's: it starts from the newest reading of any CGM.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
@@ -1065,7 +1077,9 @@ in §3 plus:
   carries no targets gives no entry, whatever the store holds. The entry in force is read at the local
   time of day shifted by the activation's timeshift, in the patient's timezone, else the snapshot's,
   else the profile settings', else UTC. With no entry the bucket falls back to its clinical defaults
-  and the targets stay absent, so a bucket rule still reads while a target rule waits. When the read
+  and the targets stay absent, so a bucket rule still reads while a target rule waits. An entry whose
+  low and high are equal is a single target and gives no range: `TargetLow` and `TargetHigh` are both
+  that value, and the bucket takes 70 and 180 in its place, with the entry's other bounds. When the read
   fails, both are absent and both rules wait. Replay fills them per tick, from the profile and
   schedule in effect at the tick.
 - **`TargetRangeHoldsUntil`** (wire `target_range_holds_until`) is the first instant after `now` at
@@ -2514,12 +2528,22 @@ send the alert; otherwise the next evaluation decides again. Ending one also
 marks its event on the timeline ended, records the re-notification and holds the opening owed as a
 release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
 that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one.
-Ending deletes the mutes that are more than 30 minutes old; a later one was made inside the gap and
+Ending deletes the mutes given more than 30 minutes ago; a later one was given inside the gap and
 stands. Known limit: with a mute that stands, the next gap is measured from that mute, not from the reading
 that ended this one, so one of 30 minutes or less can send the alert to the others again. Such an alert was never acknowledged for everyone, so the
 host keeps its count and its level, and sends it at that level. The readings it sends as `arrivals` are
 those stored up to a minute before the one it judges. An acknowledgement the host made itself as it sent an
 `info` alert is nobody's, and is not sent.
+
+An answer can reach the backend after the person gave it, with that time as its `givenAt`. When a gap ended an
+acknowledgement or a mute of the excursion after that time, sent again or not (a snooze, a silence), the
+answer is from before the gap and does not apply: an acknowledge-all leaves the excursion open, and an
+acknowledgement or mute of that one alert changes nothing and says so (`sent_again`). An interval repeat, a
+snooze lapse and a release end no answer, so they do not count. An answer that arrives just before the
+reading that ends the gap is as old as its `givenAt` too: a mute always, and an acknowledgement while there is a
+`watched_until` to measure the gap from. An answer is judged and written while it holds the excursion's row, so an
+end lands wholly before or after it. Known limit: when nobody had answered the alert before the gap, nothing
+measured it, so a late first answer applies.
 
 ---
 
@@ -2684,6 +2708,10 @@ it:
 - A **reading** tick at each canonical reading where live evaluated it (below), and one at the
   window's start, which stands for the evaluation of the last reading before the window. Every
   rule is evaluated there, as live evaluates every rule per reading (§5.2).
+- With a primary CGM (§4), a **reading** tick also at each reading of it that the canonical read hides, and one
+  a millisecond after its newest reading with a value has turned 12 minutes old, when another reading is
+  newer: live evaluates the one it falls back to at the next sweep. Replay selects by the CGM that is the
+  primary now, as it replays the rules of now.
 - A **sample** tick in a gap between readings, every 5 minutes after the last tick until the next
   reading. It is a sweep: each rule's elapsed hysteresis window closes (§6.1), then the rules the
   live sweep evaluates (wall-clock, §5.1) and the rules that read a fact other than `glucose`,
