@@ -511,20 +511,20 @@
               {bgLabel()}
             </div>
             {#if extremes}
-            <div class="text-sm text-muted-foreground">
-              Highest:
-              <span class="font-medium text-foreground">
-                {formatA1c(extremes.highest.a1cDisplay)}
-              </span>
-              ({formatLongDate(extremes.highest.date)})
-            </div>
-            <div class="text-sm text-muted-foreground">
-              Lowest:
-              <span class="font-medium text-foreground">
-                {formatA1c(extremes.lowest.a1cDisplay)}
-              </span>
-              ({formatLongDate(extremes.lowest.date)})
-            </div>
+              <div class="text-sm text-muted-foreground">
+                Highest:
+                <span class="font-medium text-foreground">
+                  {formatA1c(extremes.highest.a1cDisplay)}
+                </span>
+                ({formatLongDate(extremes.highest.date)})
+              </div>
+              <div class="text-sm text-muted-foreground">
+                Lowest:
+                <span class="font-medium text-foreground">
+                  {formatA1c(extremes.lowest.a1cDisplay)}
+                </span>
+                ({formatLongDate(extremes.lowest.date)})
+              </div>
             {/if}
           </div>
         {/if}

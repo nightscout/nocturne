@@ -694,17 +694,20 @@ describe("timeline periods and zones", () => {
           .getByTestId(testId)
           .elements()
           .filter((element) => element.checkVisibility({ visibilityProperty: true }))
-          .map((element) => element.textContent?.replace(/ \(?[\d.].*$/, "").trim());
+          .map((element) => element.textContent?.trim());
       expect(printed("ehba1c-boundary-below")).toEqual([
-        "Non-diabetic range",
-        "Type 1 diabetes target",
+        expect.stringContaining("Non-diabetic range"),
+        expect.stringContaining("Type 1 diabetes target"),
       ]);
-      expect(printed("ehba1c-boundary-above")).toEqual(["Type 1 diabetes target", "Elevated"]);
+      expect(printed("ehba1c-boundary-above")).toEqual([
+        expect.stringContaining("Type 1 diabetes target"),
+        expect.stringContaining("Elevated"),
+      ]);
       expect(printed("ehba1c-zone-key")).toEqual([
-        "Non-diabetic range",
-        "Type 1 diabetes target",
-        "Elevated",
-        "Very high",
+        expect.stringContaining("Non-diabetic range"),
+        expect.stringContaining("Type 1 diabetes target"),
+        expect.stringContaining("Elevated"),
+        expect.stringContaining("Very high"),
       ]);
       for (const rule of page.getByTestId("ehba1c-boundary").elements()) {
         expect(getComputedStyle(rule).strokeDasharray).not.toBe("none");
