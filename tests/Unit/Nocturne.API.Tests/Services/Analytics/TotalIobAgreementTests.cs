@@ -499,7 +499,7 @@ public class TotalIobAgreementTests
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var service = new WidgetSummaryService(
-            entries.Object, Mock.Of<ICanonicalGlucoseService>(), Reader(now), InsulinDeliveryReaders.Over(),
+            entries.Object, Mock.Of<ICanonicalGlucoseService>(), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), Reader(now), InsulinDeliveryReaders.Over(),
             CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(),
             Mock.Of<ICategoryReadContext>(),
@@ -603,8 +603,8 @@ public class TotalIobAgreementTests
             ddata.Object, NullLogger<PropertiesService>.Instance, Reader(now),
             Mock.Of<IAr2Service>(), Mock.Of<IDeviceAgeService>(), Mock.Of<ITherapySettingsResolver>(), Mock.Of<ICarbRatioResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ICobCalculator>(),
             Mock.Of<IBasalRateResolver>(),
-            new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()), new OpenApsService(), TimeProvider.System,
-            Options.Create(new DbSizeOptions()));
+            new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()), new OpenApsService(),
+            Mock.Of<IDeviceStatusExtrasRepository>(), Mock.Of<ITenantGlucoseUnits>(), TimeProvider.System, Options.Create(new DbSizeOptions()));
 
         var properties = await service.GetPropertiesAsync(["iob"], CancellationToken.None);
 
