@@ -95,6 +95,7 @@ describe("time spans page", () => {
 
     vi.setSystemTime(Date.UTC(2026, 2, 16, 0, 10));
     pageState.url = new URL(`http://localhost/time-spans${preset}&hide=pump`);
+    pageState.data = { reportTimeZone: "UTC" };
     await expect
       .element(page.getByRole("button", { name: "Show Pump and loop" }))
       .toHaveAttribute("aria-pressed", "false");

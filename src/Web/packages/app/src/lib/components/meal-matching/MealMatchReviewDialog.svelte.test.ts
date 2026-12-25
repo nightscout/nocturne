@@ -155,6 +155,19 @@ describe("MealMatchReviewDialog", () => {
       expect(await accepted()).toMatchObject({ timeOffsetMinutes: 0 });
     });
 
+    it("reads a logged time in the second of two repeated hours as logged", async () => {
+      pageState.data = { reportTimeZone: "Europe/Berlin" };
+      await open({
+        ...match,
+        carbIntakeMills: Date.parse("2026-10-25T01:00:00Z"),
+        consumedAt: "2026-10-25T01:30:00Z",
+      });
+
+      await page.getByRole("button", { name: "Logged time" }).click();
+
+      expect(await accepted()).toMatchObject({ timeOffsetMinutes: 30 });
+    });
+
     it("takes the date of the logged time with it", async () => {
       pageState.data = { reportTimeZone: "UTC" };
       await open({

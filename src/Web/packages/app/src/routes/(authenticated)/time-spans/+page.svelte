@@ -22,9 +22,9 @@
   import ChangeDetail from "#lib/components/therapy-timeline/ChangeDetail.svelte";
   import { DAY_MS } from "#lib/components/therapy-timeline/timeline-format.js";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
-  import { reportInstants, reportTimeZone } from "#lib/reports/report-day.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import { toggled } from "#lib/utils/collections.js";
-  import { resolveDayRange } from "#lib/utils/date-range.js";
+  import { endOfDay, resolveDayRange, startOfDay } from "#lib/utils/date-range.js";
   import {
     formatList,
     formatMediumDateRange,
@@ -53,13 +53,13 @@
     // Read for a preset too: selecting it again on another day changes only these.
     const named = { from: fromParam, to: toParam };
     const days = resolveDayRange(daysParam > 0 ? { days: daysParam } : named, 7, zone);
-    const { from, to } = reportInstants(days);
+    const from = startOfDay(days.from, zone).getTime();
     // To the five minutes, so the server render and the browser ask for the same window.
     const now = Math.floor(Date.now() / 300_000) * 300_000;
     // A range that ends today stops at now, so the lanes do not end in empty time.
     return {
-      from: from.getTime(),
-      to: Math.max(from.getTime() + 1, Math.min(to.getTime() - 1, now)),
+      from,
+      to: Math.max(from + 1, Math.min(endOfDay(days.to, zone).getTime(), now)),
     };
   });
   const rangeFrom = $derived(range.from);
