@@ -141,6 +141,8 @@ internal sealed class GlookoAccount
     /// <summary>The basals whose rate and length a sync gave to their stored rows, where they differ.</summary>
     public List<TempBasal> Corrected { get; } = [];
 
+    public bool RefusesCorrections { get; set; }
+
     /// <summary>The ids of the rows a sync removed by id.</summary>
     public List<string> Removed { get; } = [];
 
@@ -273,7 +275,11 @@ internal sealed class GlookoAccount
             }
 
             if (method.Name == nameof(ITreatmentPublisher.CorrectTempBasalsAsync))
+            {
+                if (_account.RefusesCorrections)
+                    return Task.FromException<int>(new ConnectorStoreUnavailableException("down", new TimeoutException()));
                 _account.Corrected.AddRange(records!.Cast<TempBasal>());
+            }
 
             if (returned == typeof(Task<int>) && args?.OfType<IReadOnlySet<string>>().FirstOrDefault() is { } ids)
                 _account.Removed.AddRange(ids);

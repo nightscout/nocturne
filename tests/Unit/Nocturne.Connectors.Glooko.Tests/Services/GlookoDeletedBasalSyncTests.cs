@@ -242,6 +242,42 @@ public class GlookoDeletedBasalSyncTests
         account.Corrected.Should().HaveCount(corrected);
     }
 
+    /// <summary>
+    /// The basal of an hour ends a day after the end of the request, up to where a read goes, and Glooko may cut it off.
+    /// </summary>
+    [Theory]
+    [InlineData(30, 0)]
+    [InlineData(60, 0)]
+    [InlineData(90, 1)]
+    public async Task A_basal_that_comes_up_to_the_end_of_the_window_corrects_no_stored_one(int secondsLeft, int corrected)
+    {
+        var account = Account(ssv2: false);
+        account.Answers[GlookoConstants.ScheduledBasalsPath] = Page("scheduledBasals", Record(deleted: false, "2025-10-21T10:00:00.000Z"));
+        var end = new DateTime(2025, 10, 20, 15, 0, 0, DateTimeKind.Utc);
+
+        await account.SyncAsync(new SyncRequest
+        {
+            From = end.AddDays(-2),
+            To = end.AddSeconds(secondsLeft),
+            DataTypes = [SyncDataType.TempBasals],
+        });
+
+        account.Of<TempBasal>().Should().ContainSingle();
+        account.Corrected.Should().HaveCount(corrected);
+    }
+
+    [Fact]
+    public async Task A_correction_the_store_refused_fails_the_run_and_the_feed_is_read_again()
+    {
+        var account = Account(ssv2: true, Record(deleted: false));
+        account.RefusesCorrections = true;
+
+        (await account.SyncAsync(SyncDataType.TempBasals)).Success.Should().BeFalse();
+
+        account.Of<TempBasal>().Should().NotBeEmpty();
+        account.State.Vendor.Should().NotContainKey(Key(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals));
+    }
+
     [Fact]
     public async Task A_deletion_read_alone_does_not_replace_what_an_earlier_run_replaced()
     {
