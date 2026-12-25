@@ -220,7 +220,10 @@ public class DtoMappingStageTests
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
         StateSpan Span(string id, StateSpanCategory category, string state, int from, int? to) => new()
         {
-            Id = id, Category = category, State = state, StartTimestamp = start.AddMinutes(from),
+            Id = id,
+            Category = category,
+            State = state,
+            StartTimestamp = start.AddMinutes(from),
             EndTimestamp = to is { } end ? start.AddMinutes(end) : null,
             Metadata = new() { ["notes"] = "private" },
         };
@@ -282,8 +285,11 @@ public class DtoMappingStageTests
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
         StateSpan Span(string id, DateTime? end) => new()
         {
-            Id = id, Category = StateSpanCategory.DataExclusion, State = "UserMarked",
-            StartTimestamp = start.AddHours(2), EndTimestamp = end,
+            Id = id,
+            Category = StateSpanCategory.DataExclusion,
+            State = "UserMarked",
+            StartTimestamp = start.AddHours(2),
+            EndTimestamp = end,
         };
         var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
         {
@@ -584,6 +590,7 @@ public class DtoMappingStageTests
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 0, FoodName = "Ham" },
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 90, FoodName = "Rice" },
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 90, FoodName = "Beans" },
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 45, FoodName = "Soup", CarbsUnknown = true },
             ]);
 
         var result = await _stage.ExecuteAsync(
