@@ -12,12 +12,14 @@ You can ask Alexa about your Nocturne site. You make your own Alexa skill in a f
 and the skill sends each question to your site.
 
 If you already have a skill for Nightscout, it works with Nocturne.
-Make a key, then change the address in the skill.
+Make a key. Then change the address and the certificate option in the skill,
+as in [Make the skill at Amazon](#make-the-skill-at-amazon).
 
 ## What you can ask
 
 - Glucose, and the change in glucose
-- Forecast, "loop forecast", and "OpenAPS forecast"
+- Forecast. The answer names its source.
+  An "AR2 forecast" uses only your glucose. It does not include your insulin or carbs.
 - Insulin on board and carbs on board
 - Basal
 - Pump reservoir, pump battery, and uploader battery
@@ -32,7 +34,9 @@ The pump and loop answers need an app that uploads that data.
 ## What does not work
 
 - Alexa only answers questions. Nocturne does not make an Echo speak an alert.
-- "Raw bg" and the sensor details from xDrip, such as "cgm mode", have no answer.
+- With Nightscout's skill template, "loop forecast" gets the same answer as "forecast".
+- The forecast is always in mg/dL, also when your site uses mmol/L.
+- "Raw bg" and the metrics of Nightscout's `xdripjs` plugin, such as "cgm mode", have no answer.
   [Issue 7203](https://github.com/nightscout/nocturne/issues/7203) tracks them.
 - Google Home does not work.
 - Nocturne gives the values in English only.
@@ -48,7 +52,7 @@ In the permissions, set **All health data** to **No access**. Then set these row
 | Blood glucose | Every question. Without it, Nocturne refuses the request. |
 | Treatments | Insulin on board, carbs on board, and basal |
 | Therapy settings | Basal, together with **Treatments** |
-| Device status | Pump reservoir, batteries, last loop, "loop forecast", and "OpenAPS forecast" |
+| Device status | Pump reservoir, batteries, last loop, and a forecast from your loop |
 
 Leave all other rows at **No access**. Alexa does not need write access.
 
@@ -81,4 +85,4 @@ with these changes:
 - In "Point your skill at your site", enter the address above in place of the Nightscout address.
 - For the certificate, the guide tells you to select the wildcard option.
   Select "My development endpoint has a certificate from a trusted certificate authority" instead.
-  Select the wildcard option only if your own reverse proxy uses a wildcard certificate.
+  Select the wildcard option only if your site uses a wildcard certificate.
