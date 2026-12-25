@@ -94,7 +94,8 @@ public sealed class PumpSuspensions
     /// end the suspension there would lower insulin on board later, when a status says that the pump resumed.</para>
     /// <para>An app that cannot reach the pump sends its last reading again, which says nothing of a delivery since. So a
     /// status that says suspended counts from when the pump was read: what its pump clock reads, less the error of that
-    /// clock, which is the least that the statuses of the device around the delivery were sent after their clocks.</para>
+    /// clock, which is the least that the statuses of the device within <see cref="Confirmed"/> of the delivery were sent
+    /// after their clocks.</para>
     /// <para>No record says when the pump resumed from a suspension that expired, so a delivery says more than its end
     /// does. With the same reading before and after it expires, the status that ends it does not lower insulin on board.
     /// It is decided at each read, so a delivery that arrives after the end counts too.</para>
@@ -102,14 +103,12 @@ public sealed class PumpSuspensions
     public PumpSuspensions ResumedBy(
         IEnumerable<TempBasal> tempBasals, IEnumerable<Bolus> boluses, IEnumerable<PumpSnapshot> statuses)
     {
-        (long At, bool Suspended)[] reports =
+        Reading[] readings =
         [
-            .. Readings(statuses)
-                .GroupBy(r => r.At)
-                .Select(at => (at.Key, at.All(r => r.Suspended)))
-                .OrderBy(r => r.Key),
+            .. statuses.Select(s => new Reading(s.Mills, RecordTime.ParseUploaded(s.Clock)?.ToMills(), s.Suspended, s.Device))
+                .OrderBy(r => r.Sent),
         ];
-        long[] deliveries = [.. DeliveriesIn(tempBasals, boluses).Where(at => !SuspendedAround(reports, at))];
+        long[] deliveries = [.. DeliveriesIn(tempBasals, boluses).Where(at => !SuspendedAround(readings, at))];
         return new([.. _spans.Select(Resumed)], _recorded);
 
         Suspension Resumed(Suspension s)
@@ -132,24 +131,37 @@ public sealed class PumpSuspensions
             .Concat(boluses.Select(b => b.Mills))
             .Order();
 
-    private static IEnumerable<(long At, bool Suspended)> Readings(IEnumerable<PumpSnapshot> statuses)
-    {
-        foreach (var device in statuses.Select(s => (Status: s, Clock: RecordTime.ParseUploaded(s.Clock)?.ToMills())).GroupBy(s => s.Status.Device))
-        {
-            var error = device.Min(s => s.Status.Mills - s.Clock) ?? 0;
-            foreach (var (status, clock) in device)
-            {
-                if (status.Suspended is { } suspended)
-                    yield return (suspended && clock is { } read ? read + error : status.Mills, suspended);
-            }
-        }
-    }
+    /// <summary>What a status says, when it was sent and what its pump clock reads.</summary>
+    private readonly record struct Reading(long Sent, long? Clock, bool? Suspended, string? Device);
 
-    private static bool SuspendedAround((long At, bool Suspended)[] reports, long at)
+    private static bool SuspendedAround(Reading[] readings, long at)
     {
-        var after = Array.FindIndex(reports, r => r.At > at);
-        return after > 0 && reports[after].Suspended && reports[after - 1].Suspended
-            && reports[after].At - reports[after - 1].At <= (long)Confirmed.TotalMilliseconds;
+        var confirmed = (long)Confirmed.TotalMilliseconds;
+        var (low, high) = (0, readings.Length);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (readings[middle].Sent < at - confirmed)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        var around = readings.Skip(low).TakeWhile(r => r.Sent <= at + confirmed)
+            .GroupBy(r => r.Device)
+            .SelectMany(device =>
+            {
+                var error = device.Min(r => r.Sent - r.Clock) ?? 0;
+                return device.Where(r => r.Suspended is not null)
+                    .Select(r => (At: r.Suspended == true && r.Clock is { } clock ? clock + error : r.Sent, Suspended: r.Suspended == true));
+            })
+            .GroupBy(r => r.At)
+            .Select(same => (At: same.Key, Suspended: same.All(r => r.Suspended)))
+            .OrderBy(r => r.At)
+            .ToArray();
+        var after = Array.FindIndex(around, r => r.At > at);
+        return after > 0 && around[after].Suspended && around[after - 1].Suspended
+            && around[after].At - around[after - 1].At <= confirmed;
     }
 
     private static bool IsResumable(Suspension s) => s.End is null || (s.Expired && s.End > s.Start);

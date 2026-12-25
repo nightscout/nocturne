@@ -221,6 +221,52 @@ public class PumpSuspensionsTests
         Resumed(Span(1, null), [], [BolusAt(3)], statuses: statuses).Should().Equal((1, ends));
     }
 
+    private static PumpSnapshot[] EveryFiveMinutes(double fromHours, double toHours, double clockAheadHours) =>
+    [
+        .. Enumerable.Range(0, (int)Math.Round((toHours - fromHours) * 12)).Select(i =>
+        {
+            var status = Status(fromHours + (i / 12.0), true);
+            status.Clock = status.Timestamp.AddHours(clockAheadHours).ToString("o");
+            return status;
+        }),
+    ];
+
+    [Fact]
+    public void AClockCorrectedBetweenTwoDeliveries_IsReadForEachByTheStatusesAroundIt()
+    {
+        PumpSnapshot[] statuses = [.. EveryFiveMinutes(1, 5, clockAheadHours: 1), .. EveryFiveMinutes(5, 9, clockAheadHours: 0)];
+
+        Resumed(Span(1, null), [], [BolusAt(4.01), BolusAt(7.01)], statuses: statuses).Should().Equal((1, 25));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AnotherSuspensionInTheSameRead_WithAnotherClockError_ChangesNoEnd(double otherClockAheadHours)
+    {
+        PumpSnapshot[] statuses =
+            [.. EveryFiveMinutes(1, 5, otherClockAheadHours), .. EveryFiveMinutes(50, 54, clockAheadHours: -1)];
+
+        Hours(PumpSuspensions.Of([Expired(1, 20), Span(50, null)])
+            .ResumedBy([], [BolusAt(3.01), BolusAt(52.01)], statuses).Until(T0 + 60 * Hour))
+            .Should().Equal((1, 20), (50, 60));
+    }
+
+    /// <summary>One status with a clock an hour ahead brings none an hour away next to the bolus.</summary>
+    [Fact]
+    public void AStatusAnHourFromADelivery_ContradictsItWithNoClockError()
+    {
+        PumpSnapshot At(double minute, double clock)
+        {
+            var status = Status(3 + (minute / 60), true);
+            status.Clock = Start.AddHours(3).AddMinutes(clock).ToString("o");
+            return status;
+        }
+
+        Resumed(Span(1, null), [], [BolusAt(3)], statuses: [At(-2, -2), At(56, 56), At(61, 121), At(66, 66)])
+            .Should().Equal((1, 3));
+    }
+
     [Fact]
     public void ASuspensionWithOnlyDeliveriesTheStatusesContradict_RunsToItsCapOrItsEnd()
     {
