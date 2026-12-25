@@ -1,0 +1,45 @@
+using Nocturne.Core.Constants;
+
+namespace Nocturne.Core.Contracts.Health;
+
+/// <summary>
+/// Which of the sources that sent steps or heart rate for a local day owns that day: the chosen source if it sent any,
+/// else the first of a fixed order. Reports and lists show the records of the owner only, so a day never mixes two
+/// sources, and a day the owner covers in part stays low. The other records stay stored.
+/// </summary>
+/// <remarks>
+/// The fixed order puts a source that measured the day before one that copies what another service holds
+/// (<see cref="DataSources.IsRelay"/>), records with no source name after both, and demo data last. Sources of one place
+/// follow by name, so the owner never depends on which of them uploaded first. A stored source is told apart by its exact
+/// name; the choice and the order ignore case.
+/// </remarks>
+/// <param name="chosen">The source a person chose, or null for the fixed order alone.</param>
+public sealed class HealthSourceOrder(string? chosen) : IComparer<string?>
+{
+    private static readonly string[] First =
+        [DataSources.GoogleHealthConnector, DataSources.OuraConnector, DataSources.XDrip];
+
+    public int Compare(string? x, string? y)
+    {
+        var byRank = Rank(x).CompareTo(Rank(y));
+        return byRank != 0 ? byRank : string.CompareOrdinal(x, y);
+    }
+
+    private int Rank(string? source)
+    {
+        if (IsChosen(source))
+            return -1;
+        if (string.IsNullOrEmpty(source))
+            return First.Length + 2;
+        if (DataSources.IsEphemeral(source))
+            return First.Length + 3;
+
+        var named = Array.FindIndex(First, s => string.Equals(s, source, StringComparison.OrdinalIgnoreCase));
+        if (named >= 0)
+            return named;
+        return DataSources.IsRelay(source) ? First.Length + 1 : First.Length;
+    }
+
+    public bool IsChosen(string? source) =>
+        !string.IsNullOrEmpty(chosen) && string.Equals(source, chosen, StringComparison.OrdinalIgnoreCase);
+}

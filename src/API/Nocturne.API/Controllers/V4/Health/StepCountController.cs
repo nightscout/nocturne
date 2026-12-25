@@ -1,7 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
+using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Models;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Health;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -23,7 +27,7 @@ namespace Nocturne.API.Controllers.V4.Health;
 [Tags("Health")]
 [Route("api/v4/[controller]")]
 [Produces("application/json")]
-public class StepCountController(IStepCountService stepCountService)
+public class StepCountController(IStepCountService stepCountService, IHealthSourceRule sources)
     : HealthSeriesControllerBase<StepCount, UpsertStepCountRequest>
 {
     protected override string RecordTypeName => "Step count";
@@ -62,6 +66,7 @@ public class StepCountController(IStepCountService stepCountService)
     /// <summary>
     /// Get step count records with optional pagination and date filtering.
     /// A date range without <c>count</c> returns at most the maximum page size of records; page through the rest with <c>skip</c>.
+    /// When several sources sent records for one local day, the day shows the records of one source: see <c>sources</c>.
     /// </summary>
     /// <param name="count">Maximum number of records to return (default: 10, or up to the ceiling when from/to are specified)</param>
     /// <param name="skip">Number of records to skip for pagination (default: 0)</param>
@@ -86,6 +91,19 @@ public class StepCountController(IStepCountService stepCountService)
         [FromQuery] DateTime? to = null,
         CancellationToken cancellationToken = default
     ) => ListResponseAsync(count, skip, from, to, cancellationToken);
+
+    /// <summary>
+    /// Get the sources that sent step count records, and which of them a day with several sources shows.
+    /// The choice is <c>healthSources</c> of the data quality settings.
+    /// </summary>
+    [HttpGet("sources")]
+    [DenyNoAccountViewer]
+    [RequireScope(Scope.StepCountRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(HealthSourceList), 200)]
+    [ProducesResponseType(500)]
+    public async Task<ActionResult<HealthSourceList>> GetStepCountSources(CancellationToken cancellationToken = default) =>
+        Ok(await sources.ListAsync(HealthMetric.Steps, cancellationToken));
 
     /// <summary>
     /// Get a specific step count record by ID

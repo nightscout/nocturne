@@ -1,0 +1,104 @@
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Services;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace Nocturne.Infrastructure.Data.Repositories.Health;
+
+/// <inheritdoc cref="IHealthSourceRepository"/>
+/// <remarks>
+/// A heart rate series can hold millions of rows, so neither read scans it. Both step through the index on tenant,
+/// source and time: from one source name to the next, and to the first record of each day.
+/// </remarks>
+public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) : IHealthSourceRepository
+{
+    public async Task<IReadOnlyList<HealthSourceExtent>> GetExtentsAsync(HealthMetric metric, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var table = Table(metric);
+        var sql = LiveRows.Expand($$"""
+            WITH RECURSIVE named AS (
+                (SELECT a.data_source FROM {{table}} a WHERE LIVE_ROWS(a) AND a.data_source IS NOT NULL
+                 ORDER BY a.data_source LIMIT 1)
+                UNION ALL
+                SELECT (SELECT b.data_source FROM {{table}} b WHERE LIVE_ROWS(b) AND b.data_source > named.data_source
+                        ORDER BY b.data_source LIMIT 1)
+                FROM named WHERE named.data_source IS NOT NULL
+            ),
+            extents AS (
+                SELECT named.data_source,
+                       (SELECT min(c.timestamp) FROM {{table}} c WHERE LIVE_ROWS(c) AND c.data_source = named.data_source) AS oldest,
+                       (SELECT max(d.timestamp) FROM {{table}} d WHERE LIVE_ROWS(d) AND d.data_source = named.data_source) AS newest
+                FROM named WHERE named.data_source IS NOT NULL
+                UNION ALL
+                SELECT NULL,
+                       (SELECT min(e.timestamp) FROM {{table}} e WHERE LIVE_ROWS(e) AND e.data_source IS NULL),
+                       (SELECT max(f.timestamp) FROM {{table}} f WHERE LIVE_ROWS(f) AND f.data_source IS NULL)
+            )
+            SELECT data_source AS "DataSource", oldest AS "Oldest", newest AS "Newest" FROM extents
+            WHERE oldest IS NOT NULL AND newest IS NOT NULL
+            """, "@tenant", "a", "b", "c", "d", "e", "f");
+        return await db.Database
+            .SqlQueryRaw<HealthSourceExtent>(sql, new NpgsqlParameter("tenant", db.TenantId))
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<HealthSourceDay>> GetDaysAsync(
+        HealthMetric metric, IReadOnlyList<string?> sources, IReadOnlyList<DateTime> starts, CancellationToken ct = default)
+    {
+        if (sources.Count == 0 || starts.Count < 2)
+            return [];
+
+        await using var db = await contexts.CreateAsync(ct);
+        var days = new List<HealthSourceDay>();
+        foreach (var source in sources)
+            days.AddRange(await DaysOfAsync(db, metric, source, starts, ct));
+        return days;
+    }
+
+    private static async Task<List<HealthSourceDay>> DaysOfAsync(
+        NocturneDbContext db, HealthMetric metric, string? source, IReadOnlyList<DateTime> starts, CancellationToken ct)
+    {
+        var table = Table(metric);
+        var ofSource = source is null ? "IS NULL" : "= @source";
+        var sql = LiveRows.Expand($$"""
+            SELECT @source AS "DataSource", (day.number - 1)::int AS "Day", EXISTS (
+                SELECT 1 FROM {{table}} b
+                WHERE LIVE_ROWS(b) AND b.data_source {{ofSource}}
+                  AND b.timestamp >= day.starts AND b.timestamp < day.ends {{CanOwn(metric, "b")}}) AS "CanOwn"
+            FROM unnest(@starts, @ends) WITH ORDINALITY AS day(starts, ends, number)
+            WHERE EXISTS (
+                SELECT 1 FROM {{table}} a
+                WHERE LIVE_ROWS(a) AND a.data_source {{ofSource}}
+                  AND a.timestamp >= day.starts AND a.timestamp < day.ends)
+            """, "@tenant", "a", "b");
+        return await db.Database
+            .SqlQueryRaw<HealthSourceDay>(
+                sql,
+                new NpgsqlParameter("tenant", db.TenantId),
+                new NpgsqlParameter("source", NpgsqlDbType.Text) { Value = (object?)source ?? DBNull.Value },
+                new NpgsqlParameter("starts", starts.SkipLast(1).ToArray()),
+                new NpgsqlParameter("ends", starts.Skip(1).ToArray()))
+            .ToListAsync(ct);
+    }
+
+    private static string Table(HealthMetric metric) => metric switch
+    {
+        HealthMetric.Steps => "step_counts",
+        HealthMetric.HeartRate => "heart_rates",
+        _ => throw new ArgumentOutOfRangeException(nameof(metric), metric, null),
+    };
+
+    /// <summary><see cref="StepCount.IsPossibleRunningTotal"/> in SQL, negated.</summary>
+    private static string CanOwn(HealthMetric metric, string alias) => metric != HealthMetric.Steps
+        ? string.Empty
+        : $"""
+            AND NOT (({alias}.source & {StepCount.PossibleRunningTotalFlag}) <> 0
+                AND (lower(coalesce({alias}.type, '')) = '{StepCount.XDripStepsTotalType}'
+                    OR coalesce({alias}.sync_identifier, '') LIKE '{StepCount.XDripStepsTotalType}:%'))
+            """;
+}

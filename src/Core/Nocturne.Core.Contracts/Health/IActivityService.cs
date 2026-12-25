@@ -13,7 +13,8 @@ namespace Nocturne.Core.Contracts.Health;
 public interface IActivityService
 {
     /// <summary>
-    /// Get <see cref="Activity"/> records with optional filtering and pagination.
+    /// Get <see cref="Activity"/> records with optional filtering and pagination, every one as uploaded: this is the
+    /// legacy read, whose client expects what it sent. <see cref="GetShownActivitiesAsync"/> is the read of the other clients.
     /// </summary>
     /// <param name="find">
     /// Optional MongoDB-style query filter string (e.g., <c>find[type][$eq]=exercise</c>). Bounds on
@@ -33,6 +34,13 @@ public interface IActivityService
         DateTime? to = null,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// The records that started from <paramref name="from"/> to <paramref name="to"/>, both inclusive, newest first, with
+    /// the heart rates and step counts of one source a day (<see cref="HealthSourceOrder"/>).
+    /// </summary>
+    Task<IEnumerable<Activity>> GetShownActivitiesAsync(
+        int count, int skip, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// <see cref="GetActivitiesAsync"/> with the oldest record first. The sources page newest first, so
@@ -120,20 +128,17 @@ public interface IActivityService
     );
 
     /// <summary>
-    /// Count <see cref="Activity"/> records in each of <paramref name="categories"/>, keyed by the
-    /// same read scope the activity decomposer's <c>RequiredReadScope</c> returns for records
-    /// from that source. A source not named is not queried at all, and a name this service does not
-    /// recognize yields no entry. A find with field filters reads each source up to the cap
-    /// <see cref="GetActivitiesAsync"/> applies to the same filter, so its count stops there.
+    /// Count the records <see cref="GetShownActivitiesAsync"/> serves in each of <paramref name="categories"/>,
+    /// keyed by the same read scope the activity decomposer's <c>RequiredReadScope</c> returns for records
+    /// from that storage. A storage not named is not queried at all, and a name this service does not
+    /// recognize yields no entry.
     /// </summary>
     /// <param name="categories">The sources to count, named by their read scope.</param>
-    /// <param name="find">Optional MongoDB-style query filter string.</param>
     /// <param name="from">Earliest start to count, inclusive.</param>
     /// <param name="to">Latest start to count, inclusive.</param>
     /// <param name="cancellationToken">Stops the count.</param>
     Task<IReadOnlyDictionary<string, long>> CountActivitiesByCategoryAsync(
         IReadOnlySet<string> categories,
-        string? find = null,
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default

@@ -117,12 +117,17 @@ public class ActivityService : IActivityService
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default
-    ) => ReadPageAsync(find, count, skip, from, to, oldestFirst: false, cancellationToken);
+    ) => ReadPageAsync(find, count, skip, from, to, oldestFirst: false, everySource: true, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IEnumerable<Activity>> GetShownActivitiesAsync(
+        int count, int skip, DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
+        ReadPageAsync(find: null, count, skip, from, to, oldestFirst: false, everySource: false, cancellationToken);
 
     /// <inheritdoc />
     public Task<IEnumerable<Activity>> GetOldestActivitiesAsync(
         string? find, int count, int skip, CancellationToken cancellationToken = default) =>
-        ReadPageAsync(find, count, skip, from: null, to: null, oldestFirst: true, cancellationToken);
+        ReadPageAsync(find, count, skip, from: null, to: null, oldestFirst: true, everySource: true, cancellationToken);
 
     private async Task<IEnumerable<Activity>> ReadPageAsync(
         string? find,
@@ -131,6 +136,7 @@ public class ActivityService : IActivityService
         DateTime? from,
         DateTime? to,
         bool oldestFirst,
+        bool everySource,
         CancellationToken cancellationToken
     )
     {
@@ -166,22 +172,10 @@ public class ActivityService : IActivityService
                 cancellationToken: cancellationToken
             );
 
-            var heartRates = await _heartRateService.GetHeartRatesAsync(
-                count: fetchCount,
-                skip: 0,
-                from: from,
-                to: to,
-                cancellationToken: cancellationToken
-            );
+            var heartRates = await ReadHeartRatesAsync(fetchCount, from, to, everySource, cancellationToken);
             var heartRateActivities = heartRates.Select(ActivityDecomposer.HeartRateToActivity);
 
-            var stepCounts = await _stepCountService.GetStepCountsAsync(
-                count: fetchCount,
-                skip: 0,
-                from: from,
-                to: to,
-                cancellationToken: cancellationToken
-            );
+            var stepCounts = await ReadStepCountsAsync(fetchCount, from, to, everySource, cancellationToken);
             var stepCountActivities = stepCounts.Select(ActivityDecomposer.StepCountToActivity);
 
             var sleepSessions = await _sleepService.GetSessionsAsync(
@@ -637,18 +631,41 @@ public class ActivityService : IActivityService
         CancellationToken cancellationToken = default
     )
     {
-        var counts = await CountActivitiesByCategoryAsync(
-            CountableCategories, find, cancellationToken: cancellationToken);
+        var counts = await CountAsync(CountableCategories, find, from: null, to: null, everySource: true, cancellationToken);
         return counts.Values.Sum();
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, long>> CountActivitiesByCategoryAsync(
+    public Task<IReadOnlyDictionary<string, long>> CountActivitiesByCategoryAsync(
         IReadOnlySet<string> categories,
-        string? find = null,
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default
+    ) => CountAsync(categories, find: null, from, to, everySource: false, cancellationToken);
+
+    private Task<IEnumerable<HeartRate>> ReadHeartRatesAsync(
+        int count, DateTime? from, DateTime? to, bool everySource, CancellationToken ct) =>
+        everySource
+            ? _heartRateService.GetStoredHeartRatesAsync(count, 0, from, to, ct)
+            : _heartRateService.GetHeartRatesAsync(count, 0, from, to, ct);
+
+    private Task<IEnumerable<StepCount>> ReadStepCountsAsync(
+        int count, DateTime? from, DateTime? to, bool everySource, CancellationToken ct) =>
+        everySource
+            ? _stepCountService.GetStoredStepCountsAsync(count, 0, from, to, ct)
+            : _stepCountService.GetStepCountsAsync(count, 0, from, to, ct);
+
+    /// <summary>
+    /// A find with field filters reads each source up to the cap <see cref="GetActivitiesAsync"/> applies to the same
+    /// filter, so its count stops there.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, long>> CountAsync(
+        IReadOnlySet<string> categories,
+        string? find,
+        DateTime? from,
+        DateTime? to,
+        bool everySource,
+        CancellationToken cancellationToken
     )
     {
         try
@@ -681,12 +698,7 @@ public class ActivityService : IActivityService
 
             if (categories.Contains(Scope.HeartRateRead))
             {
-                var heartRates = await _heartRateService.GetHeartRatesAsync(
-                    count: fetchCount,
-                    skip: 0,
-                    from: from,
-                    to: to,
-                    cancellationToken: cancellationToken);
+                var heartRates = await ReadHeartRatesAsync(fetchCount, from, to, everySource, cancellationToken);
                 counts[Scope.HeartRateRead] = query.HasFieldFilters
                     ? Narrow(heartRates.Select(ActivityDecomposer.HeartRateToActivity), OfHealthSamples(query), from, to).Count()
                     : heartRates.Count();
@@ -694,12 +706,7 @@ public class ActivityService : IActivityService
 
             if (categories.Contains(Scope.StepCountRead))
             {
-                var stepCounts = await _stepCountService.GetStepCountsAsync(
-                    count: fetchCount,
-                    skip: 0,
-                    from: from,
-                    to: to,
-                    cancellationToken: cancellationToken);
+                var stepCounts = await ReadStepCountsAsync(fetchCount, from, to, everySource, cancellationToken);
                 counts[Scope.StepCountRead] = query.HasFieldFilters
                     ? Narrow(stepCounts.Select(ActivityDecomposer.StepCountToActivity), OfHealthSamples(query), from, to).Count()
                     : stepCounts.Count();

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Health;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Repositories;
@@ -90,10 +91,12 @@ internal static class ReportDataSources
         (db, _, from, to, _, ct) => db.UploaderSnapshots.AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
 
     public static readonly ReportDataSource HeartRate = new("heartRates", [Scope.HeartRateRead],
-        (_, r, from, to, _, ct) => r.Heart.AnyObservedInAsync(from, to, ct));
+        async (_, r, from, to, _, ct) => await r.Heart.AnyObservedInAsync(
+            from, to, await r.HealthSources.HiddenAsync(HealthMetric.HeartRate, from, to, ct), ct));
 
     public static readonly ReportDataSource StepCount = new("stepCounts", [Scope.StepCountRead],
-        (_, r, from, to, _, ct) => r.Steps.AnyObservedInAsync(from, to, ct));
+        async (_, r, from, to, _, ct) => await r.Steps.AnyObservedInAsync(
+            from, to, await r.HealthSources.HiddenAsync(HealthMetric.Steps, from, to, ct), ct));
 
     public static readonly ReportDataSource FluidIntake = new("fluidIntakes", [Scope.FoodRead],
         (_, r, from, to, _, ct) => r.Fluids.AnyObservedInAsync(from, to, ct));
@@ -283,6 +286,7 @@ internal sealed class ReportSignalAvailability(
 /// context as the scope's reader, so row level security and the history clamp apply as they do to the shared context.
 /// </summary>
 internal sealed record ReportSourceRepositories(
+    IHealthSourceRule HealthSources,
     IHeartRateRepository Heart,
     IObservedHealthSeriesRepository<StepCount> Steps,
     IObservedHealthSeriesRepository<FluidIntake> Fluids,

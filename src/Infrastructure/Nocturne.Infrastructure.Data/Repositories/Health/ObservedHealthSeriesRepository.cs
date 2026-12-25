@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -35,12 +36,20 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
         query.Where(e => e.Timestamp >= from && e.Timestamp < to);
 
     /// <inheritdoc />
+    public async Task<bool> AnyObservedInAsync(
+        DateTime from, DateTime to, HiddenSourceSpans hidden, CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await ObservedIn(Set(lease.Context).AsNoTracking(), from, to).ExceptHidden(hidden).AnyAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TModel>> GetNewestFirstAsync(
-        int count, int skip, DateTime? from, DateTime? to, CancellationToken ct = default)
+        int count, int skip, DateTime? from, DateTime? to, HiddenSourceSpans hidden, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var query = Set(db).AsNoTracking().InWindow(from, to);
+        var query = Set(db).AsNoTracking().InWindow(from, to).ExceptHidden(hidden);
 
         var entities = await NewestFirst(query)
             .Skip(skip)
@@ -51,13 +60,14 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<TModel>> GetByDateRangeAsync(
-        DateTime from, DateTime to, int? count, int skip, CancellationToken ct = default)
+        DateTime from, DateTime to, int? count, int skip, HiddenSourceSpans hidden, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         var query = Set(db)
             .AsNoTracking()
             .Where(e => e.Timestamp >= from && e.Timestamp < to)
+            .ExceptHidden(hidden)
             .OrderBy(e => e.Timestamp)
             .Skip(skip);
 
