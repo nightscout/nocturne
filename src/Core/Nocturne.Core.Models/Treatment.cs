@@ -1034,6 +1034,13 @@ public class Treatment : ProcessableDocumentBase
     public bool CarbsAreTakenAway { get; set; }
 
     /// <summary>
+    /// Whether the treatment was read, to be edited, without carbs stored with its bolus that reads show another source's
+    /// copy of. A write of it leaves those: whoever changed it was not shown them. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool LeavesHiddenCarbs { get; set; }
+
+    /// <summary>
     /// Whether it is served from a bolus and carbs that are not one record of one writer: they have ids of their own,
     /// or a connector other than the Nightscout one stored either.
     /// </summary>

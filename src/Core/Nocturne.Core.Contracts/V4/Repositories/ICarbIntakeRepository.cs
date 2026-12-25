@@ -183,7 +183,7 @@ public interface ICarbIntakeRepository
 }
 
 /// <summary>
-/// A stored carb intake, whether the caller's history clamp hides it, and the grant that wrote it, which is null for a
-/// connector, a background job and a signed-in person.
+/// A stored carb intake, whether the caller's history clamp hides it, the grant that wrote it, which is null for a
+/// connector, a background job and a signed-in person, and whether reads show another source's copy in its place.
 /// </summary>
-public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden, Guid? WriterGrantId = null);
+public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden, Guid? WriterGrantId = null, bool IsCopy = false);

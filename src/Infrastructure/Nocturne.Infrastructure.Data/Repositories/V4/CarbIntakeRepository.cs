@@ -75,7 +75,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                 .ToListAsync(token),
             ct);
         var hidden = await HiddenAsync(ctx, rows, ct);
-        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e), e.WriterGrantId))];
+        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e), e.WriterGrantId, e.IsDuplicate))];
     }
 
     /// <inheritdoc />

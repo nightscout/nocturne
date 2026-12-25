@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.V4;
+
 namespace Nocturne.API.Services.V4;
 
 /// <summary>
@@ -7,20 +9,28 @@ namespace Nocturne.API.Services.V4;
 /// </summary>
 internal static class HiddenMealCarbsScope
 {
-    private static readonly AsyncLocal<IReadOnlyDictionary<string, IReadOnlyList<Guid>>?> Current = new();
+    private static readonly AsyncLocal<IReadOnlyDictionary<string, IReadOnlyList<CarbIntake>>?> Current = new();
 
-    /// <summary>Names the rows of <paramref name="carbs"/> until the scope is disposed.</summary>
-    public static IDisposable Open(IReadOnlyDictionary<string, IReadOnlyList<Guid>> carbs)
+    /// <summary>
+    /// Names <paramref name="carbs"/> until the scope is disposed, beside those of a scope it is opened in: an edit can
+    /// write through a create, which resolves the key again.
+    /// </summary>
+    public static IDisposable Open(IReadOnlyDictionary<string, IReadOnlyList<CarbIntake>> carbs)
     {
         var prior = Current.Value;
-        Current.Value = carbs;
+        Current.Value = prior is null
+            ? carbs
+            : carbs.Concat(prior.Where(p => !carbs.ContainsKey(p.Key))).ToDictionary(StringComparer.Ordinal);
         return new Closer(prior);
     }
 
-    /// <summary>The rows of the carbs the bolus of treatment <paramref name="id"/> is served without.</summary>
-    public static IReadOnlyList<Guid> Of(string? id) => id is null ? [] : Current.Value?.GetValueOrDefault(id) ?? [];
+    /// <summary>The carbs the bolus of treatment <paramref name="id"/> is served without.</summary>
+    public static IReadOnlyList<CarbIntake> Of(string? id) => id is null ? [] : Current.Value?.GetValueOrDefault(id) ?? [];
 
-    private sealed class Closer(IReadOnlyDictionary<string, IReadOnlyList<Guid>>? prior) : IDisposable
+    /// <summary>Whether one of them holds <paramref name="id"/> itself, so a write under it would reach them.</summary>
+    public static bool HoldsKey(string? id) => Of(id).Any(c => c.LegacyId == id);
+
+    private sealed class Closer(IReadOnlyDictionary<string, IReadOnlyList<CarbIntake>>? prior) : IDisposable
     {
         public void Dispose() => Current.Value = prior;
     }
