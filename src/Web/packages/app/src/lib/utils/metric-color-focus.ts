@@ -51,7 +51,10 @@ export interface MetricScale {
   domain: ColorFocusRange;
   /** The extent of the slider and of the drawn scale. */
   axis: ColorFocusRange;
-  /** Values outside it are dimmed, except at an end that reaches the axis. */
+  /**
+   * Values outside it are dimmed, except at an end that reaches the axis. An infinite upper end has
+   * no limit, so a larger value that loads later is not dimmed.
+   */
   window: ColorFocusRange;
   boundaries: readonly ColorBoundary[];
   /** How far a value outside the window is faded, 0 to 100. */
@@ -88,8 +91,8 @@ export function glucoseScale(
 
 /**
  * A metric with no fixed meaning per value spans its ramp across a saved color range. Without one
- * it spans the window, so a window saved without a range keeps its colors; the window defaults to
- * zero through the largest value seen. The axis reaches past a saved window or range that is
+ * it spans the window, so a window saved without a range keeps its colors; an end without a limit
+ * is drawn at the largest value seen. The axis reaches past a saved window or range that is
  * smaller.
  */
 export function intensityScale(
@@ -108,8 +111,11 @@ export function intensityScale(
       ? observedMax
       : 1;
   const automatic: ColorFocusRange = [limits[0], max];
-  const window = resolveColorFocusRange(savedWindow, limits) ?? automatic;
-  const domain = resolveColorFocusRange(savedRange, limits) ?? window;
+  const window = resolveFocusWindow(savedWindow, limits) ?? limits;
+  const domain =
+    resolveColorFocusRange(savedRange, limits) ??
+    resolveColorFocusRange([window[0], Number.isFinite(window[1]) ? window[1] : max]) ??
+    automatic;
   // Checked against the limits, not the range: a boundary the range no longer reaches is
   // kept, and only the ramp ignores it.
   const boundaries = resolveColorBoundaries(savedBoundaries, limits) ?? [];
@@ -122,7 +128,7 @@ export function intensityScale(
       limits[0],
       Number.isFinite(limits[1])
         ? limits[1]
-        : Math.max(max, window[1], domain[1], boundaries.at(-1)?.value ?? 0),
+        : Math.max(max, finiteEnd(window), domain[1], boundaries.at(-1)?.value ?? 0),
     ],
     window,
     boundaries,
@@ -145,6 +151,36 @@ export function resolveColorFocusRange(
     max <= limits[1]
     ? [min, max]
     : null;
+}
+
+/** The largest value a window names: its upper end, or its lower one when it has no upper limit. */
+function finiteEnd(window: ColorFocusRange): number {
+  return Number.isFinite(window[1]) ? window[1] : window[0];
+}
+
+/**
+ * A saved focus window. Saved as its low end alone it has no upper limit, which only a metric
+ * without a fixed maximum allows; `savedFocusWindow` writes that form.
+ */
+export function resolveFocusWindow(
+  candidate: unknown,
+  limits: ColorFocusRange
+): ColorFocusRange | null {
+  if (!Array.isArray(candidate) || candidate.length !== 1)
+    return resolveColorFocusRange(candidate, limits);
+  const [min] = candidate;
+  return limits[1] === Infinity && Number.isFinite(min) && min >= limits[0]
+    ? [min, Infinity]
+    : null;
+}
+
+export function savedFocusWindow(window: ColorFocusRange): number[] {
+  return window[1] === Infinity ? [window[0]] : [...window];
+}
+
+/** The window as its handles stand on the axis: an end without a limit is at the far end. */
+export function drawnWindow(scale: MetricScale): ColorFocusRange {
+  return [scale.window[0], Math.min(scale.window[1], scale.axis[1])];
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;

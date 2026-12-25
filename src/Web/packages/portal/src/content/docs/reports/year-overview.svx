@@ -90,7 +90,9 @@ To change the color scale:
 
 - Move the upper handles, or type a value above each handle, to set the focus
   window. The days outside this window fade.
-  Type a value in **Dim outside** to set how much they fade.
+  Type a value in **Dim outside** to set how much they fade. For insulin and
+  carbs, put the upper handle at the right end of the scale to set no upper
+  limit. Then a day with a larger value does not fade.
 - Select **Color boundary** to add a point to the scale. Move the point to
   change where the colors change.
 - Select the color circle next to the low or high value, or next to a point,
@@ -98,6 +100,9 @@ To change the color scale:
 - Move the dots at the two ends of the color bar, or type the low and high
   values under it, to set the color range. This does not change the focus
   window.
+- Select **Swap colors** to put the colors at the two ends in the opposite
+  order. For example, to make low values the brightest. **Avg glucose** does
+  not have this button.
 - Select **Reset** to go back to the default scale.
 
 When you scroll down, the scale panel moves out of view. Scroll up a small

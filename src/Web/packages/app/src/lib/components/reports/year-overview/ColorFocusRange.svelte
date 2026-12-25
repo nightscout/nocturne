@@ -1,10 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { Slider } from "bits-ui";
+  import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
+  import { cssColorToHex } from "#lib/utils/css-color.js";
   import ColorSwatchInput from "./ColorSwatchInput.svelte";
   import { metricUnitLabel, metricValueText } from "./metric-text.js";
   import {
@@ -14,6 +16,7 @@
   } from "#lib/utils/formatting.js";
   import {
     addColorBoundary,
+    drawnWindow,
     insertSliderSteps,
     rampColor,
     resolveColorBoundaries,
@@ -56,6 +59,7 @@
      * boundary. Colors and removing a boundary stay free.
      */
     editable?: boolean;
+    /** An infinite upper end is a window without an upper limit. */
     onWindowChange: (window: ColorFocusRange | null) => void;
     /** Moves the ramp's ends, apart from the dimming window. */
     onRangeChange: (range: ColorFocusRange | null) => void;
@@ -77,7 +81,7 @@
   const snap = (value: number) =>
     step ? fromDisplay(Math.round(display(value) / step) * step) : Number(value.toPrecision(3));
 
-  const windowValues = $derived([...scale.window]);
+  const windowValues = $derived([...drawnWindow(scale)]);
   const colorValues = $derived([...scale.domain, ...scale.boundaries.map((b) => b.value)]);
   const percent = (value: number) =>
     Math.max(
@@ -87,6 +91,7 @@
   const gradient = $derived(scaleGradient(scale));
   const dimLeft = $derived(scale.window[0] > scale.axis[0] ? percent(scale.window[0]) : 0);
   const dimRight = $derived(scale.window[1] < scale.axis[1] ? percent(scale.window[1]) : 100);
+  const openEnded = $derived(scale.window[1] === Infinity);
 
   // Primitives, so a new scale with the same axis does not rebuild the steps.
   const axisMin = $derived(scale.axis[0]);
@@ -116,10 +121,16 @@
     invalid = null;
   });
 
+  /**
+   * An upper handle put at the far end sets no upper limit where the metric has none. One that only
+   * stands there, because no loaded day is larger, keeps the number it was saved with.
+   */
   function changeWindow(candidate: number[]): boolean {
     const next = resolveColorFocusRange(candidate, limits);
     if (!next) return false;
-    onWindowChange(next);
+    const atFarEnd =
+      next[1] === windowValues[1] ? openEnded : limits[1] === Infinity && next[1] === scale.axis[1];
+    onWindowChange(atFarEnd ? [next[0], Infinity] : next);
     return true;
   }
 
@@ -159,8 +170,8 @@
 
   function typeWindow(index: 0 | 1, event: Event & { currentTarget: HTMLInputElement }) {
     const value = typed(event);
-    if (value === display(scale.window[index])) return void (invalid = null);
-    const candidate = [...scale.window];
+    if (value === display(windowValues[index])) return void (invalid = null);
+    const candidate = [...windowValues];
     if (value !== null) candidate[index] = fromDisplay(value);
     invalid = value !== null && changeWindow(candidate) ? null : "window";
   }
@@ -207,7 +218,7 @@
    * reaches lies beyond that end's control.
    */
   const rowItems = $derived.by(() => {
-    type Item = { kind: "low" | "high" | "add" | "boundary"; index: number };
+    type Item = { kind: "low" | "high" | "add" | "swap" | "boundary"; index: number };
     const placed: { at: number; rank: number; item: Item }[] = [
       { at: scale.domain[0], rank: 1, item: { kind: "low", index: -1 } },
       { at: scale.domain[1], rank: 1, item: { kind: "high", index: -1 } },
@@ -217,6 +228,8 @@
         item: { kind: "boundary" as const, index },
       })),
     ];
+    if (!glucose)
+      placed.push({ at: scale.domain[1], rank: 0.75, item: { kind: "swap", index: -1 } });
     const next = added?.[addAt];
     placed.push({
       at: next ? next.value : scale.domain[1],
@@ -228,6 +241,12 @@
 
   function colorBoundary(index: number, color: string) {
     onBoundariesChange(scale.boundaries.map((b, i) => (i === index ? { ...b, color } : b)));
+  }
+
+  function swapEnds(event: MouseEvent) {
+    const host = event.currentTarget;
+    if (!(host instanceof Element)) return;
+    onEndsChange({ low: cssColorToHex(highColor, host), high: cssColorToHex(lowColor, host) });
   }
 
   function removeBoundary(index: number) {
@@ -322,7 +341,7 @@
             min={display(limits[0])}
             max={Number.isFinite(limits[1]) ? display(limits[1]) : undefined}
             step={step ?? "any"}
-            value={display(scale.window[index])}
+            value={display(windowValues[index])}
             oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
               typeWindow(index, event)
             }
@@ -336,7 +355,7 @@
                 ? "left-[clamp(0px,calc(var(--at)-5rem),calc(100%-10.25rem))]"
                 : "left-[clamp(5.25rem,var(--at),calc(100%-5rem))]",
             ]}
-            style="--at: {percent(scale.window[index])}%"
+            style="--at: {percent(windowValues[index])}%"
           />
         {/each}
       </div>
@@ -361,8 +380,16 @@
               <Slider.Thumb
                 index={thumb.index}
                 aria-label={focusLabel(thumb.index)}
-                aria-valuetext={`${formatted(thumb.value)}${tail}`}
-                class="pointer-events-auto relative z-10 block h-8 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:inset-y-0 before:-inset-x-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
+                aria-valuetext={
+                  thumb.index === 1 && openEnded
+                    ? `${formatted(thumb.value)}${tail} or more`
+                    : `${formatted(thumb.value)}${tail}`
+                }
+                class={[
+                  "pointer-events-auto relative block h-8 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:inset-y-0 before:-inset-x-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50",
+                  // Where both stand at the far end, only the lower one can still move.
+                  thumb.index === 0 && thumb.value >= scale.axis[1] ? "z-20" : "z-10",
+                ]}
               />
             {/each}
           {/snippet}
@@ -434,8 +461,6 @@
         </Slider.Root>
       </div>
 
-      <!-- The end colors, the boundaries and the button that adds the next boundary share one
-           row, in the order they sit on the bar. -->
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 tabular-nums">
         {#each
           rowItems as item (item.kind === "boundary"
@@ -468,6 +493,16 @@
             </span>
           {:else if item.kind === "add"}
             {@render addButton()}
+          {:else if item.kind === "swap"}
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              aria-label={`Swap ${metricLabel} end colors`}
+              onclick={swapEnds}
+            >
+              <ArrowLeftRight />
+              Swap colors
+            </Button>
           {:else}
             {@const index = item.index}
             {@const boundary = scale.boundaries[index]}

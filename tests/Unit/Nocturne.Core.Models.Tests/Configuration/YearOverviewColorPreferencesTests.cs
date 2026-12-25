@@ -52,7 +52,7 @@ public class YearOverviewColorPreferencesTests
 
     public static TheoryData<double[]> InvalidRanges => new()
     {
-        Array.Empty<double>(), new double[] { 10 }, new double[] { 1, 2, 3 },
+        Array.Empty<double>(), new double[] { 1, 2, 3 },
         new double[] { -1, 70 }, new double[] { 10, 10 }, new double[] { 70, 10 },
         new double[] { double.NaN, 70 }, new double[] { 0, double.PositiveInfinity },
     };
@@ -67,6 +67,37 @@ public class YearOverviewColorPreferencesTests
     public void Invalid_color_ranges_are_rejected_under_their_own_name(double[] values) =>
         new YearOverviewColorPreferences { TddColorRange = values }.Validate()
             .Should().Be("yearOverviewColors.tddColorRange: invalid_color_range");
+
+    [Fact]
+    public void A_dose_or_carb_window_of_its_low_end_alone_has_no_upper_limit()
+    {
+        var preferences = new UserDisplayPreferences
+        {
+            YearOverviewColors = new() { BolusBand = [0], BasalBand = [1.5], TddBand = [10], CarbsBand = [20] },
+        };
+
+        var restored = UserDisplayPreferences.Deserialize(preferences.Serialize());
+
+        restored.Validate().Should().BeNull();
+        restored.YearOverviewColors!.TddBand.Should().Equal(10);
+    }
+
+    [Fact]
+    public void A_low_end_alone_is_refused_where_the_metric_has_a_maximum_or_the_range_needs_both()
+    {
+        new YearOverviewColorPreferences { AvgGlucoseBand = [70] }.Validate().Should().NotBeNull();
+        new YearOverviewColorPreferences { TirBand = [70] }.Validate().Should().NotBeNull();
+        new YearOverviewColorPreferences { TddColorRange = [10] }.Validate()
+            .Should().Be("yearOverviewColors.tddColorRange: invalid_color_range");
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void The_low_end_alone_must_be_a_value_of_the_metric(double low) =>
+        new YearOverviewColorPreferences { TddBand = [low] }.Validate()
+            .Should().Be("yearOverviewColors.tddBand: invalid_color_range");
 
     [Fact]
     public void Tir_and_glucose_windows_are_bounded_but_doses_are_not()

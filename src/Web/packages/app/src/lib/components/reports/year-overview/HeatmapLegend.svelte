@@ -10,6 +10,7 @@
   import { metricUnitLabel, metricValueText } from "./metric-text.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import {
+    drawnWindow,
     scaleGradient,
     type ColorBoundary,
     type ColorEnds,
@@ -57,6 +58,7 @@
   );
   const unitLabel = $derived(metricUnitLabel(glucose, units, unit));
   const tail = $derived(unitLabel === "" ? "" : ` ${unitLabel}`);
+  const focus = $derived(drawnWindow(scale));
   const formatted = (value: number) => metricValueText(value, glucose, units, unit);
 
   // Each page keeps the state it was opened with; another tab or frame clearing storage
@@ -166,7 +168,7 @@
       <div class="flex justify-between tabular-nums">
         <span>{formatted(scale.axis[0])}{tail}</span>
         <span>
-          Focus {formatted(scale.window[0])}–{formatted(scale.window[1])}
+          Focus {formatted(focus[0])}–{formatted(focus[1])}
           {unitLabel}
         </span>
         <span>{formatted(scale.axis[1])}{tail}</span>

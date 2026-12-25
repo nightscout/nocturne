@@ -26,6 +26,7 @@ const boundaryInput = (n: number, metric = "TDD") =>
 const boundarySlider = (n: number, metric = "TDD") =>
   page.getByRole("slider", { name: `${metric} color boundary ${n}`, exact: true });
 const addBoundary = () => page.getByRole("button", { name: "Color boundary", exact: true });
+const swap = () => page.getByRole("button", { name: "Swap TDD end colors" });
 const selected = (what: "window" | "range" | "boundaries" | "ends") =>
   page.getByTestId(`selected-${what}`);
 function pick(label: string, hex: string) {
@@ -383,22 +384,102 @@ describe("year overview color focus", () => {
     expect(gradient()).toContain("#00ff00");
   });
 
-  it("offers no swap, and puts the labeled add button and the unit in the color row", async () => {
+  it("puts the add button, the swap button and the unit in the color row, before the high end", async () => {
     await render(Harness, {
       initialWindow: [10, 70],
       initialRange: [10, 70],
       initialBoundaries: [{ value: 20, position: 0.3 }],
     });
     await expect.element(minimumInput()).toBeInTheDocument();
-    expect(page.getByRole("button", { name: /Swap/ }).elements()).toHaveLength(0);
     const add = addBoundary().element();
-    const boundary = boundaryInput(1).element();
+    const highEnd = rangeInput("high").element();
     // The widest gap is 20 to 70, so the next boundary follows the existing one.
-    expect(boundary.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const highEnd = page.getByRole("spinbutton", { name: "TDD high color position" }).element();
-    expect(add.compareDocumentPosition(highEnd) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const row = [boundaryInput(1).element(), add, swap().element(), highEnd];
+    for (let i = 1; i < row.length; i++) {
+      expect(
+        row[i - 1].compareDocumentPosition(row[i]) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    }
+    const container = add.parentElement;
+    expect(row.every((control) => container?.contains(control))).toBe(true);
     expect(add.textContent).toContain("Color boundary");
     expect(highEnd.parentElement?.textContent).toContain("U");
+  });
+
+  it("swaps the end colors of a dose scale and leaves the range and the window", async () => {
+    await render(Harness, { initialWindow: [10, 70], initialRange: [20, 60] });
+    pick("TDD low end color", "#000000");
+    pick("TDD high end color", "#ffffff");
+    await swap().click();
+    await expect.element(selected("ends")).toMatchTextContent('{"low":"#ffffff","high":"#000000"}');
+    await expect.element(selected("window")).toMatchTextContent("[10,70]");
+    await expect.element(selected("range")).toMatchTextContent("[20,60]");
+  });
+
+  it("swaps the theme's own end colors when none were chosen", async () => {
+    await render(Harness);
+    await swap().click();
+    const ends = JSON.parse(selected("ends").element().textContent!);
+    expect(ends.low).toMatch(/^#[0-9a-f]{6}$/);
+    expect(ends.high).toMatch(/^#[0-9a-f]{6}$/);
+    expect(ends.low).not.toBe(ends.high);
+  });
+
+  it("offers no swap on the glucose ramp", async () => {
+    await render(Harness, { glucose: true, metricLabel: "Avg Glucose" });
+    await expect.element(minimumInput("Avg Glucose")).toBeInTheDocument();
+    expect(page.getByRole("button", { name: /Swap/ }).elements()).toHaveLength(0);
+  });
+
+  it("sets no upper limit while the upper handle is at the far end", async () => {
+    const screen = await render(Harness, { observedMax: 60 });
+    await minimumInput().fill("10");
+    await expect.element(selected("window")).toMatchTextContent(/^\[10\]$/);
+    await expect.element(maximumInput()).toHaveValue(60);
+    await expect.element(maximumSlider()).toHaveAttribute("aria-valuetext", "60 U or more");
+
+    await screen.rerender({ observedMax: 90 });
+    await expect.element(maximumInput()).toHaveValue(90);
+    await expect.element(maximumSlider()).toHaveAttribute("aria-valuenow", "90");
+    await expect.element(selected("range")).toMatchTextContent("[0,60]");
+  });
+
+  it("sets an upper limit away from the far end, and none again back at it", async () => {
+    await render(Harness, { observedMax: 60 });
+    await maximumInput().fill("50");
+    await expect.element(selected("window")).toMatchTextContent(/^\[0,50\]$/);
+    await expect.element(maximumSlider()).toHaveAttribute("aria-valuetext", "50 U");
+    elementOf(maximumSlider(), HTMLElement).focus();
+    await userEvent.keyboard("{End}");
+    await expect.element(selected("window")).toMatchTextContent(/^\[0\]$/);
+    await maximumInput().fill("80");
+    await expect.element(selected("window")).toMatchTextContent(/^\[0,80\]$/);
+  });
+
+  it("keeps the number of a saved window that stands at the far end", async () => {
+    await render(Harness, { observedMax: 60, initialWindow: [10, 70] });
+    await expect.element(maximumSlider()).toHaveAttribute("aria-valuemax", "70");
+    await minimumInput().fill("20");
+    await expect.element(selected("window")).toMatchTextContent(/^\[20,70\]$/);
+  });
+
+  it("keeps the lower handle in reach when no loaded day is above it", async () => {
+    await render(Harness, { observedMax: 40, initialWindow: [50] });
+    await expect.element(minimumSlider()).toHaveAttribute("aria-valuenow", "50");
+    minimumSlider().element().scrollIntoView();
+    const { left, right, top, bottom } = minimumSlider().element().getBoundingClientRect();
+    expect(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)).toBe(
+      minimumSlider().element()
+    );
+    elementOf(minimumSlider(), HTMLElement).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(selected("window")).toMatchTextContent(/^\[49\.9\]$/);
+  });
+
+  it("keeps the far end of a percentage as its number", async () => {
+    await render(Harness, { metricLabel: "Time in Range", unit: "%", fixedMax: 100 });
+    await minimumInput("Time in Range").fill("70");
+    await expect.element(selected("window")).toMatchTextContent(/^\[70,100\]$/);
   });
 
   it("clears chosen colors on reset", async () => {

@@ -33,6 +33,7 @@
   import {
     glucoseScale,
     intensityScale,
+    savedFocusWindow,
     scaleFill,
     GLUCOSE_LIMITS,
     type ColorBoundary,
@@ -231,7 +232,7 @@
     saveColorPreferences((next) => {
       if (selectedMetric !== "avgGlucose" && !next[scaleKeys.range])
         next[scaleKeys.range] = [...scale.domain];
-      if (focusWindow) next[scaleKeys.band] = [...focusWindow];
+      if (focusWindow) next[scaleKeys.band] = savedFocusWindow(focusWindow);
       else delete next[scaleKeys.band];
     });
   }

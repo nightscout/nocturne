@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getGlucoseHeatmapFill } from "@nocturne/charts/core";
 import {
   addColorBoundary,
+  drawnWindow,
   insertSliderSteps,
   isOutsideWindow,
   intensityScale,
@@ -12,6 +13,8 @@ import {
   rampValue,
   resolveColorBoundaries,
   resolveColorFocusRange,
+  resolveFocusWindow,
+  savedFocusWindow,
   scaleColor,
   scaleFill,
   scaleGradient,
@@ -54,6 +57,26 @@ describe("resolveColorFocusRange", () => {
   it.each([[[]], [[1]], [[70, 10]], [[10, 10]], [[-1, 10]], [[0, 101]], [[NaN, 1]], ["10,70"]])(
     "rejects %j",
     (candidate) => expect(resolveColorFocusRange(candidate, [0, 100])).toBeNull()
+  );
+});
+
+describe("resolveFocusWindow", () => {
+  it("reads a low end alone as a window without an upper limit, and writes it back", () => {
+    const window = resolveFocusWindow([10], [0, Infinity])!;
+    expect(window).toEqual([10, Infinity]);
+    expect(savedFocusWindow(window)).toEqual([10]);
+    expect(savedFocusWindow([10, 70])).toEqual([10, 70]);
+    expect(resolveFocusWindow([10, 70], [0, Infinity])).toEqual([10, 70]);
+  });
+
+  it("reads a low end alone only where the metric has no maximum", () => {
+    expect(resolveFocusWindow([10], [0, 100])).toBeNull();
+    expect(resolveFocusWindow([70], [40, 350])).toBeNull();
+  });
+
+  it.each([[[-1]], [[NaN]], [[null]], [["10"]], [[]], [[10, null]], [[10, Infinity]], [10]])(
+    "rejects %j",
+    (candidate) => expect(resolveFocusWindow(candidate, [0, Infinity])).toBeNull()
   );
 });
 
@@ -310,6 +333,35 @@ describe("intensityScale", () => {
       10, 20,
     ]);
     expect(intensityScale("--insulin", [0, Infinity], 50, null, null, 90).domain).toEqual([0, 50]);
+  });
+
+  it("dims no larger day under a window without an upper limit, in the color of the range's end", () => {
+    const scale = intensityScale("--insulin", [0, Infinity], 90, [10], null, 90, {}, [0, 60]);
+    expect(scale.axis).toEqual([0, 90]);
+    expect(drawnWindow(scale)).toEqual([10, 90]);
+    expect(scaleFill(90, scale)).toBe(scaleFill(60, scale));
+    expect(scaleFill(90, scale)).toBe("var(--insulin)");
+    expect(isOutsideWindow(5, scale)).toBe(true);
+  });
+
+  it("dims a larger day under a window saved with a number", () => {
+    const scale = intensityScale("--insulin", [0, Infinity], 90, [10, 60], null, 90, {}, [0, 60]);
+    expect(isOutsideWindow(90, scale)).toBe(true);
+    expect(drawnWindow(scale)).toEqual([10, 60]);
+  });
+
+  it("spans the ramp up to the largest day under a window without an upper limit or a range", () => {
+    const scale = (window: number[]) =>
+      intensityScale("--insulin", [0, Infinity], 50, window, null, 90);
+    expect(scale([10]).domain).toEqual([10, 50]);
+    expect(scale([80]).domain).toEqual([0, 50]);
+    expect(scale([80]).axis).toEqual([0, 80]);
+    expect(isOutsideWindow(50, scale([80]))).toBe(true);
+  });
+
+  it("adds a boundary under a window without an upper limit", () => {
+    const scale = intensityScale("--insulin", [0, Infinity], 90, [10], null, 90, {}, [0, 60]);
+    expect(addColorBoundary(scale)!.map((b) => b.value)).toEqual([35]);
   });
 
   it("adds a boundary on the color range when the window lies outside it", () => {

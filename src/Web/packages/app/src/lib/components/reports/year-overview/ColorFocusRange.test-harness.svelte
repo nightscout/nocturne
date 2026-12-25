@@ -4,6 +4,7 @@
   import {
     glucoseScale,
     intensityScale,
+    savedFocusWindow,
     GLUCOSE_LIMITS,
     type ColorBoundary,
     type ColorEnds,
@@ -22,7 +23,7 @@
     glucose = false,
     units = "mg/dl",
   }: {
-    initialWindow?: Range | null;
+    initialWindow?: number[] | null;
     initialRange?: Range | null;
     initialBoundaries?: ColorBoundary[] | null;
     observedMax?: number;
@@ -33,7 +34,7 @@
     units?: GlucoseUnits;
   } = $props();
 
-  let focusWindow = $state<Range | null>(untrack(() => initialWindow));
+  let focusWindow = $state<number[] | null>(untrack(() => initialWindow));
   let colorRange = $state<Range | null>(untrack(() => initialRange));
   let boundaries = $state<ColorBoundary[] | null>(untrack(() => initialBoundaries));
   let ends = $state<ColorEnds>({});
@@ -64,7 +65,7 @@
   {unit}
   onWindowChange={(next) => {
     if (!glucose && !colorRange) colorRange = [...scale.domain];
-    focusWindow = next;
+    focusWindow = next && savedFocusWindow(next);
   }}
   onRangeChange={(next) => (colorRange = next)}
   onBoundariesChange={(next) => (boundaries = next)}

@@ -8,6 +8,7 @@ namespace Nocturne.Core.Models.Configuration;
 /// metric's color ramp, and the colors chosen for the ramp's low and high ends. A color is
 /// <c>#rrggbb</c>; an unset one keeps the theme color. The color range places the ramp's low
 /// and high ends apart from the focus window, so dimming and coloring are set independently.
+/// The window of a dose or carb metric may hold its low end alone: it then has no upper limit.
 /// </summary>
 public partial class YearOverviewColorPreferences
 {
@@ -70,7 +71,8 @@ public partial class YearOverviewColorPreferences
                 return $"yearOverviewColors.{metric}Colors: invalid_color";
             }
 
-            if (!IsRangeOrUnset(band, min, max))
+            var openEnded = band is [var from] && double.IsPositiveInfinity(max) && double.IsFinite(from) && from >= min;
+            if (!openEnded && !IsRangeOrUnset(band, min, max))
             {
                 return $"yearOverviewColors.{metric}Band: invalid_color_range";
             }

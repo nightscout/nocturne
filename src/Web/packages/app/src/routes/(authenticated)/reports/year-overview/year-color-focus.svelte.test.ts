@@ -281,6 +281,28 @@ describe("year overview page color focus integration", () => {
     await expect.element(cell("2026-01-01")).toMatchTextContent(insulinAt("96.00"));
   });
 
+  it("does not dim a larger day that loads after the window was set with its upper handle at the far end", async () => {
+    yearOverviewMocks.years.mockResolvedValue({ years: [2026, 2025], availableDataSources: [] });
+    const olderYear = Promise.withResolvers<{ days: DailySummaryDay[] }>();
+    yearOverviewMocks.days.mockImplementation(({ year }) =>
+      year === 2026
+        ? Promise.resolve({ days: [day("2026-01-01", 5), day("2026-01-02", 60)] })
+        : olderYear.promise
+    );
+    await render(YearOverviewPage);
+    await expect.element(cell("2026-01-01")).toBeInTheDocument();
+    await selectMetric("TDD");
+    await minimum().fill("10");
+    expect(stored()).toEqual({ tddBand: [10], tddColorRange: [0, 60] });
+    await vi.waitFor(() => expect(observedYears.has(2025)).toBe(true));
+    observedYears.get(2025)!();
+    olderYear.resolve({ days: [day("2025-01-01", 90)] });
+    await expect.element(cell("2025-01-01")).toMatchTextContent(/^var\(--insulin\)$/);
+    await expect.element(cell("2026-01-02")).toMatchTextContent(/^var\(--insulin\)$/);
+    await expect.element(cell("2026-01-01")).toMatchTextContent("10%, transparent)");
+    await expect.element(maximum()).toHaveValue(90);
+  });
+
   it("dims values outside the window without treating missing readings as zero", async () => {
     yearOverviewMocks.days.mockResolvedValue({
       days: [
