@@ -27,7 +27,9 @@
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::enums::{CmpOp, CompositeOp, GlucoseBucket, LimitFact, TrendBucket, WindowExtreme};
+use crate::enums::{
+    CmpOp, CompositeOp, GlucoseBucket, LimitFact, TrendBucket, WindowExtreme, WireEnum,
+};
 use crate::model::{ConditionKind, Container, Node, Payload, Tally, parse_payload};
 
 /// A rule's low/high classification.
@@ -57,13 +59,20 @@ impl ScopeClass {
 /// scoped mute never silences a rule it cannot classify.
 #[must_use]
 pub fn classify(condition_type: &str, condition_params: &Value) -> ScopeClass {
-    sides(condition_type, condition_params).resolve()
+    let mut acc = Acc::default();
+    if let Some(root) = parse(condition_type, condition_params) {
+        acc.undirected = !needs_a_level(&root);
+        walk(&root, false, &mut acc);
+    }
+    acc.resolve()
 }
 
 /// What the rule has conditions on, whatever its class: an `undirected` rule
 /// can alert on a low beside what makes it undirected ("below 70, or a fast
 /// fall"), although no mute of lows silences it. A condition under a `not`
-/// counts for nothing.
+/// counts as what it says the other way round: "not above 70" alerts on a low,
+/// as "70 or below" does. That side does not count where the rest of the rule
+/// leaves no room for it: "above 180 and not above 250" is a high alert only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AlertsOn {
     pub low: bool,
@@ -86,32 +95,65 @@ impl AlertsOn {
         .collect()
     }
 
-    fn level(&mut self, side: Option<Side>) {
-        self.low |= side == Some(Side::Low);
-        self.high |= side == Some(Side::High);
+    fn level(side: Option<Side>) -> Self {
+        Self {
+            low: side == Some(Side::Low),
+            high: side == Some(Side::High),
+            ..Self::default()
+        }
     }
 
-    fn movement(&mut self, side: Option<Side>) {
-        self.fall |= side == Some(Side::Low);
-        self.rise |= side == Some(Side::High);
+    fn movement(side: Option<Side>) -> Self {
+        Self {
+            fall: side == Some(Side::Low),
+            rise: side == Some(Side::High),
+            ..Self::default()
+        }
+    }
+
+    fn or(self, other: Self) -> Self {
+        Self {
+            low: self.low || other.low,
+            high: self.high || other.high,
+            fall: self.fall || other.fall,
+            rise: self.rise || other.rise,
+        }
+    }
+
+    fn without(self, other: Self) -> Self {
+        Self {
+            low: self.low && !other.low,
+            high: self.high && !other.high,
+            fall: self.fall && !other.fall,
+            rise: self.rise && !other.rise,
+        }
+    }
+
+    /// The sides that cannot hold together with a condition that needs `self`.
+    fn ruled_out(self) -> Self {
+        Self {
+            low: self.high && !self.low,
+            high: self.low && !self.high,
+            fall: self.rise && !self.fall,
+            rise: self.fall && !self.rise,
+        }
     }
 }
 
 #[must_use]
 pub fn alerts_on(condition_type: &str, condition_params: &Value) -> AlertsOn {
-    sides(condition_type, condition_params).on
+    parse(condition_type, condition_params).map_or_else(AlertsOn::default, |root| {
+        Part {
+            node: &root,
+            negated: false,
+        }
+        .alerts_on(AlertsOn::default())
+    })
 }
 
-fn sides(condition_type: &str, condition_params: &Value) -> Acc {
-    let mut acc = Acc::default();
-    if let Some(kind) = ConditionKind::from_wire(condition_type)
-        && let Ok(payload) = parse_payload(kind, condition_params)
-    {
-        let root = Node::from(payload);
-        acc.undirected = !needs_a_level(&root);
-        walk(&root, false, &mut acc);
-    }
-    acc
+fn parse(condition_type: &str, condition_params: &Value) -> Option<Node> {
+    let kind = ConditionKind::from_wire(condition_type)?;
+    parse_payload(kind, condition_params).ok().map(Node::from)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -120,31 +162,174 @@ enum Side {
     High,
 }
 
+impl Side {
+    fn other(self) -> Self {
+        match self {
+            Self::Low => Self::High,
+            Self::High => Self::Low,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Acc {
     low: bool,
     high: bool,
     undirected: bool,
-    on: AlertsOn,
+}
+
+/// A node of the tree, and whether it is under an odd number of `not`s.
+#[derive(Clone, Copy)]
+struct Part<'a> {
+    node: &'a Node,
+    negated: bool,
+}
+
+impl<'a> Part<'a> {
+    /// `ruled_out`: the sides that the conditions beside this one leave no room for. They take a side
+    /// only from a condition under a `not`.
+    fn alerts_on(self, ruled_out: AlertsOn) -> AlertsOn {
+        let mut all = Vec::new();
+        self.conjuncts(&mut all);
+        if let [only] = all[..] {
+            return match only.children() {
+                Some(any) => any.into_iter().fold(AlertsOn::default(), |on, part| {
+                    on.or(part.alerts_on(ruled_out))
+                }),
+                None if only.negated => only.sides().without(ruled_out),
+                None => only.sides(),
+            };
+        }
+        all.iter()
+            .enumerate()
+            .fold(AlertsOn::default(), |on, (i, part)| {
+                let ruled_out = all
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, _)| j != i)
+                    .fold(ruled_out, |out, (_, beside)| {
+                        out.or(beside.needs().ruled_out())
+                    });
+                on.or(part.alerts_on(ruled_out))
+            })
+    }
+
+    /// The parts that must all hold for this one to hold. "Not (a or b)" is "not a and not b".
+    fn conjuncts(self, into: &mut Vec<Self>) {
+        let all = match self.node.payload() {
+            Payload::Not(_) => true,
+            Payload::Sustained(_) => !self.negated,
+            Payload::Composite(p) => (p.operator == CompositeOp::And) != self.negated,
+            _ => false,
+        };
+        match self.children() {
+            Some(children) if all => children.into_iter().for_each(|part| part.conjuncts(into)),
+            _ => into.push(self),
+        }
+    }
+
+    fn children(self) -> Option<Vec<Self>> {
+        let container = self.node.container()?;
+        let negated = self.negated != matches!(container, Container::Not(_));
+        Some(
+            container
+                .children()
+                .map(|node| Self { node, negated })
+                .collect(),
+        )
+    }
+
+    /// The sides one of which this part needs to hold, none if it can hold without any.
+    fn needs(self) -> AlertsOn {
+        match self.node.payload() {
+            // "Not above 70 for 15 minutes" holds during the first 15 minutes above 70.
+            Payload::Sustained(_) => AlertsOn::default(),
+            Payload::Composite(_) => {
+                let needs: Vec<_> = self
+                    .children()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|part| {
+                        let mut all = Vec::new();
+                        part.conjuncts(&mut all);
+                        all.into_iter()
+                            .fold(AlertsOn::default(), |on, part| on.or(part.needs()))
+                    })
+                    .collect();
+                let any = needs
+                    .iter()
+                    .fold(AlertsOn::default(), |on, &part| on.or(part));
+                AlertsOn {
+                    low: any.low && needs.iter().all(|n| n.low || n.high),
+                    high: any.high && needs.iter().all(|n| n.low || n.high),
+                    fall: any.fall && needs.iter().all(|n| n.fall || n.rise),
+                    rise: any.rise && needs.iter().all(|n| n.fall || n.rise),
+                }
+            }
+            Payload::GlucoseBucket(p)
+                if self.buckets(&p.buckets).any(|b| bucket_side(b).is_none()) =>
+            {
+                AlertsOn::default()
+            }
+            _ => self.sides(),
+        }
+    }
+
+    /// The sides of a leaf.
+    fn sides(self) -> AlertsOn {
+        let operator = |operator| self.operator(operator).and_then(operator_side);
+        match self.node.payload() {
+            Payload::Threshold(p) => AlertsOn::level(operator(p.operator)),
+            Payload::RateOfChange(p) => AlertsOn::movement(operator(p.operator)),
+            Payload::GlucoseChange(p) => AlertsOn::movement(operator(p.operator)),
+            Payload::Trend(p) => AlertsOn::movement(
+                trend_side(p.bucket).map(|side| if self.negated { side.other() } else { side }),
+            ),
+            Payload::Predicted(p) if is_relative(self.node) => {
+                AlertsOn::movement(operator(p.operator))
+            }
+            Payload::Predicted(p) => AlertsOn::level(operator(p.operator)),
+            Payload::GlucoseBucket(p) => self
+                .buckets(&p.buckets)
+                .fold(AlertsOn::default(), |on, bucket| {
+                    on.or(AlertsOn::level(bucket_side(bucket)))
+                }),
+            Payload::GlucoseExtreme(p) => AlertsOn::level(
+                self.operator(p.operator)
+                    .and_then(|operator| extreme_side(p.of, operator)),
+            ),
+            // Under a `not`, "no reading below 70" needs one.
+            Payload::GlucoseCount(p) if holds_at_none(&p.count) == self.negated => {
+                AlertsOn::level(operator_side(p.reading.operator))
+            }
+            _ => AlertsOn::default(),
+        }
+    }
+
+    /// The operator a leaf compares with once its `not`s are resolved, `None` for "not equal".
+    fn operator(self, operator: CmpOp) -> Option<CmpOp> {
+        if !self.negated {
+            return Some(operator);
+        }
+        match operator {
+            CmpOp::Lt => Some(CmpOp::Ge),
+            CmpOp::Le => Some(CmpOp::Gt),
+            CmpOp::Gt => Some(CmpOp::Le),
+            CmpOp::Ge => Some(CmpOp::Lt),
+            CmpOp::Eq => None,
+        }
+    }
+
+    /// The buckets a leaf holds in once its `not`s are resolved.
+    fn buckets(self, named: &'a [GlucoseBucket]) -> impl Iterator<Item = GlucoseBucket> + 'a {
+        GlucoseBucket::ALL
+            .iter()
+            .copied()
+            .filter(move |bucket| named.contains(bucket) != self.negated)
+    }
 }
 
 impl Acc {
-    /// Marks a leaf that says where glucose is.
-    fn mark_level(&mut self, side: Option<Side>, under_not: bool) {
-        if !under_not {
-            self.on.level(side);
-        }
-        self.mark(side, under_not);
-    }
-
-    /// Marks a leaf that says how glucose moves.
-    fn mark_movement(&mut self, side: Option<Side>, under_not: bool) {
-        if !under_not {
-            self.on.movement(side);
-        }
-        self.mark(side, under_not);
-    }
-
     fn mark(&mut self, side: Option<Side>, under_not: bool) {
         match side {
             None => {}
@@ -173,27 +358,26 @@ fn walk(node: &Node, under_not: bool, acc: &mut Acc) {
         return;
     }
     match node.payload() {
-        Payload::Threshold(p) => acc.mark_level(operator_side(p.operator), under_not),
-        Payload::RateOfChange(p) => {
-            acc.mark_movement(operator_side(p.operator), under_not);
-        }
-        Payload::GlucoseChange(p) if !under_not => acc.on.movement(operator_side(p.operator)),
-        Payload::Trend(p) if !under_not => acc.on.movement(trend_side(p.bucket)),
-        Payload::Predicted(p) if is_relative(node) => {
-            acc.mark_movement(operator_side(p.operator), under_not);
-        }
-        Payload::Predicted(p) => acc.mark_level(operator_side(p.operator), under_not),
+        Payload::Threshold(p) => acc.mark(operator_side(p.operator), under_not),
+        Payload::RateOfChange(p) => acc.mark(operator_side(p.operator), under_not),
+        Payload::Predicted(p) => acc.mark(operator_side(p.operator), under_not),
         Payload::GlucoseBucket(p) => {
             for &bucket in &p.buckets {
-                acc.mark_level(bucket_side(bucket), under_not);
+                acc.mark(bucket_side(bucket), under_not);
             }
         }
-        Payload::GlucoseExtreme(p) => acc.mark_level(extreme_side(p.of, p.operator), under_not),
+        Payload::GlucoseExtreme(p) => acc.mark(extreme_side(p.of, p.operator), under_not),
         Payload::GlucoseCount(p) if needs_a_level(node) => {
-            acc.mark_level(operator_side(p.reading.operator), under_not);
+            acc.mark(operator_side(p.reading.operator), under_not);
         }
         _ => {}
     }
+}
+
+/// Whether the tally holds with no such reading in the window.
+fn holds_at_none(tally: &Tally) -> bool {
+    let (Tally::Count(tally) | Tally::Percent(tally)) = tally;
+    tally.operator.apply(Decimal::ZERO, tally.value)
 }
 
 fn is_relative(node: &Node) -> bool {
@@ -215,9 +399,7 @@ fn needs_a_level(node: &Node) -> bool {
         Payload::GlucoseExtreme(p) => extreme_side(p.of, p.operator).is_some(),
         // "None below 70" says there was no low: only a tally that zero fails needs one.
         Payload::GlucoseCount(p) => {
-            let (Tally::Count(tally) | Tally::Percent(tally)) = &p.count;
-            operator_side(p.reading.operator).is_some()
-                && !tally.operator.apply(Decimal::ZERO, tally.value)
+            operator_side(p.reading.operator).is_some() && !holds_at_none(&p.count)
         }
         _ => false,
     }
@@ -450,7 +632,7 @@ mod tests {
         let or = |conditions: Vec<Value>| composite("or", conditions);
         let and = |conditions: Vec<Value>| json!({ "type": "composite", "composite": composite("and", conditions) });
         let trend = |bucket: &str| json!({ "type": "trend", "trend": { "bucket": bucket } });
-        let cases: [(Value, &[&str]); 17] = [
+        let cases: [(Value, &[&str]); 16] = [
             (or(vec![threshold("<")]), &["low"]),
             (or(vec![threshold(">")]), &["high"]),
             (or(vec![threshold("==")]), &[]),
@@ -473,15 +655,6 @@ mod tests {
                 &["high", "fall"],
             ),
             (
-                or(vec![
-                    not(threshold("<")),
-                    not(rate("<")),
-                    not(change(">")),
-                    not(trend("falling")),
-                ]),
-                &[],
-            ),
-            (
                 or(vec![and(vec![threshold("<"), relative("<")])]),
                 &["low", "fall"],
             ),
@@ -491,6 +664,163 @@ mod tests {
             assert_eq!(alerts_on("composite", &params).wire(), expected, "{params}");
         }
         assert_eq!(alerts_on("teleport", &json!({})), AlertsOn::default());
+    }
+
+    /// "Not above 70" is "70 or below", so a low fires it.
+    #[test]
+    fn a_condition_under_a_not_alerts_on_what_it_says_the_other_way_round() {
+        let sustained = |child: Value| json!({ "type": "sustained", "sustained": { "minutes": 5, "child": child } });
+        let trend = |bucket: &str| json!({ "type": "trend", "trend": { "bucket": bucket } });
+        let buckets = |buckets: &[&str]| json!({ "type": "glucose_bucket", "glucose_bucket": { "buckets": buckets } });
+        let low_readings = |tally: &str, value: u32| {
+            json!({ "type": "glucose_count", "glucose_count": {
+                "reading": { "operator": "<", "value": 70 },
+                "window_minutes": 30,
+                "count": { "operator": tally, "value": value }
+            } })
+        };
+        let cases: [(Value, &[&str]); 26] = [
+            (threshold(">"), &["low"]),
+            (threshold(">="), &["low"]),
+            (threshold("<"), &["high"]),
+            (threshold("<="), &["high"]),
+            (threshold("=="), &[]),
+            (sustained(threshold(">")), &["low"]),
+            (sustained(not(threshold(">"))), &["high"]),
+            (not(threshold(">")), &["high"]),
+            (not(threshold("<")), &["low"]),
+            (not(not(threshold(">"))), &["low"]),
+            (rate(">"), &["fall"]),
+            (rate("<"), &["rise"]),
+            (relative(">"), &["fall"]),
+            (change("<"), &["rise"]),
+            (change(">"), &["fall"]),
+            (trend("rising_fast"), &["fall"]),
+            (trend("falling"), &["rise"]),
+            (trend("flat"), &[]),
+            (buckets(&["low", "very_low"]), &["high"]),
+            (
+                buckets(&["tight_range", "in_range", "high", "very_high"]),
+                &["low"],
+            ),
+            (buckets(&["tight_range", "in_range"]), &["low", "high"]),
+            (extreme_leaf("min", ">"), &["low"]),
+            (extreme_leaf("max", "<"), &["high"]),
+            (extreme_leaf("min", "<"), &[]),
+            (low_readings("<", 1), &["low"]),
+            (low_readings(">=", 3), &[]),
+        ];
+        for (child, expected) in cases {
+            let params = json!({ "schema_version": 2, "child": child });
+            assert_eq!(alerts_on("not", &params).wire(), expected, "not {child}");
+            assert_eq!(
+                classify("not", &params),
+                ScopeClass::Undirected,
+                "not {child}"
+            );
+        }
+    }
+
+    /// Counting "above 180 and not above 250" as a low alert would hide that no low alert is on.
+    #[test]
+    fn a_condition_under_a_not_does_not_count_where_the_rest_of_the_rule_leaves_no_room_for_it() {
+        let group = |operator: &str, conditions: Vec<Value>| json!({ "type": "composite", "composite": composite(operator, conditions) });
+        let sustained = |child: Value| json!({ "type": "sustained", "sustained": { "minutes": 5, "child": child } });
+        let trend = |bucket: &str| json!({ "type": "trend", "trend": { "bucket": bucket } });
+        let bucket = |bucket: &str| json!({ "type": "glucose_bucket", "glucose_bucket": { "buckets": [bucket] } });
+        let iob = json!({ "type": "iob", "iob": { "operator": ">", "value": 1 } });
+        let (high, not_high, low, not_low) = (
+            threshold(">"),
+            not(threshold(">")),
+            threshold("<"),
+            not(threshold("<")),
+        );
+        let cases: Vec<(Value, &[&str])> = vec![
+            (
+                group("and", vec![high.clone(), not_high.clone()]),
+                &["high"],
+            ),
+            (group("and", vec![low.clone(), not_low.clone()]), &["low"]),
+            (
+                group("and", vec![bucket("high"), not(bucket("very_high"))]),
+                &["high"],
+            ),
+            (
+                group("and", vec![sustained(high.clone()), not_high.clone()]),
+                &["high"],
+            ),
+            (
+                group(
+                    "and",
+                    vec![
+                        group("and", vec![high.clone(), iob.clone()]),
+                        not_high.clone(),
+                    ],
+                ),
+                &["high"],
+            ),
+            (
+                group(
+                    "and",
+                    vec![
+                        high.clone(),
+                        group("or", vec![not_high.clone(), iob.clone()]),
+                    ],
+                ),
+                &["high"],
+            ),
+            (
+                group(
+                    "and",
+                    vec![
+                        group("or", vec![high.clone(), bucket("high")]),
+                        not_high.clone(),
+                    ],
+                ),
+                &["high"],
+            ),
+            (
+                group("and", vec![trend("falling"), not(trend("falling_fast"))]),
+                &["fall"],
+            ),
+            // In range.
+            (group("and", vec![not_high.clone(), not_low.clone()]), &[]),
+            (not(group("or", vec![high.clone(), low.clone()])), &[]),
+            // There is room for a low.
+            (group("and", vec![iob.clone(), not_high.clone()]), &["low"]),
+            (group("and", vec![low.clone(), not_high.clone()]), &["low"]),
+            (
+                group("or", vec![high.clone(), not_high.clone()]),
+                &["low", "high"],
+            ),
+            (
+                not(group("and", vec![high.clone(), low.clone()])),
+                &["low", "high"],
+            ),
+            (
+                group(
+                    "and",
+                    vec![group("or", vec![high.clone(), iob]), not_high.clone()],
+                ),
+                &["low", "high"],
+            ),
+            (
+                group("and", vec![not(sustained(low.clone())), not_high.clone()]),
+                &["low"],
+            ),
+            (
+                group("and", vec![trend("rising"), not_high]),
+                &["low", "rise"],
+            ),
+        ];
+        for (node, expected) in cases {
+            let params = json!({
+                "schema_version": 2,
+                "operator": "and",
+                "conditions": [node]
+            });
+            assert_eq!(alerts_on("composite", &params).wire(), expected, "{params}");
+        }
     }
 
     #[test]

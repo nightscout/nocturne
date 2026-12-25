@@ -778,8 +778,11 @@ by an `or` whose every child does, and by a `sustained` whose child does. A leaf
 
 **What a rule alerts on.** An `undirected` rule can still alert on a low: "below 70, or down more than
 30 in 15 minutes". Beside the class the engine lists what the rule has conditions on (`alerts_on`),
-from each leaf not under a `not`: `low` and `high` from a leaf that says where glucose is, `fall` and
-`rise` from one that says how it moves, a `trend` among them. The backend reads this, not the class:
+from each leaf: `low` and `high` from a leaf that says where glucose is, `fall` and `rise` from one that
+says how it moves, a `trend` among them. Under an odd number of `not`s a leaf counts as what it says the
+other way round: "not above 70" is "70 or below" and alerts on a `low`, and "not in range" alerts on both. That side
+does not count where a condition that must hold beside it leaves no room for it: "above 180 and not above
+250" alerts on a `high` only. The backend reads this, not the class:
 
 - a rule that alerts on a `low` counts as a low alert, where it warns that no alert is on for lows and
   where it asks an urgent low for a channel off Nocturne Relay;
