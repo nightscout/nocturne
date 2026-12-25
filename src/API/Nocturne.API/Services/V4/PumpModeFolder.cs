@@ -267,6 +267,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                 if (limit >= span.EndTimestamp)
                     continue;
                 span.EndTimestamp = limit;
+                span.MarkExpired();
                 spans.Change(span);
                 owners.TryAdd(span, late.CorrelationId ?? Guid.Empty);
             }
