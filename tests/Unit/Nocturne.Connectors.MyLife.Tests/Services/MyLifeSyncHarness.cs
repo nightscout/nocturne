@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -68,12 +69,21 @@ internal static class MyLifeSyncHarness
 /// <summary>
 /// Stubs the MyLife SOAP endpoints, routing by SOAPAction. Returns a valid location, login, and
 /// single-patient list; events and pump-settings return no result element so the sync completes
-/// with no data (and never reaches the archive-decryption path).
+/// with no data (and never reaches the archive-decryption path), unless <see cref="Answers"/> holds another body.
 /// </summary>
 internal sealed class SoapStubHandler(
     bool loginSucceeds, HttpStatusCode syncStatus = HttpStatusCode.OK) : HttpMessageHandler
 {
-    protected override Task<HttpResponseMessage> SendAsync(
+    /// <summary>The key of the pump settings in <see cref="Answers"/>.</summary>
+    public const string PumpSettings = "pump-settings";
+
+    /// <summary>The body to answer a month (yyyyMM) or the <see cref="PumpSettings"/> with.</summary>
+    public Dictionary<string, string> Answers { get; } = [];
+
+    /// <summary>The months asked for, in order.</summary>
+    public List<string> Asked { get; } = [];
+
+    protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var action = request.Headers.TryGetValues("SOAPAction", out var values)
@@ -81,10 +91,21 @@ internal sealed class SoapStubHandler(
             : string.Empty;
 
         var (status, body) = Respond(action);
-        return Task.FromResult(new HttpResponseMessage(status)
+        var key = PumpSettings;
+        if (action.EndsWith("/SyncEvents", StringComparison.Ordinal))
+        {
+            var sent = XDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            key = sent.Descendants().Single(element => element.Name.LocalName == "month").Value;
+            Asked.Add(key);
+        }
+
+        if (action.Contains("SyncEvents") || action.Contains("SyncPumpSettings"))
+            body = Answers.GetValueOrDefault(key, body);
+
+        return new HttpResponseMessage(status)
         {
             Content = new StringContent(body, Encoding.UTF8, "text/xml")
-        });
+        };
     }
 
     private (HttpStatusCode Status, string Body) Respond(string action)
@@ -107,7 +128,7 @@ internal sealed class SoapStubHandler(
             "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body/></s:Envelope>");
     }
 
-    private static string Envelope(string element, string innerJson) =>
+    public static string Envelope(string element, string innerJson) =>
         "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body>"
         + $"<{element}>{innerJson}</{element}></s:Body></s:Envelope>";
 }

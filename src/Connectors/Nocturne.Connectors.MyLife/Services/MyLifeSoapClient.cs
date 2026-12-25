@@ -141,7 +141,7 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
 
         if (string.IsNullOrWhiteSpace(response)) return null;
 
-        return ExtractSoapResult(response, "SyncEventsResult");
+        return ReadSoapResult(response, "SyncEventsResult");
     }
 
     public async Task<string?> SyncPumpSettingsAsync(
@@ -172,7 +172,7 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
 
         if (string.IsNullOrWhiteSpace(response)) return null;
 
-        return ExtractSoapResult(response, "SyncPumpSettingsResult");
+        return ReadSoapResult(response, "SyncPumpSettingsResult");
     }
 
     private async Task<string> PostSoapAsync(
@@ -221,6 +221,29 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
             logger.LogWarning(ex, "Failed to parse SOAP XML response for element {ElementName}", elementName);
             return null;
         }
+    }
+
+    /// <summary>The text of the result element, or null when the envelope has none: mylife holds nothing to send.</summary>
+    /// <exception cref="InvalidDataException">The answer is no SOAP envelope, or is a SOAP fault.</exception>
+    private static string? ReadSoapResult(string xml, string elementName)
+    {
+        XElement? envelope;
+        try
+        {
+            envelope = XDocument.Parse(xml).Root;
+        }
+        catch (XmlException ex)
+        {
+            throw new InvalidDataException("it is not XML", ex);
+        }
+
+        if (envelope?.Name.LocalName != "Envelope")
+            throw new InvalidDataException("it is not a SOAP envelope");
+
+        if (envelope.Elements().Elements().Any(element => element.Name.LocalName == "Fault"))
+            throw new InvalidDataException("it is a SOAP fault");
+
+        return envelope.Descendants().FirstOrDefault(element => element.Name.LocalName == elementName)?.Value;
     }
 
     private static string CombineUrl(string serviceUrl, string path)

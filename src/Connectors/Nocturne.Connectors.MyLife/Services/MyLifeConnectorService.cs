@@ -155,7 +155,8 @@ public class MyLifeConnectorService(
                 overallSince,
                 until,
                 cancellationToken);
-            await foreach (var (batch, earlier, later, laterFailed) in WithNeighboursAsync(months, cancellationToken))
+            await foreach (var (batch, earlier, later, earlierUnread, laterUnread) in WithNeighboursAsync(
+                months, request.From, result, cancellationToken))
             {
                 // SensorGlucose — filter by glucose since, publish inline (needs stamping)
                 if (needGlucose)
@@ -206,8 +207,8 @@ public class MyLifeConnectorService(
                             ? MealEvents.ToDecide(
                                 batch.Events, earlier, later,
                                 ev => InRange(ev, treatmentSinceTicks) || Deletes(ev, treatmentSinceTicks),
-                                Ticks(MonthOf(overallSince)),
-                                Ticks((laterFailed ? MonthOf(batch) : MonthOf(until)).AddMonths(1)))
+                                Ticks(earlierUnread ? MonthOf(batch) : MonthOf(overallSince)),
+                                Ticks((laterUnread ? MonthOf(batch) : MonthOf(until)).AddMonths(1)))
                             : [];
                         var meals = eventProcessor.MapRecords(
                             [.. mealEvents.Where(ev => ev.EventDateTime <= endTicks)], treatmentContext);
@@ -424,32 +425,52 @@ public class MyLifeConnectorService(
 
     /// <summary>
     ///     Each month with the months read before and after it. A month is handed on before the failure of the next one
-    ///     is thrown, so what was read of it is stored.
+    ///     is thrown, so what was read of it is stored. A month that cannot be read is such a failure, so that the next
+    ///     sync asks for it again. But one that ends before the <paramref name="from"/> a person gave is recorded on
+    ///     <paramref name="result"/> and passed over: that start is the way past a month that stays broken.
     /// </summary>
-    private static async IAsyncEnumerable<(MyLifeMonthBatch Month, IReadOnlyList<MyLifeEvent> Earlier, IReadOnlyList<MyLifeEvent> Later, bool LaterFailed)>
+    private async IAsyncEnumerable<(MyLifeMonthBatch Month, IReadOnlyList<MyLifeEvent> Earlier, IReadOnlyList<MyLifeEvent> Later, bool EarlierUnread, bool LaterUnread)>
         WithNeighboursAsync(
-            IAsyncEnumerable<MyLifeMonthBatch> months, [EnumeratorCancellation] CancellationToken cancellationToken)
+            IAsyncEnumerable<MyLifeMonthBatch> months, DateTime? from, SyncResult result,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await using var read = months.GetAsyncEnumerator(cancellationToken);
-        IReadOnlyList<MyLifeEvent> earlier = [];
-        var month = await read.MoveNextAsync() ? read.Current : null;
+        MyLifeMonthBatch? earlier = null;
+        var month = await NextAsync();
         while (month is not null)
         {
             MyLifeMonthBatch? next = null;
             ExceptionDispatchInfo? failure = null;
             try
             {
-                next = await read.MoveNextAsync() ? read.Current : null;
+                next = await NextAsync();
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 failure = ExceptionDispatchInfo.Capture(ex);
             }
 
-            yield return (month, earlier, next?.Events ?? [], failure is not null);
+            if (month.Unreadable is null)
+                yield return (month, earlier?.Events ?? [], next?.Events ?? [],
+                    earlier?.Unreadable is not null, failure is not null || next?.Unreadable is not null);
             failure?.Throw();
-            earlier = month.Events;
+            earlier = month;
             month = next;
+        }
+
+        async Task<MyLifeMonthBatch?> NextAsync()
+        {
+            if (!await read.MoveNextAsync())
+                return null;
+
+            if (read.Current is { Unreadable: { } fault } unread)
+            {
+                if (from is not { } start || Ticks(MonthOf(unread).AddMonths(1)) > Ticks(start))
+                    throw fault;
+                RecordSyncError(result, fault);
+            }
+
+            return read.Current;
         }
     }
 
