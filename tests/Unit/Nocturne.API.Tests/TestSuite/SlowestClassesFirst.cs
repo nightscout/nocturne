@@ -32,7 +32,7 @@ public sealed class SlowestClassesFirst : ITestCollectionOrderer
         (typeof(FlagFactEvaluatorTests), 2),
         (typeof(RuntimeOpenApiDocumentTests), 2),
         (typeof(DeviceStatusDecomposerExpiredSuspensionTests), 1),
-        (typeof(DuplicateFlagWriterGuardTests), 2),
+        (typeof(DuplicateFlagWriterGuardTests), 1),
         (typeof(RollingFiguresDatasetTests), 2),
         (typeof(HiddenCopyAnnouncementTests), 1),
         (typeof(IobCobReaderTests), 2),
