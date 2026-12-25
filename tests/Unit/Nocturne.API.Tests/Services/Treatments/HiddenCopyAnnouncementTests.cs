@@ -1167,6 +1167,26 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         (await db.CarbIntakes.AsNoTracking().CountAsync(c => c.SyncIdentifier == "sync-of-the-meal")).Should().Be(1, "one row holds a sync id");
     }
 
+    /// <summary>
+    /// The v1 PUT of a meal with a <c>preBolus</c> writes through a create, which resolves the id again when it has the
+    /// shape of a row's, as the id of an upload from another Nocturne has.
+    /// </summary>
+    [Fact]
+    public async Task A_split_meal_by_the_id_of_its_upload_leaves_the_carbs_of_the_other_source()
+    {
+        await UploadAsync(Dose("Carb Correction", Pump));
+        var meal = Meal(OtherPump);
+        var key = meal.Id = MongoObjectId.FromGuid(Guid.CreateVersion7());
+        await UploadAsync(meal);
+        await ReloadAsync();
+        var sent = Resent(Meal(OtherPump), key, 10);
+        sent.PreBolus = 15;
+
+        await Service.UpdateV1TreatmentAsync(key, sent);
+
+        (await ServedAsync()).Sum(t => t.Carbs ?? 0).Should().Be(34);
+    }
+
     /// <summary>A socket update sets the fields it names in the document it read, which has no carbs.</summary>
     [Theory]
     [InlineData(true, 0)]

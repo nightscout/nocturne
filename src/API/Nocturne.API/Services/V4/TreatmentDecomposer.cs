@@ -4653,7 +4653,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     if (string.IsNullOrEmpty(meal.LegacyId))
                         unkeyedMeal = meal;
                     carbs.LegacyId = string.IsNullOrEmpty(meal.LegacyId) ? id : meal.LegacyId;
-                    if (besideHidden || !string.IsNullOrEmpty(meal.SyncIdentifier))
+                    if (!string.IsNullOrEmpty(meal.SyncIdentifier))
                         carbs.SyncIdentifier = meal.SyncIdentifier;
                     if (edit)
                         SetKey(carbs, (meal.DataSource, meal.SyncIdentifier));
