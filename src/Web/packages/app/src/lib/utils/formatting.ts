@@ -496,11 +496,12 @@ export function formatMediumDate(date: Date | string | number): string {
  * Built by ICU rather than by joining two formatted dates with a hyphen, so the parts the two share
  * are collapsed and the separator is the one the region writes.
  */
-export function formatMediumDateRange(start: Date, end: Date): string {
+export function formatMediumDateRange(start: Date, end: Date, timeZone?: string): string {
   return new Intl.DateTimeFormat(formatLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone,
   }).formatRange(start, end);
 }
 

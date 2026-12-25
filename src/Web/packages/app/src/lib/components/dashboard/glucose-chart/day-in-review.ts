@@ -1,6 +1,6 @@
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import { visibleReportCategories } from "#lib/navigation/report-navigation.svelte.js";
+import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
 import { reportDay } from "#lib/reports/report-day.js";
 
 const PATH = "/reports/day-in-review";
@@ -21,9 +21,5 @@ export function dayInReviewHref(at?: Date | number | string): string {
  */
 export function chartTimeHref(): ((time: Date | undefined) => string) | undefined {
   if (page.url.pathname === dayInReviewHref()) return undefined;
-  const offered = visibleReportCategories({
-    grantedScopes: page.data.effectivePermissions ?? [],
-    anonymous: !page.data.user,
-  }).some((category) => category.reports.some((report) => report.href === PATH));
-  return offered ? dayInReviewHref : undefined;
+  return canOpenReport(PATH, reportViewer(page.data)) ? dayInReviewHref : undefined;
 }

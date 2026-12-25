@@ -9,6 +9,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using Xunit.Abstractions;
@@ -321,6 +322,24 @@ public class RepeatedCreateIntegrationTests(ApiIntegrationTestFixture fixture, I
         var stored = (await StoredAsync("note")).Should().ContainSingle().Subject;
         stored["text"]!.GetValue<string>().Should().Be("second");
         stored["dataSource"]!.GetValue<string>().Should().Be("diary");
+    }
+
+    [Fact]
+    public async Task A_repeat_keeps_the_id_a_v3_edit_stored_the_record_under()
+    {
+        var id = Guid.NewGuid();
+        var served = MongoObjectId.FromGuid(id);
+        await OkAsync(await SendAsync(AuthenticatedClient, "bolus", Body("bolus", id)));
+        await OkAsync(await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{served}", new { insulin = 4.5 }));
+        await using var conn = await OpenPostgresAsync();
+        Task<string?> LegacyIdAsync() =>
+            conn.ScalarInTenantAsync<string?>("SELECT legacy_id FROM boluses WHERE id = @key", id);
+        (await LegacyIdAsync()).Should().Be(served);
+
+        await OkAsync(await SendAsync(AuthenticatedClient, "bolus", Body("bolus", id, second: true)));
+
+        AssertHolds("bolus", (await StoredAsync("bolus")).Should().ContainSingle().Subject, Kinds["bolus"].Second);
+        (await LegacyIdAsync()).Should().Be(served);
     }
 
     [Fact]

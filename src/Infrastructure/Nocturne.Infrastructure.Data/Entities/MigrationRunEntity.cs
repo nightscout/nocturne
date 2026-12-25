@@ -102,7 +102,8 @@ public class MigrationRunEntity
 
     /// <summary>
     /// Per-collection outcome for the run: a JSON array of
-    /// <c>{ collectionName, totalDocuments, documentsMigrated, documentsFailed, isComplete, failureReason, skippedReason }</c>.
+    /// <c>{ collectionName, totalDocuments, documentsMigrated, documentsFailed, isComplete, failureCause, skipCause }</c>,
+    /// as the migration job writes it. An older run holds <c>failureReason</c> and <c>skippedReason</c> instead of the causes.
     /// The two count columns above cover entries and treatments only.
     /// </summary>
     [Column("collection_outcomes", TypeName = "jsonb")]

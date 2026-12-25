@@ -363,6 +363,23 @@ public class ConnectionServiceTests
     }
 
     [Fact]
+    public async Task AConnectionWithAnErrorCarriesTheEndOfItsSource()
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "mylife", Name = "mylife", Status = ConnectionStatus.Error, IsEnabled = true, HasDatabaseConfig = true,
+            LastSuccessfulSync = Now.UtcDateTime.AddDays(-3),
+            StateReason = ConnectorSyncReason.SignInUnavailable, SourceEnd = ConnectorSourceEnd.MyLifeCloud,
+        });
+
+        var overview = await ListAsync();
+
+        var connection = overview.Connections.Should().ContainSingle().Subject;
+        connection.ErrorReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        connection.SourceEnd.Should().Be(ConnectorSourceEnd.MyLifeCloud);
+    }
+
+    [Fact]
     public async Task AFetchingConnectorOlderThanTheWindowIsStillNotListed_AndIsNotReadForItsWholeHistory()
     {
         _statuses.Add(new ConnectorStatusDto { Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Disabled });

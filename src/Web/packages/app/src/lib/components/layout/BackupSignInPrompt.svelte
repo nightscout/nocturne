@@ -42,7 +42,7 @@
     </div>
     <div class="ml-6 flex shrink-0 items-center gap-1 @xl:ml-0">
       <Button size="sm" variant="outline" href="/settings/account">Account settings</Button>
-      <Button size="sm" variant="ghost" aria-label="Dismiss" onclick={dismiss}>
+      <Button size="icon-sm" variant="ghost" aria-label="Dismiss" onclick={dismiss}>
         <X class="h-3 w-3" />
       </Button>
     </div>
