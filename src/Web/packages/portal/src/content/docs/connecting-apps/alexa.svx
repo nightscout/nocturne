@@ -25,7 +25,7 @@ Make a key, then change the address in the skill.
 - Database size
 - Full status: glucose, basal, and insulin on board
 
-For example, when you ask for "bg", Alexa answers "142 and holding as of 3 minutes ago."
+Example: you say "bg", and Alexa answers "142 and holding as of 3 minutes ago."
 
 The pump and loop answers need an app that uploads that data.
 
@@ -36,7 +36,7 @@ The pump and loop answers need an app that uploads that data.
   [Issue 7203](https://github.com/nightscout/nocturne/issues/7203) tracks them.
 - Google Home does not work.
 - Nocturne gives the values in English only.
-  The welcome and the "I don't know" answer are also in Spanish and French.
+  The welcome and the answer to an unknown question are also in Spanish and French.
 
 ## The access it needs
 
@@ -72,7 +72,7 @@ Your site must be reachable from the internet over HTTPS.
 
 </Callout>
 
-## Set up the skill at Amazon
+## Make the skill at Amazon
 
 Follow [Nightscout's Alexa guide](https://github.com/nightscout/cgm-remote-monitor/blob/master/docs/plugins/alexa-plugin.md),
 with these changes:
