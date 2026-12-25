@@ -63,7 +63,7 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         return conn;
     }
 
-    private async Task ExecuteAsync(string sql, params (string, object?)[] parameters)
+    private async Task ExecuteAsync(string sql, params (string, object)[] parameters)
     {
         await using var conn = await OpenPinnedAsync();
         await conn.ExecuteAsync(sql, parameters);
@@ -268,7 +268,7 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         await ExecuteAsync(
             $"INSERT INTO oauth_grants (id, tenant_id, subject_id, grant_type, scopes, label, {column}, created_at, expires_at, revoked_at) " +
             $"VALUES (@id, @tenant, @subject, 'direct', ARRAY['*'], @label, @stored, now(), {(state == "expired" ? "now() - interval '1 day'" : "NULL")}, {(state == "revoked" ? "now()" : "NULL")})",
-            ("id", id), ("tenant", Fixture.TenantId), ("subject", subject ?? Fixture.OwnerSubjectId), ("label", label), ("stored", stored));
+            ("id", id), ("tenant", Fixture.TenantId), ("subject", subject ?? Fixture.OwnerSubjectId), ("label", (object?)label ?? DBNull.Value), ("stored", stored));
         return id;
     }
 
@@ -295,10 +295,19 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
             await KeyAsync("legacy_secret_hash", HashUtils.Sha1Hex("hashed-secret")),
             await KeyAsync("legacy_secret_hash", HashUtils.Sha1Hex("plain secret of a site")),
         ];
-        await using (var conn = await OpenPostgresAsync())
-            await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Second Owner");
+        await using (var conn = await OpenPinnedAsync())
+        {
+            var (second, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Second Owner");
+            await conn.ExecuteAsync(
+                """
+                INSERT INTO tenant_member_roles (id, tenant_member_id, tenant_role_id)
+                SELECT gen_random_uuid(), id, @role FROM tenant_members WHERE tenant_id = @tenant AND subject_id = @subject
+                """,
+                ("role", await AuthTestHelpers.GetTenantRoleIdAsync(conn, Fixture.TenantId, "owner")), ("tenant", Fixture.TenantId), ("subject", second));
+        }
+
         var owners = await OwnersAsync();
-        owners.Should().HaveCountGreaterThan(1);
+        owners.Should().HaveCount(2);
         string[] values =
             ["noc_synthetic-one", "synthetic-two", "script-0123456789abcdef", HashUtils.Sha1Hex("hashed-secret").ToUpperInvariant(), "plain secret of a site"];
 
@@ -314,7 +323,8 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         notices.Should().OnlyContain(n => values.All(value => !(n.Metadata + n.Subtitle).Contains(value)));
         values.Should().OnlyContain(value => !_log.Text.Contains(value));
         (await RowsAsync("oauth_grants")).Where(row => keys.Any(key => row.Contains(key.ToString())))
-            .Should().OnlyContain(row => JsonNode.Parse(row["oauth_grants ".Length..])!["last_used_at"] == null, "a lookup is no use of the key");
+            .Select(row => JsonNode.Parse(row["oauth_grants ".Length..])!["last_used_at"])
+            .Should().HaveCount(keys.Length).And.OnlyContain(used => used == null, "a lookup is no use of the key");
     }
 
     [Fact]
