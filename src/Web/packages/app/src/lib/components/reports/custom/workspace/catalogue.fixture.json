@@ -7645,7 +7645,7 @@
     },
     {
      "name": "gri",
-     "label": "Glycemic risk index",
+     "label": "Glycemia Risk Index",
      "kind": "number",
      "unit": null,
      "description": "",
@@ -8192,7 +8192,7 @@
     },
     {
      "name": "gri",
-     "label": "Glycemic risk index",
+     "label": "Glycemia Risk Index",
      "kind": "number",
      "unit": null,
      "description": "",
@@ -10351,7 +10351,7 @@
     },
     {
      "name": "gri",
-     "label": "Glycemic risk index",
+     "label": "Glycemia Risk Index",
      "kind": "number",
      "unit": null,
      "description": "",

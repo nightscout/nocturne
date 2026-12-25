@@ -108,18 +108,23 @@ public sealed class IobCobReader(
         var inputs = await ReadInputsAsync(at, ct);
         var iob = await iobCalculator.CalculateTotalAsync(
             inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at, live: live, ct: ct);
-        var windowStart = at - DailyProfileCalculator.ActingMs;
-        var insulinInWindow = iob.BolusIob is not (null or 0) || iob.BasalIob is not (null or 0)
-            || inputs.Boluses.Any(b => BolusDelivery.LatestEnd(b) >= windowStart)
-            || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart)
-            || inputs.Suspensions.Until(at).Any(s => s.EndMills >= windowStart);
         var (cob, cobMissingSettings) = await CobAsync(at, live, inputs, ct);
         return new IobCobReading(iob, cob, inputs)
         {
             At = at,
-            InsulinInWindow = insulinInWindow,
+            InsulinInWindow = IsInsulinInWindow(iob, inputs, at),
             CobMissingSettings = cobMissingSettings,
         };
+    }
+
+    /// <summary><see cref="IobCobReading.InsulinInWindow"/> of <paramref name="iob"/>, the total of <paramref name="inputs"/> at <paramref name="at"/>.</summary>
+    internal static bool IsInsulinInWindow(IobResult iob, IobCobInputs inputs, long at)
+    {
+        var windowStart = at - DailyProfileCalculator.ActingMs;
+        return iob.BolusIob is not (null or 0) || iob.BasalIob is not (null or 0)
+            || inputs.Boluses.Any(b => BolusDelivery.LatestEnd(b) >= windowStart)
+            || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart)
+            || inputs.Suspensions.Until(at).Any(s => s.EndMills >= windowStart);
     }
 
     private async Task<(CobResult? Cob, IReadOnlyList<MissingTherapySetting>? Missing)> CobAsync(
@@ -162,7 +167,7 @@ public sealed class IobCobReader(
 
         var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: ct);
         var scheduled = new ScheduledBasal(
-            await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, ct).ToListAsync(ct),
+            await basalSegments.GetSegmentsAsync(window.TherapyStart, window.ScheduleEnd, ct).ToListAsync(ct),
             await ScheduledBasal.OverridesAsync(stateSpanRepository, window.TherapyStart, window.OverrideEnd, ct));
 
         var deviceFrom = window.DeviceReadStart.ToUtcDateTime();
