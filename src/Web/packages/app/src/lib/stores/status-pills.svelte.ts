@@ -27,7 +27,10 @@ export interface StatusPills {
   cob: COBPillData | null;
   basal: BasalPillData | null;
   loop: LoopPillData | null;
-  /** The settings the server has no IOB without; empty when it has one or lacks it for another reason. */
+  /**
+   * The settings the server has no IOB without; empty when it has one or lacks it for another
+   * reason.
+   */
   iobMissingSettings: readonly MissingTherapySetting[];
   /** The settings whose absence leaves the server with no COB. */
   cobMissingSettings: readonly MissingTherapySetting[];

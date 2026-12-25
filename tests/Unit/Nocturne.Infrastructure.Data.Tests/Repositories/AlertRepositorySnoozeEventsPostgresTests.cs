@@ -670,7 +670,11 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
             seeded.RenotifyFrom = opened;
             db.AlertExcursions.Add(new AlertExcursionEntity
             {
-                Id = other, TenantId = tenant, AlertRuleId = seeded.AlertRuleId, StartedAt = opened, RenotifyFrom = opened,
+                Id = other,
+                TenantId = tenant,
+                AlertRuleId = seeded.AlertRuleId,
+                StartedAt = opened,
+                RenotifyFrom = opened,
             });
             await db.SaveChangesAsync();
         }

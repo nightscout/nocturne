@@ -160,7 +160,8 @@ public class AlertDeliveryEndpointTests
     {
         var tenant = Guid.CreateVersion7();
         var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = tenant };
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+        { TenantId = tenant };
         var payload = new Nocturne.Core.Models.AlertPayload
         {
             Kind = Nocturne.Core.Models.Alerts.AlertPayloadKind.Excursion,

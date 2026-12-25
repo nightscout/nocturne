@@ -668,7 +668,8 @@ internal sealed class UnevaluableRuleNotice(
             notice,
             (tenant, activeExcursionCount) => AlertPayloads.Unevaluable(
                 rule.Name, rule.ConditionType, rule.Severity, tenantId, notice.ExcursionId, notice.InstanceId,
-                tenant, activeExcursionCount, now, kind, missingSetting) with { OpenState = openState },
+                tenant, activeExcursionCount, now, kind, missingSetting) with
+            { OpenState = openState },
             tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct,
             owedWhileSilenced: openState is not null);
 

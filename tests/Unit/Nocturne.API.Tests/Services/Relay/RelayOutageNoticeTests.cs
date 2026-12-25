@@ -59,7 +59,11 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
                 _sent.Add((userId, title, urgency, metadata!));
                 _active.Add(new InAppNotification
                 {
-                    Id = Guid.NewGuid(), UserId = userId, Type = type.ToWireString(), Source = RelayOutageNoticeJob.Source, SourceId = sourceId,
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    Type = type.ToWireString(),
+                    Source = RelayOutageNoticeJob.Source,
+                    SourceId = sourceId,
                 });
                 return Task.FromResult(new InAppNotificationDto());
             });

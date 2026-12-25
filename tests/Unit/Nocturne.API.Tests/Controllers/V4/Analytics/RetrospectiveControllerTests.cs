@@ -399,7 +399,8 @@ public partial class RetrospectiveControllerTests
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long time, bool live, CancellationToken _) => new IobCobReading(
                 new IobResult { Iob = live ? 9 : 1.5 }, new CobResult { Cob = live ? 90 : 20 },
-                new IobCobInputs([], [], [], PumpSuspensions.None)) { At = time });
+                new IobCobInputs([], [], [], PumpSuspensions.None))
+            { At = time });
 
         var result = await CreateController(Mock.Of<IIobCobSeriesReader>(), pointReader: reader.Object).GetRetrospectiveData(at);
 

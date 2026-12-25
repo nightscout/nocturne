@@ -15,22 +15,22 @@ internal static class AlertPayloads
         TenantAlertContext? tenant,
         int activeExcursionCount,
         DateTime now) => new()
-    {
-        AlertType = rule.ConditionType,
-        ScopeClass = rule.ScopeClass,
-        RuleName = rule.Name,
-        GlucoseValue = context.LatestValue,
-        OutsideSensorRange = context.LatestOutsideSensorRange,
-        Trend = null,
-        TrendRate = ShownRate(context),
-        ReadingTimestamp = context.LatestTimestamp ?? now,
-        ExcursionId = excursionId,
-        InstanceId = instanceId,
-        TenantId = tenantId,
-        SubjectName = SubjectNameOf(tenant),
-        ActiveExcursionCount = activeExcursionCount,
-        Severity = rule.Severity,
-    };
+        {
+            AlertType = rule.ConditionType,
+            ScopeClass = rule.ScopeClass,
+            RuleName = rule.Name,
+            GlucoseValue = context.LatestValue,
+            OutsideSensorRange = context.LatestOutsideSensorRange,
+            Trend = null,
+            TrendRate = ShownRate(context),
+            ReadingTimestamp = context.LatestTimestamp ?? now,
+            ExcursionId = excursionId,
+            InstanceId = instanceId,
+            TenantId = tenantId,
+            SubjectName = SubjectNameOf(tenant),
+            ActiveExcursionCount = activeExcursionCount,
+            Severity = rule.Severity,
+        };
 
     /// <summary>
     /// A stored <paramref name="payload"/> with the glucose of <paramref name="current"/>, for a send later
@@ -75,22 +75,22 @@ internal static class AlertPayloads
         DateTime now,
         AlertPayloadKind kind = AlertPayloadKind.Unevaluable,
         MissingTherapySetting? missingSetting = null) => new()
-    {
-        Kind = kind,
-        AlertType = conditionType,
-        RuleName = ruleName,
-        GlucoseValue = null,
-        Trend = null,
-        TrendRate = null,
-        ReadingTimestamp = now,
-        ExcursionId = excursionId,
-        InstanceId = instanceId,
-        TenantId = tenantId,
-        SubjectName = SubjectNameOf(tenant),
-        ActiveExcursionCount = activeExcursionCount,
-        Severity = severity,
-        MissingSetting = missingSetting,
-    };
+        {
+            Kind = kind,
+            AlertType = conditionType,
+            RuleName = ruleName,
+            GlucoseValue = null,
+            Trend = null,
+            TrendRate = null,
+            ReadingTimestamp = now,
+            ExcursionId = excursionId,
+            InstanceId = instanceId,
+            TenantId = tenantId,
+            SubjectName = SubjectNameOf(tenant),
+            ActiveExcursionCount = activeExcursionCount,
+            Severity = severity,
+            MissingSetting = missingSetting,
+        };
 
     /// <summary>
     /// The notice that a rule's hold reached the engine's bound: as <see cref="Unevaluable"/>, with
@@ -111,27 +111,27 @@ internal static class AlertPayloads
         DateTime now) =>
         Unevaluable(ruleName, conditionType, severity, tenantId, excursionId, instanceId, tenant, activeExcursionCount, now)
             with
-            {
-                Kind = closedAlert ? AlertPayloadKind.HeldClosed : AlertPayloadKind.Held,
-                HeldFacts = facts,
-            };
+        {
+            Kind = closedAlert ? AlertPayloadKind.HeldClosed : AlertPayloadKind.Held,
+            HeldFacts = facts,
+        };
 
     private static string SubjectNameOf(TenantAlertContext? tenant) => tenant?.AlertSubjectName ?? "Unknown";
 
     public static AlertPayload Test(
         AlertConditionType type, string ruleName, AlertRuleSeverity severity, Guid tenantId, DateTime now) => new()
-    {
-        AlertType = type,
-        RuleName = $"[Test] {ruleName}",
-        Severity = severity,
-        TenantId = tenantId,
-        GlucoseValue = null,
-        Trend = null,
-        TrendRate = null,
-        ReadingTimestamp = now,
-        SubjectName = "Test fire",
-        ExcursionId = Guid.Empty,
-        InstanceId = Guid.Empty,
-        ActiveExcursionCount = 0,
-    };
+        {
+            AlertType = type,
+            RuleName = $"[Test] {ruleName}",
+            Severity = severity,
+            TenantId = tenantId,
+            GlucoseValue = null,
+            Trend = null,
+            TrendRate = null,
+            ReadingTimestamp = now,
+            SubjectName = "Test fire",
+            ExcursionId = Guid.Empty,
+            InstanceId = Guid.Empty,
+            ActiveExcursionCount = 0,
+        };
 }

@@ -162,7 +162,10 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             db.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "Member" });
         db.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.NewGuid(), TenantId = tenantId, SubjectId = subjectId, DirectPermissions = permissions ?? ["*"],
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            SubjectId = subjectId,
+            DirectPermissions = permissions ?? ["*"],
         });
         await db.SaveChangesAsync();
     }
@@ -657,9 +660,14 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         await using var db = await _factory.CreateDbContextAsync();
         db.AlertDeliveries.Add(new AlertDeliveryEntity
         {
-            Id = deliveryId, TenantId = Tenant, AlertInstanceId = instanceId,
-            ChannelType = ChannelType.WhatsAppDm, Destination = "61400000000", Payload = "{}",
-            Status = status, LastError = status == "failed" ? "a failure" : null,
+            Id = deliveryId,
+            TenantId = Tenant,
+            AlertInstanceId = instanceId,
+            ChannelType = ChannelType.WhatsAppDm,
+            Destination = "61400000000",
+            Payload = "{}",
+            Status = status,
+            LastError = status == "failed" ? "a failure" : null,
             PlatformMessageId = platformMessageId,
             CreatedAt = DateTime.UtcNow,
         });

@@ -114,7 +114,11 @@ public class AlertDeliveryServiceRetryTests
         {
             db.AlertRules.Add(new AlertRuleEntity
             {
-                Id = _rule, TenantId = Tenant, Name = "Urgent low", Severity = severity, IsEnabled = true,
+                Id = _rule,
+                TenantId = Tenant,
+                Name = "Urgent low",
+                Severity = severity,
+                IsEnabled = true,
                 Channels =
                 [
                     new AlertRuleChannelEntity
@@ -126,12 +130,18 @@ public class AlertDeliveryServiceRetryTests
             db.AlertExcursions.Add(new AlertExcursionEntity { Id = _excursion, TenantId = Tenant, AlertRuleId = _rule, StartedAt = Now });
             db.AlertInstances.Add(new AlertInstanceEntity
             {
-                Id = _instance, TenantId = Tenant, AlertExcursionId = _excursion, TriggeredAt = Now,
+                Id = _instance,
+                TenantId = Tenant,
+                AlertExcursionId = _excursion,
+                TriggeredAt = Now,
             });
             db.Subjects.Add(new SubjectEntity { Id = Owner, Name = "Owner" });
             db.TenantMembers.Add(new TenantMemberEntity
             {
-                Id = Guid.NewGuid(), TenantId = Tenant, SubjectId = Owner, DirectPermissions = ["*"],
+                Id = Guid.NewGuid(),
+                TenantId = Tenant,
+                SubjectId = Owner,
+                DirectPermissions = ["*"],
             });
             db.TenantAlertSettings.Add(new TenantAlertSettingsEntity { TenantId = Tenant, FallbackChannels = fallbackChannels });
             await db.SaveChangesAsync();
@@ -283,8 +293,14 @@ public class AlertDeliveryServiceRetryTests
         {
             db.AlertDeliveries.Add(new AlertDeliveryEntity
             {
-                Id = fallback, TenantId = Tenant, AlertInstanceId = _instance, ChannelType = ChannelType.InApp,
-                Destination = Owner.ToString(), Payload = sent.Payload, CreatedAt = Now, FallbackForDeliveryId = sent.Id,
+                Id = fallback,
+                TenantId = Tenant,
+                AlertInstanceId = _instance,
+                ChannelType = ChannelType.InApp,
+                Destination = Owner.ToString(),
+                Payload = sent.Payload,
+                CreatedAt = Now,
+                FallbackForDeliveryId = sent.Id,
                 FallbackReason = "send_failed",
             });
             await db.SaveChangesAsync();

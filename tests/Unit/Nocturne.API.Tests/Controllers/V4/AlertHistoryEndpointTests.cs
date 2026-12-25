@@ -234,7 +234,9 @@ public class AlertHistoryEndpointTests
             DateTime.UtcNow.AddMinutes(-1),
             ofRule: new AlertRuleEntity
             {
-                Name = "Low soon", ConditionType = AlertConditionType.Predicted, Severity = AlertRuleSeverity.Critical,
+                Name = "Low soon",
+                ConditionType = AlertConditionType.Predicted,
+                Severity = AlertRuleSeverity.Critical,
             },
             acknowledgedBy: "Alex");
 
@@ -261,8 +263,14 @@ public class AlertHistoryEndpointTests
             var instance = (await db.AlertInstances.SingleAsync(i => i.AlertExcursionId == excursionId)).Id;
             AlertDeliveryEntity Delivery(ChannelType type, string status, int minute, AlertDeliveryEntity? inPlaceOf = null) => new()
             {
-                Id = Guid.NewGuid(), TenantId = _tenantId, AlertInstanceId = instance, ChannelType = type,
-                Destination = "channel", Status = status, CreatedAt = T0.AddMinutes(minute), FallbackForDeliveryId = inPlaceOf?.Id,
+                Id = Guid.NewGuid(),
+                TenantId = _tenantId,
+                AlertInstanceId = instance,
+                ChannelType = type,
+                Destination = "channel",
+                Status = status,
+                CreatedAt = T0.AddMinutes(minute),
+                FallbackForDeliveryId = inPlaceOf?.Id,
             };
             var discord = Delivery(ChannelType.DiscordChannel, "failed", 0);
             var slack = Delivery(ChannelType.SlackChannel, "failed", 0);
