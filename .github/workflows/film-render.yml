@@ -8,6 +8,8 @@ name: Render films
 # screenshots (screenshot-regen.yml): close and reopen it to start its checks.
 
 on:
+  push:
+    branches: [sweep/films-render-trial]
   workflow_dispatch:
     inputs:
       films:
@@ -29,7 +31,7 @@ jobs:
       - id: films
         working-directory: src/Web/packages/video
         env:
-          FILMS: ${{ inputs.films }}
+          FILMS: ${{ inputs.films || 'idp comparison' }}
         run: |
           set -euo pipefail
           read -ra names <<< "$FILMS"
@@ -106,6 +108,7 @@ jobs:
           pnpm run build:prepare
           node scripts/build.js "${film[@]}"
           node scripts/play.js "${film[@]}"
+          if [ "$FILM" = idp ]; then node scripts/build.js --features && node scripts/play.js --features; fi
       - name: Render the film
         working-directory: src/Web/packages/video
         run: node scripts/hyperframes.js render "$FILM"
@@ -159,13 +162,12 @@ jobs:
             echo "Checks do not run on a pull request opened with \`GITHUB_TOKEN\`. Close and reopen"
             echo "this one to start them."
           } > "$RUNNER_TEMP/pr-body.md"
-      # A branch for each run, so that a second run does not replace films that still wait.
-      - name: Open the pull request
-        uses: peter-evans/create-pull-request@v7
-        with:
-          branch: docs/films-${{ github.run_id }}
-          add-paths: src/Web/packages/video/published
-          commit-message: "docs(video): render films again"
-          title: "docs(video): render films again"
-          body-path: ${{ runner.temp }}/pr-body.md
-          delete-branch: true
+      - name: Push the films (trial, in place of the pull request)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cat "$RUNNER_TEMP/pr-body.md"
+          git checkout -b sweep/films-trial-result
+          git add src/Web/packages/video/published
+          git commit -m "docs(video): render idp and comparison again"
+          git push origin sweep/films-trial-result
