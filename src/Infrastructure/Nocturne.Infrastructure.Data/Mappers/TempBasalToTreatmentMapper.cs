@@ -41,7 +41,8 @@ public static class TempBasalToTreatmentMapper
             EventType = TreatmentTypes.TempBasal,
             Duration = durationMinutes,
             DurationIsUploaded = uploadedMinutes is not null,
-            DurationInMilliseconds = exact,
+            // The whole minutes of a computed length say nothing this short, and its insulin is rate times length
+            DurationInMilliseconds = exact ?? (uploadedMinutes is null && tempBasal.IsMomentary ? durationMs : null),
             Absolute = relative ? null : rate,
             Rate = relative && tempBasal.RateFromSchedule ? null : rate,
             DeliveredRate = rate,

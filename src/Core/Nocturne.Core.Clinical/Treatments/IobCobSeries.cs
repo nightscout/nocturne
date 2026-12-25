@@ -15,6 +15,7 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <param name="Cob">Grams; null when it is unknown (<see cref="ICobCalculator.FromCarbIntakes"/>).</param>
 /// <param name="CobSource">Device or calculated.</param>
 /// <param name="CobMissingSettings">The settings whose absence made <paramref name="Cob"/> null; null when it is known.</param>
+/// <param name="ExtendedBolusCountedWhole">As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false on a device's <paramref name="Iob"/>.</param>
 public readonly record struct IobCobTick(
     long Mills,
     double? Iob,
@@ -23,7 +24,8 @@ public readonly record struct IobCobTick(
     IobCobSource CobSource,
     double? BolusIob = null,
     double? BasalIob = null,
-    IReadOnlyList<MissingTherapySetting>? CobMissingSettings = null);
+    IReadOnlyList<MissingTherapySetting>? CobMissingSettings = null,
+    bool ExtendedBolusCountedWhole = false);
 
 /// <summary>
 /// IOB and COB at every tick of a window, preferring the devices' own values.
@@ -55,8 +57,8 @@ public static class IobCobSeries
     private const long CobAbsorptionMs = 6L * 60 * 60 * 1000;
 
     /// <param name="suspensions">Read beside the temp basals; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
-    /// <param name="timeline">Covers at least <c>[startTime - DIA, endTime + 1)</c>.</param>
-    /// <param name="scheduled">Over the same time as <paramref name="timeline"/>: it is read under every chunk of temp basal still on board at a tick.</param>
+    /// <param name="timeline">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.TimelineEnd"/>: insulin on board reads it at the tick, and carbs on board as <see cref="ICobCalculator.FromCarbIntakes"/> says.</param>
+    /// <param name="scheduled">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.ScheduleEnd"/>: it is read under every chunk of temp basal still on board at a tick.</param>
     /// <param name="deviceReadings">The APS and pump snapshots from <see cref="DeviceReportedValues.RecencyThresholdMs"/> before <paramref name="startTime"/>; null for none.</param>
     /// <param name="nowMills">The present. A temp basal or suspension still running stops at it or at <paramref name="endTime"/>; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <returns>One tick at <paramref name="startTime"/> and every <paramref name="intervalMs"/> after it, up to and including <paramref name="endTime"/>.</returns>
@@ -93,9 +95,11 @@ public static class IobCobSeries
             .Select(b => (Bolus: b, Delivery: BolusDelivery.Of(b)))
             .OrderBy(b => b.Bolus.Mills)
             .ToList();
-        var sortedBoluses = given.Where(b => b.Delivery.ExtendedMs == 0).Select(b => b.Bolus).ToList();
+        var sortedBoluses = given.Where(b => !GivenOverTime(b.Delivery)).Select(b => b.Bolus).ToList();
         // Apart, since they do not end in the order they start.
-        var extendedBoluses = given.Where(b => b.Delivery.ExtendedMs > 0).ToList();
+        var extendedBoluses = given.Where(b => GivenOverTime(b.Delivery))
+            .Select(b => (b.Bolus, EndMills: BolusDelivery.LatestEnd(b.Bolus)))
+            .ToList();
         var sortedCarbs = carbIntakes
             .Where(c => c.Carbs > 0)
             .OrderBy(c => c.Mills)
@@ -147,7 +151,7 @@ public static class IobCobSeries
 
             var actingBoluses = sortedBoluses.GetRange(insulinLo, insulinHi - insulinLo);
             actingBoluses.AddRange(extendedBoluses
-                .Where(b => b.Bolus.Mills <= t && b.Delivery.EndMills >= t - diaMs)
+                .Where(b => b.Bolus.Mills <= t && b.EndMills >= t - diaMs)
                 .Select(b => b.Bolus));
             var basalCount = basalHi - basalLo;
 
@@ -155,6 +159,7 @@ public static class IobCobSeries
             IobCobSource iobSource;
             double? bolusIob = null,
                 basalIob = null;
+            var extendedCountedWhole = false;
             if (device?.Iob?.Iob is { } deviceIob)
             {
                 iob = deviceIob;
@@ -162,9 +167,11 @@ public static class IobCobSeries
             }
             else
             {
-                var bolus = actingBoluses.Count > 0
-                    ? iobCalculator.FromBoluses(actingBoluses, snapshot, t, t).Iob
-                    : 0;
+                var fromBoluses = actingBoluses.Count > 0
+                    ? iobCalculator.FromBoluses(actingBoluses, snapshot, t, t)
+                    : null;
+                var bolus = fromBoluses is null ? 0 : fromBoluses.Iob;
+                extendedCountedWhole = fromBoluses?.ExtendedBolusCountedWhole == true;
                 var basal = basalCount > 0
                     ? iobCalculator.FromTempBasals(sortedTempBasals.GetRange(basalLo, basalCount), snapshot, scheduled.Under, t, t) is { Iob: not null } known
                         ? known.BasalIob ?? 0
@@ -194,7 +201,7 @@ public static class IobCobSeries
                         basalCount > 0
                             ? sortedTempBasals.GetRange(basalLo, basalCount)
                             : null,
-                        snapshot,
+                        timeline,
                         scheduled.Under,
                         t,
                         missing => cobMissingSettings = missing
@@ -204,9 +211,11 @@ public static class IobCobSeries
                 cobSource = IobCobSource.Calculated;
             }
 
-            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings));
+            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings, extendedCountedWhole));
         }
 
         return ticks;
     }
+
+    private static bool GivenOverTime(BolusDelivery delivery) => delivery.ExtendedMs > 0 || delivery.ShapeUnknown;
 }

@@ -14,6 +14,28 @@ public class CareLinkTimezoneResolverTests
     public void ResolveIana_MapsCuratedWindowsDisplayName_ToIana(string displayName, string iana) =>
         CareLinkTimezoneResolver.ResolveIana(displayName).Should().Be(iana);
 
+    /// <summary>
+    /// The offset of the pump tells a zone with summer time from one without only while summer time is in force.
+    /// </summary>
+    [Theory]
+    [InlineData("Australian Eastern Standard Time", "2026-01-15T00:00:00Z", 10.0, "Australia/Brisbane")]
+    [InlineData(" australian eastern standard time ", "2026-01-15T00:00:00Z", 10.0, "Australia/Brisbane")]
+    [InlineData("Australian Eastern Standard Time", "2026-01-15T00:00:00Z", 11.0, "Australia/Sydney")]
+    [InlineData("Australian Eastern Standard Time", "2026-01-15T00:00:00Z", 8.0, "Australia/Sydney")]
+    [InlineData("Australian Eastern Standard Time", "2026-01-15T00:00:00Z", null, "Australia/Sydney")]
+    [InlineData("Australian Eastern Standard Time", "2026-07-15T00:00:00Z", 10.0, "Australia/Sydney")]
+    [InlineData("Australian Central Standard Time", "2026-01-15T00:00:00Z", 9.5, "Australia/Darwin")]
+    [InlineData("Australian Central Standard Time", "2026-01-15T00:00:00Z", 10.5, "Australia/Adelaide")]
+    [InlineData("Australian Central Standard Time", "2026-07-15T00:00:00Z", 9.5, "Australia/Adelaide")]
+    [InlineData("Australia/Sydney", "2026-01-15T00:00:00Z", 10.0, "Australia/Sydney")]
+    public void ResolveIana_TellsZonesOfOneNameApart_ByThePumpOffsetInSummer(
+        string name, string at, double? offsetHours, string expected) =>
+        CareLinkTimezoneResolver.ResolveIana(
+                name,
+                offsetHours is { } hours ? TimeSpan.FromHours(hours).TotalMilliseconds : null,
+                DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds())
+            .Should().Be(expected);
+
     [Fact]
     public void ResolveIana_ResolvesGenuineIanaZone()
     {

@@ -274,6 +274,137 @@ public class NightscoutMovedTreatmentTests
         harness.Upstream.IdReads.Should().OnlyContain(q => q.Split("[$in]", StringSplitOptions.None).Length - 1 <= 20);
     }
 
+    /// <summary>Twelve moved treatments whose row has the key that the source holds in <paramref name="field"/> alone.</summary>
+    private static (Harness Harness, string[] Moved) WithManyMovedUnder(string field, string version = "15.0.8", bool objectIds = false)
+    {
+        var harness = new Harness(version);
+        harness.Upstream.Edit(Canary, t => t["id"] = "5b0d6c1e-7a52-4d0e-9c1b-3f6a2e8d4c10");
+        string[] keys = [.. Enumerable.Range(0, 12).Select(i => objectIds ? $"dddddddddddddddddddd{i:x4}" : $"aaaaaaaa-bbbb-4ccc-8ddd-{i:x12}")];
+        foreach (var (i, key) in keys.Index())
+        {
+            harness.Store[key] = StoredAt.UtcDateTime.AddMinutes(i);
+            harness.Upstream.Add($"eeeeeeeeeeeeeeeeeeee{i:x4}", StoredAt.AddDays(-10), t =>
+            {
+                Carbs(t);
+                t[field] = key;
+            });
+        }
+
+        return (harness, keys);
+    }
+
+    [Theory]
+    [InlineData("identifier", "15.0.8", false)]
+    [InlineData("identifier", "15.0.6", true)]
+    [InlineData("identifier", "15.0.8", true)]
+    [InlineData("id", "15.0.8", false)]
+    public async Task Many_moved_treatments_the_source_holds_under_another_field_are_followed(string field, string version, bool objectIds)
+    {
+        var (harness, moved) = WithManyMovedUnder(field, version, objectIds);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Upstream.IdReads.Where(q => q.Contains("find[id]") || q.Contains("find[identifier]"))
+            .Should().NotBeEmpty().And.OnlyContain(q => q.Contains("find[created_at][$gte]=1970-01-01"), "the source searches four days without a bound");
+        for (var sync = 0; sync < 2; sync++)
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        var offered = field == "id" ? harness.Store.Keys.Where(k => k.StartsWith("eeee", StringComparison.Ordinal)) : harness.Republished;
+        offered.Should().HaveCount(moved.Length);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>Neither field is indexed, so ten treatments a sync are asked for by them, and each not again for six hours.</summary>
+    [Fact]
+    public async Task Treatments_the_source_lost_are_searched_for_by_the_other_fields_ten_a_sync_and_once_a_period()
+    {
+        var harness = new Harness();
+        for (var i = 0; i < 25; i++)
+            harness.Store[$"aaaaaaaa-bbbb-4ccc-8ddd-{i:x12}"] = StoredAt.UtcDateTime;
+
+        var sent = new List<int>();
+        for (var sync = 0; sync < 5; sync++)
+        {
+            var before = harness.Upstream.IdReads.Count();
+            await harness.SyncAsync();
+            sent.Add(harness.Upstream.IdReads.Skip(before).Count(q => !q.Contains("find[_id]")));
+        }
+
+        sent.Should().Equal(4, 4, 2, 0, 0);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>A source too slow for the fields without an index still answers the finds by <c>_id</c>.</summary>
+    [Fact]
+    public async Task A_search_by_the_other_fields_that_is_cut_off_stops_no_search_by_id()
+    {
+        var (harness, _) = WithManyMovedUnder("identifier");
+        var slow = 0;
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (query.Contains("find[_id]") || !query.Contains("1970-01-01"))
+                return;
+            slow++;
+            harness.Clock.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        const string late = "dddddddddddddddddddd0001";
+        harness.AddBoth(late);
+        harness.Upstream.Edit(late, t => MoveTo(t, StoredAt.AddDays(-10)));
+        harness.Clock.Advance(TimeSpan.FromMinutes(5));
+        await harness.SyncAsync();
+
+        harness.Republished.Should().Equal(late);
+        slow.Should().Be(1, "the slow search is not sent again for six hours");
+        harness.Clock.Advance(TimeSpan.FromHours(6));
+        harness.Upstream.BeforeAnswer = null;
+        await harness.SyncAsync();
+        harness.Republished.Should().HaveCountGreaterThan(1);
+    }
+
+    /// <summary>
+    /// Only the hourly full check reads as far back as these treatments, and 15.0.6 finds an ObjectId only alone. A
+    /// source that takes long over each is asked for fewer, and its search is not cut off.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 60, 20)]
+    [InlineData(400, 13, 13)]
+    [InlineData(700, 10, 10)]
+    public async Task Treatments_only_the_full_check_sees_are_asked_for_many_at_a_time(int millisecondsEach, int first, int second)
+    {
+        var harness = new Harness("15.0.6");
+        harness.State.Resume.Remove(harness.FullReconcileKey);
+        for (var i = 0; i < 70; i++)
+            harness.Store[$"cccccccccccccccccccc{i:x4}"] = Now.UtcDateTime.AddHours(-20);
+        for (var i = 0; i < 10; i++)
+        {
+            var id = $"dddddddddddddddddddd{i:x4}";
+            harness.Store[id] = Now.UtcDateTime.AddHours(-19);
+            harness.Upstream.Add(id, Now.AddDays(-10), Carbs);
+        }
+        harness.Upstream.BeforeAnswer = (query, _) =>
+        {
+            if (query.Contains("find[_id]="))
+                harness.Clock.Advance(TimeSpan.FromMilliseconds(millisecondsEach));
+            return Task.CompletedTask;
+        };
+
+        var alone = new List<int>();
+        for (var hour = 0; hour < 2; hour++)
+        {
+            var before = harness.Upstream.IdReads.Count();
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+            alone.Add(harness.Upstream.IdReads.Skip(before).Count(q => q.Contains("find[_id]=")));
+            harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        }
+
+        alone.Should().Equal(first, second);
+        if (millisecondsEach == 0)
+            harness.Republished.Should().HaveCount(10);
+        harness.Deleted.Should().BeEmpty();
+    }
+
     /// <summary>A control: the lookups cost nothing while no row is missing.</summary>
     [Fact]
     public async Task A_sync_with_nothing_missing_looks_nothing_up()

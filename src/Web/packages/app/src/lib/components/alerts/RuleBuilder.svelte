@@ -30,6 +30,8 @@
      */
     nested?: boolean;
     purpose?: RulePurpose;
+    /** Do Not Disturb does not silence the rule. */
+    alertsThroughDnd?: boolean;
   }
 
   let {
@@ -37,6 +39,7 @@
     availableRules = [],
     nested = false,
     purpose = "notify",
+    alertsThroughDnd = false,
   }: Props = $props();
 
   // The rule builder always edits at the group level; if a caller hands us a
@@ -100,7 +103,14 @@
           out:sendRow={{ key: child._uid }}
           animate:flip={{ duration: 220 }}
         >
-          <RuleBuilderRow parent={node} index={i} {availableRules} {shiftHeld} {purpose} />
+          <RuleBuilderRow
+            parent={node}
+            index={i}
+            {availableRules}
+            {shiftHeld}
+            {purpose}
+            {alertsThroughDnd}
+          />
         </div>
       {/each}
     {/if}
