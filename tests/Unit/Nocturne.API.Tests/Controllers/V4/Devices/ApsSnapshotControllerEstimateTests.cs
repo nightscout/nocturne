@@ -42,7 +42,7 @@ public class ApsSnapshotControllerEstimateTests
 
     private async Task<List<ApsSnapshot>> List(ApsSnapshot[] stored, Entry[] readings, params string[] scopes)
     {
-        _snapshots
+        _snapshots.As<IV4Repository<ApsSnapshot>>()
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
@@ -114,11 +114,10 @@ public class ApsSnapshotControllerEstimateTests
     public async Task The_readings_of_a_long_gap_between_decisions_are_not_read()
     {
         const int day = 24 * 60;
-        var asked = new List<EntryQuery>();
         var stored = new[] { Snapshot(401, minutesAfter: 900 * day), Snapshot(401), Snapshot(200, minutesAfter: day) };
 
         var read = await List(stored, [Reading(1, 401, "Above"), Reading(1 - 900 * day, 401, "Above")], Scope.DevicesRead, Scope.GlucoseRead);
-        _entries.Invocations.ToList().ForEach(i => asked.Add((EntryQuery)i.Arguments[0]));
+        var asked = _entries.Invocations.Select(i => i.Arguments[0]).Cast<EntryQuery>();
 
         read.Select(s => s.ForecastIsEstimate).Should().Equal(true, true, false);
         asked.Select(q => (q.ToMills - q.FromMills) / Minute).Should().Equal(day + 45, 45);
