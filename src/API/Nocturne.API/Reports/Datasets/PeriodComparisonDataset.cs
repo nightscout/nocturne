@@ -92,6 +92,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
     public override string RequiredScope => Scope.GlucoseRead;
 
+    private const string WordA = "aSensorRange";
+    private const string WordB = "bSensorRange";
     private const string MissingA = "basalScheduleMissingHoursA";
     private const string MissingB = "basalScheduleMissingHoursB";
 
@@ -100,8 +102,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         new("metric", "Figure key", ReportFieldKind.Category, null, "The figure's key: tirTarget, gmi, cv and so on."),
         new("group", "Group", ReportFieldKind.Category, null, "The group the figure is listed under."),
         new("label", "Figure", ReportFieldKind.Category, null, "The figure's name."),
-        new("a", "Period A", ReportFieldKind.Number, null, "The figure over period A, in the row's unit; empty where A has no data."),
-        new("b", "Period B", ReportFieldKind.Number, null, "The figure over period B, in the row's unit; empty where B has no data."),
+        new("a", "Period A", ReportFieldKind.Number, null, "The figure over period A, in the row's unit; empty where A has no data.", WordField: WordA),
+        new("b", "Period B", ReportFieldKind.Number, null, "The figure over period B, in the row's unit; empty where B has no data.", WordField: WordB),
         new("delta", "Change", ReportFieldKind.Number, null, "B minus A, in the row's unit."),
         new("changePercent", "Change (%)", ReportFieldKind.Number, "%", "The change as a percent of A."),
         new("direction", "Direction", ReportFieldKind.Category, null,
@@ -319,14 +321,21 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         var (periodA, periodB) = (await FiguresAsync(request, a, zone, cancellationToken), await FiguresAsync(request, b, zone, cancellationToken));
         var comparison = PeriodComparisonCalculator.Build(periodA, periodB, request.UseMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
         var rows = Rows(comparison, treatments, periodA.Insulin, periodB.Insulin);
+        var estimates = new[]
+        {
+            SensorRangeShareFields.Note(comparison.PeriodA.OutsideSensorRange, "The mean of A"),
+            SensorRangeShareFields.Note(comparison.PeriodB.OutsideSensorRange, "The mean of B"),
+        }.OfType<string>().ToList();
 
         return new ReportDatasetOutput
         {
             Rows = rows,
-            Summary = Summarise(a, b, rows, comparison.PeriodA.HasData, comparison.PeriodB.HasData, treatments, clock.Zone is null),
+            Summary = Summarise(a, b, rows, comparison.PeriodA.HasData, comparison.PeriodB.HasData, treatments, clock.Zone is null)
+                + string.Concat(estimates.Select(e => "\n" + e)),
             Facts = FactsOf(rows),
             Sentence = $"A is {a.Describe(dates)}; B is {b.Describe(dates)}."
-                + (treatments ? "" : " Insulin and carb figures need the treatments.read scope, which this token does not hold."),
+                + (treatments ? "" : " Insulin and carb figures need the treatments.read scope, which this token does not hold.")
+                + string.Concat(estimates.Select(e => " " + e)),
             Context = context,
             Window = window,
             Periods = [WindowOf(a, a, zone), WindowOf(b, b, zone)],
@@ -424,6 +433,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
                 ["label"] = figure.Label,
                 ["a"] = Finite(metric.ValueA),
                 ["b"] = Finite(metric.ValueB),
+                [WordA] = metric.ValueAOutsideSensorRange?.ToShownText(),
+                [WordB] = metric.ValueBOutsideSensorRange?.ToShownText(),
                 ["delta"] = delta,
                 ["changePercent"] = change,
                 ["direction"] = delta switch { null => null, 0 => "flat", > 0 => "up", _ => "down" },
@@ -483,10 +494,12 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
             if (row["a"] is null && row["b"] is null)
                 continue;
             var unit = row["unit"] is string { Length: > 0 } u ? (u == "%" ? "%" : " " + u) : "";
+            string Side(string key, string word) =>
+                row.GetValueOrDefault(word) as string ?? F(row[key]) + (row[key] is null ? "" : unit);
             var change = row["delta"] is double d
                 ? $" (change {(d > 0 ? "+" : "")}{F(d)}{unit}{(row["verdict"] is string v ? $", {v}" : "")})"
                 : "";
-            lines.Add($"{row["label"]}: {F(row["a"])}{(row["a"] is null ? "" : unit)} in A, {F(row["b"])}{(row["b"] is null ? "" : unit)} in B{change}."
+            lines.Add($"{row["label"]}: {Side("a", WordA)} in A, {Side("b", WordB)} in B{change}."
                 + GlucoseStatisticsDataset.ScheduleMissingNote(row.GetValueOrDefault(MissingA), " in A")
                 + GlucoseStatisticsDataset.ScheduleMissingNote(row.GetValueOrDefault(MissingB), " in B"));
         }

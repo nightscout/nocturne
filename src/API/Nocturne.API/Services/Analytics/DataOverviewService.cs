@@ -386,14 +386,14 @@ public class DataOverviewService : IDataOverviewService
         var (startUtc, endUtc) = LocalYearBoundsUtc(year, tz);
 
         // --- Collect glucose readings by month (CGM + meter) ---
-        var allGlucoseByMonth = new Dictionary<int, List<(DateTime Timestamp, double Mgdl)>>();
+        var allGlucoseByMonth = new Dictionary<int, List<(DateTime Timestamp, double Mgdl, SensorRangeSide? Side)>>();
 
         // A failed SensorGlucose query withholds every period, for the reason given on
         // <see cref="GetEHbA1cTimelineAsync"/>.
         var sensorRead = await AccumulateMonthlyReadingsAsync(
             async () => (await SensorReadingsAsync(context, startUtc, endUtc, dataSources, cancellationToken))
-                .Select(e => new { e.Timestamp, e.Mgdl }),
-            r => r.Timestamp, r => (r.Timestamp, r.Mgdl), allGlucoseByMonth, tz,
+                .Select(e => new { e.Timestamp, e.Mgdl, e.OutsideSensorRange }),
+            r => r.Timestamp, r => (r.Timestamp, r.Mgdl, SensorGlucoseWireFields.ParseRangeSide(r.OutsideSensorRange)), allGlucoseByMonth, tz,
             "Failed to collect SensorGlucose for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.Sensor);
         if (!sensorRead)
             return new GriTimelineResponse { Year = year };
@@ -405,7 +405,7 @@ public class DataOverviewService : IDataOverviewService
                 .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .Select(e => new { e.Timestamp, e.Mgdl })),
-            r => r.Timestamp, r => (r.Timestamp, r.Mgdl), allGlucoseByMonth, tz,
+            r => r.Timestamp, r => (r.Timestamp, r.Mgdl, null), allGlucoseByMonth, tz,
             "Failed to collect MeterGlucose for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.Meter);
 
         // --- Collect insulin totals by day (manual bolus, algorithm bolus, basal) ---
@@ -517,7 +517,7 @@ public class DataOverviewService : IDataOverviewService
     /// Names how the timeline is computed. A change to it changes this, so that no timeline an earlier build cached is
     /// served.
     /// </summary>
-    private const string EHbA1cFigures = "one-stream";
+    private const string EHbA1cFigures = "sensor-range";
 
     private static string EHbA1cCacheFamily(int year) => $"{TenantCacheFamily.EHbA1c}:{year}";
 
@@ -588,7 +588,7 @@ public class DataOverviewService : IDataOverviewService
 
         var sensorDays = await ReadGlucoseDaysAsync(
             (await SensorReadingsAsync(context, lookbackStartUtc, yearEndUtc, dataSources, cancellationToken))
-                .Select(e => new GlucoseReading { Timestamp = e.Timestamp, Mgdl = e.Mgdl }),
+                .Select(e => new GlucoseReading { Timestamp = e.Timestamp, Mgdl = e.Mgdl, OutsideSensorRange = e.OutsideSensorRange }),
             dayGrouping, tz, cancellationToken);
 
         var allSourcesRead = true;
@@ -614,6 +614,8 @@ public class DataOverviewService : IDataOverviewService
         var totalDays = (int)(localYearEnd - localRangeStart).TotalDays;
         var dailySum = new double[totalDays];
         var dailyCount = new int[totalDays];
+        var dailyBelow = new int[totalDays];
+        var dailyAbove = new int[totalDays];
 
         foreach (var day in sensorDays.Concat(meterDays))
         {
@@ -622,10 +624,12 @@ public class DataOverviewService : IDataOverviewService
                 continue;
             dailySum[dayIndex] += day.SumMgdl;
             dailyCount[dayIndex] += day.Count;
+            dailyBelow[dayIndex] += day.Below;
+            dailyAbove[dayIndex] += day.Above;
         }
 
         var localNow = TimeZoneInfo.ConvertTime(_time.GetUtcNow(), tz);
-        var points = BuildEHbA1cPoints(dailySum, dailyCount, localRangeStart, EHbA1cWindowDays, year, localNow.Date);
+        var points = BuildEHbA1cPoints(dailySum, dailyCount, localRangeStart, EHbA1cWindowDays, year, localNow.Date, dailyBelow, dailyAbove);
         var response = new EHbA1cTimelineResponse { Year = year, Points = points, SensorReadingCount = sensorDays.Sum(d => d.Count), MeterReadingCount = meterDays.Sum(d => d.Count) };
 
         // Caching a partial timeline would blank the missing source for the whole TTL below.
@@ -644,10 +648,14 @@ public class DataOverviewService : IDataOverviewService
     {
         public DateTime Timestamp { get; init; }
         public double Mgdl { get; init; }
+        public string? OutsideSensorRange { get; init; }
     }
 
     /// <summary>The readings of one local day, named by its midnight.</summary>
-    private sealed record GlucoseDay(DateTime Day, double SumMgdl, int Count);
+    private sealed record GlucoseDay(DateTime Day, double SumMgdl, int Count, int Below, int Above);
+
+    private const string BelowRange = nameof(SensorRangeSide.Below);
+    private const string AboveRange = nameof(SensorRangeSide.Above);
 
     /// <summary>
     /// Sums <paramref name="readings"/> by local day: in the database where <paramref name="dayGrouping"/> can name the
@@ -662,7 +670,9 @@ public class DataOverviewService : IDataOverviewService
         if (dayGrouping is null)
             return (await readings.ToListAsync(cancellationToken))
                 .GroupBy(r => TimestampToDate(r.Timestamp, tz).ToDateTime(TimeOnly.MinValue))
-                .Select(g => new GlucoseDay(g.Key, g.Sum(r => r.Mgdl), g.Count()))
+                .Select(g => new GlucoseDay(
+                    g.Key, g.Sum(r => r.Mgdl), g.Count(),
+                    g.Count(r => r.OutsideSensorRange == BelowRange), g.Count(r => r.OutsideSensorRange == AboveRange)))
                 .ToList();
 
         var reading = Expression.Parameter(typeof(GlucoseReading), "reading");
@@ -673,7 +683,9 @@ public class DataOverviewService : IDataOverviewService
                 dayGrouping.Body),
             reading);
         return await readings.GroupBy(day)
-            .Select(g => new GlucoseDay(g.Key, g.Sum(r => r.Mgdl), g.Count()))
+            .Select(g => new GlucoseDay(
+                    g.Key, g.Sum(r => r.Mgdl), g.Count(),
+                    g.Count(r => r.OutsideSensorRange == BelowRange), g.Count(r => r.OutsideSensorRange == AboveRange)))
             .ToListAsync(cancellationToken);
     }
 
@@ -696,7 +708,9 @@ public class DataOverviewService : IDataOverviewService
         DateTime rangeStart,
         int windowDays,
         int year,
-        DateTime maxDate
+        DateTime maxDate,
+        int[]? dailyBelow = null,
+        int[]? dailyAbove = null
     )
     {
         var totalDays = dailySum.Length;
@@ -710,6 +724,17 @@ public class DataOverviewService : IDataOverviewService
             prefixSum[i + 1] = prefixSum[i] + dailyCount[i];
             prefixDaysWithData[i + 1] = prefixDaysWithData[i] + (dailyCount[i] > 0 ? 1 : 0);
         }
+
+        static int[] RunningTotals(int[]? daily, int days)
+        {
+            var totals = new int[days + 1];
+            for (var i = 0; i < days && daily is not null; i++)
+                totals[i + 1] = totals[i] + daily[i];
+            return totals;
+        }
+
+        var belowTotals = RunningTotals(dailyBelow, totalDays);
+        var aboveTotals = RunningTotals(dailyAbove, totalDays);
 
         var weightedSum = new double[totalDays];
         var weightedCount = new double[totalDays];
@@ -757,6 +782,10 @@ public class DataOverviewService : IDataOverviewService
                     Date = rangeStart.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     EstimatedA1cPercent = ScaledRounding.Round(estimatedA1c, 2),
                     WeightedAverageGlucoseMgdl = ScaledRounding.Round(weightedMeanMgdl, 1),
+                    OutsideSensorRange = SensorRangeShare.Of(
+                        belowTotals[i + 1] - belowTotals[windowStart],
+                        aboveTotals[i + 1] - aboveTotals[windowStart],
+                        rawCount),
                     ReadingCount = rawCount,
                     DaysWithData = daysWithData,
                 }
@@ -798,8 +827,8 @@ public class DataOverviewService : IDataOverviewService
     private async Task<bool> AccumulateMonthlyReadingsAsync<T>(
         Func<Task<IQueryable<T>>> query,
         Func<T, DateTime> timestampSelector,
-        Func<T, (DateTime Timestamp, double Mgdl)> readingSelector,
-        Dictionary<int, List<(DateTime Timestamp, double Mgdl)>> readingsByMonth,
+        Func<T, (DateTime Timestamp, double Mgdl, SensorRangeSide? Side)> readingSelector,
+        Dictionary<int, List<(DateTime Timestamp, double Mgdl, SensorRangeSide? Side)>> readingsByMonth,
         TimeZoneInfo tz,
         string failureMessage,
         int year,
@@ -815,7 +844,7 @@ public class DataOverviewService : IDataOverviewService
                 var month = TimestampToMonth(timestampSelector(row), tz);
                 if (!readingsByMonth.TryGetValue(month, out var list))
                 {
-                    list = new List<(DateTime Timestamp, double Mgdl)>();
+                    list = new List<(DateTime Timestamp, double Mgdl, SensorRangeSide? Side)>();
                     readingsByMonth[month] = list;
                 }
                 list.Add(readingSelector(row));
@@ -870,10 +899,10 @@ public class DataOverviewService : IDataOverviewService
     /// Risk Index is defined on the fixed consensus edges (54, 70, 180, 250), whatever the group.
     /// </summary>
     private TimeInRangeMetrics TimeInRangeOf(
-        IEnumerable<(DateTime Timestamp, double Mgdl)> readings,
+        IEnumerable<(DateTime Timestamp, double Mgdl, SensorRangeSide? Side)> readings,
         GlycemicThresholds? thresholds) =>
         _statisticsService.CalculateTimeInRange(
-            readings.Select(reading => new SensorGlucose { Timestamp = reading.Timestamp, Mgdl = reading.Mgdl }),
+            readings.Select(reading => new SensorGlucose { Timestamp = reading.Timestamp, Mgdl = reading.Mgdl, OutsideSensorRange = reading.Side }),
             thresholds);
 
     /// <summary>
@@ -889,7 +918,7 @@ public class DataOverviewService : IDataOverviewService
         int month,
         int year,
         int minimumReadings,
-        Dictionary<int, List<(DateTime Timestamp, double Mgdl)>> allGlucoseByMonth,
+        Dictionary<int, List<(DateTime Timestamp, double Mgdl, SensorRangeSide? Side)>> allGlucoseByMonth,
         Dictionary<DateOnly, double> insulinByDay,
         Dictionary<DateOnly, double> carbsByDay,
         DateOnly today)
@@ -920,6 +949,7 @@ public class DataOverviewService : IDataOverviewService
             PeriodEnd = days[^1].ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             Gri = gri,
             AverageGlucoseMgdl = averageGlucose,
+            OutsideSensorRange = timeInRange.OutsideSensorRange,
             TotalDailyDose = DailyAverage(insulinByDay, 2),
             AverageDailyCarbs = DailyAverage(carbsByDay, 1),
             ReadingCount = totalCount,
@@ -996,16 +1026,16 @@ public class DataOverviewService : IDataOverviewService
     )
     {
         // Collect readings from multiple sources independently
-        var allReadings = new List<(DateTime Timestamp, double Mgdl)>();
+        var allReadings = new List<(DateTime Timestamp, double Mgdl, SensorRangeSide? Side)>();
 
         // SensorGlucose (CGM) - V4 entity uses Timestamp
         try
         {
             var sensorReadings = await (await SensorReadingsAsync(context, startUtc, endUtc, dataSources, cancellationToken))
-                .Select(e => new { e.Timestamp, e.Mgdl })
+                .Select(e => new { e.Timestamp, e.Mgdl, e.OutsideSensorRange })
                 .ReadMetricRowsAsync(reads, YearMetricSource.Sensor, cancellationToken);
 
-            allReadings.AddRange(sensorReadings.Select(r => (r.Timestamp, r.Mgdl)));
+            allReadings.AddRange(sensorReadings.Select(r => (r.Timestamp, r.Mgdl, SensorGlucoseWireFields.ParseRangeSide(r.OutsideSensorRange))));
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
@@ -1023,7 +1053,7 @@ public class DataOverviewService : IDataOverviewService
                 .Select(e => new { e.Timestamp, e.Mgdl })
                 .ReadMetricRowsAsync(reads, YearMetricSource.Meter, cancellationToken);
 
-            allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl)));
+            allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl, (SensorRangeSide?)null)));
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
@@ -1047,11 +1077,13 @@ public class DataOverviewService : IDataOverviewService
             .Select(g =>
             {
                 var readings = g.ToList();
+                var timeInRange = TimeInRangeOf(readings, thresholds);
                 return new
                 {
                     Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     AvgMgdl = readings.Average(r => r.Mgdl),
-                    TimeInRangePercent = ScaledRounding.Round(TimeInRangeOf(readings, thresholds).Percentages.Target, 1),
+                    TimeInRangePercent = ScaledRounding.Round(timeInRange.Percentages.Target, 1),
+                    timeInRange.OutsideSensorRange,
                 };
             });
 
@@ -1065,6 +1097,7 @@ public class DataOverviewService : IDataOverviewService
 
             day.AverageGlucoseMgdl = ScaledRounding.Round(group.AvgMgdl, 1);
             day.TimeInRangePercent = group.TimeInRangePercent;
+            day.OutsideSensorRange = group.OutsideSensorRange;
         }
     }
 

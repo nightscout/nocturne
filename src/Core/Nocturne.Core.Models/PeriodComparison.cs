@@ -43,6 +43,9 @@ public class ComparedPeriod
 
     /// <summary>Time in each range. Null when <see cref="HasData"/> is false.</summary>
     public TimeInRangePercentages? TimeInRange { get; set; }
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }
 
 /// <summary>One metric across the two periods of a <see cref="PeriodComparison"/>.</summary>
@@ -60,16 +63,22 @@ public class MetricComparison
     /// <summary>The second period's value, as <see cref="ValueA"/>.</summary>
     public double? ValueB { get; set; }
 
+    /// <summary>The side of the sensor's range <see cref="ValueA"/> was past, for a median that is a stand-in; else null.</summary>
+    public SensorRangeSide? ValueAOutsideSensorRange { get; set; }
+
+    /// <summary>As <see cref="ValueAOutsideSensorRange"/>, for <see cref="ValueB"/>.</summary>
+    public SensorRangeSide? ValueBOutsideSensorRange { get; set; }
+
     /// <summary>
     /// <see cref="ValueB"/> less <see cref="ValueA"/>, taken on the unrounded values and rounded to
-    /// <see cref="DeltaDecimals"/>. Null when either value is null. Zero means no change at the
+    /// <see cref="DeltaDecimals"/>. Null when either value is null or a stand-in. Zero means no change at the
     /// precision the metric is shown at.
     /// </summary>
     public double? Delta { get; set; }
 
     /// <summary>
     /// The change as a percentage of the first period's magnitude, signed. Null when either value is
-    /// null or the first is zero, which admits no proportional change.
+    /// null or a stand-in, or the first is zero, which admits no proportional change.
     /// </summary>
     public double? PercentChange { get; set; }
 

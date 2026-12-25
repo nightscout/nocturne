@@ -117,6 +117,8 @@ public static class SleepReportCalculator
         }
 
         var covered = minutes.Sum();
+        double MinutesPast(SensorRangeSide side) =>
+            instants.Select((g, i) => g.OutsideSensorRange == side ? minutes[i] : 0).Sum();
         return new SleepOvernightTir
         {
             VeryLowPct  = GlucoseCadence.PercentOfCovered(veryLow, covered),
@@ -125,6 +127,7 @@ public static class SleepReportCalculator
             HighPct     = GlucoseCadence.PercentOfCovered(high, covered),
             VeryHighPct = GlucoseCadence.PercentOfCovered(veryHigh, covered),
             MeanBg      = (int)Math.Round(readings.Average(g => g.Mgdl)),
+            OutsideSensorRange = SensorRangeShare.Of(MinutesPast(SensorRangeSide.Below), MinutesPast(SensorRangeSide.Above), covered),
         };
     }
 

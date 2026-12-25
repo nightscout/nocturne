@@ -136,6 +136,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         .. ComparisonFigures.Select(ComparisonField),
         BasalEstimatedField,
         BasalScheduleMissingField,
+        .. SensorRangeShareFields.Of("covered time"),
     ];
 
     /// <summary>
@@ -309,6 +310,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             ["targetHigh"] = ReportGlucose.Scale(thresholds.TargetTop, useMmol),
         };
 
+        SensorRangeShareFields.Put(row, analysis.TimeInRange.OutsideSensorRange, count > 0);
+        var estimate = SensorRangeShareFields.Note(analysis.TimeInRange.OutsideSensorRange);
         row[CoverageField] = IfAny(ScaledRounding.Round(analysis.DataQuality.CgmActivePercent, 1));
 
         if (therapy && ownRange)
@@ -350,9 +353,10 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         return new ReportDatasetOutput
         {
             Rows = [row],
-            Summary = Summarise(row, request.From, request.To, useMmol, [.. omitted.Select(o => o.Field)], request.Clock),
+            Summary = Summarise(row, request.From, request.To, useMmol, [.. omitted.Select(o => o.Field)], request.Clock)
+                + (estimate is null ? "" : "\n" + estimate),
             Facts = FactsOf(row, useMmol),
-            Sentence = SentenceOf(row, useMmol, insulinRead),
+            Sentence = SentenceOf(row, useMmol, insulinRead) + (estimate is null ? "" : " " + estimate),
             Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(count, "reading")}.",
             Omitted = omitted,
         };

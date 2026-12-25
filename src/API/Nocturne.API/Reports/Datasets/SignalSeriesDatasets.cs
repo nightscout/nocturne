@@ -441,6 +441,7 @@ internal sealed class EHbA1cDataset : ReportDataset<EHbA1cParameters>
         new("ehba1c", "eHbA1c", ReportFieldKind.Number, ReportField.A1cUnit, "The estimated HbA1c, in percent (NGSP) or mmol/mol (IFCC).", Color: ChartColor.Chart4, Aggregate: ReportAggregate.Mean),
         new("weightedMean", "Weighted mean glucose", ReportFieldKind.Number, ReportField.GlucoseUnit,
             "The recency-weighted mean glucose of the 90 days the estimate reads.", Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
+        .. SensorRangeShareFields.Of("readings of the 90 days"),
     ];
 
     public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
@@ -483,13 +484,21 @@ internal sealed class EHbA1cDataset : ReportDataset<EHbA1cParameters>
         if (points.Count == 0)
             return SignalRows.Empty("No estimated HbA1c in this period: each day needs at least 30 glucose readings in its trailing 90-day window.", context);
 
-        var rows = points.Select(p => SignalRows.Row(
-            ("day", LabHbA1cDataset.Midnight(p.Day, zone)),
-            ("ehba1c", ReportA1c.Value(p.Point.EstimatedA1cPercent, mmolMol)),
-            ("weightedMean", ReportGlucose.Scale(p.Point.WeightedAverageGlucoseMgdl, request.UseMmol)))).ToList();
+        var rows = points.Select(p =>
+        {
+            var row = new Dictionary<string, object?>
+            {
+                ["day"] = LabHbA1cDataset.Midnight(p.Day, zone),
+                ["ehba1c"] = ReportA1c.Value(p.Point.EstimatedA1cPercent, mmolMol),
+                ["weightedMean"] = ReportGlucose.Scale(p.Point.WeightedAverageGlucoseMgdl, request.UseMmol),
+            };
+            SensorRangeShareFields.Put(row, p.Point.OutsideSensorRange);
+            return (IReadOnlyDictionary<string, object?>)row;
+        }).ToList();
         var latest = points[^1];
         var values = points.Select(p => p.Point.EstimatedA1cPercent).ToList();
-        var sentence = $"Latest estimated HbA1c: {ReportA1c.WithUnit(latest.Point.EstimatedA1cPercent, mmolMol)} on {request.Clock.Date(latest.Day)}.";
+        var sentence = $"Latest estimated HbA1c: {ReportA1c.WithUnit(latest.Point.EstimatedA1cPercent, mmolMol)} on {request.Clock.Date(latest.Day)}."
+            + (SensorRangeShareFields.Note(latest.Point.OutsideSensorRange, "The mean behind it", "the readings") is { } note ? " " + note : "");
         return new ReportDatasetOutput
         {
             Rows = rows,

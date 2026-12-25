@@ -6,6 +6,7 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using static Nocturne.API.Reports.Datasets.LoopAnalysisDatasetRun;
 
 namespace Nocturne.API.Reports.Datasets;
@@ -38,14 +39,14 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
     public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("hour", "Hour", ReportFieldKind.TimeOfDay, "min", "Start of the local hour, minutes after midnight."),
-        new("glucoseP5", "Glucose P5", ReportFieldKind.Number, ReportField.GlucoseUnit, "5th percentile of the hour's readings.", Aggregate: ReportAggregate.Mean),
-        new("glucoseP10", "Glucose P10", ReportFieldKind.Number, ReportField.GlucoseUnit, "10th percentile of the hour's readings.", Aggregate: ReportAggregate.Mean),
-        new("glucoseP25", "Glucose P25", ReportFieldKind.Number, ReportField.GlucoseUnit, "25th percentile of the hour's readings.", Aggregate: ReportAggregate.Mean),
+        new("glucoseP5", "Glucose P5", ReportFieldKind.Number, ReportField.GlucoseUnit, "5th percentile of the hour's readings.", WordField: "glucoseP5SensorRange", Aggregate: ReportAggregate.Mean),
+        new("glucoseP10", "Glucose P10", ReportFieldKind.Number, ReportField.GlucoseUnit, "10th percentile of the hour's readings.", WordField: "glucoseP10SensorRange", Aggregate: ReportAggregate.Mean),
+        new("glucoseP25", "Glucose P25", ReportFieldKind.Number, ReportField.GlucoseUnit, "25th percentile of the hour's readings.", WordField: "glucoseP25SensorRange", Aggregate: ReportAggregate.Mean),
         new("glucoseP50", "Glucose median", ReportFieldKind.Number, ReportField.GlucoseUnit, "Median of the hour's readings.",
-            Color: ChartColor.GlucoseInRange, GlucoseScale: true, Aggregate: ReportAggregate.Mean),
-        new("glucoseP75", "Glucose P75", ReportFieldKind.Number, ReportField.GlucoseUnit, "75th percentile of the hour's readings.", Aggregate: ReportAggregate.Mean),
-        new("glucoseP90", "Glucose P90", ReportFieldKind.Number, ReportField.GlucoseUnit, "90th percentile of the hour's readings.", Aggregate: ReportAggregate.Mean),
-        new("glucoseP95", "Glucose P95", ReportFieldKind.Number, ReportField.GlucoseUnit, "95th percentile of the hour's readings.", Aggregate: ReportAggregate.Mean),
+            Color: ChartColor.GlucoseInRange, GlucoseScale: true, WordField: "glucoseP50SensorRange", Aggregate: ReportAggregate.Mean),
+        new("glucoseP75", "Glucose P75", ReportFieldKind.Number, ReportField.GlucoseUnit, "75th percentile of the hour's readings.", WordField: "glucoseP75SensorRange", Aggregate: ReportAggregate.Mean),
+        new("glucoseP90", "Glucose P90", ReportFieldKind.Number, ReportField.GlucoseUnit, "90th percentile of the hour's readings.", WordField: "glucoseP90SensorRange", Aggregate: ReportAggregate.Mean),
+        new("glucoseP95", "Glucose P95", ReportFieldKind.Number, ReportField.GlucoseUnit, "95th percentile of the hour's readings.", WordField: "glucoseP95SensorRange", Aggregate: ReportAggregate.Mean),
         new("mean", "Mean", ReportFieldKind.Number, ReportField.GlucoseUnit, "Mean of the hour's readings.", Aggregate: ReportAggregate.Mean),
         new("readings", "Readings", ReportFieldKind.Number, null, "Readings in the hour across the range.", Aggregate: ReportAggregate.Sum),
         new("days", "Days", ReportFieldKind.Number, null, "Local days with a reading in the hour.", Aggregate: ReportAggregate.Max),
@@ -61,6 +62,7 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         new("targetHigh", "Consensus target range high", ReportFieldKind.Number, ReportField.GlucoseUnit,
             "The upper limit of the in-range band, 180 mg/dL (10.0 mmol/L), the clinical consensus limit the reports use, the same every hour. Not the user's profile target.",
             Color: ChartColor.MutedForeground, Aggregate: ReportAggregate.Mean, Setting: ReportSetting.FixedLimit) { OnRequest = true },
+        .. SensorRangeShareFields.Of("hour's covered time"),
         new(ReportField.SentenceField, "Sentence", ReportFieldKind.Category, null,
             "One sentence that states the hour's glucose figures; the chart shows it for the hour under the pointer.", Companion: true),
     ];
@@ -112,16 +114,24 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
             var any = h.Count > 0;
             double? G(double mgdl) => any ? Glucose(mgdl, useMmol) : null;
             double? P(double percent) => any ? percent : null;
-            return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+            var sides = h.Percentiles.OutsideSensorRange;
+            var row = new Dictionary<string, object?>
             {
                 ["hour"] = h.Hour * 60,
                 ["glucoseP5"] = G(h.Percentiles.P5),
+                ["glucoseP5SensorRange"] = sides?.P5?.ToShownText(),
                 ["glucoseP10"] = G(h.Percentiles.P10),
+                ["glucoseP10SensorRange"] = sides?.P10?.ToShownText(),
                 ["glucoseP25"] = G(h.Percentiles.P25),
+                ["glucoseP25SensorRange"] = sides?.P25?.ToShownText(),
                 ["glucoseP50"] = G(h.Percentiles.P50),
+                ["glucoseP50SensorRange"] = sides?.P50?.ToShownText(),
                 ["glucoseP75"] = G(h.Percentiles.P75),
+                ["glucoseP75SensorRange"] = sides?.P75?.ToShownText(),
                 ["glucoseP90"] = G(h.Percentiles.P90),
+                ["glucoseP90SensorRange"] = sides?.P90?.ToShownText(),
                 ["glucoseP95"] = G(h.Percentiles.P95),
+                ["glucoseP95SensorRange"] = sides?.P95?.ToShownText(),
                 ["mean"] = G(h.Mean),
                 ["readings"] = h.Count,
                 ["days"] = h.DayCount,
@@ -135,6 +145,8 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
                 ["targetHigh"] = consensus.High,
                 [ReportField.SentenceField] = HourSentence(h),
             };
+            SensorRangeShareFields.Put(row, h.OutsideSensorRange, any);
+            return (IReadOnlyDictionary<string, object?>)row;
         }).ToList();
 
         return new ReportDatasetOutput
@@ -160,8 +172,8 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         var below = withData.MaxBy(h => h.TimeInRange.VeryLow + h.TimeInRange.Low)!;
         return
         [
-            ReportFacts.Glucose("Highest median", highest.Percentiles.P50, useMmol, From(highest.Hour)).Of(GlucoseFields),
-            ReportFacts.Glucose("Lowest median", lowest.Percentiles.P50, useMmol, From(lowest.Hour)).Of(GlucoseFields),
+            GlucoseSummary.Fact("Highest median", highest.Percentiles.P50, highest.Percentiles.OutsideSensorRange?.P50, useMmol, From(highest.Hour)).Of(GlucoseFields),
+            GlucoseSummary.Fact("Lowest median", lowest.Percentiles.P50, lowest.Percentiles.OutsideSensorRange?.P50, useMmol, From(lowest.Hour)).Of(GlucoseFields),
             ReportFacts.Percent("Most above range", above.TimeInRange.High + above.TimeInRange.VeryHigh, From(above.Hour)).Of("high|veryHigh"),
             ReportFacts.Percent("Most below range", below.TimeInRange.VeryLow + below.TimeInRange.Low,
                 below.TimeInRange.VeryLow + below.TimeInRange.Low > 0 ? From(below.Hour) : ReportText.Words("in no hour")).Of("low|veryLow"),
@@ -190,7 +202,8 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         var head = $"From {Clock(hour.Hour * 60)} to {Clock((hour.Hour + 1) % 24 * 60)}";
         if (hour.Count == 0)
             return $"{head}: no readings.";
-        return $"{head}: {hour.Count} {(hour.Count == 1 ? "reading" : "readings")} on {hour.DayCount} {(hour.DayCount == 1 ? "day" : "days")}.";
+        return $"{head}: {hour.Count} {(hour.Count == 1 ? "reading" : "readings")} on {hour.DayCount} {(hour.DayCount == 1 ? "day" : "days")}."
+            + (SensorRangeShareFields.Note(hour.OutsideSensorRange) is { } note ? " " + note : "");
     }
 
     internal static string Summarise(IReadOnlyList<AveragedStats> hours, DateTimeOffset from, DateTimeOffset to, bool utc, bool useMmol, ReportClock? clock = null)
@@ -201,8 +214,7 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         if (withData.Count == 0)
             return head + "\nNo glucose readings in this period.";
 
-        var unit = useMmol ? "mmol/L" : "mg/dL";
-        string G(double mgdl) => Number(Glucose(mgdl, useMmol)!.Value, useMmol ? "0.0" : "0");
+        string Median(AveragedStats hour) => GlucoseSummary.WithUnit(hour.Percentiles.P50, hour.Percentiles.OutsideSensorRange?.P50, useMmol);
         string H(int hour) => Clock(hour * 60);
         var highest = withData.MaxBy(h => h.Percentiles.P50)!;
         var lowest = withData.MinBy(h => h.Percentiles.P50)!;
@@ -213,7 +225,7 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         {
             head,
             $"Readings: {withData.Sum(h => h.Count)}, in {withData.Count} of 24 hours.",
-            $"Median glucose is highest in the hour from {H(highest.Hour)} ({G(highest.Percentiles.P50)} {unit}) and lowest from {H(lowest.Hour)} ({G(lowest.Percentiles.P50)} {unit}).",
+            $"Median glucose is highest in the hour from {H(highest.Hour)} ({Median(highest)}) and lowest from {H(lowest.Hour)} ({Median(lowest)}).",
             $"Most time above range: the hour from {H(mostAbove.Hour)} ({Number(mostAbove.TimeInRange.High + mostAbove.TimeInRange.VeryHigh, "0.#")}%).",
         };
         var below = mostBelow.TimeInRange.VeryLow + mostBelow.TimeInRange.Low;

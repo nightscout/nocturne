@@ -13,4 +13,6 @@ public class SleepOvernightTir
     public double VeryHighPct { get; set; }
     /// <summary>Mean glucose (mg/dL, rounded) during the sleep window.</summary>
     public int MeanBg { get; set; }
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }

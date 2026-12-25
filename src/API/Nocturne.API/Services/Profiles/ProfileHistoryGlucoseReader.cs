@@ -36,7 +36,7 @@ public sealed class ProfileHistoryGlucoseReader(
         List<GlucoseTracePoint> points =
         [
             .. readings
-                .Select((r, i) => (r.Mills, r.Mgdl, AfterGap: starts[i]))
+                .Select((r, i) => (r.Mills, r.Mgdl, r.OutsideSensorRange, AfterGap: starts[i]))
                 .GroupBy(r => Math.Min((r.Mills - fromMs) / width, buckets - 1))
                 .OrderBy(g => g.Key)
                 .Select(g => new GlucoseTracePoint
@@ -46,6 +46,8 @@ public sealed class ProfileHistoryGlucoseReader(
                     Min = g.Min(r => r.Mgdl),
                     Max = g.Max(r => r.Mgdl),
                     StartsRun = g.First().AfterGap,
+                    OutsideSensorRange = g.All(r => r.OutsideSensorRange == g.First().OutsideSensorRange) ? g.First().OutsideSensorRange : null,
+                    IsEstimate = g.Any(r => r.OutsideSensorRange is not null),
                 }),
         ];
 
@@ -92,15 +94,15 @@ public sealed class ProfileHistoryGlucoseReader(
     private async Task<GlucoseWindowSummary> SummaryAsync(long fromMs, long toMs, CancellationToken ct)
     {
         var readings = toMs > fromMs ? await ReadAsync(fromMs, toMs, ct) : [];
+        var timeInRange = readings.Count > 0 ? statistics.CalculateTimeInRange(readings) : null;
         return new GlucoseWindowSummary
         {
             StartMills = fromMs,
             EndMills = toMs,
             Readings = readings.Count,
             Average = readings.Count > 0 ? ScaledRounding.Round(readings.Average(r => r.Mgdl), 1) : null,
-            TimeInRange = readings.Count > 0
-                ? ScaledRounding.Round(statistics.CalculateTimeInRange(readings).Percentages.Target, 1)
-                : null,
+            TimeInRange = timeInRange is null ? null : ScaledRounding.Round(timeInRange.Percentages.Target, 1),
+            OutsideSensorRange = timeInRange?.OutsideSensorRange,
         };
     }
 

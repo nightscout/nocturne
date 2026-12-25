@@ -207,6 +207,12 @@ public class GlucoseTracePoint
 
     public double Average { get; set; }
 
+    /// <summary>The side of the sensor's range every reading of the bucket was past, so the figures are stand-ins.</summary>
+    public SensorRangeSide? OutsideSensorRange { get; set; }
+
+    /// <summary>Some reading of the bucket was past the sensor's range, so <see cref="Average"/> is only an estimate.</summary>
+    public bool IsEstimate { get; set; }
+
     public double Min { get; set; }
 
     public double Max { get; set; }
@@ -233,6 +239,9 @@ public class GlucoseWindowSummary
 
     /// <summary>Percent of readings in the consensus target range; null without readings.</summary>
     public double? TimeInRange { get; set; }
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }
 
 /// <summary>The sensor glucose of two windows of equal length, one ending and one starting at an instant.</summary>

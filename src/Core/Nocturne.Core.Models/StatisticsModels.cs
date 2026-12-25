@@ -54,6 +54,12 @@ public class BasicGlucoseStats
 public class GlucosePercentiles
 {
     /// <summary>
+    /// Which of these are stand-ins and not measurements, so they read LOW or HIGH; null when none is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GlucosePercentileSides? OutsideSensorRange { get; set; }
+
+    /// <summary>
     /// 5th percentile
     /// </summary>
     public double P5 { get; set; }
@@ -269,11 +275,38 @@ public class TimeInRangeMetrics
 }
 
 /// <summary>
+/// The side of the sensor's range each figure of a <see cref="GlucosePercentiles"/> was past
+/// (<see cref="V4.SensorRangeSide"/>). A figure has one only when every reading it is taken from was past that side.
+/// </summary>
+public sealed record GlucosePercentileSides
+{
+    public SensorRangeSide? P5 { get; init; }
+
+    public SensorRangeSide? P10 { get; init; }
+
+    public SensorRangeSide? P25 { get; init; }
+
+    /// <summary>The side of the median.</summary>
+    public SensorRangeSide? P50 { get; init; }
+
+    public SensorRangeSide? P75 { get; init; }
+
+    public SensorRangeSide? P90 { get; init; }
+
+    public SensorRangeSide? P95 { get; init; }
+}
+
+/// <summary>
 /// The share of covered time with readings past the sensor's range (<see cref="V4.SensorRangeSide"/>).
 /// </summary>
 /// <param name="BelowPercent">Percent of the covered time the sensor showed LOW.</param>
 /// <param name="AbovePercent">Percent of the covered time the sensor showed HIGH.</param>
-public sealed record SensorRangeShare(double BelowPercent, double AbovePercent);
+public sealed record SensorRangeShare(double BelowPercent, double AbovePercent)
+{
+    /// <summary>The share of two amounts out of a whole, or null when both are zero.</summary>
+    public static SensorRangeShare? Of(double below, double above, double whole) =>
+        below + above > 0 && whole > 0 ? new(below / whole * 100, above / whole * 100) : null;
+}
 
 /// <summary>
 /// Detailed statistics for each glucose range
@@ -916,6 +949,9 @@ public class AveragedStats : BasicGlucoseStats
     /// Time in each consensus band for this hour
     /// </summary>
     public ExtendedTimeInRangePercentages TimeInRange { get; set; } = new();
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }
 
 /// <summary>
@@ -1031,6 +1067,9 @@ public class HourlyPatterns
     /// <summary>All 24 hours in order, midnight first.</summary>
     public List<HourlyPattern> Hours { get; set; } = [];
 
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     /// <summary>
     /// Up to three ranked hours with the most time in range, best first. Empty when no hour at the
     /// top stands out: the top hours tie one another past the list's end, or none is at least
@@ -1115,6 +1154,9 @@ public class WeekdayAveragesResponse
 {
     /// <summary>The populated slots in time-of-day order.</summary>
     public List<WeekdayGlucoseSlot> Slots { get; set; } = [];
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 
     /// <summary>Why <see cref="Slots"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
