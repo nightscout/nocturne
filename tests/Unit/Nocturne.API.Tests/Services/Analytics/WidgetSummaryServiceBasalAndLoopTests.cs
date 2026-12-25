@@ -528,6 +528,23 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.ProfileName.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATempBasalWithNoEnd_EndsWhereACopyWithNoRateDoes(bool isShare)
+    {
+        var copy = Temp(8, 5, null);
+        copy.App = "AAPS";
+        copy.Device = "loop";
+        _temps.AddRange([Temp(10, null, 1.4), copy]);
+
+        var basal = (await SummaryAsync(isShare: isShare)).Basal!;
+
+        basal.Rate.Should().Be(1.4);
+        basal.EndMills.Should().Be(NowMills + 5 * Minute);
+        basal.HoldsUntilMills.Should().Be(NowMills + 5 * Minute);
+    }
+
     [Fact]
     public async Task ATempBasalThatEnded_GivesWayToTheSchedule()
     {

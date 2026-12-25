@@ -131,13 +131,16 @@ pub struct RuleLeafLog {
     pub leaves: Vec<Vec<LeafPoint>>,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ReplayOptions {
     /// Report every evaluation instant and the rules evaluated there.
     pub include_ticks: bool,
     /// Step the rules on past the last tick up to, not including, this
     /// instant: the end of the replayed window.
     pub until: Option<DateTime<Utc>>,
+    /// The rules whose alerts reach nobody outside the app, so are never
+    /// `delivered` to `alert_state`. The host knows the channels.
+    pub undelivered_rule_ids: HashSet<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,6 +213,7 @@ pub fn replay(
         state,
         ctx: SensorContext::default(),
         suppressed: HashSet::new(),
+        undelivered: options.undelivered_rule_ids,
         events: Vec::new(),
         ticks: options.include_ticks.then(Vec::new),
     };
@@ -311,6 +315,7 @@ struct Run<'a> {
     /// The latest tick's context, holding the replay's active alerts.
     ctx: SensorContext,
     suppressed: HashSet<Uuid>,
+    undelivered: HashSet<Uuid>,
     events: Vec<ReplayEvent>,
     ticks: Option<Vec<ReplayTickOutcome>>,
 }
@@ -476,6 +481,9 @@ impl Run<'_> {
                         triggered_at: at,
                         acknowledged_at: None,
                         unacknowledged_since: None,
+                        delivered_at: (kind == ReplayEventKind::Fired
+                            && !self.undelivered.contains(&rule_id))
+                        .then_some(at),
                     },
                 );
                 self.events.push(ReplayEvent {
