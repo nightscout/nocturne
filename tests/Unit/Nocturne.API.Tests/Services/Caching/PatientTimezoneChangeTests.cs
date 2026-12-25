@@ -79,6 +79,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
     private PatientRecordController Controller() => new(
         _repo,
         Mock.Of<IPatientDeviceRepository>(),
+        Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
         Mock.Of<IPatientInsulinRepository>(),
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IPatientDeviceHistory>(),
