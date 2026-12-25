@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -11,7 +12,8 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { Artwork } from "water-ui";
   import { weightScaleArtwork } from "#lib/watercolour-icons.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadOnlyNote } from "#lib/components/shared/index.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import * as bw from "#lib/api/generated/bodyWeights.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import type { BodyWeight } from "#lib/api/index.js";
@@ -21,6 +23,10 @@
 
   let newWeightKg = $state("");
   let newDate = $state(""); // datetime-local "YYYY-MM-DDTHH:mm"
+  const canWrite = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
+  );
+
   let saving = $state(false);
   let errorMessage = $state<string | null>(null);
 
@@ -91,6 +97,10 @@
     </div>
   </div>
 
+  {#if !canWrite}
+    <ReadOnlyNote of="page" />
+  {/if}
+
   <Card.Root>
     <Card.Header>
       <Card.Title>Recorded weights</Card.Title>
@@ -109,14 +119,16 @@
                   <div class="text-muted-foreground text-xs">{formatMills(entry.mills)}</div>
                 </div>
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Delete entry"
-                onclick={() => (pendingDelete = entry)}
-              >
-                <Trash2 class="size-4" />
-              </Button>
+              {#if canWrite}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Delete entry"
+                  onclick={() => (pendingDelete = entry)}
+                >
+                  <Trash2 class="size-4" />
+                </Button>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -124,48 +136,50 @@
     </Card.Content>
   </Card.Root>
 
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Add an entry</Card.Title>
-    </Card.Header>
-    <Card.Content class="space-y-4">
-      <div class="grid gap-3 @md:grid-cols-2">
-        <div class="space-y-1.5">
-          <Label for="weight-kg">Weight (kg)</Label>
-          <Input
-            id="weight-kg"
-            type="number"
-            step="0.1"
-            min="0"
-            bind:value={newWeightKg}
-            placeholder="For example, 70"
-          />
+  {#if canWrite}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>Add an entry</Card.Title>
+      </Card.Header>
+      <Card.Content class="space-y-4">
+        <div class="grid gap-3 @md:grid-cols-2">
+          <div class="space-y-1.5">
+            <Label for="weight-kg">Weight (kg)</Label>
+            <Input
+              id="weight-kg"
+              type="number"
+              step="0.1"
+              min="0"
+              bind:value={newWeightKg}
+              placeholder="For example, 70"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label for="weight-date">Recorded at</Label>
+            <Input
+              id="weight-date"
+              type="datetime-local"
+              bind:value={newDate}
+              placeholder="Defaults to now"
+            />
+          </div>
         </div>
-        <div class="space-y-1.5">
-          <Label for="weight-date">Recorded at</Label>
-          <Input
-            id="weight-date"
-            type="datetime-local"
-            bind:value={newDate}
-            placeholder="Defaults to now"
-          />
-        </div>
-      </div>
 
-      {#if errorMessage}
-        <p class="text-destructive text-sm">{errorMessage}</p>
-      {/if}
-
-      <Button onclick={addEntry} disabled={saving || !newWeightKg}>
-        {#if saving}
-          <Loader2 class="size-4 animate-spin" />
-        {:else}
-          <Plus class="size-4" />
+        {#if errorMessage}
+          <p class="text-destructive text-sm">{errorMessage}</p>
         {/if}
-        Add entry
-      </Button>
-    </Card.Content>
-  </Card.Root>
+
+        <Button onclick={addEntry} disabled={saving || !newWeightKg}>
+          {#if saving}
+            <Loader2 class="size-4 animate-spin" />
+          {:else}
+            <Plus class="size-4" />
+          {/if}
+          Add entry
+        </Button>
+      </Card.Content>
+    </Card.Root>
+  {/if}
 </div>
 
 <ConfirmDialog

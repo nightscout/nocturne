@@ -1,5 +1,7 @@
 <script lang="ts">
   import { invalidate } from "$app/navigation";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { FormActions } from "#lib/forms/index.js";
@@ -7,6 +9,7 @@
   import Cpu from "@lucide/svelte/icons/cpu";
   import Syringe from "@lucide/svelte/icons/syringe";
   import {
+    PatientClinicalDetails,
     PatientClinicalForm,
     PatientDeviceManager,
     PatientInsulinManager,
@@ -14,6 +17,7 @@
   import type { ClinicalState } from "#lib/components/patient/index.js";
   import Globe from "@lucide/svelte/icons/globe";
   import Weight from "@lucide/svelte/icons/weight";
+  import { ReadOnlyNote } from "#lib/components/shared/index.js";
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
   import CarbAbsorptionRateCard from "#lib/components/patient/CarbAbsorptionRateCard.svelte";
   import TargetGroupCard from "#lib/components/patient/TargetGroupCard.svelte";
@@ -33,6 +37,13 @@
       icon: Weight,
     },
   ];
+
+  const granted = $derived(page.data.effectivePermissions ?? []);
+  const canWriteTherapy = $derived(satisfiesScope(granted, "therapy.readwrite"));
+  const canReadDevices = $derived(satisfiesScope(granted, "devices.read"));
+  const canWriteDevices = $derived(satisfiesScope(granted, "devices.readwrite"));
+  /** A reader who can change some cards is told in each card that they cannot. */
+  const canWriteSome = $derived(canWriteTherapy || canWriteDevices);
 
   let clinicalState = $state<ClinicalState | undefined>(undefined);
 
@@ -59,6 +70,10 @@
     </div>
   </div>
 
+  {#if !canWriteSome}
+    <ReadOnlyNote of="page" />
+  {/if}
+
   <!-- Clinical Information -->
   <Card.Root>
     <Card.Header>
@@ -69,40 +84,54 @@
       <Card.Description>Basic information about your diabetes management</Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
-      <PatientClinicalForm onstate={handleState} onsaved={rereadShell} />
+      {#if canWriteTherapy}
+        <PatientClinicalForm onstate={handleState} onsaved={rereadShell} />
+      {:else}
+        {#if canWriteSome}
+          <ReadOnlyNote of="card" />
+        {/if}
+        <PatientClinicalDetails />
+      {/if}
     </Card.Content>
-    <Card.Footer class="border-t pt-6">
-      <FormActions
-        class="w-full"
-        formId="clinical-form"
-        submitLabel="Save changes"
-        form={clinicalState?.form}
-        pending={!!clinicalState?.weight.saving}
-        saved={clinicalState?.guard.saved}
-        error={clinicalState?.guard.submitError}
-        focusError
-        disabled={
-          !clinicalState?.record || (!clinicalState?.guard.dirty && !clinicalState?.weight.dirty)
-        }
-      />
-    </Card.Footer>
+    {#if canWriteTherapy}
+      <Card.Footer class="border-t pt-6">
+        <FormActions
+          class="w-full"
+          formId="clinical-form"
+          submitLabel="Save changes"
+          form={clinicalState?.form}
+          pending={!!clinicalState?.weight.saving}
+          saved={clinicalState?.guard.saved}
+          error={clinicalState?.guard.submitError}
+          focusError
+          disabled={
+            !clinicalState?.record || (!clinicalState?.guard.dirty && !clinicalState?.weight.dirty)
+          }
+        />
+      </Card.Footer>
+    {/if}
   </Card.Root>
 
-  <TargetGroupCard />
+  <TargetGroupCard explainReadOnly={canWriteSome} />
 
-  <!-- Devices -->
-  <Card.Root>
-    <Card.Header>
-      <div class="flex items-center gap-2">
-        <Cpu class="h-5 w-5 text-muted-foreground" />
-        <Card.Title>Devices</Card.Title>
-      </div>
-      <Card.Description>Pumps, CGMs, meters, and other devices you use</Card.Description>
-    </Card.Header>
-    <Card.Content>
-      <PatientDeviceManager variant="dialog" />
-    </Card.Content>
-  </Card.Root>
+  {#if canReadDevices}
+    <!-- Devices -->
+    <Card.Root>
+      <Card.Header>
+        <div class="flex items-center gap-2">
+          <Cpu class="h-5 w-5 text-muted-foreground" />
+          <Card.Title>Devices</Card.Title>
+        </div>
+        <Card.Description>Pumps, CGMs, meters, and other devices you use</Card.Description>
+      </Card.Header>
+      <Card.Content class="space-y-4">
+        {#if canWriteSome && !canWriteDevices}
+          <ReadOnlyNote of="card" />
+        {/if}
+        <PatientDeviceManager variant="dialog" />
+      </Card.Content>
+    </Card.Root>
+  {/if}
 
   <!-- Insulins -->
   <Card.Root>
@@ -113,12 +142,15 @@
       </div>
       <Card.Description>Insulin types and brands you use or have used</Card.Description>
     </Card.Header>
-    <Card.Content>
+    <Card.Content class="space-y-4">
+      {#if canWriteSome && !canWriteTherapy}
+        <ReadOnlyNote of="card" />
+      {/if}
       <PatientInsulinManager variant="dialog" />
     </Card.Content>
   </Card.Root>
 
-  <CarbAbsorptionRateCard />
+  <CarbAbsorptionRateCard explainReadOnly={canWriteSome} />
 
   {#each historyLinks as link (link.href)}
     <SettingsLinkCard {link} />

@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { RecorrectOutcomeKind } from "#lib/api/index.js";
 import { formatDateTime, formatMediumDate } from "#lib/utils/formatting.js";
@@ -14,12 +15,13 @@ const state = vi.hoisted(() => ({
   }[],
   recorrect: vi.fn(),
   query: undefined as unknown,
+  timeline: [] as { id: string; timezone: string; effectiveFrom: string }[],
 }));
 
 vi.mock("#lib/api/generated/timezoneTimelines.generated.remote.js", async () => {
   const { remoteQuery, remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getTimeline: () => remoteQuery(() => []),
+    getTimeline: () => remoteQuery(() => state.timeline),
     getConnectors: () =>
       (state.query as (() => unknown) | undefined)?.() ?? remoteQuery(() => state.connectors),
     upsert: remoteCommand(() => ({})),
@@ -39,6 +41,8 @@ import Page from "./+page.svelte";
 
 describe("timezone history page", () => {
   beforeEach(() => {
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
+    state.timeline = [];
     state.connectors = [];
     state.outcomes = [];
     state.query = undefined;
@@ -64,6 +68,33 @@ describe("timezone history page", () => {
       )
       .toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Re-import data" })).toBeInTheDocument();
+  });
+
+  it("shows the history to a reader who cannot change it, with no action", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
+    state.timeline = [
+      { id: "t1", timezone: "Pacific/Auckland", effectiveFrom: "2026-02-03T04:05:00Z" },
+    ];
+    await render(Page);
+
+    await expect.element(page.getByText("Pacific/Auckland")).toBeVisible();
+    await expect.element(page.getByText("You can see this page but not change it.")).toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
+    expect(page.getByLabelText(/Arrived/).elements()).toHaveLength(0);
+    expect(page.getByText(/Add an entry when/).elements()).toHaveLength(0);
+  });
+
+  it("offers a writer the delete, the add and the re-import", async () => {
+    state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
+    state.timeline = [
+      { id: "t1", timezone: "Pacific/Auckland", effectiveFrom: "2026-02-03T04:05:00Z" },
+    ];
+    await render(Page);
+
+    for (const name of ["Delete entry", "Add entry", "Re-import data"])
+      await expect.element(page.getByRole("button", { name })).toBeVisible();
+    expect(page.getByTestId("read-only-note").elements()).toHaveLength(0);
   });
 
   it("hides the re-import button and says why when no connector is listed", async () => {

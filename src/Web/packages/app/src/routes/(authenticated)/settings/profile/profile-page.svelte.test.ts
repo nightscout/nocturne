@@ -200,6 +200,7 @@ describe("settings/profile editing", () => {
     select("Mine");
     await render(ProfilePage, {});
     await expect.element(page.getByText("No carb ratio set")).toBeVisible();
+    await expect.element(page.getByText("You can see this page but not change it.")).toBeVisible();
     expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
   });
 

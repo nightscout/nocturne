@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { BodyWeight } from "#lib/api/index.js";
 import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
@@ -21,6 +22,7 @@ import WeightPage from "./+page.svelte";
 
 describe("weight settings page", () => {
   beforeEach(() => {
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     updatedBy(bw.create).length = 0;
     updatedBy(bw.deleteBodyWeight).length = 0;
     server.deleteAnswer = () => Promise.resolve();
@@ -33,6 +35,23 @@ describe("weight settings page", () => {
     await page.getByRole("button", { name: "Add entry" }).click();
 
     await vi.waitFor(() => expect(updatedBy(bw.create)).toEqual([[bw.getBodyWeights]]));
+  });
+
+  it("shows the weights to a reader who cannot change them, with no action", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    await render(WeightPage, {});
+
+    await expect.element(page.getByText("72.5 kg")).toBeVisible();
+    await expect.element(page.getByText("You can see this page but not change it.")).toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
+    expect(page.getByRole("spinbutton").elements()).toHaveLength(0);
+  });
+
+  it("does not tell a writer that the page is read-only", async () => {
+    await render(WeightPage, {});
+
+    await expect.element(page.getByRole("button", { name: "Delete entry" })).toBeVisible();
+    expect(page.getByTestId("read-only-note").elements()).toHaveLength(0);
   });
 
   it("takes a deleted entry off the list before the server answers", async () => {
