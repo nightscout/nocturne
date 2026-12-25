@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -189,12 +190,40 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         return result;
     }
 
-    /// <summary>The body of <see cref="DeduplicateChunkAsync"/>, run under its write lock.</summary>
-    private async Task<DeduplicationBatchResult> LinkChunkAsync(
+    /// <summary>The links a chunk of records would get, before any is stored.</summary>
+    /// <param name="NewLinks">The records' links, and those of the pruned singletons they join.</param>
+    /// <param name="Repick">The groups whose primary is picked again once the links are stored; the others keep theirs.</param>
+    /// <param name="AlreadyLinked">Whether each record linked before is its group's primary.</param>
+    /// <param name="Joined">As <see cref="DeduplicationBatchResult.Joined"/>.</param>
+    /// <param name="Untold">The groups the write under way is to tell of (<see cref="UntoldGroups.Claim"/>).</param>
+    /// <param name="RestoredLinks">How many of <paramref name="NewLinks"/> are the pruned singletons'.</param>
+    /// <param name="GroupsCreated">As <see cref="DeduplicationBatchResult.GroupsCreated"/>.</param>
+    /// <param name="DuplicateGroups">As <see cref="DeduplicationBatchResult.DuplicateGroups"/>.</param>
+    private sealed record LinkPlan(
+        List<LinkedRecordEntity> NewLinks, HashSet<Guid> Repick, Dictionary<Guid, bool> AlreadyLinked,
+        List<Guid> Joined, HashSet<Guid> Untold, int RestoredLinks, int GroupsCreated, int DuplicateGroups);
+
+    /// <summary>The records of the group <paramref name="unstored"/> would join if it were stored and linked now.</summary>
+    /// <remarks>Not for use inside a write, whose <see cref="UntoldGroups"/> planning a link notes.</remarks>
+    internal static async Task<IReadOnlyList<Guid>> CopiesOfUnstoredAsync(
+        NocturneDbContext db, RecordType recordType, DeduplicationInput unstored, CancellationToken ct)
+    {
+        var links = (await PlanLinksAsync(db, recordType, [unstored], [], NullLogger.Instance, ct)).NewLinks;
+        var group = links.Single(l => l.RecordId == unstored.RecordId);
+        var stored = await db.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == group.RecordType && lr.CanonicalId == group.CanonicalId)
+            .Select(lr => lr.RecordId)
+            .ToListAsync(ct);
+        return [.. stored, .. links.Where(l => l != group).Select(l => l.RecordId)];
+    }
+
+    /// <summary>Which group each of <paramref name="records"/> joins or starts. It writes nothing to the store.</summary>
+    private static async Task<LinkPlan> PlanLinksAsync(
         NocturneDbContext db,
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
         HashSet<Guid> started,
+        ILogger logger,
         CancellationToken ct)
     {
         var joined = new List<Guid>();
@@ -543,6 +572,22 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             }
         }
 
+        return new LinkPlan(
+            newLinks, repickCanonicals, alreadyLinked, joined, untold, restoredLinks, groupsCreated, duplicateGroups);
+    }
+
+    /// <summary>The body of <see cref="DeduplicateChunkAsync"/>, run under its write lock.</summary>
+    private async Task<DeduplicationBatchResult> LinkChunkAsync(
+        NocturneDbContext db,
+        RecordType recordType,
+        IReadOnlyList<DeduplicationInput> records,
+        HashSet<Guid> started,
+        CancellationToken ct)
+    {
+        var (newLinks, repickCanonicals, alreadyLinked, joined, untold, restoredLinks, groupsCreated, duplicateGroups) =
+            await PlanLinksAsync(db, recordType, records, started, logger, ct);
+        var recordTypeStr = RecordTypeKeys.Key(recordType);
+
         // 6. Bulk insert
         if (newLinks.Count > 0)
         {
@@ -590,7 +635,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                     .Union(alreadyLinked.Where(l => !l.Value).Select(l => l.Key))
                     .Union(repicked.Demoted).Except(repicked.Live),
             ],
-            Promoted = [.. repicked.Live.Union(tells).Except(inputIds)],
+            Promoted = [.. repicked.Live.Union(tells).Except(records.Select(r => r.RecordId))],
             Joined = joined,
         };
     }

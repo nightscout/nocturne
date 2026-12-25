@@ -51,6 +51,8 @@ public partial class DuplicateFlagWriterGuardTests
             "deletes the links of records its caller links again and whose flags it then derives, in the same transaction",
         [$"{Data}/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.LinkChunkAsync ({Add})"] =
             "inserts links, then flags the new non-primary ones in the same transaction",
+        [$"{Data}/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.PlanLinksAsync ({Add})"] =
+            "builds the links LinkChunkAsync inserts and stores none",
         [$"{Data}/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.Phase ({Add})"] =
             "builds a pruned singleton's link as the primary of a group of its own: its record stays unflagged",
         [$"{Data}/Services/Deduplication/DuplicateReconciler.cs: DuplicateReconciler.MergePrimariesAsync ({Add})"] =
