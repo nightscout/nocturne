@@ -120,7 +120,7 @@ public class DeletedTreatmentsReader(INocturneDbContextFactory contexts) : IDele
     private sealed record AuditedDelete(
         string EntityType, Guid? EntityId, DateTime CreatedAt, Guid? SubjectId, string? Name, string? AuthType, Guid? TokenId)
     {
-        public Guid? GrantId => AuditContextExtensions.GrantId(AuthType, TokenId);
+        public Guid? GrantId => AuditContextExtensions.GrantIdOf(AuthType, TokenId);
 
         public bool IsNear(DeletedTreatment record) => (CreatedAt - record.DeletedAt).Duration() <= AuditMargin;
     }
@@ -178,7 +178,7 @@ public class DeletedTreatmentsReader(INocturneDbContextFactory contexts) : IDele
         }
 
         DeletedTreatment WithDeleter(DeletedTreatment record, AuditedDelete delete) =>
-            AuditContextExtensions.IsPerson(delete.AuthType, delete.SubjectId, delete.GrantId)
+            AuditContextExtensions.WasPerson(delete.AuthType, delete.SubjectId, delete.GrantId)
                 ? record with
                 {
                     DeletedBy = TreatmentDeleter.Person,

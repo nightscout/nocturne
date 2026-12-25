@@ -38,10 +38,10 @@ public static class AuditContextExtensions
     /// credential with a grant behind it is an app or an uploader, whoever owns it.
     /// </summary>
     public static bool IsPerson(this IAuditContext? auditContext) =>
-        auditContext is { IsSystem: false } && IsPerson(auditContext.AuthType, auditContext.SubjectId, auditContext.WriterGrantId);
+        auditContext is { IsSystem: false } && WasPerson(auditContext.AuthType, auditContext.SubjectId, auditContext.WriterGrantId);
 
-    /// <summary><see cref="IsPerson(IAuditContext?)"/> for the actor a stored audit row names.</summary>
-    public static bool IsPerson(string? authType, Guid? subjectId, Guid? grantId) =>
+    /// <summary><see cref="IsPerson"/> for the actor a stored audit row names.</summary>
+    public static bool WasPerson(string? authType, Guid? subjectId, Guid? grantId) =>
         subjectId is not null && grantId is null
         && Enum.TryParse<AuthType>(authType, out var type)
         && (SessionCredentials.IsSession(type) || type == AuthType.PlatformAccess);
@@ -55,9 +55,9 @@ public static class AuditContextExtensions
 
     /// <summary>The grant the actor's credential authenticates under, or null when it has none.</summary>
     public static Guid? GrantId(this IAuditContext? auditContext) =>
-        auditContext is { IsSystem: false } ? GrantId(auditContext.AuthType, auditContext.TokenId) : null;
+        auditContext is { IsSystem: false } ? GrantIdOf(auditContext.AuthType, auditContext.TokenId) : null;
 
-    /// <summary><see cref="GrantId(IAuditContext?)"/> for the actor a stored audit row names.</summary>
-    public static Guid? GrantId(string? authType, Guid? tokenId) =>
+    /// <summary><see cref="GrantId"/> for the actor a stored audit row names.</summary>
+    public static Guid? GrantIdOf(string? authType, Guid? tokenId) =>
         authType is not null && GrantBacked.Contains(authType) ? tokenId : null;
 }
