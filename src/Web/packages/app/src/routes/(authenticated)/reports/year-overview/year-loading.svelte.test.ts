@@ -64,6 +64,7 @@ beforeEach(() => {
         intersect = callback;
       }
       observe() {}
+      unobserve() {}
       disconnect() {}
     }
   );
@@ -135,6 +136,16 @@ describe("year overview page loading", () => {
     await render(Harness);
 
     await expect.element(page.getByTestId("bands-2025")).toMatchTextContent("50,63,140,260");
+  });
+
+  it.each([[[]], [[2024, 2025]]])("prints sideways, with the years %j", async (years) => {
+    requests.metadata.mockResolvedValue({ years, availableDataSources: [] });
+    requests.daily.mockResolvedValue({ days: [] });
+    requests.gri.mockResolvedValue({ periods: [] });
+    await render(Harness);
+
+    await vi.waitFor(() => expect(requests.metadata).toHaveBeenCalled());
+    await expect.element(page.getByTestId("print-orientation")).toHaveTextContent("landscape");
   });
 
   it("asks for the current year before the list of years arrives", async () => {

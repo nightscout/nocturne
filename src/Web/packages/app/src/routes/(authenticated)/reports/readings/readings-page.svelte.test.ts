@@ -7,20 +7,24 @@ const hoisted = vi.hoisted(() => ({
   asked: [] as unknown[],
   charts: {} as Record<number, unknown>,
   served: {} as { startDate: string; endDate: string; reachesToday: boolean },
+  /** The range each asked days are read as; `served` for all of them when unset. */
+  serve: undefined as ((days: { from: string; to: string }) => object) | undefined,
   days: { fromDay: "2025-06-01", toDay: "2025-06-14" },
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => ({
-  getReportRange: (input: unknown) => {
+  getReportRange: (input: { from: string; to: string }) => {
     hoisted.asked.push(input);
-    return remoteQuery(() => hoisted.served);
+    return remoteQuery(() => hoisted.serve?.(input) ?? hoisted.served);
   },
 }));
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({
   // One query for one window, as the framework caches it, and not asked yet.
   getChartData: ({ endTime }: { endTime: number }) =>
-    (hoisted.charts[endTime] ??= remoteQuery(() => "asked", { ready: () => false })),
+    (hoisted.charts[endTime] ??= remoteQuery(() => `asked to ${endTime}`, {
+      ready: () => false,
+    })),
 }));
 
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
@@ -114,10 +118,16 @@ describe("readings report", () => {
 
     beforeEach(() => {
       hoisted.days = { fromDay: "2025-06-01", toDay: "2025-06-16" };
+      hoisted.serve = ({ from, to }) => ({
+        startDate: `${from}T00:00:00.000Z`,
+        endDate: `${to}T23:59:59.999Z`,
+        reachesToday: true,
+      });
     });
     afterEach(() => {
       document.documentElement.classList.remove(PRINT_LAYOUT_CLASS);
       hoisted.days = { fromDay: "2025-06-01", toDay: "2025-06-14" };
+      hoisted.serve = undefined;
     });
 
     async function printed() {
@@ -138,7 +148,6 @@ describe("readings report", () => {
     });
 
     it("gives each seven days a chart of their own, in place of the one on screen", async () => {
-      hoisted.charts = {};
       const context = await printed();
 
       await expect.poll(() => weeks().elements().length).toBe(3);
@@ -153,10 +162,17 @@ describe("readings report", () => {
       expect(new Set(charts.slice(1).map((chart) => chart.getAttribute("data-title"))).size).toBe(
         3
       );
-      for (const chart of charts.slice(1)) {
+      const expected = [
+        ["2025-06-01T00:00:00.000Z", "2025-06-08T00:00:00Z"],
+        ["2025-06-08T00:00:00.000Z", "2025-06-15T00:00:00Z"],
+        ["2025-06-15T00:00:00.000Z", "2025-06-17T00:00:00Z"],
+      ];
+      for (const [i, [from, end]] of expected.entries()) {
+        const chart = charts[i + 1];
         await expect.element(chart).toBeVisible();
-        expect(chart.getAttribute("data-from")).toBe("2025-05-31T23:00:00.000Z");
+        expect(chart.getAttribute("data-from")).toBe(from);
         expect(chart.getAttribute("data-show-predictions")).toBe("false");
+        expect(chart.textContent).toContain(`asked to ${Date.parse(end)}`);
       }
 
       document.documentElement.classList.remove(PRINT_LAYOUT_CLASS);

@@ -11,6 +11,19 @@ describe("paper", () => {
     expect(Number(margin![1]) * 10).toBeCloseTo(PAGE_MARGIN_MM);
   });
 
+  it("turns the page a landscape report names, and no other", () => {
+    const css = readFileSync(new URL("../../../../app.css", import.meta.url), "utf8");
+    const sizes = [...css.matchAll(/@page([^{]*)\{([^}]*)\}/g)].map(([, name, rules]) => [
+      name.trim(),
+      /size:\s*([^;]+);/.exec(rules)?.[1],
+    ]);
+
+    expect(sizes).toEqual([
+      ["", undefined],
+      ["report-landscape", "landscape"],
+    ]);
+  });
+
   it("fits A4 and Letter, upright and sideways", () => {
     // A4 is the narrower sheet upright, Letter sideways.
     expect(paperContentWidthMm("portrait")).toBeCloseTo(210 - 24);

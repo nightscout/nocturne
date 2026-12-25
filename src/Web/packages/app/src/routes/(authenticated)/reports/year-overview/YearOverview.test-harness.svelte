@@ -25,3 +25,4 @@
 <YearOverview />
 <Button variant="outline" size="sm" onclick={prepare}>Prepare print</Button>
 <output data-testid="print-ready">{prepared}</output>
+<output data-testid="print-orientation">{print.meta.orientation}</output>
