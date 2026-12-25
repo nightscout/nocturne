@@ -17,11 +17,11 @@ public class SiteWearTests
 
     private static DateTime At(double days, double hours = 0) => Day0.AddDays(days).AddHours(hours);
 
-    private static WornSite Site(DateTime at, Guid? device, SiteWearEvent? source = null, DateTime? end = null, bool byUser = false, DateTime? runEnded = null) =>
+    private static WornSite Site(DateTime at, Guid? device, SiteWearEvent? source = null, DateTime? end = null, bool byUser = false, DateTime? runEnded = null, bool hasRun = false) =>
         new()
         {
             Id = Guid.CreateVersion7(), PlacedAt = at, PatientDeviceId = device, DeviceEventId = source?.Id,
-            RemovedAt = end, EndSetByUser = byUser, RunEndedAt = runEnded,
+            RemovedAt = end, EndSetByUser = byUser, RunEndedAt = runEnded, HasRun = hasRun,
         };
 
     private static SiteWearEvent Event(DeviceEventType type, DateTime at, Guid? device) => new(Guid.CreateVersion7(), at, type, device);
@@ -111,6 +111,19 @@ public class SiteWearTests
 
         site.DeviceEventId.Should().Be(taken ? change.Id : null);
         site.RemovedAt.Should().Be(taken ? null : change.At);
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void A_site_of_a_tracker_run_is_taken_over_only_by_a_record_of_the_change_it_started_with(double hours, bool taken)
+    {
+        var site = Site(At(0), Cgm, hasRun: true);
+        var change = Event(DeviceEventType.SensorChange, At(0, hours), Cgm);
+
+        Settle([site], change);
+
+        (site.DeviceEventId, site.RemovedAt).Should().Be(taken ? (change.Id, (DateTime?)null) : ((Guid?)null, change.At));
     }
 
     [Fact]

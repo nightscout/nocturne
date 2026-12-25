@@ -259,8 +259,12 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         await ReadAsync(await AuthenticatedClient.PutAsJsonAsync($"{Rotation}/settings", new { kinds = new[] { new { kind = "InfusionSite", enabled = true, restDays = 14 } } }));
 
         var needed = (await NeededAsync()).Should().ContainSingle().Subject!;
-        ((string?)needed["kind"], (string?)needed["deviceEventId"]).Should().Be(("InfusionSite", deviceEvent));
-        await ReadAsync(await PostAsync(new { kind = "InfusionSite", zone = "Back Left Buttock", deviceEventId = deviceEvent }), HttpStatusCode.Created);
+        ((string?)needed["kind"]).Should().Be("InfusionSite");
+        var run = (string?)needed["trackerInstanceId"];
+        await ReadAsync(await PostAsync(new { kind = "Sensor", zone = "Back Left Buttock", trackerInstanceId = run }), HttpStatusCode.BadRequest);
+        var created = await ReadAsync(await PostAsync(new { kind = "InfusionSite", zone = "Back Left Buttock", trackerInstanceId = run }), HttpStatusCode.Created);
+        ((string?)created["deviceEventId"], (string?)created["trackerInstanceId"], (DateTimeOffset)created["timestamp"]!, (bool)created["placedAtSetByUser"]!)
+            .Should().Be((deviceEvent, run, Now.AddDays(-1), false), "the site belongs to the event the run started with");
         (await NeededAsync()).Should().BeEmpty();
     }
 }

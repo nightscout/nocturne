@@ -285,7 +285,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             if (await CopiesOfAsync(_trackerRepository, survivor, ct) is not { Count: > 0 } copies)
                 continue;
 
-            var manual = TrackerDeviceEventWriter.RunStartedBy(survivor) is { } runId
+            var manual = TrackerStartEvent.RunStartedBy(survivor) is { } runId
                 ? await _trackerRepository.GetInstanceByIdAsync(runId, ct)
                 : null;
             var runs = await _trackerRepository.GetStartedByAsync(copies, ct);

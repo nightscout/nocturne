@@ -91,8 +91,8 @@ public class SitePlacementController(
         await placements.GetByIdAsync(id, ct) is { } placement ? Ok(Served(placement)) : NotFound();
 
     /// <summary>
-    /// Records a site. Name the device event, bolus or basal injection it belongs to, or none for something that went
-    /// in before it is started. A record that already has a site is refused with `409 Conflict`.
+    /// Records a site. Name the device event, bolus, basal injection or tracker run it belongs to, or none for something
+    /// that went in before it is started. A record that already has a site is refused with `409 Conflict`.
     /// </summary>
     /// <remarks>
     /// Without a record, the next change of the same device within 48 hours takes the site over.
@@ -110,7 +110,15 @@ public class SitePlacementController(
         if (request.Kind is not { } kind || !Enum.IsDefined(kind))
             return this.BadRequestProblem("kind is required.");
 
-        var ids = new SiteSourceId(request.DeviceEventId, request.BolusId, request.BasalInjectionId);
+        SiteRun? run = null;
+        if (request.TrackerInstanceId is { } instance)
+        {
+            run = await placements.GetRunAsync(instance, ct);
+            if (run is null || run.Kind != kind)
+                return this.BadRequestProblem("The tracker was not found, or follows no site of this kind.");
+        }
+
+        var ids = new SiteSourceId(request.DeviceEventId ?? run?.DeviceEventId, request.BolusId, request.BasalInjectionId);
         var named = new[] { ids.DeviceEventId, ids.BolusId, ids.BasalInjectionId }.Count(id => id is not null);
         if (named > 1)
             return this.BadRequestProblem("A site belongs to at most one record.");
@@ -120,8 +128,8 @@ public class SitePlacementController(
             return this.BadRequestProblem("The record the site belongs to was not found.");
         if (source is not null && source.Kind != kind)
             return this.BadRequestProblem("The record cannot have a site of this kind.");
-        if ((request.PlacedAt?.UtcDateTime ?? source?.Timestamp) is not { } placedAt)
-            return this.BadRequestProblem("placedAt is required for a site with no record.");
+        if ((request.PlacedAt?.UtcDateTime ?? source?.Timestamp ?? run?.StartedAt) is not { } placedAt)
+            return this.BadRequestProblem("placedAt is required for a site that belongs to nothing.");
         if (request.PatientDeviceId is { } device && await devices.GetByIdAsync(device, ct) is null)
             return this.BadRequestProblem("The device was not found.");
 
@@ -133,7 +141,8 @@ public class SitePlacementController(
             DeviceEventId = ids.DeviceEventId,
             BolusId = ids.BolusId,
             BasalInjectionId = ids.BasalInjectionId,
-            PatientDeviceId = source is null ? request.PatientDeviceId : source.PatientDeviceId ?? request.PatientDeviceId,
+            PatientDeviceId = source?.PatientDeviceId ?? request.PatientDeviceId ?? run?.PatientDeviceId,
+            TrackerInstanceId = run?.TrackerInstanceId,
             DataSource = source is null ? DataSources.ManualEntry : source.DataSource,
             CorrelationId = source?.CorrelationId,
             UtcOffset = source?.UtcOffset,
@@ -281,6 +290,9 @@ public class CreateSitePlacementRequest : UpdateSitePlacementRequest
 
     /// <summary>The device event that put it in.</summary>
     public Guid? DeviceEventId { get; set; }
+
+    /// <summary>The tracker run that follows it. The site then belongs to the device event the run started with, if it has one.</summary>
+    public Guid? TrackerInstanceId { get; set; }
 
     /// <summary>The bolus that was injected there.</summary>
     public Guid? BolusId { get; set; }

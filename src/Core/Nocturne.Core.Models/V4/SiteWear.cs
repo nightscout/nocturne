@@ -69,6 +69,9 @@ public sealed class WornSite
 
     public Guid? ClosedByDeviceEventId { get; set; }
 
+    /// <summary>Whether it belongs to a tracker run, so it was worn from the start of that run and was not put in for a later change.</summary>
+    public bool HasRun { get; init; }
+
     /// <summary>When a person ended the tracker run the placement belongs to, which takes the site out too.</summary>
     public DateTime? RunEndedAt { get; init; }
 
@@ -160,10 +163,13 @@ public static class SiteWear
     private static bool IsAbout(SiteWearEvent deviceEvent, WornSite site, int wornCount) =>
         deviceEvent.PatientDeviceId is { } device && site.PatientDeviceId is { } worn ? device == worn : wornCount == 1;
 
-    /// <summary>Gives the change the newest placement that no event placed.</summary>
+    /// <summary>
+    /// Gives the change the newest placement that no event placed. One that belongs to a tracker run is only taken by
+    /// a record of the change that the run started with.
+    /// </summary>
     private static void TakeOver(IReadOnlyList<WornSite> worn, SiteWearEvent change)
     {
-        var candidates = worn.Where(s => s.DeviceEventId is null && s.PlacedAt >= change.At - TakenOverWithin && s.IsWornAt(change.At)).ToList();
+        var candidates = worn.Where(s => s.DeviceEventId is null && s.PlacedAt >= change.At - (s.HasRun ? SameChange : TakenOverWithin) && s.IsWornAt(change.At)).ToList();
         var taken = candidates.Where(s => IsAbout(change, s, candidates.Count)).MaxBy(s => s.PlacedAt);
         if (taken is not null)
             taken.DeviceEventId = change.Id;

@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Monitoring;
@@ -397,7 +398,7 @@ public sealed class TrackerService(
                     definition.StartEventType,
                     started.StartedAt,
                     startNotes,
-                    TrackerDeviceEventWriter.StartKey(started.Id),
+                    TrackerStartEvent.KeyOf(started.Id),
                     CancellationToken.None);
                 return written is { } id ? await WithdrawCopiesRunsAsync(definition, succession, id) : succession;
             },

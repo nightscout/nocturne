@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -535,6 +536,7 @@ internal static class SitePlacementSettlement
             RemovedAt = r.RemovedAt,
             EndSetByUser = r.RemovedAtSetByUser,
             ClosedByDeviceEventId = r.ClosedByDeviceEventId,
+            HasRun = r.TrackerInstanceId is not null,
             RunEndedAt = r.TrackerInstanceId is { } run && endedRuns.TryGetValue(run, out var endedAt) ? endedAt : null,
         }).ToList();
         SiteWear.Settle(
@@ -573,22 +575,31 @@ internal static class SitePlacementSettlement
             .ToDictionary(d => d.Id, d => TimeSpan.FromDays(d.Cgm!.SensorDurationDays) + TimeSpan.FromHours(d.Cgm.GraceHours ?? 0));
     }
 
-    /// <summary>Gives each placement with no run the run of its kind that its event started.</summary>
+    /// <summary>Gives each placement with no run the run of its kind that its event started, or that its event records the start of.</summary>
     private static async Task LinkRunsAsync(NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, CancellationToken ct)
     {
         var unlinked = rows.Where(r => r is { TrackerInstanceId: null, DeviceEventId: not null }).ToList();
         if (unlinked.Count == 0)
             return;
 
-        string[] started = [.. unlinked.Select(r => r.DeviceEventId!.Value.ToString())];
+        Guid[] events = [.. unlinked.Select(r => r.DeviceEventId!.Value)];
+        string[] started = [.. events.Select(id => id.ToString())];
+        var recorded = (await db.DeviceEvents.AsNoTracking()
+                .Where(e => events.Contains(e.Id) && e.DataSource == DataSources.Tracker)
+                .Select(e => new { e.Id, e.DataSource, e.SyncIdentifier }).ToListAsync(ct))
+            .Select(e => (e.Id, Run: TrackerStartEvent.RunStartedBy(e.DataSource, e.SyncIdentifier)))
+            .Where(e => e.Run is not null).ToDictionary(e => e.Id, e => e.Run!.Value);
+        Guid[] byHand = [.. recorded.Values];
         var runs = await db.TrackerInstances.AsNoTracking()
-            .Where(r => r.StartTreatmentId != null && started.Contains(r.StartTreatmentId))
+            .Where(r => byHand.Contains(r.Id) || r.StartTreatmentId != null && started.Contains(r.StartTreatmentId))
             .Select(r => new { r.Id, r.StartTreatmentId, r.Definition.Category })
             .ToListAsync(ct);
         foreach (var row in unlinked)
         {
-            var startedBy = row.DeviceEventId!.Value.ToString();
-            var run = runs.Where(r => r.StartTreatmentId == startedBy && KindOf(r.Category)?.ToString() == row.Kind)
+            var id = row.DeviceEventId!.Value;
+            var run = runs
+                .Where(r => r.StartTreatmentId == id.ToString() || recorded.TryGetValue(id, out var recordedRun) && r.Id == recordedRun)
+                .Where(r => KindOf(r.Category)?.ToString() == row.Kind)
                 .OrderBy(r => r.Id).FirstOrDefault();
             if (run is not null)
                 Set(db.Entry(row), nameof(SitePlacementEntity.TrackerInstanceId), run.Id);

@@ -43,6 +43,11 @@ public interface ISitePlacementRepository
     /// <summary>The record a placement would belong to, or null when no live one has the id.</summary>
     Task<SiteSourceRecord?> GetSourceAsync(SiteSourceId source, CancellationToken ct = default);
 
+    /// <summary>
+    /// The tracker run a site would belong to, with the device event it started with, or null when there is no such run.
+    /// </summary>
+    Task<SiteRun?> GetRunAsync(Guid trackerInstanceId, CancellationToken ct = default);
+
     /// <summary>What each zone was used for up to <paramref name="now"/>, one for each zone and kind.</summary>
     Task<IReadOnlyList<SiteZoneUse>> GetZoneUsesAsync(DateTime now, CancellationToken ct = default);
 
@@ -81,18 +86,16 @@ public readonly record struct SiteSourceId(Guid? DeviceEventId, Guid? BolusId, G
 public sealed record SiteSourceRecord(
     SitePlacementKind? Kind, DateTime Timestamp, Guid? PatientDeviceId, string? DataSource, Guid? CorrelationId, int? UtcOffset);
 
+/// <summary>What a placement takes from the tracker run it belongs to.</summary>
+/// <param name="TrackerInstanceId">The run.</param>
+/// <param name="Kind">The kind of site it follows, or null for a tracker that follows none.</param>
+/// <param name="StartedAt">When it started.</param>
+/// <param name="DeviceEventId">The device event that it started with, when that event puts something in.</param>
+/// <param name="PatientDeviceId">The registered device of that event.</param>
+public sealed record SiteRun(
+    Guid TrackerInstanceId, SitePlacementKind? Kind, DateTime StartedAt, Guid? DeviceEventId, Guid? PatientDeviceId);
+
 /// <summary>A running tracker run whose site is not recorded.</summary>
-public sealed class RunWithoutSite
-{
-    public Guid TrackerInstanceId { get; init; }
-
-    public SitePlacementKind Kind { get; init; }
-
-    /// <summary>The event that started the run, which the site belongs to, or null when none did or it can have no site.</summary>
-    public Guid? DeviceEventId { get; init; }
-
-    public Guid? PatientDeviceId { get; init; }
-
-    /// <summary>When the run started, in Unix milliseconds.</summary>
-    public long StartedMills { get; init; }
-}
+/// <param name="TrackerInstanceId">The run, which a new site names.</param>
+/// <param name="Kind">The kind of site it has none of.</param>
+public sealed record RunWithoutSite(Guid TrackerInstanceId, SitePlacementKind Kind);

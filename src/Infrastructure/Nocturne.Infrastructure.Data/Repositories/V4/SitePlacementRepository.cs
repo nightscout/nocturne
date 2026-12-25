@@ -1,8 +1,11 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
@@ -225,52 +228,64 @@ public class SitePlacementRepository(
     }
 
     /// <inheritdoc />
+    public async Task<SiteRun?> GetRunAsync(Guid trackerInstanceId, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        return (await RunsAsync(ctx, r => r.Id == trackerInstanceId, ct)).SingleOrDefault();
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<RunWithoutSite>> GetRunsWithoutSiteAsync(CancellationToken ct = default)
     {
         await using var ctx = await contextFactory.CreateAsync(ct);
-        var runs = (await ctx.TrackerInstances.AsNoTracking()
-                .Where(r => r.CompletedAt == null)
-                .Select(r => new { r.Id, r.StartedAt, r.StartTreatmentId, r.Definition.Category })
-                .ToListAsync(ct))
-            .Select(r => (Run: r, Kind: SitePlacementSettlement.KindOf(r.Category),
-                StartedBy: Guid.TryParse(r.StartTreatmentId, out var id) ? id : (Guid?)null))
-            .Where(r => r.Kind is not null)
-            .ToList();
+        var runs = (await RunsAsync(ctx, r => r.CompletedAt == null, ct)).Where(r => r.Kind is not null).ToList();
         if (runs.Count == 0)
             return [];
 
-        Guid[] startedBy = [.. runs.Select(r => r.StartedBy).OfType<Guid>()];
-        var events = (await ctx.DeviceEvents.AsNoTracking().Where(e => startedBy.Contains(e.Id))
-                .Select(e => new { e.Id, e.EventType, e.PatientDeviceId }).ToListAsync(ct))
-            .ToDictionary(e => e.Id);
         var now = ctx.NowAtStoredPrecision();
         var worn = await ctx.SitePlacements.AsNoTracking()
             .Where(p => p.RemovedAt == null || p.RemovedAt > now)
             .Select(p => new { p.Kind, p.PatientDeviceId, p.TrackerInstanceId })
             .ToListAsync(ct);
+        return
+        [
+            .. runs
+                .Where(run => !worn.Any(p => p.Kind == run.Kind!.Value.ToString()
+                    && (run.PatientDeviceId is null || p.PatientDeviceId is null || p.PatientDeviceId == run.PatientDeviceId
+                        || p.TrackerInstanceId == run.TrackerInstanceId)))
+                .Select(run => new RunWithoutSite(run.TrackerInstanceId, run.Kind!.Value)),
+        ];
+    }
 
-        List<RunWithoutSite> without = [];
-        foreach (var (run, kind, starter) in runs)
-        {
-            var deviceEvent = starter is { } id ? events.GetValueOrDefault(id) : null;
-            var name = kind!.Value.ToString();
-            if (worn.Any(p => p.Kind == name
-                    && (deviceEvent?.PatientDeviceId is not { } device || p.PatientDeviceId is null || p.PatientDeviceId == device || p.TrackerInstanceId == run.Id)))
-                continue;
+    private static async Task<List<SiteRun>> RunsAsync(
+        NocturneDbContext ctx, Expression<Func<TrackerInstanceEntity, bool>> which, CancellationToken ct)
+    {
+        var runs = (await ctx.TrackerInstances.AsNoTracking().Where(which)
+                .Select(r => new { r.Id, r.StartedAt, r.StartTreatmentId, r.Definition.Category })
+                .ToListAsync(ct))
+            .Select(r => (r.Id, r.StartedAt, r.Category, StartedBy: Guid.TryParse(r.StartTreatmentId, out var id) ? id : (Guid?)null))
+            .ToList();
 
-            var canHoldIt = deviceEvent is not null
-                && SiteEvents.KindInsertedBy(DeviceEventMapper.EventTypeOf(deviceEvent.EventType)) == kind;
-            without.Add(new RunWithoutSite
+        Guid[] startedBy = [.. runs.Select(r => r.StartedBy).OfType<Guid>()];
+        string[] keys = [.. runs.Select(r => TrackerStartEvent.KeyOf(r.Id))];
+        var events = await ctx.DeviceEvents.AsNoTracking()
+            .Where(e => startedBy.Contains(e.Id)
+                || e.DataSource == DataSources.Tracker && e.SyncIdentifier != null && keys.Contains(e.SyncIdentifier))
+            .Select(e => new { e.Id, e.EventType, e.PatientDeviceId, e.DataSource, e.SyncIdentifier })
+            .ToListAsync(ct);
+
+        return
+        [
+            .. runs.Select(run =>
             {
-                TrackerInstanceId = run.Id,
-                Kind = kind.Value,
-                DeviceEventId = canHoldIt ? deviceEvent!.Id : null,
-                PatientDeviceId = deviceEvent?.PatientDeviceId,
-                StartedMills = run.StartedAt.ToMills(),
-            });
-        }
-
-        return without;
+                var kind = SitePlacementSettlement.KindOf(run.Category);
+                var deviceEvent = events.Find(e => e.Id == run.StartedBy
+                    || TrackerStartEvent.RunStartedBy(e.DataSource, e.SyncIdentifier) == run.Id);
+                var putsIn = deviceEvent is not null && kind is not null
+                    && SiteEvents.KindInsertedBy(DeviceEventMapper.EventTypeOf(deviceEvent.EventType)) == kind;
+                return new SiteRun(run.Id, kind, run.StartedAt, putsIn ? deviceEvent!.Id : null, deviceEvent?.PatientDeviceId);
+            }),
+        ];
     }
 
     /// <inheritdoc />
