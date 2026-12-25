@@ -243,7 +243,9 @@ internal sealed class AlertInstancesDataset : LaneDataset<AlertInstancesParamete
             .OrderBy(i => i.TriggeredAt).Take(limit)
             .Select(i => new
             {
-                i.TriggeredAt, i.SnoozeCount, Rule = i.AlertExcursion!.AlertRule!.Name,
+                i.TriggeredAt,
+                i.SnoozeCount,
+                Rule = i.AlertExcursion!.AlertRule!.Name,
                 Severity = (AlertRuleSeverity?)i.AlertExcursion.AlertRule.Severity,
             })
             .ToListAsync(cancellationToken);

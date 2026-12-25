@@ -266,4 +266,19 @@ public class DropDuringExerciseDetectorTests
         occurrence.StartOutsideSensorRange.Should().Be(start);
         occurrence.Drop.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(401, 200, 0)]
+    [InlineData(110, 39, 50)]
+    public void ADropWhoseEndIsMeasuredFirstAndThenAStandInOfTheSameValue_HasNoSize(double from, double to, int measuredMinute)
+    {
+        var start = Local(0, 17);
+        var scenario = new RecurringEventsScenario()
+            .Glucose(start, start + 10 * Minute, from)
+            .Ramp(start + 5 * Minute, start + 50 * Minute, from, to, start + 2 * Hour);
+        scenario.Exercise.Add(new MillsInterval(start, start + Hour));
+        scenario.Measured.Add(start + measuredMinute * Minute);
+
+        Result(scenario).Occurrences.Single().Drop.Should().BeNull();
+    }
 }

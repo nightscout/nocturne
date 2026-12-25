@@ -33,8 +33,9 @@
       </p>
     {/if}
     <p class="text-lg font-medium tabular-nums">
-      Trough {shownGlucose(dawnPhenomenon.troughBg ?? 0, dawnPhenomenon.troughOutsideSensorRange)}
-      &rarr; peak {shownGlucose(dawnPhenomenon.peakBg ?? 0, dawnPhenomenon.peakOutsideSensorRange)}
+      Trough
+      {shownGlucose(dawnPhenomenon.troughBg ?? 0, dawnPhenomenon.troughOutsideSensorRange)} &rarr;
+      peak {shownGlucose(dawnPhenomenon.peakBg ?? 0, dawnPhenomenon.peakOutsideSensorRange)}
     </p>
     <div class="grid grid-cols-2 gap-4 text-sm">
       <div>

@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type {
-  ReportField,
-  ReportLayer,
-  ReportPanel,
-  ReportRow,
-  ReportTrack,
-} from "../types.js";
+import type { ReportField, ReportLayer, ReportPanel, ReportRow, ReportTrack } from "../types.js";
 import {
   AXIS_CLEARANCE,
   AXIS_ROOM,

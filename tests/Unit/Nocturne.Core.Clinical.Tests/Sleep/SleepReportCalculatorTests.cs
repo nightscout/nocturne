@@ -33,12 +33,12 @@ public class SleepReportCalculatorTests
     {
         var session = new SleepSession
         {
-            StartTime    = DateTime.UtcNow,
-            EndTime      = DateTime.UtcNow.AddHours(8),
-            DeepSleepMs  = 90  * 60 * 1000L,
-            RemSleepMs   = 100 * 60 * 1000L,
+            StartTime = DateTime.UtcNow,
+            EndTime = DateTime.UtcNow.AddHours(8),
+            DeepSleepMs = 90 * 60 * 1000L,
+            RemSleepMs = 100 * 60 * 1000L,
             LightSleepMs = 220 * 60 * 1000L,
-            TotalAwakeMs = 30  * 60 * 1000L,
+            TotalAwakeMs = 30 * 60 * 1000L,
         };
 
         var result = Clinical.Sleep.SleepReportCalculator.ComputeStageBreakdown(session);
@@ -56,12 +56,12 @@ public class SleepReportCalculatorTests
     {
         var session = new SleepSession
         {
-            StartTime    = DateTime.UtcNow,
-            EndTime      = DateTime.UtcNow.AddHours(8),
-            DeepSleepMs  = 90  * 60 * 1000L,
-            RemSleepMs   = 100 * 60 * 1000L,
+            StartTime = DateTime.UtcNow,
+            EndTime = DateTime.UtcNow.AddHours(8),
+            DeepSleepMs = 90 * 60 * 1000L,
+            RemSleepMs = 100 * 60 * 1000L,
             LightSleepMs = 200 * 60 * 1000L,
-            TotalAwakeMs = 30  * 60 * 1000L,
+            TotalAwakeMs = 30 * 60 * 1000L,
             TotalSleepMs = 440 * 60 * 1000L, // 50 minutes more than deep + rem + light
         };
 
@@ -77,12 +77,12 @@ public class SleepReportCalculatorTests
     {
         var session = new SleepSession
         {
-            StartTime    = DateTime.UtcNow,
-            EndTime      = DateTime.UtcNow.AddHours(8),
-            DeepSleepMs  = 90  * 60 * 1000L,
-            RemSleepMs   = 100 * 60 * 1000L,
+            StartTime = DateTime.UtcNow,
+            EndTime = DateTime.UtcNow.AddHours(8),
+            DeepSleepMs = 90 * 60 * 1000L,
+            RemSleepMs = 100 * 60 * 1000L,
             LightSleepMs = 220 * 60 * 1000L,
-            TotalAwakeMs = 30  * 60 * 1000L,
+            TotalAwakeMs = 30 * 60 * 1000L,
             TotalSleepMs = 400 * 60 * 1000L, // less than deep + rem + light — no negative remainder
         };
 
@@ -100,7 +100,7 @@ public class SleepReportCalculatorTests
         var session = new SleepSession
         {
             StartTime = now,
-            EndTime   = now.AddHours(8),
+            EndTime = now.AddHours(8),
             Stages =
             [
                 new SleepStageInterval { StartTime = now, EndTime = now.AddMinutes(420), Stage = SleepStageType.Asleep },
@@ -123,10 +123,10 @@ public class SleepReportCalculatorTests
         var now = new DateTime(2026, 5, 16, 23, 0, 0, DateTimeKind.Utc);
         var session = new SleepSession
         {
-            StartTime    = now,
-            EndTime      = now.AddHours(8),
-            DeepSleepMs  = null,
-            RemSleepMs   = null,
+            StartTime = now,
+            EndTime = now.AddHours(8),
+            DeepSleepMs = null,
+            RemSleepMs = null,
             LightSleepMs = null,
             TotalAwakeMs = null,
             Stages =
@@ -590,10 +590,10 @@ public class SleepReportCalculatorTests
         static SleepSession Night()
         {
             var session = MakeSession();
-            session.DeepSleepMs  = 90  * 60_000L;
-            session.RemSleepMs   = 100 * 60_000L;
+            session.DeepSleepMs = 90 * 60_000L;
+            session.RemSleepMs = 100 * 60_000L;
             session.LightSleepMs = 220 * 60_000L;
-            session.TotalAwakeMs = 10  * 60_000L;
+            session.TotalAwakeMs = 10 * 60_000L;
             return session;
         }
 
@@ -631,7 +631,11 @@ public class SleepReportCalculatorTests
         var session = new SleepSession { SleepScore = null };
         var breakdown = new SleepStageBreakdown
         {
-            DeepMinutes = 90, RemMinutes = 100, LightMinutes = 230, AwakeMinutes = 20, TotalMinutes = 440,
+            DeepMinutes = 90,
+            RemMinutes = 100,
+            LightMinutes = 230,
+            AwakeMinutes = 20,
+            TotalMinutes = 440,
         };
         var (score, source) = Clinical.Sleep.SleepReportCalculator.ResolveScore(session, hypoCount: 0, breakdown);
         score.Should().NotBeNull();
@@ -665,7 +669,12 @@ public class SleepReportCalculatorTests
         var session = new SleepSession { SleepScore = null };
         var breakdown = new SleepStageBreakdown
         {
-            DeepMinutes = 60, RemMinutes = 60, LightMinutes = 120, UnspecifiedMinutes = 60, AwakeMinutes = 0, TotalMinutes = 300,
+            DeepMinutes = 60,
+            RemMinutes = 60,
+            LightMinutes = 120,
+            UnspecifiedMinutes = 60,
+            AwakeMinutes = 0,
+            TotalMinutes = 300,
         };
 
         var (score, source) = Clinical.Sleep.SleepReportCalculator.ResolveScore(session, hypoCount: 0, breakdown);
@@ -683,12 +692,12 @@ public class SleepReportCalculatorTests
     {
         var sessionId = Guid.NewGuid();
         var session = MakeSession();
-        session.Id           = sessionId.ToString();
-        session.DeepSleepMs  = 90  * 60_000L;
-        session.RemSleepMs   = 100 * 60_000L;
+        session.Id = sessionId.ToString();
+        session.DeepSleepMs = 90 * 60_000L;
+        session.RemSleepMs = 100 * 60_000L;
         session.LightSleepMs = 220 * 60_000L;
-        session.TotalAwakeMs = 30  * 60_000L;
-        session.SleepScore   = 75;
+        session.TotalAwakeMs = 30 * 60_000L;
+        session.SleepScore = 75;
 
         var result = Clinical.Sleep.SleepReportCalculator.ComputeNightSummary(session, [], _thresholds);
 
@@ -704,12 +713,12 @@ public class SleepReportCalculatorTests
     public void ComputeNightSummary_ComputesScore_WhenDeviceScoreAbsent()
     {
         var session = MakeSession();
-        session.Id           = Guid.NewGuid().ToString();
-        session.DeepSleepMs  = 90  * 60_000L;
-        session.RemSleepMs   = 100 * 60_000L;
+        session.Id = Guid.NewGuid().ToString();
+        session.DeepSleepMs = 90 * 60_000L;
+        session.RemSleepMs = 100 * 60_000L;
         session.LightSleepMs = 220 * 60_000L;
-        session.TotalAwakeMs = 30  * 60_000L;
-        session.SleepScore   = null;
+        session.TotalAwakeMs = 30 * 60_000L;
+        session.SleepScore = null;
 
         var result = Clinical.Sleep.SleepReportCalculator.ComputeNightSummary(session, [], _thresholds);
 
@@ -723,9 +732,9 @@ public class SleepReportCalculatorTests
     {
         var session = new SleepSession
         {
-            Id         = Guid.NewGuid().ToString(),
-            StartTime  = _sessionStart,
-            EndTime    = _sessionStart.AddHours(8),
+            Id = Guid.NewGuid().ToString(),
+            StartTime = _sessionStart,
+            EndTime = _sessionStart.AddHours(8),
             SleepScore = null,
             // All stage summary fields null, no Stages collection → TotalMinutes == 0
         };
@@ -778,9 +787,9 @@ public class SleepReportCalculatorTests
     [Fact]
     public void DeduplicateToOnePerNight_PicksLongestSession()
     {
-        var night   = new DateTime(2026, 5, 16, 23, 0, 0, DateTimeKind.Utc);
+        var night = new DateTime(2026, 5, 16, 23, 0, 0, DateTimeKind.Utc);
         var shorter = new SleepSession { StartTime = night, EndTime = night.AddHours(6), TotalSleepMs = 6 * 3_600_000L, Source = SleepSource.Samsung };
-        var longer  = new SleepSession { StartTime = night, EndTime = night.AddHours(8), TotalSleepMs = 8 * 3_600_000L, Source = SleepSource.Oura };
+        var longer = new SleepSession { StartTime = night, EndTime = night.AddHours(8), TotalSleepMs = 8 * 3_600_000L, Source = SleepSource.Oura };
 
         var result = Clinical.Sleep.SleepReportCalculator.DeduplicateToOnePerNight([shorter, longer]);
 
@@ -791,8 +800,8 @@ public class SleepReportCalculatorTests
     [Fact]
     public void DeduplicateToOnePerNight_TieBreaksBySourcePriority()
     {
-        var night   = new DateTime(2026, 5, 16, 23, 0, 0, DateTimeKind.Utc);
-        var oura    = new SleepSession { StartTime = night, EndTime = night.AddHours(8), TotalSleepMs = 8 * 3_600_000L, Source = SleepSource.Oura };
+        var night = new DateTime(2026, 5, 16, 23, 0, 0, DateTimeKind.Utc);
+        var oura = new SleepSession { StartTime = night, EndTime = night.AddHours(8), TotalSleepMs = 8 * 3_600_000L, Source = SleepSource.Oura };
         var samsung = new SleepSession { StartTime = night, EndTime = night.AddHours(8), TotalSleepMs = 8 * 3_600_000L, Source = SleepSource.Samsung };
 
         var result = Clinical.Sleep.SleepReportCalculator.DeduplicateToOnePerNight([samsung, oura]);
@@ -899,11 +908,11 @@ public class SleepReportCalculatorTests
         // 14 nights: first 7 score=60, last 7 score=80 → delta = +20
         var nights = Enumerable.Range(0, 14).Select(i => new SleepNightSummary
         {
-            SleepScore      = i < 7 ? 60 : 80,
+            SleepScore = i < 7 ? 60 : 80,
             OvernightTirPct = 85,
-            DeepMinutes     = 90,
-            SleepMinutes    = 440,
-            HypoCount       = 0,
+            DeepMinutes = 90,
+            SleepMinutes = 440,
+            HypoCount = 0,
         }).ToArray();
 
         var result = Clinical.Sleep.SleepReportCalculator.ComputeTrendsSummary(nights, daysInRange: 14);
@@ -918,8 +927,8 @@ public class SleepReportCalculatorTests
         var nights = Enumerable.Range(0, 14).Select(i => new SleepNightSummary
         {
             DawnRiseDeltaMg = i < 7 ? 10 : 25,
-            SleepMinutes    = 440,
-            HypoCount       = 0,
+            SleepMinutes = 440,
+            HypoCount = 0,
         }).ToArray();
 
         var result = Clinical.Sleep.SleepReportCalculator.ComputeTrendsSummary(nights, daysInRange: 14);
@@ -933,7 +942,7 @@ public class SleepReportCalculatorTests
         var nights = Enumerable.Range(0, 3).Select(_ => new SleepNightSummary
         {
             SleepMinutes = 440,
-            HypoCount    = 0,
+            HypoCount = 0,
         }).ToArray();
 
         var result = Clinical.Sleep.SleepReportCalculator.ComputeTrendsSummary(nights, daysInRange: 10);
@@ -948,7 +957,7 @@ public class SleepReportCalculatorTests
         var nights = Enumerable.Range(0, 5).Select(_ => new SleepNightSummary
         {
             SleepMinutes = 440,
-            HypoCount    = 0,
+            HypoCount = 0,
         }).ToArray();
 
         var result = Clinical.Sleep.SleepReportCalculator.ComputeTrendsSummary(nights, daysInRange: 3);
@@ -982,12 +991,12 @@ public class SleepReportCalculatorTests
         // Jan 15; the timezone-naive UTC rule (11:00 − 12h) would land on Jan 14.
         var session = new SleepSession
         {
-            Id           = Guid.NewGuid().ToString(),
-            StartTime    = new DateTime(2026, 1, 15, 11, 0, 0, DateTimeKind.Utc),
-            EndTime      = new DateTime(2026, 1, 15, 19, 0, 0, DateTimeKind.Utc),
-            Timezone     = "Australia/Sydney",
+            Id = Guid.NewGuid().ToString(),
+            StartTime = new DateTime(2026, 1, 15, 11, 0, 0, DateTimeKind.Utc),
+            EndTime = new DateTime(2026, 1, 15, 19, 0, 0, DateTimeKind.Utc),
+            Timezone = "Australia/Sydney",
             TotalSleepMs = 480L * 60_000,
-            Source       = SleepSource.Oura,
+            Source = SleepSource.Oura,
         };
 
         var summary = Clinical.Sleep.SleepReportCalculator.ComputeNightSummary(session, [], _thresholds);
@@ -1004,12 +1013,12 @@ public class SleepReportCalculatorTests
         // the intended zone; falling back to UTC would key this night to Jan 14.
         var session = new SleepSession
         {
-            Id           = Guid.NewGuid().ToString(),
-            StartTime    = new DateTime(2026, 1, 15, 11, 0, 0, DateTimeKind.Utc),
-            EndTime      = new DateTime(2026, 1, 15, 19, 0, 0, DateTimeKind.Utc),
-            Timezone     = "ETC/GMT-11",
+            Id = Guid.NewGuid().ToString(),
+            StartTime = new DateTime(2026, 1, 15, 11, 0, 0, DateTimeKind.Utc),
+            EndTime = new DateTime(2026, 1, 15, 19, 0, 0, DateTimeKind.Utc),
+            Timezone = "ETC/GMT-11",
             TotalSleepMs = 480L * 60_000,
-            Source       = SleepSource.Oura,
+            Source = SleepSource.Oura,
         };
 
         var summary = Clinical.Sleep.SleepReportCalculator.ComputeNightSummary(session, [], _thresholds);
@@ -1023,13 +1032,13 @@ public class SleepReportCalculatorTests
     private static SleepNightSummary MakeNight(DateTime inBedAt, int? score = null, double? tirPct = null, int sleepMinutes = 440, int hypoCount = 0) =>
         new()
         {
-            SessionId       = Guid.NewGuid(),
-            InBedAt         = inBedAt,
-            WakeAt          = inBedAt.AddHours(8),
-            SleepMinutes    = sleepMinutes,
-            SleepScore      = score,
+            SessionId = Guid.NewGuid(),
+            InBedAt = inBedAt,
+            WakeAt = inBedAt.AddHours(8),
+            SleepMinutes = sleepMinutes,
+            SleepScore = score,
             OvernightTirPct = tirPct,
-            HypoCount       = hypoCount,
+            HypoCount = hypoCount,
         };
 
     [Fact]

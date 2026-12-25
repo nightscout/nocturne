@@ -149,7 +149,7 @@ internal static class GlucoseEpisodeDetector
         return episodes;
 
         bool MoreExtreme(int side, int candidate, int current) =>
-            side * readings[candidate].Mgdl.CompareTo(readings[current].Mgdl) switch
+            (side * readings[candidate].Mgdl.CompareTo(readings[current].Mgdl)) switch
             {
                 0 => readings[candidate].OutsideSensorRange.WinsTieOver(readings[current].OutsideSensorRange),
                 var further => further > 0,
