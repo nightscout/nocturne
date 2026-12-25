@@ -51,6 +51,24 @@ public class DailyStepTotalsTests
     }
 
     [Fact]
+    public void A_total_that_is_sent_again_is_a_day_total_each_time()
+    {
+        DayTotals(
+            Record("2026-11-09T23:00:00Z", steps: 4_000),
+            Record("2026-11-09T23:00:00Z", steps: 9_000)).Should().Equal(true, true);
+    }
+
+    [Fact]
+    public void Apps_read_through_one_connector_are_told_apart_by_their_device()
+    {
+        DayTotals(
+            Record("2026-11-09T23:00:00Z", source: DataSources.NightscoutConnector),
+            Record("2026-11-10T07:00:00Z", source: DataSources.NightscoutConnector, device: "xDrip"),
+            Record("2026-11-10T11:30:00Z", source: DataSources.NightscoutConnector, device: DataSources.GlookoConnector))
+            .Should().Equal(true, false, true);
+    }
+
+    [Fact]
     public void Another_source_that_day_does_not_change_what_a_record_is()
     {
         DayTotals(
@@ -59,12 +77,12 @@ public class DailyStepTotalsTests
     }
 
     [Fact]
-    public void The_source_of_a_record_with_no_data_source_is_its_device()
+    public void Records_with_no_data_source_are_told_apart_by_their_device()
     {
         DayTotals(
             Record("2026-11-09T23:00:00Z", source: null, device: "a"),
             Record("2026-11-10T07:00:00Z", source: null, device: "b"),
-            Record("2026-11-10T23:00:00Z", source: "", device: "b"),
+            Record("2026-11-10T23:00:00Z", source: null, device: "b"),
             Record("2026-11-11T07:00:00Z", source: null, device: "b")).Should().Equal(true, false, false, false);
     }
 
@@ -73,7 +91,7 @@ public class DailyStepTotalsTests
     {
         DayTotals(
             Record("2026-11-10T03:00:00Z", source: DataSources.OuraConnector, device: "Oura"),
-            Record("2026-11-10T11:30:00Z", source: null, device: DataSources.GlookoConnector),
+            Record("2026-11-10T11:30:00Z", source: DataSources.GlookoConnector, device: null),
             Record("2026-11-10T15:00:00Z", source: null, device: DataSources.GlookoConnector)).Should().Equal(true, true, true);
     }
 

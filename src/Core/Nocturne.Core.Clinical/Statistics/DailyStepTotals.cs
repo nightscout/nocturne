@@ -10,8 +10,9 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// </summary>
 /// <remarks>
 /// No field of a stored record says which kind it is. Oura and Glooko send day totals only, at whatever time they stamp
-/// them. Any other record is one when it is stamped at the first instant of a local day and its source sent nothing else
-/// that day. A source that sends steps through the day therefore reads as one from midnight until its second record.
+/// them. The records of any other source are day totals on a day when it stamped each of them at the day's first instant:
+/// a total that is sent again without a sync identifier is stored twice. A source that sends steps through the day
+/// therefore reads as one from midnight until its next record.
 /// </remarks>
 public static class DailyStepTotals
 {
@@ -25,34 +26,22 @@ public static class DailyStepTotals
     public static IReadOnlySet<StepCount> Of(IReadOnlyCollection<StepCount> records, TimeZoneInfo zone)
     {
         var totals = new HashSet<StepCount>(ReferenceEqualityComparer.Instance);
-        var perSourceDay = records
-            .Select(record => (Record: record, Source: SourceOf(record)))
-            .GroupBy(r => (r.Source, Day: LocalSlotBinning.LocalDay(r.Record.Mills, zone)));
+
+        // Records read through another server all carry the reading connector as their data source; the device tells the
+        // apps that wrote them apart.
+        var perSourceDay = records.GroupBy(r => (
+            Source: r.DataSource ?? string.Empty,
+            Writer: r.Device ?? r.EnteredBy ?? string.Empty,
+            Day: LocalSlotBinning.LocalDay(r.Mills, zone)));
         foreach (var group in perSourceDay)
         {
-            if (DayTotalSources.Contains(group.Key.Source))
-                totals.UnionWith(group.Select(r => r.Record));
-            else if (group.Take(2).Count() == 1
-                && group.First().Record is var only
-                && only.Mills == LocalSlotBinning.DayStartMills(group.Key.Day, zone))
-                totals.Add(only);
+            var midnight = LocalSlotBinning.DayStartMills(group.Key.Day, zone);
+            if (DayTotalSources.Contains(group.Key.Source)
+                || DayTotalSources.Contains(group.Key.Writer)
+                || group.All(r => r.Mills == midnight))
+                totals.UnionWith(group);
         }
 
         return totals;
-    }
-
-    /// <summary>Glooko's records carry no data source, only the connector's id as their device.</summary>
-    private static string SourceOf(StepCount record) =>
-        FirstNonEmpty(record.DataSource, record.Device, record.EnteredBy);
-
-    private static string FirstNonEmpty(params ReadOnlySpan<string?> names)
-    {
-        foreach (var name in names)
-        {
-            if (!string.IsNullOrEmpty(name))
-                return name;
-        }
-
-        return string.Empty;
     }
 }

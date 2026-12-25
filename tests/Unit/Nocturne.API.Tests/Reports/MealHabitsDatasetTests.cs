@@ -53,7 +53,7 @@ public class MealHabitsDatasetTests
 
         public async Task<(ReportDatasetOutput Output, ReportReadLog Log)> RunAsync(params string[] scopes) => await RunAsync(false, scopes);
 
-        public async Task<(ReportDatasetOutput Output, ReportReadLog Log)> RunAsync(bool useMmol, string[] scopes)
+        public async Task<(ReportDatasetOutput Output, ReportReadLog Log)> RunAsync(bool useMmol, string[] scopes, TimeZoneInfo? zone = null)
         {
             var time = new FixedTime(Now);
             var statistics = new StatisticsService(time);
@@ -65,7 +65,7 @@ public class MealHabitsDatasetTests
                 .BuildServiceProvider();
             var log = new ReportReadLog();
             var request = new ReportDatasetRequest(new MealHabitsParameters(), ReportPanelKind.StatTiles, Now.AddDays(-14), Now, useMmol,
-                scopes.ToHashSet(), services, log, Zone: TimeZoneInfo.Utc);
+                scopes.ToHashSet(), services, log, Zone: zone ?? TimeZoneInfo.Utc);
             return (await new MealHabitsDataset().RunAsync(request, CancellationToken.None), log);
         }
     }
@@ -93,12 +93,13 @@ public class MealHabitsDatasetTests
     public async Task Days_with_only_a_total_at_midnight_give_no_walk_answer()
     {
         var year = new Year();
-        var today = new DateTimeOffset(Now.UtcDateTime.Date, TimeSpan.Zero);
+        var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        var today = new DateTimeOffset(Now.UtcDateTime.Date, TimeSpan.FromHours(1));
         year.Harness.WithCarbs([.. Enumerable.Range(0, 3).Select(k => (today.AddDays(-k).AddMinutes(-30), 40.0))]);
         year.Steps.Setup(s => s.GetStepCountsByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, 0, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. Enumerable.Range(0, 6).Select(k => new StepCount { Timestamp = today.AddDays(-k).UtcDateTime, Metric = 9_000 })]);
+            .ReturnsAsync([.. Enumerable.Range(0, 4).Select(k => new StepCount { Timestamp = today.AddDays(-k).UtcDateTime, Metric = 9_000 })]);
 
-        var (output, _) = await year.RunAsync(Scope.TreatmentsRead, Scope.GlucoseRead, Scope.StepCountRead);
+        var (output, _) = await year.RunAsync(false, [Scope.TreatmentsRead, Scope.GlucoseRead, Scope.StepCountRead], berlin);
 
         output.Rows.Single()["meals"].Should().Be(3.0);
         output.Rows.Single()[MealHabitsDataset.WalkField].Should().BeNull();

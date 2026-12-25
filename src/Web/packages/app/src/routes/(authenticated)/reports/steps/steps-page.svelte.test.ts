@@ -121,6 +121,27 @@ describe("steps report", () => {
     expect(rowOf(second.date).querySelector("[data-testid='untimed-mark']")).toBeNull();
   });
 
+  it("prints no key for a mark on a row that a print leaves out", async () => {
+    // The hook serves one row in the range; the older day is scroll-back padding.
+    const [padding, inRange] = servedDays("2025-01-10", 2, CHATHAM_MINUTES);
+    hoisted.days = [inRange, padding];
+    hoisted.current = {
+      range: { from: inRange.startMills, to: inRange.endMills - 1 },
+      stepCounts: [{ mills: inRange.startMills + 6 * 3_600_000, metric: 2000 }],
+      stepDayTotals: { [padding.date]: 9000, [inRange.date]: 2000 },
+      daysWithUntimedSteps: [padding.date],
+      glucoseData: [],
+    };
+    await render(StepsPage);
+    await expect.element(page.getByTestId("untimed-key")).toBeInTheDocument();
+
+    window.dispatchEvent(new Event("beforeprint"));
+    await expect.element(page.getByTestId("untimed-key")).not.toBeInTheDocument();
+
+    window.dispatchEvent(new Event("afterprint"));
+    await expect.element(page.getByTestId("untimed-key")).toBeInTheDocument();
+  });
+
   it("has no mark and no key when every day has times", async () => {
     respond();
     await render(StepsPage);

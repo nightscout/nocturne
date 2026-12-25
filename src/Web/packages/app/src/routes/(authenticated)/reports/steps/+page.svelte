@@ -11,6 +11,7 @@
     pointsInRange,
     type ActogramRowContext,
   } from "#lib/components/actogram/index.js";
+  import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { MS_PER_HOUR } from "#lib/components/actogram/actogram.js";
   import { useActogramReport } from "#lib/hooks/actogram-report.svelte.js";
 
@@ -21,7 +22,12 @@
 
   const dayTotals = $derived(actogramResource.current?.stepDayTotals ?? {});
   const untimedDays = $derived(new Set(actogramResource.current?.daysWithUntimedSteps ?? []));
-  const showUntimedKey = $derived(report.days.some((day) => untimedDays.has(day.date)));
+  const print = new PrintMode();
+  // A print carries only the rows of the range, not the rows a reader can scroll back to.
+  const reachableDays = $derived(
+    print.active ? report.days.slice(0, report.rangeDayCount) : report.days
+  );
+  const showUntimedKey = $derived(reachableDays.some((day) => untimedDays.has(day.date)));
   const noZoneReason = $derived(actogramResource.current?.timeZoneUnavailableReason);
 
   // Step data as ActogramPoints
@@ -107,11 +113,13 @@
           <div class="text-right pr-2">
             <div class="text-xs text-muted-foreground">{formatActogramDay(day)}</div>
             <div class="text-xs font-medium tabular-nums" data-testid="day-total">
-              {formatNumber(dayTotals[day.date])}{#if untimedDays.has(day.date)}<span
-                  data-testid="untimed-mark"
-                  aria-hidden="true">*</span
-                ><span class="sr-only">Day total, no times sent</span>{/if}
+              {formatNumber(dayTotals[day.date])}{#if untimedDays.has(day.date)}
+                <span data-testid="untimed-mark" aria-hidden="true">*</span>
+              {/if}
               <span class="text-muted-foreground font-normal @max-md/actogram:sr-only">steps</span>
+              {#if untimedDays.has(day.date)}
+                <span class="sr-only">Day total, no times sent</span>
+              {/if}
             </div>
           </div>
         {/snippet}
