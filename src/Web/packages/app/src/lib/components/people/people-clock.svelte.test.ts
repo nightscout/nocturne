@@ -3,7 +3,11 @@ import { flushSync } from "svelte";
 import { OverviewRuleSet } from "@nocturne/api-client";
 import { getOverview } from "#lib/api/generated/myTenants.generated.remote.js";
 import { openRequests, router, type OpenRequest } from "#lib/test-stubs/kit-client.js";
-import { freshServerClock, serverClockKnown, serverTime } from "#lib/test-stubs/fresh-server-clock.js";
+import {
+  freshServerClock,
+  serverClockKnown,
+  serverTime,
+} from "#lib/test-stubs/fresh-server-clock.js";
 import { overviewRequest, EMPTY_QUERY } from "./people-query.js";
 import { PERSON_POLL_MS } from "./person.js";
 import { followPeople } from "./people-overview.svelte.js";
@@ -56,7 +60,11 @@ async function answer(index: number, serverMills: number) {
 async function follow() {
   roots.push(
     $effect.root(() => {
-      const people = followPeople(() => everyone, () => {}, OverviewRuleSet.Fixed);
+      const people = followPeople(
+        () => everyone,
+        () => {},
+        OverviewRuleSet.Fixed
+      );
       $effect(() => void people.query?.current);
     })
   );

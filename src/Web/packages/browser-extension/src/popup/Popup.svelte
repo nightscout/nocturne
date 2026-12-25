@@ -51,7 +51,6 @@
   }
 
   async function load() {
-    readAt = Date.now();
     try {
       const client = api ?? (await nocturne());
       api = client;
@@ -80,6 +79,9 @@
     } catch (e) {
       if (e instanceof NotLinkedError) link = await readLink();
       else error = describeError(e);
+    } finally {
+      // Also after a failed read, so that the values it leaves on screen go on aging.
+      readAt = Date.now();
     }
   }
 

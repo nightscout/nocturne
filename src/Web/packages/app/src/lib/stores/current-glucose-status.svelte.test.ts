@@ -211,6 +211,22 @@ describe("keepSummaryFresh on a reading", () => {
     expect(summary.read).not.toHaveBeenCalled();
   });
 
+  it("reads once for a reading without a value, for which the summary has no current reading", async () => {
+    const answerReads = openReads();
+    startLoading();
+    land(Date.now());
+    expect(summary.read).not.toHaveBeenCalled();
+
+    source.currentEntry = { mills: 1000, sgv: 0 };
+    flushSync();
+    expect(summary.read).toHaveBeenCalledTimes(1);
+    await answerReads(Date.now() + 1);
+    await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+
+    expect(summary.read).toHaveBeenCalledTimes(1);
+    expect(store.currentGlucoseStatus(source.currentEntry)).toBeUndefined();
+  });
+
   it("leaves the first load as the only request", () => {
     summary.ready = false;
     summary.loading = true;
