@@ -102,7 +102,9 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     public async Task ANamedProfileIsReadWithoutTheActivationsAdjustment_TheActiveOneWithIt()
     {
         _therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _activeProfile.SetupActive(adjustment: new CircadianAdjustment(150, 7_200_000));
+        var adjustment = new CircadianAdjustment(150, 7_200_000);
+        _activeProfile.SetupActive(adjustment: adjustment);
+        SetupSpans(new ProfileSpan("Default", From, To, adjustment));
 
         (await _sut.BuildAsync(From, To, "Rhys")).SnapshotAt(Middle).CcpPercentage.Should().BeNull();
         (await _sut.GetSnapshotAtAsync(Middle, "Rhys")).CcpPercentage.Should().BeNull();

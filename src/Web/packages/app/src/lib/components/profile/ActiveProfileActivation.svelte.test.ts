@@ -66,10 +66,29 @@ describe("ActiveProfileActivation", () => {
     await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
     await expect.element(page.getByText("110%")).toBeVisible();
     await expect.element(page.getByText("+1h")).toBeVisible();
+    await expect.element(page.getByText("+1 h: your 06:00 settings start at 07:00")).toBeVisible();
     expect(page.getByRole("button", { name: "Switch again" }).elements()).toHaveLength(0);
 
     await page.getByRole("button", { name: "End switch" }).click();
     await expect.poll(() => end_args).toEqual([recorded.id]);
+  });
+
+  it.each([
+    [-7, "-7 h: your 06:00 settings start at 23:00"],
+    [1.5, "+1 h: your 06:00 settings start at 07:00"],
+  ])("states when the 06:00 settings start under a shift of %s h", async (timeshiftHours, hint) => {
+    status_current = { active: { ...recorded, timeshiftHours }, recordedSwitchesApply: true };
+    await render(ActiveProfileActivation);
+
+    await expect.element(page.getByText(hint)).toBeVisible();
+  });
+
+  it.each([0, 0.5])("states no start for a shift of %s h, which moves no setting", async (timeshiftHours) => {
+    status_current = { active: { ...recorded, timeshiftHours }, recordedSwitchesApply: true };
+    await render(ActiveProfileActivation);
+
+    await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
+    expect(page.getByText(/06:00 settings/).elements()).toHaveLength(0);
   });
 
   it("says the recorded switch is not followed while an AID system reports", async () => {

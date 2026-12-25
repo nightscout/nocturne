@@ -23,6 +23,24 @@ public sealed class ScheduleConvention
 {
     public ScheduleReading Reading { get; set; } = ScheduleReading.Aaps;
 
+    /// <summary>
+    /// Runs <paramref name="read"/> under <paramref name="reading"/>, for a value that is stored and so must not
+    /// depend on which API version wrote it. Nothing else may read in the scope meanwhile.
+    /// </summary>
+    public async Task<T> UnderAsync<T>(ScheduleReading reading, Func<Task<T>> read)
+    {
+        var own = Reading;
+        Reading = reading;
+        try
+        {
+            return await read();
+        }
+        finally
+        {
+            Reading = own;
+        }
+    }
+
     /// <summary>The percentage and timeshift the scope applies to <paramref name="activation"/>'s schedules.</summary>
     /// <remarks>
     /// Nightscout 15.0.9 (<c>lib/profilefunctions.js</c> <c>getValueByTime</c>) applies a

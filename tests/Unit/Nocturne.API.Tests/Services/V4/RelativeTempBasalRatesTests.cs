@@ -1,4 +1,6 @@
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.V4;
 
@@ -32,8 +34,35 @@ public class RelativeTempBasalRatesTests
         rates.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync([scheduled]);
         var temp = Percent(-50, rate: null, scheduled: null);
 
-        await new RelativeTempBasalRates(rates.Object).ResolveAsync([temp], CancellationToken.None);
+        await TempBasalTestDeps.Rates(rates.Object).ResolveAsync([temp], CancellationToken.None);
 
         (temp.Rate, temp.ScheduledRate, temp.RateFromSchedule).Should().Be((rate, scheduled, fromSchedule));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARateIsReadAsAapsReadsTheSchedule_AndTheScopeKeepsItsOwnReading(bool fails)
+    {
+        var convention = new ScheduleConvention { Reading = ScheduleReading.Nightscout };
+        ScheduleReading? readUnder = null;
+        var rates = new Mock<IBasalRateResolver>();
+        rates.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await Task.Yield();
+                readUnder = convention.Reading;
+                return fails ? throw new InvalidOperationException() : [1.0];
+            });
+
+        var resolve = () => new RelativeTempBasalRates(rates.Object, convention)
+            .ResolveAsync([Percent(-50, rate: null)], CancellationToken.None);
+
+        if (fails)
+            await resolve.Should().ThrowAsync<InvalidOperationException>();
+        else
+            await resolve();
+        readUnder.Should().Be(ScheduleReading.Aaps);
+        convention.Reading.Should().Be(ScheduleReading.Nightscout);
     }
 }
