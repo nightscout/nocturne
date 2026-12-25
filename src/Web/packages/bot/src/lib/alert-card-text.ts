@@ -10,6 +10,14 @@ export const CARD_TEXT = {
     "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends.",
   forecastOff:
     "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set.",
+  openExercise:
+    "This rule uses an exercise that started more than 24 hours ago and has no recorded end. Nocturne does not know if the exercise is still active, so this rule possibly does not work as set.",
+  openExerciseSilent:
+    "This rule uses an exercise that started more than 24 hours ago and has no recorded end. Nocturne does not know if the exercise is still active, so this rule cannot send alerts.",
+  openPumpConnection:
+    "This rule uses a pump connection problem that started more than 24 hours ago and has no recorded end. Nocturne does not know if the problem is still active, so this rule possibly does not work as set.",
+  openPumpConnectionSilent:
+    "This rule uses a pump connection problem that started more than 24 hours ago and has no recorded end. Nocturne does not know if the problem is still active, so this rule cannot send alerts.",
   held: "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back.",
   heldClosed:
     "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back.",
@@ -23,6 +31,13 @@ const RULE_INSTRUCTIONS = {
   partlyUnevaluable: CHECK_SETTINGS,
   repeatUnevaluable: CHECK_SETTINGS,
   noLevelZeroChannel: "Open the rule and check its channels.",
+  openExercise: "Open the rule to set the end. You must have the treatments.readwrite permission.",
+  openExerciseSilent:
+    "Open the rule to set the end. You must have the treatments.readwrite permission.",
+  openPumpConnection:
+    "Open the rule to set the end. You must have the devices.readwrite permission.",
+  openPumpConnectionSilent:
+    "Open the rule to set the end. You must have the devices.readwrite permission.",
   forecastOff: "Open the rule to see which setting.",
 } satisfies Partial<Record<keyof typeof CARD_TEXT, string>>;
 

@@ -66,8 +66,14 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
     /// </summary>
     public long TherapyStart => InsulinReadStart;
 
-    /// <summary>Where the therapy timeline ends, exclusive: <see cref="IobCobSeries.Build"/> reads it at the last tick.</summary>
-    public long TimelineEnd => LastTick + 1;
+    /// <summary>
+    /// Where the therapy timeline ends, exclusive: past the last tick, since the carb delay reads the insulin activity
+    /// at the time the carbs will be absorbed, under the settings in force then.
+    /// </summary>
+    public long TimelineEnd => LastTick + 1 + DailyProfileCalculator.ActingMs;
+
+    /// <summary>Where the scheduled basal ends, exclusive: no insulin past the last tick is read.</summary>
+    public long ScheduleEnd => LastTick + 1;
 
     /// <summary>Where the overrides that scale the scheduled basal are read to, inclusive.</summary>
     public long OverrideEnd => LastTick;

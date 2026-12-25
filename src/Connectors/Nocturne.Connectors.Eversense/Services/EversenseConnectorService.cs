@@ -42,25 +42,19 @@ public class EversenseConnectorService
     public override string ServiceName => "Eversense Now";
 
     /// <summary>
-    ///     Selects the appropriate patient from the patient list.
-    ///     If only one patient, auto-selects. If multiple, matches by username (case-insensitive).
+    ///     The person to read: the configured one (case-insensitive), or the only one the account follows when
+    ///     none is configured. Null rather than another person, since alerts and doses follow the readings
+    ///     that are stored.
     /// </summary>
     public static EversensePatientDatum? SelectPatient(
         IReadOnlyList<EversensePatientDatum> patients,
         string? patientUsername)
     {
-        if (patients.Count == 0)
-            return null;
-
-        if (patients.Count == 1)
-            return patients[0];
-
-        // Multiple patients require a configured username
-        if (string.IsNullOrEmpty(patientUsername))
-            return null;
+        if (string.IsNullOrWhiteSpace(patientUsername))
+            return patients.Count == 1 ? patients[0] : null;
 
         return patients.FirstOrDefault(p =>
-            string.Equals(p.UserName, patientUsername, StringComparison.OrdinalIgnoreCase));
+            string.Equals(p.UserName, patientUsername.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
     /// <inheritdoc />
@@ -121,13 +115,18 @@ public class EversenseConnectorService
 
             if (patient == null)
             {
-                // Multiple followed patients and none matched the configured username.
+                var configured = !string.IsNullOrWhiteSpace(config.PatientUsername);
                 result.Success = false;
-                result.Reason = ConnectorSyncReason.EversenseFollowsSeveral;
+                result.Reason = configured
+                    ? ConnectorSyncReason.EversensePersonNotFollowed
+                    : ConnectorSyncReason.EversenseFollowsSeveral;
                 result.Errors.Add(
-                    "This Eversense account follows multiple people (" +
+                    (configured
+                        ? "This Eversense account does not follow the configured patient username. It follows "
+                        : "This Eversense account follows multiple people (") +
                     string.Join(", ", patients.Select(p => p.UserName)) +
-                    "). Set the patient username to the one you want to sync, then sync again.");
+                    (configured ? "." : ").") +
+                    " Set the patient username to the one you want to sync, then sync again.");
                 return result;
             }
 
