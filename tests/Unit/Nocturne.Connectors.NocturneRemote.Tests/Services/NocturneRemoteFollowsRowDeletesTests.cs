@@ -315,6 +315,65 @@ public class NocturneRemoteFollowsRowDeletesTests
         mirror.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>It can also stop finding what it has while the rows are asked for.</summary>
+    [Fact]
+    public async Task ARemoteThatStopsFindingById_DeletesNothing()
+    {
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Both(Now.AddDays(-20));
+        mirror.OnlyHere(Now.AddHours(-5));
+        mirror.Remote.FindsNothingAfter = 1;
+
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+
+        mirror.Remote.Lookups.Should().HaveCount(3);
+        mirror.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ARowFoundButNotListed_IsAskedForAgainOnlyHoursLater()
+    {
+        var mirror = new Mirror(CopiedRowKind.StateSpan);
+        mirror.Both(Now.AddDays(-20));
+        mirror.Remote.Hidden.Add(mirror.Both(Now.AddHours(-5)));
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+        mirror.Remote.Lookups.Clear();
+
+        mirror.Time.Advance(TimeSpan.FromHours(1));
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+        mirror.Remote.Lookups.Should().BeEmpty();
+
+        mirror.Time.Advance(TimeSpan.FromHours(6));
+        await mirror.SyncAsync(SyncDataType.StateSpans);
+        mirror.Remote.Lookups.Should().NotBeEmpty();
+    }
+
+    /// <summary>A food has no time there, so one that was copied later proves the delete too.</summary>
+    [Fact]
+    public async Task AFoodCopiedBeforeEveryOtherOne_IsFollowed()
+    {
+        var mirror = new Mirror(CopiedRowKind.Food);
+        var deleted = mirror.OnlyHere(Now.AddDays(-20));
+        mirror.Both(Now.AddDays(-1));
+
+        await mirror.SyncAsync(SyncDataType.Food);
+
+        mirror.Deleted.Should().Equal(deleted);
+    }
+
+    /// <summary>The remote finds a night by its uuid alone, so a night under another id would look deleted.</summary>
+    [Fact]
+    public async Task ANightUnderAnIdThatIsNoUuid_Stays()
+    {
+        var mirror = new Mirror(CopiedRowKind.SleepSession);
+        mirror.Both(Now.AddDays(-20));
+        mirror.OnlyHere(Now.AddHours(-5), key: "65f0000000000000000000d1");
+
+        await mirror.SyncAsync(SyncDataType.Sleep);
+
+        mirror.Deleted.Should().BeEmpty();
+    }
+
     /// <summary>A list of foods is asked for a page at a time, so a food past the first page is not taken for deleted.</summary>
     [Fact]
     public async Task FoodsPastTheFirstPage_AreCopied_AndStay()
@@ -556,6 +615,9 @@ public class NocturneRemoteFollowsRowDeletesTests
 
         public bool FindsNothing { get; set; }
 
+        /// <summary>How many lookups are answered before every one finds nothing.</summary>
+        public int FindsNothingAfter { get; set; } = int.MaxValue;
+
         public bool OpenSpans { get; set; }
 
         public List<string> Lookups { get; } = [];
@@ -615,7 +677,7 @@ public class NocturneRemoteFollowsRowDeletesTests
         private Row? Find(string id)
         {
             Lookups.Add(id);
-            return FindsNothing || (HiddenAreNotFound && Hidden.Contains(id)) ? null : _rows.Find(row => row.Id == id);
+            return FindsNothing || Lookups.Count > FindsNothingAfter || (HiddenAreNotFound && Hidden.Contains(id)) ? null : _rows.Find(row => row.Id == id);
         }
 
         private IEnumerable<Row> Listed(CopiedRowKind kind) =>
