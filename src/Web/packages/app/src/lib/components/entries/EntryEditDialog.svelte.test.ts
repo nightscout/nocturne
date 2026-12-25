@@ -558,6 +558,55 @@ describe("EntryEditDialog saves", () => {
       expect(received("carbs.create")).toMatchObject({ carbs: 30, correlationId: GROUP });
     });
 
+    it("gives a new note the id of the dose it is saved with", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await addSection("Notes");
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await page.getByLabelText("Text").fill("pizza");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("note.create")).toMatchObject({ text: "pizza", correlationId: GROUP });
+    });
+
+    it("gives a new injection the id of the note saved before it", async () => {
+      handlers["note.create"].mockResolvedValueOnce({ id: id(4), correlationId: GROUP });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await addSection("Notes");
+      await addSection("Long-acting injection");
+      await page.getByLabelText("Text").fill("late");
+      await page.getByLabelText("Units (U)").fill("10");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("basalInjection.create")).toMatchObject({ correlationId: GROUP });
+    });
+
+    it("moves a stored note without an id to the group of the dose added to it", async () => {
+      handlers["carbs.create"].mockResolvedValueOnce({ id: id(2), correlationId: GROUP });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, {
+        open: true,
+        entry: { kind: "note", data: { id: id(4), mills: at, text: "pizza" } },
+        onClose,
+      });
+
+      await addSection("Carbs");
+      await page.getByLabelText("Carbs (g)").fill("45");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("note.update")).toMatchObject({
+        id: id(4),
+        request: { text: "pizza", correlationId: GROUP },
+      });
+    });
+
     it.each([
       {
         entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },

@@ -58,12 +58,20 @@ To find a record:
 2. Type a word in **Search**.
 3. To show all records again, select **Clear filters**.
 
+To search the notes of all days, open **Notes** in the sidebar. The page shows
+all notes, the newest first. Select the date of a note to open that day in
+[Day in review](/docs/reports/day-in-review).
+
 To delete a record, select **Delete** (the bin icon) on its row, and then
 select **Delete** to confirm. To delete more than one record, select the boxes
 at the start of the rows, and then select **Delete selected**.
 
 ## Good to know
 
+- A note that you save together with a dose belongs to that dose. The chart shows
+  the note in the details of the dose. A note that you save by itself has its own
+  mark on the chart.
+- Share links and guest links do not show the marks or the **Notes** page.
 - A delete cannot be undone. The confirmation shows the time, type and value of
   the record before you delete it.
 - An override that you delete does not come back while your app goes on with it.

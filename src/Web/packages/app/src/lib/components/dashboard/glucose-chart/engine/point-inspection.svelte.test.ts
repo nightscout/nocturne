@@ -11,6 +11,7 @@ const no_context_finders: SeriesFinders = {
   findNearbyCarbs: () => undefined,
   findNearbyBgCheck: () => undefined,
   findNearbyFluid: () => undefined,
+  findNearbyNotes: () => [],
   findNearbyInvalidGlucose: () => undefined,
   findNearbyGlucose: () => undefined,
   isInvalidReading: () => false,

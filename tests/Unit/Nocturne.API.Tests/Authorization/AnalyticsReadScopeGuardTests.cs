@@ -1,3 +1,4 @@
+using Nocturne.API.Services.ChartData;
 using Nocturne.API.Tests.Infrastructure;
 using System.Reflection;
 using Microsoft.AspNetCore.Http;
@@ -66,6 +67,7 @@ public partial class AnalyticsReadScopeGuardTests
         BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 1 }],
         CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 30 }],
         BasalInjectionMarkers = [new BasalInjectionMarkerDto { Id = "i", Time = 1 }],
+        Notes = [new ChartNoteDto { Id = "n" }],
         TempBasalSpans = [new ChartStateSpanDto { Id = "tb" }],
         BasalDeliverySpans = [new BasalDeliverySpanDto { Id = "bd" }],
         LastPumpSyncMills = 1,
@@ -117,6 +119,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.BolusMarkers.Should().BeEmpty();
         data.CarbMarkers.Should().BeEmpty();
         data.BasalInjectionMarkers.Should().BeEmpty();
+        data.Notes.Should().BeEmpty();
         data.TempBasalSpans.Should().BeEmpty();
         data.BasalDeliverySpans.Should().BeEmpty();
         data.OverrideSpans.Should().BeEmpty();
@@ -349,7 +352,7 @@ public partial class AnalyticsReadScopeGuardTests
                 It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OneRecordPerCategory());
 
-        var controller = new ChartDataController(service.Object)
+        var controller = new ChartDataController(service.Object, Mock.Of<IChartNotes>())
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),
         };

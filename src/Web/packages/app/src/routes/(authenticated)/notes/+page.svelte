@@ -77,6 +77,7 @@
         <li class="space-y-1 p-4">
           <div class="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground">
             {#if dayHref && note.mills != null}
+              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- dayInReviewHref resolves it -->
               <a
                 href={dayHref(new Date(note.mills))}
                 class="underline underline-offset-2 hover:text-foreground"

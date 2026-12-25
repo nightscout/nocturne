@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -25,7 +26,7 @@ public class NoteControllerShareTests
         var httpContext = new DefaultHttpContext();
         if (isShare)
             httpContext.SetShareAccess();
-        var controller = new NoteController(_notes.Object)
+        var controller = new NoteController(_notes.Object, Mock.Of<INoteAuthors>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

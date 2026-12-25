@@ -126,6 +126,67 @@ describe("the chart tooltip's labels", () => {
   });
 });
 
+describe("notes on the chart", () => {
+  const note = { id: "n", time: middle, text: "Stressed", standsAlone: true };
+  const linked = { id: "p", time: middle, text: "pizza", standsAlone: false };
+  const draw = (data: Data, props: Record<string, unknown> = {}) =>
+    render(GlucoseChart, { ...shared(), xDomain: range, data: chartData(data), ...props });
+  const marks = () => page.getByTestId("note-marker");
+
+  it("gives a mark to a note that stands alone, and none to one of a dose", async () => {
+    await draw({ notes: [note, linked], carbMarkers: [{ time: middle, carbs: 45 }] });
+
+    await expect.element(marks()).toBeVisible();
+    expect(marks().elements()).toHaveLength(1);
+  });
+
+  it("shows the text and the writer of each in the details", async () => {
+    await draw({
+      notes: [{ ...note, author: "Anna" }, linked],
+      carbMarkers: [{ time: middle, carbs: 45 }],
+    });
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toMatch(/Note from Anna:?\s*Stressed/);
+    expect(text).toMatch(/Note:?\s*pizza/);
+    expect(text).toMatch(/45\s?g/);
+  });
+
+  it("shows no note that is not near", async () => {
+    await draw({ notes: [{ ...note, time: start }] });
+
+    expect((await tooltipAtMiddle()).textContent).not.toContain("Stressed");
+  });
+
+  it("opens the text on a mark with no reading near", async () => {
+    await draw({ notes: [note], glucoseData: [] });
+
+    await userEvent.hover(marks());
+
+    await vi.waitFor(() =>
+      expect(document.querySelector(".lc-tooltip-root")?.textContent).toContain("Stressed")
+    );
+  });
+
+  it("asks the host to open the note that is clicked", async () => {
+    const onMarkerClick = vi.fn();
+    await draw({ notes: [note] }, { onMarkerClick });
+
+    await marks().click();
+
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("n");
+  });
+
+  it("prints no mark, since nobody can open its text on paper", async () => {
+    await draw({ notes: [note] }, { printing: true });
+
+    await vi.waitFor(() =>
+      expect(page.getByTestId("glucose-plot").element().querySelector("svg")).not.toBeNull()
+    );
+    await expect.element(marks()).not.toBeInTheDocument();
+  });
+});
+
 describe("the chart tooltip over a temp basal set as a percentage", () => {
   const span = { id: "t", startMills: start, endMills: start + HOUR };
   const over = async (data: Data) => {

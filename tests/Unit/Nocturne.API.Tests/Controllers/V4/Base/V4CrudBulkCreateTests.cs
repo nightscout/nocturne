@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
@@ -255,7 +256,7 @@ public class V4CrudBulkCreateTests
             Mock.Of<IPatientDeviceStamper>()));
 
     private static NoteController Notes(Mock<INoteRepository> repo) =>
-        WithContext(new NoteController(repo.Object));
+        WithContext(new NoteController(repo.Object, Mock.Of<INoteAuthors>()));
 
     private static TController WithContext<TController>(TController controller)
         where TController : ControllerBase => RegisteredValidators.On(controller);

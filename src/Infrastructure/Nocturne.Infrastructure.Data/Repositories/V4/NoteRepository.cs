@@ -135,7 +135,7 @@ public class NoteRepository : SyncUpsertRepositoryBase<Note, NoteEntity>, INoteR
     private static IQueryable<NoteEntity> WithWords(IQueryable<NoteEntity> notes, string? text)
     {
         notes = WithText(notes);
-        foreach (var word in (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct())
+        foreach (var word in (text ?? "").Split(default(char[]), StringSplitOptions.RemoveEmptyEntries).Distinct())
         {
             var pattern = $"%{word.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")}%";
             notes = notes.Where(n => EF.Functions.ILike(n.Text, pattern, @"\"));

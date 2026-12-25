@@ -347,6 +347,22 @@ public sealed class ServedRowChangesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_v4_delete_of_a_dose_tells_nothing_of_the_note_a_member_entered_with_it()
+    {
+        await UploadAsync(Dose("Correction Bolus", First));
+        Guid? group;
+        await using (var db = await _contexts.CreateAsync())
+            group = await db.Boluses.Select(b => b.CorrelationId).SingleAsync();
+        var note = await _notes.CreateAsync(new Note { Timestamp = At.UtcDateTime, Text = "pizza", CorrelationId = group }, WriteOrigin.Live);
+        var bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
+
+        await DeleteAsync(typeof(Bolus), bolus, () => _boluses.DeleteAsync(bolus, WriteOrigin.Live));
+
+        _sent.Select(s => s.Action).Should().Equal("delete");
+        (await _projection.GetServedRowsAsync([bolus, note.Id])).InPlaceOf.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_v4_delete_and_restore_of_a_doses_calculation_update_the_dose()
     {
         await UploadAsync(Wizard());
