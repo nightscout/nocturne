@@ -143,6 +143,16 @@ public interface IMetadataPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Withdraws the live state spans <paramref name="source"/> stored under <paramref name="originalIds"/>, because the
+    /// source deleted the records that reported them.
+    /// </summary>
+    /// <returns>How many spans were withdrawn.</returns>
+    Task<int> WithdrawStateSpansAsync(
+        string source,
+        IReadOnlySet<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Those of <paramref name="originalIds"/> that a live state span of any category or source holds, or that a span
     /// a person deleted held. A publish of one of the others stores a new span.
     /// </summary>
