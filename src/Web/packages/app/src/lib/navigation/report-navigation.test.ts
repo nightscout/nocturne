@@ -222,7 +222,19 @@ describe("reportViewer", () => {
   it("reads the viewer from the page's data", () => {
     expect(
       reportViewer({ effectivePermissions: VIEWER, limitTo24Hours: true, user: { name: "Anna" } })
-    ).toEqual({ grantedScopes: VIEWER, anonymous: false, limitTo24Hours: true });
+    ).toEqual({ grantedScopes: VIEWER, anonymous: false, limitTo24Hours: true, share: false });
+  });
+
+  it("opens no page to a shared link that is only about data the link lacks", () => {
+    const opens = (href: string, effectivePermissions: string[], isShareHost: boolean) =>
+      canOpenReport(href, reportViewer({ effectivePermissions, isShareHost }));
+
+    expect(opens("/reports/basal-analysis", ["reports.read"], true)).toBe(false);
+    expect(opens("/reports/basal-analysis", ["reports.read"], false)).toBe(true);
+    expect(opens("/reports/data-quality/cgm-comparison", ["reports.read"], true)).toBe(false);
+    expect(
+      opens("/reports/data-quality/cgm-comparison", ["glucose.read", "reports.read"], true)
+    ).toBe(true);
   });
 
   it("takes a page with no person and no grant for an anonymous viewer who holds nothing", () => {
