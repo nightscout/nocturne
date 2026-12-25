@@ -10,7 +10,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// <summary>
 /// How a table names the upstream document a row was stored from: the document's id, the source
 /// that wrote the row, and the row's time. <paramref name="IsLegacyId"/> when the id is a legacy id,
-/// matched in each of its <see cref="LegacyIdCase.LookupForms(string)"/>.
+/// matched under <see cref="LegacyIdCase.Stored"/>.
 /// </summary>
 internal sealed record SourcedKey<T>(
     Expression<Func<T, string?>> Key,
@@ -19,16 +19,12 @@ internal sealed record SourcedKey<T>(
     bool IsLegacyId = false)
 {
     /// <summary>The values <see cref="Key"/> is matched against for <paramref name="ids"/>.</summary>
-    public string[] Forms(string[] ids) => IsLegacyId ? LegacyIdCase.LookupForms(ids) : ids;
+    public string[] Forms(string[] ids) => IsLegacyId ? LegacyIdCase.StoredAll(ids) : ids;
 
     /// <summary><see cref="Forms(string[])"/>, each with the value at its id's index in <paramref name="values"/>.</summary>
     public (string[] Ids, TValue[] Values) Forms<TValue>(string[] ids, TValue[] values)
     {
-        if (!IsLegacyId)
-            return (ids, values);
-
-        var pairs = ids.Zip(values).SelectMany(p => LegacyIdCase.LookupForms(p.First).Select(form => (Form: form, Value: p.Second))).ToList();
-        return ([.. pairs.Select(p => p.Form)], [.. pairs.Select(p => p.Value)]);
+        return (IsLegacyId ? [.. ids.Select(id => LegacyIdCase.Stored(id)!)] : ids, values);
     }
 }
 

@@ -135,7 +135,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // tenant. Soft-delete only the window's rows whose legacy id the source no longer reports;
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
         var deleted = await ctx.AuditedSoftDeleteAsync(
-            AbsentFromSource(ctx, source, from, to, LegacyIdCase.LookupForms(keepLegacyIds)),
+            AbsentFromSource(ctx, source, from, to, LegacyIdCase.StoredAll(keepLegacyIds)),
             AuditContext, $"data_source={source};timestamp={from:O}..{to:O}", ct: ct);
         if (deleted > 0)
             await ReportWrittenAsync();
@@ -152,7 +152,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     )
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var keep = LegacyIdCase.LookupForms(keepLegacyIds);
+        var keep = LegacyIdCase.StoredAll(keepLegacyIds);
         return await ctx.ReadPlannedForAsync(
             keep.Length,
             token => AbsentFromSource(ctx, source, from, to, keep)

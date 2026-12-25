@@ -2048,7 +2048,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static IQueryable<StateSpanEntity> StoredTreatmentSpans(NocturneDbContext db, string[] legacyIds)
     {
         string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
-        var forms = LegacyIdCase.LookupForms(legacyIds);
+        var forms = LegacyIdCase.StoredAll(legacyIds);
         return db.StateSpans.Where(s =>
             s.LegacyId != null && forms.Contains(s.LegacyId) && categories.Contains(s.Category));
     }
@@ -4060,8 +4060,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 arrivals.UnionWith(new PumpModeSpanClock.Transition(stored.Timestamp, stored.CreatedAt).ReadAt.Where(at => at != from));
             }
             else
-                foreach (var spanKey in PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(stored.LegacyId!)))
-                    starts[spanKey] = (from, to);
+                starts[PumpSuspensionSpanKeys.OfDeviceEvent(stored.LegacyId!)] = (from, to);
         }
 
         if (starts.Count == 0 && resumes.Count == 0)
@@ -4287,8 +4286,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var pumpModes = spans[StateSpanCategory.PumpMode];
             bool CanEnd(V4Models.DeviceEvent next)
             {
-                var forms = PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(next.LegacyId!));
-                return pumpModes.Any(s => s.OriginalId is { } key && forms.Contains(key) && s.EndTimestamp != s.StartTimestamp);
+                var key = PumpSuspensionSpanKeys.OfDeviceEvent(next.LegacyId!);
+                return pumpModes.Any(s => s.OriginalId == key && s.EndTimestamp != s.StartTimestamp);
             }
 
             var late = transitions.OfType<PumpTransition.Suspend>()
@@ -4330,8 +4329,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         private static List<StateSpan> MovedOf(IEnumerable<StateSpan> spans, IReadOnlyCollection<V4Models.DeviceEvent> events) =>
             [.. spans.Where(s => events.Any(e => e.EventType == DeviceEventType.PumpSuspend && ClockOf(e).At < s.StartTimestamp
-                && e.LegacyId is { } id && s.OriginalId is { } key
-                && PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(id)).Contains(key)))];
+                && e.LegacyId is { } id && s.OriginalId == PumpSuspensionSpanKeys.OfDeviceEvent(id)))];
 
         /// <remarks>
         /// It asks which spans are held before the fold, since opening one the store then refuses would end the
@@ -4385,11 +4383,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         private static bool KeyedIn(IReadOnlySet<string> keys, PumpTransition.Suspend suspend) =>
-            PumpSuspensionSpanKeys.LookupForms(suspend.Key).Any(keys.Contains);
+            keys.Contains(suspend.Key);
 
         private Task<HeldLegacyIds> HeldSpansAsync(IEnumerable<PumpTransition.Suspend> suspends, CancellationToken ct) =>
             new StateSpanLegacyKeys(decomposer._contexts, Enum.GetNames<StateSpanCategory>())
-                .GetHeldLegacyIdsAsync([.. suspends.SelectMany(s => PumpSuspensionSpanKeys.LookupForms(s.Key))], ct);
+                .GetHeldLegacyIdsAsync([.. suspends.Select(s => s.Key)], ct);
 
         private static PumpModeSpanClock.Transition ClockOf(V4Models.DeviceEvent stored) => new(stored.Timestamp, stored.CreatedAt);
     }
@@ -5004,7 +5002,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var removed = new Removals();
         foreach (var bySource in spans.Where(s => s.OriginalId is not null).GroupBy(s => s.Source))
         {
-            var forms = LegacyIdCase.LookupForms([.. bySource.Select(s => s.OriginalId!)]);
+            var forms = LegacyIdCase.StoredAll([.. bySource.Select(s => s.OriginalId!)]);
             var served = db.StateSpans.IncludingDeleted().Where(s => s.Source == bySource.Key && forms.Contains(s.LegacyId!));
             // Stryker disable once String,NullCoalescing : the audit scope is free text that only the Postgres audit trail records, which no unit test reads
             var scope = $"notes_served_with_spans,data_source={bySource.Key ?? "null"}";
@@ -5026,7 +5024,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return 0;
 
         var ids = legacyIds.ToArray();
-        var forms = LegacyIdCase.LookupForms(ids);
+        var forms = LegacyIdCase.StoredAll(ids);
         var spans = LegacyTreatmentTables.ServedStateSpansFromSource(db, source)
             .Where(s => forms.Contains(s.LegacyId!));
         return await DeleteDecomposedAsync(

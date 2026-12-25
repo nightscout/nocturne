@@ -49,7 +49,7 @@ public static class RecreationBlockStore
             return new HashSet<string>(StringComparer.Ordinal);
 
         var table = TableOf<TEntity>(db);
-        var asked = kind == RecreationBlockKind.LegacyId ? LegacyKeyCase.LookupForms<TEntity>(wanted) : [.. wanted];
+        var asked = kind == RecreationBlockKind.LegacyId ? LegacyKeyCase.StoredAll<TEntity>(wanted) : [.. wanted];
         var blocks = db.RecreationBlocks.AsNoTracking()
             .Where(b => b.RecordTable == table && b.KeyKind == kind && asked.Contains(b.Key));
         if (dataSource is not null)
@@ -64,7 +64,7 @@ public static class RecreationBlockStore
     /// before the first colon, and an id block names the document of a row that had no legacy id by the row's id.
     /// </summary>
     /// <param name="db">The context to read through.</param>
-    /// <param name="documentIds">When given, the only documents asked about, which the database filters by in the forms of <see cref="LegacyIdCase.LookupForms(string)"/>.</param>
+    /// <param name="documentIds">When given, the only documents asked about, which the database filters by under <see cref="LegacyIdCase.Stored"/>.</param>
     /// <param name="ct">Cancels the read.</param>
     /// <returns>The document ids under <see cref="LegacyIdCase.Stored"/>.</returns>
     /// <remarks>
@@ -87,7 +87,7 @@ public static class RecreationBlockStore
         // Stryker disable once Equality,Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         if (documentIds is not null)
         {
-            var wanted = LegacyIdCase.LookupForms(documentIds);
+            var wanted = LegacyIdCase.StoredAll(documentIds);
             documents = documents.Where(id => wanted.Contains(id));
         }
 

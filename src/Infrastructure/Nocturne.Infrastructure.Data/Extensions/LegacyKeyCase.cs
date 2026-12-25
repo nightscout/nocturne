@@ -18,11 +18,7 @@ internal static class LegacyKeyCase
     /// <inheritdoc cref="LegacyIdCase.Stored"/>
     public static string? Stored<TEntity>(string? key) => Stored(typeof(TEntity), key);
 
-    /// <inheritdoc cref="LegacyIdCase.LookupForms(string)"/>
-    public static IReadOnlyList<string> LookupForms<TEntity>(string key) =>
-        IsProfileTable(typeof(TEntity)) ? LegacyIdCase.DocumentKeyLookupForms(key) : LegacyIdCase.LookupForms(key);
-
-    /// <inheritdoc cref="LegacyIdCase.LookupForms(IEnumerable{string})"/>
-    public static string[] LookupForms<TEntity>(IEnumerable<string> keys) =>
-        IsProfileTable(typeof(TEntity)) ? LegacyIdCase.DocumentKeyLookupForms(keys) : LegacyIdCase.LookupForms(keys);
+    /// <inheritdoc cref="LegacyIdCase.StoredAll"/>
+    public static string[] StoredAll<TEntity>(IEnumerable<string> keys) =>
+        IsProfileTable(typeof(TEntity)) ? LegacyIdCase.StoredDocumentKeys(keys) : LegacyIdCase.StoredAll(keys);
 }

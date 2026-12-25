@@ -79,7 +79,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
             held.AddRange(await table.HeldClientIdsAsync(db, ids, ct));
 
-        var forms = LegacyIdCase.LookupForms(ids);
+        var forms = LegacyIdCase.StoredAll(ids);
         held.AddRange((await db.StateSpans.IncludingDeleted().AsNoTracking()
                 .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
                 .WhereBlocksSpanRecreation()
@@ -117,7 +117,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
             deleted.UnionWith(await table.DeletedAsync(db, ids, ct));
 
-        var forms = LegacyIdCase.LookupForms(ids);
+        var forms = LegacyIdCase.StoredAll(ids);
         deleted.UnionWith(await db.StateSpans.IncludingDeleted().AsNoTracking()
             .WhereCategoryIsCurrent()
             .Where(s => s.DeletedAt != null && s.LegacyId != null && forms.Contains(s.LegacyId))
@@ -327,7 +327,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     private static async Task<IReadOnlySet<string>> HeldBesideAsync(
         NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct)
     {
-        var from = LegacyIdCase.LookupForms(handovers.Select(h => h.From));
+        var from = LegacyIdCase.StoredAll(handovers.Select(h => h.From));
         Guid[] leaving = [.. handovers.Select(h => h.RowId)];
         var held = await TreatmentSpans(db).AsNoTracking()
             .Where(s => s.LegacyId != null && from.Contains(s.LegacyId))
@@ -361,7 +361,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// <inheritdoc />
     public async Task MarkTempBasalsKeptForUnreadAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyIdCase.StoredAll(legacyIds);
         await using var db = await contexts.CreateAsync(ct);
         await db.TempBasals
             .Where(t => t.LegacyId != null && ids.Contains(t.LegacyId))
@@ -372,7 +372,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     public async Task<IReadOnlySet<string>> GetTempBasalsKeptForUnreadAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyIdCase.StoredAll(legacyIds);
         await using var db = await contexts.CreateAsync(ct);
         return (await db.TempBasals.AsNoTracking()
                 .Where(t => t.LegacyId != null && ids.Contains(t.LegacyId)

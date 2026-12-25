@@ -222,11 +222,8 @@ internal sealed class PumpSuspensionFold
         && (unheld.Select(s => s.Key).Distinct(StringComparer.Ordinal).Count() > 1
             || pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.EndTimestamp is null));
 
-    private static StateSpan? KeyedTo(List<StateSpan> pumpModes, PumpTransition.Suspend suspend)
-    {
-        var forms = PumpSuspensionSpanKeys.LookupForms(suspend.Key);
-        return pumpModes.FirstOrDefault(s => s.OriginalId is { } held && forms.Contains(held));
-    }
+    private static StateSpan? KeyedTo(List<StateSpan> pumpModes, PumpTransition.Suspend suspend) =>
+        pumpModes.FirstOrDefault(s => s.OriginalId == suspend.Key);
 
     /// <summary>
     /// Folds every transition, with the stored suspends that open again. Of those at one instant inside a suspension a
@@ -342,7 +339,7 @@ internal sealed class PumpSuspensionFold
         // then R101 S40 (sent 20), then R51 R81, then S71 (sent 61) open one from 101. EndContradictedAsync ends it.
         // Holding a new status to the resumes sent after it lost suspensions in other histories.
         var span = SpanOf(
-            suspend, opensAt, keyed?.OriginalId ?? PumpSuspensionSpanKeys.LookupForms(suspend.Key)[0],
+            suspend, opensAt, suspend.Key,
             keyed is not null && suspend.KeepsStoredSource ? keyed.Source : suspend.Source);
         // No suspend carries metadata, so what the stored span has is what a person put there.
         span.Metadata = keyed?.Metadata;

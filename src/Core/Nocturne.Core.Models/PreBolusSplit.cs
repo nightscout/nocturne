@@ -146,9 +146,12 @@ public static class PreBolusSplit
     /// </summary>
     public static string CarbsId(string bolusId) => Derived(CarbsIdPrefix, LegacyIdCase.Stored(bolusId)!);
 
-    /// <summary>The ids the carbs split off the meal <paramref name="bolusId"/> may be stored under (<see cref="LegacyIdCase.DerivedLookupForms"/>).</summary>
-    public static IReadOnlyList<string> CarbsIdLookupForms(string bolusId) =>
-        LegacyIdCase.DerivedLookupForms(bolusId, id => Derived(CarbsIdPrefix, id));
+    /// <summary>
+    /// The ids the carbs split off the meal <paramref name="bolusId"/> may be stored under, <see cref="CarbsId"/> first.
+    /// Before uuid ids were stored in lower case the hash was of the id as sent. Those carbs keep that id, since
+    /// write-back sent them upstream under it.
+    /// </summary>
+    public static IReadOnlyList<string> CarbsIdLookupForms(string bolusId) => DerivedForms(CarbsIdPrefix, bolusId);
 
     /// <summary>
     /// As <see cref="CarbsId"/>, for the carbs write-back splits off a meal stored as one record
@@ -159,10 +162,9 @@ public static class PreBolusSplit
 
     /// <summary>
     /// The ids the carbs write-back splits off the meal <paramref name="legacyId"/> may have gone upstream
-    /// under (<see cref="LegacyIdCase.DerivedLookupForms"/>).
+    /// under, <see cref="WriteBackCarbsId"/> first.
     /// </summary>
-    public static IReadOnlyList<string> WriteBackCarbsIdLookupForms(string legacyId) =>
-        LegacyIdCase.DerivedLookupForms(legacyId, id => Derived(WriteBackCarbsIdPrefix, id));
+    public static IReadOnlyList<string> WriteBackCarbsIdLookupForms(string legacyId) => DerivedForms(WriteBackCarbsIdPrefix, legacyId);
 
     /// <summary>
     /// Whether <paramref name="name"/> is an id the carbs <see cref="ForWriteBack"/> splits off the
@@ -188,6 +190,9 @@ public static class PreBolusSplit
     /// <summary>The meal's legacy id a record's additional properties hold, or null.</summary>
     public static string? MealIdOf(IReadOnlyDictionary<string, object?>? record) =>
         KeptField.String(record, MealIdField);
+
+    private static IReadOnlyList<string> DerivedForms(string prefix, string id) =>
+        [.. LegacyIdCase.UpstreamForms(LegacyIdCase.Stored(id)!).Select(form => Derived(prefix, form))];
 
     private static string Derived(string prefix, string id) =>
         prefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..48];

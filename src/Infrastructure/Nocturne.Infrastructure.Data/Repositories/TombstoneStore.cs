@@ -48,7 +48,7 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
     {
         await using var db = await contexts.CreateAsync(ct);
         string[] tables = [.. V3CollectionTables.Collections[collection].Entities.Select(e => db.Model.FindEntityType(e)!.GetTableName()!)];
-        var forms = LegacyIdCase.LookupForms([id]);
+        var forms = LegacyIdCase.UpstreamForms([id]);
         var named = db.RecreationBlocks.AsNoTracking().Where(b => tables.Contains(b.RecordTable));
         if (await named.AnyAsync(b => b.KeyKind != RecreationBlockKind.CorrelationId && forms.Contains(b.Key), ct))
             return true;

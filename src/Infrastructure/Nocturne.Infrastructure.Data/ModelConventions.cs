@@ -268,7 +268,7 @@ internal static class ModelConventions
     /// <summary>
     /// Reads every <see cref="ILegacyIdentified.LegacyId"/> under <see cref="LegacyIdCase.Stored"/>, so a row
     /// compares with an incoming id in memory whichever case it is stored in. Values sent to the database
-    /// pass unchanged, or a query could not ask for <see cref="LegacyIdCase.LookupForms(string)"/>; a save
+    /// pass unchanged, so a query asks for the stored form itself (<see cref="LegacyIdCase.StoredAll"/>); a save
     /// stores that case through <see cref="NocturneDbContext.StampForSave"/>. A profile table's key is
     /// <c>"{documentId}:{store}"</c>, which it reads under <see cref="LegacyIdCase.StoredDocumentKey"/>.
     /// </summary>

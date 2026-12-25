@@ -55,7 +55,7 @@ public static class RecordIdKey
             return _ => false;
 
         var key = ParseIdToGuid(id);
-        var forms = LegacyIdCase.LookupForms(id);
-        return e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || e.Id == key;
+        var stored = LegacyIdCase.Stored(id)!;
+        return e => e.LegacyId == stored || e.Id == key;
     }
 }

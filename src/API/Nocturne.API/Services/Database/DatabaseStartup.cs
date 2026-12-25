@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Identity;
 using Nocturne.Infrastructure.Data.Configuration;
@@ -41,7 +42,7 @@ internal static class DatabaseStartup
     /// <para>
     /// Run once per update, by the newest build, before it serves. The data passes must finish before
     /// it reads: <see cref="CredentialAtRestStartupTask"/> and <see cref="ConditionSchemaMigration"/>
-    /// give the reason. It refuses a database a newer build migrated, and each migration and policy
+    /// give the reason. <see cref="LegacyIdCaseStartupPass"/> throws when it cannot finish, in both modes. It refuses a database a newer build migrated, and each migration and policy
     /// change waits for its table locks for a bounded time (<see cref="LockRetry.BesideServing"/>), since
     /// the previous version may still be serving.
     /// </para>
@@ -177,6 +178,7 @@ internal static class DatabaseStartup
             RunDataPasses: async ct =>
             {
                 await CredentialAtRestStartupTask.RunAsync(services, ct);
+                await LegacyIdCaseStartupPass.RunAsync(services, ct);
                 var conditions = await ConditionSchemaMigration.RunAsync(services, ct);
                 var usernames = await MemberUsernameBackfill.RunAsync(services, ct);
                 return UnfinishedDataPasses(conditions, usernames);

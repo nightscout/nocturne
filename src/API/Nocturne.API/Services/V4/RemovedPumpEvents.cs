@@ -68,7 +68,7 @@ internal sealed class RemovedPumpEvents(
         string[] keys =
         [
             .. removed.Where(e => e.EventType == nameof(DeviceEventType.PumpSuspend))
-                .SelectMany(e => PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId)))
+                .Select(e => PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId))
                 .Distinct(StringComparer.Ordinal),
         ];
         if (keys.Length == 0)
@@ -128,8 +128,7 @@ internal sealed class RemovedPumpEvents(
             return [];
 
         var starts = moved.Where(m => m.Stored.EventType == DeviceEventType.PumpSuspend)
-            .SelectMany(m => PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(m.Stored.LegacyId!))
-                .Select(key => (Key: key, From: ClockOf(m.Stored).At, To: ClockOf(m).At)))
+            .Select(m => (Key: PumpSuspensionSpanKeys.OfDeviceEvent(m.Stored.LegacyId!), From: ClockOf(m.Stored).At, To: ClockOf(m).At))
             .DistinctBy(m => m.Key, StringComparer.Ordinal)
             .ToDictionary(m => m.Key, StringComparer.Ordinal);
         var resumes = moved.Where(m => m.Stored.EventType == DeviceEventType.PumpResume)
@@ -320,12 +319,12 @@ internal sealed class RemovedPumpEvents(
         var inside = (await events.GetKeyedTimelineAsync(
                 start, end ?? DateTime.MaxValue, [DeviceEventType.PumpSuspend], storedBy: null, ct))
             .Where(e => end is null || e.Timestamp < end)
-            .Select(e => (e.Id, Keys: PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId!))))
+            .Select(e => (e.Id, Key: PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId!)))
             .ToList();
         if (inside.Count > 0)
         {
-            var held = await spans.GetTakenKeysAsync([.. inside.SelectMany(e => e.Keys)], ct);
-            Guid[] covered = [.. inside.Where(e => !e.Keys.Any(held.Contains)).Select(e => e.Id)];
+            var held = await spans.GetTakenKeysAsync([.. inside.Select(e => e.Key)], ct);
+            Guid[] covered = [.. inside.Where(e => !held.Contains(e.Key)).Select(e => e.Id)];
             if (covered.Length > 0)
                 await foldAgain(covered);
         }

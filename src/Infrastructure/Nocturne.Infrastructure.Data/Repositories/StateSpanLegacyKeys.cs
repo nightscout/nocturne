@@ -31,7 +31,7 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             return RecreationBlocks<string>.None.ToHeldLegacyIds();
 
         await using var db = await contexts.CreateAsync(ct);
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyIdCase.StoredAll(legacyIds);
         var held = await db.WriteWithHistoryClampLiftedAsync(
             token => Rows(db)
                 .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
@@ -59,7 +59,7 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
     internal static async Task<IEnumerable<WriteBackSendable>> WriteBackMaySendAsync(
         IQueryable<StateSpanEntity> spans, IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct)
     {
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyIdCase.StoredAll(legacyIds);
         var rows = await spans
             .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
             .WhereBlocksSpanRecreation()

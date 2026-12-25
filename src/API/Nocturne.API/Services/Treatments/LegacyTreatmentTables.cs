@@ -544,7 +544,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         CancellationToken ct
     )
     {
-        var keys = LegacyIdCase.LookupForms(treatmentKeys);
+        var keys = LegacyIdCase.StoredAll(treatmentKeys);
         return await LiveAsync(
             context, e => keys.Contains(EF.Property<string?>(e, nameof(IV4Record.LegacyId))!), ct);
     }
@@ -811,7 +811,7 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var keys = LegacyIdCase.LookupForms(treatmentKeys);
+        var keys = LegacyIdCase.StoredAll(treatmentKeys);
         var spans = await ReadVisibleAsync(
             context, Rows(context).Where(s => keys.Contains(s.LegacyId!)), (shown, token) => shown.ToListAsync(token), ct);
         return spans.Select(Fetched).ToList();
@@ -1101,7 +1101,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         CancellationToken ct
     )
     {
-        var keys = LegacyIdCase.LookupForms(treatmentKeys);
+        var keys = LegacyIdCase.StoredAll(treatmentKeys);
         var rows = await Rows(context).Where(a => keys.Contains(a.LegacyId!)).ToListAsync(ct);
         return rows.Select(Fetched).ToList();
     }
@@ -1251,21 +1251,10 @@ internal static class LegacyTreatmentTables
         NotesKeyedBy(context.Notes.Where(n => n.DataSource == source || n.DataSource == null), spans.Select(s => s.LegacyId!));
 
     /// <summary>
-    /// The Notes of <paramref name="notes"/> whose legacy id is one of <paramref name="keys"/>, a uuid in
-    /// either table in the case its uploader sent until the legacy id backfill job reaches it
-    /// (<see cref="LegacyIdCase.LookupForms(string)"/>).
+    /// The Notes of <paramref name="notes"/> whose legacy id is one of <paramref name="keys"/>.
     /// </summary>
-    /// <remarks>
-    /// A uuid is compared in lower case on both sides, in one semi-join. An exact arm and a case arm
-    /// joined by OR are left as two subplans, hashed only while the tenant's keys fit in
-    /// <c>work_mem</c> and otherwise run again for every Note.
-    /// </remarks>
-    private static IQueryable<NoteEntity> NotesKeyedBy(IQueryable<NoteEntity> notes, IQueryable<string> keys)
-    {
-        var caseFolded = keys.Select(k => Regex.IsMatch(k, LegacyIdCase.UuidShapedPattern) ? k.ToLower() : k);
-        return notes.Where(n => n.LegacyId != null && caseFolded.Contains(
-            Regex.IsMatch(n.LegacyId, LegacyIdCase.UuidShapedPattern) ? n.LegacyId.ToLower() : n.LegacyId));
-    }
+    private static IQueryable<NoteEntity> NotesKeyedBy(IQueryable<NoteEntity> notes, IQueryable<string> keys) =>
+        notes.Where(n => n.LegacyId != null && keys.Contains(n.LegacyId));
 
     /// <summary>
     /// The first <paramref name="limit"/> of <paramref name="newestFirst"/> at each instant, in the order

@@ -8,7 +8,7 @@ namespace Nocturne.Core.Models;
 /// <remarks>
 /// One stored form lets every uuid lookup be an exact match, which the <c>(tenant_id, legacy_id)</c>
 /// indexes serve. An upstream Nightscout keeps the case its uploader sent, so a comparison with an
-/// upstream copy goes through <see cref="NamesUpstream"/> or <see cref="UpstreamForms"/> instead.
+/// upstream copy goes through <see cref="NamesUpstream"/> or <see cref="UpstreamForms(string)"/> instead.
 /// </remarks>
 public static class LegacyIdCase
 {
@@ -51,38 +51,13 @@ public static class LegacyIdCase
     /// <summary>The document id of a profile row keyed <paramref name="key"/>: the part before the first colon, or all of it.</summary>
     public static string DocumentIdOf(string key) => key.IndexOf(':') is >= 0 and var colon ? key[..colon] : key;
 
-    /// <summary>The values a query matches the legacy id column against for <paramref name="id"/>.</summary>
-    /// <remarks>
-    /// The upper-case form finds the rows the legacy id backfill job has not lower-cased yet. It goes
-    /// once the job has run on every instance, and this returns <see cref="Stored"/> alone.
-    /// </remarks>
-    public static IReadOnlyList<string> LookupForms(string id) =>
-        IsUuidShaped(id) ? [id.ToLowerInvariant(), id.ToUpperInvariant()] : [id];
+    /// <summary>The distinct values a query matches the legacy id column against for <paramref name="ids"/>: each under <see cref="Stored"/>.</summary>
+    public static string[] StoredAll(IEnumerable<string> ids) =>
+        [.. ids.Select(id => Stored(id)!).Distinct(StringComparer.Ordinal)];
 
-    /// <inheritdoc cref="LookupForms(string)"/>
-    public static string[] LookupForms(IEnumerable<string> ids) =>
-        [.. ids.SelectMany(LookupForms).Distinct(StringComparer.Ordinal)];
-
-    /// <summary>
-    /// The values a query matches a key built from the legacy id <paramref name="id"/> against:
-    /// <paramref name="derive"/> of each of <see cref="LookupForms(string)"/>, the stored form first.
-    /// <paramref name="derive"/> builds the key from a legacy id as given, without <see cref="Stored"/>.
-    /// </summary>
-    public static IReadOnlyList<string> DerivedLookupForms(string id, Func<string, string> derive) =>
-        [.. LookupForms(id).Select(derive).Distinct(StringComparer.Ordinal)];
-
-    /// <summary>
-    /// The values a query matches a profile row's key against: <see cref="LookupForms(string)"/> of a key that is a
-    /// document id alone, and, of a <see cref="DocumentKey"/>, the stored form and the one with its document id in upper case.
-    /// </summary>
-    public static IReadOnlyList<string> DocumentKeyLookupForms(string key) =>
-        key.IndexOf(':') is >= 0 and var colon
-            ? DerivedLookupForms(key[..colon], document => document + key[colon..])
-            : LookupForms(key);
-
-    /// <inheritdoc cref="DocumentKeyLookupForms(string)"/>
-    public static string[] DocumentKeyLookupForms(IEnumerable<string> keys) =>
-        [.. keys.SelectMany(DocumentKeyLookupForms).Distinct(StringComparer.Ordinal)];
+    /// <summary><see cref="StoredAll"/> for the keys of a profile table (<see cref="StoredDocumentKey"/>).</summary>
+    public static string[] StoredDocumentKeys(IEnumerable<string> keys) =>
+        [.. keys.Select(key => StoredDocumentKey(key)!).Distinct(StringComparer.Ordinal)];
 
     /// <summary>
     /// <see cref="UuidShapedPattern"/> after an optional <paramref name="prefix"/>: the keys a uuid legacy id
@@ -100,6 +75,13 @@ public static class LegacyIdCase
         IsUuidShaped(legacyId)
             ? [.. new[] { legacyId, legacyId.ToLowerInvariant(), legacyId.ToUpperInvariant() }.Distinct(StringComparer.Ordinal)]
             : [legacyId];
+
+    /// <summary>
+    /// The spellings an id of <paramref name="ids"/> may be held under in an <c>original_id</c> column, which keeps an id
+    /// as its source sent it (<see cref="UpstreamForms(string)"/>).
+    /// </summary>
+    public static string[] UpstreamForms(IEnumerable<string> ids) =>
+        [.. ids.SelectMany(UpstreamForms).Distinct(StringComparer.Ordinal)];
 
     private static bool IsDashedUuid(string id)
     {

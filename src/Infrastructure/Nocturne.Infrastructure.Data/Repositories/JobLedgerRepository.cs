@@ -348,6 +348,17 @@ public class JobLedgerRepository : IJobLedger
         j => j.Job == job && j.TenantId == tenantId && j.NextDueAt != null;
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<Guid>> ListPendingTenantsAsync(string job, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        return await db.JobLedger
+            .Where(j => j.Job == job && j.TenantId != null && j.NextDueAt != null)
+            .OrderBy(j => j.TenantId)
+            .Select(j => j.TenantId!.Value)
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
     public async Task<JobLedgerEntry?> FindAsync(string job, Guid? tenantId, CancellationToken ct)
     {
         await using var db = await _contexts.CreatePlatformAsync(ct);

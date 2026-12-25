@@ -218,7 +218,7 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         await using var ctx = await ContextFactory.CreateAsync(ct);
         foreach (var chunk in ids.Distinct(StringComparer.Ordinal).Chunk(LegacyWireIdLookups.IdsPerStatement))
         {
-            var forms = LegacyIdCase.LookupForms(chunk);
+            var forms = LegacyIdCase.StoredAll(chunk);
             var ranges = chunk.Select(id => (Id: id, Range: OwnIdRange(id))).Where(r => r.Range is not null)
                 .ToDictionary(r => r.Id, r => r.Range!.Value, StringComparer.Ordinal);
             // Repeated to a fixed number, so the statement has one shape with own ids and one without.

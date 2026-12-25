@@ -122,6 +122,9 @@ public interface IJobLedger
     /// </summary>
     Task<bool> IsPendingAsync(string job, Guid? tenantId, CancellationToken ct);
 
+    /// <summary>The tenants whose row of <paramref name="job"/> is still to run, as <see cref="IsPendingAsync"/> reads one.</summary>
+    Task<IReadOnlyList<Guid>> ListPendingTenantsAsync(string job, CancellationToken ct);
+
     /// <summary>The row of <paramref name="job"/> for <paramref name="tenantId"/> (null for the platform row), or null when it has none.</summary>
     Task<JobLedgerEntry?> FindAsync(string job, Guid? tenantId, CancellationToken ct);
 }

@@ -44,6 +44,13 @@ public sealed class JobScheduler : BackgroundService
     internal static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(40);
     internal static readonly TimeSpan FirstBackoff = TimeSpan.FromMinutes(1);
 
+    /// <summary>How often <see cref="FinishAsync(IReadOnlyCollection{string}, CancellationToken)"/> runs a row that fails.</summary>
+    internal const int FinishAttempts = 3;
+
+    internal static readonly TimeSpan FinishWait = TimeSpan.FromSeconds(1);
+
+    private const int FinishParallelism = 4;
+
     private const int MaxErrorLength = 2000;
 
     /// <summary>The audit endpoint a run of the job named <paramref name="jobName"/> writes as.</summary>
@@ -217,6 +224,64 @@ public sealed class JobScheduler : BackgroundService
         }
 
         return leases.Count;
+    }
+
+    /// <summary>
+    /// Runs the per-tenant jobs named <paramref name="jobs"/> until every tenant's row of each is finished, due or not,
+    /// for a start that may not serve before they are. A row another process holds is waited for. A run that stops
+    /// part way leaves its cursor, so a start that was stopped goes on from there at the next one.
+    /// </summary>
+    /// <returns>The rows whose runs failed <see cref="FinishAttempts"/> times, which stay due.</returns>
+    internal async Task<IReadOnlyList<(string Job, Guid TenantId)>> FinishAsync(IReadOnlyCollection<string> jobs, CancellationToken ct)
+    {
+        var unfinished = new ConcurrentBag<(string, Guid)>();
+        foreach (var name in jobs)
+        {
+            await _ledger.EnrolPerTenantAsync(name, _time.GetUtcNow(), TimeSpan.Zero, ct);
+            var pending = await _ledger.ListPendingTenantsAsync(name, ct);
+            if (pending.Count == 0)
+                continue;
+
+            _logger.LogInformation("Finishing scheduled job {Job} for {Count} tenant(s) before serving", name, pending.Count);
+            await Parallel.ForEachAsync(
+                pending,
+                new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Parallelism, FinishParallelism), CancellationToken = ct },
+                async (tenant, token) =>
+                {
+                    if (!await FinishAsync(name, tenant, token))
+                        unfinished.Add((name, tenant));
+                });
+        }
+
+        return [.. unfinished];
+    }
+
+    private async Task<bool> FinishAsync(string job, Guid tenant, CancellationToken ct)
+    {
+        for (var failures = 0; failures < FinishAttempts;)
+        {
+            if (await _ledger.FindAsync(job, tenant, ct) is not { NextDueAt: not null })
+                return true;
+
+            var now = _time.GetUtcNow();
+            if (await _ledger.TryHoldAsync(Holder, job, tenant, now + LeaseLength, ct) is not { } lease)
+            {
+                await Task.Delay(FinishWait, _time, ct);
+                continue;
+            }
+
+            Interlocked.Increment(ref _running);
+            _runningByGroup.AddOrUpdate(_jobs[job].ConcurrencyGroup, 1, (_, n) => n + 1);
+            await RunAsync(lease, now, ct);
+            ct.ThrowIfCancellationRequested();
+            if (await _ledger.FindAsync(job, tenant, ct) is { Attempts: > 0 })
+            {
+                failures++;
+                await Task.Delay(FinishWait, _time, ct);
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Waits for every run started so far.</summary>

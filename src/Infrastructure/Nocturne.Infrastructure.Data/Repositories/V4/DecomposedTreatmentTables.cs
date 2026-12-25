@@ -268,7 +268,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     public override Task<IReadOnlyList<LinkedCopy>> CopiesTakenWithAsync(
         NocturneDbContext db, string[] legacyIds, Guid[] rowIds, IReadOnlyCollection<Guid> kept, CancellationToken ct)
     {
-        var forms = LegacyIdCase.LookupForms(legacyIds);
+        var forms = LegacyIdCase.StoredAll(legacyIds);
         return db.CopiesTakenWithAsync(
             rowsOf(db).Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id)),
             SourcedLegacyRows.Legacy<T>(), kept, ct);
@@ -276,7 +276,7 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     private IQueryable<T> Under(NocturneDbContext db, string[] legacyIds)
     {
-        var forms = LegacyIdCase.LookupForms(legacyIds);
+        var forms = LegacyIdCase.StoredAll(legacyIds);
         return rowsOf(db).Where(e => e.LegacyId != null && forms.Contains(e.LegacyId));
     }
 
@@ -387,7 +387,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
     {
-        var forms = LegacyIdCase.LookupForms(legacyIds);
+        var forms = LegacyIdCase.StoredAll(legacyIds);
         var deleted = await rowsOf(db).IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null && e.LegacyId != null && forms.Contains(e.LegacyId))
             .Select(e => e.LegacyId!)
@@ -420,7 +420,7 @@ internal sealed class DecomposedTreatmentTable<T>(
         IReadOnlyDictionary<Guid, WriteBackSentRecord> byCorrelation,
         CancellationToken ct)
     {
-        var ids = LegacyIdCase.LookupForms(stamp.ByLegacyId.Keys);
+        var ids = LegacyIdCase.StoredAll(stamp.ByLegacyId.Keys);
         Guid[] rowIds = [.. stamp.ByRow.Keys];
         Guid[] groups = [.. byCorrelation.Keys];
         var rows = await rowsOf(db).AsNoTracking()

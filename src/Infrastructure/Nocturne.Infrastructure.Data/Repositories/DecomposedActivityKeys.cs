@@ -162,7 +162,7 @@ public sealed class DecomposedActivityKeys(
             return [];
 
         await using var db = await contexts.CreateAsync(ct);
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyIdCase.UpstreamForms(legacyIds);
         List<LegacyWireIdLookups.WriteBackCandidate> fingerprinted =
         [
             .. await Named(db.HeartRates, ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),

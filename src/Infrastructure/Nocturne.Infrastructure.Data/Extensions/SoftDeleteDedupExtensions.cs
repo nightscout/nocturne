@@ -183,7 +183,7 @@ public static class SoftDeleteDedupExtensions
         if (legacyIds.Count == 0)
             return RecreationBlocks<string>.None;
 
-        var forms = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
+        var forms = LegacyKeyCase.StoredAll<TEntity>(legacyIds);
         var blocking = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.LegacyId != null
                      && forms.Contains(e.LegacyId))
@@ -294,7 +294,7 @@ public static class SoftDeleteDedupExtensions
             return [];
 
         var ids = legacyIds.ToList();
-        var forms = LegacyKeyCase.LookupForms<TEntity>(ids);
+        var forms = LegacyKeyCase.StoredAll<TEntity>(ids);
         var rows = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.LegacyId != null
                      && forms.Contains(e.LegacyId))

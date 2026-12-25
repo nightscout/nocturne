@@ -16,10 +16,10 @@ public static class LegacyWireIdLookups
 {
     /// <summary>
     /// One range per form a UUID legacy id with <paramref name="objectId"/> as its 24-hex prefix is stored
-    /// in: dashed and dashless, each in every case of <see cref="LegacyIdCase.LookupForms(string)"/>.
+    /// in (<see cref="LegacyIdCase.Stored"/>): dashed and dashless.
     /// </summary>
     /// <remarks>
-    /// Each range spans one case of one form, so it is correct under any collation that orders
+    /// Each range spans one form in lower case, so it is correct under any collation that orders
     /// same-case hex digits in hex order (C, libc and ICU all do). The prefix match only re-checks the
     /// rows a range admitted.
     /// </remarks>
@@ -40,10 +40,8 @@ public static class LegacyWireIdLookups
 
         foreach (var (form, length) in new[] { (dashed, 36), (objectId, 32) })
         {
-            var lows = LegacyIdCase.LookupForms(form + "00000000");
-            var highs = LegacyIdCase.LookupForms(form + "ffffffff");
-            for (var i = 0; i < lows.Count; i++)
-                yield return InRange(lows[i], highs[i], length);
+            var stored = LegacyIdCase.Stored(form + "00000000")!;
+            yield return InRange(stored, stored[..^8] + "ffffffff", length);
         }
     }
 

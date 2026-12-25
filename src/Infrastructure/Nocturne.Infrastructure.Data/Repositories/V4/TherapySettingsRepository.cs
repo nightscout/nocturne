@@ -241,17 +241,17 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     /// </summary>
     private sealed class NameMatch
     {
-        private readonly IReadOnlyList<string> _prefixes;
-        private readonly IReadOnlyList<string> _forms;
+        private readonly string _prefix;
+        private readonly string _stored;
         private readonly Guid? _rowId;
 
         public NameMatch(string id)
         // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         {
             Id = id;
+            _stored = Core.Models.LegacyIdCase.Stored(id)!;
             // Stryker disable once String : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
-            _prefixes = Core.Models.LegacyIdCase.DerivedLookupForms(id, form => form + ":");
-            _forms = Core.Models.LegacyIdCase.LookupForms(id);
+            _prefix = _stored + ":";
             _rowId = Guid.TryParse(id, out var parsed) ? parsed : null;
         }
 
@@ -262,19 +262,18 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             get
             // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
             {
-                var (prefix, upperPrefix) = (_prefixes[0], _prefixes[^1]);
-                var forms = _forms;
+                var (prefix, stored) = (_prefix, _stored);
                 var rowId = _rowId;
                 // Stryker disable once Conditional,Equality,Logical : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
                 return e => e.LegacyId != null
-                    ? e.LegacyId.StartsWith(prefix) || e.LegacyId.StartsWith(upperPrefix) || forms.Contains(e.LegacyId)
+                    ? e.LegacyId.StartsWith(prefix) || e.LegacyId == stored
                     : e.Id == rowId;
             }
         }
 
         // Stryker disable once Conditional,Equality,Logical : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         public bool Matches(TherapySettingsEntity e) => e.LegacyId != null
-            ? e.LegacyId.StartsWith(_prefixes[0], StringComparison.Ordinal) || _forms.Contains(e.LegacyId)
+            ? e.LegacyId.StartsWith(_prefix, StringComparison.Ordinal) || e.LegacyId == _stored
             : e.Id == _rowId;
     }
 
@@ -356,7 +355,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             return new HashSet<string>(StringComparer.Ordinal);
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var forms = Core.Models.LegacyIdCase.LookupForms(ids);
+        var forms = Core.Models.LegacyIdCase.StoredAll(ids);
         var tombstoned = await DocumentRows(ctx.TherapySettings.UserTombstones())
             .Where(d => forms.Contains(d.DocumentId))
             .Select(d => d.DocumentId)
@@ -394,7 +393,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             return new Dictionary<string, IReadOnlyList<TherapySettings>>();
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var forms = Core.Models.LegacyIdCase.LookupForms(ids);
+        var forms = Core.Models.LegacyIdCase.StoredAll(ids);
         var rows = await DocumentRows(ctx).Where(d => forms.Contains(d.DocumentId)).ToListAsync(ct);
         var byStored = rows.ToLookup(d => Core.Models.LegacyIdCase.Stored(d.DocumentId)!, StringComparer.Ordinal);
         return ids
