@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.SetupHub;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -36,7 +37,7 @@ public class DeviceSetupServiceTests : IDisposable
     private readonly SqliteTestDatabase _sqlite = TestDbContextFactory.CreateSqlite();
     private readonly NocturneDbContext _db;
     private readonly DeviceSetupService _service;
-    private readonly Mock<IDeviceReattributionService> _reattribution = new();
+    private readonly Mock<IPatientDeviceHistory> _deviceHistory = new();
     private readonly Mock<ITrackerAlertRuleSyncService> _ruleSync = new();
     private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
@@ -56,7 +57,9 @@ public class DeviceSetupServiceTests : IDisposable
             new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
             new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
             new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
-            _reattribution.Object,
+            _deviceHistory.Object,
+            DeviceDateClockDoubles.Resolver(profileZone: "America/Los_Angeles", timeline:
+                [new TimezoneTimelineEntry { Id = Guid.NewGuid(), EffectiveFrom = DateTime.MinValue, Timezone = "Pacific/Auckland" }]),
             new TrackerRepository(factory, timeProvider: TimeProvider.System),
             new TrackerRepository(factory, timeProvider: TimeProvider.System),
             _ruleSync.Object,
@@ -317,8 +320,28 @@ public class DeviceSetupServiceTests : IDisposable
             DeviceCategory = DeviceCategory.InsulinPump, Manufacturer = "Insulet", Model = "Omnipod DASH",
             CatalogId = "omnipod-dash", AidAlgorithm = (AidAlgorithm?)AidAlgorithm.Loop, IsCurrent = true,
         });
-        _reattribution.Verify(r => r.ReattributeForDeviceAsync(
-            It.Is<PatientDevice>(d => d.CatalogId == "omnipod-dash"), It.IsAny<CancellationToken>()), Times.Once);
+        _deviceHistory.Verify(h => h.ExplainAsync(
+            null, It.Is<PatientDevice>(d => d.CatalogId == "omnipod-dash"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmingAnotherCgm_ExplainsTheRecordsOfBoth_OnceBothAreStored()
+    {
+        await _service.ConfirmDeviceAsync("dexcom-g6", null, CancellationToken.None);
+        _deviceHistory.Invocations.Clear();
+        List<(string? Before, DateOnly? EndedBefore, string? Now, DateOnly? EndsNow, int Stored)> explained = [];
+        _deviceHistory
+            .Setup(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
+            .Returns(async (PatientDevice? previous, PatientDevice current, CancellationToken _) =>
+                explained.Add((previous?.CatalogId, previous?.EndDate, current.CatalogId, current.EndDate, await _db.PatientDevices.CountAsync())));
+
+        await _service.ConfirmDeviceAsync("dexcom-g7", null, CancellationToken.None);
+
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(
+            _clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland")).DateTime);
+        explained.Should().Equal(
+            ("dexcom-g6", null, "dexcom-g6", today, 2),
+            (null, null, "dexcom-g7", null, 2));
     }
 
     [Fact]
