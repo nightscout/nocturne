@@ -324,7 +324,7 @@ public interface IStatisticsService
     /// Calculate comprehensive insulin delivery statistics.
     /// Algorithm boluses count as bolus insulin. Basal data comes from TempBasals and basalInjections (MDI); pass empty collections if none are available.
     /// </summary>
-    /// <param name="suspensions">Time in them that no temp basal covers delivers no basal (<c>StatisticsService.ClipOverlappingTempBasals</c>).</param>
+    /// <param name="suspensions">See <c>StatisticsService.ClipOverlappingTempBasals</c>.</param>
     /// <param name="untilMills">Where a temp basal or suspension still running stops: now, or the window end when that comes first.</param>
     /// <param name="boluses">Manual boluses.</param>
     /// <param name="algorithmBoluses">Automatic boluses.</param>

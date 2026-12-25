@@ -229,7 +229,7 @@ function evalNode(
     case "sustained":
       return evalSustained(node, rule, log, atMs, opts, memo);
     case "alert_state":
-      return evalAlertState(node, log, atMs, opts, memo);
+      return evalAlertState(node, rule, log, atMs, opts, memo);
     default:
       return evalLeaf(node, rule, log, atMs, opts);
   }
@@ -325,6 +325,7 @@ function mostRecentTrueSince(
 
 function evalAlertState(
   node: ConditionNode,
+  rule: AlertRuleResponse,
   log: LeafTransitionLog,
   atMs: number,
   opts: ComposeOpts,
@@ -335,6 +336,8 @@ function evalAlertState(
   if (opts.disabledRuleIds.has(p.alert_id)) return false;
   const target = opts.ruleById.get(p.alert_id);
   if (!target) return false;
+  // Whether the other alert reached somebody is not in its conditions, only in the replay's answer.
+  if (p.state === "delivered") return evalLeaf(node, rule, log, atMs, opts);
   const targetTree = opts.treeByRule.get(p.alert_id);
   if (!targetTree) {
     throw new Error(

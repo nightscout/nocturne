@@ -315,8 +315,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             && UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true) is { } refused)
             return refused;
 
-        // Ensure ID matches
-        if (deviceStatus.Id != null && deviceStatus.Id != id)
+        if (deviceStatus.Id is { } sentId && !IsServedAs(sentId, id) && !IsServedAs(sentId, stored?.Id))
         {
             return CreateV3ErrorResponse(400, "ID mismatch");
         }
@@ -433,7 +432,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     private async Task<DeviceStatus?> FindStoredAsync(DeviceStatus status, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(status.Id))
-            return await _deviceStatuses.GetDeviceStatusByIdAsync(status.Id, ct);
+            return await _deviceStatuses.GetDeviceStatusByUploadedIdAsync(status.Id, ct);
 
         var mills = status.Date is > 0 and var date ? date : ParseCreatedAtMills(status.CreatedAt);
         if (status.IsValid == false || mills is null)
@@ -449,6 +448,10 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             .OrderByDescending(stored => AppOf(stored) == AppOf(status))
             .FirstOrDefault();
     }
+
+    /// <summary>Whether two ids of a status are served as one identifier, as a uuid and its 24-hex prefix are.</summary>
+    private static bool IsServedAs(string id, string? other) =>
+        other is not null && MongoObjectId.Coerce(id) == MongoObjectId.Coerce(other);
 
     private static string? AppOf(DeviceStatus status) =>
         status.ExtensionData?.GetValueOrDefault("app") is { ValueKind: JsonValueKind.String } app ? app.GetString() : null;
