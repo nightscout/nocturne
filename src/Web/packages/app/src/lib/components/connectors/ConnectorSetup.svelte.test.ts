@@ -34,6 +34,7 @@ const secretsSave = vi.hoisted(() => ({
   withSecretField: false,
   result: {} as { secretAlreadyInUse?: boolean; secretInUseStopsAt?: string },
 }));
+const careLink = vi.hoisted(() => ({ reportedName: undefined as string | undefined }));
 const status = vi.hoisted(() => ({ hasSecrets: false }));
 const grant = vi.hoisted(() => ({
   scopes: ["tenant.settings"] as string[],
@@ -69,6 +70,7 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", async () => {
       remoteQuery(() => ({
         type: "object",
         properties: {
+          ...(careLink.reportedName ? { username: { type: "string", title: "Username" } } : {}),
           url: stored.address
             ? { type: "string", title: "URL", format: "uri", "x-address": true }
             : stored.noDefaults
@@ -149,8 +151,12 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
 vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", async () => {
   const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    start: remoteCommand(() => Promise.resolve({})),
-    complete: remoteCommand(() => Promise.resolve({})),
+    start: remoteCommand(() =>
+      Promise.resolve({ authorizeUrl: "https://carelink.example/authorize", state: "flow" })
+    ),
+    complete: remoteCommand(() =>
+      Promise.resolve({ success: true, username: careLink.reportedName })
+    ),
     desktopToken: remoteCommand(() => Promise.resolve({})),
   };
 });
@@ -196,6 +202,7 @@ describe("ConnectorSetup", () => {
     calls.refusal = undefined;
     calls.request = undefined;
     status.hasSecrets = false;
+    careLink.reportedName = undefined;
     pageState.data = {};
     grant.scopes = ["tenant.settings"];
     grant.refusedAsDemoSubject = false;
@@ -764,5 +771,45 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("textbox").first()).toBeVisible();
     expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+  });
+
+  describe("after the CareLink sign-in", () => {
+    async function signInOver(entered: string) {
+      careLink.reportedName = "user-a1";
+      stored.configuration = {};
+      vi.spyOn(window, "open").mockReturnValue(null);
+      await render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+      const username = page.getByRole("textbox", { name: "Username" });
+      await username.fill(entered);
+      await page.getByRole("button", { name: "Connect CareLink" }).click();
+      await page.getByLabelText("Paste the copied link (or just the code)").fill("abc123");
+      await page.getByRole("button", { name: "Finish connecting" }).click();
+      await expect.element(username).toHaveValue("user-a1");
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("shows the name CareLink reports over a typed one, says so, and saves it", async () => {
+      await signInOver("someone@example.com");
+
+      const note = page.getByTestId("carelink-name-replaced");
+      await expect
+        .element(note)
+        .toHaveTextContent(
+          "CareLink gave this login name. It replaces the name that you entered."
+        );
+
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.poll(() => calls.request?.username).toBe("user-a1");
+      await expect.element(note).not.toBeInTheDocument();
+    });
+
+    it.each(["", "User-A1"])("says nothing when the field held %j", async (entered) => {
+      await signInOver(entered);
+
+      expect(page.getByTestId("carelink-name-replaced").elements()).toHaveLength(0);
+    });
   });
 });

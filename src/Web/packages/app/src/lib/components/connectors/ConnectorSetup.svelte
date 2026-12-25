@@ -202,6 +202,9 @@
   // CareLink uses a browser-based sign-in (manual-paste OAuth) instead of a stored password.
   const isCareLink = $derived(connectorInfo?.id?.toLowerCase() === "carelink");
 
+  /** Whether the last CareLink sign-in put another username in the form. */
+  let careLinkNameReplaced = $state(false);
+
   function onCareLinkConnected(info: {
     server: "EU" | "US";
     username?: string | null;
@@ -211,8 +214,12 @@
     // and the server has already recorded it. Leaving a stale value in the form would let a save
     // put it back, pointing every data request at a host that rejects those tokens.
     configuration = { ...configuration, server: info.server };
-    // Auto-fill identity the sign-in discovered, without clobbering anything already set.
-    if (info.username && !configuration.username) {
+    // The token is stored for the name that CareLink reports. Another name in the form would be saved
+    // over it, and a sync does not use a token of another name.
+    const entered = String(configuration.username ?? "").trim();
+    careLinkNameReplaced =
+      !!info.username && !!entered && entered.toLowerCase() !== info.username.toLowerCase();
+    if (info.username) {
       configuration = { ...configuration, username: info.username };
     }
     if (info.country && !configuration.countryCode) {
@@ -356,6 +363,7 @@
 
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
+      careLinkNameReplaced = false;
       message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
@@ -396,6 +404,7 @@
     seededConnectorId = undefined;
     configuration = {};
     secrets = {};
+    careLinkNameReplaced = false;
     message.clear();
   }
 </script>
@@ -492,6 +501,18 @@
             <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>
               Saving a Nightscout API secret here does not create an API secret for uploaders.
+            </span>
+          </p>
+        {/if}
+        {#if careLinkNameReplaced}
+          <p
+            class="flex items-start gap-2 text-sm text-muted-foreground"
+            data-testid="carelink-name-replaced"
+            role="status"
+          >
+            <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              CareLink gave this login name. It replaces the name that you entered.
             </span>
           </p>
         {/if}

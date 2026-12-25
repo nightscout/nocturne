@@ -59,17 +59,12 @@ public class CareLinkConnectorService
 
     public override string ServiceName => ServiceNames.CareLinkConnector;
 
-    protected override Task PrepareSignInAsync(
+    /// <summary>Drops a session of the username the settings named before, so that this run signs in for the one they name now.</summary>
+    protected override async Task PrepareSignInAsync(
         CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        // Seed the token provider with persisted secrets so refresh is available immediately
-        var secrets = config.StoredSecrets;
-        TokenProvider.InitializeFromSecrets(
-            secrets?.GetValueOrDefault("refresh_token"),
-            secrets?.GetValueOrDefault("client_id"),
-            secrets?.GetValueOrDefault("token_url"),
-            secrets?.GetValueOrDefault("audience"));
-        return Task.CompletedTask;
+        if (AccountBoundRefreshToken.IsAnothers(await TokenProvider.GetCachedSessionAsync(), config.Username))
+            TokenProvider.InvalidateToken();
     }
 
     /// <inheritdoc />
@@ -831,21 +826,15 @@ public class CareLinkConnectorService
     /// </summary>
     protected override async Task StoreSignInAsync(CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        var cached = await TokenProvider.GetCachedSessionAsync();
-        var currentRefreshToken = cached?.Metadata?.GetValueOrDefault("RefreshToken");
-        // Merge rather than save outright: the stored secrets are one document, so writing
-        // only the session's own keys would drop the user's configured password.
-        var updates = new Dictionary<string, string?>
-        {
-            ["refresh_token"] = currentRefreshToken,
-            ["client_id"] = cached?.Metadata?.GetValueOrDefault("ClientId"),
-            ["token_url"] = cached?.Metadata?.GetValueOrDefault("TokenUrl"),
-            ["audience"] = cached?.Metadata?.GetValueOrDefault("Audience"),
-        };
-
-        // A missing value means the session simply did not carry it, so leave what is stored.
-        foreach (var key in updates.Where(u => string.IsNullOrEmpty(u.Value)).Select(u => u.Key).ToList())
-            updates.Remove(key);
+        var signedIn = (await TokenProvider.GetCachedSessionAsync())?.Metadata;
+        var updates = signedIn?.GetValueOrDefault("RefreshToken") is { Length: > 0 } refreshToken
+            ? CareLinkSignInSecrets.Updates(
+                refreshToken,
+                signedIn.GetValueOrDefault(AccountBoundRefreshToken.UsernameKey),
+                signedIn.GetValueOrDefault("ClientId"),
+                signedIn.GetValueOrDefault("TokenUrl"),
+                signedIn.GetValueOrDefault("Audience"))
+            : new Dictionary<string, string?>();
 
         if (await _configService.TryPersistSecretsAsync(config, updates, _logger, cancellationToken))
             _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);

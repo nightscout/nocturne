@@ -11,11 +11,13 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.CareLink.Configurations;
+using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -215,6 +217,93 @@ public sealed class CareLinkConnectControllerTests
         else
         {
             result.Result.Should().BeOfType<OkObjectResult>();
+        }
+    }
+
+    [Theory]
+    [InlineData("user-a1", true, "user-a1")]
+    [InlineData(null, true, null)]
+    [InlineData(" ", true, null)]
+    [InlineData("user-a1", false, null)]
+    public async Task Complete_StoresTheReportedNameBesideTheToken_OnlyWhenTheSettingsHoldItToo(
+        string? reported, bool settingsSave, string? beside)
+    {
+        var order = new List<string>();
+        Dictionary<string, string>? secrets = null;
+        string? settings = null;
+        var configurations = new Mock<IConnectorConfigurationService>();
+        configurations.Setup(c => c.SaveConfigurationAsync(
+                "carelink", It.IsAny<JsonDocument>(), It.IsAny<string?>(),
+                It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, JsonDocument saved, string? _, IReadOnlyCollection<UnreadableAddress>? _, CancellationToken _) =>
+            {
+                order.Add("settings");
+                if (!settingsSave)
+                    throw new InvalidOperationException("the settings cannot be written");
+                settings = saved.RootElement.TryGetProperty("username", out var name) ? name.GetString() : null;
+                return Task.FromResult(new StoredConnectorConfiguration(new ConnectorConfigurationResponse(), [], false));
+            });
+        configurations.Setup(c => c.SaveSecretsAsync(
+                "carelink", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
+                It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Dictionary<string, string> saved, string? _, ConnectorSecretSaver? _, CancellationToken _) =>
+            {
+                order.Add("secrets");
+                secrets = saved;
+            })
+            .ReturnsAsync(new ConnectorSecretsSaveResult());
+        var controller = WithSignIn(configurations.Object, reported);
+
+        var started = (CareLinkConnectStartResponse)((OkObjectResult)(await controller.Start(new(), default)).Result!).Value!;
+        var completed = await controller.Complete(new() { Code = "code", State = started.State }, default);
+
+        completed.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<CareLinkConnectCompleteResponse>()
+            .Which.Username.Should().Be(string.IsNullOrWhiteSpace(reported) ? null : reported);
+        order.Should().Equal("settings", "secrets");
+        settings.Should().Be(beside);
+        secrets.Should().Contain("refreshToken", "signed-in").And.NotContainKey("refresh_token");
+        secrets!.GetValueOrDefault("refreshTokenUsername").Should().Be(beside);
+    }
+
+    private static CareLinkConnectController WithSignIn(IConnectorConfigurationService configurations, string? reported)
+    {
+        var httpContext = new DefaultHttpContext();
+        var auth = Auth();
+        auth.Scopes = ["connectors:carelink:connect"];
+        httpContext.Items["AuthContext"] = auth;
+        return new SignInController(configurations, reported)
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
+        };
+    }
+
+    /// <summary>The controller over a CareLink that signs in and reports one name.</summary>
+    [NonController]
+    private sealed class SignInController(IConnectorConfigurationService configurations, string? reported)
+        : CareLinkConnectController(
+            configurations, new MemoryCache(new MemoryCacheOptions()), new SettableTenantAccessor(Tenant()),
+            Mock.Of<IJwtService>(), NullLoggerFactory.Instance, NullLogger<CareLinkConnectController>.Instance)
+    {
+        protected override CareLinkAuthFlowService CreateAuthFlow() =>
+            new(NullLogger.Instance, new FakeHttpHandler(Answer));
+
+        private HttpResponseMessage Answer(HttpRequestMessage request)
+        {
+            var url = request.RequestUri!.ToString();
+            if (url.Contains("/discover/"))
+                return FakeHttpHandler.Json("""{"CP":[{"region":"EU","Auth0SSOConfiguration":"https://sso.example/config.json"}]}""");
+            if (url == "https://sso.example/config.json")
+                return FakeHttpHandler.Json("""
+                    {
+                      "server": { "hostname": "sso.example", "port": 443, "prefix": "" },
+                      "client": { "client_id": "client", "scope": "openid", "audience": "audience", "redirect_uri": "com.medtronic.carepartner:/sso" },
+                      "system_endpoints": { "authorization_endpoint_path": "/authorize", "token_endpoint_path": "/oauth/token" }
+                    }
+                    """);
+            if (url == "https://sso.example/oauth/token")
+                return FakeHttpHandler.Json("""{"access_token":"access","refresh_token":"signed-in"}""");
+            return FakeHttpHandler.Json(JsonSerializer.Serialize(new { username = reported }));
         }
     }
 

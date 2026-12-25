@@ -35,6 +35,12 @@ public class CareLinkConnectorConfiguration : BaseConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.RefreshToken, Secret = true)]
     public string? RefreshToken { get; init; }
 
+    /// <summary>
+    /// The username <see cref="RefreshToken"/> belongs to, stored with it by <see cref="CareLinkSignInSecrets"/>.
+    /// </summary>
+    [ConnectorProperty(ConnectorPropertyKey.RefreshTokenUsername, Hidden = true, Secret = true)]
+    public string? RefreshTokenUsername { get; init; }
+
     [ConnectorProperty(ConnectorPropertyKey.Server, AllowedValues = ["EU", "US"])]
     public string Server { get; init; } = "EU";
 

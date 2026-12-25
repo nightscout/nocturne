@@ -22,6 +22,14 @@ public class AccountBoundRefreshTokenTests
         string? username, string? token, string? tokenUsername, string? expected) =>
         AccountBoundRefreshToken.For(username, token, tokenUsername).Should().Be(expected);
 
+    [Theory]
+    [InlineData("a@example.com", "A@Example.com", "token")]
+    [InlineData("b@example.com", "a@example.com", null)]
+    [InlineData("a@example.com", null, "token")]
+    [InlineData("a@example.com", "", "token")]
+    public void UnlessAnothers_RefusesOnlyATokenOfAnotherUsername(string username, string? tokenUsername, string? expected) =>
+        AccountBoundRefreshToken.UnlessAnothers(username, "token", tokenUsername).Should().Be(expected);
+
     [Fact]
     public void Updates_WritesTheTokenAndItsUsernameTogether() =>
         AccountBoundRefreshToken.Updates("refreshToken", "token", "a@example.com").Should().BeEquivalentTo(

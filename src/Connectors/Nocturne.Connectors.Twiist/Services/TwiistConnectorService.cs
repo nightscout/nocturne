@@ -48,6 +48,14 @@ public class TwiistConnectorService
 
     public override string ServiceName => "Twiist Insight";
 
+    /// <summary>Drops a session of the username the settings named before, so that this run signs in for the one they name now.</summary>
+    protected override async Task PrepareSignInAsync(
+        TwiistConnectorConfiguration config, CancellationToken cancellationToken)
+    {
+        if (AccountBoundRefreshToken.IsAnothers(await TokenProvider.GetCachedSessionAsync(), config.Username))
+            TokenProvider.InvalidateToken();
+    }
+
     /// <summary>
     ///     Stores the refresh token the sign-in ended with beside the username it was issued for, or
     ///     clears a stored one when the sign-in ended with none.
@@ -55,11 +63,12 @@ public class TwiistConnectorService
     protected override async Task StoreSignInAsync(
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        var signedInWith = (await TokenProvider.GetCachedSessionAsync())?.Metadata?.GetValueOrDefault("RefreshToken");
+        var signedIn = (await TokenProvider.GetCachedSessionAsync())?.Metadata;
+        var signedInWith = signedIn?.GetValueOrDefault("RefreshToken");
         var saved = await _configService.TryPersistSecretsAsync(
             config,
             AccountBoundRefreshToken.Updates(
-                TwiistConnectorConfiguration.RefreshTokenSecretKey, signedInWith, config.Username),
+                TwiistConnectorConfiguration.RefreshTokenSecretKey, signedInWith, signedIn?.GetValueOrDefault(AccountBoundRefreshToken.UsernameKey)),
             _logger,
             cancellationToken);
         if (saved && string.IsNullOrEmpty(signedInWith))

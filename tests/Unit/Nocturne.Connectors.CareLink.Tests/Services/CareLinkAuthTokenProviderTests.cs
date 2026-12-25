@@ -28,10 +28,8 @@ public class CareLinkAuthTokenProviderTests
         var handler = new CareLinkFakeHandler();
         var provider = CreateProvider(handler);
 
-        provider.InitializeFromSecrets("pasted-refresh-token", clientId: null, tokenUrl: null, audience: null);
-
         var token = await provider.GetValidTokenAsync(
-            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU" },
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", RefreshToken = "pasted-refresh-token" },
             CancellationToken.None);
 
         token.Should().Be("new-access-token");
@@ -51,22 +49,25 @@ public class CareLinkAuthTokenProviderTests
     }
 
     /// <summary>
-    /// CareLink replaces a refresh token on each use. The pasted one stays in the settings and is spent, so the
-    /// stored replacement is the one to send.
+    /// A sign-in used to store its token under a key of its own, beside a pasted one that it had spent.
     /// </summary>
     [Fact]
-    public async Task AcquireToken_SendsTheRotatedRefreshToken_NotThePastedOneItReplaced()
+    public async Task AcquireToken_SendsTheTokenAnEarlierVersionStored_NotThePastedOneItReplaced()
     {
         var handler = new CareLinkFakeHandler();
         var provider = CreateProvider(handler);
-        provider.InitializeFromSecrets("rotated", CareLinkFakeHandler.ClientId, CareLinkFakeHandler.TokenUrl, audience: null);
+        var config = new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", RefreshToken = "pasted" };
+        config.HoldStoredSecrets(new Dictionary<string, string>
+        {
+            ["refreshToken"] = "pasted",
+            ["refresh_token"] = "rotated",
+            ["client_id"] = CareLinkFakeHandler.ClientId,
+            ["token_url"] = CareLinkFakeHandler.TokenUrl,
+        });
 
-        await provider.GetValidTokenAsync(
-            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", RefreshToken = "pasted" },
-            CancellationToken.None);
+        await provider.GetValidTokenAsync(config, CancellationToken.None);
 
-        handler.Requests.Should().ContainSingle(r => r.Url == CareLinkFakeHandler.TokenUrl)
-            .Which.Body.Should().Contain("refresh_token=rotated").And.NotContain("pasted");
+        handler.Requests.Should().ContainSingle().Which.Body.Should().Contain("refresh_token=rotated").And.NotContain("pasted");
     }
 
     /// <summary>
@@ -103,10 +104,8 @@ public class CareLinkAuthTokenProviderTests
         };
         var provider = CreateProvider(handler);
 
-        provider.InitializeFromSecrets("pasted-refresh-token", clientId: null, tokenUrl: null, audience: null);
-
         await provider.GetValidTokenAsync(
-            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU" },
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", RefreshToken = "pasted-refresh-token" },
             CancellationToken.None);
 
         var session = await provider.GetCachedSessionAsync();
@@ -132,10 +131,8 @@ public class CareLinkAuthTokenProviderTests
         };
         var provider = CreateProvider(handler, clock);
 
-        provider.InitializeFromSecrets("pasted-refresh-token", clientId: null, tokenUrl: null, audience: null);
-
         await provider.GetValidTokenAsync(
-            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU" },
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", RefreshToken = "pasted-refresh-token" },
             CancellationToken.None);
 
         var session = await provider.GetCachedSessionAsync();
