@@ -52,7 +52,7 @@ public partial class NocturneRemoteConnectorService
         /// <summary>
         ///     Stores what the remote lists and the mirror lacks, or null for a kind that is not compared that way. The
         ///     sources of a series share the point where its crawl resumes, so a source that sends its records late sends
-        ///     them below it.
+        ///     them below it. What a source sends for more than <see cref="MonthWindow"/> ago is copied by a sync of that range.
         /// </summary>
         public Func<IReadOnlyList<ProcessableDocumentBase>, CancellationToken, Task<bool>>? StoreAsync { get; init; }
 
@@ -180,6 +180,7 @@ public partial class NocturneRemoteConnectorService
         private readonly HashSet<string> _shared = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _gone = [];
         private readonly Dictionary<string, ProcessableDocumentBase> _uncopied = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<CopiedRow> _staying = [];
         private int _unsettled;
 
         public override SyncDataType Type => source.Type;
@@ -324,6 +325,7 @@ public partial class NocturneRemoteConnectorService
             {
                 if (failed > MaxFailedLookups)
                 {
+                    _staying.Add(_missing[key]);
                     failed++;
                     continue;
                 }
@@ -340,6 +342,7 @@ public partial class NocturneRemoteConnectorService
                     connector._logger.LogWarning(ex,
                         "[{ConnectorSource}] The remote did not say whether it still has a {Kind}; keeping it",
                         connector.ConnectorSource, source.Kind);
+                    _staying.Add(_missing[key]);
                     failed++;
                 }
             }
@@ -358,7 +361,11 @@ public partial class NocturneRemoteConnectorService
             }
         }
 
-        public override void KeepMissing() => _unsettled = Missing;
+        public override void KeepMissing()
+        {
+            _unsettled = Missing;
+            _staying.AddRange(_missing.Values);
+        }
 
         public override async Task DeleteAsync(CancellationToken ct)
         {
@@ -372,15 +379,18 @@ public partial class NocturneRemoteConnectorService
         }
 
         /// <remarks>
-        ///     While a missing row stays because the remote did not say, nothing is stored: it can be the same record under
-        ///     a new id.
+        ///     A record of the source and time of a row that stays because the remote did not say is left out: it can be the
+        ///     same one under a new id.
         /// </remarks>
         public override async Task StoreAsync(CancellationToken ct)
         {
-            if (source.StoreAsync is not { } store || _unsettled > 0)
+            if (source.StoreAsync is not { } store)
                 return;
 
-            foreach (var page in _uncopied.Chunk(PublishPageSize))
+            var staying = _staying.ToLookup(row => RecordTime.AtMillisecond(row.At));
+            var stored = _uncopied.Where(row => !staying[RecordTime.AtMillisecond(row.Value.Mills.ToUtcDateTime())]
+                .Any(old => old.OriginSource is null || old.OriginSource == OriginOf(row.Value)));
+            foreach (var page in stored.Chunk(PublishPageSize))
             {
                 if (connector.BackfillBudgetSpent || !await store([.. page.Select(row => row.Value)], ct))
                     return;
@@ -389,6 +399,9 @@ public partial class NocturneRemoteConnectorService
                     connector._lookups.Remember(connector.LookupSource, StoredAs(key), now + LookUpAgainAfter);
             }
         }
+
+        private static string? OriginOf(ProcessableDocumentBase record) =>
+            record switch { HeartRate heartRate => heartRate.OriginSource, StepCount step => step.OriginSource, _ => null };
 
         private const int PublishPageSize = 500;
     }

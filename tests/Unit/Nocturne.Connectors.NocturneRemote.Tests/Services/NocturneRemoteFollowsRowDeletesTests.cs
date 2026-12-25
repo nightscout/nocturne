@@ -206,6 +206,41 @@ public class NocturneRemoteFollowsRowDeletesTests
         mirror.Published.OfType<HeartRate>().Should().NotContain(r => r.Id == late);
     }
 
+    /// <summary>A held delete of one source keeps no other source's late records away, also with the doses held.</summary>
+    [Theory]
+    [InlineData(CopiedRowKind.HeartRate)]
+    [InlineData(CopiedRowKind.StateSpan)]
+    public async Task WhileDeletesAreHeld_ALateSourceIsCopied(CopiedRowKind held)
+    {
+        var mirror = new Mirror(CopiedRowKind.HeartRate);
+        mirror.Both(Now.AddDays(-2));
+        mirror.AlsoBoth(CopiedRowKind.StateSpan, Now.AddDays(-20));
+        for (var i = 0; i <= NocturneRemoteConnectorService.MaxDeletes; i++)
+            mirror.AlsoOnlyHere(held, Now.AddMinutes(-10 * i), "watch");
+        var late = mirror.OnlyThere(Now.AddMinutes(-300), source: "google-health-connector");
+        var again = mirror.OnlyThere(Now.AddMinutes(-310), source: "watch");
+
+        var result = await mirror.SyncAsync(SyncDataType.StateSpans, SyncDataType.HeartRate);
+
+        result.Reason.Should().Be(ConnectorSyncReason.RemoteDeletesHeld);
+        mirror.Deleted.Should().BeEmpty();
+        var published = mirror.Published.OfType<HeartRate>().Select(r => r.Id).ToList();
+        published.Should().Contain(late);
+        published.Contains(again).Should().Be(held != CopiedRowKind.HeartRate, "it can be a row that stays, under a new id");
+    }
+
+    [Fact]
+    public async Task WithHeartRateOff_TheActivityCopiesEverySourceOfIt_WithItsOrigin()
+    {
+        var mirror = new Mirror(CopiedRowKind.HeartRate);
+        mirror.OnlyThere(Now.AddHours(-3), source: "google-health-connector");
+        mirror.OnlyThere(Now.AddHours(-2), source: "xdrip");
+
+        await mirror.SyncAsync(SyncDataType.Activity);
+
+        mirror.Published.OfType<HeartRate>().Select(r => r.OriginSource).Should().BeEquivalentTo(["google-health-connector", "xdrip"]);
+    }
+
     /// <summary>
     /// A token limited to 24 hours sees a span while its end is in them, and an open one always. So an open span, or one
     /// that ended late, does not show that a span which started after it is deleted.
@@ -489,8 +524,8 @@ public class NocturneRemoteFollowsRowDeletesTests
         public void AlsoBoth(CopiedRowKind kind, DateTime at) =>
             _stored.Add((kind, Row(kind, Remote.Add(kind, at, default, null), at, default)));
 
-        public void AlsoOnlyHere(CopiedRowKind kind, DateTime at) =>
-            _stored.Add((kind, Row(kind, Guid.CreateVersion7().ToString(), at, default)));
+        public void AlsoOnlyHere(CopiedRowKind kind, DateTime at, string? origin = null) =>
+            _stored.Add((kind, Row(kind, Guid.CreateVersion7().ToString(), at, default) with { OriginSource = origin }));
 
         private static CopiedRow Row(CopiedRowKind kind, string id, DateTime at, StateSpanCategory category) =>
             new(Guid.CreateVersion7(), kind == CopiedRowKind.StateSpan ? Prefix + id : id, at, EditedByPerson: false,

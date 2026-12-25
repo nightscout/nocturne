@@ -1635,7 +1635,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var type = MutationAuditInterceptor.EntityName(typeof(TEntity));
         var edits = await ctx.MutationAuditLog.AsNoTracking()
             .Where(a => a.EntityType == type && a.Action == "update" && a.EntityId != null && ids.Contains(a.EntityId.Value)
-                && a.ChangesJson != null)
+                && a.ActorSubjectId != null && a.ChangesJson != null)
             .OrderBy(a => a.CreatedAt)
             .Select(a => new { Id = a.EntityId!.Value, a.ChangesJson })
             .ToListAsync(ct);

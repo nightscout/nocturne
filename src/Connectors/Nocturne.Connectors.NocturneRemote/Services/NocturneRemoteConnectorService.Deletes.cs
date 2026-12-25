@@ -148,16 +148,17 @@ public partial class NocturneRemoteConnectorService
         {
             if (request.To is { } to)
             {
+                var limit = MaxDeletes;
                 foreach (var group in new[] { Entered, Series })
                 {
                     var range = await ListedAsync(
                         Comparisons(group, crawled.Select(type => type.Type), publisher, links, config, result, now),
                         type => type.CollectAsync(request.From, to, ct), ct);
-                    if (await SettleAsync(range, MaxDeletes, ct) is not null)
+                    if (await SettleAsync(range, limit, ct) is not null || limit == 0)
                         continue;
 
                     RecordHeldDeletes(result);
-                    return;
+                    limit = 0;
                 }
 
                 return;
@@ -165,13 +166,14 @@ public partial class NocturneRemoteConnectorService
 
             if (active.SetEquals(ResolveActiveTypes(new SyncRequest(), config)))
             {
-                await CompareWindowAsync(Entered, crawled, active, publisher, links, config, result, now, ct);
-                if (!BackfillBudgetSpent
-                    && await ResumeStampAsync(Entered.HeldMonthKey, ct) is null
-                    && await ResumeStampAsync(Entered.HeldRecentKey, ct) is null)
+                await CompareWindowAsync(Entered, mayDelete: true, crawled, active, publisher, links, config, result, now, ct);
+                var held = await ResumeStampAsync(Entered.HeldMonthKey, ct) is not null
+                    || await ResumeStampAsync(Entered.HeldRecentKey, ct) is not null;
+                if (!BackfillBudgetSpent)
                 {
-                    await CompareWindowAsync(Series, crawled, active, publisher, links, config, result, now, ct);
-                    await CompareHistoryAsync(crawled, active, publisher, links, config, result, now, ct);
+                    await CompareWindowAsync(Series, mayDelete: !held, crawled, active, publisher, links, config, result, now, ct);
+                    if (!held)
+                        await CompareHistoryAsync(crawled, active, publisher, links, config, result, now, ct);
                 }
             }
         }
@@ -204,7 +206,7 @@ public partial class NocturneRemoteConnectorService
     ///     before <see cref="HoldPatience"/>, since that type can be the one that lacks them.
     /// </remarks>
     private async Task CompareWindowAsync(
-        ComparedGroup group, IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, IConnectorPublisher publisher,
+        ComparedGroup group, bool mayDelete, IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, IConnectorPublisher publisher,
         PatientLinks links, NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now, CancellationToken ct)
     {
         async Task<bool> IsDueAsync(string key, TimeSpan every) =>
@@ -224,7 +226,7 @@ public partial class NocturneRemoteConnectorService
         var recentHeld = await ResumeStampAsync(group.HeldRecentKey, ct);
         var whole = types.Count == compared.Count
             && group.Types.Where(active.Contains).All(type => crawled.Any(done => done.Type == type));
-        if ((!month && monthHeld is not null)
+        if (!mayDelete || (!month && monthHeld is not null)
             || (!whole && (now - monthHeld < HoldPatience || now - recentHeld < HoldPatience)))
         {
             await SettleAsync(types, limit: 0, ct);

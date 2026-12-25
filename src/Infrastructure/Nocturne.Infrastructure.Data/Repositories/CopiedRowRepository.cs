@@ -76,7 +76,7 @@ public sealed class CopiedRowRepository(
 
         await using var db = await contexts.CreateAsync(ct);
         var reopened = new HashSet<Guid>();
-        List<StateSpan> spans = [];
+        RecordsChanged? spans = null;
         var deleted = await db.ExecuteInTransactionAsync(async token =>
         {
             Guid[] found = [.. (await ByKeysAsync(db, kind, source, keys, auditedSince, token)).Select(row => row.Id)];
@@ -94,12 +94,18 @@ public sealed class CopiedRowRepository(
 
             var rows = (await ByKeysAsync(db, kind, source, keys, auditedSince, token)).Where(row => !row.EditedByPerson).ToList();
             Guid[] ids = [.. rows.Select(row => row.Id)];
-            if (kind == CopiedRowKind.StateSpan)
-                spans = [.. (await db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token)).Select(StateSpanMapper.ToDomainModel)];
             reopened.Clear();
+            if (kind == CopiedRowKind.StateSpan)
+            {
+                var result = await db.AuditedSoftDeleteWithEntitiesAsync(
+                    db.StateSpans.Where(s => ids.Contains(s.Id)), db.AuditContext, Scope(rows), ct: token);
+                spans = await StateSpanRepository.ChangeOfDeletedAsync(db, result, token);
+                reopened.UnionWith(result.Reopened);
+                return rows;
+            }
+
             await (kind switch
             {
-                CopiedRowKind.StateSpan => DeleteAsync<StateSpanEntity>(),
                 CopiedRowKind.SleepSession => DeleteAsync<SleepSessionEntity>(),
                 CopiedRowKind.HeartRate => DeleteAsync<HeartRateEntity>(),
                 CopiedRowKind.StepCount => DeleteAsync<StepCountEntity>(),
@@ -113,14 +119,16 @@ public sealed class CopiedRowRepository(
             Task DeleteAsync<T>() where T : class, IIdentified, ISoftDeletable =>
                 db.AuditedSoftDeleteAsync(
                     db.Set<T>().Where(e => ids.Contains(e.Id)), db.AuditContext,
-                    $"data_source={source};legacy_id={string.Join(",", rows.Select(row => row.Key))}", reopened: reopened, ct: token);
+                    Scope(rows), ct: token);
         }, ct: ct);
+
+        string Scope(List<CopiedRow> rows) => $"data_source={source};legacy_id={string.Join(",", rows.Select(row => row.Key))}";
 
         if (deleted.Count == 0)
             return deleted;
 
-        if (kind == CopiedRowKind.StateSpan && changes is not null)
-            await changes.PublishAsync(StateSpanRepository.ChangeOfDeleted(spans), CancellationToken.None);
+        if (spans is not null && changes is not null)
+            await changes.PublishAsync(spans, CancellationToken.None);
         else if (kind != CopiedRowKind.StateSpan)
             await changes.PublishWrittenAsync([kind switch
             {
@@ -181,7 +189,7 @@ public sealed class CopiedRowRepository(
 
     /// <remarks>No page edits a heart rate or a step count, and the audit log keeps no change of one.</remarks>
     private static async Task<List<CopiedRow>> SeriesAsync<T>(IQueryable<T> rows, CancellationToken ct)
-        where T : class, IOriginalIdentified, IObservationTimestamped, ISyncDedupable =>
-        (await rows.Select(r => new { r.Id, r.OriginalId, r.Timestamp, r.SyncIdentifier }).ToListAsync(ct))
-            .ConvertAll(r => new CopiedRow(r.Id, r.OriginalId ?? r.Id.ToString(), r.Timestamp, EditedByPerson: false, r.SyncIdentifier));
+        where T : class, IOriginalIdentified, IObservationTimestamped, ISyncDedupable, IOriginSourced =>
+        (await rows.Select(r => new { r.Id, r.OriginalId, r.Timestamp, r.SyncIdentifier, r.OriginSource }).ToListAsync(ct))
+            .ConvertAll(r => new CopiedRow(r.Id, r.OriginalId ?? r.Id.ToString(), r.Timestamp, EditedByPerson: false, r.SyncIdentifier, OriginSource: r.OriginSource));
 }

@@ -20,8 +20,10 @@ public enum CopiedRowKind
 /// <param name="EditedByPerson">Whether it can hold a person's edit.</param>
 /// <param name="SyncIdentifier">The sync identifier it is found by too, where it has one.</param>
 /// <param name="Category">The category of a state span.</param>
+/// <param name="OriginSource">The source a step count or heart rate has where it was copied from, when it is known.</param>
 public sealed record CopiedRow(
-    Guid Id, string Key, DateTime At, bool EditedByPerson, string? SyncIdentifier = null, StateSpanCategory? Category = null);
+    Guid Id, string Key, DateTime At, bool EditedByPerson, string? SyncIdentifier = null, StateSpanCategory? Category = null,
+    string? OriginSource = null);
 
 /// <summary>What a connector copied of each kind but device statuses, which are stored in parts.</summary>
 public interface ICopiedRowRepository

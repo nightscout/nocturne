@@ -316,30 +316,53 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         // Until its crawl has succeeded, a run that syncs activity or leaves it out owes it.
         var owesActivity = activeTypes.Contains(SyncDataType.Activity) || LeavesActivityOut(activeTypes, config);
 
-        // The steps move the activity point too, so they come after the activity they were read as a part of.
+        // Steps, and heart rates whose own type is off, move the activity point, so they come after the activity they were read as a part of.
         async Task CrawlActivityAsync(DateTime? from)
         {
-            var stepsHaveAnEndpoint = false;
-            try
-            {
-                stepsHaveAnEndpoint = await ServesEverySourceAsync(NocturneRemoteConstants.StepsOfEverySource, config, cancellationToken);
-                access.Read.Add(SyncDataType.Steps);
-            }
-            catch (TokenLacksRightException ex)
-            {
-                access.Refuse(SyncDataType.Steps, ex, _logger);
-            }
+            var readElsewhere = new HashSet<ActivityDestination>();
+            if (activeTypes.Contains(SyncDataType.HeartRate))
+                readElsewhere.Add(ActivityDestination.HeartRate);
+            else if (await ServesAsync(SyncDataType.HeartRate, NocturneRemoteConstants.HeartRateOfEverySource))
+                readElsewhere.Add(ActivityDestination.HeartRate);
+            if (activeTypes.Contains(SyncDataType.Sleep))
+                readElsewhere.Add(ActivityDestination.SleepSession);
+            if (await ServesAsync(SyncDataType.Steps, NocturneRemoteConstants.StepsOfEverySource))
+                readElsewhere.Add(ActivityDestination.StepCount);
 
-            var crawled = await SyncActivityAsync(
-                from, request.To, config, result, activeTypes, stepsHaveAnEndpoint, cancellationToken);
+            var crawled = await SyncActivityAsync(from, request.To, config, result, readElsewhere, cancellationToken);
             owesActivity = !crawled.Success;
-            if (stepsHaveAnEndpoint && crawled.Success)
+            if (crawled.Success && readElsewhere.Contains(ActivityDestination.StepCount))
                 crawled = await SyncEverySourceAsync<StepCount>(
                     SyncDataType.Activity, NocturneRemoteConstants.StepsOfEverySource, EveryStepCollection, step => step.Timestamp,
                     ImportHelper.PrepareSeriesForImport,
                     await CrawlStateBoundAsync(EveryStepCollection), request.To, config, result, cancellationToken);
+            if (crawled.Success && readElsewhere.Contains(ActivityDestination.HeartRate) && !activeTypes.Contains(SyncDataType.HeartRate))
+                crawled = await CrawlEveryHeartRateAsync(
+                    SyncDataType.Activity, await CrawlStateBoundAsync(EveryHeartRateCollection));
             Crawled(SyncDataType.Activity, from, crawled);
         }
+
+        // A type the token may not read is no part of the activity list either.
+        async Task<bool> ServesAsync(SyncDataType type, string everySource)
+        {
+            try
+            {
+                var serves = await ServesEverySourceAsync(everySource, config, cancellationToken);
+                access.Read.Add(type);
+                return serves;
+            }
+            catch (TokenLacksRightException ex)
+            {
+                access.Refuse(type, ex, _logger);
+                return false;
+            }
+        }
+
+        Task<PagedCrawlOutcome> CrawlEveryHeartRateAsync(SyncDataType countedAs, DateTime? from) =>
+            SyncEverySourceAsync<HeartRate>(
+                countedAs, NocturneRemoteConstants.HeartRateOfEverySource, EveryHeartRateCollection,
+                heartRate => heartRate.Timestamp, ImportHelper.PrepareSeriesForImport,
+                from, request.To, config, result, cancellationToken);
 
         async Task CrawlFoodAsync()
         {
@@ -354,10 +377,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                 ? await CrawlStateBoundAsync(EveryHeartRateCollection)
                 : await ResumeBoundAsync(SyncDataType.HeartRate);
             Crawled(SyncDataType.HeartRate, from, ofEverySource
-                ? await SyncEverySourceAsync<HeartRate>(
-                    SyncDataType.HeartRate, NocturneRemoteConstants.HeartRateOfEverySource, EveryHeartRateCollection,
-                    heartRate => heartRate.Timestamp, ImportHelper.PrepareSeriesForImport,
-                    from, request.To, config, result, cancellationToken)
+                ? await CrawlEveryHeartRateAsync(SyncDataType.HeartRate, from)
                 : await SyncHeartRateAsync(from, request.To, config, result, cancellationToken));
         }
 
@@ -668,43 +688,33 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     <see cref="V4ApiLimits.MaxMergedPageWindow"/> records, the range is read in full. A capped
     ///     remote serves nothing past those, so a deeper range fails and records only what it read.
     /// </remarks>
+    /// <param name="readElsewhere">
+    ///     What the run reads from an endpoint of its own. The remote's activity list carries it as activities too, and it is
+    ///     left out here, so each kind has one writer.
+    /// </param>
     private async Task<PagedCrawlOutcome> SyncActivityAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
-        HashSet<SyncDataType> activeTypes, bool stepsReadElsewhere, CancellationToken ct)
+        IReadOnlySet<ActivityDestination> readElsewhere, CancellationToken ct)
     {
-        var readElsewhere = 0;
+        var leftOut = 0;
         var outcome = await CrawlAsync(SyncDataType.Activity, from, to,
             (pageFrom, pageTo) => FetchPagesAsync<Activity>(NocturneRemoteConstants.Activity, pageFrom, pageTo, config, ct, ActivityTime),
             ActivityTime,
             async page =>
             {
-                var kept = page.Where(activity => !IsReadFromItsOwnEndpoint(activity, activeTypes, stepsReadElsewhere)).ToList();
+                var kept = page.Where(activity => !readElsewhere.Contains(ActivityRouting.Classify(activity))).ToList();
                 if (!await PublishByRouteAsync(ImportHelper.PrepareActivitiesForImport(kept), config, ct))
                     return false;
 
                 // Only a page the crawl counted holds records to take off the count again.
-                readElsewhere += page.Count - kept.Count;
+                leftOut += page.Count - kept.Count;
                 return true;
             },
             config, result, ct);
 
-        result.ItemsSynced[SyncDataType.Activity] -= readElsewhere;
+        result.ItemsSynced[SyncDataType.Activity] -= leftOut;
         return outcome;
     }
-
-    /// <summary>
-    ///     The remote's activity list carries its heart rates, step counts and sleep sessions as activities. When the
-    ///     run reads them from their own endpoints they are left out here, so each kind has one writer.
-    /// </summary>
-    private static bool IsReadFromItsOwnEndpoint(
-        Activity activity, HashSet<SyncDataType> activeTypes, bool stepsReadElsewhere) =>
-        ActivityRouting.Classify(activity) switch
-        {
-            ActivityDestination.HeartRate => activeTypes.Contains(SyncDataType.HeartRate),
-            ActivityDestination.StepCount => stepsReadElsewhere,
-            ActivityDestination.SleepSession => activeTypes.Contains(SyncDataType.Sleep),
-            _ => false,
-        };
 
     private const string EveryHeartRateCollection = "HeartRateOfEverySource";
     private const string EveryStepCollection = "StepsOfEverySource";

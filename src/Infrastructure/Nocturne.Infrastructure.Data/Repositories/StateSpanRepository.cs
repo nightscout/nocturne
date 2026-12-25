@@ -159,8 +159,13 @@ public class StateSpanRepository : IStateSpanRepository
         ]);
     }
 
-    internal static RecordsChanged ChangeOfDeleted(IReadOnlyList<StateSpan> deleted) =>
-        ChangeOf(WriteOrigin.Live, deleted: deleted);
+    /// <summary>The spans a delete of one source's took, with the copies shown in their place as updated.</summary>
+    internal static async Task<RecordsChanged> ChangeOfDeletedAsync(
+        NocturneDbContext db, AuditedSoftDeleteResult<StateSpanEntity> deleted, CancellationToken ct) =>
+        ChangeOf(
+            WriteOrigin.Live,
+            updated: AsStored(await StoredAsync(db, deleted.Promoted, ct)),
+            deleted: [.. deleted.Entities.Select(StateSpanMapper.ToDomainModel)]);
 
     /// <summary>The change that announces <paramref name="reopened"/>, live spans as stored, for a delete that names no record.</summary>
     internal static RecordsChanged ChangeOfReopened(IReadOnlyList<StateSpanEntity> reopened) =>
