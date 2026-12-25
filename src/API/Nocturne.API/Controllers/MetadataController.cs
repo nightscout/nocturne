@@ -77,8 +77,9 @@ public class MetadataController : ControllerBase
     public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
 
     /// <summary>
-    /// Exists solely so NSwag generates the TypeScript enums of the constrained display preferences
-    /// (units, formats, themes, palettes and regions), which the web reads instead of a list of its own.
+    /// The energy unit of every region format, for a person who follows their region. Also carries the
+    /// constrained display preferences (units, formats, themes, palettes and regions), so NSwag generates
+    /// the TypeScript enums that the web reads instead of a list of its own.
     /// </summary>
     [HttpGet("display-preference-options")]
     [ApiExplorerSettings(IgnoreApi = false)]

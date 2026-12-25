@@ -42,6 +42,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private readonly List<IReadOnlyList<TempBasal>> _tempBasalCompletions = [];
     private readonly List<DateTime?> _resumes = [];
     private readonly List<Func<string, SourcePosition?>?> _positionReaders = [];
+    private readonly List<bool> _schedulesAsRead = [];
     private readonly object _gate = new();
 
     public bool IsAvailable => true;
@@ -109,6 +110,15 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         get
         {
             lock (_gate) return [.. _positionReaders];
+        }
+    }
+
+    /// <summary>The <c>scheduleAsRead</c> argument of each temp basal publish. The rates are kept as given.</summary>
+    public IReadOnlyList<bool> SchedulesAsRead
+    {
+        get
+        {
+            lock (_gate) return [.. _schedulesAsRead];
         }
     }
 
@@ -282,7 +292,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null) { var spans = records.ToList(); lock (_gate) { _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
+    public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null, bool scheduleAsRead = false) { var spans = records.ToList(); lock (_gate) { _schedulesAsRead.Add(scheduleAsRead); _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
     public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> CompleteTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, DateTime? resumedAt = null) { lock (_gate) { _tempBasalCompletions.Add([.. records]); _resumes.Add(resumedAt); } return Task.FromResult(!FailCompletions); }
     public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default, DateTime? keepLengthAt = null) => Redate(records);

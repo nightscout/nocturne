@@ -270,6 +270,39 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
     }
 
     [Fact]
+    public async Task A_resend_does_not_send_again_to_a_channel_whose_send_failed()
+    {
+        var failed = Webhook(fromLevel: 0);
+        var owed = OtherWebhook(fromLevel: 0);
+        var seeded = await SeedAsync([failed, owed]);
+        var failedRow = await SeedRowAsync(seeded, failed, "failed");
+        await SeedRowAsync(seeded, owed);
+
+        await Service(seeded).DispatchAsync(seeded.Instance, [failed, owed], Payload(seeded), CancellationToken.None);
+
+        var rows = await DeliveriesAsync(seeded);
+        rows.Should().HaveCount(2);
+        (rows[failed.Id].Id, rows[failed.Id].Status).Should().Be((failedRow, "failed"));
+        rows[owed.Id].Status.Should().Be("delivered");
+    }
+
+    /// <summary>The bot reads the stored payload to send the alert again as a template, and a fallback carries it.</summary>
+    [Fact]
+    public async Task A_resend_stores_the_payload_it_sends_on_the_row_it_uses_again()
+    {
+        var channel = Webhook(fromLevel: 0);
+        var seeded = await SeedAsync([channel]);
+        var row = await SeedRowAsync(seeded, channel);
+
+        await Service(seeded).DispatchAsync(
+            seeded.Instance, [channel], Payload(seeded) with { GlucoseValue = 48 }, CancellationToken.None);
+
+        var stored = (await DeliveriesAsync(seeded))[channel.Id];
+        stored.Id.Should().Be(row);
+        System.Text.Json.JsonSerializer.Deserialize<AlertPayload>(stored.Payload)!.GlucoseValue.Should().Be(48);
+    }
+
+    [Fact]
     public async Task A_resend_of_a_repeat_at_level_1_names_level_1_on_the_row_above_it()
     {
         var levelOne = Webhook(1);
