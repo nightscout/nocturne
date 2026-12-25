@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Tests.Services.Relay;
+using Nocturne.API.Tests.Services.SetupHub;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Models.Requests.V4;
@@ -198,6 +199,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
                 new SubjectRepository(Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
                 new AlertRepository(Contexts),
                 new AlertRuleRepository(Contexts, TimeProvider.System),
+                new DndWindowRepository(Contexts, TimeProvider.System),
                 SettableTenantAccessor.Resolved(Id),
                 Mock.Of<IAlertReferenceService>(),
                 Mock.Of<IAlertDeliveryService>(),
@@ -233,7 +235,8 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             Rearm,
             Retirement(),
             Time,
-            TestRelayGate.Off);
+            TestRelayGate.Off,
+            AlertDeliveryChecks.Over(Contexts));
 
         public void Dispose() => _services.Dispose();
     }
