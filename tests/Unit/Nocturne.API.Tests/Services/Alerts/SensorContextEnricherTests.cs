@@ -1272,6 +1272,31 @@ public partial class SensorContextEnricherTests
         suspended.ConditionMet.Should().BeTrue();
     }
 
+    /// <summary>
+    /// The pump said suspended 40 hours ago and again now, with nothing between. The open suspension reads as ended a day
+    /// after its start, so the condition is false before the new status, and the suspension that status opens is a new one,
+    /// whose minutes count from its own start.
+    /// </summary>
+    [NativeFact]
+    public async Task A_suspension_after_a_day_of_silence_is_a_new_one_and_the_condition_was_false_before_it()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        async Task<(bool Before, bool After)> SuspendedAgainAsync(DateTime again)
+        {
+            using var fold = new PumpStatusFold();
+            var open = await fold.UploadAsync(now.AddHours(-40), PumpStatusFold.Status(now.AddHours(-40), true));
+            var opened = await fold.UploadAsync(again, PumpStatusFold.Status(again, true));
+            open.Should().ContainSingle();
+            opened.Should().HaveCount(2);
+            return (
+                (await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, open)).ConditionMet,
+                (await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, opened)).ConditionMet);
+        }
+
+        (await SuspendedAgainAsync(now)).Should().Be((false, false));
+        (await SuspendedAgainAsync(now.AddMinutes(-6))).Should().Be((false, true));
+    }
+
     [Fact]
     public async Task The_spans_open_now_and_the_ones_dated_ahead_are_read_apart_so_ahead_rows_cannot_crowd_the_cap()
     {
