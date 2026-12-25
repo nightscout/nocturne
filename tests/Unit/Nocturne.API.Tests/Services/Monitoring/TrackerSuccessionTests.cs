@@ -78,7 +78,7 @@ public class TrackerSuccessionTests
             T0,
             completionNotes: null,
             completeTreatmentId: null,
-            (_, _) => Task.FromResult(started),
+            (_, _, _) => Task.FromResult(started),
             CancellationToken.None);
 
     [Fact]
@@ -108,6 +108,26 @@ public class TrackerSuccessionTests
         await StartAsync(definition, started);
 
         _broadcasts.Should().Equal((TrackerRealtimeAction.Create, started.Id));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThePreview_NamesTheRunACopyReplaced_OnlyToAReaderWhoMaySeeIt(bool visible)
+    {
+        var definition = Definition();
+        var copy = Guid.NewGuid();
+        var copysRun = GivenRunning(definition, T0.AddMinutes(10)) with { StartTreatmentId = copy.ToString() };
+        var replaced = NewRun(definition) with { StartedAt = T0.AddDays(-3), CompletedAt = T0.AddMinutes(10) };
+        _repository.Setup(r => r.GetActiveInstancesForDefinitionAsync(definition.Id, It.IsAny<CancellationToken>())).ReturnsAsync([copysRun]);
+        _repository.Setup(r => r.GetCopiesOfUnstoredAsync(It.IsAny<DeviceEvent>(), It.IsAny<CancellationToken>())).ReturnsAsync([copy]);
+        _repository.Setup(r => r.GetCompletedByAsync(definition.Id, copy.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync([replaced]);
+        _repository.Setup(r => r.GetInstanceByIdAsync(replaced.Id, It.IsAny<CancellationToken>())).ReturnsAsync(visible ? replaced : null);
+
+        var preview = await TrackerSuccession.ReplacesAsync(_repository.Object, definition, T0, new DeviceEvent(), default);
+
+        preview?.Run.Id.Should().Be(replaced.Id);
+        (preview is not null).Should().Be(visible);
     }
 
     [Fact]

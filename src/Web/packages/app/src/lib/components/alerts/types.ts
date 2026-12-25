@@ -1008,6 +1008,11 @@ export function conditionBody(condition: ConditionNode) {
   };
 }
 
+/** Whether Do Not Disturb leaves the rule alone. */
+export function passesDnd(rule: Pick<RuleEditorState, "severity" | "allowThroughDnd">): boolean {
+  return rule.severity === AlertRuleSeverity.Critical || rule.allowThroughDnd;
+}
+
 /**
  * Serialise the editor's {@link RuleEditorState} into the wire-format body shared by
  * {@link CreateAlertRuleRequest} and {@link UpdateAlertRuleRequest}.
@@ -1047,8 +1052,7 @@ export function buildBody(state: RuleEditorState) {
     clearRenotify: (state.renotify === null && state.hasStoredRenotify) || undefined,
     channels: state.channels.map((c) => ({
       ...toChannelRequest(c),
-      // A channel waiting for a level the steps no longer reach goes back to every send.
-      fromLevel: (c.fromLevel ?? 0) <= highestLevel(state.renotify) ? (c.fromLevel ?? 0) : 0,
+      fromLevel: savedLevel(c, state.renotify),
     })),
     supersedes: state.supersedes,
   };
@@ -1065,6 +1069,18 @@ export function buildCreateBody(state: RuleEditorState) {
  */
 export function highestLevel(renotify: AlertRenotify | null): number {
   return Math.max(0, ...(renotify?.steps ?? []).map((s) => s.level ?? 0));
+}
+
+/**
+ * The level a save gives a channel. One that waits for a level the steps no longer reach goes back
+ * to every send.
+ */
+export function savedLevel(
+  channel: Pick<ChannelDef, "fromLevel">,
+  renotify: AlertRenotify | null
+): number {
+  const level = channel.fromLevel ?? 0;
+  return level <= highestLevel(renotify) ? level : 0;
 }
 
 /** Whether `n` is a whole number within the bounds that are known. */
@@ -1125,11 +1141,7 @@ export function renotifyIssue(
     afterFloor = step.after! + 1;
     levelFloor = step.level! + 1;
   }
-  const highest = highestLevel(renotify);
-  if (
-    state.channels.length > 0 &&
-    !state.channels.some((c) => (c.fromLevel ?? 0) === 0 || (c.fromLevel ?? 0) > highest)
-  )
+  if (state.channels.length > 0 && !state.channels.some((c) => savedLevel(c, renotify) === 0))
     return renotifyNoFirstChannelSentence();
   return null;
 }
