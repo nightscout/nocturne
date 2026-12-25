@@ -42,6 +42,8 @@ export interface GlucosePoint {
 export interface SeriesPoint {
   time: Date;
   value: number | null;
+  /** On insulin on board: it holds an extended bolus as if all of it was given at its start. */
+  extendedBolusCountedWhole?: boolean;
 }
 
 /** A bolus marker from the chart data */

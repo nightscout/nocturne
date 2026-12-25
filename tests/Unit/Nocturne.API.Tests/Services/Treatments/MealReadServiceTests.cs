@@ -55,7 +55,8 @@ public class MealReadServiceTests : IDisposable
             new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
             _foodServiceMock.Object,
             _connectorEntries.Object,
-            new DemoReadScope(_demoModeMock.Object, new SettableTenantAccessor()));
+            new DemoReadScope(_demoModeMock.Object, new SettableTenantAccessor()),
+            TimeProvider.System);
     }
 
     private readonly Mock<IConnectorFoodEntryRepository> _connectorEntries = MatchedTo();
@@ -195,6 +196,25 @@ public class MealReadServiceTests : IDisposable
         evt.IsAttributed.Should().BeFalse();
         evt.AttributedCarbs.Should().Be(0.0);
         evt.UnspecifiedCarbs.Should().Be(45.0);
+    }
+
+    [Fact]
+    public async Task ARunningExtendedBolus_CountsWithWhatItHasGiven_AndIsListedWhole()
+    {
+        var at = DateTime.UtcNow.AddHours(-1);
+        var group = Guid.CreateVersion7();
+        _dbContext.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = at, Carbs = 60, CorrelationId = group });
+        _dbContext.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = at, CorrelationId = group,
+            Insulin = 6, ImmediateInsulin = 2, BolusType = "Dual", Duration = 240,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var meal = (await _service.GetMealsAsync(at.AddHours(-1), at.AddHours(2), null)).Should().ContainSingle().Subject;
+
+        meal.TotalInsulin.Should().BeApproximately(3, 0.02);
+        meal.Boluses.Should().ContainSingle().Which.Insulin.Should().Be(6);
     }
 
     [Fact]

@@ -155,7 +155,12 @@ internal sealed class IobCobComputeStage(
         var missing = new SortedSet<MissingTherapySetting>();
         foreach (var tick in ticks)
         {
-            iobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Iob });
+            iobSeries.Add(new TimeSeriesPoint
+            {
+                Timestamp = tick.Mills,
+                Value = tick.Iob,
+                ExtendedBolusCountedWhole = tick.ExtendedBolusCountedWhole,
+            });
             cobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Cob });
             missing.UnionWith(tick.CobMissingSettings ?? []);
             if (tick.Iob > maxIob)
@@ -213,7 +218,8 @@ internal sealed class IobCobComputeStage(
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {
             sb.Append(b.Mills).Append(':').Append(b.Insulin).Append(':')
-                .Append(BolusDelivery.Of(b)).Append(':');
+                .Append(BolusDelivery.Of(b)).Append(':')
+                .Append(BolusDelivery.LatestEnd(b)).Append(':');
             AppendInsulinContext(sb, b.InsulinContext);
             sb.Append('|');
         }

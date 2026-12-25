@@ -221,6 +221,43 @@ describe("MealBolusDialog", () => {
     expect(updateBolus.mock.calls[0][0].request).toEqual(storedValues("bolus"));
   });
 
+  it("holds a new dual bolus until its parts are entered, and sends them", async () => {
+    await mount();
+    const save = page.getByRole("button", { name: "Save" });
+
+    await page.getByRole("button", { name: "Add bolus" }).click();
+    await page.getByLabelText("Insulin (U)").fill("5");
+    await page.getByLabelText("Bolus type").click();
+    await page.getByRole("option", { name: "Dual" }).click();
+    await page.getByLabelText("Duration (min)").fill("120");
+    await expect.element(page.getByText(/Enter the insulin given at once/)).toBeVisible();
+    await expect.element(save).toBeDisabled();
+    await page.getByLabelText("Given at once (U)").fill("2");
+    await save.click();
+
+    await vi.waitFor(() => expect(createBolus).toHaveBeenCalledOnce());
+    expect(createBolus.mock.calls[0][0]).toMatchObject({
+      insulin: 5,
+      bolusType: "Dual",
+      duration: 120,
+      immediateInsulin: 2,
+    });
+  });
+
+  it("takes the part given at once for a stored dual bolus that lacks it", async () => {
+    await mount({
+      boluses: [{ id: "b1", mills: Date.now(), insulin: 4, bolusType: "Dual", duration: 60 }],
+    });
+
+    await page.getByRole("button", { name: "Edit bolus" }).click();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeEnabled();
+    await page.getByLabelText("Given at once (U)").fill("1");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
+    expect(updateBolus.mock.calls[0][0]).toMatchObject({ request: { immediateInsulin: 1 } });
+  });
+
   it("does not offer a bolus on a meal with no correlation id", async () => {
     await mount({ boluses: [] });
 

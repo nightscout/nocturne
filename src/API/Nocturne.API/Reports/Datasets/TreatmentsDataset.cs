@@ -229,7 +229,7 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
         var records = await new TreatmentRecordsReader(services).ReadAsync(kinds.Select(KindOf), granted, from, to, ct);
         List<Record> rows =
         [
-            .. records.Boluses.Select(b => new Record(b.Mills, ReportTreatmentType.Bolus, Insulin: b.Insulin, Automatic: b.Automatic,
+            .. services.GetRequiredService<InsulinDeliveryReader>().GivenSoFar(records.Boluses).Select(b => new Record(b.Mills, ReportTreatmentType.Bolus, Insulin: b.Insulin, Automatic: b.Automatic,
                 Detail: b.BolusType?.ToString())),
             .. records.CarbIntakes.Select(c => new Record(c.Mills, ReportTreatmentType.Carbs, Carbs: c.Carbs)),
             .. records.TempBasals.Select(t => new Record(t.StartMills, ReportTreatmentType.TempBasal, Rate: t.DeliveredRate(),

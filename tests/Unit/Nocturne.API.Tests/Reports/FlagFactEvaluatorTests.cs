@@ -566,7 +566,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                 services.GetRequiredService<IStatisticsService>(),
                 services.GetRequiredService<TenantClockResolver>(),
                 services.GetRequiredService<ITargetRangeResolver>(),
-                insulinDelivery: null!,
+                InsulinDeliveryReaders.Over(time: Time),
                 NullLogger<RangeAnalyticsReader>.Instance);
             return await reader.ReadAsync(from.UtcDateTime, to.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
         }

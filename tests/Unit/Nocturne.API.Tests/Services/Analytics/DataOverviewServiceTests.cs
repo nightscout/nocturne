@@ -244,6 +244,35 @@ public class DataOverviewServiceTests : IDisposable
         result.Periods.Single().BasalScheduleMissingHours.Should().Be(missingHours, "one hour of the days that are over has a schedule");
     }
 
+    [Theory]
+    [InlineData("Manual")]
+    [InlineData("Algorithm")]
+    public async Task ARunningExtendedBolus_CountsInTheDayWithWhatItHasGiven(string kind)
+    {
+        SeedGriReadings(2024, 6);
+        _dbContext.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = new DateTime(2024, 6, 15, 23, 0, 0, DateTimeKind.Utc),
+            Insulin = 6,
+            ImmediateInsulin = 2,
+            Duration = 240,
+            BolusType = "Dual",
+            BolusKind = kind,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        async Task<double?> DayAsync(string now) =>
+            (await ServiceWithBasalSchedule(time: At(now)).GetDailySummaryAsync(2024)).Days.Single(d => d.TotalBolusUnits is not null).TotalBolusUnits;
+        (await DayAsync("2024-06-15T23:30:00Z")).Should().Be(2.5);
+        (await DayAsync("2024-06-16T01:00:00Z")).Should().Be(4);
+        (await DayAsync("2024-06-16T03:00:00Z")).Should().Be(6);
+
+        async Task<double> MonthAsync(string now) =>
+            (await ServiceWithBasalSchedule(time: At(now)).GetGriTimelineAsync(2024)).Periods.Single().TotalDailyDose!.Value * 15;
+        ((await MonthAsync("2024-06-16T03:00:00Z")) - (await MonthAsync("2024-06-16T01:00:00Z"))).Should().BeApproximately(2, 0.15);
+    }
+
     [Fact]
     public async Task GetDailySummaryAsync_ScheduledDeliveryStopsAtNow()
     {

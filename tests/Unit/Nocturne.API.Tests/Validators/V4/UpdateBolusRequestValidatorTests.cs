@@ -49,6 +49,19 @@ public class UpdateBolusRequestValidatorTests
         result.ShouldHaveValidationErrorFor(x => x.Duration);
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(0d, true)]
+    [InlineData(2.5, true)]
+    [InlineData(-0.1, false)]
+    [InlineData(2.6, false)]
+    public void The_part_given_at_once_is_from_0_to_the_insulin(double? immediate, bool valid)
+    {
+        var request = ValidRequest();
+        request.ImmediateInsulin = immediate;
+        _validator.TestValidate(request).IsValid.Should().Be(valid);
+    }
+
     [Fact]
     public void Empty_CorrelationId_fails()
     {

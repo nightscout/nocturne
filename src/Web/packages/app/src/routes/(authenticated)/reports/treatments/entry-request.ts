@@ -5,6 +5,7 @@
  * rejected) and expect an ISO `timestamp` rather than `mills` — so the shaping happens here, once,
  * in one place.
  */
+import { BolusType } from "#lib/api/index.js";
 import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
@@ -41,6 +42,7 @@ export function toCreateEntryInput(record: EntryRecord) {
           delivered: d.delivered,
           bolusType: d.bolusType ?? undefined,
           duration: d.duration,
+          immediateInsulin: d.bolusType === BolusType.Dual ? d.immediateInsulin : undefined,
           automatic: d.automatic,
           insulinType: d.insulinType || undefined,
           patientInsulinId: d.insulinContext?.patientInsulinId,

@@ -14,7 +14,7 @@ namespace Nocturne.Connectors.Tandem.Tests.Services;
 /// </summary>
 public partial class TandemE2eSyncTests
 {
-    private const string BolusEventsOnly = "eventCodes=20%2C21%2C64%2C65%2C66";
+    private const string BolusEventsOnly = "eventCodes=20%2C21%2C59%2C64%2C65%2C66";
     private const string BolusId = "tandem_bolus_7";
 
     private static string[] Request(long sequenceNumber, string at, int carbs, int glucose, int options, int percentNow, int minutes) =>
@@ -37,6 +37,10 @@ public partial class TandemE2eSyncTests
     /// <summary>1 U at once and 3 U over three hours.</summary>
     private static string[] ExtendedStart =>
         [.. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 25, minutes: 180), Completed(20, 1110, "2026-05-15T22:01:00", 1)];
+
+    /// <summary>The extended part starts right after the part given at once.</summary>
+    private static string ExtendedPart =>
+        Logs.Event(59, 1111, "2026-05-15T22:01:00", """{"bolusId": 7, "selectedIob": 1, "iob": 2, "bolexSize": 3}""");
 
     private static string ExtendedEnd => Completed(21, 1300, "2026-05-16T01:01:00", 3);
 
@@ -92,6 +96,80 @@ public partial class TandemE2eSyncTests
         PumpLogReads(ended).Should().SatisfyRespectively(
             main => main.Should().Contain(Days("2026-05-16", "2026-05-16")),
             held => held.Should().Contain(Days("2026-05-15", "2026-05-15")).And.EndWith(BolusEventsOnly));
+    }
+
+    [Theory]
+    [InlineData(3, 180)]
+    [InlineData(1.5, 90)]
+    public async Task A_running_extended_bolus_is_stored_as_programmed_and_then_as_it_ended(double given, double ranFor)
+    {
+        var store = new StoringConnectorPublisher();
+        string[] log =
+        [
+            .. ExtendedStart, ExtendedPart,
+            Logs.Event(21, 1300, "2026-05-16T01:01:00",
+                FormattableString.Invariant($$"""{"completionStatus": 0, "bolusId": 7, "iob": 2, "insulinDelivered": {{given}}, "insulinRequested": 3}""")),
+        ];
+
+        await RunAtAsync(store, "2026-05-15T22:05:00", log);
+        ShouldBe(4, null, 180);
+        await RunAtAsync(store, "2026-05-16T00:30:00", log);
+        ShouldBe(4, null, 180);
+        await RunAtAsync(store, "2026-05-16T01:05:00", log);
+        ShouldBe(1 + given, 1 + given, ranFor);
+        await RunAtAsync(store, "2026-05-16T09:00:00", log);
+        ShouldBe(1 + given, 1 + given, ranFor);
+
+        void ShouldBe(double insulin, double? delivered, double minutes)
+        {
+            var bolus = StoredAs<Bolus>(store, BolusId)!;
+            (bolus.Insulin, bolus.Delivered, bolus.Programmed).Should().Be((insulin, delivered, 4));
+            (bolus.BolusType, bolus.ImmediateInsulin, bolus.Duration).Should().Be((BolusType.Dual, 1, minutes));
+        }
+    }
+
+    /// <summary>An older version did not note the start of the extended part, so each of the read and the row holds an event the other lacks.</summary>
+    [Fact]
+    public async Task A_stopped_square_bolus_keeps_the_length_it_ran_when_it_is_read_again_without_its_end()
+    {
+        var store = new StoringConnectorPublisher();
+        string[] log =
+        [
+            .. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 0, minutes: 180),
+            Completed(20, 1110, "2026-05-15T22:01:00", 0), ExtendedPart,
+            Logs.Event(21, 1300, "2026-05-15T23:01:00",
+                """{"completionStatus": 0, "bolusId": 7, "iob": 2, "insulinDelivered": 1, "insulinRequested": 3}"""),
+        ];
+        await RunAtAsync(store, "2026-05-15T23:05:00", log);
+        StoredAs<Bolus>(store, BolusId)!.PumpRecordId = "1110,1100,1101,1102,1300";
+
+        await RunAtAsync(store, "2026-05-15T23:10:00", log[..^1]);
+
+        var bolus = StoredAs<Bolus>(store, BolusId)!;
+        (bolus.Insulin, bolus.Duration, bolus.BolusType, bolus.ImmediateInsulin).Should().Be((1, 60, BolusType.Square, null));
+    }
+
+    /// <summary>The end is read alone, so the length it ran comes from the stored plan.</summary>
+    [Fact]
+    public async Task The_early_end_of_a_running_bolus_is_put_together_with_its_stored_plan_when_its_request_is_not_answered()
+    {
+        var store = new StoringConnectorPublisher();
+        string[] log =
+        [
+            .. Request(1100, "2026-05-15T23:59:00", 45, 151, options: 1, percentNow: 25, minutes: 180),
+            Completed(20, 1300, "2026-05-16T00:01:00", 1),
+            Logs.Event(59, 1301, "2026-05-16T00:01:00", """{"bolusId": 7, "selectedIob": 1, "iob": 2, "bolexSize": 3}"""),
+            Logs.Event(21, 1400, "2026-05-16T01:01:00",
+                """{"completionStatus": 0, "bolusId": 7, "iob": 2, "insulinDelivered": 1, "insulinRequested": 3}"""),
+        ];
+        await RunAtAsync(store, "2026-05-16T00:05:00", log);
+        await RunAtAsync(store, "2026-05-16T00:10:00", log, leavesUnanswered: "startDate=2026-05-15");
+        StoredAs<Bolus>(store, BolusId)!.Insulin.Should().Be(4, "a read without the request knows less than the stored bolus");
+
+        await RunAtAsync(store, "2026-05-16T01:05:00", log, leavesUnanswered: "startDate=2026-05-15");
+
+        var bolus = StoredAs<Bolus>(store, BolusId)!;
+        (bolus.Insulin, bolus.Delivered, bolus.Programmed, bolus.ImmediateInsulin, bolus.Duration).Should().Be((2, 2, 4, 1, 60));
     }
 
     [Fact]

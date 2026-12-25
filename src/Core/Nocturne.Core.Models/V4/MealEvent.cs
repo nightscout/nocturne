@@ -71,7 +71,7 @@ public class MealEvent
     public double UnspecifiedCarbs { get; set; }
 
     /// <summary>
-    /// Sum of all <see cref="Bolus.Insulin"/> in this meal event (units).
+    /// Insulin in units that the boluses of this meal event have given by now.
     /// </summary>
     [JsonPropertyName("totalInsulin")]
     public double TotalInsulin { get; set; }
