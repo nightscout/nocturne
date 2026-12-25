@@ -116,6 +116,54 @@ public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture
         served.GetProperty("carbs").GetDouble().Should().Be(20);
     }
 
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    [InlineData("food")]
+    [InlineData("settings")]
+    [InlineData("profile")]
+    public async Task A_search_that_names_a_condition_is_sent_every_document(string collection)
+    {
+        var client = AuthenticatedClient;
+        var id = Guid.NewGuid().ToString("N")[..24];
+        var at = DateTimeOffset.UtcNow.AddMinutes(-10);
+        if (collection == "profile")
+            await CreateStoreAsync(client, "Day", at, 4, isDefault: true);
+        else
+            (await client.PostAsJsonAsync($"/api/v3/{collection}", new
+            {
+                identifier = id,
+                _id = id,
+                key = id,
+                date = at.ToUnixTimeMilliseconds(),
+                created_at = Iso(at),
+                app = "test",
+                device = "test",
+                type = collection == "entries" ? "sgv" : "food",
+                sgv = 120,
+                name = "Apple",
+                carbs = 20,
+                eventType = "Carb Correction",
+                uploaderBattery = 80,
+            })).IsSuccessStatusCode.Should().BeTrue();
+        var path = $"/api/v3/{collection}?limit=5";
+        var whole = await client.GetAsync(path);
+        var documents = (await ResultAsync(whole)).GetRawText();
+        (await ResultAsync(whole)).GetArrayLength().Should().BeGreaterThan(0);
+
+        var conditions = new List<string> { "if-modified-since=2100-01-01T00:00:00Z" };
+        if (whole.Headers.ETag is { } etag)
+            conditions.Add($"if-none-match={Uri.EscapeDataString(etag.ToString())}");
+        foreach (var condition in conditions)
+        {
+            var response = await ReadAsync(client, $"{path}&{condition}", DateTimeOffset.UtcNow.AddYears(1));
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK, condition);
+            (await ResultAsync(response)).GetRawText().Should().Be(documents, condition);
+        }
+    }
+
     [Fact]
     public async Task A_profile_whose_newest_store_is_permanently_deleted_is_sent_again()
     {
@@ -131,15 +179,8 @@ public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture
         const string search = "/api/v3/profile?limit=1&sort$desc=created_at";
         var v1 = await ReadAsync(client, current);
         var lastModified = v1.Content.Headers.LastModified!.Value;
-        var v3 = await client.GetAsync(search);
-        var etag = v3.Headers.ETag!.ToString();
-        // The millisecond after the stamp, which is stored to the microsecond.
-        var since = Iso(DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(v3.Headers.ETag.Tag.Trim('"')) + 1));
-        var byModified = $"{search}&if-modified-since={since}";
-        var byETag = $"{search}&if-none-match={Uri.EscapeDataString(etag)}";
+        var cursor = CursorOf(await client.GetAsync(search));
         (await ReadAsync(client, current, lastModified)).StatusCode.Should().Be(HttpStatusCode.NotModified, "nothing has changed yet");
-        (await client.GetAsync(byModified)).StatusCode.Should().Be(HttpStatusCode.NotModified, "nothing has changed yet");
-        (await client.GetAsync(byETag)).StatusCode.Should().Be(HttpStatusCode.NotModified, "nothing has changed yet");
 
         var erased = MongoObjectId.FromGuid(newerNight);
         (await client.DeleteAsync($"/api/v3/profile/{erased}?permanent=true")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -149,13 +190,10 @@ public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture
         var v1After = await ReadAsync(client, current, lastModified);
         v1After.StatusCode.Should().Be(HttpStatusCode.OK);
         DiaOfNight(await v1After.Content.ReadFromJsonAsync<JsonElement>()).Should().Be(3);
-        foreach (var path in new[] { byModified, byETag })
-        {
-            var after = await client.GetAsync(path);
-            after.StatusCode.Should().Be(HttpStatusCode.OK, path);
-        }
+        var searched = await client.GetAsync(search);
+        CursorOf(searched).Should().BeGreaterThan(cursor, "the delete is a change, although the stamps still served are older");
 
-        var identifier = (await ResultAsync(await client.GetAsync(search))).EnumerateArray().Single().GetProperty("identifier").GetString();
+        var identifier = (await ResultAsync(searched)).EnumerateArray().Single().GetProperty("identifier").GetString();
         var byId = await ReadAsync(client, $"/api/v3/profile/{identifier}", lastModified);
         byId.StatusCode.Should().Be(HttpStatusCode.OK);
         byId.Content.Headers.LastModified.Should().BeNull();
@@ -179,6 +217,8 @@ public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture
         change.Unreadable.Should().Be(share);
         change.At.HasValue.Should().Be(!share);
     }
+
+    private static long CursorOf(HttpResponseMessage response) => long.Parse(response.Headers.ETag!.Tag.Trim('"'));
 
     private static void ShouldAskAgain(HttpResponseMessage response)
     {

@@ -85,8 +85,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
             Fields = ParseStringArrayParameter(query, "fields"),
             Sort = isSearch ? ParseSort(query) : V3Sort.Default,
             Filter = ParseJsonParameter(query, "filter"),
-            IfModifiedSince = ParseDateTimeParameter(query, "if-modified-since"),
-            IfNoneMatch = ParseStringParameter(query, "if-none-match"),
             FilterCriteria = isSearch ? ParseV3FilterCriteria(query) : [],
         };
 
@@ -128,6 +126,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
             "fields",
             "now",
             "filter",
+            // Not Nightscout's: a search ignores them and sends the data. Read as a filter, no document would match.
             "if-modified-since",
             "if-none-match",
         };
@@ -428,41 +427,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Whether a search is answered 304: its <c>if-none-match</c> or <c>if-modified-since</c> query parameter
-    /// names what would be served. The headers of those names are not read, as Nightscout reads neither on a search.
-    /// The current ETag is derived from <paramref name="lastModified"/> with
-    /// <see cref="FormatCursorETag"/>, matching what the response headers carry.
-    /// </summary>
-    /// <param name="lastModified">Last modified timestamp of the response data</param>
-    /// <param name="parameters">Query parameters</param>
-    /// <returns>True if 304 should be returned</returns>
-    protected bool ShouldReturn304(DateTimeOffset lastModified, V3QueryParameters parameters)
-    {
-        // Tolerates weak markers and quoting variations.
-        if (!string.IsNullOrEmpty(parameters.IfNoneMatch))
-        {
-            var clientETag = NormalizeETag(parameters.IfNoneMatch);
-            var currentETag = NormalizeETag(
-                FormatCursorETag(lastModified.ToUnixTimeMilliseconds())
-            );
-            if (clientETag == currentETag)
-            {
-                return true;
-            }
-        }
-
-        if (parameters.IfModifiedSince.HasValue)
-        {
-            if (lastModified <= parameters.IfModifiedSince.Value)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// The 304 a read of one document is answered when its <c>If-Modified-Since</c> names the second of
     /// <paramref name="srvModified"/> or a later one, else null, with the caching headers set
     /// (<see cref="NotModifiedExtensions.NotModifiedSinceWrite"/>). A missing or deleted document is answered first.
@@ -502,16 +466,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
         )
             ? parsed.ToUnixTimeMilliseconds()
             : null;
-    }
-
-    private static string NormalizeETag(string etag)
-    {
-        var value = etag.Trim();
-        if (value.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            value = value[2..];
-        }
-        return value.Trim('"');
     }
 
     /// <summary>
@@ -1249,22 +1203,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
                         key,
                         value
                     );
-                }
-            }
-        }
-        return null;
-    }
-
-    private DateTimeOffset? ParseDateTimeParameter(IQueryCollection query, string key)
-    {
-        if (query.TryGetValue(key, out var values))
-        {
-            var value = values.FirstOrDefault();
-            if (!string.IsNullOrEmpty(value))
-            {
-                if (UploaderTimestamp.TryParse(value, out var result))
-                {
-                    return result;
                 }
             }
         }

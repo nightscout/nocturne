@@ -45,7 +45,6 @@ public class EntriesController : BaseV3Controller<Entry>
 
     /// <summary>
     /// Get entries with V3 API features including pagination, field selection, and advanced filtering.
-    /// Honors the <c>if-none-match</c> and <c>if-modified-since</c> query parameters, returning 304 when nothing changed.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -55,18 +54,15 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <remarks>
     /// Supports the full V3 query parameter set: limit, offset, fields, sort, sort$desc, filter,
     /// and <see cref="V3FilterCriteria"/>-based filtering (e.g., <c>type$eq=sgv</c>).
-    /// The if-none-match and if-modified-since query parameters are honored, returning 304 when appropriate; the headers are not read.
     /// Entries are transformed to the V3 response format via <c>ToV3Responses()</c> before being returned.
     /// </remarks>
     /// <response code="200">V3 collection of entries.</response>
-    /// <response code="304">Not modified (conditional request matched).</response>
     /// <response code="400">Invalid request parameters.</response>
     /// <response code="500">Internal server error.</response>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/entries")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.GlucoseRead)]
     [ErrorEnvelope]
@@ -97,14 +93,6 @@ public class EntriesController : BaseV3Controller<Entry>
         );
 
         var entriesList = entries.ToList();
-
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(entriesList);
-
-        if (ShouldReturn304(lastModified, parameters))
-        {
-            return this.NotModified();
-        }
 
         // Transform entries to V3 response format with computed fields
         var v3Entries = entriesList.ToV3Responses().ToList();
@@ -145,7 +133,7 @@ public class EntriesController : BaseV3Controller<Entry>
             return await EntryMissingAsync(id, cancellationToken);
 
         // Set appropriate headers
-        Response.Headers["ETag"] = FormatCursorETag(entry.Mills);
+        Response.Headers["ETag"] = FormatCursorETag(entry.SrvModified ?? entry.Mills);
         Response.Headers["Cache-Control"] = "private, max-age=60";
 
         // No Last-Modified and no 304: see DocumentNotModified.
@@ -528,20 +516,6 @@ public class EntriesController : BaseV3Controller<Entry>
                 _entryService.GetEntriesModifiedSinceAsync(since, take, cancellationToken),
             records => records.ToV3Responses().ToList()
         );
-
-    #region Helper Methods
-
-    private DateTimeOffset GetLastModified(List<Entry> entries)
-    {
-        if (entries.Count == 0)
-            return DateTimeOffset.UtcNow;
-
-        // Use the most recent entry's date as last modified
-        var latestMills = entries.Max(e => e.Mills);
-        return DateTimeOffset.FromUnixTimeMilliseconds(latestMills);
-    }
-
-    #endregion
 
     /// <summary>
     /// Normalises a v3 write and stores the <c>created_at</c> it stamps (see <see cref="Entry.CreatedAtIsStored"/>).

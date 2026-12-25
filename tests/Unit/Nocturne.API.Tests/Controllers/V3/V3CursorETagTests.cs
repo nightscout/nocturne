@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.API.Controllers.V3;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
@@ -99,30 +100,27 @@ public class V3CursorETagTests
     }
 
     [Fact]
-    public async Task GetProfiles_IfNoneMatchWithCursorETag_Returns304()
+    public async Task GetEntry_ETagFollowsTheLastWrite_AndNotTheTimeOfTheReading()
     {
-        var mills = new DateTimeOffset(2024, 3, 26, 12, 5, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var read = new DateTimeOffset(2024, 3, 26, 12, 5, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var entries = new Mock<IEntryService>();
+        entries
+            .SetupSequence(s => s.GetEntryByIdAsync("abc", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Entry { Id = "abc", Mills = read, SrvModified = read + 1_000 })
+            .ReturnsAsync(new Entry { Id = "abc", Mills = read, SrvModified = read + 60_000 });
+        var controller = new EntriesController(
+            Mock.Of<IDocumentProcessingService>(),
+            entries.Object,
+            NullLogger<EntriesController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
-        var projectionService = new Mock<IProfileProjectionService>();
-        projectionService
-            .Setup(s => s.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { new Profile { Mills = mills } });
-        projectionService
-            .Setup(s => s.CountProfilesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
+        await controller.GetEntry("abc");
+        controller.Response.Headers["ETag"].ToString().Should().Be($"W/\"{read + 1_000}\"");
 
-        var controller = CreateProfileController(projectionService);
-        controller.HttpContext.Request.Query = new QueryCollection(
-            new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
-            {
-                ["if-none-match"] = $"W/\"{mills}\"",
-            }
-        );
-
-        var result = await controller.GetProfiles();
-
-        result.Should().BeOfType<StatusCodeResult>()
-            .Which.StatusCode.Should().Be(304);
+        await controller.GetEntry("abc");
+        controller.Response.Headers["ETag"].ToString().Should().Be($"W/\"{read + 60_000}\"");
     }
 
     [Fact]

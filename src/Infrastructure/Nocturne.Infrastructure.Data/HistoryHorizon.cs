@@ -247,11 +247,12 @@ public static class HistoryHorizon
 /// <summary>
 /// How far a history read stays behind the newest stamp it could deliver, for writers that stamp on
 /// the application clock before the database can see them (<see cref="HistoryHorizon"/>).
-/// Configured as <c>PostgreSql:HistoryCommitMarginMilliseconds</c>.
+/// Also how long after a write a conditional read waits before it sends <c>Last-Modified</c>: the v1 profile reads and
+/// the v3 reads of one food or settings document. Configured as <c>PostgreSql:HistoryCommitMarginMilliseconds</c>.
 /// </summary>
 /// <remarks>
 /// Two seconds covers a tracked save's round trips to its first write and ordinary clock skew, at
-/// the cost of v3 history trailing writes by that long. A stack whose clients read history the
+/// the cost of v3 history and <c>Last-Modified</c> trailing writes by that long. A stack whose clients read history the
 /// moment they write (the test and e2e stacks) sets it to zero.
 /// </remarks>
 public sealed record HistoryCommitMargin(TimeSpan Value)

@@ -51,7 +51,6 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [NightscoutEndpoint("/api/v3/devicestatus")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.DevicesRead)]
     [ErrorEnvelope]
@@ -79,20 +78,11 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         var mappedData = deviceStatusList.Select(ToDocument).ToList();
 
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(deviceStatusList.Cast<object>());
-
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-        {
-            return this.NotModified();
-        }
-
-        // The documents are JSON nodes the timestamp reflection can't read, and the emitted
-        // ETag must match the one the 304 check above compares against.
+        // The documents are JSON nodes, which the timestamp reflection can't read.
         var response = CreateV3CollectionResponse(
             mappedData,
             parameters,
-            lastModified
+            GetLastModified(deviceStatusList)
         );
 
         _logger.LogDebug(

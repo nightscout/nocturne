@@ -614,7 +614,7 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task V3SearchAndById_AfterAJoinedStoresNewestVersionIsDeleted_DoNotAnswerNotModified()
+    public async Task V3SearchAndById_AfterAJoinedStoresNewestVersionIsDeleted_ServeTheOlderVersion()
     {
         var client = CreateAuthenticatedClient();
         var now = DateTimeOffset.UtcNow;
@@ -622,28 +622,13 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         var newerNight = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
         await CreateV4StoreAsync(client, "Day", now.AddHours(-1));
         const string search = "/api/v3/profile?limit=1&sort$desc=created_at";
-        var before = await client.GetAsync(search);
-        var etag = before.Headers.ETag!.ToString();
-        var etagMills = long.Parse(before.Headers.ETag.Tag.Trim('"'));
-        var since = DateTimeOffset.FromUnixTimeMilliseconds(etagMills).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-        var identifier = (await before.Content.ReadFromJsonAsync<JsonElement>())
-            .GetProperty("result").EnumerateArray().Single().GetProperty("identifier").GetString();
-        (await client.GetAsync($"{search}&if-none-match={Uri.EscapeDataString(etag)}"))
-            .StatusCode.Should().Be(HttpStatusCode.NotModified, "nothing has changed yet");
+        var before = (await GetV3Async(client, search)).EnumerateArray().Single();
+        DiaOf(before, "Night").Should().Be(5);
 
         (await client.DeleteAsync($"/api/v4/profile/settings/{newerNight}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        foreach (var path in new[]
-        {
-            $"{search}&if-none-match={Uri.EscapeDataString(etag)}",
-            $"{search}&if-modified-since={since}",
-            $"/api/v3/profile/{identifier}?if-none-match={Uri.EscapeDataString(etag)}&if-modified-since={since}",
-        })
-        {
-            var result = await GetV3Async(client, path);
-            DiaOf(result.ValueKind == JsonValueKind.Array ? result.EnumerateArray().Single() : result, "Night")
-                .Should().Be(3, path);
-        }
+        DiaOf((await GetV3Async(client, search)).EnumerateArray().Single(), "Night").Should().Be(3);
+        DiaOf(await GetV3Async(client, $"/api/v3/profile/{before.GetProperty("identifier").GetString()}"), "Night").Should().Be(3);
     }
 
     [Fact]

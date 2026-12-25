@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Controllers.V3;
 
 /// <summary>
 /// Which v3 reads answer <c>If-Modified-Since</c>: food and settings by id do, every other read by id sends no
-/// <c>Last-Modified</c>, and a search reads its query parameters and not the header.
+/// <c>Last-Modified</c>, and a search always sends what it finds.
 /// </summary>
 [Trait("Category", "Unit")]
 public class V3ConditionalReadTests
@@ -136,23 +136,66 @@ public class V3ConditionalReadTests
         (await PollAsync(4000, "second", stampedMs: 970)).Should().Be(304);
     }
 
-    [Fact]
-    public async Task A_settings_search_is_not_modified_for_the_etag_it_sent()
+    public static TheoryData<string, string> SearchesAskedForChangesOnly()
     {
+        var cases = new TheoryData<string, string>();
+        foreach (var collection in new[] { "entries", "treatments", "devicestatus", "food", "settings", "profile" })
+        foreach (var query in new[] { "?if-modified-since=2100-01-01T00:00:00Z", $"?if-none-match=W/\"{Changed}\"", $"?If-None-Match={Changed}" })
+            cases.Add(collection, query);
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(SearchesAskedForChangesOnly))]
+    public async Task A_search_ignores_every_condition_and_sends_the_data(string collection, string query)
+    {
+        var documents = Mock.Of<IDocumentProcessingService>();
+        var entries = new Mock<IEntryService>();
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Find == null), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Entry { Id = "d1", Mills = Changed, SrvModified = Changed }]);
+        var treatments = new Mock<ITreatmentService>();
+        treatments.Setup(t => t.QueryTreatmentsAsync(It.Is<TreatmentQuery>(q => q.Find == null), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Treatment
+            {
+                Id = "d1",
+                EventType = "Meal Bolus",
+                CreatedAt = DateTimeOffset.FromUnixTimeMilliseconds(Changed).ToString("O"),
+                SrvModified = Changed,
+            }]);
+        var searched = new List<FindQuery>();
+        var statuses = new Mock<IDeviceStatusService>();
+        statuses.Setup(d => d.GetDeviceStatusesAsync(
+                Capture.In(searched), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+            .ReturnsAsync([new DeviceStatus { Id = "d1", SrvModified = Changed }]);
+        var foods = new Mock<IFoodRepository>();
+        foods.Setup(f => f.GetFoodWithAdvancedFilterAsync(
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Food { Id = "d1", SrvModified = Changed }]);
         var settings = new Mock<ISettingsRepository>();
         settings.Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Settings { Id = "s1", Key = "s1", SrvModified = Changed }]);
-        SettingsController Search() => At(new SettingsController(
-            settings.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<SettingsController>.Instance), null);
+            .ReturnsAsync([new Settings { Id = "d1", Key = "d1", SrvModified = Changed }]);
 
-        var first = Search();
-        (await first.GetSettings()).Should().BeOfType<OkObjectResult>();
-        var etag = first.Response.Headers.ETag.ToString();
-        etag.Should().Be($"W/\"{Changed}\"");
+        T Asked<T>(T controller) where T : ControllerBase
+        {
+            At(controller, Now.AddYears(1)).Request.QueryString = new QueryString(query);
+            controller.Request.Headers.IfNoneMatch = $"W/\"{Changed}\"";
+            return controller;
+        }
 
-        var second = Search();
-        second.Request.QueryString = new QueryString($"?if-none-match={Uri.EscapeDataString(etag)}");
-        (await second.GetSettings()).Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(304);
+        IActionResult result = collection switch
+        {
+            "entries" => await Asked(new EntriesController(documents, entries.Object, NullLogger<EntriesController>.Instance)).GetEntries(),
+            "treatments" => await Asked(new TreatmentsController(documents, treatments.Object, NullLogger<TreatmentsController>.Instance)).GetTreatments(),
+            "devicestatus" => await Asked(new DeviceStatusController(statuses.Object, documents, NullLogger<DeviceStatusController>.Instance)).GetDeviceStatus(),
+            "food" => await Asked(new FoodController(foods.Object, Mock.Of<IFoodService>(), documents, NullLogger<FoodController>.Instance)).GetFood(),
+            "settings" => await Asked(new SettingsController(settings.Object, documents, NullLogger<SettingsController>.Instance)).GetSettings(),
+            _ => await Asked(ProfileSearch(new ProfileChange(null))).GetProfiles(),
+        };
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<V3Envelope<object>>()
+            .Which.Result.Should().BeAssignableTo<IEnumerable<object>>().Which.Should().ContainSingle();
+        foreach (var find in searched)
+            find.Should().BeEquivalentTo(FindQuery.ParseDeviceStatus(null).WithFieldRenamed("identifier", "_id").OnlyValid());
     }
 
     [Fact]
@@ -192,29 +235,7 @@ public class V3ConditionalReadTests
         }
     }
 
-    [Theory]
-    [InlineData(null, null, 200)]
-    [InlineData("if-modified-since", "2026-12-01T11:59:06Z", 304)]
-    [InlineData("if-modified-since", "2026-12-01T11:59:04Z", 200)]
-    public async Task A_search_reads_the_query_parameter_and_not_the_header(string? parameter, string? value, int status)
-    {
-        var foods = new Mock<IFoodRepository>();
-        foods.Setup(f => f.GetFoodWithAdvancedFilterAsync(
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Food { Id = "f1", SrvModified = Changed }]);
-        var controller = At(new FoodController(
-            foods.Object, Mock.Of<IFoodService>(), Mock.Of<IDocumentProcessingService>(), NullLogger<FoodController>.Instance), Now);
-        if (parameter is not null)
-            controller.Request.QueryString = new QueryString($"?{parameter}={value}");
-
-        var result = await controller.GetFood();
-
-        (result is ObjectResult ok ? ok.StatusCode : ((StatusCodeResult)result).StatusCode).Should().Be(status);
-        if (status == 200)
-            controller.Response.Headers.Vary.ToString().Should().Be("Accept", "no conditional header changes a search's answer");
-    }
-
-    private static ProfileController ProfileSearch(ProfileChange change, string query)
+    private static ProfileController ProfileSearch(ProfileChange change)
     {
         var profiles = new Mock<IProfileProjectionService>();
         profiles.Setup(s => s.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -222,33 +243,27 @@ public class V3ConditionalReadTests
         profiles.Setup(s => s.CountProfilesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(1);
         var collections = new Mock<ICollectionLastModifiedReader>();
         collections.Setup(c => c.ProfileChangeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(change);
-        var controller = At(new ProfileController(
+        return At(new ProfileController(
             profiles.Object, Mock.Of<IProfileWriteService>(), Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance, collections.Object), null);
-        controller.Request.QueryString = new QueryString(query);
-        return controller;
     }
 
     [Theory]
-    [InlineData(20, "2026-12-01T11:59:25.399Z", 200)]
-    [InlineData(20, "2026-12-01T11:59:25.400Z", 304)]
-    [InlineData(-20, "2026-12-01T11:59:05.399Z", 200)]
-    [InlineData(-20, "2026-12-01T11:59:05.400Z", 304)]
-    public async Task A_profile_search_last_changed_at_the_newer_of_its_documents_and_the_collection(int changeSeconds, string since, int status)
+    [InlineData(20, 20)]
+    [InlineData(-20, 0)]
+    public async Task A_profile_search_sends_the_newer_of_its_documents_and_the_collection_as_its_cursor(int changeSeconds, int cursorSeconds)
     {
-        var change = new ProfileChange(DateTimeOffset.FromUnixTimeMilliseconds(Changed).AddSeconds(changeSeconds).UtcDateTime);
+        var controller = ProfileSearch(new ProfileChange(DateTimeOffset.FromUnixTimeMilliseconds(Changed).AddSeconds(changeSeconds).UtcDateTime));
 
-        var result = await ProfileSearch(change, $"?if-modified-since={since}").GetProfiles();
+        await controller.GetProfiles();
 
-        (result is ObjectResult ok ? ok.StatusCode : ((StatusCodeResult)result).StatusCode).Should().Be(status);
+        controller.Response.Headers.ETag.ToString().Should().Be($"W/\"{Changed + (cursorSeconds * 1000)}\"");
     }
 
-    [Theory]
-    [InlineData("?if-modified-since=2027-01-01T00:00:00Z")]
-    [InlineData("?if-none-match=*")]
-    public async Task A_share_searching_profiles_is_sent_no_last_modified_and_no_304(string query)
+    [Fact]
+    public async Task A_share_searching_profiles_is_sent_no_last_modified()
     {
-        var controller = ProfileSearch(new ProfileChange(null, Unreadable: true), query);
+        var controller = ProfileSearch(new ProfileChange(null, Unreadable: true));
 
         (await controller.GetProfiles()).Should().BeOfType<OkObjectResult>();
 
@@ -259,7 +274,7 @@ public class V3ConditionalReadTests
     [Fact]
     public async Task A_member_searching_profiles_is_sent_last_modified()
     {
-        var controller = ProfileSearch(new ProfileChange(null), "");
+        var controller = ProfileSearch(new ProfileChange(null));
 
         (await controller.GetProfiles()).Should().BeOfType<OkObjectResult>();
 
