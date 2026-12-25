@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.API.Tests.Infrastructure;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -145,26 +146,30 @@ public class PatientRecordControllerTests
     }
 
     [Fact]
-    public async Task SetTargetGroup_AGroupThePersonCannotChoose_IsA400AndKeepsTheCache()
+    public async Task SetTargetGroup_ARefusedGroup_ReachesTheRefusalFilterAndKeepsTheCache()
     {
         _recordRepo.Setup(r => r.SetTargetGroupAsync((DiabetesPopulation)2, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ArgumentException("not a choice"));
+            .ThrowsAsync(new InputRefusedException("not a choice"));
 
-        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = (DiabetesPopulation)2 }, CancellationToken.None);
+        var act = () => _controller.SetTargetGroup(new TargetGroupSetting { Group = (DiabetesPopulation)2 }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        await act.Should().ThrowAsync<InputRefusedException>();
         _tenantCache.Verify(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task SetCarbAbsorptionRate_ARefusedValue_IsA400()
+    public async Task SetCarbAbsorptionRate_AndSetTargetGroup_LetADefectReachTheErrorHandler()
     {
-        _recordRepo.Setup(r => r.SetCarbAbsorptionRateAsync(0, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ArgumentException("Carbs absorbed per hour needs a value above zero."));
+        _recordRepo.Setup(r => r.SetCarbAbsorptionRateAsync(It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("a defect"));
+        _recordRepo.Setup(r => r.SetTargetGroupAsync(It.IsAny<DiabetesPopulation?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("a defect"));
 
-        var result = await _controller.SetCarbAbsorptionRate(new CarbAbsorptionRateSetting { GramsPerHour = 0 }, CancellationToken.None);
+        var rate = () => _controller.SetCarbAbsorptionRate(new CarbAbsorptionRateSetting { GramsPerHour = 30 }, CancellationToken.None);
+        var group = () => _controller.SetTargetGroup(new TargetGroupSetting { Group = null }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        await rate.Should().ThrowAsync<ArgumentException>();
+        await group.Should().ThrowAsync<ArgumentException>();
     }
 
     [Fact]

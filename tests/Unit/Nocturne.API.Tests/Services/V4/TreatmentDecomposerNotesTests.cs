@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using Moq;
 using Nocturne.API.Services.V4;
@@ -33,7 +34,7 @@ public class TreatmentDecomposerNotesTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new AuditContext(),
             tempBasal: tempBasalRepoMock.Object,
             stateSpans: stateSpanServiceMock.Object,
             foods: treatmentFoodServiceMock.Object,

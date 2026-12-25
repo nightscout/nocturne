@@ -136,21 +136,21 @@ public class OAuthTokenService : IOAuthTokenService
         if (authCode.ClientId != clientId)
         {
             _logger.LogWarning("Authorization code exchange failed: client_id mismatch");
-            return OAuthTokenResult.Fail("invalid_grant", "Client ID does not match.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Client ID does not match.");
         }
 
         // Verify redirect_uri matches
         if (authCode.RedirectUri != redirectUri)
         {
             _logger.LogWarning("Authorization code exchange failed: redirect_uri mismatch");
-            return OAuthTokenResult.Fail("invalid_grant", "Redirect URI does not match.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Redirect URI does not match.");
         }
 
         // Validate PKCE
         if (!PkceValidator.ValidateCodeChallenge(codeVerifier, authCode.CodeChallenge))
         {
             _logger.LogWarning("Authorization code exchange failed: PKCE validation failed");
-            return OAuthTokenResult.Fail("invalid_grant", "PKCE code_verifier validation failed.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "PKCE code_verifier validation failed.");
         }
 
         var subject = await _subjectService.GetSubjectByIdAsync(authCode.SubjectId);
@@ -224,7 +224,7 @@ public class OAuthTokenService : IOAuthTokenService
 
         if (oauthToken == null)
         {
-            return OAuthTokenResult.Fail("invalid_grant", "Refresh token is invalid.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Refresh token is invalid.");
         }
 
         if (oauthToken.IsRevoked)
@@ -238,7 +238,7 @@ public class OAuthTokenService : IOAuthTokenService
 
         if (UtcNow >= oauthToken.ExpiresAt)
         {
-            return OAuthTokenResult.Fail("invalid_grant", "Refresh token has expired.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Refresh token has expired.");
         }
 
         // Verify grant is still active
@@ -250,7 +250,7 @@ public class OAuthTokenService : IOAuthTokenService
         // Verify client_id if provided
         if (!string.IsNullOrEmpty(clientId) && oauthToken.Grant.ClientId != clientId)
         {
-            return OAuthTokenResult.Fail("invalid_grant", "Client ID does not match.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Client ID does not match.");
         }
 
         var grant = oauthToken.Grant;
@@ -332,31 +332,31 @@ public class OAuthTokenService : IOAuthTokenService
     }
 
     private static OAuthTokenResult RevokedTokenFailure() =>
-        OAuthTokenResult.Fail("invalid_grant", "Refresh token has been revoked.");
+        OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Refresh token has been revoked.");
 
     /// <summary>
     /// The answer to a refresh whose grant is revoked, and to one whose subject is not active, so
     /// the response does not say that the account exists.
     /// </summary>
     private static OAuthTokenResult RevokedGrantFailure() =>
-        OAuthTokenResult.Fail("invalid_grant", "Authorization grant has been revoked.");
+        OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Authorization grant has been revoked.");
 
     /// <summary>
     /// The answer to an unknown, expired or spent authorization code, and to one whose subject is
     /// not active, for the reason <see cref="RevokedGrantFailure"/> gives.
     /// </summary>
     private static OAuthTokenResult InvalidAuthorizationCodeFailure() =>
-        OAuthTokenResult.Fail("invalid_grant", "Authorization code is invalid.");
+        OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Authorization code is invalid.");
 
     /// <summary>
     /// The answer to an unknown or spent device code, and to one whose subject is not active, for
     /// the reason <see cref="RevokedGrantFailure"/> gives.
     /// </summary>
     private static OAuthTokenResult InvalidDeviceCodeFailure() =>
-        OAuthTokenResult.Fail("invalid_grant", "Device code is invalid.");
+        OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Device code is invalid.");
 
     private static OAuthTokenResult SubjectNotFoundFailure() =>
-        OAuthTokenResult.Fail("server_error", "Subject not found.");
+        OAuthTokenResult.Fail(OAuthErrorCode.ServerError, "Subject not found.");
 
     /// <summary>
     /// Refuses a token that is not redeemable. A reused or retired one also revokes the grant; one
@@ -491,13 +491,13 @@ public class OAuthTokenService : IOAuthTokenService
         if (entity.ClientId != clientId)
         {
             _logger.LogWarning("Device code exchange failed: client_id mismatch");
-            return OAuthTokenResult.Fail("invalid_grant", "Client ID does not match.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Client ID does not match.");
         }
 
         if (UtcNow >= entity.ExpiresAt)
         {
             _logger.LogWarning("Device code exchange failed: code expired");
-            return OAuthTokenResult.Fail("expired_token", "The device code has expired.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.ExpiredToken, "The device code has expired.");
         }
 
         if (entity.RedeemedAt != null)
@@ -509,7 +509,7 @@ public class OAuthTokenService : IOAuthTokenService
         if (entity.IsDenied)
         {
             _logger.LogWarning("Device code exchange failed: authorization denied");
-            return OAuthTokenResult.Fail("access_denied", "The authorization request was denied.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.AccessDenied, "The authorization request was denied.");
         }
 
         // Slow-down check per RFC 8628 Section 3.5
@@ -524,14 +524,14 @@ public class OAuthTokenService : IOAuthTokenService
                 clientId,
                 entity.Interval + 5
             );
-            return OAuthTokenResult.Fail("slow_down", "Polling too frequently. Increase interval.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.SlowDown, "Polling too frequently. Increase interval.");
         }
 
         await _tokens.RecordDevicePollAsync(entity.Id, UtcNow, ct);
 
         if (!entity.IsApproved || entity.GrantId == null)
         {
-            return OAuthTokenResult.Fail("authorization_pending", "The authorization request is still pending.");
+            return OAuthTokenResult.Fail(OAuthErrorCode.AuthorizationPending, "The authorization request is still pending.");
         }
 
         var grantInfo = await LoadGrantAsync(entity.GrantId.Value, ct);
@@ -543,7 +543,7 @@ public class OAuthTokenService : IOAuthTokenService
                 entity.GrantId
             );
             return await RefuseApprovedDeviceCodeAsync(
-                entity.Id, OAuthTokenResult.Fail("server_error", "Grant not found."), ct);
+                entity.Id, OAuthTokenResult.Fail(OAuthErrorCode.ServerError, "Grant not found."), ct);
         }
 
         var subject = await _subjectService.GetSubjectByIdAsync(grantInfo.SubjectId);

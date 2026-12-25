@@ -51,6 +51,7 @@ A rule stands once, in the comment on the code it is about. When you add one, wr
 - Translations: `src/Web/wuchale.shared.js`; vendored water-ui: `src/Web/pnpm-workspace.yaml` (`water-ui`)
 - Decimals: `src/Core/Nocturne.Core.Models/DecimalConversion.cs` (`DecimalConversion`), `src/Core/Nocturne.Core.Models/ScaledRounding.cs` (`ScaledRounding`)
 - Sign-in, sessions: `src/API/Nocturne.API/Services/Auth/SignInCompletion.cs` (`SignInCompletion`), `src/API/Nocturne.API/Services/Auth/PasskeyEnrolment.cs` (`PasskeyEnrolment`)
+- What a connector may read as a refused sign-in, a new sign-in setting or listener: `src/Connectors/Nocturne.Connectors.Core/Services/ConnectorSignInHold.cs` (`ConnectorSignInHold`)
 - Giving access, minting a credential: `src/API/Nocturne.API/Extensions/HttpContextExtensions.cs` (`CallerGrantCeiling`)
 - Opening a database context: `src/Infrastructure/Nocturne.Infrastructure.Data/Services/NocturneDbContextFactory.cs` (`INocturneDbContextFactory`)
 - Writes that must commit together: `src/Infrastructure/Nocturne.Infrastructure.Data/DbUnitOfWork.cs` (`DbUnitOfWork`)

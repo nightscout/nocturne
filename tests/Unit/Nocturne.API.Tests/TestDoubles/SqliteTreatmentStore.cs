@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -27,7 +28,7 @@ internal sealed class SqliteTreatmentStore : IDisposable
         Context = _db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(Context);
         var linker = Mock.Of<IDuplicateLinker>();
-        var audit = new SystemAuditContext();
+        var audit = new AuditContext { IsSystem = true };
         var basalRates = new Mock<IBasalRateResolver>();
         basalRates.Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns(async (long _, long _, CancellationToken _) =>
@@ -35,6 +36,13 @@ internal sealed class SqliteTreatmentStore : IDisposable
                 if (WhileSettling is { } act)
                     await act();
                 return (Func<long, double?>)(_ => null);
+            });
+        basalRates.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyList<long> times, CancellationToken _) =>
+            {
+                if (WhileSettling is { } act)
+                    await act();
+                return new double?[times.Count];
             });
         TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes);

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Migration;
@@ -59,7 +60,7 @@ public class ConnectorAddressReadersTests : IDisposable
             new OAuthGrantRepository(_dbContext.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
-            new TestAuditActor(),
+            new AuditContext(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],

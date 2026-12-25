@@ -471,7 +471,7 @@ public class PersonEditsTests : IDisposable
         (stored.Insulin, stored.EditedFields).Should().Be((3, null));
     }
 
-    /// <summary>The web app's forms do not send these fields, so an edit of another field clears them.</summary>
+    /// <summary>A client can leave these fields out, so its edit of another field clears them.</summary>
     [Fact]
     public async Task A_field_the_edit_left_out_is_not_the_persons_and_the_source_fills_it_again()
     {
@@ -514,7 +514,7 @@ public class PersonEditsTests : IDisposable
         (carbs.Carbs, carbs.UtcOffset, carbs.FatGrams, carbs.ProteinGrams).Should().Be((30, 60, 10, 12));
     }
 
-    /// <summary>What the treatments report sends: the browser's offset, and the server attributes an unattributed record.</summary>
+    /// <summary>A client can fill in its own offset, and the server attributes an unattributed record.</summary>
     [Fact]
     public async Task An_offset_and_a_device_an_edit_filled_in_are_not_the_persons()
     {
@@ -565,7 +565,7 @@ public class PersonEditsTests : IDisposable
         (await StoredAsync(_boluses)).EditedFields.Should().BeNull();
     }
 
-    /// <summary>The dashboard's dialog sends the insulin's name without its settings, and no fat or protein.</summary>
+    /// <summary>A client can send the insulin's name without its settings.</summary>
     [Theory]
     [InlineData(AuthType.SessionCookie, null)]
     [InlineData(AuthType.OAuthAccessToken, "grant")]
@@ -633,6 +633,27 @@ public class PersonEditsTests : IDisposable
         await WriteAsync(_boluses, Path.ById, edit);
 
         (await StoredAsync(_boluses)).EditedFields.Should().Equal("Insulin");
+    }
+
+    [Theory]
+    [InlineData(null, "Unknown", true)]
+    [InlineData("Unknown", "", true)]
+    [InlineData(null, "Fiasp", false)]
+    [InlineData("Fiasp", "Unknown", false)]
+    public async Task A_name_for_an_insulin_that_had_none_is_an_edit_of_it(string? type, string snapshotName, bool isEdit)
+    {
+        var unlinked = Insulin(Guid.Empty, 4) with { InsulinName = snapshotName };
+        ActAsTheConnector();
+        var bolus = Bolus();
+        (bolus.InsulinType, bolus.InsulinContext) = (type, unlinked);
+        await WriteAsync(_boluses, Path.SyncBatch, bolus);
+
+        ActAsAPerson();
+        var edit = Bolus();
+        (edit.InsulinType, edit.InsulinContext) = ("fiasp", unlinked);
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        (await StoredAsync(_boluses)).EditedFields.Should().BeEquivalentTo(isEdit ? ["InsulinType"] : null);
     }
 
     [Fact]

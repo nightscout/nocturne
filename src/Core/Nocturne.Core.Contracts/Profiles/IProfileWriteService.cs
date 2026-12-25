@@ -45,7 +45,6 @@ public interface IProfileWriteService
     /// with <paramref name="profile"/>, inserting it under <paramref name="id"/> when none is stored, through
     /// <see cref="V4.IProfileDecomposer.ReplaceBatchAsync"/>.
     /// </summary>
-    /// <param name="profile">Updated profile data</param>
     /// <returns>
     /// The saved profile with the document read back after it. A document sent with <c>isValid: false</c> is
     /// settled as a create settles it: the stored one is deleted, and the delete is published and announced.

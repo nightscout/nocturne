@@ -56,7 +56,10 @@ public static class SensorSessionInference
     /// </summary>
     public static readonly TimeSpan RecordedEventSlack = TimeSpan.FromHours(2);
 
-    /// <summary>The device events that mark a new sensor session.</summary>
+    /// <summary>
+    /// The device events that mark a new sensor session. A transmitter and sensor insert, which the
+    /// sensor age leaves out (<see cref="DeviceRenewals"/>), is one: inference must not add a second start beside it.
+    /// </summary>
     public static readonly IReadOnlyCollection<DeviceEventType> SessionEventTypes =
         [DeviceEventType.SensorStart, DeviceEventType.SensorChange, DeviceEventType.TransmitterSensorInsert];
 

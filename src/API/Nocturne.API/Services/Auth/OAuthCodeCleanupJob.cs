@@ -7,8 +7,8 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Auth;
 
 /// <summary>
-/// Removes a tenant's expired OAuth device and authorisation codes, and its OAuth clients nothing
-/// uses, to prevent database bloat.
+/// Removes a tenant's expired OAuth device codes, authorisation codes and refresh tokens, and its
+/// OAuth clients nothing uses, to prevent database bloat.
 /// </summary>
 /// <remarks>
 /// The <see cref="RetentionBuffer"/> provides a grace window for in-flight exchanges to complete
@@ -23,6 +23,8 @@ namespace Nocturne.API.Services.Auth;
 public class OAuthCodeCleanupJob(ILogger<OAuthCodeCleanupJob> logger) : IScheduledJob
 {
     internal const string JobName = "oauth-code-cleanup";
+
+    internal const int RefreshTokenBatchSize = 10_000;
 
     internal static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
@@ -47,17 +49,28 @@ public class OAuthCodeCleanupJob(ILogger<OAuthCodeCleanupJob> logger) : ISchedul
         var tenantId = run.RequiredTenant.TenantId;
         var now = run.StartedAt.UtcDateTime;
 
-        var codes = await run.Services.GetRequiredService<IOAuthTokenRepository>()
-            .DeleteExpiredCodesAsync(tenantId, now - RetentionBuffer, ct);
+        var cutoff = now - RetentionBuffer;
+        var tokens = run.Services.GetRequiredService<IOAuthTokenRepository>();
+
+        var (deviceCodes, authorizationCodes) = await tokens.DeleteExpiredCodesAsync(tenantId, cutoff, ct);
         var clients = await run.Services.GetRequiredService<IOAuthClientRepository>()
             .DeleteUnreferencedAsync(tenantId, now - UnusedClientRetention, ScalarAuthProvider.ScalarSoftwareId, ct);
 
-        if (codes.DeviceCodes > 0 || codes.AuthorizationCodes > 0 || clients > 0)
+        var refreshTokens = 0;
+        int batch;
+        do
+        {
+            batch = await tokens.DeleteExpiredRefreshTokensAsync(tenantId, cutoff, RefreshTokenBatchSize, ct);
+            refreshTokens += batch;
+        }
+        while (batch == RefreshTokenBatchSize);
+
+        if (deviceCodes > 0 || authorizationCodes > 0 || refreshTokens > 0 || clients > 0)
         {
             logger.LogInformation(
                 "OAuth code cleanup for tenant {TenantId}: removed {DeviceCodes} device codes, "
-                    + "{AuthCodes} authorization codes and {Clients} unused clients",
-                tenantId, codes.DeviceCodes, codes.AuthorizationCodes, clients);
+                    + "{AuthCodes} authorization codes, {RefreshTokens} refresh tokens and {Clients} unused clients",
+                tenantId, deviceCodes, authorizationCodes, refreshTokens, clients);
         }
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);

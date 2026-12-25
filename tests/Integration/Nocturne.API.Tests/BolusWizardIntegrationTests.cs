@@ -307,6 +307,116 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["_id"]!.GetValue<string>().Should().Be(MongoObjectId.FromGuid(calculation));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_wizard_whose_doses_a_person_deleted_is_served_without_carbs_until_one_is_restored(bool bolusFirst)
+    {
+        await UploadAsync(Wizard);
+        var bolus = await V4IdAsync("insulin/boluses");
+        var carbs = await V4IdAsync("nutrition/carbs");
+        string[] doses = ["insulin/boluses", "nutrition/carbs"];
+        foreach (var route in bolusFirst ? doses : doses.Reverse())
+            await DeleteV4Async(route);
+
+        foreach (var path in new[] { "/api/v1/treatments", "/api/v3/treatments" })
+        {
+            var left = (await ReadAsync(path)).Should().ContainSingle().Subject;
+            left["eventType"]!.GetValue<string>().Should().Be("Bolus Wizard");
+            (left["carbs"], left["insulin"]).Should().Be((null, null));
+            left["CR"]!.GetValue<double>().Should().Be(9);
+        }
+
+        (await CarbInputAsync()).Should().Be(10, "the calculation keeps what it was given");
+
+        await RestoreAsync($"nutrition/carbs/{carbs}");
+        (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["carbs"]!.GetValue<double>().Should().Be(10);
+        await RestoreAsync($"insulin/boluses/{bolus}");
+        BeTheUpload((await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject);
+
+        async Task RestoreAsync(string record) =>
+            (await AuthenticatedClient.PostAsync($"/api/v4/{record}/restore", null)).IsSuccessStatusCode.Should().BeTrue();
+    }
+
+    private async Task<JsonObject> PatchTheOneAsync(object patch)
+    {
+        var id = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject["_id"];
+        var response = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{id}", patch);
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        return (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+    }
+
+    private async Task<double?> CarbInputAsync()
+    {
+        var calculation = (await AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v4/insulin/calculations")).GetProperty("data")[0];
+        return calculation.TryGetProperty("carbInput", out var input) && input.ValueKind == JsonValueKind.Number ? input.GetDouble() : null;
+    }
+
+    [Fact]
+    public async Task A_wizard_that_lost_only_its_insulin_keeps_its_carbs_through_an_edit()
+    {
+        await UploadAsync(Wizard);
+        await DeleteV4Async("insulin/boluses");
+
+        (await PatchTheOneAsync(new { notes = "x" }))["carbs"]!.GetValue<double>().Should().Be(10);
+        (await PatchTheOneAsync(new { carbs = 15 }))["carbs"]!.GetValue<double>().Should().Be(15);
+    }
+
+    [Fact]
+    public async Task Carbs_given_to_a_wizard_after_its_doses_were_deleted_are_served_and_an_edit_of_its_notes_gives_it_none()
+    {
+        await UploadAsync(Wizard);
+        await DeleteV4Async("insulin/boluses");
+        await DeleteV4Async("nutrition/carbs");
+
+        (await PatchTheOneAsync(new { notes = "x" }))["carbs"].Should().BeNull();
+        (await CarbInputAsync()).Should().Be(10);
+        (await PatchTheOneAsync(new { carbs = 15 }))["carbs"]!.GetValue<double>().Should().Be(15);
+        (await PatchTheOneAsync(new { notes = "y" }))["carbs"]!.GetValue<double>().Should().Be(15);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(12)]
+    public async Task A_wizard_sent_again_after_its_doses_were_deleted_stays_without_carbs(int carbs)
+    {
+        await UploadAsync(Wizard);
+        await DeleteV4Async("insulin/boluses");
+        await DeleteV4Async("nutrition/carbs");
+
+        await UploadAsync(new { _id = Id, eventType = "Bolus Wizard", insulin = 1.1, carbs, CR = 9, created_at = Iso(At) });
+
+        var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        (served["carbs"], served["insulin"]).Should().Be((null, null));
+    }
+
+    [Fact]
+    public async Task A_pump_connectors_calculation_loses_the_carbs_a_person_deleted()
+    {
+        await StorePumpMealAsync("pump_bolus_1", "pump_carbs_1", "pump_calc_1");
+        await DeleteV4Async("insulin/boluses");
+        await DeleteV4Async("nutrition/carbs");
+
+        foreach (var path in new[] { "/api/v1/treatments", "/api/v3/treatments" })
+        {
+            var served = (await ReadAsync(path)).Should().ContainSingle().Subject;
+            served["carbs"].Should().BeNull();
+            served["CR"]!.GetValue<double>().Should().Be(12);
+        }
+    }
+
+    [Fact]
+    public async Task A_wizard_an_app_changes_to_one_without_insulin_keeps_the_carbs_it_sends()
+    {
+        await UploadAsync(Wizard);
+
+        await UploadAsync(new { _id = Id, eventType = "Bolus Wizard", carbs = 15, created_at = Iso(At) });
+
+        var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        served["insulin"].Should().BeNull();
+        served["carbs"]!.GetValue<double>().Should().Be(15);
+    }
+
     [Fact]
     public async Task A_client_that_follows_history_holds_the_carbs_once_after_the_doses_are_deleted_and_restored()
     {
@@ -320,6 +430,7 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         await DeleteV4Async("insulin/boluses");
         await DeleteV4Async("nutrition/carbs");
         await SyncAsync();
+        held.Values.Should().Equal(0);
         (await AuthenticatedClient.PostAsync($"/api/v4/insulin/boluses/{bolus}/restore", null)).IsSuccessStatusCode.Should().BeTrue();
         (await AuthenticatedClient.PostAsync($"/api/v4/nutrition/carbs/{carbs}/restore", null)).IsSuccessStatusCode.Should().BeTrue();
         await SyncAsync();
@@ -349,12 +460,7 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         (await AuthenticatedClient.GetStringAsync("/api/v4/observations/bg-checks")).Should().Contain("100").And.NotContain("boluscalc");
     }
 
-    /// <summary>Tandem keys each record apart, MyLife all of them by the one event.</summary>
-    [Theory]
-    [InlineData("pump_bolus_1", "pump_carbs_1", "pump_calc_1")]
-    [InlineData("pump_1", "pump_1", "pump_1")]
-    public async Task A_pump_connectors_calculation_is_served_with_its_meal_under_the_meals_own_type(
-        string bolusId, string carbsId, string calculationId)
+    private async Task StorePumpMealAsync(string bolusId, string carbsId, string calculationId)
     {
         var correlation = Guid.CreateVersion7();
         var at = At.UtcDateTime;
@@ -367,6 +473,16 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
             return await services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
                 new BolusCalculation { Timestamp = at, CarbInput = 30, CarbRatio = 12, CorrelationId = correlation, LegacyId = calculationId, DataSource = "tandem" }, WriteOrigin.Backfill);
         });
+    }
+
+    /// <summary>Tandem keys each record apart, MyLife all of them by the one event.</summary>
+    [Theory]
+    [InlineData("pump_bolus_1", "pump_carbs_1", "pump_calc_1")]
+    [InlineData("pump_1", "pump_1", "pump_1")]
+    public async Task A_pump_connectors_calculation_is_served_with_its_meal_under_the_meals_own_type(
+        string bolusId, string carbsId, string calculationId)
+    {
+        await StorePumpMealAsync(bolusId, carbsId, calculationId);
 
         var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
         served["eventType"]!.GetValue<string>().Should().Be("Meal Bolus");

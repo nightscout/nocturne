@@ -56,13 +56,18 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         new("totalBolus", "Bolus", ReportFieldKind.Number, "U", "The day's bolus insulin, the algorithm's included.", Scope.TreatmentsRead, ChartColor.InsulinBolus, Aggregate: ReportAggregate.Sum),
         new("totalBasal", "Basal", ReportFieldKind.Number, "U", "The day's basal insulin.", Scope.TreatmentsRead, ChartColor.InsulinBasal, Aggregate: ReportAggregate.Sum),
         GlucoseStatisticsDataset.BasalEstimatedField,
+        GlucoseStatisticsDataset.BasalScheduleMissingField with { Aggregate = ReportAggregate.Sum },
         new("totalCarbs", "Carbs", ReportFieldKind.Number, "g", "The day's carbs.", Scope.TreatmentsRead, ChartColor.Carbs, Aggregate: ReportAggregate.Sum),
         new("partial", "Partial day", ReportFieldKind.Category, null,
             "true for a day that starts before the last 24 hours a history-limited token reads: its row covers only part of the day."),
     ];
 
     /// <summary>The fields read from insulin and carb records.</summary>
-    internal static readonly IReadOnlyList<string> TreatmentFields = ["totalInsulin", "totalBolus", "totalBasal", GlucoseStatisticsDataset.BasalEstimatedField.Name, "totalCarbs"];
+    internal static readonly IReadOnlyList<string> TreatmentFields =
+    [
+        "totalInsulin", "totalBolus", "totalBasal", GlucoseStatisticsDataset.BasalEstimatedField.Name,
+        GlucoseStatisticsDataset.BasalScheduleMissingField.Name, "totalCarbs",
+    ];
 
     public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
@@ -143,6 +148,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
                 row["totalBolus"] = ScaledRounding.Round(d.TotalBolus, 1);
                 row["totalBasal"] = ScaledRounding.Round(d.TotalBasal, 1);
                 row[GlucoseStatisticsDataset.BasalEstimatedField.Name] = d.IsBasalEstimated;
+                row[GlucoseStatisticsDataset.BasalScheduleMissingField.Name] = d.BasalScheduleMissingHours;
                 row["totalCarbs"] = ScaledRounding.Round(d.TotalCarbs, 0);
             }
             return (IReadOnlyDictionary<string, object?>)row;
@@ -288,6 +294,11 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
             lines.Add(Equals(least["totalInsulin"], most["totalInsulin"])
                 ? $"Insulin by day: {N(most["totalInsulin"], "0.#")} U on every day."
                 : $"Insulin by day: from {N(least["totalInsulin"], "0.#")} U on {least["date"]} to {N(most["totalInsulin"], "0.#")} U on {most["date"]}.");
+            var missing = rows.Select(r => r.GetValueOrDefault(GlucoseStatisticsDataset.BasalScheduleMissingField.Name))
+                .OfType<double>().Where(hours => hours > 0).ToList();
+            if (missing.Count > 0)
+                lines.Add(GlucoseStatisticsDataset.ScheduleMissingNote(
+                    missing.Sum(), $" over {ReportFacts.Plural(missing.Count, "day")}").TrimStart());
             lines.Add($"Most carbs: {N(carbs["totalCarbs"], "0")} g on {carbs["date"]}.");
         }
 

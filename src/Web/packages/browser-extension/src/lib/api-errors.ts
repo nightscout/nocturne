@@ -12,7 +12,10 @@ export interface ServerError {
 
 export function serverError(error: unknown): ServerError | null {
   if (ApiException.isApiException(error)) {
-    return { status: error.status, body: isRecord(error.result) ? error.result : parseBody(error.response) };
+    return {
+      status: error.status,
+      body: isRecord(error.result) ? error.result : parseBody(error.response),
+    };
   }
   if (error instanceof Error || !isRecord(error)) return null;
   return { status: typeof error.status === "number" ? error.status : null, body: error };

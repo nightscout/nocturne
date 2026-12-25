@@ -75,11 +75,9 @@ public class LibreLinkAuthTokenProvider(
 
                 if (IsLockedOutResponse(responseContent))
                 {
-                    _logger.LogWarning(
-                        "LibreLinkUp locked (429), backing off for 5 minutes"
-                    );
-                    await Task.Delay(TimeSpan.FromMinutes(5), cancellationToken);
-                    return (null, true);
+                    _logger.LogError("LibreLinkUp locked the account after repeated refused sign-ins");
+                    RecordLoginAnswer(ConnectorSyncReason.SignInAccountLocked);
+                    return (null, false);
                 }
 
                 var loginResponse = JsonSerializer.Deserialize<LibreLoginResponse>(
@@ -101,6 +99,16 @@ public class LibreLinkAuthTokenProvider(
                     RecordLoginAnswer(ConnectorSyncReason.SignInAccountActionRequired);
                     _logger.LogError(
                         "LibreLinkUp authentication failed: the account must accept updated terms in the LibreLinkUp app");
+                    return (null, false);
+                }
+
+                if (loginResponse?.Data?.Redirect == true)
+                {
+                    RecordLoginAnswer(ConnectorSyncReason.SignInWrongServer);
+                    _logger.LogError(
+                        "LibreLinkUp authentication failed: the account is not in region {Region}, LibreLinkUp names {AccountRegion}",
+                        config.Region,
+                        loginResponse.Data.Region);
                     return (null, false);
                 }
 
@@ -162,6 +170,15 @@ public class LibreLinkAuthTokenProvider(
     private class LibreLoginData
     {
         public LibreAuthTicket? AuthTicket { get; set; }
+
+        /// <summary>
+        ///     Set, with no ticket and as HTTP 200, when the account lives on the server of another region
+        ///     (<c>{"status":0,"data":{"redirect":true,"region":"us"}}</c>).
+        /// </summary>
+        public bool? Redirect { get; set; }
+
+        /// <summary>The region <see cref="Redirect"/> names.</summary>
+        public string? Region { get; set; }
     }
 
     private class LibreAuthTicket

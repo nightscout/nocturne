@@ -23,8 +23,10 @@ public static class StarterAlertRules
 
     public static StarterAlert Of(StarterAlertKind kind) => Alerts[kind];
 
-    /// <param name="mgdl">The level in mg/dL; ignored for a kind that is not a glucose threshold.</param>
-    /// <param name="channels">Where the rule's alerts go.</param>
+    /// <summary>
+    /// The rule <paramref name="kind"/> makes, whose alerts go to <paramref name="channels"/>. <paramref name="mgdl"/> is the
+    /// level in mg/dL; it is ignored for a kind that is not a glucose threshold.
+    /// </summary>
     public static NewAlertRule Build(
         StarterAlertKind kind,
         decimal mgdl,

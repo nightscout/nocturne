@@ -17,6 +17,7 @@ namespace Nocturne.Connectors.Tidepool.Configurations;
     Manufacturer = null, Relay = true,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
+    RefusalIsUnproven = true,
     DefaultActiveThresholdMinutes = 180,
     DefaultStaleThresholdMinutes = 360,
     SupportedDataTypes = [

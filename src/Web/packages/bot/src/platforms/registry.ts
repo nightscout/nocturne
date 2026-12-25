@@ -8,7 +8,13 @@ import type { ChannelKind, PlatformCredentials, PlatformModule } from "./platfor
 import type { RelayChatConnection } from "../adapters/relay-discord.js";
 
 /** Every platform the bot can run on. */
-export const PLATFORMS = [discord, slack, telegram, whatsapp, resend] as const satisfies readonly PlatformModule[];
+export const PLATFORMS = [
+  discord,
+  slack,
+  telegram,
+  whatsapp,
+  resend,
+] as const satisfies readonly PlatformModule[];
 
 export type PlatformName = (typeof PLATFORMS)[number]["name"];
 
@@ -21,12 +27,16 @@ export interface RelaySetting {
  * Per platform: its credentials, `true` to read them from the environment, the relay connection it
  * goes through, or `false` when off.
  */
-export type PlatformSettings = Partial<Record<PlatformName, PlatformCredentials | RelaySetting | boolean>>;
+export type PlatformSettings = Partial<
+  Record<PlatformName, PlatformCredentials | RelaySetting | boolean>
+>;
 
 /** The platforms Nocturne Relay offers this instance, by name, with the connection to each. */
 export type RelayOffers = Partial<Record<PlatformName, RelayChatConnection>>;
 
-export function isRelaySetting(setting: PlatformCredentials | RelaySetting | boolean | undefined): setting is RelaySetting {
+export function isRelaySetting(
+  setting: PlatformCredentials | RelaySetting | boolean | undefined
+): setting is RelaySetting {
   return typeof setting === "object" && "relay" in setting;
 }
 
@@ -34,8 +44,8 @@ const BY_NAME = new Map<string, PlatformModule>(PLATFORMS.map((p) => [p.name, p]
 
 const CHANNEL_TARGETS = new Map<string, { platform: PlatformModule; kind: ChannelKind }>(
   PLATFORMS.flatMap((platform: PlatformModule) =>
-    Object.entries(platform.channelTypes).map(([type, kind]) => [type, { platform, kind }] as const),
-  ),
+    Object.entries(platform.channelTypes).map(([type, kind]) => [type, { platform, kind }] as const)
+  )
 );
 
 export function platformModule(name: string): PlatformModule | undefined {
@@ -52,7 +62,9 @@ export function defaultLinkSetting(name: string): string | null {
 }
 
 /** The platform an alert channel type is delivered on, and how it is addressed there. */
-export function channelTarget(channelType: string): { platform: PlatformModule; kind: ChannelKind } | undefined {
+export function channelTarget(
+  channelType: string
+): { platform: PlatformModule; kind: ChannelKind } | undefined {
   return CHANNEL_TARGETS.get(channelType);
 }
 
@@ -66,7 +78,7 @@ export function channelTarget(channelType: string): { platform: PlatformModule; 
 export function resolvePlatforms(
   stored: readonly StoredPlatformSettings[] | null,
   env: NodeJS.ProcessEnv = process.env,
-  relay: RelayOffers = {},
+  relay: RelayOffers = {}
 ): PlatformSettings {
   const settings: PlatformSettings = {};
   for (const platform of PLATFORMS) {
@@ -75,7 +87,9 @@ export function resolvePlatforms(
     settings[platform.name] = entry
       ? !!entry.enabled && platform.fromSettings(entry.fields ?? {}, env)
       : platform.configuredInEnvironment(env) ||
-        (stored !== null && offer !== undefined && "createRelayAdapter" in platform && { relay: offer });
+        (stored !== null &&
+          offer !== undefined &&
+          "createRelayAdapter" in platform && { relay: offer });
   }
   return settings;
 }

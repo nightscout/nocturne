@@ -35,9 +35,9 @@
   --weekday-sat: #d55e00;
 
   /* Sensor-integrity cluster confidence (noise detection annotation bands) */
-  --cluster-low: oklch(0.78 0.12 90);     /* muted amber */
+  --cluster-low: oklch(0.78 0.12 90); /* muted amber */
   --cluster-medium: oklch(0.646 0.222 41.116); /* orange, == --glucose-low */
-  --cluster-high: oklch(0.577 0.245 27.325);   /* red, == --status-critical */
+  --cluster-high: oklch(0.577 0.245 27.325); /* red, == --status-critical */
 
   /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
   --bias-high: #3b7fd1;
@@ -62,11 +62,11 @@
   --severity-info-foreground: oklch(0.985 0.002 247.839);
 
   /* Glycemia Risk Index (GRI) Zones */
-  --gri-zone-a: oklch(0.72 0.17 145);   /* Green - best glycemia */
-  --gri-zone-b: oklch(0.78 0.15 120);   /* Yellow-green */
-  --gri-zone-c: oklch(0.80 0.16 90);    /* Yellow */
-  --gri-zone-d: oklch(0.70 0.17 55);    /* Orange */
-  --gri-zone-e: oklch(0.60 0.20 25);    /* Red - worst glycemia */
+  --gri-zone-a: oklch(0.72 0.17 145); /* Green - best glycemia */
+  --gri-zone-b: oklch(0.78 0.15 120); /* Yellow-green */
+  --gri-zone-c: oklch(0.8 0.16 90); /* Yellow */
+  --gri-zone-d: oklch(0.7 0.17 55); /* Orange */
+  --gri-zone-e: oklch(0.6 0.2 25); /* Red - worst glycemia */
 
   /* Data Exclusion - semi-transparent overlays for excluded data regions */
   --data-exclusion-compression-low: rgba(255, 165, 0, 0.15); /* Orange tint for compression lows */
@@ -125,57 +125,57 @@
 }
 
 @media not print {
-.dark {
-  /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
-  --bias-high: #5b97e0;
-  --bias-low: #e0665a;
-  --weekday-wed: #ff9a00;
-  --weekday-thu: #f0e442;
-  --weekday-fri: #ec7892;
-  --glucose-heatmap-1: #ffffff;
-  --severity-urgent: oklch(0.704 0.191 22.216);
-  --severity-urgent-foreground: oklch(0.21 0.034 264.665);
-  --severity-hazard: oklch(0.75 0.183 55.934);
-  --severity-hazard-foreground: oklch(0.21 0.034 264.665);
-  --severity-warn: oklch(0.852 0.199 91.936);
-  --severity-warn-foreground: oklch(0.21 0.034 264.665);
-  --severity-info: oklch(0.707 0.165 254.624);
-  --severity-info-foreground: oklch(0.21 0.034 264.665);
-  --glucose-heatmap-outside: oklch(0.53 0.06 300);
-  /* Data Exclusion - Dark Mode - slightly higher opacity for visibility on dark backgrounds */
-  --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
-  --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);
+  .dark {
+    /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
+    --bias-high: #5b97e0;
+    --bias-low: #e0665a;
+    --weekday-wed: #ff9a00;
+    --weekday-thu: #f0e442;
+    --weekday-fri: #ec7892;
+    --glucose-heatmap-1: #ffffff;
+    --severity-urgent: oklch(0.704 0.191 22.216);
+    --severity-urgent-foreground: oklch(0.21 0.034 264.665);
+    --severity-hazard: oklch(0.75 0.183 55.934);
+    --severity-hazard-foreground: oklch(0.21 0.034 264.665);
+    --severity-warn: oklch(0.852 0.199 91.936);
+    --severity-warn-foreground: oklch(0.21 0.034 264.665);
+    --severity-info: oklch(0.707 0.165 254.624);
+    --severity-info-foreground: oklch(0.21 0.034 264.665);
+    --glucose-heatmap-outside: oklch(0.53 0.06 300);
+    /* Data Exclusion - Dark Mode - slightly higher opacity for visibility on dark backgrounds */
+    --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
+    --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);
 
-  /* eHbA1c reference zone bands - Dark Mode - brighter and more saturated; the light-mode
+    /* eHbA1c reference zone bands - Dark Mode - brighter and more saturated; the light-mode
      alpha and lightness read as flat/muddy against a dark card background */
-  --ehba1c-zone-healthy: oklch(0.78 0.19 145 / 26%);
-  --ehba1c-zone-target: oklch(0.82 0.17 120 / 28%);
-  --ehba1c-zone-high: oklch(0.76 0.2 55 / 32%);
-  --ehba1c-zone-very-high: oklch(0.68 0.24 25 / 34%);
+    --ehba1c-zone-healthy: oklch(0.78 0.19 145 / 26%);
+    --ehba1c-zone-target: oklch(0.82 0.17 120 / 28%);
+    --ehba1c-zone-high: oklch(0.76 0.2 55 / 32%);
+    --ehba1c-zone-very-high: oklch(0.68 0.24 25 / 34%);
 
-  /* eHbA1c trend line - Dark Mode - a brighter, more saturated pop of the same hue */
-  --ehba1c-line: oklch(0.78 0.19 300);
+    /* eHbA1c trend line - Dark Mode - a brighter, more saturated pop of the same hue */
+    --ehba1c-line: oklch(0.78 0.19 300);
 
-  --entry-bolus: oklch(0.707 0.165 254.624);
-  --entry-basal: oklch(0.8 0.1 248.6);
-  --entry-basal-injection: var(--entry-basal);
-  --entry-carbs: oklch(0.769 0.188 70.08);
-  --entry-bg-check: oklch(0.704 0.191 22.216);
-  --entry-device-event: oklch(0.76 0.15 320);
+    --entry-bolus: oklch(0.707 0.165 254.624);
+    --entry-basal: oklch(0.8 0.1 248.6);
+    --entry-basal-injection: var(--entry-basal);
+    --entry-carbs: oklch(0.769 0.188 70.08);
+    --entry-bg-check: oklch(0.704 0.191 22.216);
+    --entry-device-event: oklch(0.76 0.15 320);
 
-  --glucose-very-low-text: oklch(from var(--glucose-very-low) max(l, 0.7) c h);
-  --glucose-low-text: oklch(from var(--glucose-low) max(l, 0.76) c h);
-  --glucose-in-range-text: oklch(from var(--glucose-in-range) max(l, 0.7) c h);
-  --glucose-high-text: oklch(from var(--glucose-high) max(l, 0.76) c h);
-  --glucose-very-high-text: oklch(from var(--glucose-very-high) max(l, 0.7) c h);
+    --glucose-very-low-text: oklch(from var(--glucose-very-low) max(l, 0.7) c h);
+    --glucose-low-text: oklch(from var(--glucose-low) max(l, 0.76) c h);
+    --glucose-in-range-text: oklch(from var(--glucose-in-range) max(l, 0.7) c h);
+    --glucose-high-text: oklch(from var(--glucose-high) max(l, 0.76) c h);
+    --glucose-very-high-text: oklch(from var(--glucose-very-high) max(l, 0.7) c h);
 
-  --demo: oklch(0.714 0.203 305.504);
+    --demo: oklch(0.714 0.203 305.504);
 
-  --report-overview: oklch(0.809 0.105 251.813);
-  --report-patterns: oklch(0.811 0.111 293.571);
-  --report-lifestyle: oklch(0.845 0.143 164.978);
-  --report-treatment: oklch(0.879 0.169 91.605);
-}
+    --report-overview: oklch(0.809 0.105 251.813);
+    --report-patterns: oklch(0.811 0.111 293.571);
+    --report-lifestyle: oklch(0.845 0.143 164.978);
+    --report-treatment: oklch(0.879 0.169 91.605);
+  }
 }
 
 /* Tailwind theme integration */

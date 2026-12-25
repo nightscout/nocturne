@@ -44,27 +44,37 @@ namespace Nocturne.API.Services.V4;
 /// suspend with no span to end it, as when a person deleted that span, it ends at the first stored resume after it, if
 /// that is sooner (<see cref="IPumpTransitionRecords.StoredResumeOf"/>). It stays open when its upload also sends again
 /// a suspend dated between the two whose span was deleted, and the record after that one is another such suspend.</para>
-/// <para>A status that repeats the state before it is no transition, so a suspension that a late status, or one whose
+/// <para>A status that repeats the state before it is no transition, but for one after a suspension that expired
+/// (<see cref="ExpiredSuspensions"/>), so a suspension that a late status, or one whose
 /// pump clock jumped, opens past the resumes sent after it has no resume left to end it. Once the newest two
 /// statuses say delivering, the delivering statuses sent since end it (<see cref="EndContradictedAsync"/>).</para>
 /// <para>A status that does not say whether the pump is suspended says nothing: it opens and ends no suspension, and
-/// each status is compared with the newest before it that says, whichever device sent either. So a suspension whose app
-/// stopped, while another app sends statuses that do not say, stays open for <see cref="Expiry"/>. The first such status
-/// after that ends it (<see cref="ReportedSuspensions"/>), at the first status after the last that said suspended or
-/// sooner (<see cref="PumpModeSpanClock"/>). A status with no pump part is not stored and does not count.
-/// While the span is open the basal pill, insulin on board and <c>pump_suspended</c> read it as suspended for as long as
+/// each status is compared with the newest before it that says, whichever device sent either.</para>
+/// <para>A suspension no status confirmed for longer than <see cref="Expiry"/> has expired
+/// (<see cref="ReportedSuspensions"/>): nobody knows when the pump resumed. The first status after that ends it, whatever
+/// it says, at the first status after the last that said suspended or sooner (<see cref="PumpModeSpanClock"/>). One that
+/// says suspended then opens a new suspension, and one that says delivering ends only what another kind of record
+/// opened since. A suspension that statuses confirmed with no such gap keeps its length, and one after a shorter gap ends
+/// at the status that says delivering. A status with no pump part is not stored and does not count.</para>
+/// <para>While the span is open the basal pill, insulin on board and <c>pump_suspended</c> read it as suspended for as long as
 /// <see cref="PumpSuspensions"/> lets an open one, which a delivery ends sooner; <c>pump_suspended</c> also needs a recent
 /// pump status, from any app. Once it expired they read the pump as delivering, and the time after its end as
 /// delivered. Where no delivery was recorded and that end is before the one they gave the open span, that raises insulin
 /// on board once, by the scheduled basal withheld between the two that still acts, and a report over that day counts
 /// it. If the pump was in fact suspended for longer, insulin on board, the day's basal and its total dose are too
-/// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one. A status that says delivering then adds nothing,
-/// and one that says suspended opens a new suspension. When no status at all comes, nothing expires, and the next that
-/// says delivering ends the suspension at its own time, however late.</para>
+/// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one. A
+/// delivery recorded during the suspension ends it for them, before and after it expired
+/// (<see cref="PumpSuspensions.ResumedBy"/>).</para>
+/// <para>A status that says delivering after a gap of <see cref="Expiry"/> or less can lower insulin on board, since the
+/// suspension it closes keeps that end: when a delivery recorded in the gap ended the open one for those readers, and with
+/// none when it ends more than <see cref="Expiry"/> after its start, where they stop reading an open one. Suspended at 0
+/// and 20 and delivering at 44 hours reads as suspended to 24 before the last status, and to 44 after it.</para>
+/// <para>A status that arrives after the suspension expired can still say more of it (<see cref="ExpiredSuspensions"/>):
+/// one that says delivering cuts it, and one that says suspended opens a new suspension, unless the end counts it.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
 {
-    /// <summary>How long a suspension of a status holds while the statuses after it do not say: as long as an open one is read.</summary>
+    /// <summary>How long a suspension holds with no status that confirms it: as long as an open one is read.</summary>
     public static readonly TimeSpan Expiry = TempBasal.MaxDuration;
 
     private static readonly string Suspended = PumpModeState.Suspended.ToString();
@@ -199,7 +209,7 @@ internal sealed class PumpSuspensionFold
             spanDeleted ?? inCuts.SpanDeleted, priorCorrected, records.StoredResumeOf, inCuts.Moved.Concat(moved));
     }
 
-    private static bool IsInside(PumpTransition transition, StateSpan span) =>
+    public static bool IsInside(PumpTransition transition, StateSpan span) =>
         span.StartTimestamp < transition.At && span.EndTimestamp > transition.At;
 
     /// <summary>
@@ -245,17 +255,30 @@ internal sealed class PumpSuspensionFold
     }
 
     /// <summary>Folds one transition, the next in order.</summary>
-    public Folded Fold(PumpTransition transition) => transition switch
+    public Folded Fold(PumpTransition transition)
     {
-        PumpTransition.Suspend suspend => Fold(suspend),
-        PumpTransition.Resume resume => Fold(resume),
-        _ => throw new ArgumentOutOfRangeException(nameof(transition), transition.GetType(), null),
-    };
+        var folded = transition switch
+        {
+            PumpTransition.Suspend suspend => Fold(suspend),
+            PumpTransition.Resume resume => Fold(resume),
+            _ => throw new ArgumentOutOfRangeException(nameof(transition), transition.GetType(), null),
+        };
+        if (transition is PumpTransition.Resume { Clock.SuspendedAt: not null })
+        {
+            foreach (var span in folded.Ended.Append(folded.Opened).OfType<StateSpan>().Where(s => s.EndTimestamp > s.StartTimestamp))
+                span.MarkExpired();
+        }
+
+        return folded;
+    }
 
     private Folded Fold(PumpTransition.Suspend suspend)
     {
         var transition = suspend.Clock;
         if (suspend.OnlyInsideACut && _ends.CarriedEnd(transition.At) is null)
+            return new(suspend, []);
+        if (suspend.AfterExpiry is { } expired
+            && ExpiredSuspensions.LatestBefore(transition, _pumpModes, _openerOf)?.EndTimestamp != expired)
             return new(suspend, []);
 
         // Writing a span its suspend already opened again would reopen a suspension a later resume ended.
@@ -362,8 +385,9 @@ internal sealed class PumpSuspensionFold
         // One ended at its own start was overtaken, not resumed.
         var resumed = ended.Any(s => s.EndTimestamp > s.StartTimestamp);
 
+        // An expiry at the status that opens the next suspension still ends one the store ends there, at its limit.
         DateTime? EndAt(StateSpan s) =>
-            PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && _ends.OpenAt(s, at)
+            PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && _ends.OpenAt(s, transition.Limit(s, at))
                 && PumpModeSpanClock.ReachedAgain(s, at, endedHere)
                 ? PumpModeSpanClock.EndAt(s, transition, _openerOf(s))
                 : null;
@@ -416,10 +440,13 @@ internal sealed class PumpSuspensionFold
     /// </remarks>
     /// <param name="newest">The pairs of the run of delivering statuses that ends at the newest one stored.</param>
     /// <param name="sentSince">Reads the pairs sent from a time on, oldest first.</param>
-    /// <param name="replacedEnd">The end of the row a rebuild replaces the span of, which stays when it is sooner.</param>
+    /// <param name="replacedEnd">
+    /// The end of the row a rebuild replaces the span of, which stays when it is sooner, and whether that row expired
+    /// there (<see cref="StateSpanMetadataExtensions.EndedByExpiry"/>), which the span then did too.
+    /// </param>
     public async Task<IReadOnlyList<StateSpan>> EndContradictedAsync(
         IReadOnlyList<RepeatedDelivery> newest, Func<DateTime, IAsyncEnumerable<RepeatedDelivery>> sentSince,
-        Func<StateSpan, Task<DateTime?>> replacedEnd)
+        Func<StateSpan, Task<(DateTime End, bool Expired)?>> replacedEnd)
     {
         var ended = new List<StateSpan>();
         while (_pumpModes.Where(s => newest.Any(p => ContradictedAt(s, p) is not null)).MaxBy(s => s.StartTimestamp) is { } open)
@@ -439,9 +466,12 @@ internal sealed class PumpSuspensionFold
 
             // The read gives none only when another upload changed the stored statuses after the newest were read.
             var end = read ?? newest.Select(p => ContradictedAt(open, p)).OfType<DateTime>().Min();
-            if (await replacedEnd(open) is { } replaced && replaced >= open.StartTimestamp && replaced < end)
-                end = replaced;
+            var expired = false;
+            if (await replacedEnd(open) is { } replaced && replaced.End >= open.StartTimestamp && replaced.End < end)
+                (end, expired) = replaced;
             End(open, end);
+            if (expired)
+                open.MarkExpired();
             ended.Add(open);
         }
 

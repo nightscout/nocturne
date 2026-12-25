@@ -1,10 +1,13 @@
-import { Node, mergeAttributes, type Editor } from '@tiptap/core';
-import { parseComponentProps } from './svelte-component-svx.ts';
-import { registerComponentActions, ComponentIcon } from '../../lib/components/edra/extensions/slash-command/groups.ts';
+import { Node, mergeAttributes, type Editor } from "@tiptap/core";
+import { parseComponentProps } from "./svelte-component-svx.ts";
+import {
+  registerComponentActions,
+  ComponentIcon,
+} from "../../lib/components/edra/extensions/slash-command/groups.ts";
 
-export { parseComponentProps } from './svelte-component-svx.ts';
+export { parseComponentProps } from "./svelte-component-svx.ts";
 
-declare module '@tiptap/core' {
+declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     svelteComponent: {
       insertSvelteComponent: (name: string, props?: Record<string, string>) => ReturnType;
@@ -34,18 +37,18 @@ export const SvelteComponentExtension = (components: ComponentDefinition[]) => {
       onClick: (editor: Editor) => {
         editor.commands.insertSvelteComponent(comp.name, comp.defaultProps);
       },
-    })),
+    }))
   );
 
   return Node.create({
-    name: 'svelteComponent',
-    group: 'block',
+    name: "svelteComponent",
+    group: "block",
     atom: true,
 
     addAttributes() {
       return {
-        componentName: { default: '' },
-        props: { default: '{}' },
+        componentName: { default: "" },
+        props: { default: "{}" },
       };
     },
 
@@ -55,7 +58,7 @@ export const SvelteComponentExtension = (components: ComponentDefinition[]) => {
         getAttrs: (dom: HTMLElement) => {
           const props: Record<string, string> = {};
           for (const attr of dom.attributes) {
-            if (attr.name !== 'data-component') {
+            if (attr.name !== "data-component") {
               props[attr.name] = attr.value;
             }
           }
@@ -69,14 +72,14 @@ export const SvelteComponentExtension = (components: ComponentDefinition[]) => {
       const props = parseComponentProps(propsJson);
       const propsDisplay = Object.entries(props)
         .map(([k, v]) => `${k}="${v}"`)
-        .join(' ');
+        .join(" ");
       const label = propsDisplay ? `<${componentName} ${propsDisplay} />` : `<${componentName} />`;
       return [
-        'div',
+        "div",
         mergeAttributes(rest, {
-          'data-svelte-component': componentName,
-          'data-component-props': propsJson,
-          class: 'svelte-component-block',
+          "data-svelte-component": componentName,
+          "data-component-props": propsJson,
+          class: "svelte-component-block",
         }),
         label,
       ];
@@ -100,7 +103,7 @@ export const SvelteComponentExtension = (components: ComponentDefinition[]) => {
           ({ tr, state }) => {
             const { selection } = state;
             const node = state.doc.nodeAt(selection.from);
-            if (node?.type.name !== 'svelteComponent') return false;
+            if (node?.type.name !== "svelteComponent") return false;
             const existing = parseComponentProps(node.attrs.props);
             tr.setNodeMarkup(selection.from, undefined, {
               ...node.attrs,
@@ -113,12 +116,10 @@ export const SvelteComponentExtension = (components: ComponentDefinition[]) => {
   });
 };
 
-/**
- * Collect unique imports needed for the .svx file based on which components are used.
- */
+/** Collect unique imports needed for the .svx file based on which components are used. */
 export function collectImports(
   usedComponents: string[],
-  registry: ComponentDefinition[],
+  registry: ComponentDefinition[]
 ): string[] {
   return usedComponents
     .map((name) => {

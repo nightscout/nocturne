@@ -1,10 +1,7 @@
 <script lang="ts">
   import { cn } from "../../../utils";
   import type { HTMLAttributes } from "svelte/elements";
-  import {
-    itemMediaVariants,
-    type ItemMediaVariant,
-  } from "./index.js";
+  import { itemMediaVariants, type ItemMediaVariant } from "./index.js";
 
   let {
     ref = $bindable(null),
@@ -18,10 +15,6 @@
   } = $props();
 </script>
 
-<div
-  bind:this={ref}
-  class={cn(itemMediaVariants({ variant }), className)}
-  {...restProps}
->
+<div bind:this={ref} class={cn(itemMediaVariants({ variant }), className)} {...restProps}>
   {@render children?.()}
 </div>

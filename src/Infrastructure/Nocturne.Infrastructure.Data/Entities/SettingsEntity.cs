@@ -32,7 +32,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// </summary>
     [Column("key")]
     [Required]
-    [MaxLength(500)]
+    [MaxLength(ColumnLengths.Settings.Key)]
     public string Key { get; set; } = string.Empty;
 
     /// <summary>
@@ -46,7 +46,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// ISO 8601 formatted creation timestamp
     /// </summary>
     [Column("created_at")]
-    [MaxLength(50)]
+    [MaxLength(ColumnLengths.Settings.CreatedAt)]
     public string? CreatedAt { get; set; }
 
     /// <summary>

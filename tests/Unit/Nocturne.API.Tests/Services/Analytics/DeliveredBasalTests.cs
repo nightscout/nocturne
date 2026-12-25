@@ -102,6 +102,37 @@ public class DeliveredBasalTests
             .BeApproximately(3.0 + 2.0 + 0.5 + 1.5, 1e-9, "the total covers only what is known");
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(3, true)]
+    [InlineData(-71, true)]
+    [InlineData(-73, false)]
+    public async Task APumpStatus_ShowsAPumpToTheChart_AndAddsNoHoursToATotal(int? atHours, bool shown)
+    {
+        var statuses = new Mock<IPumpSnapshotRepository>();
+        statuses
+            .Setup(r => r.GetLatestFromPumpAsync(Start.AddHours(6), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(atHours is { } at ? new PumpSnapshot { Timestamp = Start.AddHours(at) } : null);
+        var reader = InsulinDeliveryReaders.Over(
+            time: new FakeTimeProvider(new DateTimeOffset(Start.AddHours(1000))), pumpSnapshots: statuses.Object);
+
+        (await reader.ShowsAPumpAsync(Start, Start.AddHours(6), CancellationToken.None)).Should().Be(shown);
+        statuses.Invocations.Clear();
+
+        var basal = await reader.DeliverAsync(Records(6), Start, Start.AddHours(6), Known(), CancellationToken.None);
+
+        basal.ScheduleMissingHours.Should().Be(0);
+        statuses.Invocations.Should().BeEmpty("the figures are served without the devices scope");
+    }
+
+    [Theory]
+    [InlineData(-100, 200, true)]
+    [InlineData(-71, -70, true)]
+    [InlineData(-75, -73, false)]
+    [InlineData(-100, null, false)]
+    public void ASuspension_IsAPumpRecordWhenItRanInTheWindowOrShortlyBeforeIt(int from, int? to, bool shown) =>
+        Records(6, suspensions: PumpSuspensions.Of([Suspension(from, to)])).HoldsAPumpRecord.Should().Be(shown);
+
     [Fact]
     public async Task ATempWhoseRateIsNotKnown_WithNoSchedule_IsMissingScheduleThoughNoGapIsLeft()
     {
@@ -135,12 +166,59 @@ public class DeliveredBasalTests
         basal.ScheduleMissingHours.Should().Be(4);
     }
 
+    [Theory]
+    [InlineData(-80 * 24, 0)]
+    [InlineData(-73, 0)]
+    [InlineData(-50, 24)]
+    public async Task ASuspension_IsAPumpRecordOnlyInTheTimeADayOnItsOwnReads(double hours, double missing)
+    {
+        var suspended = Suspension(hours, hours + 0.5);
+        var ninetyDays = new BasalRecords(Start.AddDays(-89), Start.AddDays(1), [], [], PumpSuspensions.Of([suspended]), []);
+        var dayRead = hours >= -72 ? PumpSuspensions.Of([suspended]) : PumpSuspensions.None;
+
+        var ofLongerRead = await DeliverAsync(ninetyDays.Within(Start, Start.AddDays(1)), Known());
+        var ofItsOwnRead = await DeliverAsync(Records(suspensions: dayRead), Known());
+
+        ofLongerRead.ScheduleMissingHours.Should().Be(missing);
+        ofItsOwnRead.ScheduleMissingHours.Should().Be(missing);
+    }
+
+    [Fact]
+    public async Task ASuspensionAfterTheWindow_IsNotAPumpRecordOfIt()
+    {
+        var records = new BasalRecords(Start, Start.AddDays(7), [], [], PumpSuspensions.Of([Suspension(100, 101)]), []);
+
+        var day = await DeliverAsync(records.Within(Start, Start.AddDays(1)), Known());
+
+        day.ScheduleMissingHours.Should().Be(0);
+    }
+
     [Fact]
     public async Task WithOnlyASuspensionAndNoSchedule_TheRestIsMissingIt()
     {
         var basal = await DeliverAsync(Records(6, suspensions: PumpSuspensions.Of([Suspension(4, 5)])), Known());
 
         basal.ScheduleMissingHours.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task WithOnlyAnAlgorithmBolusAndNoSchedule_TheTimeAfterItIsMissingIt()
+    {
+        var basal = await DeliverAsync(Records(6, algorithmBoluses: [2]), Known());
+
+        basal.ScheduleMissingHours.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task ASuspensionLongBeforeADayInsideALongerRead_DoesNotShowAPumpBeforeTheFirstDose()
+    {
+        var records = new BasalRecords(
+            Start.AddDays(-30), Start.AddDays(1), [], [], PumpSuspensions.Of([Suspension(-240, -239)]), [Dose(6)]);
+
+        var day = await ReaderAt(24).DeliverAsync(records, Start, Start.AddDays(1), Flat(), CancellationToken.None);
+
+        day.Fill.Should().BeEmpty();
+        day.UncountedTime.Should().Be(TimeSpan.FromHours(6));
     }
 
     [Fact]
@@ -554,6 +632,75 @@ public class DeliveredBasalTests
         Hours(records.TempBasals).Should().Equal((-3, 1, 2.0));
         temps.Verify(r => r.GetAsync(
             Start.AddHours(-72), Start.AddDays(1), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>A dose 70 hours before the day and a temp basal ten hours later: the person moved to a pump.</summary>
+    [Fact]
+    public async Task ADayInsideALongerRead_KnowsAPumpByATempLongBeforeIt()
+    {
+        var records = new BasalRecords(
+            Start.AddDays(-1), Start.AddDays(1), [Temp(-60, -50, 1.0)], [], PumpSuspensions.None, [Dose(-70)]);
+
+        var day = await ReaderAt(24).DeliverAsync(records, Start, Start.AddDays(1), Flat(), CancellationToken.None);
+
+        Hours(day.Fill).Should().Equal((0, 24, 1.0));
+        day.IsEstimated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ASuspensionBeforeALoopsFirstRecord_DoesNotShowThatTheLoopRan()
+    {
+        var basal = await DeliverAsync(
+            Records(temps: [Temp(10, 24, 2.0)], suspensions: PumpSuspensions.Of([Suspension(2, 3)])), Flat());
+
+        basal.Fill.Should().BeEmpty();
+        basal.UncountedTime.Should().Be(TimeSpan.FromHours(9));
+    }
+
+    [Fact]
+    public async Task ASuspensionSinceTheLastDose_ShowsAPump_ThoughItIsReadFromDaysBefore()
+    {
+        var injections = new Mock<IBasalInjectionRepository>();
+        PumpDeliveryStores.HoldBasalInjections(injections, Dose(-60));
+        var spans = new Mock<Core.Contracts.Repositories.IStateSpanRepository>();
+        PumpDeliveryStores.HoldPumpModeLikeTheRepository(spans, Suspension(-30, -29));
+        var reader = InsulinDeliveryReaders.Over(basalInjections: injections.Object, stateSpans: spans.Object);
+
+        var records = await reader.ReadBasalAsync(Start, Start.AddDays(1), CancellationToken.None);
+        var basal = await DeliverAsync(records, Flat());
+
+        Hours(basal.Fill).Should().Equal((0, 24, 1.0));
+        basal.IsEstimated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ALoopOfAnotherSource_DoesNotMakeTheDosesOfOneSourceInexact()
+    {
+        var injections = new Mock<IBasalInjectionRepository>();
+        PumpDeliveryStores.HoldBasalInjections(injections, Dose(-16, source: "a"), Dose(8, source: "a"));
+        var boluses = new Mock<IBolusRepository>();
+        PumpDeliveryStores.HoldBoluses(
+            boluses, new Bolus { Timestamp = Start.AddHours(20), Insulin = 0.1, Kind = BolusKind.Algorithm, DataSource = "b" });
+        var reader = InsulinDeliveryReaders.Over(basalInjections: injections.Object, boluses: boluses.Object);
+
+        var records = await reader.ReadBasalOfSourcesAsync(Start, Start.AddDays(1), ["a"], CancellationToken.None);
+        var basal = await DeliverAsync(records, BasalScheduleAccess.NotReadable);
+
+        basal.IsEstimated.Should().BeFalse();
+    }
+
+    /// <summary>A scheduled record is the profile's own rate, so beside a profile that was edited since it splits into nothing additional.</summary>
+    [Fact]
+    public async Task AMissingScheduledRate_IsFilledForATempAndNotForAScheduledRecord()
+    {
+        var temp = Temp(0, 1, 1.2);
+        var scheduled = Temp(1, 2, 1.2);
+        temp.ScheduledRate = scheduled.ScheduledRate = null;
+        scheduled.Origin = TempBasalOrigin.Scheduled;
+
+        await InsulinDeliveryReader.FillMissingScheduledRatesAsync([temp, scheduled], Flat(), CancellationToken.None);
+
+        (temp.ScheduledRate, scheduled.ScheduledRate).Should().Be((1.0, null));
     }
 
     [Fact]

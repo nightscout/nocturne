@@ -16,6 +16,9 @@ export const slack = {
   configuredInEnvironment: (env) => !!(env.SLACK_BOT_TOKEN && env.SLACK_SIGNING_SECRET),
   createAdapter: (credentials) =>
     credentials
-      ? new AccentedSlackAdapter({ botToken: credentials.botToken!, signingSecret: credentials.signingSecret! })
+      ? new AccentedSlackAdapter({
+          botToken: credentials.botToken!,
+          signingSecret: credentials.signingSecret!,
+        })
       : new AccentedSlackAdapter(),
 } as const satisfies PlatformModule;

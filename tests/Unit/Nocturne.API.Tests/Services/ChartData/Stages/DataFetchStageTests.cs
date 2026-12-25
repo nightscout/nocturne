@@ -223,6 +223,21 @@ public class DataFetchStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_ReadsBolusesADayBeforeTheChart_AndCarbsEightHoursBefore()
+    {
+        await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 }, CancellationToken.None);
+
+        var start = StartTime.ToUtcDateTime();
+        _mockBolusRepo.Verify(r => r.GetAsync(
+            start.AddHours(-24), EndTime.ToUtcDateTime(), null, null, It.IsAny<int>(), 0, true,
+            It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockCarbIntakeRepo.Verify(r => r.GetAsync(
+            start.AddHours(-8), EndTime.ToUtcDateTime(), null, null, It.IsAny<int>(), 0, true,
+            It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_FetchesAllRepositoriesAndPopulatesContext()
     {
         // Arrange
@@ -584,6 +599,7 @@ public class DataFetchStageTests
             [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(),
             _mockTempBasalRepo.Object, _mockBolusRepo.Object,
             _mockStateSpanRepo.Object,
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),
             NullLogger<Nocturne.API.Services.Analytics.ChartDataService>.Instance);
 

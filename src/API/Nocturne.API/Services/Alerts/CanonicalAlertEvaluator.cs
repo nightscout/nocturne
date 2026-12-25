@@ -78,7 +78,8 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// The base context an evaluation pass starts from for <paramref name="latest"/>, the reading
     /// <see cref="AlertReadings"/> selected, and its <paramref name="trend"/>; the
     /// orchestrator's enricher fills in the rest. The reading's age runs from when it was stored
-    /// (<see cref="SensorGlucose.CreatedAt"/>), so one that arrives late is fresh on arrival.
+    /// (<see cref="AlertReadings.ArrivalOf"/>), so one that arrives late is fresh on arrival, unless its
+    /// device had fallen silent.
     /// </summary>
     /// <remarks>
     /// An older reading that arrives later does not displace it, so it does not refresh the age.
@@ -89,7 +90,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
         LatestValue = latest.Mgdl.ToDecimal(),
         LatestOutsideSensorRange = latest.OutsideSensorRange,
         LatestTimestamp = latest.Timestamp,
-        LatestReceivedAt = latest.CreatedAt,
+        LatestReceivedAt = AlertReadings.ArrivalOf(latest),
         TrendRate = trend.Rate,
         TrendBucket = trend.Bucket,
         LastReadingAt = latest.Timestamp,
@@ -108,7 +109,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     {
         LatestValue = null,
         LatestTimestamp = newest.Timestamp,
-        LatestReceivedAt = newest.CreatedAt,
+        LatestReceivedAt = AlertReadings.ArrivalOf(newest),
         TrendRate = null,
         LastReadingAt = back.At,
         SensorState = new SensorStateSnapshot(SensorState.NoValue, back.ValuelessSince),
@@ -124,6 +125,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// The sweep's auto-resolve pass carries no glucose facts on purpose and builds its own, and replay
     /// fills one per tick from the readings it walks.
     /// </remarks>
+    /// <param name="last">What the newest selectable reading gives (<see cref="AlertReadings.UsableAsync"/>).</param>
     /// <param name="trendOf">Reads a reading's trend; asked only for a reading whose value the context carries.</param>
     /// <param name="freshAt">
     /// The instant at which the value must be <see cref="AlertReadings.Fresh"/>, for a context that says

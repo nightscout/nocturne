@@ -44,7 +44,9 @@ public class RollingFiguresDatasetTests
             .Where(r => !InGap(r.At))
             .Select(r => new SensorGlucose
             {
-                Id = Guid.NewGuid(), Timestamp = r.At.UtcDateTime, Mgdl = 40 + r.Index * 37 % 260 + r.Index / 288 % 23 * 6,
+                Id = Guid.NewGuid(),
+                Timestamp = r.At.UtcDateTime,
+                Mgdl = 40 + r.Index * 37 % 260 + r.Index / 288 % 23 * 6,
             })
             .ToList();
     }
@@ -69,16 +71,22 @@ public class RollingFiguresDatasetTests
         var start = Now.AddDays(-HistoryDays).UtcDateTime;
         var boluses = Enumerable.Range(0, HistoryDays * 4).Select(i => new Bolus
         {
-            Id = Guid.NewGuid(), Timestamp = start.AddHours(6 * i).AddMinutes(13), Insulin = 1 + i % 7 * 0.5,
+            Id = Guid.NewGuid(),
+            Timestamp = start.AddHours(6 * i).AddMinutes(13),
+            Insulin = 1 + i % 7 * 0.5,
             Kind = i % 3 == 0 ? BolusKind.Algorithm : BolusKind.Manual,
         }).ToList();
         var carbs = Enumerable.Range(0, HistoryDays * 3).Select(i => new CarbIntake
         {
-            Id = Guid.NewGuid(), Timestamp = start.AddHours(8 * i).AddMinutes(41), Carbs = 10 + i % 5 * 10,
+            Id = Guid.NewGuid(),
+            Timestamp = start.AddHours(8 * i).AddMinutes(41),
+            Carbs = 10 + i % 5 * 10,
         }).ToList();
         var temps = Enumerable.Range(0, HistoryDays * 8).Select(i => new TempBasal
         {
-            Id = Guid.NewGuid(), StartTimestamp = start.AddHours(3 * i).AddMinutes(7), EndTimestamp = start.AddHours(3 * i).AddMinutes(37),
+            Id = Guid.NewGuid(),
+            StartTimestamp = start.AddHours(3 * i).AddMinutes(7),
+            EndTimestamp = start.AddHours(3 * i).AddMinutes(37),
             Rate = 0.5 + i % 4 * 0.25,
         }).ToList();
         harness.Boluses.Setup(b => b.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
@@ -374,8 +382,8 @@ public class RollingFiguresDatasetTests
         var asked = await dataset.RunAsync(
             Request(services, parameters, Now.AddDays(-14), Now, fields: [RollingFiguresDataset.TimeField, "timeInRangePercent", "gri"]), CancellationToken.None);
 
-        plain.Summary.Should().NotContain("Glycemic risk index");
-        asked.Summary.Should().Contain("Glycemic risk index ");
+        plain.Summary.Should().NotContain("Glycemia Risk Index");
+        asked.Summary.Should().Contain("Glycemia Risk Index ");
         asked.Summary.Should().NotContain(" ,").And.NotContain(" .", "a figure with no unit has no space after its value");
     }
 
@@ -655,7 +663,8 @@ public class RollingFiguresDatasetTests
             FluidIntakeParameters.Name,
         ];
         var facts = sources.SelectMany(source => catalogue.FlagFacts.Where(f => f.Dataset == source && f.Kind == "period").Select(f => f.Field.Name));
-        entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts, GlucoseStatisticsDataset.BasalEstimatedField.Name]);
+        entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts, GlucoseStatisticsDataset.BasalEstimatedField.Name,
+            GlucoseStatisticsDataset.BasalScheduleMissingField.Name]);
         entry.Fields.Single(f => f.Name == "basalEstimated").Scope.Should().Be(Scope.TreatmentsRead);
         entry.Fields.Single(f => f.Name == "tdd").Permitted.Should().BeFalse("the reader lacks treatments.read");
         entry.Fields.Single(f => f.Name == "stepsPerDay").Permitted.Should().BeFalse("the reader lacks stepcount.read");

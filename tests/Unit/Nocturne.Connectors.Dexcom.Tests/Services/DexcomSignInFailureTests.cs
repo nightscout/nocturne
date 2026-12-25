@@ -79,6 +79,27 @@ public class DexcomSignInFailureTests
         result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
+    /// <summary>The zero GUID is no id, in either step of the sign-in, so it is neither held nor asked for again.</summary>
+    [Theory]
+    [InlineData("AuthenticatePublisherAccount", 1)]
+    [InlineData("LoginPublisherAccountById", 2)]
+    public async Task Sync_WhenDexcomIssuesTheZeroId_FailsTheSignIn(string step, int expectedRequests)
+    {
+        var requests = 0;
+        var result = await SyncAgainst(request =>
+        {
+            requests++;
+            var id = request.RequestUri!.AbsolutePath.Contains(step, StringComparison.Ordinal)
+                ? Guid.Empty
+                : Guid.Parse("6f0c9d55-0000-0000-0000-000000000001");
+            return Answer(HttpStatusCode.OK, $"\"{id}\"");
+        });
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        requests.Should().Be(expectedRequests);
+    }
+
     private static async Task<SyncResult> SyncAgainst(Func<HttpRequestMessage, HttpResponseMessage> answer)
     {
         using var authClient = new HttpClient(new FakeHttpHandler(answer));

@@ -341,12 +341,12 @@ public class GitHubTranslationServiceTests : IDisposable
     [Fact]
     public async Task RelayAsync_Forwards_The_Relays_Own_Rejection_Reason()
     {
-        // A relay 422 is not always an unmatched catalog: contributor
+        // A relay 400 is not always an unmatched catalog: contributor
         // validation on the far side rejects with the same status, and a
         // hardcoded message would tell the contributor to refresh and retry
         // when refreshing cannot help.
-        var service = RelayService(HttpStatusCode.UnprocessableEntity,
-            """{"detail":"Invalid GitHub username","status":422}""");
+        var service = RelayService(HttpStatusCode.BadRequest,
+            """{"detail":"Invalid GitHub username","status":400}""");
 
         var act = () => service.RelayAsync(Request(), CancellationToken.None);
 
@@ -357,7 +357,7 @@ public class GitHubTranslationServiceTests : IDisposable
     [Fact]
     public async Task RelayAsync_Falls_Back_When_The_Rejection_Carries_No_Detail()
     {
-        var service = RelayService(HttpStatusCode.UnprocessableEntity, "not problem details");
+        var service = RelayService(HttpStatusCode.BadRequest, "not problem details");
 
         var act = () => service.RelayAsync(Request(), CancellationToken.None);
 

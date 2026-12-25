@@ -1,6 +1,7 @@
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1821,6 +1822,44 @@ public class PropertiesServiceTests
         var upbat = Assert.IsType<Dictionary<string, object>>(result["upbat"]);
         Assert.Equal(expected, upbat["display"]);
         Assert.Equal($"Battery: {expected}", upbat["displayLine"]);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_ACharger_IsShownOnUpbatAndOnThePumpsUploader()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var ddata = CreateTestDData();
+        ddata.DeviceStatus =
+        [
+            new DeviceStatus
+            {
+                Device = "phone-a",
+                Mills = now - 60_000,
+                Uploader = new UploaderStatus { Battery = 64, IsCharging = true },
+                Pump = new PumpStatus { Reservoir = 50 },
+            },
+        ];
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ddata);
+
+        var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
+
+        Assert.Equal("64%⚡", Assert.IsType<Dictionary<string, object>>(result["upbat"])["display"]);
+        Assert.Equal("64%⚡", (string?)Assert.IsType<JsonObject>(result["pump"])["uploader"]!["display"]);
+    }
+
+    [Fact]
+    public async Task GetPropertiesAsync_Bage_AsksForDaysAndHours()
+    {
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateTestDData());
+
+        await _service.GetPropertiesAsync(["bage"], CancellationToken.None);
+
+        _mockDeviceAgeService.Verify(x => x.GetBatteryAgeAsync(
+            It.Is<DeviceAgePreferences>(p => p.Display == "days"), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()));
     }
 
     [Fact]

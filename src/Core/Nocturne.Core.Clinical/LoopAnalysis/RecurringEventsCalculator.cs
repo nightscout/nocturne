@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
@@ -38,7 +39,7 @@ public sealed record RecurringEventsInputs
     /// <summary>Time whose readings are left out: compression lows, sensor errors.</summary>
     public IReadOnlyList<MillsInterval> DataExclusions { get; init; } = [];
 
-    /// <summary>Site, cannula and pod changes and pod activations.</summary>
+    /// <summary>The site changes, as <see cref="DeviceChanges.Of"/> gives them.</summary>
     public IReadOnlyList<long> SiteChanges { get; init; } = [];
 
     /// <summary>Insulin on board at an instant, U, where known.</summary>
@@ -58,7 +59,7 @@ public sealed record RecurringEventsInputs
         DailyProfileInputs series,
         LoopAnalysisMaskSources sources,
         IEnumerable<LoggedCarbs> carbs,
-        IEnumerable<long> siteChanges,
+        IReadOnlyList<long> siteChanges,
         long now)
     {
         var exclusions = IntervalSet.Of(sources.DataExclusions);
@@ -74,7 +75,7 @@ public sealed record RecurringEventsInputs
             RiseAnchors = rises,
             Exercise = sources.Exercise,
             DataExclusions = sources.DataExclusions,
-            SiteChanges = [.. siteChanges],
+            SiteChanges = siteChanges,
             IobAt = events.IobAt,
             Now = now,
         };
@@ -376,7 +377,7 @@ internal sealed class RecurringEventsContext
         Meals = MergeMeals(carbs);
         _rises = [.. inputs.Rises.Distinct().Order()];
         Exercise = [.. inputs.Exercise.Where(e => e.End > e.Start).OrderBy(e => e.Start)];
-        SiteChanges = [.. EventAnchors.MergedInstants(inputs.SiteChanges)];
+        SiteChanges = inputs.SiteChanges;
     }
 
     public bool MealRulesChecked { get; }
@@ -408,8 +409,8 @@ internal sealed class RecurringEventsContext
     /// <summary>The exercise intervals as recorded, by start; overlapping ones are not merged.</summary>
     public IReadOnlyList<MillsInterval> Exercise { get; }
 
-    /// <summary>One instant per site change, its first record (<see cref="EventAnchors.MergedInstants"/>).</summary>
-    public long[] SiteChanges { get; }
+    /// <inheritdoc cref="RecurringEventsInputs.SiteChanges"/>
+    public IReadOnlyList<long> SiteChanges { get; }
 
     /// <summary>Whether an occurrence dated <paramref name="mills"/> counts: in the range and in its analysed time.</summary>
     public bool Counts(long mills) => mills >= From && mills < To && Mask.Analysed.Contains(mills);

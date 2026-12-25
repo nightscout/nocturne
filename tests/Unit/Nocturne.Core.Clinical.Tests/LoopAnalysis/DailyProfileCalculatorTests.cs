@@ -577,4 +577,16 @@ public class DailyProfileCalculatorTests
 
     private static bool Bit(string? base64, int slot) =>
         (Convert.FromBase64String(base64!)[slot / 8] & (1 << (slot % 8))) != 0;
+
+    [Fact]
+    public void ACalculatedIob_CountsWhereBasalIsKnownOrInferred_AndForEightHoursAfterADoseOrCarbs()
+    {
+        const long hour = LocalSlotBinning.HourMs;
+        var evidence = new BasalEvidence(
+            Recorded: IntervalSet.Of(0, 2 * hour), Unknown: IntervalSet.Of(5 * hour, 40 * hour), Inferable: IntervalSet.Of(2 * hour, 5 * hour));
+
+        var time = DailyProfileCalculator.CalculableIobCobTime(evidence, [20 * hour]);
+
+        new[] { 1, 3, 6, 19, 21, 27, 29 }.Where(h => time.Contains(h * hour)).Should().Equal(1, 3, 21, 27);
+    }
 }

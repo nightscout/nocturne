@@ -985,8 +985,11 @@ public class MemberInviteController : ControllerBase
                 : null);
     }
 
-    /// <summary>The refusal of the parts <paramref name="request"/> changes for who <paramref name="member"/> is and what they hold before it, or null.</summary>
-    /// <param name="shareLinkOff">The member is the Public member of a link that is off, so an edit would be lost when it is turned on.</param>
+    /// <summary>
+    /// The refusal of the parts <paramref name="request"/> changes for who <paramref name="member"/> is and what they hold
+    /// before it, or null. <paramref name="shareLinkOff"/> means the member is the Public member of a link that is off, so an
+    /// edit would be lost when it is turned on.
+    /// </summary>
     private ObjectResult? MemberRefusal(
         TenantMemberRecord member, bool shareLinkOff, UpdateMemberRequest request, GrantCeiling ceiling) =>
         (request.ChangesGrant || request.LimitTo24Hours is not null
@@ -1038,9 +1041,9 @@ public class MemberInviteController : ControllerBase
     /// The refusal of a 24-hour limit on a member whose direct reason, giving <paramref name="given"/> after the
     /// change, is exempt from it, or of lifting one by a caller who is limited; null when the caller may go on. Lifting
     /// the Public member's limit gives anyone with the link all history of every category it then shares, so the caller
-    /// must be able to share each of them.
+    /// must be able to share each of them. <paramref name="directPermissions"/> are the direct permissions after the change,
+    /// which <paramref name="given"/> includes.
     /// </summary>
-    /// <param name="directPermissions">The direct permissions after the change, which <paramref name="given"/> includes.</param>
     private ObjectResult? LimitRefusal(
         TenantMemberRecord member,
         IReadOnlyCollection<string> given,
@@ -1086,11 +1089,11 @@ public class MemberInviteController : ControllerBase
     };
 
     /// <summary>
-    /// The 403 for a history-clamped caller's edit that would leave a clamped member holding permissions
+    /// The 403 for a history-clamped caller's edit, after which the member's direct reason gives
+    /// <paramref name="directAfter"/>, that would leave a clamped member holding permissions
     /// that exempt it (<see cref="MemberScopeResolver.IsExemptFromHistoryClamp"/>), lifting the
     /// clamp sideways, or null when the caller may go on. See <see cref="HttpContextExtensions.CallerGrantCeiling"/>.
     /// </summary>
-    /// <param name="directAfter">What the member's direct reason gives after the edit.</param>
     private ObjectResult? ExemptionRefusal(TenantMemberRecord member, IEnumerable<string> directAfter, GrantCeiling ceiling) =>
         member.LimitTo24Hours
         && ceiling.HistoryClamped

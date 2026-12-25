@@ -1,9 +1,12 @@
 export type Spec = {
   paths?: Record<string, Record<string, { tags?: string[] }>>;
-  tags?: { name: string; description?: string; 'x-displayName'?: string }[];
-  'x-tagGroups'?: { name: string; tags: string[] }[];
+  tags?: { name: string; description?: string; "x-displayName"?: string }[];
+  "x-tagGroups"?: { name: string; tags: string[] }[];
   components?: {
-    securitySchemes?: Record<string, { flows?: Record<string, { scopes?: Record<string, string> }> }>;
+    securitySchemes?: Record<
+      string,
+      { flows?: Record<string, { scopes?: Record<string, string> }> }
+    >;
   };
 };
 
@@ -11,17 +14,19 @@ export type Scope = { name: string; description: string };
 
 export type Resource = { label: string; href: string; summary: string; operations: number };
 
-const DOCUMENTS = ['nocturne', 'nightscout'];
+const DOCUMENTS = ["nocturne", "nightscout"];
 const cache = new Map<string, Promise<Spec>>();
 
 /**
- * The documents to read, most likely first. Scalar puts the slug of the open document first in
- * the hash (`#nocturne/tag/...`), but clears the hash at the top of a page, so the hash is a
- * hint and the other documents follow.
+ * The documents to read, most likely first. Scalar puts the slug of the open document first in the
+ * hash (`#nocturne/tag/...`), but clears the hash at the top of a page, so the hash is a hint and
+ * the other documents follow.
  */
 export function documentsFrom(hash: string): string[] {
-  const slug = hash.replace(/^#/, '').split('/')[0];
-  return DOCUMENTS.includes(slug) ? [slug, ...DOCUMENTS.filter((document) => document !== slug)] : DOCUMENTS;
+  const slug = hash.replace(/^#/, "").split("/")[0];
+  return DOCUMENTS.includes(slug)
+    ? [slug, ...DOCUMENTS.filter((document) => document !== slug)]
+    : DOCUMENTS;
 }
 
 /**
@@ -46,7 +51,7 @@ export function loadSpec(document: string, origin: string = import.meta.url): Pr
 export async function firstRows<Row>(
   documents: string[],
   read: (spec: Spec, document: string) => Row[],
-  load: (document: string) => Promise<Spec> = loadSpec,
+  load: (document: string) => Promise<Spec> = loadSpec
 ): Promise<Row[]> {
   for (const document of documents) {
     const rows = read(await load(document), document);
@@ -70,9 +75,9 @@ export function scopesOf(spec: Spec): Scope[] {
 export function tagHref(document: string, tag: string): string {
   const slug = tag
     .toLowerCase()
-    .replace(/[^\p{L}\p{N} -]/gu, '')
+    .replace(/[^\p{L}\p{N} -]/gu, "")
     .trim()
-    .replace(/[ -]+/g, '-');
+    .replace(/[ -]+/g, "-");
   return `#${document}/tag/${slug}`;
 }
 
@@ -84,14 +89,14 @@ export function resourcesOf(spec: Spec, document: string, group: string): Resour
       for (const tag of operation?.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
 
   const tags = new Map((spec.tags ?? []).map((tag) => [tag.name, tag]));
-  const members = spec['x-tagGroups']?.find((candidate) => candidate.name === group)?.tags ?? [];
+  const members = spec["x-tagGroups"]?.find((candidate) => candidate.name === group)?.tags ?? [];
 
   return members
     .filter((name) => counts.has(name))
     .map((name) => ({
-      label: tags.get(name)?.['x-displayName'] ?? name,
+      label: tags.get(name)?.["x-displayName"] ?? name,
       href: tagHref(document, name),
-      summary: firstSentence(tags.get(name)?.description ?? ''),
+      summary: firstSentence(tags.get(name)?.description ?? ""),
       operations: counts.get(name) ?? 0,
     }));
 }

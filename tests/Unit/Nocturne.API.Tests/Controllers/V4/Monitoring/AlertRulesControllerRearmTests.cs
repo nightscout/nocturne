@@ -34,7 +34,7 @@ public class AlertRulesControllerRearmTests
     private static readonly DateTime NextChange = new(2026, 1, 5, 12, 10, 0, DateTimeKind.Utc);
 
     private static async Task<(AlertRulesController Controller, NocturneDbContext Db)> CreateAsync(
-        AlertRuleEvaluationGate? gate = null, int? glucoseFreshnessMinutes = null)
+        AlertRuleEvaluationGate? gate = null, int? glucoseFreshnessMinutes = null, bool awaitingRearm = true)
     {
         var options = new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -57,7 +57,7 @@ public class AlertRulesControllerRearmTests
             AlertRuleId = RuleId,
             TenantId = Tenant,
             State = "idle",
-            AwaitingRearm = true,
+            AwaitingRearm = awaitingRearm,
             NextChangeAt = NextChange,
             NextChangeKnown = true,
         });
@@ -124,10 +124,10 @@ public class AlertRulesControllerRearmTests
 
     [Theory]
     [MemberData(nameof(ConditionEdits))]
-    public async Task An_edit_of_the_conditions_or_enablement_drops_the_next_change(
+    public async Task An_edit_of_the_conditions_or_enablement_drops_the_next_change_of_a_rule_that_awaits_no_rearm(
         string edit, Func<UpdateAlertRuleRequest, UpdateAlertRuleRequest> change)
     {
-        var (controller, db) = await CreateAsync();
+        var (controller, db) = await CreateAsync(awaitingRearm: false);
 
         await controller.UpdateRule(RuleId, change(Unchanged()), CancellationToken.None);
 
@@ -163,6 +163,17 @@ public class AlertRulesControllerRearmTests
         (await db.AlertRules.AsNoTracking().SingleAsync()).GlucoseFreshnessMinutes.Should().BeNull();
         var state = await db.AlertTrackerState.AsNoTracking().SingleAsync(s => s.AlertRuleId == RuleId);
         state.Should().BeEquivalentTo(new { AwaitingRearm = false, NextChangeKnown = false, NextChangeAt = (DateTime?)null });
+    }
+
+    [Fact]
+    public async Task A_save_leaves_the_rule_free_for_its_next_evaluation()
+    {
+        var gate = new AlertRuleEvaluationGate();
+        var (controller, _) = await CreateAsync(gate);
+
+        await controller.SetRuleEnabled(RuleId, new() { Enabled = false }, CancellationToken.None);
+
+        gate.StripeCount.Should().Be(0, "an evaluation waits for ever for a lease the save keeps");
     }
 
     [Fact]

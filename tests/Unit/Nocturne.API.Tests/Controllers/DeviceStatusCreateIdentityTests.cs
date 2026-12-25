@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -10,6 +11,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Queries;
 using Xunit;
 using V1DeviceStatusController = Nocturne.API.Controllers.V1.DeviceStatusController;
 using V3DeviceStatusController = Nocturne.API.Controllers.V3.DeviceStatusController;
@@ -35,6 +37,13 @@ public class DeviceStatusCreateIdentityTests
             .Callback<IReadOnlyList<DeviceStatus>, string?, WriteOrigin, CancellationToken>((statuses, _, _, _) => _created.AddRange(statuses))
             .ReturnsAsync((IReadOnlyList<DeviceStatus> statuses, string? _, WriteOrigin _, CancellationToken _) =>
                 new BulkWrite<DeviceStatus>(statuses, 0));
+        _deviceStatuses
+            .Setup(s => s.GetDeviceStatusesAsync(
+                It.IsAny<FindQuery>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+            .ReturnsAsync([]);
+        _deviceStatuses
+            .Setup(s => s.ReplaceDeviceStatusAsync(It.IsAny<string>(), It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, DeviceStatus status, CancellationToken _) => status);
     }
 
     private V1DeviceStatusController V1() => WithContext(new V1DeviceStatusController(

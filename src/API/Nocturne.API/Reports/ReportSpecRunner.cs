@@ -759,9 +759,11 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         return [.. markers.OrderBy(m => m.Time)];
     }
 
-    /// <summary>What a derived series computed, or why it did not.</summary>
-    /// <param name="Cuts">Sentences saying where a source's rows were cut, so the series starts later than the range.</param>
-    /// <param name="Cohorts">The event groups each source of grouped data offers, by the source's key (a, b), with the API's words.</param>
+    /// <summary>
+    /// What a derived series computed, or why it did not. <paramref name="Cuts"/> are sentences saying where a source's rows
+    /// were cut, so the series starts later than the range. <paramref name="Cohorts"/> are the event groups each source of
+    /// grouped data offers, by the source's key (a, b), with the API's words.
+    /// </summary>
     private sealed record Derivation(
         ReportPanelStatus Status,
         string? Note,
@@ -886,8 +888,9 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
     /// <summary>
     /// A derived layer's name from its op and sources: "Glucose median, days with a low minus Glucose median, all other
     /// days", "Rolling mean of Glucose", "IOB median, Meal: Pizza against Glucose median, Meal: Pizza".
+    /// <paramref name="cohorts"/> are each source's event groups, by its key (a, b), once read; a group is "group n" until
+    /// then.
     /// </summary>
-    /// <param name="cohorts">Each source's event groups, by its key (a, b), once read; a group is "group n" until then.</param>
     internal string DerivedTitle(ReportDerivedSpec derived, IReadOnlyDictionary<string, IReadOnlyList<ReportCohort>> cohorts)
     {
         var words = derived.Sources.Zip(new[] { "a", "b" })

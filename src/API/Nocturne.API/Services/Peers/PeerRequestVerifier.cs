@@ -4,8 +4,10 @@ using Nocturne.Core.Contracts.Multitenancy;
 namespace Nocturne.API.Services.Peers;
 
 /// <param name="Token">The value of <see cref="PeerProtocol.RequestHeader"/>, or null when it was not sent.</param>
+/// <param name="Method">The HTTP method as received; it matches the signed one in any case.</param>
 /// <param name="Path">The path as the server decoded it, <c>PathBase</c> and <c>Path</c> together.</param>
 /// <param name="Query">The query as received, with its question mark, or null for none.</param>
+/// <param name="Body">The bytes of the body as received; empty for none.</param>
 /// <param name="ContentType">The <c>Content-Type</c> header as received, or null for none.</param>
 public sealed record PeerInboundRequest(
     string? Token, string Method, string Path, string? Query, ReadOnlyMemory<byte> Body, string? ContentType = null);
@@ -74,6 +76,8 @@ public enum PeerRequestRefusal
 /// and <see cref="PeerRequestRefusal.BadSignature"/> in exactly the same way: told apart, they tell
 /// anyone who can send a request whether a key id is pinned here for an address.
 /// </remarks>
+/// <param name="Peer">The peer that sent the request, or null when the request is refused.</param>
+/// <param name="Refusal">Why the request is refused, or null when it is accepted.</param>
 /// <param name="PeerRefusal">Set with <see cref="PeerRequestRefusal.PeerRefused"/>.</param>
 /// <param name="Site">
 /// The id of the site on this server the peer signed the request for, or null when it named none.
@@ -264,6 +268,9 @@ public class PeerRequestVerifier(
         && claims.Exp is > 0 and < MaxUnixSeconds
         && claims.Exp > claims.Iat;
 
-    /// <param name="KeptUntil">When the request stops being accepted, which is how long its id is remembered.</param>
+    /// <summary>
+    /// The peer whose key signed a request, and what it claims. <paramref name="KeptUntil"/> is when the request stops being
+    /// accepted, which is how long its id is remembered.
+    /// </summary>
     private sealed record Sender(Peer Peer, PeerRequestClaims Claims, DateTime KeptUntil);
 }

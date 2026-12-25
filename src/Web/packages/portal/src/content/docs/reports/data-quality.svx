@@ -61,6 +61,7 @@ To review a possible compression low:
    glucose, the **Drop Rate** and the **Recovery** time.
 3. If necessary, drag the handles on the chart to adjust the period.
 4. Select **Accept** if it is a false low from pressure on the sensor.
+   Statistics then do not use the readings in this period.
 5. Select **Dismiss** if it is a real low.
 
 Each item has a **Confidence** badge: **High** or **Medium**. Use the
@@ -76,7 +77,11 @@ To review more than one item at a time:
 
 ## Good to know
 
-- **Your reports do not change.** Accepting a compression low is for your own
-  record. Your reports and statistics still include the readings.
+- **Statistics change when you accept.** Statistics, such as time in range and
+  averages, do not use the readings in the period of an accepted compression
+  low. Most reports that cover such a period show a note. Nocturne keeps the
+  readings, and alerts still use them.
+- **You can undo this.** To use the readings in statistics again, delete the
+  accepted compression low.
 - **No date range.** This report does not use the date range at the top.
   It shows all the nights that were scanned.

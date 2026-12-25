@@ -333,33 +333,26 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     {
         _logger.LogDebug("Patching {Section} settings", section);
 
-        try
+        var patch = await Request.ReadBufferedJsonAsync(cancellationToken);
+
+        if (_demoMode.IsEnabled)
         {
-            var patch = await Request.ReadBufferedJsonAsync(cancellationToken);
-
-            if (_demoMode.IsEnabled)
-            {
-                var shown = await ReadUISettings(cancellationToken);
-                if (shown.Result is not OkObjectResult { Value: UISettingsConfiguration config })
-                    return shown.Result ?? StatusCode(500);
-
-                return Ok(
-                    _settingsService.PreviewPatch(
-                        section,
-                        UISettingsSections.Find(section)!.Get(config) as T,
-                        patch
-                    )
-                );
-            }
+            var shown = await ReadUISettings(cancellationToken);
+            if (shown.Result is not OkObjectResult { Value: UISettingsConfiguration config })
+                return shown.Result ?? StatusCode(500);
 
             return Ok(
-                await _settingsService.PatchSectionAsync<T>(section, patch, cancellationToken)
+                _settingsService.PreviewPatch(
+                    section,
+                    UISettingsSections.Find(section)!.Get(config) as T,
+                    patch
+                )
             );
         }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem($"Invalid {section} patch: {ex.Message}");
-        }
+
+        return Ok(
+            await _settingsService.PatchSectionAsync<T>(section, patch, cancellationToken)
+        );
     }
 
     /// <summary>

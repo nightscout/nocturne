@@ -50,14 +50,20 @@ public static class NightscoutJsonBody
     /// <summary><paramref name="record"/>, read from <paramref name="body"/>, keyed on the <c>identifier</c> the body has.</summary>
     internal static T? Identified<T>(JsonElement body, T? record, Action<T, string> identify)
     {
-        if (record is not null
-            && body.TryGetProperty("identifier", out var identifier)
-            && identifier.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(identifier.GetString()))
-            identify(record, identifier.GetString()!);
+        if (record is not null && IdentifierOf(body) is { } identifier)
+            identify(record, identifier);
 
         return record;
     }
+
+    /// <summary>The document's <c>identifier</c>, or null when it has no non-blank string one.</summary>
+    internal static string? IdentifierOf(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object
+        && body.TryGetProperty("identifier", out var identifier)
+        && identifier.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(identifier.GetString())
+            ? identifier.GetString()
+            : null;
 
     private static readonly JsonSerializerOptions ResponseOptions = NightscoutJsonOptions.Create();
 
@@ -65,7 +71,7 @@ public static class NightscoutJsonBody
     public static JsonObject ToServed<T>(T value) => ToObject(value, ResponseOptions);
 
     /// <summary>
-    /// <paramref name="value"/> as a body that <see cref="ReadObject{T}"/> reads back to the same record,
+    /// <paramref name="value"/> as a body that <see cref="ReadObject{T}(JsonElement)"/> reads back to the same record,
     /// with the fields a v1 response leaves out. Its keys match by case, as a stored document's field
     /// names do in Nightscout and a record's extension data does, so a key that differs from a stored
     /// one only in case is another field.

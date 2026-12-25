@@ -219,9 +219,11 @@ internal sealed class AlertReplayService(
         };
     }
 
-    /// <summary>The ticks of one replay window, each enriched as of its own instant.</summary>
-    /// <param name="FactPoints">Empty unless the fact timelines were asked for.</param>
-    /// <param name="HasReadings">Whether any tick had a glucose reading at or before it.</param>
+    /// <summary>
+    /// The ticks of one replay window, each enriched as of its own instant. <paramref name="FactPoints"/> is empty unless
+    /// the fact timelines were asked for, and <paramref name="HasReadings"/> says whether any tick had a glucose reading at
+    /// or before it.
+    /// </summary>
     private sealed record TickSeries(
         IReadOnlyList<AlertReplayTick> Ticks,
         Dictionary<string, List<FactSnapshotPoint>> FactPoints,
@@ -261,7 +263,10 @@ internal sealed class AlertReplayService(
             Live(reading) && reading.CreatedAt > reading.Timestamp ? reading.CreatedAt : reading.Timestamp;
     }
 
-    /// <param name="readsSeries">Whether a rule reads the recent readings, which each tick then carries.</param>
+    /// <summary>
+    /// The ticks of the window. <paramref name="readsSeries"/> says whether a rule reads the recent readings, which each tick
+    /// then carries.
+    /// </summary>
     private async Task<TickSeries> BuildTicksAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
         DateTime windowStart,
@@ -355,7 +360,7 @@ internal sealed class AlertReplayService(
                 LatestValue = valueless ? null : current?.Mgdl.ToDecimal(),
                 LatestOutsideSensorRange = valueless ? null : current?.OutsideSensorRange,
                 LatestTimestamp = current?.Timestamp,
-                LatestReceivedAt = current is not null && arrivals.Live(current) ? current.CreatedAt : null,
+                LatestReceivedAt = current is not null && arrivals.Live(current) ? AlertReadings.ArrivalOf(current) : null,
                 TrendRate = valueless ? null : trend.Rate,
                 TrendBucket = valueless ? null : trend.Bucket,
                 // A tick before the window's first reading reads as fresh rather than as never

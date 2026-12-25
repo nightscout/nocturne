@@ -4,7 +4,8 @@ export const isRemote = (url) => url.pathname.startsWith("/_app/remote/");
 /**
  * Watches the calls of `page`. `quiet()` resolves once none has been in flight for a while: a page
  * the app opened itself never loads again, so its load state says nothing. It throws when the calls
- * do not end, since what they would have answered is missing from the capture. `stop()` ends the watch.
+ * do not end, since what they would have answered is missing from the capture. `stop()` ends the
+ * watch.
  */
 export function watchRemoteCalls(page) {
   const pending = new Set();
@@ -21,7 +22,10 @@ export function watchRemoteCalls(page) {
       const deadline = Date.now() + 120_000;
       quietSince = Date.now();
       while (pending.size > 0 || Date.now() - quietSince < 800) {
-        if (Date.now() > deadline) throw new Error(`still waiting for ${[...pending].map((request) => request.url()).join(", ")}`);
+        if (Date.now() > deadline)
+          throw new Error(
+            `still waiting for ${[...pending].map((request) => request.url()).join(", ")}`
+          );
         await page.waitForTimeout(100);
       }
     },

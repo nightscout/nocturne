@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Models.OAuth;
 
@@ -36,7 +37,8 @@ public class ClientRegistrationResponse
     /// </summary>
     /// <value>Defaults to authorization_code and refresh_token.</value>
     [JsonPropertyName("grant_types")]
-    public List<string> GrantTypes { get; set; } = ["authorization_code", "refresh_token"];
+    public List<OAuthTokenGrantType> GrantTypes { get; set; } =
+        [OAuthTokenGrantType.AuthorizationCode, OAuthTokenGrantType.RefreshToken];
 
     /// <summary>
     /// OAuth response types the client may request.

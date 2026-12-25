@@ -57,6 +57,17 @@ public class ConnectorCredentialVerifierTests
     }
 
     [Fact]
+    public async Task VerifyAsync_AStoredSecretThatIsNoneOfTheConnectors_IsRefusedWithoutEchoingIt()
+    {
+        var verifier = new RecordingVerifier(new UrlConfig(), Stored());
+
+        var verify = () => verifier.VerifyAsync(null, [], ["s3cret-value"], CancellationToken.None);
+
+        (await verify.Should().ThrowAsync<InvalidVerificationRequestException>())
+            .Which.Message.Should().NotContain("s3cret-value");
+    }
+
+    [Fact]
     public async Task VerifyAsync_StoredSecretWithTheStoredUrlRepeated_IsAllowed()
     {
         var verifier = new RecordingVerifier(new UrlConfig(), Stored());

@@ -53,8 +53,8 @@ public sealed class LoopAnalysisQuery
     public bool ExcludeIllness { get; set; } = true;
 
     /// <summary>
-    /// Mask time the pump was in manual mode or had no AID algorithm; ignored without devices.read.
-    /// On by default.
+    /// Mask time the pump was in manual mode or had no AID algorithm, or the loop app had its loop suspended; ignored
+    /// without devices.read, and without treatments.read the suspensions are not masked. On by default.
     /// </summary>
     [FromQuery(Name = "excludeOpenLoop")]
     public bool ExcludeOpenLoop { get; set; } = true;

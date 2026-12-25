@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -45,7 +46,7 @@ public class TreatmentsPostUpsertTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
 
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var dedup = new Mock<IDuplicateLinker>().Object;
         var ctxFactory = new TestNocturneDbContextFactory(_context);
         var bolusRepo = new BolusRepository(ctxFactory, dedup, audit, NullLogger<BolusRepository>.Instance);

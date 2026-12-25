@@ -93,7 +93,10 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     public async Task<AuthorizationResponse?> GenerateJwtFromAccessTokenAsync(string accessToken)
     {
         _logger.LogDebug("Generating JWT for access token");
-        return await GenerateJwtFromDirectGrantAsync(accessToken);
+        // Nightguard sends the whole "token=..." of a token link as the path segment.
+        const string linkPrefix = "token=";
+        return await GenerateJwtFromDirectGrantAsync(
+            accessToken.StartsWith(linkPrefix, StringComparison.Ordinal) ? accessToken[linkPrefix.Length..] : accessToken);
     }
 
     /// <summary>

@@ -41,6 +41,7 @@ public sealed record WrappedLinkResult(WrappedLinkDto? Link, bool Created, strin
 /// <param name="Story">The stripped story: what a story link stores, and what a card is cut from.</param>
 /// <param name="Card">What a card link stores; null for a story link.</param>
 /// <param name="Payload">The JSON the link stores.</param>
+/// <param name="Refusal">The problem code of the refusal, with nothing else set; null when the link can be stored.</param>
 public sealed record WrappedLinkComposition(
     WrappedStory? Composed, WrappedStory? Story, WrappedPublicCard? Card, string? Payload, string? Refusal)
 {
@@ -67,10 +68,10 @@ public interface IWrappedLinkService
     /// Makes a public link to the caller's own story of <paramref name="year"/>, or to its <paramref name="slideKind"/>
     /// card, or returns the caller's link to it that still works.
     /// </summary>
-    /// <param name="maker">
-    /// The caller to read again under their membership lock before the link is stored; null for one held to no
-    /// membership, whose access is the request's.
-    /// </param>
+    /// <remarks>
+    /// <paramref name="maker"/> is the caller to read again under their membership lock before the link is stored; null for
+    /// one held to no membership, whose access is the request's.
+    /// </remarks>
     /// <exception cref="CallerAccessLoweredException">The caller holds less than the request read; no link is stored.</exception>
     Task<WrappedLinkResult> CreateAsync(
         WrappedLinkKind kind, int year, WrappedSlideKind? slideKind, WrappedLinkUploads uploads, WrappedCaller caller,

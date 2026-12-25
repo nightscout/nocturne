@@ -20,6 +20,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -180,6 +181,7 @@ internal static class MigrationJobHarness
             .AddScoped<IAuditContext, AuditContext>()
             .AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(handler))
             .AddSingleton(entries.Object)
+            .AddSingleton(Mock.Of<IRejectedUploadRecorder>())
             .AddSingleton(treatments.Object)
             .AddSingleton(deviceStatuses.Object)
             .AddSingleton(profiles.Object)

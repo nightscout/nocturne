@@ -136,9 +136,9 @@ public class SettingsDeletedDocumentTests : IDisposable
         await PutAsync("units", """{"a":1}""");
         await _controller.DeleteSettings("units", null, _tombstones);
 
-        var result = await _controller.CreateSettings(Json("""{"key":"units","value":"mmol"}"""));
+        var result = await _controller.CreateSettings(Json("""{"key":"units","value":"mmol","app":"it","date":1792481008798}"""));
 
-        StatusOf(result).Should().Be(201);
+        StatusOf(result).Should().Be(200, "it takes the place of the deleted document");
         var row = await _context.Settings.IgnoreQueryFilters().SingleAsync();
         row.DeletedAt.Should().BeNull();
         row.Value.Should().Be("\"mmol\"");
@@ -151,7 +151,7 @@ public class SettingsDeletedDocumentTests : IDisposable
     {
         var result = put
             ? await _controller.UpdateSettings("aaps", Json(Document("{}", extra: "\"isValid\":false")))
-            : await _controller.CreateSettings(Json("""{"key":"units","value":"mmol","isValid":false}"""));
+            : await _controller.CreateSettings(Json("""{"key":"units","value":"mmol","isValid":false,"app":"it","date":1792481008798}"""));
 
         StatusOf(result).Should().Be(400);
         (await _context.Settings.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
@@ -207,12 +207,12 @@ public class SettingsDeletedDocumentTests : IDisposable
     [Fact]
     public async Task A_create_takes_srvCreated_from_the_server_and_a_replace_keeps_the_stored_one()
     {
-        StatusOf(await _controller.CreateSettings(Json("""{"key":"units","value":"mg/dl","srvCreated":1,"srvModified":1}""")))
+        StatusOf(await _controller.CreateSettings(Json("""{"key":"units","value":"mg/dl","srvCreated":1,"srvModified":1,"app":"it","date":1792481008798}""")))
             .Should().Be(201);
         var created = (await ReadAsync("units")).GetProperty("srvCreated").GetInt64();
         created.Should().BeGreaterThan(1);
 
-        await _controller.CreateSettings(Json("""{"key":"units","value":"mmol","srvCreated":2}"""));
+        await _controller.CreateSettings(Json("""{"key":"units","value":"mmol","app":"it","date":1792481008798}"""));
 
         var replaced = await ReadAsync("units");
         replaced.GetProperty("srvCreated").GetInt64().Should().Be(created);

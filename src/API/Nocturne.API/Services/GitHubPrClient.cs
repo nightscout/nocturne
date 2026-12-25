@@ -138,8 +138,10 @@ public class GitHubPrClient(IHttpClientFactory httpClientFactory, ILogger<GitHub
         try
         {
             var problem = JsonDocument.Parse(body).RootElement;
-            return problem.TryGetProperty("detail", out var value) && value.ValueKind == JsonValueKind.String
-                ? value.GetString()
+            return problem.ValueKind == JsonValueKind.Object
+                && problem.TryGetProperty("detail", out var value) && value.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(value.GetString())
+                ? LogText.Sanitize(value.GetString())
                 : null;
         }
         catch (JsonException)

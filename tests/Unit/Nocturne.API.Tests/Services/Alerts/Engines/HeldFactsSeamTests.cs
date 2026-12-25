@@ -48,4 +48,33 @@ public class HeldFactsSeamTests
         (await HeldAtAsync(T0, reading: true)).Should().Be(((DateTime?)T0, "insulin:absent"));
         (await HeldAtAsync(T0.AddMinutes(5), reading: false)).Should().Be(((DateTime?)T0, "glucose:absent,insulin:absent"));
     }
+
+    [NativeFact]
+    public async Task A_rule_held_by_a_run_that_starts_ahead_of_the_clock_waits_for_no_named_fact()
+    {
+        var rule = new AlertRule
+        {
+            Id = Guid.Parse("00000000-0000-0000-0000-0000000000a9"),
+            Name = "low for 10 minutes",
+            ConditionType = AlertConditionType.Sustained,
+            ConditionParams =
+                """{"schema_version":2,"minutes":10,"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}""",
+        };
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(T0);
+        var store = new InMemoryTrackerRepository([rule]);
+        await store.Timers.SetFirstTrueAsync(rule.Id, "sustained", T0.AddMinutes(30), CancellationToken.None);
+
+        await EngineTestHarness.BuildRustEngine(time, store).EvaluateRuleAsync(
+            new AlertRuleSnapshot(
+                rule.Id, EngineTestHarness.TenantId, rule.Name, rule.ConditionType, rule.ConditionParams,
+                AlertRuleSeverity.Warning, "{}", 0, false, null),
+            new SensorContext { LatestValue = 60, LatestTimestamp = T0, TrendRate = null, LastReadingAt = T0 },
+            AlertEngineOptions.Default, CancellationToken.None);
+
+        var state = (await store.GetTrackerStateAsync(rule.Id))!;
+        var hold = AlertHold.Of(new HeldRuleState(rule.Id, state.HeldSince!.Value, state.UpdatedAt, state.HeldFacts, state.State));
+        hold.Since.Should().Be(T0);
+        hold.Facts.Should().BeEmpty();
+    }
 }

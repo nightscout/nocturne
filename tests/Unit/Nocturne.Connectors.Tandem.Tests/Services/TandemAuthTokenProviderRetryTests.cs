@@ -165,14 +165,15 @@ public class TandemAuthTokenProviderRetryTests
     ///     A sync that could not sign in tells the tenant what the provider learned about why.
     /// </summary>
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    public async Task Sync_LoginRefused_ReportsTheProvidersSignInReason_Unverified(HttpStatusCode refusal)
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.SignInCredentialsRefused)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.SignInUnavailable)]
+    public async Task Sync_LoginRefused_ReportsTheProvidersSignInReason_Unverified(
+        HttpStatusCode refusal, ConnectorSyncReason expected)
     {
         var result = await SyncAsync(new TandemLoginHandler { LoginStatus = refusal });
 
         result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
+        result.Reason.Should().Be(expected);
     }
 
     [Fact]

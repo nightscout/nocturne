@@ -133,7 +133,7 @@ public class OidcProviderRepository : IOidcProviderRepository
         entity.AppleSettingsJson = edit.AppleSettingsJson;
         entity.IssuerUrl = edit.IssuerUrl;
         entity.ClientId = edit.ClientId;
-        if (edit.ClientSecretEncrypted is not null)
+        if (edit.ClientSecretEncrypted is not null || edit.RemovesClientSecret)
         {
             entity.ClientSecretEncrypted = edit.ClientSecretEncrypted;
             entity.ClientSecretUnreadable = false;

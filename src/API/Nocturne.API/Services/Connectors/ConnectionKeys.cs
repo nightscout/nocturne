@@ -27,10 +27,9 @@ public static class ConnectionKeys
     /// <summary>
     /// Who owns a record that <paramref name="writer"/> inserted with
     /// <paramref name="dataSource"/> and <paramref name="device"/>: the writer's grant when
-    /// <paramref name="grants"/> holds it, else the connector its data source names, else that data
-    /// source or device, else no one.
+    /// <paramref name="grants"/>, the grants that name a connection (<see cref="NamesConnection"/>) by id,
+    /// holds it, else the connector its data source names, else that data source or device, else no one.
     /// </summary>
-    /// <param name="grants">The grants that name a connection (<see cref="NamesConnection"/>), by id.</param>
     public static RecordOwner OwnerOf(
         Guid? writer, string? dataSource, string? device, IReadOnlyDictionary<Guid, OAuthGrantRecord> grants)
     {

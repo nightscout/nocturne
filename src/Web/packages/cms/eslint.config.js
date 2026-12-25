@@ -11,15 +11,15 @@ export default [
       // the caller's own children.
       contracts: [
         { pattern: "^(Popover|Tabs)Content$", allow: ["layout", "spacing"] },
-        { pattern: "^(Popover|Tooltip)Trigger$", allow: ["layout", "gap"] }
-      ]
-    }
+        { pattern: "^(Popover|Tooltip)Trigger$", allow: ["layout", "gap"] },
+      ],
+    },
   }),
   {
     // Build-time tooling over the repo's own files: every path is built from the package
     // root or a checked-in manifest, never from a request.
     files: ["src/blog/vite-plugin.ts", "src/email/build.ts"],
-    rules: { "security/detect-non-literal-fs-filename": "off" }
+    rules: { "security/detect-non-literal-fs-filename": "off" },
   },
   {
     // The editor's plain-CSS hooks, styled by src/lib/components/edra/editor.css rather than
@@ -28,8 +28,17 @@ export default [
     rules: {
       "shadcn/no-unknown-classes": [
         "error",
-        { allow: ["lead", "not-prose", "edra-editor", "code-wrapper", "code-wrapper-tile", "drag-handle"] }
-      ]
-    }
-  }
+        {
+          allow: [
+            "lead",
+            "not-prose",
+            "edra-editor",
+            "code-wrapper",
+            "code-wrapper-tile",
+            "drag-handle",
+          ],
+        },
+      ],
+    },
+  },
 ];

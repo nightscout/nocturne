@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
@@ -34,7 +35,7 @@ public class TreatmentDecomposerFoodLogHoldTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
-    private readonly IAuditContext _audit = new TestAuditActor();
+    private readonly IAuditContext _audit = new AuditContext();
     private readonly Guid _entryId = Guid.NewGuid();
     private readonly Guid _servedId = Guid.CreateVersion7();
 

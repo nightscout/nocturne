@@ -39,6 +39,9 @@ public sealed record ActivitySeriesWrites(ActivitySeriesWrite<HeartRate> HeartRa
 
 /// <summary>One table's records by batch index, each as stored after the save.</summary>
 /// <param name="DeletedByUser">The indexes of the records a user tombstone held, in batch order.</param>
+/// <param name="Created">The records inserted.</param>
+/// <param name="Updated">The records that changed a stored row, a system-swept tombstone revived included.</param>
+/// <param name="Unchanged">The records whose stored row already held the same.</param>
 public sealed record ActivitySeriesWrite<T>(
     IReadOnlyList<int> DeletedByUser,
     IReadOnlyList<(int Index, T Record)> Created,

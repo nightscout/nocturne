@@ -11,16 +11,14 @@ namespace Nocturne.Core.Contracts.Auth;
 public interface IRotationSuccessorCache
 {
     /// <summary>
-    /// Record the successor of a rotated token for the duration of the grace period.
+    /// Record the successor of a rotated token, in plain text, under the SHA-256 hash of the rotated (now
+    /// revoked) token. It can be replayed for <paramref name="ttl"/>, the rotation grace period.
     /// </summary>
-    /// <param name="oldTokenHash">SHA-256 hash of the rotated (now revoked) token.</param>
-    /// <param name="successorToken">Plaintext successor refresh token.</param>
-    /// <param name="ttl">How long replay is allowed (the rotation grace period).</param>
     Task StoreAsync(string oldTokenHash, string successorToken, TimeSpan ttl, CancellationToken ct = default);
 
     /// <summary>
-    /// Look up the successor of a rotated token. Returns null when absent or expired.
+    /// Look up the successor of a rotated token by that token's SHA-256 hash. Returns null when absent or
+    /// expired.
     /// </summary>
-    /// <param name="oldTokenHash">SHA-256 hash of the rotated token being replayed.</param>
     Task<string?> GetAsync(string oldTokenHash, CancellationToken ct = default);
 }

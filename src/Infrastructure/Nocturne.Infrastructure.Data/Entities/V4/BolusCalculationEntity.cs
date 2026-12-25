@@ -64,6 +64,12 @@ public class BolusCalculationEntity : V4TimeSeriesEntityBase, IUpstreamFingerpri
     public double? InsulinRecommendation { get; set; }
 
     /// <summary>
+    /// Recommended amount of insulin for the correction of glucose. Null on a record that does not tell it apart.
+    /// </summary>
+    [Column("insulin_recommendation_for_correction")]
+    public double? InsulinRecommendationForCorrection { get; set; }
+
+    /// <summary>
     /// Carb-to-insulin ratio used in the calculation
     /// </summary>
     [Column("carb_ratio")]

@@ -23,8 +23,6 @@ public class LastModifiedResponse
 
     public DateTime? Settings { get; set; }
 
-    public DateTime? Activity { get; set; }
-
     public DateTime ServerTime { get; set; }
 
     /// <summary>

@@ -66,28 +66,13 @@ public class MealMatchingServiceTests
             }]);
     }
 
-    private MealMatchingService NewService(TimeProvider? time = null, string? tenantZoneId = null) =>
+    private MealMatchingService NewService() =>
         new(_foodEntryRepository.Object,
             _carbIntakeRepository.Object,
             _notificationService.Object,
             _notificationRepository.Object,
             _settingsService.Object,
-            NewTenantClock(tenantZoneId),
-            time ?? TimeProvider.System,
             Mock.Of<ILogger<MealMatchingService>>());
-
-    private static TenantClockResolver NewTenantClock(string? zoneId)
-    {
-        var therapy = new Mock<ITherapySettingsResolver>();
-        therapy
-            .Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(zoneId);
-        return new TenantClockResolver(
-            therapy.Object,
-            Mock.Of<ICategoryReadContext>(),
-            new ShareClockDouble(therapy.Object),
-            Mock.Of<ILogger<TenantClockResolver>>());
-    }
 
     /// <summary>
     /// The same service over the real settings service whose repository fails on read.
@@ -106,8 +91,6 @@ public class MealMatchingServiceTests
             _notificationService.Object,
             _notificationRepository.Object,
             settings,
-            NewTenantClock(null),
-            TimeProvider.System,
             Mock.Of<ILogger<MealMatchingService>>());
     }
 
@@ -390,53 +373,13 @@ public class MealMatchingServiceTests
             Times.Once);
     }
 
-    /// <summary>
-    /// The title names the meal's hour and day on the tenant's clock, not the host's. At 00:10 on
-    /// 21 July in Auckland it is still 20 July in UTC, so a host-zone or UTC comparison calls a
-    /// meal eaten at 23:30 the evening before "today".
-    /// </summary>
-    [Theory]
-    [InlineData("2026-07-21T00:10:00+12:00", "2026-07-20T23:30:00+12:00", "yesterday at 11:30pm")]
-    [InlineData("2026-07-21T00:10:00+12:00", "2026-07-21T00:05:00+12:00", "at 12:05am")]
-    [InlineData("2026-07-21T15:00:00+12:00", "2026-07-21T07:30:00+12:00", "at 7:30am")]
-    public async Task ProcessNewFoodEntriesAsync_WordsTheMealTimeInTheTenantsDay(
-        string now, string mealTime, string expectedPhrase)
-    {
-        var title = await RaisedTitleAsync(
-            new FakeTimeProvider(DateTimeOffset.Parse(now)),
-            "Pacific/Auckland",
-            DateTimeOffset.Parse(mealTime));
-
-        title.Should().Be($"Confirm you ate \"Breakfast\" {expectedPhrase}");
-    }
-
+    /// <summary>The row holds label keys and unformatted values, so each reader gets the text in their own language, zone and format.</summary>
     [Fact]
-    public async Task ProcessNewFoodEntriesAsync_WordsTheMealTimeInUtcWhenTheTenantHasNoZone()
+    public async Task ProcessNewFoodEntriesAsync_StoresLabelsAndTheValuesTheyAreWordedWith()
     {
-        var title = await RaisedTitleAsync(
-            new FakeTimeProvider(DateTimeOffset.Parse("2026-07-21T00:10:00+00:00")),
-            tenantZoneId: null,
-            DateTimeOffset.Parse("2026-07-20T23:30:00+00:00"));
-
-        title.Should().Be("Confirm you ate \"Breakfast\" yesterday at 11:30pm");
-    }
-
-    private async Task<string> RaisedTitleAsync(TimeProvider time, string? tenantZoneId, DateTimeOffset mealTime)
-    {
-        _carbIntakeRepository
-            .Setup(s => s.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new CarbIntake
-            {
-                Id = Guid.CreateVersion7(),
-                Carbs = 30,
-                Timestamp = mealTime.UtcDateTime,
-            }]);
         var id = Guid.NewGuid();
         var entry = Entry(id);
-        entry.ConsumedAt = mealTime;
+        entry.Food = new Food { Name = "Toast" };
         _foodEntryRepository
             .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([entry]);
@@ -445,21 +388,19 @@ public class MealMatchingServiceTests
                 It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([entry]);
 
-        string? title = null;
-        _notificationService
-            .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
-                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
-                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, InAppNotificationType _, string t, NotificationCategory? _, NotificationUrgency? _,
-                string? _, string? _, string? _, string? _, List<NotificationActionDto>? _,
-                ResolutionConditions? _, Dictionary<string, object>? _, CancellationToken _) => title = t);
+        await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
 
-        await NewService(time, tenantZoneId).ProcessNewFoodEntriesAsync(UserId, [id]);
-
-        return title.Should().NotBeNull().And.Subject!;
+        _notificationService.Verify(n => n.CreateNotificationAsync(
+            UserId, InAppNotificationType.MealMatchingSuggestedMatch, "meal_match_suggested",
+            It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+            It.IsAny<string?>(), It.IsAny<string?>(), "meal_match_suggested_subtitle", id.ToString(),
+            It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+            It.Is<Dictionary<string, object>?>(m =>
+                m!["foodName"].Equals("Toast")
+                && m["mealName"].Equals(entry.MealName)
+                && m["foodEntryCarbs"].Equals(entry.Carbs)
+                && m["carbIntakeMills"].Equals(ConsumedAt.ToUnixTimeMilliseconds())),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>

@@ -10,7 +10,10 @@
     size = "default",
     ...restProps
   }: WithoutChild<SelectPrimitive.TriggerProps> & {
-    /** Heights match Input's sizes of the same name; touch-sm is 44px on a phone and sm from the md breakpoint up. */
+    /**
+     * Heights match Input's sizes of the same name; touch-sm is 44px on a phone and sm from the md
+     * breakpoint up.
+     */
     size?: "xs" | "sm" | "default" | "touch-sm";
   } = $props();
 </script>

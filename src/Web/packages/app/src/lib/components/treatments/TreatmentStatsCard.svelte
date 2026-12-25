@@ -2,7 +2,7 @@
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import type { TreatmentLogCounts, TreatmentSummary } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
-  import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
+  import { LOG_CATEGORIES } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
 
   interface Props {
@@ -17,7 +17,7 @@
   const totalCarbs = $derived(treatmentSummary?.totals?.food?.carbs ?? 0);
 
   const categoryBreakdown = $derived(
-    Object.values(ENTRY_CATEGORIES)
+    Object.values(LOG_CATEGORIES)
       .filter((cat) => (counts[cat.id] ?? 0) > 0)
       .map((cat) => `${entryCategoryName(cat.id)} ${counts[cat.id]}`)
       .join(" · ")

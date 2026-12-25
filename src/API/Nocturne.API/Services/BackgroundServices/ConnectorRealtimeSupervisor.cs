@@ -10,9 +10,10 @@ namespace Nocturne.API.Services.BackgroundServices;
 public interface IConnectorRealtimeListeners
 {
     /// <summary>
-    /// Starts a listener for each active tenant that has none or whose listener has died. Must leave a
-    /// tenant with a live listener untouched; <see cref="ConnectorBackgroundService{TConfig}.ListenerNeedsStartAsync{TClient}"/>
-    /// enforces that.
+    /// Starts a listener for each active tenant that has none or whose listener has died, and replaces
+    /// or stops one whose settings changed. Must leave a tenant with a live listener on its current
+    /// settings untouched; <see cref="ConnectorBackgroundService{TConfig}.ListenerNeedsStartAsync{TClient}"/>
+    /// and <see cref="ConnectorBackgroundService{TConfig}.ListenerIsCurrentAsync{TClient}"/> enforce that.
     /// </summary>
     Task StartRealtimeListenersAsync(CancellationToken cancellationToken);
 
@@ -22,8 +23,8 @@ public interface IConnectorRealtimeListeners
 
 /// <summary>
 /// Keeps each <see cref="IConnectorRealtimeListeners"/> poller's listeners up: it starts them when
-/// the host starts, replaces the dead ones every <see cref="SupervisionInterval"/>, and stops them at
-/// shutdown.
+/// the host starts, replaces the dead ones and those of changed settings every
+/// <see cref="SupervisionInterval"/>, and stops them at shutdown.
 /// </summary>
 /// <remarks>
 /// A listener is a connection this process holds, so supervising it is in-process work, not a job

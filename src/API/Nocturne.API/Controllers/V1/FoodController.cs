@@ -246,15 +246,14 @@ public class FoodController : ControllerBase
                 FoodWriteMode.Legacy,
                 cancellationToken
             );
-            var resultArray = createdFoods.ToArray();
 
-            _logger.LogDebug("Successfully created {Count} food records", resultArray.Length);
+            _logger.LogDebug("Successfully created {Count} food records", createdFoods.Count);
 
             // Set response headers
             Response.Headers["Location"] = $"/api/v1/food";
 
             // Nightscout returns 200 OK for POST, not 201 Created
-            return Ok(resultArray);
+            return Ok(createdFoods.Rejected.Count == 0 ? createdFoods.ToArray() : UploadEcho.InSubmittedOrder(createdFoods));
         }
         catch (JsonException ex)
         {

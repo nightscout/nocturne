@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
@@ -12,6 +13,8 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Services.Uploads;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
 
@@ -41,6 +44,7 @@ public class ActivityService : IActivityService
     private readonly IHeartRateService _heartRateService;
     private readonly IStepCountService _stepCountService;
     private readonly ILogger<ActivityService> _logger;
+    private readonly IRejectedUploadRecorder? _rejected;
 
     /// <summary>
     /// Upper bound on rows pulled from each source when reads merge the four sources in memory and
@@ -79,7 +83,8 @@ public class ActivityService : IActivityService
         IActivityDecomposer activityDecomposer,
         IHeartRateService heartRateService,
         IStepCountService stepCountService,
-        ILogger<ActivityService> logger
+        ILogger<ActivityService> logger,
+        IRejectedUploadRecorder? rejected = null
     )
     {
         _stateSpanService =
@@ -100,6 +105,7 @@ public class ActivityService : IActivityService
             heartRateService ?? throw new ArgumentNullException(nameof(heartRateService));
         _stepCountService =
             stepCountService ?? throw new ArgumentNullException(nameof(stepCountService));
+        _rejected = rejected;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -197,12 +203,10 @@ public class ActivityService : IActivityService
                 .Select(ActivityStateSpanMapper.SleepSessionToActivity)
                 .Where(a => StartsWithin(a, from, to));
 
-            var sources = stateSpanActivities
-                .Concat(heartRateActivities)
-                .Concat(stepCountActivities)
-                .Concat(sleepActivities);
-
-            var matching = query.HasFieldFilters ? sources.Where(a => query.MatchesResidual(a)) : sources;
+            var matching = Matching(stateSpanActivities, query)
+                .Concat(Matching(heartRateActivities, OfHealthSamples(query)))
+                .Concat(Matching(stepCountActivities, OfHealthSamples(query)))
+                .Concat(Matching(sleepActivities, query));
             var merged = (oldestFirst ? matching.OrderBy(a => a.Mills) : matching.OrderByDescending(a => a.Mills))
                 .Skip(actualSkip)
                 .Take(actualCount)
@@ -289,7 +293,7 @@ public class ActivityService : IActivityService
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Activity>> CreateActivitiesAsync(
+    public async Task<BulkWrite<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
@@ -298,6 +302,8 @@ public class ActivityService : IActivityService
         try
         {
             var processedList = PrepareForStorage(activities);
+            (processedList, var refused) = UnstorableText.Split(processedList, UnstorableText.ReasonFor);
+            await UnstorableText.RecordAsync(refused, UnstorableText.Of, _rejected);
             _logger.LogDebug("Creating {Count} activity records", processedList.Count);
 
             var copies = await _activityDecomposer.PointAtStoredAsync(processedList, cancellationToken);
@@ -395,7 +401,7 @@ public class ActivityService : IActivityService
                 sleepActivities.Count,
                 regularActivities.Count
             );
-            return results;
+            return new BulkWrite<Activity>(results, 0) { Rejected = refused };
         }
         catch (Exception ex)
         {
@@ -438,6 +444,7 @@ public class ActivityService : IActivityService
             _logger.LogDebug("Updating activity record with ID: {Id}", id);
 
             activity = PrepareForStorage([activity]).Single();
+            await UnstorableText.RefuseEditAsync(activity, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
 
             // Try sleep sessions first: GET projects sleep activities with the session Guid as id
             if (Guid.TryParse(id, out var sleepGuid))
@@ -500,6 +507,10 @@ public class ActivityService : IActivityService
         catch (RecreationBlockedException)
         {
             _logger.LogDebug("Refused update of activity {Id}: the user deleted it", id);
+            throw;
+        }
+        catch (InputRefusedException)
+        {
             throw;
         }
         catch (Exception ex)
@@ -677,7 +688,7 @@ public class ActivityService : IActivityService
                     to: to,
                     cancellationToken: cancellationToken);
                 counts[Scope.HeartRateRead] = query.HasFieldFilters
-                    ? Narrow(heartRates.Select(ActivityDecomposer.HeartRateToActivity), query, from, to).Count()
+                    ? Narrow(heartRates.Select(ActivityDecomposer.HeartRateToActivity), OfHealthSamples(query), from, to).Count()
                     : heartRates.Count();
             }
 
@@ -690,7 +701,7 @@ public class ActivityService : IActivityService
                     to: to,
                     cancellationToken: cancellationToken);
                 counts[Scope.StepCountRead] = query.HasFieldFilters
-                    ? Narrow(stepCounts.Select(ActivityDecomposer.StepCountToActivity), query, from, to).Count()
+                    ? Narrow(stepCounts.Select(ActivityDecomposer.StepCountToActivity), OfHealthSamples(query), from, to).Count()
                     : stepCounts.Count();
             }
 
@@ -742,9 +753,13 @@ public class ActivityService : IActivityService
         && (to is not { } upper || activity.Mills <= upper.ToMills());
 
     private static IEnumerable<Activity> Narrow(
-        IEnumerable<Activity> activities, FindQuery query, DateTime? from, DateTime? to)
-    {
-        var bounded = activities.Where(a => StartsWithin(a, from, to));
-        return query.HasFieldFilters ? bounded.Where(a => query.MatchesResidual(a)) : bounded;
-    }
+        IEnumerable<Activity> activities, FindQuery query, DateTime? from, DateTime? to) =>
+        Matching(activities.Where(a => StartsWithin(a, from, to)), query);
+
+    private static IEnumerable<Activity> Matching(IEnumerable<Activity> activities, FindQuery query) =>
+        query.HasFieldFilters ? activities.Where(a => query.MatchesResidual(a)) : activities;
+
+    /// <summary><paramref name="query"/> as heart rates and step counts match it: they keep a device name cut, where the other activities keep it whole.</summary>
+    private static FindQuery OfHealthSamples(FindQuery query) =>
+        query.WithStoredDevice(RecordColumnLengths.HealthSampleLabel);
 }

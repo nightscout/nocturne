@@ -224,6 +224,27 @@ public class OAuthGrantRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ARevokeCommitsWhenASweepDeletesTheGrantsExpiredTokenBeforeItsSave()
+    {
+        var target = await CreateAsync(Direct(_member, "h1"));
+        var tokens = Tokens();
+        await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, target, "expired", Now.AddHours(-2)), CancellationToken.None);
+        await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, target, "live", Now.AddDays(90)), CancellationToken.None);
+
+        await using (var unit = DbUnitOfWork.Own(_db.CreateContext()))
+        {
+            await new OAuthGrantRepository(unit).RevokeAsync([target], Now, CancellationToken.None);
+            await new OAuthTokenRepository(unit).RevokeRefreshTokensOfGrantsAsync([target], Now, CancellationToken.None);
+            (await tokens.DeleteExpiredRefreshTokensAsync(_tenant, Now.AddHours(-1), batchSize: 10, CancellationToken.None)).Should().Be(1);
+
+            await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), CancellationToken.None);
+        }
+
+        (await GetAsync(target)).RevokedAt.Should().Be(Now);
+        (await tokens.FindRefreshTokenAsync("live", CancellationToken.None))!.RevokedAt.Should().Be(Now);
+    }
+
+    [Fact]
     public async Task TheTokenRevokeRunsOnlyOnAUnitAndAUnitCannotPinAnotherTenant()
     {
         var overFactory = () => Tokens().RevokeRefreshTokensOfGrantsAsync([Guid.CreateVersion7()], Now, CancellationToken.None);

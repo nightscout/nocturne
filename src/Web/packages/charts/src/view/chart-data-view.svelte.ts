@@ -179,9 +179,6 @@ const metadataNumber = (value: unknown): number | undefined =>
 /** A basal series point with its colours resolved to CSS values */
 export type ChartBasalPoint = TransformedChartData["basalSeries"][number];
 
-/** How long before the window a pump's last contact still shows the person is on a pump. */
-const PUMP_IN_USE_MS = 3 * 24 * 60 * 60 * 1000;
-
 /** Time inside the basal series with no known rate. */
 export interface BasalGap {
   start: Date;
@@ -197,6 +194,7 @@ export interface ScheduledBasalPoint {
 /** All lookup functions for tooltip and inspection consumers */
 export interface SeriesFinders {
   findSeriesValue: <T extends { time: Date }>(series: T[], time: Date) => T | undefined;
+  /** The step in force at `time`: one that starts then is. None before the first. */
   findBasalValue: <T extends { timestamp?: number }>(series: T[], time: Date) => T | undefined;
   findNearbyBolus: (time: Date) => BolusMarkerData | undefined;
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
@@ -217,7 +215,10 @@ export interface SeriesFinders {
   findNearbySystemEvent: (time: Date) => SystemEventMarkerData | undefined;
   /** Check whether a given time falls inside the stale basal range */
   isStaleBasalTime: (time: Date) => boolean;
-  /** The last glucose reading before `time`: given a reading's own time, the one before it */
+  /**
+   * The last glucose reading before `time`: given a reading's own time, the one before it. None
+   * across a break in the line, so no change is taken over missing readings.
+   */
   findPreviousGlucose: (time: Date) => GlucosePoint | undefined;
 }
 
@@ -278,6 +279,11 @@ export interface ChartDataView {
   readonly hasScheduledBasal: boolean;
   /** Where the basal track has no rate to draw. */
   readonly basalGaps: BasalGap[];
+  /**
+   * Where the last rate of the basal series ends, in Unix milliseconds: the end of the window, or
+   * now when that is earlier.
+   */
+  readonly basalUntil: number;
   /** The server's axis limits; undefined until it answers. */
   readonly maxIOB: number | undefined;
   readonly minIOB: number | undefined;
@@ -437,24 +443,23 @@ export function createChartDataView(
   const fluidMarkers = $derived(serverChartData?.fluidMarkers ?? []);
   const iobData = $derived(serverChartData?.iobSeries ?? []);
   const cobData = $derived(serverChartData?.cobSeries ?? []);
-  // A series with no known rate is one gap. Without a recent sign of a pump the person may have no
-  // basal rate to miss, so nothing is drawn.
-  const basalData = $derived.by(() => {
-    const series = serverChartData?.basalSeries ?? [];
-    return series.some((p) => p.rate != null) ||
-      (serverChartData?.lastPumpSyncMills ?? 0) >= displayDateRange.from.getTime() - PUMP_IN_USE_MS
-      ? series
-      : [];
-  });
+  // The server fills the schedule to the end of the window, which can be after now.
+  const basalData = $derived(
+    (serverChartData?.basalSeries ?? []).filter((p) => (p.timestamp ?? 0) < source.nowMinute)
+  );
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);
   const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
   const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
+  // The last point of the series holds to here.
+  const basalUntil = $derived(Math.min(displayDateRange.to.getTime(), source.nowMinute));
+
   // A run that ends where no schedule covers the next point gets a closing point at
-  // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
-  // only towards a following point in the same defined run.
+  // that time, and the last run one where the series ends, as BasalTrack does for its
+  // delivery runs: curveStepAfter draws a step only towards a following point in the
+  // same defined run.
   const scheduledBasalData = $derived.by(() => {
     const points: ScheduledBasalPoint[] = [];
     for (const d of basalData) {
@@ -464,15 +469,18 @@ export function createChartDataView(
       }
       points.push({ timestamp: d.timestamp, rate: d.scheduledRate });
     }
+    const last = points[points.length - 1];
+    if (last?.rate != null && basalUntil > (last.timestamp ?? 0)) {
+      points.push({ timestamp: basalUntil, rate: last.rate });
+    }
     return points;
   });
   const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
   const basalGaps = $derived.by((): BasalGap[] => {
-    const until = Math.min(displayDateRange.to.getTime(), source.nowMinute);
     return basalData.flatMap((d, i) => {
       if (d.rate != null) return [];
       const start = d.timestamp ?? 0;
-      const end = basalData[i + 1]?.timestamp ?? until;
+      const end = basalData[i + 1]?.timestamp ?? basalUntil;
       return end > start ? [dateSpan(start, end)] : [];
     });
   });
@@ -644,7 +652,7 @@ export function createChartDataView(
 
   // ---- Series finders ----
   const bisectDate = bisector((d: { time: Date }) => d.time).left;
-  const bisectTimestamp = bisector((d: { timestamp?: number }) => d.timestamp ?? 0).left;
+  const bisectTimestamp = bisector((d: { timestamp?: number }) => d.timestamp ?? 0).right;
 
   function findSeriesValue<T extends { time: Date }>(series: T[], time: Date): T | undefined {
     const i = bisectDate(series, time, 1);
@@ -659,10 +667,7 @@ export function createChartDataView(
     series: T[],
     time: Date
   ): T | undefined {
-    if (!series || series.length === 0) return undefined;
-    const timeMs = time.getTime();
-    const i = bisectTimestamp(series, timeMs, 1);
-    return series[i - 1];
+    return series[bisectTimestamp(series, time.getTime()) - 1];
   }
 
   /**
@@ -712,9 +717,10 @@ export function createChartDataView(
   ): T | T[] | undefined {
     const timeMs = time.getTime();
     const predicate = (span: T) => {
-      const spanStart = span.startTime.getTime();
-      const spanEnd = span.endTime?.getTime() ?? Date.now();
-      return timeMs >= spanStart && timeMs <= spanEnd;
+      const end = span.endTime?.getTime();
+      // The span that starts where this one ends is the one in force there.
+      const before = end === undefined ? timeMs <= Date.now() : timeMs < end;
+      return timeMs >= span.startTime.getTime() && before;
     };
     return findAll ? spans.filter(predicate) : spans.find(predicate);
   }
@@ -740,7 +746,8 @@ export function createChartDataView(
   }
 
   function findPreviousGlucose(time: Date): GlucosePoint | undefined {
-    return glucoseData[bisectDate(glucoseData, time) - 1];
+    const next = bisectDate(glucoseData, time);
+    return glucoseData[next]?.startsRun ? undefined : glucoseData[next - 1];
   }
 
   // ---- Return reactive object ----
@@ -851,6 +858,9 @@ export function createChartDataView(
     },
     get basalGaps() {
       return basalGaps;
+    },
+    get basalUntil() {
+      return basalUntil;
     },
     get maxIOB() {
       return maxIOB;

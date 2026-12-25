@@ -8,8 +8,8 @@ export const BROWSER_NAME = TARGET === "firefox" ? "Firefox" : "Chrome";
 
 /**
  * What the browser's notifications can do. Firefox shows no buttons (its schema marks them
- * unsupported) and has no `requireInteraction`, so a notification there opens the site when
- * clicked and alerts are acknowledged from the popup.
+ * unsupported) and has no `requireInteraction`, so a notification there opens the site when clicked
+ * and alerts are acknowledged from the popup.
  */
 export interface NotificationFeatures {
   buttons: boolean;
@@ -18,4 +18,6 @@ export interface NotificationFeatures {
 }
 
 export const NOTIFICATION_FEATURES: NotificationFeatures =
-  TARGET === "firefox" ? { buttons: false, stayOnScreen: false } : { buttons: true, stayOnScreen: true };
+  TARGET === "firefox"
+    ? { buttons: false, stayOnScreen: false }
+    : { buttons: true, stayOnScreen: true };

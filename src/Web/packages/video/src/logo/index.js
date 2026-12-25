@@ -197,10 +197,22 @@ export function buildLogo(parent, { url } = {}) {
   tl.fromTo(
     $(".drop"),
     { opacity: 1, scale: 0.4, clipPath: "circle(18% at 50% 62%)", transformOrigin: "50% 62%" },
-    { opacity: 1, scale: 1, clipPath: "circle(75% at 50% 50%)", transformOrigin: "50% 62%", duration: 1, ease: "expo.out" },
+    {
+      opacity: 1,
+      scale: 1,
+      clipPath: "circle(75% at 50% 50%)",
+      transformOrigin: "50% 62%",
+      duration: 1,
+      ease: "expo.out",
+    },
     0.15
   );
-  tl.fromTo($(".drop-shadow"), { opacity: 0 }, { opacity: 1, duration: 0.55, ease: "power2.out" }, 0.6);
+  tl.fromTo(
+    $(".drop-shadow"),
+    { opacity: 0 },
+    { opacity: 1, duration: 0.55, ease: "power2.out" },
+    0.6
+  );
 
   // Moon: a waxing crescent, drawn as the moon's box minus a shadow circle (evenodd) that shrinks
   // and slides to the upper right, the way the earth's shadow recedes. The box is 382x387; the
@@ -212,7 +224,12 @@ export function buildLogo(parent, { url } = {}) {
   const updateMoonClip = () => {
     moon.style.clipPath = clip(shadow);
   };
-  tl.fromTo(moon, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out", onStart: updateMoonClip }, 0.15);
+  tl.fromTo(
+    moon,
+    { opacity: 0 },
+    { opacity: 1, duration: 0.3, ease: "power2.out", onStart: updateMoonClip },
+    0.15
+  );
   tl.fromTo(
     shadow,
     { cx: 191, cy: 194, r: 230 },
@@ -228,9 +245,25 @@ export function buildLogo(parent, { url } = {}) {
     0.4
   );
 
-  tl.fromTo($(".dots"), { opacity: 0, clipPath: "inset(0 100% 0 0)" }, { opacity: 1, clipPath: "inset(0 0% 0 0)", duration: 0.65, ease: "expo.out" }, 1.85);
-  tl.fromTo($(".wordmark"), { opacity: 0, filter: "blur(18px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.9, ease: "power2.out" }, 2.3);
-  if (url) tl.fromTo($(".url"), { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.8, ease: "power2.out" }, 3.1);
+  tl.fromTo(
+    $(".dots"),
+    { opacity: 0, clipPath: "inset(0 100% 0 0)" },
+    { opacity: 1, clipPath: "inset(0 0% 0 0)", duration: 0.65, ease: "expo.out" },
+    1.85
+  );
+  tl.fromTo(
+    $(".wordmark"),
+    { opacity: 0, filter: "blur(18px)" },
+    { opacity: 1, filter: "blur(0px)", duration: 0.9, ease: "power2.out" },
+    2.3
+  );
+  if (url)
+    tl.fromTo(
+      $(".url"),
+      { opacity: 0, y: 12 },
+      { opacity: 1, y: 0, duration: 0.8, ease: "power2.out" },
+      3.1
+    );
 
   return { root, tl };
 }

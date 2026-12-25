@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.GoogleHealth.Tests.Configurations;
@@ -51,6 +52,8 @@ public class GoogleHealthConfigurationLoaderTests
         using var provider = new ServiceCollection()
             .AddSingleton<IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration>>(loader)
             .AddSingleton(service.Object)
+            .AddSingleton(new StoredSignInHolds().Open())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
             .BuildServiceProvider();
 
         var result = await new ConnectorSyncExecutor<IConnectorService<GoogleHealthConnectorConfiguration>, GoogleHealthConnectorConfiguration>()

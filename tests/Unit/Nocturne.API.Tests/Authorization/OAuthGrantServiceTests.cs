@@ -384,7 +384,7 @@ public class OAuthGrantServiceTests : IDisposable
 
         var wider = await controller.UpdateGrant(grantId, new UpdateGrantRequest { Scopes = [Scope.DevicesRead] });
         wider.Result.Should().BeOfType<BadRequestObjectResult>()
-            .Which.Value.Should().BeOfType<OAuthError>().Which.Error.Should().Be("invalid_scope");
+            .Which.Value.Should().BeOfType<OAuthError>().Which.Error.Should().Be(OAuthErrorCode.InvalidScope);
 
         var held = await controller.UpdateGrant(grantId, new UpdateGrantRequest { Scopes = [Scope.TreatmentsRead] });
         held.Result.Should().BeOfType<OkObjectResult>();

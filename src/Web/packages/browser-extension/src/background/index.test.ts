@@ -29,7 +29,9 @@ vi.mock("../lib/settings", () => ({
   writeDisplay: async () => {},
 }));
 vi.mock("../lib/messages", () => ({ REFRESH_MESSAGE: "refresh" }));
-vi.mock("../lib/target", () => ({ NOTIFICATION_FEATURES: { buttons: false, stayOnScreen: false } }));
+vi.mock("../lib/target", () => ({
+  NOTIFICATION_FEATURES: { buttons: false, stayOnScreen: false },
+}));
 vi.mock("./notifier", () => ({
   reconcile: mocks.reconcile,
   withdraw: async () => {},
@@ -50,7 +52,12 @@ const listener = { addListener: vi.fn() };
 
 beforeAll(() => {
   vi.stubGlobal("chrome", {
-    runtime: { onInstalled: listener, onStartup: listener, onMessage: listener, openOptionsPage: vi.fn() },
+    runtime: {
+      onInstalled: listener,
+      onStartup: listener,
+      onMessage: listener,
+      openOptionsPage: vi.fn(),
+    },
     alarms: { get: async () => ({}), create: async () => {}, onAlarm: listener },
     notifications: { onClicked: listener, onButtonClicked: listener },
   });
@@ -90,6 +97,8 @@ describe("background notification reads", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(mocks.getNotifications).toHaveBeenCalledTimes(2);
-    expect(mocks.reconcile.mock.calls.at(-1)?.[0]).toEqual(["a", "b", "c", "d", "e"].map((id) => ({ id })));
+    expect(mocks.reconcile.mock.calls.at(-1)?.[0]).toEqual(
+      ["a", "b", "c", "d", "e"].map((id) => ({ id }))
+    );
   });
 });

@@ -43,6 +43,7 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// <item><c>find[_id][$regex]=p</c>: a pattern is not 24-hex, so no version casts it, and MongoDB matches it with a
 /// string <c>_id</c> only.</item>
 /// </list>
+/// The query parser of either version makes an object of a list of more than 20 values, which <c>[$in]</c> refuses, a 500.
 /// A find on <c>id</c> (equal to, or <c>[$in]</c>) matches that field. Reads serve an ObjectId as
 /// lowercase hex, as a string <c>_id</c> is served, newest <c>created_at</c> first, and honour
 /// <c>count</c>. A treatment whose <c>created_at</c> is missing or not a date is outside every
@@ -192,6 +193,10 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
             .ToList();
         if (bounds.Count == 0 && !find.Any(p => p.Key.StartsWith("find[_id]", StringComparison.Ordinal) || p.Key.StartsWith("find[dateString]", StringComparison.Ordinal)))
             bounds.Add(("[$gte]", Now - TimeSpan.FromDays(4)));
+
+        if (find.Where(p => p.Key.Contains("[$in]", StringComparison.Ordinal))
+            .GroupBy(p => p.Key[..p.Key.IndexOf("[$in]", StringComparison.Ordinal)]).Any(list => list.Count() > 20))
+            return null;
 
         var identifiers = find
             .Where(p => p.Key == "find[identifier]" || p.Key.StartsWith("find[identifier][$in]", StringComparison.Ordinal))

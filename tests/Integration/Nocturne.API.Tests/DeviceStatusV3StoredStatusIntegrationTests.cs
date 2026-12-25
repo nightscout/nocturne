@@ -597,32 +597,19 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         LengthOf((await SpansOfAsync(device)).Should().ContainSingle(s => s.DeletedAt == null).Subject).Should().Be(expected);
     }
 
-    /// <summary>
-    /// A status whose key another live span has holds no second one, and one whose span a person deleted reports
-    /// no override any more.
-    /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_delete_takes_the_override_when_the_other_statuss_own_span_was_moved_or_deleted(bool deletedByPerson)
+    /// <summary>A status whose key another live span has holds no second one.</summary>
+    [Fact]
+    public async Task A_delete_takes_the_override_when_the_other_statuss_own_span_was_moved()
     {
         var client = CreateAuthenticatedClient();
         var device = $"loop://same-time-taken-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(77);
         var other = await PostOverrideStatusAsync(client, device, createdAt);
-        if (deletedByPerson)
+        await EditSpanAsync(client, other, new
         {
-            var delete = await client.DeleteAsync($"/api/v4/state-spans/{other}");
-            delete.IsSuccessStatusCode.Should().BeTrue(await delete.Content.ReadAsStringAsync());
-        }
-        else
-        {
-            await EditSpanAsync(client, other, new
-            {
-                startMills = DateTimeOffset.Parse(createdAt).AddMinutes(1).ToUnixTimeMilliseconds(),
-                metadata = RenamedTo("Run"),
-            });
-        }
+            startMills = DateTimeOffset.Parse(createdAt).AddMinutes(1).ToUnixTimeMilliseconds(),
+            metadata = RenamedTo("Run"),
+        });
 
         var id = await PostOverrideStatusAsync(client, device, createdAt);
         (await SpansOfAsync(device)).Should().ContainSingle(s => s.LegacyId == id && s.DeletedAt == null);
@@ -631,7 +618,24 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 
         var spans = await SpansOfAsync(device);
         spans.Should().ContainSingle(s => s.LegacyId == id).Which.DeletedAt.Should().NotBeNull();
-        (spans.Should().ContainSingle(s => s.LegacyId == other).Which.DeletedAt is null).Should().Be(!deletedByPerson);
+        spans.Should().ContainSingle(s => s.LegacyId == other).Which.DeletedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Another_status_of_the_same_time_opens_no_span_for_an_override_a_person_deleted()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-deleted-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(78);
+        var other = await PostOverrideStatusAsync(client, device, createdAt);
+        var delete = await client.DeleteAsync($"/api/v4/state-spans/{other}");
+        delete.IsSuccessStatusCode.Should().BeTrue(await delete.Content.ReadAsStringAsync());
+
+        await PostOverrideStatusAsync(client, device, createdAt);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.LegacyId.Should().Be(other);
+        span.DeletedAt.Should().NotBeNull();
     }
 
     [Fact]

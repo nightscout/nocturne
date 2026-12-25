@@ -22,6 +22,8 @@ namespace Nocturne.API.Controllers.V4.Platform;
 [ErrorEnvelope]
 public class DebugController : ControllerBase
 {
+    private const string InvalidEntryDetail = "An entry must be an object, and each of its fields must have a value of the right type.";
+
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<DebugController> _logger;
 
@@ -210,10 +212,10 @@ public class DebugController : ControllerBase
                         JsonSerializer.Deserialize<List<Entry>>(jsonElement.GetRawText())
                         ?? new List<Entry>();
                 }
-                catch (JsonException ex)
+                catch (JsonException)
                 {
                     return Task.FromResult<ActionResult<object>>(
-                        this.BadRequestProblem($"Invalid JSON format for entry array: {ex.Message}")
+                        this.BadRequestProblem(InvalidEntryDetail)
                     );
                 }
             }
@@ -229,10 +231,10 @@ public class DebugController : ControllerBase
                             ? new List<Entry> { singleEntry }
                             : new List<Entry>();
                 }
-                catch (JsonException ex)
+                catch (JsonException)
                 {
                     return Task.FromResult<ActionResult<object>>(
-                        this.BadRequestProblem($"Invalid JSON format for entry: {ex.Message}")
+                        this.BadRequestProblem(InvalidEntryDetail)
                     );
                 }
             }

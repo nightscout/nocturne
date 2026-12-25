@@ -35,15 +35,33 @@ public class DeduplicationReconciliationJobTests
             .Setup(d => d.PruneSingletonLinksAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Callback(() => _calls.Add("prune"))
             .ReturnsAsync(0);
+        _dedup
+            .Setup(d => d.LinkMissedAsync(It.IsAny<DateTimeOffset?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _calls.Add("link missed"))
+            .ReturnsAsync(new MissedLinksResult(0, null));
     }
 
     [Fact]
-    public async Task A_run_reconciles_then_repairs_then_prunes_and_comes_due_an_interval_later()
+    public async Task A_run_reconciles_then_repairs_then_prunes_then_links_what_was_missed_and_comes_due_an_interval_later()
     {
         var outcome = await RunAsync(active: true);
 
-        _calls.Should().Equal(["reconcile", "repair", "prune"], "a prune may only delete what reconcile has already passed");
+        _calls.Should().Equal(["reconcile", "repair", "prune", "link missed"],
+            "a prune may only delete what reconcile has already passed, and a failed link pass may hold up none of the others");
         outcome.Should().Be(JobOutcome.Resume(null, Now + DeduplicationReconciliationJob.Interval));
+    }
+
+    [Fact]
+    public async Task A_run_searches_for_missed_links_from_where_the_last_one_ended()
+    {
+        var (last, end) = (Now.AddMinutes(-4), Now.AddMinutes(-2));
+        _dedup
+            .Setup(d => d.LinkMissedAsync(last, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MissedLinksResult(1, end));
+
+        var outcome = await RunAsync(active: true, cursor: new JobCursor(At: last));
+
+        outcome.Should().Be(JobOutcome.Resume(new JobCursor(At: end), Now + DeduplicationReconciliationJob.Interval));
     }
 
     [Fact]
@@ -84,11 +102,11 @@ public class DeduplicationReconciliationJobTests
     public void An_inactive_tenants_row_is_not_claimed() =>
         new DeduplicationReconciliationJob(NullLogger<DeduplicationReconciliationJob>.Instance).SkipsInactiveTenants.Should().BeTrue();
 
-    private async Task<JobOutcome> RunAsync(bool active, int attempts = 0)
+    private async Task<JobOutcome> RunAsync(bool active, int attempts = 0, JobCursor? cursor = null)
     {
         await using var services = new ServiceCollection().AddSingleton(_dedup.Object).BuildServiceProvider();
         var context = new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false);
         return await new DeduplicationReconciliationJob(_logger)
-            .RunAsync(new JobRun(context, null, attempts, services, Now), CancellationToken.None);
+            .RunAsync(new JobRun(context, cursor, attempts, services, Now), CancellationToken.None);
     }
 }

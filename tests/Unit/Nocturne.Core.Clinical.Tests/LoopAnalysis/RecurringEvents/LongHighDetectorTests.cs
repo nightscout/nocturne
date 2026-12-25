@@ -71,8 +71,7 @@ public class LongHighDetectorTests
         var scenario = new RecurringEventsScenario { Days = 4 };
         High(scenario, 0);
         High(scenario, 3);
-        // A pod change and its activation within two hours are one change, dated by the first.
-        scenario.SiteChanges.AddRange([Local(-2, 8), Local(1, 8), Local(1, 9, 30)]);
+        scenario.SiteChanges.AddRange([Local(-2, 8), Local(1, 8)]);
 
         var result = Result(scenario);
 

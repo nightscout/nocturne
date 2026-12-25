@@ -1,5 +1,4 @@
 using System.Globalization;
-using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Connectors;
@@ -32,8 +31,6 @@ public class MealMatchingService : IMealMatchingService
     private readonly IInAppNotificationService _notificationService;
     private readonly IInAppNotificationRepository _notificationRepository;
     private readonly IMyFitnessPalMatchingSettingsService _settingsService;
-    private readonly TenantClockResolver _tenantClock;
-    private readonly TimeProvider _time;
     private readonly ILogger<MealMatchingService> _logger;
 
     public MealMatchingService(
@@ -42,8 +39,6 @@ public class MealMatchingService : IMealMatchingService
         IInAppNotificationService notificationService,
         IInAppNotificationRepository notificationRepository,
         IMyFitnessPalMatchingSettingsService settingsService,
-        TenantClockResolver tenantClock,
-        TimeProvider timeProvider,
         ILogger<MealMatchingService> logger)
     {
         _foodEntryRepository = foodEntryRepository;
@@ -51,8 +46,6 @@ public class MealMatchingService : IMealMatchingService
         _notificationService = notificationService;
         _notificationRepository = notificationRepository;
         _settingsService = settingsService;
-        _tenantClock = tenantClock;
-        _time = timeProvider;
         _logger = logger;
     }
 
@@ -323,13 +316,6 @@ public class MealMatchingService : IMealMatchingService
         CarbIntake carbIntake,
         CancellationToken ct)
     {
-        var foodName = entry.Food?.Name ?? entry.MealName;
-        var clock = await _tenantClock.ResolveAsync(ct);
-        var timeDisplay = FormatTimeDisplay(CarbIntakeTime(carbIntake), clock.Zone ?? TimeZoneInfo.Utc);
-
-        var title = $"Confirm you ate \"{foodName}\" {timeDisplay}";
-        var subtitle = $"{entry.MealName} · {entry.Carbs:0}g carbs · via MyFitnessPal";
-
         var actions = new List<NotificationActionDto>
         {
             new() { ActionId = NotificationActionId.Accept.ToWireString(), Label = NotificationLabel.Accept.ToWireString(), Variant = "default" },
@@ -341,16 +327,18 @@ public class MealMatchingService : IMealMatchingService
         {
             ["carbIntakeId"] = carbIntake.Id,
             ["carbIntakeCarbs"] = carbIntake.Carbs,
-            ["carbIntakeMills"] = carbIntake.Mills,
-            ["foodEntryCarbs"] = entry.Carbs,
+            [NotificationParameters.CarbIntakeMills] = carbIntake.Mills,
+            [NotificationParameters.FoodEntryCarbs] = entry.Carbs,
+            [NotificationParameters.FoodName] = entry.Food?.Name ?? entry.MealName,
+            [NotificationParameters.MealName] = entry.MealName,
             [ConsumedAtMillsKey] = entry.ConsumedAt.ToUnixTimeMilliseconds(),
         };
 
         await _notificationService.CreateNotificationAsync(
             userId,
             InAppNotificationType.MealMatchingSuggestedMatch,
-            title,
-            subtitle: subtitle,
+            NotificationLabel.MealMatchSuggested.ToWireString(),
+            subtitle: NotificationLabel.MealMatchSuggestedSubtitle.ToWireString(),
             sourceId: entry.Id.ToString(),
             actions: actions,
             metadata: metadata,
@@ -360,24 +348,5 @@ public class MealMatchingService : IMealMatchingService
             "Created meal match notification for food entry {FoodEntryId} and carb intake {CarbIntakeId}",
             entry.Id,
             carbIntake.Id);
-    }
-
-    private string FormatTimeDisplay(DateTimeOffset time, TimeZoneInfo zone)
-    {
-        var localTime = TimeZoneInfo.ConvertTime(time, zone);
-        var today = TimeZoneInfo.ConvertTime(_time.GetUtcNow(), zone).Date;
-
-        if (localTime.Date == today)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"at {localTime:h:mmtt}").ToLowerInvariant();
-        }
-        else if (localTime.Date == today.AddDays(-1))
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"yesterday at {localTime:h:mmtt}").ToLowerInvariant();
-        }
-        else
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"on {localTime:MMM d} at {localTime:h:mmtt}").ToLowerInvariant();
-        }
     }
 }

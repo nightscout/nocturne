@@ -125,17 +125,6 @@ public class RefreshTokenService : IRefreshTokenService
             return null;
         }
 
-        if (oldRecord.RevokedAt != null)
-        {
-            // Already revoked: decide whether this is a benign concurrent/stale-client
-            // reuse or genuine token theft.
-            return await HandleReuseOfRevokedTokenAsync(oldRecord);
-        }
-
-        // Token is currently active. Mint the replacement up front, then atomically claim the
-        // rotation: of N concurrent requests carrying this token, only one can flip the row
-        // from active to revoked. This stops the family forking into many siblings (which
-        // later surface as "reuse" and trigger a whole-session revocation).
         var newRefreshToken = _jwtService.GenerateRefreshToken();
         var newTokenHash = _jwtService.HashRefreshToken(newRefreshToken);
 
@@ -157,31 +146,25 @@ public class RefreshTokenService : IRefreshTokenService
             LastUsedAt: null,
             LoginCodeId: oldRecord.LoginCodeId);
 
-        var claimed = await _repository.TryRotateAsync(oldRecord.Id, newRecord);
-        if (!claimed)
+        var standing = await _repository.RedeemSessionTokenAsync(oldRecord.Id, newRecord);
+        switch (standing)
         {
-            // Usually a concurrent request rotated this token between our read and our claim. Treat
-            // it as a benign race: don't create a second successor (no fork) and don't revoke
-            // the family. If the winner has already published its successor, hand that back so
-            // this request authenticates with the same pair the client is converging on.
-            var racedSuccessor = await _successorCache.GetAsync(tokenHash);
-            if (racedSuccessor != null)
-            {
-                _logger.LogDebug(
-                    "Lost refresh-token rotation race for subject {SubjectId} — replaying the winner's successor.",
-                    oldRecord.SubjectId);
-                return await LiveOrNullAsync(racedSuccessor);
-            }
-
-            // The session ended between our read and our claim: a revoked token, not a race.
-            var current = await _repository.FindByHashAsync(tokenHash);
-            if (current is null or { RevokedAt: not null, ReplacedByTokenId: null })
+            case RefreshTokenStanding.Live:
+                break;
+            case RefreshTokenStanding.AnswerLost:
+                _logger.LogWarning(
+                    "Rotated refresh token {TokenId} of subject {SubjectId} redeemed again: its replacement was never used",
+                    oldRecord.Id, oldRecord.SubjectId);
+                break;
+            case RefreshTokenStanding.Concurrent:
+                return await ReplaySuccessorAsync(oldRecord);
+            case RefreshTokenStanding.SignedOut:
                 return null;
-
-            _logger.LogDebug(
-                "Lost refresh-token rotation race for subject {SubjectId} — a concurrent request rotated first.",
-                oldRecord.SubjectId);
-            throw new TokenRotationRaceException();
+            case RefreshTokenStanding.Reused or RefreshTokenStanding.Retired:
+                await EndReusedSessionAsync(oldRecord, standing);
+                return null;
+            default:
+                throw new InvalidOperationException($"Unknown standing {standing} of a refresh token.");
         }
 
         // Publish the successor for the grace window so concurrent requests still carrying
@@ -196,52 +179,38 @@ public class RefreshTokenService : IRefreshTokenService
     }
 
     /// <summary>
-    /// Handles presentation of an already-revoked refresh token. Reuse of a rotated token
-    /// within <see cref="RefreshTokenRotation.GracePeriod"/> is a concurrent-request race (the client had
-    /// not yet received the rotated cookie) — when the successor is still cached, it is
-    /// replayed so the request authenticates like the one that won the rotation. Beyond the
-    /// grace period, reuse signals the token leaked and the
-    /// token family is revoked. Tokens revoked for any other reason are simply rejected.
+    /// The successor another request of the same client was given a moment ago, so this one
+    /// authenticates with the pair the client is converging on.
     /// </summary>
-    private async Task<string?> HandleReuseOfRevokedTokenAsync(RefreshTokenRecord oldRecord)
+    /// <exception cref="TokenRotationRaceException">That request has not published it, or its cache entry is gone.</exception>
+    private async Task<string?> ReplaySuccessorAsync(RefreshTokenRecord oldRecord)
     {
-        // Only a rotated token (one that links to a successor) participates in reuse handling;
-        // a token revoked by logout, manual revocation, or a prior family revocation is rejected.
-        if (!oldRecord.ReplacedByTokenId.HasValue)
+        if (await _successorCache.GetAsync(oldRecord.TokenHash) is not { } successor)
         {
-            return null;
-        }
-
-        var timeSinceRevocation = DateTime.UtcNow - oldRecord.RevokedAt!.Value;
-        if (timeSinceRevocation < RefreshTokenRotation.GracePeriod)
-        {
-            var successor = await _successorCache.GetAsync(oldRecord.TokenHash);
-            if (successor != null)
-            {
-                _logger.LogDebug(
-                    "Refresh token reuse within grace period ({Elapsed:F1}s) for subject {SubjectId} — " +
-                    "concurrent request, replaying the rotation's successor.",
-                    timeSinceRevocation.TotalSeconds, oldRecord.SubjectId);
-                return await LiveOrNullAsync(successor);
-            }
-
             _logger.LogDebug(
-                "Refresh token reuse within grace period ({Elapsed:F1}s) for subject {SubjectId} — " +
-                "concurrent request, skipping family revocation.",
-                timeSinceRevocation.TotalSeconds, oldRecord.SubjectId);
+                "Refresh token of subject {SubjectId} was just rotated by a concurrent request, and no successor is cached",
+                oldRecord.SubjectId);
             throw new TokenRotationRaceException();
         }
 
-        // Outside the grace period — this looks like actual token theft. Revoke the affected
-        // session's chain rather than every session the subject has, so one compromised (or
-        // misbehaving) device doesn't sign the user out everywhere. Tokens issued before
-        // sessions were tagged have no session id; fall back to a subject-wide revocation.
+        _logger.LogDebug(
+            "Refresh token of subject {SubjectId} was just rotated by a concurrent request. Replaying its successor",
+            oldRecord.SubjectId);
+        return await LiveOrNullAsync(successor);
+    }
+
+    /// <summary>
+    /// Two parties hold the chain, so it ends for both. Ends the session of the token rather than every session of
+    /// the subject, so one compromised (or misbehaving) device doesn't sign the user out everywhere. Tokens issued
+    /// before sessions were tagged have no session id; those fall back to a subject-wide revocation.
+    /// </summary>
+    private async Task EndReusedSessionAsync(RefreshTokenRecord oldRecord, RefreshTokenStanding standing)
+    {
         if (!string.IsNullOrEmpty(oldRecord.OidcSessionId))
         {
             _logger.LogWarning(
-                "Refresh token reuse detected for subject {SubjectId} ({Elapsed:F0}s after rotation). " +
-                "Revoking session {OidcSessionId}.",
-                oldRecord.SubjectId, timeSinceRevocation.TotalSeconds, oldRecord.OidcSessionId);
+                "Refresh token reuse ({Standing}) detected for subject {SubjectId}. Revoking session {OidcSessionId}.",
+                standing, oldRecord.SubjectId, oldRecord.OidcSessionId);
 
             await _repository.RevokeSessionForSubjectAsync(
                 oldRecord.SubjectId, oldRecord.OidcSessionId, "Token reuse detected");
@@ -249,14 +218,12 @@ public class RefreshTokenService : IRefreshTokenService
         else
         {
             _logger.LogWarning(
-                "Refresh token reuse detected for subject {SubjectId} ({Elapsed:F0}s after rotation), " +
-                "no session id on token — revoking all of the subject's tokens.",
-                oldRecord.SubjectId, timeSinceRevocation.TotalSeconds);
+                "Refresh token reuse ({Standing}) detected for subject {SubjectId}, "
+                    + "no session id on token. Revoking all of the subject's tokens.",
+                standing, oldRecord.SubjectId);
 
             await _repository.RevokeAllForSubjectAsync(oldRecord.SubjectId, "Token reuse detected");
         }
-
-        return null;
     }
 
     /// <summary>

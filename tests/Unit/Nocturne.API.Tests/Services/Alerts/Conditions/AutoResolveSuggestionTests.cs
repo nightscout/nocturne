@@ -26,6 +26,9 @@ public class AutoResolveSuggestionTests
     [InlineData("[]")]
     [InlineData("""{"schema_version":2,"type":"unknown","unknown":{}}""")]
     [InlineData("""{"schema_version":2,"type":"threshold"}""")]
+    [InlineData("""{"schema_version":2,"type":"predicted"}""")]
+    [InlineData("""{"schema_version":2,"type":"rate_of_change"}""")]
+    [InlineData("""{"schema_version":2,"type":"alert_state"}""")]
     public void NoTreeOrOneItCannotReadHasNoOpposite(string? condition) =>
         AutoResolveSuggestion.For(condition).Should().BeNull();
 

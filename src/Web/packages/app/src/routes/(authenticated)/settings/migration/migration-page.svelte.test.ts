@@ -2,7 +2,6 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  CompatibilityBand,
   ConnectorWriteBackPause,
   DisconnectBlocker,
   MigrationConnectionFailure,
@@ -619,26 +618,6 @@ describe("settings/migration status", () => {
     await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
   });
 
-  it("shows the compatibility score in the compatibility blocker", async () => {
-    await showBlockers([DisconnectBlocker.CompatibilityBelowThreshold], {
-      compatibility: { proxyEnabled: true, compatibilityScore: 91.26, totalComparisons: 10 },
-    });
-
-    await expect
-      .element(page.getByText("API compatibility is 91.3%. Look at the differences."))
-      .toBeVisible();
-  });
-
-  it("shows the compatibility blocker without a score when none is sent", async () => {
-    await showBlockers([DisconnectBlocker.CompatibilityBelowThreshold], {
-      compatibility: { proxyEnabled: true, totalComparisons: 0, discrepancies: 0 },
-    });
-
-    await expect
-      .element(page.getByText("API compatibility is too low. Look at the differences."))
-      .toBeVisible();
-  });
-
   it("labels an open breaker as failing, not paused", async () => {
     await showBlockers([DisconnectBlocker.WriteBackUnhealthy], {
       writeBack: { circuitBreakerOpen: true },
@@ -684,29 +663,6 @@ describe("settings/migration status", () => {
     await expect
       .element(page.getByText("Nocturne has not imported your history yet."))
       .toBeVisible();
-  });
-
-  it.each([
-    [CompatibilityBand.Excellent, "Excellent", "bg-primary"],
-    [CompatibilityBand.Good, "Good", "bg-primary"],
-    [CompatibilityBand.Fair, "Fair", "bg-secondary"],
-    [CompatibilityBand.Poor, "Poor", "bg-destructive"],
-    [CompatibilityBand.Critical, "Critical", "bg-destructive"],
-    [CompatibilityBand.NoData, "No data", "bg-secondary"],
-  ])("labels the served %s band %s and gives it the %s badge", async (band, label, color) => {
-    await showBlockers([], {
-      compatibility: { proxyEnabled: true, compatibilityScore: 82, band, totalComparisons: 10 },
-    });
-
-    const badge = page.getByTestId("compatibility-badge");
-    await expect.element(badge).toMatchTextContent(label);
-    await expect.element(badge).toHaveClass(color);
-  });
-
-  it("shows the no data band when the status carries none", async () => {
-    await showBlockers([], { compatibility: { proxyEnabled: true } });
-
-    await expect.element(page.getByTestId("compatibility-badge")).toMatchTextContent("No data");
   });
 
   it("shows no write-back request counts", async () => {

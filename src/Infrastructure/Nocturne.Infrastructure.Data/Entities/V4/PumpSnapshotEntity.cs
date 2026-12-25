@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.PumpSnapshot
 /// </summary>
 [Table("pump_snapshots")]
-public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IPatientDeviceLinkedEntity, IWriteBackTracked, IUpstreamFingerprinted
+public class PumpSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IPatientDeviceLinkedEntity, IWriteBackTracked, IUpstreamFingerprinted
 {
     /// <inheritdoc />
     [AuditIgnored]

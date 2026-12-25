@@ -9,9 +9,10 @@ using Xunit;
 namespace Nocturne.API.Tests.Authorization;
 
 /// <summary>
-/// Guards the read side of the alert rules surface. A rule names its delivery channels, so the
-/// phone numbers and webhook targets a rule holds must not reach a credential that was never
-/// granted the alerts category.
+/// Guards the read side of the alert rules surface: <c>alerts.read</c> admits a caller to the rules.
+/// It does not give the addresses of their channels, which
+/// <see cref="Nocturne.API.Tests.Controllers.V4.Monitoring.AlertRulesControllerWithheldDestinationTests"/>
+/// covers.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertRulesReadScopeTests
@@ -59,8 +60,8 @@ public class AlertRulesReadScopeTests
     }
 
     /// <summary>
-    /// A guest or share link holding alerts.read sees a firing alarm, not the rules behind it: a rule
-    /// names its delivery channels. <see cref="Nocturne.API.Authorization.DenyNoAccountViewerAttribute"/>.
+    /// A guest or share link holding alerts.read sees a firing alarm, not the rules behind it.
+    /// <see cref="Nocturne.API.Authorization.DenyNoAccountViewerAttribute"/>.
     /// </summary>
     [Theory]
     [InlineData(nameof(AlertRulesController.GetRules))]

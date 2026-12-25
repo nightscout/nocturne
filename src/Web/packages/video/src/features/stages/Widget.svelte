@@ -10,7 +10,13 @@
   import { fixture } from "virtual:report";
   import { Button } from "$lib/components/ui/button";
 
-  const ARROWS = { SingleUp: "↑", FortyFiveUp: "↗", Flat: "→", FortyFiveDown: "↘", SingleDown: "↓" };
+  const ARROWS = {
+    SingleUp: "↑",
+    FortyFiveUp: "↗",
+    Flat: "→",
+    FortyFiveDown: "↘",
+    SingleDown: "↓",
+  };
   const [latest] = fixture.entries;
   const glucose = latest.sgv;
   const arrow = ARROWS[latest.direction] ?? "";
@@ -26,12 +32,22 @@
   const H = 150;
   const y = (mgdl) => H - ((Math.min(300, Math.max(40, mgdl)) - 40) / 260) * H;
   const x = (i) => (i / (readings.length - 1)) * W;
-  const line = readings.map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(r.sgv).toFixed(1)}`).join(" ");
+  const line = readings
+    .map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(r.sgv).toFixed(1)}`)
+    .join(" ");
 
   const sizes = [
     { key: "small", name: "Nocturne (Small)", shows: "Glucose value and trend arrow" },
-    { key: "medium", name: "Nocturne", shows: "Glucose, trend, delta, insulin-on-board and carbs-on-board" },
-    { key: "large", name: "Nocturne Dashboard", shows: "Everything in Medium, plus short-term predictions and tracker ages" },
+    {
+      key: "medium",
+      name: "Nocturne",
+      shows: "Glucose, trend, delta, insulin-on-board and carbs-on-board",
+    },
+    {
+      key: "large",
+      name: "Nocturne Dashboard",
+      shows: "Everything in Medium, plus short-term predictions and tracker ages",
+    },
   ];
   let picking = $state(false);
   let pinned = $state({ small: false, medium: false, large: false });
@@ -47,16 +63,29 @@
 {#snippet spark(size)}
   <svg viewBox="0 0 {W} {H}" class="w-full {size}" preserveAspectRatio="none" aria-hidden="true">
     <rect x="0" y={y(180)} width={W} height={y(70) - y(180)} class="fill-glucose-in-range/15" />
-    <path d={line} fill="none" class="stroke-glucose-in-range" stroke-width="4" vector-effect="non-scaling-stroke" />
+    <path
+      d={line}
+      fill="none"
+      class="stroke-glucose-in-range"
+      stroke-width="4"
+      vector-effect="non-scaling-stroke"
+    />
   </svg>
 {/snippet}
 
 <div class="mx-auto max-w-5xl py-6">
-  <div class="min-h-[820px] rounded-3xl border border-border bg-card p-8 text-foreground shadow-2xl" data-film="board">
+  <div
+    class="min-h-[820px] rounded-3xl border border-border bg-card p-8 text-foreground shadow-2xl"
+    data-film="board"
+  >
     <div class="mb-8 flex items-center justify-between">
       <div class="text-2xl font-semibold">Widgets</div>
       <div class="flex items-center gap-3">
-        <div class="flex w-72 items-center gap-2 rounded-full bg-background/60 px-4 py-2 text-muted-foreground"><Search class="size-4" /> Search the web</div>
+        <div
+          class="flex w-72 items-center gap-2 rounded-full bg-background/60 px-4 py-2 text-muted-foreground"
+        >
+          <Search class="size-4" /> Search the web
+        </div>
         <Button variant="secondary" class="rounded-full" onclick={() => (picking = !picking)}>
           <Plus class="size-4" /> Add widgets
         </Button>
@@ -64,10 +93,16 @@
     </div>
 
     {#if picking}
-      <div class="mb-8 space-y-3 rounded-2xl border border-border bg-background/60 p-5" data-film="picker">
+      <div
+        class="mb-8 space-y-3 rounded-2xl border border-border bg-background/60 p-5"
+        data-film="picker"
+      >
         <div class="text-lg font-semibold">Nocturne</div>
         {#each sizes as size (size.key)}
-          <div class="flex items-center justify-between rounded-xl bg-muted px-4 py-3" data-size={size.key}>
+          <div
+            class="flex items-center justify-between rounded-xl bg-muted px-4 py-3"
+            data-size={size.key}
+          >
             <div>
               <div class="font-medium">{size.name}</div>
               <div class="text-sm text-muted-foreground">{size.shows}</div>
@@ -86,13 +121,18 @@
     <div class="grid grid-cols-[260px_1fr] gap-5" data-film="pinned">
       <div class="space-y-5">
         {#if pinned.small}
-          <div class="flex aspect-square flex-col justify-between rounded-2xl bg-muted p-5" data-film="small">
+          <div
+            class="flex aspect-square flex-col justify-between rounded-2xl bg-muted p-5"
+            data-film="small"
+          >
             {@render header("Small")}
             <div>
               <div class="text-6xl font-semibold tabular-nums">{glucose}</div>
               <div class="mt-1 text-xl text-muted-foreground">{arrow} {delta}</div>
             </div>
-            <div class="flex items-center justify-between text-sm text-muted-foreground"><span>{updated}</span><RefreshCw class="size-4" /></div>
+            <div class="flex items-center justify-between text-sm text-muted-foreground">
+              <span>{updated}</span><RefreshCw class="size-4" />
+            </div>
           </div>
         {/if}
         {#if pinned.medium}
@@ -107,10 +147,18 @@
             </div>
             {@render spark("h-16")}
             <div class="grid grid-cols-2 text-sm">
-              <div><div class="text-muted-foreground">IOB</div><div class="text-lg">{iob}U</div></div>
-              <div><div class="text-muted-foreground">COB</div><div class="text-lg">{cob}g</div></div>
+              <div>
+                <div class="text-muted-foreground">IOB</div>
+                <div class="text-lg">{iob}U</div>
+              </div>
+              <div>
+                <div class="text-muted-foreground">COB</div>
+                <div class="text-lg">{cob}g</div>
+              </div>
             </div>
-            <div class="flex items-center justify-between text-sm text-muted-foreground"><span>Updated {updated}</span><RefreshCw class="size-4" /></div>
+            <div class="flex items-center justify-between text-sm text-muted-foreground">
+              <span>Updated {updated}</span><RefreshCw class="size-4" />
+            </div>
           </div>
         {/if}
       </div>
@@ -118,7 +166,9 @@
       {#if pinned.large}
         <div class="flex flex-col gap-5 rounded-2xl bg-muted p-7" data-film="large">
           {@render header("Large")}
-          <div class="flex items-center justify-between text-sm text-muted-foreground"><span>Updated {updated}</span><RefreshCw class="size-4" /></div>
+          <div class="flex items-center justify-between text-sm text-muted-foreground">
+            <span>Updated {updated}</span><RefreshCw class="size-4" />
+          </div>
           <div class="flex items-center justify-between">
             <div>
               <div class="text-8xl font-semibold tabular-nums">{glucose}</div>
@@ -129,8 +179,14 @@
           </div>
           <div data-film="chart">{@render spark("h-44")}</div>
           <div class="grid grid-cols-2 gap-4">
-            <div class="rounded-xl bg-background/40 p-4"><div class="text-muted-foreground">Insulin on Board</div><div class="text-3xl font-medium">{iob} U</div></div>
-            <div class="rounded-xl bg-background/40 p-4"><div class="text-muted-foreground">Carbs on Board</div><div class="text-3xl font-medium">{cob} g</div></div>
+            <div class="rounded-xl bg-background/40 p-4">
+              <div class="text-muted-foreground">Insulin on Board</div>
+              <div class="text-3xl font-medium">{iob} U</div>
+            </div>
+            <div class="rounded-xl bg-background/40 p-4">
+              <div class="text-muted-foreground">Carbs on Board</div>
+              <div class="text-3xl font-medium">{cob} g</div>
+            </div>
           </div>
         </div>
       {/if}

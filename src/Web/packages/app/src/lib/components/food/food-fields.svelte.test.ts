@@ -128,7 +128,7 @@ describe("food form fields", () => {
 
 describe("food energy", () => {
   afterEach(() => {
-    energyUnit.current = null;
+    energyUnit.current = "";
   });
 
   it("shows stored kilojoules in kilocalories and stores an entry as kilojoules", async () => {
@@ -203,7 +203,7 @@ describe("food energy", () => {
 
 describe("add food dialog", () => {
   afterEach(() => {
-    energyUnit.current = null;
+    energyUnit.current = "";
     remote.createFood.mockClear();
     remote.updateFood.mockClear();
   });

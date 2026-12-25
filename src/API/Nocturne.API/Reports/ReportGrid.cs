@@ -236,6 +236,7 @@ internal static class ReportGrid
 }
 
 /// <summary>One source folded onto a grid, by slot.</summary>
+/// <param name="Values">The folded value of each slot that has rows, by the slot's key.</param>
 /// <param name="Carry">A step field folded by its last value: held into the slots after it that have none.</param>
 /// <param name="NullEnds">As <see cref="ReportField.NullEnds"/>: a slot folded to null stops <paramref name="Carry"/>.</param>
 /// <param name="Zeros">An amount folded by its sum: 0 in an empty slot inside this range, Unix milliseconds, that its dataset read.</param>

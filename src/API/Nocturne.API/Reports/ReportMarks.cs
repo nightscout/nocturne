@@ -3,7 +3,10 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Reports;
 
 /// <summary>One binding a mark takes: its key, its words, what it takes and the field kinds it accepts.</summary>
+/// <param name="Key">The name of the binding in a layer's bindings.</param>
+/// <param name="Label">What the binding is, in words.</param>
 /// <param name="Input">field (one field), fields (a list), boolean or choice.</param>
+/// <param name="Accepts">The field kinds it takes, or "marker" for a field with a treatment marker; empty for boolean and choice.</param>
 /// <param name="Counts">For fields: the numbers it takes ([2, 4] for a band's edges); empty for any number from one.</param>
 /// <param name="Required">Whether the layer must have it once the defaults are filled.</param>
 internal sealed record ReportMarkSlot(string Key, string Label, string Input, IReadOnlyList<string> Accepts, IReadOnlyList<int> Counts, bool Required);

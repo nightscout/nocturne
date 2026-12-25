@@ -49,7 +49,9 @@ public enum ProfileScheduleSource
 }
 
 /// <summary>A <see cref="ProfileActivation"/> as the profile resolvers apply it.</summary>
+/// <param name="Activation">The activation this resolves.</param>
 /// <param name="ProfileName">The stored profile the activation names.</param>
+/// <param name="Source">Where the schedules come from.</param>
 /// <param name="Schedules">
 /// The schedules to read in place of the store's, for <see cref="ProfileScheduleSource.CustomizedSnapshot"/>
 /// and <see cref="ProfileScheduleSource.BaseSnapshot"/>.

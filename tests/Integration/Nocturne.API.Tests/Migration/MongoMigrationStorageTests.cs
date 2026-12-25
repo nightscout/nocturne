@@ -101,6 +101,32 @@ public class MongoMigrationStorageTests : ApiIntegrationTestBase, IClassFixture<
         activity.RecordsStored.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("devicestatus")]
+    [InlineData("activity")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task A_document_with_a_long_text_that_cannot_be_cut_fails_alone(string collection)
+    {
+        var tooLong = new string('x', 300);
+        BsonDocument Document(bool refused) => collection switch
+        {
+            "entries" => new() { { "_id", ObjectId.GenerateNewId() }, { "type", "sgv" }, { "sgv", 120 }, { "date", new DateTimeOffset(Start).ToUnixTimeMilliseconds() + (refused ? 1 : 0) }, { "data_source", refused ? tooLong : "phone" } },
+            "devicestatus" => new() { { "_id", refused ? (BsonValue)tooLong : ObjectId.GenerateNewId() }, { "device", "rig" }, { "created_at", Iso(1) }, { "uploader", new BsonDocument("battery", 70) } },
+            "activity" => new() { { "_id", refused ? (BsonValue)tooLong : ObjectId.GenerateNewId() }, { "type", "Exercise" }, { "created_at", Iso(1) }, { "duration", 10 } },
+            "food" => new() { { "_id", ObjectId.GenerateNewId() }, { "type", "food" }, { "name", refused ? "Rice" : "Oats" }, { "data_source", refused ? tooLong : "phone" } },
+            _ => new() { { "_id", ObjectId.GenerateNewId() }, { "defaultProfile", "Default" }, { "startDate", Iso(refused ? 1 : 0) }, { "units", refused ? tooLong : "mg/dl" },
+                { "store", new BsonDocument("Default", new BsonDocument { { "dia", 4 }, { "basal", new BsonArray { new BsonDocument { { "time", "00:00" }, { "value", 0.5 } } } } }) } },
+        };
+        var database = await SeedAsync((collection, [Document(refused: true), Document(refused: false)]));
+
+        var status = await RunToCompletionAsync(database, [collection]);
+
+        var progress = status.CollectionProgress[collection];
+        (progress.DocumentsMigrated, progress.DocumentsFailed).Should().Be((1, 1));
+    }
+
     [Fact]
     public async Task A_document_with_an_out_of_range_decimal_fails_alone()
     {

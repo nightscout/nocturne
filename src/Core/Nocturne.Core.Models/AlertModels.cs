@@ -349,6 +349,15 @@ public record SensorContext
         = new HashSet<(StateSpanCategory, string?)>();
 
     /// <summary>
+    /// The keys with no entry in <see cref="ActiveStateSpans"/> because an open span is past its
+    /// <see cref="StateSpanLongestRun"/>, so it is not known whether it still runs. A leaf reads such a key as
+    /// unknown. Unlike an entry of <see cref="ActiveStateSpansUnknown"/>, one covers its own key only, and
+    /// deciding again would not answer it, so it is not among <see cref="HasUnreadFacts"/>.
+    /// </summary>
+    public IReadOnlySet<(StateSpanCategory Category, string? State)> OverrunStateSpans { get; init; }
+        = new HashSet<(StateSpanCategory, string?)>();
+
+    /// <summary>
     /// True when a sleep session (from the sleep_sessions tables) has
     /// <c>StartTime &lt;= now &lt;= EndTime</c> for the tenant. Populated by the enricher only
     /// when a rule references the <c>sleep_session_active</c> condition; false otherwise.
@@ -1153,6 +1162,13 @@ public record AlertPayload
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MissingTherapySetting? MissingSetting { get; init; }
+
+    /// <summary>
+    /// On an <see cref="Alerts.AlertPayloadKind.OpenState"/> notice, the state with no recorded end and what it
+    /// does to the rule; absent on every other kind.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.AlertOpenState? OpenState { get; init; }
 
     /// <summary>
     /// What each true <c>predicted</c>, <c>eventual_glucose</c> and <c>carbs_required</c> condition of

@@ -63,6 +63,13 @@ internal static class AlertReadings
             ? selected
             : null;
 
+    /// <summary>
+    /// When <paramref name="reading"/> arrived, which its age runs from, or null for one whose age runs from
+    /// its own time (<see cref="StoredAfterSilence"/>).
+    /// </summary>
+    public static DateTime? ArrivalOf(SensorGlucose reading) =>
+        StoredAfterSilence.Is(reading) ? null : reading.CreatedAt;
+
     /// <summary>The latest timestamp a reading an alert context reads at <paramref name="now"/> may have.</summary>
     public static DateTime Bound(DateTime now) => now + RustAlertEngine.ClockTolerance();
 

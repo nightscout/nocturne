@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
@@ -400,6 +401,20 @@ public class GoogleHealthClientTests
     [InlineData("ACCOUNT_NOT_LINKED", "account_not_linked")]
     [InlineData("MISSING_OAUTH_SCOPE", "permission_denied")]
     [InlineData("INVALID_PAGE_TOKEN", "invalid_google_request")]
+    [InlineData("API_PRIVATE_PREVIEW_ACCESS_DENIED", "preview_access_denied")]
+    [InlineData("DISALLOWED_OAUTH_SCOPES", "permission_denied")]
+    [InlineData("DATA_ACCESS_DENIED", "data_access_denied")]
+    [InlineData("RESOURCE_PERMISSION_DENIED", "data_access_denied")]
+    [InlineData("RESOURCE_NOT_FOUND", "google_resource_not_found")]
+    [InlineData("INVALID_TIME_RANGE", "invalid_time_range")]
+    [InlineData("INVALID_DATA_POINT_FILTER_RESTRICTION_COMPARATOR", "invalid_filter_operator")]
+    [InlineData("INVALID_DATA_POINT_FILTER_MEMBER", "invalid_google_filter")]
+    [InlineData("INVALID_FILTER", "invalid_google_filter")]
+    [InlineData("INVALID_PARENT_DATA_TYPE_COLLECTION_FORMAT", "invalid_google_data_type")]
+    [InlineData("INVALID_PARENT_DATA_TYPE_COLLECTION", "invalid_google_data_type")]
+    [InlineData("INVALID_DATA_TYPE_FORMAT", "invalid_google_data_type")]
+    [InlineData("INVALID_DATA_POINT_DATA_SOURCE_FAMILY", "invalid_source_family")]
+    [InlineData("INTERNAL_ERROR", "google_unavailable")]
     public async Task Provider_errors_are_reduced_to_safe_codes(string reason, string expected)
     {
         var body = JsonSerializer.Serialize(new
@@ -655,6 +670,329 @@ public class GoogleHealthClientTests
         Assert.Equal(1, count);
         Assert.Contains($"{type.Replace('-', '_')}.interval.civil_start_time >= \"2026-09-04T10:00:00\"", filter);
         Assert.Contains($"{type.Replace('-', '_')}.interval.civil_start_time < \"2026-09-06T14:00:00\"", filter);
+    }
+
+    [Fact]
+    public void Sleep_keeps_the_time_in_each_stage_and_its_efficiency_in_percent()
+    {
+        using var document = JsonDocument.Parse("""
+            {"sleep":{"type":"STAGES","interval":{"startTime":"2026-09-05T00:00:00+02:00","endTime":"2026-09-05T08:00:00+02:00"},
+              "stages":[
+                {"startTime":"2026-09-04T22:00:00Z","endTime":"2026-09-04T23:00:00Z","type":"AWAKE"},
+                {"startTime":"2026-09-04T23:00:00Z","endTime":"2026-09-05T02:00:00Z","type":"LIGHT"},
+                {"startTime":"2026-09-05T02:00:00Z","endTime":"2026-09-05T02:15:00Z","type":"RESTLESS"},
+                {"startTime":"2026-09-05T02:15:00Z","endTime":"2026-09-05T03:15:00Z","type":"DEEP"},
+                {"startTime":"2026-09-05T03:15:00Z","endTime":"2026-09-05T04:45:00Z","type":"REM"},
+                {"startTime":"2026-09-05T04:45:00Z","endTime":"2026-09-05T05:15:00Z","type":"ASLEEP"},
+                {"startTime":"2026-09-05T05:15:00Z","endTime":"2026-09-05T05:30:00Z","type":"RESTLESS"},
+                {"startTime":"2026-09-05T05:30:00Z","endTime":"2026-09-05T06:00:00Z","type":"NEW_STAGE"}
+              ]}}
+            """);
+
+        var session = GoogleHealthClient.ParseSleep(document.RootElement);
+
+        const long minute = 60_000;
+        Assert.Equal(DateTimeOffset.Parse("2026-09-04T22:00:00Z").ToUnixTimeMilliseconds(), session.StartMills);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-05T06:00:00Z").ToUnixTimeMilliseconds(), session.EndMills);
+        Assert.Equal(
+            [SleepStageType.Awake, SleepStageType.Light, SleepStageType.Restless, SleepStageType.Deep,
+                SleepStageType.Rem, SleepStageType.Asleep, SleepStageType.Restless, SleepStageType.Unknown],
+            session.Stages!.Select(stage => stage.Stage));
+        Assert.Equal((480 * minute, 360 * minute, 60 * minute), (session.DurationMs, session.TotalSleepMs, session.TotalAwakeMs));
+        Assert.Equal((180 * minute, 60 * minute, 90 * minute), (session.LightSleepMs, session.DeepSleepMs, session.RemSleepMs));
+        Assert.Equal(75f, session.Efficiency);
+        Assert.Equal(2, session.RestlessPeriods);
+    }
+
+    [Fact]
+    public void Sleep_without_stages_or_a_summary_leaves_what_they_tell_unknown()
+    {
+        using var document = JsonDocument.Parse("""
+            {"sleep":{"interval":{"startTime":"2026-09-04T22:00:00Z","endTime":"2026-09-05T06:00:00Z"},"stages":[]}}
+            """);
+
+        var session = GoogleHealthClient.ParseSleep(document.RootElement);
+
+        Assert.Equal(session.DurationMs, session.TotalSleepMs);
+        Assert.Equal(((long?)null, (long?)null, (long?)null), (session.LightSleepMs, session.DeepSleepMs, session.RemSleepMs));
+        Assert.Null(session.TotalAwakeMs);
+        Assert.Null(session.SleepLatencyMs);
+        Assert.Null(session.RestlessPeriods);
+    }
+
+    [Theory]
+    [InlineData("", SleepSessionType.Overnight, SleepDetectionMethod.AutoTentative)]
+    [InlineData("\"metadata\":{\"nap\":false,\"processed\":false,\"manuallyEdited\":false},", SleepSessionType.Overnight, SleepDetectionMethod.AutoTentative)]
+    [InlineData("\"metadata\":{\"processed\":true},", SleepSessionType.Overnight, SleepDetectionMethod.AutoFinal)]
+    [InlineData("\"metadata\":{\"nap\":true,\"processed\":true,\"manuallyEdited\":true},", SleepSessionType.Nap, SleepDetectionMethod.Manual)]
+    public void Sleep_says_whether_it_is_a_nap_and_how_final_its_times_are(string metadata, SleepSessionType type, SleepDetectionMethod method)
+    {
+        using var document = JsonDocument.Parse(
+            "{\"sleep\":{" + metadata + "\"interval\":{\"startTime\":\"2026-09-05T12:00:00Z\",\"endTime\":\"2026-09-05T13:00:00Z\"}}}");
+
+        var session = GoogleHealthClient.ParseSleep(document.RootElement);
+
+        Assert.Equal((type, type == SleepSessionType.Overnight, method), (session.Type, session.IsMainSleep, session.DetectionMethod));
+    }
+
+    [Theory]
+    [InlineData("22:00", "22:00", "", "")]
+    [InlineData("22:00", "21:00", "", "")]
+    [InlineData("22:00", "23:00", "21:59", "22:30")]
+    [InlineData("22:00", "23:00", "22:30", "23:01")]
+    [InlineData("22:00", "23:00", "22:30", "22:30")]
+    public void Sleep_whose_times_cannot_be_right_is_refused(string start, string end, string stageStart, string stageEnd)
+    {
+        static string Times(string from, string to) =>
+            $"\"startTime\":\"2026-09-04T{from}:00Z\",\"endTime\":\"2026-09-04T{to}:00Z\"";
+        var stages = stageStart == "" ? "" : ",\"stages\":[{" + Times(stageStart, stageEnd) + ",\"type\":\"DEEP\"}]";
+        using var document = JsonDocument.Parse("{\"sleep\":{\"interval\":{" + Times(start, end) + "}" + stages + "}}");
+
+        var error = Assert.Throws<GoogleHealthException>(() => GoogleHealthClient.ParseSleep(document.RootElement));
+
+        Assert.Equal(("invalid_google_data", "sleep"), (error.Message, error.DataType));
+    }
+
+    [Theory]
+    [InlineData("\"name\":\"night\",", "", true)]
+    [InlineData("", "\"metadata\":{\"externalId\":\"night\"},", true)]
+    [InlineData("", "\"metadata\":{\"externalId\":\" \"},", false)]
+    [InlineData("", "", false)]
+    public void A_night_whose_end_was_corrected_replaces_the_stored_one_when_Google_names_it(string name, string metadata, bool same)
+    {
+        string? Id(string end, string point, string details)
+        {
+            using var document = JsonDocument.Parse(
+                "{" + point + "\"sleep\":{" + details + "\"interval\":{\"startTime\":\"2026-09-04T22:00:00Z\",\"endTime\":\"" + end + "\"}}}");
+            return GoogleHealthClient.ParseSleep(document.RootElement).OriginalId;
+        }
+
+        var first = Id("2026-09-05T06:00:00Z", name, metadata);
+
+        Assert.Equal(same, first == Id("2026-09-05T06:30:00Z", name, metadata));
+        if (same)
+            Assert.NotEqual(first, Id("2026-09-05T06:00:00Z", name.Replace("night", "other"), metadata.Replace("night", "other")));
+    }
+
+    [Theory]
+    [InlineData("weight", "{\"weight\":{\"sampleTime\":{\"physicalTime\":\"2026-09-01T12:00:00+02:00\"},\"weightGrams\":72562.5}}", 72.5625, null)]
+    [InlineData("steps", "{\"steps\":{\"interval\":{\"startTime\":\"2026-09-01T12:00:00+02:00\",\"endTime\":\"2026-09-01T12:15:00+02:00\"},\"count\":\"0\"}}", 0, 15)]
+    [InlineData("hydration-log", "{\"hydrationLog\":{\"interval\":{\"startTime\":\"2026-09-01T10:00:00Z\"},\"amountConsumed\":{\"milliliters\":236.5}}}", 236.5, 0)]
+    [InlineData("hydration-log", "{\"hydrationLog\":{\"interval\":{\"startTime\":\"2026-09-01T10:00:00Z\",\"endTime\":\"2026-09-01T10:05:00Z\"},\"amountConsumed\":{\"milliliters\":250}}}", 250, 5)]
+    public void A_measurement_keeps_its_exact_amount_and_the_time_it_covers(string type, string json, decimal value, int? minutes)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        var reading = GoogleHealthClient.Parse(type, document.RootElement);
+
+        Assert.Equal(value, reading.Value);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-01T10:00:00Z").ToUnixTimeMilliseconds(), reading.Mills);
+        Assert.Equal(minutes, (int?)((reading.EndMills - reading.Mills) / 60_000));
+    }
+
+    [Theory]
+    [InlineData("weight", "\"sampleTime\":{\"physicalTime\":\"2026-09-01T10:00:00Z\"},\"weightGrams\":0")]
+    [InlineData("heart-rate", "\"sampleTime\":{\"physicalTime\":\"2026-09-01T10:00:00Z\"},\"beatsPerMinute\":\"0\"")]
+    [InlineData("steps", "\"interval\":{\"startTime\":\"2026-09-01T10:00:00Z\",\"endTime\":\"2026-09-01T10:01:00Z\"},\"count\":\"-1\"")]
+    [InlineData("steps", "\"interval\":{\"startTime\":\"2026-09-01T10:00:00Z\",\"endTime\":\"2026-09-01T10:00:00Z\"},\"count\":\"5\"")]
+    [InlineData("hydration-log", "\"interval\":{\"startTime\":\"2026-09-01T10:00:00Z\",\"endTime\":\"2026-09-01T09:59:00Z\"},\"amountConsumed\":{\"milliliters\":5}")]
+    [InlineData("nutrition-log", "\"interval\":{\"startTime\":\"2026-09-01T10:00:00Z\",\"endTime\":\"2026-09-01T09:59:00Z\"},\"totalCarbohydrate\":{\"grams\":5}")]
+    public void A_measurement_no_person_can_have_is_refused(string type, string body)
+    {
+        var payload = type switch { "heart-rate" => "heartRate", "hydration-log" => "hydrationLog", "nutrition-log" => "nutritionLog", _ => type };
+        using var document = JsonDocument.Parse("{\"" + payload + "\":{" + body + "}}");
+
+        var error = Assert.Throws<GoogleHealthException>(() =>
+        {
+            if (type == "nutrition-log") GoogleHealthClient.ParseNutrition(document.RootElement);
+            else GoogleHealthClient.Parse(type, document.RootElement);
+        });
+
+        Assert.Equal(("invalid_google_data", type), (error.Message, error.DataType));
+    }
+
+    [Fact]
+    public void Nutrition_log_tells_a_zero_from_an_amount_Google_did_not_send()
+    {
+        using var nothing = JsonDocument.Parse("""{"nutritionLog":{"interval":{"startTime":"2026-09-01T12:00:00Z"}}}""");
+        using var zero = JsonDocument.Parse("""
+            {"nutritionLog":{"interval":{"startTime":"2026-09-01T12:00:00Z"},
+              "energy":{"kcal":0},"totalCarbohydrate":{"grams":0},"totalFat":{"grams":0},
+              "nutrients":[{"nutrient":"PROTEIN","quantity":{"grams":0}},{"nutrient":"DIETARY_FIBER","quantity":{"grams":0}}]}}
+            """);
+
+        var unknown = GoogleHealthClient.ParseNutrition(nothing.RootElement);
+        var none = GoogleHealthClient.ParseNutrition(zero.RootElement);
+
+        Assert.Equal(new decimal?[] { null, null, null, null, null },
+            [unknown.EnergyKcal, unknown.CarbsGrams, unknown.FatGrams, unknown.ProteinGrams, unknown.FiberGrams]);
+        Assert.Equal(new decimal?[] { 0, 0, 0, 0, 0 },
+            [none.EnergyKcal, none.CarbsGrams, none.FatGrams, none.ProteinGrams, none.FiberGrams]);
+        Assert.Equal("", unknown.FoodName);
+    }
+
+    [Fact]
+    public void Reading_key_is_the_type_and_resource_name_and_else_the_type_and_time()
+    {
+        static string Key(string type, string? name, long at, decimal value = 1) =>
+            GoogleHealthClient.Key(new GoogleHealthReading { DataType = type, OriginalId = name, Mills = at, Value = value });
+
+        Assert.Equal(Key("weight", "a", 1, 70), Key("weight", "a", 2, 71));
+        Assert.Equal(Key("weight", null, 1, 70), Key("weight", null, 1, 71));
+        Assert.Equal(5, new[] { Key("weight", "a", 1), Key("weight", "b", 1), Key("weight", null, 1), Key("weight", null, 2), Key("steps", null, 1) }
+            .Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("steps")]
+    [InlineData("weight")]
+    [InlineData("hydration-log")]
+    [InlineData("nutrition-log")]
+    public async Task A_window_holds_its_first_millisecond_and_not_its_end(string type)
+    {
+        var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
+        var to = from.AddDays(1);
+        string Point(DateTimeOffset at) => type switch
+        {
+            "steps" => $$$"""{"steps":{"interval":{"startTime":"{{{at:O}}}","endTime":"{{{at.AddMinutes(1):O}}}"},"count":"5"}}""",
+            "weight" => $$$"""{"weight":{"sampleTime":{"physicalTime":"{{{at:O}}}"},"weightGrams":70000}}""",
+            "hydration-log" => $$$$"""{"hydrationLog":{"interval":{"startTime":"{{{{at:O}}}}"},"amountConsumed":{"milliliters":200}}}""",
+            _ => $$$"""{"nutritionLog":{"interval":{"startTime":"{{{at:O}}}"},"foodDisplayName":"Tea"}}"""
+        };
+        var millisecond = TimeSpan.FromMilliseconds(1);
+        var body = "{\"dataPoints\":[" + string.Join(',', Point(from - millisecond), Point(from), Point(to - millisecond), Point(to)) + "]}";
+        var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ => Json(body))), timeProvider: TimeProvider.System);
+
+        var read = new List<long>();
+        if (type == "nutrition-log")
+            await foreach (var page in client.ReadNutritionPagesAsync("token", from, to, default)) read.AddRange(page.Select(log => log.StartMills));
+        else
+            read.AddRange((await ReadAllAsync(client.ReadPagesAsync("token", type, from, to, default))).Select(reading => reading.Mills));
+
+        Assert.Equal([from.ToUnixTimeMilliseconds(), to.ToUnixTimeMilliseconds() - 1], read);
+    }
+
+    [Theory]
+    [InlineData("steps", "steps.interval.start_time")]
+    [InlineData("heart-rate", "heart_rate.sample_time.physical_time")]
+    [InlineData("weight", "weight.sample_time.physical_time")]
+    public async Task Measurements_are_asked_for_by_their_physical_start_in_utc(string type, string field)
+    {
+        HttpRequestMessage? sent = null;
+        var client = new GoogleHealthClient(new HttpClient(new StubHandler(request =>
+        {
+            sent = request;
+            return Json("{}");
+        })), timeProvider: TimeProvider.System);
+        var from = DateTimeOffset.Parse("2026-09-05T00:00:00+02:00");
+
+        Assert.Empty(await ReadAllAsync(client.ReadPagesAsync("access", type, from, from.AddDays(1), default)));
+
+        Assert.Equal($"/v4/users/me/dataTypes/{type}/dataPoints:reconcile", sent!.RequestUri!.AbsolutePath);
+        Assert.Equal($"{field} >= \"2026-09-04T22:00:00Z\" AND {field} < \"2026-09-05T22:00:00Z\"",
+            System.Web.HttpUtility.ParseQueryString(sent.RequestUri.Query)["filter"]);
+        Assert.Equal("Bearer access", sent.Headers.Authorization!.ToString());
+    }
+
+    [Fact]
+    public async Task The_scan_counts_the_points_of_every_page()
+    {
+        var calls = 0;
+        var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ => Json(++calls == 1
+            ? "{\"dataPoints\":[{},{}],\"nextPageToken\":\"next\"}"
+            : "{\"dataPoints\":[{}]}"))), timeProvider: TimeProvider.System);
+        var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
+
+        Assert.Equal(3, await client.CountAsync("token", "weight", from, from.AddDays(1), default));
+    }
+
+    [Fact]
+    public async Task A_list_Google_never_ends_is_refused_as_too_large()
+    {
+        var calls = 0;
+        var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ =>
+            Json("{\"nextPageToken\":\"" + ++calls + "\"}"))), timeProvider: TimeProvider.System);
+        var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() =>
+            client.CountAsync("token", "weight", from, from.AddDays(1), default));
+
+        Assert.Equal(("history_too_large", "weight"), (error.Message, error.DataType));
+        Assert.Equal(GoogleHealthClient.MaximumHistoryPages, calls);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limited")]
+    [InlineData(HttpStatusCode.Unauthorized, "access_token_rejected")]
+    [InlineData(HttpStatusCode.Forbidden, "permission_denied")]
+    [InlineData(HttpStatusCode.BadRequest, "invalid_google_request")]
+    [InlineData(HttpStatusCode.NotFound, "google_resource_not_found")]
+    [InlineData(HttpStatusCode.InternalServerError, "google_unavailable")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "google_unavailable")]
+    public async Task A_refusal_without_a_known_reason_is_classed_by_its_status(HttpStatusCode status, string expected)
+    {
+        foreach (var body in new[] { "", "<html>", "[]", """{"error":{"details":[{"reason":"SOMETHING_NEW"}]}}""" })
+        {
+            var error = await RefusalAsync(status, body);
+
+            Assert.Equal((expected, (int?)status, (TimeSpan?)TimeSpan.FromSeconds(30)), (error.Message, error.ProviderStatus, error.RetryAfter));
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"metadata":{"detailedReasons":"ACCOUNT_NOT_LINKED"}}""")]
+    [InlineData("""{"metadata":{"reason":"[OTHER, ACCOUNT_NOT_LINKED]"}}""")]
+    [InlineData("""{"metadata":{"detailedReasons":["OTHER","account_not_linked"]}}""")]
+    [InlineData("""{"reason":"OTHER"},{"metadata":"none"},{"reason":"ACCOUNT_NOT_LINKED"}""")]
+    public async Task A_reason_is_found_wherever_Google_puts_it(string details)
+    {
+        var error = await RefusalAsync(HttpStatusCode.Forbidden, "{\"error\":{\"details\":[" + details + "]}}");
+
+        Assert.Equal("account_not_linked", error.Message);
+    }
+
+    [Theory]
+    [InlineData("SOME_reason_09", true)]
+    [InlineData("a person's name", false)]
+    [InlineData("name@example.test", false)]
+    public async Task Only_a_plain_reason_word_is_kept_of_what_Google_says(string text, bool kept)
+    {
+        var reason = "INVALID_" + text;
+
+        var error = await RefusalAsync(HttpStatusCode.BadRequest, JsonSerializer.Serialize(new { error = new { details = new[] { new { reason } } } }));
+        var tooLong = await RefusalAsync(HttpStatusCode.BadRequest, JsonSerializer.Serialize(new { error = new { details = new[] { new { reason = "INVALID_" + new string('A', 100) } } } }));
+
+        Assert.Equal(kept ? reason : null, error.ProviderReason);
+        Assert.Null(tooLong.ProviderReason);
+    }
+
+    [Theory]
+    [InlineData(SyncDataType.Steps, "steps", GoogleHealthClient.ActivityScope)]
+    [InlineData(SyncDataType.HeartRate, "heart-rate", GoogleHealthClient.MetricsScope)]
+    [InlineData(SyncDataType.BodyWeight, "weight", GoogleHealthClient.MetricsScope)]
+    [InlineData(SyncDataType.Sleep, "sleep", GoogleHealthClient.SleepScope)]
+    [InlineData(SyncDataType.Food, "nutrition-log", GoogleHealthClient.NutritionScope)]
+    [InlineData(SyncDataType.Hydration, "hydration-log", GoogleHealthClient.NutritionScope)]
+    public void A_type_that_can_be_imported_is_offered_with_the_access_it_needs(SyncDataType type, string name, string scope)
+    {
+        Assert.True(GoogleHealthClient.TryGetDataType(type, out var offered));
+        Assert.Equal(name, offered);
+        Assert.Contains(name, GoogleHealthClient.SupportedTypes);
+        Assert.Equal(scope, GoogleHealthClient.ScopeFor(name));
+    }
+
+    /// <summary>What a weight read fails with when Google answers <paramref name="status"/> and asks to wait 30 seconds.</summary>
+    private static async Task<GoogleHealthException> RefusalAsync(HttpStatusCode status, string body)
+    {
+        var client = new GoogleHealthClient(new HttpClient(new StubHandler(_ =>
+        {
+            var response = new HttpResponseMessage(status) { Content = new StringContent(body) };
+            response.Headers.RetryAfter = new(TimeSpan.FromSeconds(30));
+            return response;
+        })), timeProvider: TimeProvider.System);
+        var from = DateTimeOffset.Parse("2026-09-05T00:00:00Z");
+        return await Assert.ThrowsAsync<GoogleHealthException>(() =>
+            ReadAllAsync(client.ReadPagesAsync("token", "weight", from, from.AddDays(1), default)));
     }
 
     private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK)

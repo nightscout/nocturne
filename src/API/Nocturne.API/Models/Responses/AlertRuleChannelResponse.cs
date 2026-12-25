@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Models.Responses;
@@ -6,12 +8,25 @@ public class AlertRuleChannelResponse
 {
     public Guid Id { get; set; }
     public ChannelType ChannelType { get; set; }
-    public string Destination { get; set; } = string.Empty;
+    /// <summary>Where the channel sends. Absent, not empty, for a caller who may not edit alert
+    /// rules (<see cref="AlertRuleResponses.ChannelFor"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Destination { get; set; }
+    /// <summary>Set in place of <see cref="Destination"/> when that is absent: the id of one of the
+    /// tenant's channels, the same on every channel of one type and destination, so that two channels
+    /// can be told apart or found equal.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SameDestinationId { get; set; }
+    /// <summary>Whether an <c>in_app</c> channel goes to the caller. Set only when
+    /// <see cref="Destination"/> is absent.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GoesToCaller { get; set; }
     public string? DestinationLabel { get; set; }
     public int SortOrder { get; set; }
     /// <summary>The lowest escalation level a send goes to this channel at; 0 for every send.</summary>
     public int FromLevel { get; set; }
-    /// <summary>Channel-specific config (e.g. device_action capabilities). Null when unset.</summary>
+    /// <summary>Channel-specific config (e.g. device_action capabilities). Null when unset. A caller
+    /// who may not edit alert rules gets only the capabilities of a <c>device_action</c> channel.</summary>
     public object? Metadata { get; set; }
     /// <summary>Whether a webhook signing secret is stored for this channel. The secret itself is
     /// never returned.</summary>

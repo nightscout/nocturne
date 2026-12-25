@@ -12,10 +12,13 @@ namespace Nocturne.API.Services.Notifications.External;
 public interface IExternalNotificationLedger
 {
     /// <summary>
-    /// Records the key for each of <paramref name="recipients"/> who has no row for it yet, and returns
-    /// every recipient's row. With <paramref name="dailyLimit"/>, a key the sender has not used on the
-    /// tenant is refused while the sender used <paramref name="dailyLimit"/> other keys there in the
-    /// last day. Senders on one tenant are serialised, so two sends of one key record it once.
+    /// Records the key for each of <paramref name="recipients"/> who has no row for it yet, and returns the
+    /// rows of the key. A withdrawn key is recorded for no one else. With <paramref name="dailyLimit"/>, a
+    /// key the sender has not used on the tenant is refused while the sender used
+    /// <paramref name="dailyLimit"/> other keys there in the last day. Senders on one tenant are serialised,
+    /// so two sends of one key record it once. A row whose notification was not made within
+    /// <see cref="ExternalNotificationLedger.ClaimBound"/> of its last claim is of a send that stopped: it is
+    /// claimed again, under a new id, and is no new key.
     /// </summary>
     Task<ExternalNotificationClaim> ClaimAsync(
         ExternalNotificationSender sender,
@@ -27,13 +30,22 @@ public interface IExternalNotificationLedger
         CancellationToken ct);
 
     /// <summary>
-    /// Records the notification a claimed row created, and returns whether the row still stands: false
-    /// when the sender withdrew it while the notification was being made.
+    /// Restarts <see cref="ExternalNotificationLedger.ClaimBound"/> of a claimed row before its
+    /// notification is made. False when it is no longer this send's to make: withdrawn, or claimed again.
+    /// </summary>
+    Task<bool> RenewAsync(Guid entryId, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Records the notification a claimed row created, and returns whether it still stands: false when
+    /// the sender withdrew it, or another send claimed the row, while the notification was being made.
     /// </summary>
     Task<bool> RecordNotificationAsync(Guid entryId, Guid notificationId, CancellationToken ct);
 
-    /// <summary>Removes a claimed row whose notification was not created, so the next send makes it.</summary>
-    Task ReleaseAsync(Guid entryId, CancellationToken ct);
+    /// <summary>
+    /// Removes those of the claimed rows that have no notification, so the next send makes it. A
+    /// withdrawn row stays: its key is used.
+    /// </summary>
+    Task ReleaseAsync(IReadOnlyCollection<Guid> entryIds, CancellationToken ct);
 
     /// <summary>Every row of the key on the tenant, withdrawn ones included.</summary>
     Task<IReadOnlyList<ExternalNotificationEntry>> ListAsync(
@@ -43,8 +55,7 @@ public interface IExternalNotificationLedger
     Task<bool> MarkWithdrawnAsync(Guid entryId, DateTime now, CancellationToken ct);
 }
 
-/// <summary>One member's row of a key.</summary>
-/// <param name="IsNew">Whether this claim recorded it.</param>
+/// <summary>One member's row of a key; <paramref name="IsNew"/> says whether this claim recorded it.</summary>
 public sealed record ExternalNotificationEntry(
     Guid Id,
     Guid SubjectId,
@@ -64,6 +75,12 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
 {
     /// <summary>Serialises the claims of one sender on one tenant.</summary>
     private const int ClaimLockClass = 0x4E58_4E54;
+
+    /// <summary>
+    /// How long a claim with no notification counts as a send still at work. It covers the making of one
+    /// notification, not of all: each is renewed before its own is made.
+    /// </summary>
+    public static readonly TimeSpan ClaimBound = TimeSpan.FromMinutes(5);
 
     private static readonly TimeSpan Day = TimeSpan.FromDays(1);
 
@@ -86,10 +103,25 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
                     .Where(n => n.Key == key)
                     .Select(n => new ExternalNotificationEntry(n.Id, n.SubjectId, n.NotificationId, n.WithdrawnAt, false))
                     .ToListAsync(token);
+                if (existing.Any(e => e.WithdrawnAt is not null))
+                    return new ExternalNotificationClaim(existing, null);
+                var isNewKey = existing.Count == 0;
+
+                var claimedAgain = existing.Where(e => recipients.Contains(e.SubjectId)).Select(e => e.Id).ToList();
+                var stoppedBy = now - ClaimBound;
+                var stopped = await Unmade(db)
+                    .Where(n => claimedAgain.Contains(n.Id) && n.SysCreatedAt <= stoppedBy)
+                    .Select(n => n.Id)
+                    .ToListAsync(token);
+                foreach (var id in stopped)
+                {
+                    if (await Unmade(db).Where(n => n.Id == id).ExecuteDeleteAsync(token) == 1)
+                        existing.RemoveAll(e => e.Id == id);
+                }
 
                 var missing = recipients.Distinct().Where(r => existing.All(e => e.SubjectId != r)).ToList();
 
-                if (dailyLimit is { } limit && existing.Count == 0 && missing.Count > 0)
+                if (dailyLimit is { } limit && isNewKey && missing.Count > 0)
                 {
                     var since = now - Day;
                     var firstSends = await Rows(db, sender, tenantId)
@@ -134,19 +166,29 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
             ct: ct);
     }
 
+    public async Task<bool> RenewAsync(Guid entryId, DateTime now, CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        return await Unmade(db)
+            .Where(n => n.Id == entryId)
+            .ExecuteUpdateAsync(set => set.SetProperty(n => n.SysCreatedAt, now), ct) == 1;
+    }
+
     public async Task<bool> RecordNotificationAsync(Guid entryId, Guid notificationId, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        var entry = await db.ExternalNotifications.SingleAsync(n => n.Id == entryId, ct);
+        var entry = await db.ExternalNotifications.SingleOrDefaultAsync(n => n.Id == entryId, ct);
+        if (entry is null)
+            return await db.ExternalNotifications.AnyAsync(n => n.NotificationId == notificationId && n.WithdrawnAt == null, ct);
         entry.NotificationId = notificationId;
         await db.SaveChangesAsync(ct);
         return entry.WithdrawnAt is null;
     }
 
-    public async Task ReleaseAsync(Guid entryId, CancellationToken ct)
+    public async Task ReleaseAsync(IReadOnlyCollection<Guid> entryIds, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        await db.ExternalNotifications.Where(n => n.Id == entryId).ExecuteDeleteAsync(ct);
+        await Unmade(db).Where(n => entryIds.Contains(n.Id)).ExecuteDeleteAsync(ct);
     }
 
     public async Task<IReadOnlyList<ExternalNotificationEntry>> ListAsync(
@@ -170,6 +212,10 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
         await db.SaveChangesAsync(ct);
         return true;
     }
+
+    /// <summary>The claims that stand with no notification yet.</summary>
+    private static IQueryable<ExternalNotificationEntity> Unmade(Infrastructure.Data.NocturneDbContext db) =>
+        db.ExternalNotifications.Where(n => n.NotificationId == null && n.WithdrawnAt == null);
 
     private static IQueryable<ExternalNotificationEntity> Rows(
         Infrastructure.Data.NocturneDbContext db, ExternalNotificationSender sender, Guid tenantId) =>

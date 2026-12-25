@@ -93,6 +93,39 @@ public class ActiveAtReadsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_open_exercise_is_active_for_its_longest_run_and_unknown_until_a_later_start()
+    {
+        var start = Instant - StateSpanLongestRun.Duration;
+        await SeedAsync(db => db.StateSpans.AddRange(
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = "Exercise",
+                State = "Running",
+                Source = "a",
+                StartTimestamp = start,
+            },
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = "Exercise",
+                State = "Walking",
+                Source = "b",
+                StartTimestamp = Instant.AddHours(1),
+                EndTimestamp = Instant.AddHours(2),
+            }));
+
+        async Task<(bool Active, bool Unknown)> ReadAsync(DateTime at) =>
+            (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.Exercise, null, at)) is not null,
+                await WithScopeAsync(s => StateSpans(s).IsOverrunAtAsync(StateSpanCategory.Exercise, null, at)));
+
+        (await ReadAsync(Instant)).Should().Be((true, false));
+        (await ReadAsync(Instant.AddMilliseconds(1))).Should().Be((false, true));
+        (await ReadAsync(Instant.AddHours(1))).Should().Be((true, false));
+        (await ReadAsync(Instant.AddHours(2))).Should().Be((false, false));
+    }
+
+    [Fact]
     public async Task An_alert_excursion_ending_exactly_at_the_instant_was_open_at_it()
     {
         var rule = new AlertRuleEntity { Id = Guid.CreateVersion7(), Name = "Low" };

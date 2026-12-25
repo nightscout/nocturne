@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.Widget.Contracts;
 
@@ -183,7 +185,7 @@ public sealed class OAuthTokens(ICredentialStore store, OAuthHttpClient http, Ti
 
             using var form = new FormUrlEncodedContent(new Dictionary<string, string>
             {
-                ["grant_type"] = "refresh_token",
+                ["grant_type"] = EnumWireNames<OAuthTokenGrantType>.Of(OAuthTokenGrantType.RefreshToken),
                 ["refresh_token"] = current.RefreshToken,
                 ["client_id"] = current.ClientId,
             });
@@ -292,10 +294,10 @@ public sealed class OAuthTokens(ICredentialStore store, OAuthHttpClient http, Ti
 
         try
         {
-            return JsonSerializer.Deserialize<ErrorResponse>(body)?.Error switch
+            return EnumWireNames<OAuthErrorCode>.Parse(JsonSerializer.Deserialize<ErrorResponse>(body)?.Error) switch
             {
-                "invalid_grant" => "the server answered invalid_grant",
-                "invalid_client" => "the server answered invalid_client",
+                OAuthErrorCode.InvalidGrant => "the server answered invalid_grant",
+                OAuthErrorCode.InvalidClient => "the server answered invalid_client",
                 _ => null,
             };
         }
@@ -330,7 +332,7 @@ public sealed class OAuthTokens(ICredentialStore store, OAuthHttpClient http, Ti
             using var form = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["token"] = credentials.RefreshToken,
-                ["token_type_hint"] = "refresh_token",
+                ["token_type_hint"] = EnumWireNames<OAuthTokenTypeHint>.Of(OAuthTokenTypeHint.RefreshToken),
                 ["client_id"] = credentials.ClientId,
             });
             using var response = await http.PostAsync(Url(credentials, "/api/oauth/revoke"), form, limit.Token)

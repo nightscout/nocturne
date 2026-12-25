@@ -151,6 +151,45 @@ public class TempBasalRateReresolverTests
     }
 
     [Fact]
+    public async Task AVersionMovedToAnotherTime_ReresolvesTheTempsOfBothTimes()
+    {
+        var (first, movedTo, second, movedFrom, third) = (
+            VersionStart, VersionStart.AddDays(4), VersionStart.AddDays(9), VersionStart.AddDays(19), VersionStart.AddDays(29));
+        _basalSchedules
+            .Setup(r => r.GetByProfileNameAsync("Day", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. new[] { first, movedTo, second, third }.Select(at => new BasalSchedule { Timestamp = at })]);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("Day", movedFrom), ("Day", movedTo)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(movedTo, second, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(movedFrom, third, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task TheFirstVersionOfAProfile_CoversEveryTime()
+    {
+        _basalSchedules
+            .Setup(r => r.GetByProfileNameAsync("New", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalSchedule { Timestamp = VersionStart }]);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("New", VersionStart)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(null, null, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ASwitchInsideAnother_LeavesTheTimeAfterItCovered()
+    {
+        var start = VersionStart.AddDays(1);
+
+        await Reresolver().AfterActivationsChangedAsync(
+            [(start, start.AddHours(12)), (start.AddHours(1), start.AddHours(2))], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(
+            start, start.AddHours(12), null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task AZeroTemp_StillFollowsTheScheduledRateItWithholds()
     {
         var zero = Derived(VersionStart.AddDays(1), 0, percent: -100);

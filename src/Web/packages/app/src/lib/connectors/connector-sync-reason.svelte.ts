@@ -14,17 +14,17 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.SignInFailed]:
     "Sign-in to the connector failed. Check the connector settings.",
   [ConnectorSyncReason.SignInCredentialsRefused]:
-    "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account.",
+    "The service did not accept the sign-in. Nocturne stopped the syncs and waits for you, because more failed sign-ins can lock the account. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account. Then start a sync.",
   [ConnectorSyncReason.SignInSecretRefused]:
-    "The service did not accept the API secret or token. Enter the correct value in the connector settings.",
+    "The service did not accept the API secret or token. Nocturne will not connect again until you act. Enter the correct value in the connector settings, or start a sync.",
   [ConnectorSyncReason.SignInAccountLocked]:
-    "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account.",
+    "The service locked the account after too many failed sign-ins. Nocturne tries one more time after 35 minutes, and then waits for you. If this message stays, unlock the account on the website of the service. Then start a sync.",
   [ConnectorSyncReason.SignInReconnectRequired]:
     "The saved sign-in is not valid now. Sign in again in the connector settings.",
   [ConnectorSyncReason.SignInAccountActionRequired]:
     "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows.",
   [ConnectorSyncReason.SignInWrongServer]:
-    "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details.",
+    "The service did not accept the sign-in on the selected server. Nocturne will not sign in again until you act. In the connector settings, set Server or Region to the one of the account, or to Automatic if you can select it. If the setting is correct, check the sign-in details. Then save the settings.",
   [ConnectorSyncReason.SignInBlocked]:
     "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne.",
   [ConnectorSyncReason.SignInWrongAddress]:
@@ -73,10 +73,18 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:
     "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want.",
+  [ConnectorSyncReason.EversensePersonNotFollowed]:
+    "This account does not follow the person in the Patient username setting, so Nocturne stored no data. Make sure that this person shares data with the account in Eversense NOW, or change Patient username in the connector settings.",
+  [ConnectorSyncReason.LibreLinkUpFollowsSeveral]:
+    "This account follows more than one person in LibreLinkUp, and Nocturne does not know which one to use. In the connector settings, set Patient ID to the ID of the person whose data you want. The administrator of the Nocturne server can find the name and ID of each person in the server log.",
+  [ConnectorSyncReason.LibreLinkUpPersonNotFollowed]:
+    "This account does not follow the person in the Patient ID setting, so Nocturne stored no data. Make sure that this person shares data with the account in LibreLinkUp, or change Patient ID in the connector settings. The administrator of the Nocturne server can find the name and ID of each person that the account follows in the server log.",
   [ConnectorSyncReason.TwiistFollowsNobody]:
     "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
   [ConnectorSyncReason.TwiistFollowsSeveral]:
     "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
+  [ConnectorSyncReason.MyLifePatientUnknown]:
+    "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",

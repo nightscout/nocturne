@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Queries;
+using Nocturne.Core.Contracts;
 using Nocturne.API.Tests.Controllers.V3;
 using Nocturne.API.Services.Health;
 using System.Text.Json;
@@ -322,12 +324,13 @@ public class LegacyPostBodyTests
         repository
             .Setup(r => r.CreateSettingsAsync(It.IsAny<IEnumerable<Settings>>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<Settings>, CancellationToken>((s, _) => settings.AddRange(s))
-            .ReturnsAsync([]);
+            .ReturnsAsync((IEnumerable<Settings> s, CancellationToken _) => s);
+        repository.Setup(r => r.GetSettingsTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var controller = WithContext(new LegacyV3.SettingsController(
             repository.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<LegacyV3.SettingsController>.Instance));
         return new Handler(
-            $$"""{"Key":"units","Mills":{{Millis}}}""",
-            """{"Key":"units","Mills":"abc"}""",
+            $$"""{"Key":"units","Mills":{{Millis}},"app":"it","date":1700000000000}""",
+            """{"Key":"units","Mills":"abc","app":"it","date":1700000000000}""",
             async body => await V3Pipeline.AnswerAsync(() => controller.CreateSettings(Json(body))),
             () => settings.Count,
             () => settings.All(s => s.Mills == 1700000000000));
@@ -388,6 +391,10 @@ public class LegacyPostBodyTests
             .Callback<IReadOnlyList<DeviceStatus>, string?, WriteOrigin, CancellationToken>((created, _, _, _) => statuses.AddRange(created))
             .ReturnsAsync((IReadOnlyList<DeviceStatus> created, string? _, WriteOrigin _, CancellationToken _) =>
                 new BulkWrite<DeviceStatus>(created, 0));
+        deviceStatuses
+            .Setup(s => s.GetDeviceStatusesAsync(
+                It.IsAny<FindQuery>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+            .ReturnsAsync([]);
         var single = $$"""{"app":"AAPS","Device":"openaps://phone","Mills":{{Millis}}}""";
         var malformed = """{"app":"AAPS","Device":"openaps://phone","Mills":"abc"}""";
 

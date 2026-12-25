@@ -13,7 +13,10 @@ public enum RetryStepDecision
     /// <summary>Spend another attempt, after the delay for the attempt just made.</summary>
     RetryAfterDelay,
 
-    /// <summary>Spend another attempt with no delay, the cause of the failure having been repaired.</summary>
+    /// <summary>
+    ///     Spend another attempt with no delay, the cause of the failure having been repaired. After the
+    ///     last attempt the budget is extended by one, once in a run, so a repair is always tried.
+    /// </summary>
     RetryImmediately
 }
 
@@ -48,8 +51,9 @@ public static class ConnectorRetryLoop
     ///     Total attempts, not retries on top of a first try, clamped to a floor of one.
     ///     Connectors pass a configured <see cref="IConnectorConfiguration.MaxRetryAttempts"/>, which
     ///     allows 0, and the operation has to run at least once for the call to mean anything.
+    ///     <see cref="RetryStepDecision.RetryImmediately"/> can add one.
     /// </param>
-    /// <param name="onAttemptsExhausted">Produces the result once every attempt has been spent.</param>
+    /// <param name="onAttemptsExhausted">Produces the result once every attempt has been spent, given how many that was.</param>
     /// <param name="cancellationToken">Checked before each attempt.</param>
     /// <param name="onBeforeRetryDelay">Invoked with the just-finished attempt's index only when a delay follows it.</param>
     public static async Task<T?> RunAsync<T>(
@@ -61,8 +65,9 @@ public static class ConnectorRetryLoop
         Action<int>? onBeforeRetryDelay = null)
     {
         maxAttempts = Math.Max(1, maxAttempts);
+        var allowed = maxAttempts;
 
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        for (var attempt = 0; attempt < allowed; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -71,13 +76,16 @@ public static class ConnectorRetryLoop
             if (outcome.Decision == RetryStepDecision.Complete)
                 return outcome.Result;
 
-            if (outcome.Decision == RetryStepDecision.RetryAfterDelay && attempt < maxAttempts - 1)
+            if (outcome.Decision == RetryStepDecision.RetryImmediately && attempt == maxAttempts - 1)
+                allowed = maxAttempts + 1;
+
+            if (outcome.Decision == RetryStepDecision.RetryAfterDelay && attempt < allowed - 1)
             {
                 onBeforeRetryDelay?.Invoke(attempt);
                 await retryDelayStrategy.ApplyRetryDelayAsync(attempt, cancellationToken);
             }
         }
 
-        return onAttemptsExhausted(maxAttempts);
+        return onAttemptsExhausted(allowed);
     }
 }

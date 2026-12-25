@@ -31,6 +31,7 @@ public sealed record FlagRuleRequest(
     NotificationUrgency? Level) : IFlagFactFields;
 
 /// <summary>A flag rule, and how many of the people it applies to it cannot be checked for by the caller.</summary>
+/// <param name="Rule">The fact the rule judges, the value it compares it with, and the level it flags at.</param>
 /// <param name="CannotCheckCount">
 /// How many of the people the caller follows that the rule applies to it cannot be checked for: the caller reads only
 /// their last 24 hours, or lacks a scope the fact needs. For a team's rule, of the people the team follows that the

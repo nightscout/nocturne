@@ -71,6 +71,7 @@
       bind:channels={editor.channels}
       severity={editor.severity}
       condition={editor.condition}
+      renotify={editor.renotify}
     />
     <OpenOnlyWarning channels={editor.channels} canEdit />
   </section>

@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
 
@@ -122,6 +123,45 @@ public class StateSpansController : ControllerBase
     }
 
     /// <summary>
+    /// The exercises and pump connection problems with no recorded end that alert rules act on now, newest
+    /// first. Only the categories the caller may read are returned.
+    /// </summary>
+    /// <remarks>
+    /// Rules take such a state as active for 24 hours after its start. After that, `endUnknown` is true and
+    /// rules do not know whether it is active, until it gets an end or a later state of its category starts.
+    /// Give it an end with `PUT /api/v4/state-spans/{id}`.
+    /// </remarks>
+    [HttpGet("open")]
+    [RemoteQuery]
+    [ScopeDecidedBy(typeof(StateSpanReadScopeGuard))]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(OpenStateSpan[]), StatusCodes.Status200OK)]
+    public async Task<ActionResult<OpenStateSpan[]>> GetOpenStateSpans(
+        [FromServices] TimeProvider time, CancellationToken cancellationToken = default)
+    {
+        var granted = HttpContext.GetGrantedScopes();
+        var now = time.GetUtcNow().UtcDateTime;
+        var open = new List<OpenStateSpan>();
+        foreach (var category in StateSpanReadScopeGuard.ReadableCategories(granted))
+        {
+            if (StateSpanLongestRun.Of(category) is not { } longest)
+                continue;
+            var canEnd = StateSpanWriteScopeGuard.FindMissingScope(granted, category) is null;
+            open.AddRange((await _stateSpanService.GetOpenAtAsync(category, now, cancellationToken))
+                .Select(span => new OpenStateSpan
+                {
+                    Id = span.Id,
+                    Category = category,
+                    State = span.State,
+                    StartMills = span.StartMills,
+                    EndUnknown = span.StartTimestamp < now - longest,
+                    CanEnd = canEnd,
+                }));
+        }
+        return Ok(open.OrderByDescending(s => s.StartMills).ToArray());
+    }
+
+    /// <summary>
     /// Get pump mode state spans
     /// </summary>
     [HttpGet("pump-modes")]
@@ -188,6 +228,27 @@ public class StateSpansController : ControllerBase
         [FromQuery] string sort = "timestamp_desc",
         CancellationToken cancellationToken = default)
         => CategoryPage(StateSpanCategory.TemporaryTarget, from, to, limit, offset, sort, cancellationToken);
+
+    /// <summary>
+    /// Get the temporary targets that ran in a range, latest first, each with the end it ran to. A target ends at the
+    /// next target or cancel when that is earlier than its planned end. Cancels are left out.
+    /// </summary>
+    [HttpGet("temporary-targets/ran")]
+    [RequireScope(Scope.TreatmentsRead)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(IReadOnlyList<StateSpan>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<StateSpan>>> GetTemporaryTargetRuns(
+        [FromQuery] DateTime from,
+        [FromQuery] DateTime to,
+        [FromQuery] int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        if (this.RejectDateSpan(from, to) is { } overlong)
+            return overlong;
+
+        return Ok(await _stateSpanService.GetTemporaryTargetRunsAsync(from, to, V4ReadLimits.ClampLimit(limit), cancellationToken));
+    }
 
     /// <summary>
     /// Get exercise state spans (user-annotated activity periods)
@@ -362,6 +423,9 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
+        var stored = request.Category == StateSpanCategory.PumpMode && !string.IsNullOrEmpty(request.OriginalId)
+            ? await _stateSpanService.GetStateSpanByIdAsync(request.OriginalId, cancellationToken)
+            : null;
         var stateSpan = new StateSpan
         {
             Category = request.Category,
@@ -369,7 +433,7 @@ public class StateSpansController : ControllerBase
             StartTimestamp = request.StartMills!.Value.ToUtcDateTime(),
             EndTimestamp = request.EndMills.HasValue ? request.EndMills.Value.ToUtcDateTime() : null,
             Source = request.Source ?? "manual",
-            Metadata = request.Metadata,
+            Metadata = request.Metadata.WithExpiredEndOf(stored?.Metadata),
             OriginalId = request.OriginalId,
         };
 
@@ -408,6 +472,7 @@ public class StateSpansController : ControllerBase
     /// `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPut("{id}")]
+    [RemoteCommand(Invalidates = ["GetOpenStateSpans"])]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -442,7 +507,7 @@ public class StateSpansController : ControllerBase
             EndTimestamp = request.EndMills.HasValue
                 ? request.EndMills.Value.ToUtcDateTime()
                 : existing.EndTimestamp,
-            Metadata = request.Metadata ?? existing.Metadata,
+            Metadata = request.Metadata is { } sent ? sent.WithExpiredEndOf(existing.Metadata) : existing.Metadata,
             OriginalId = existing.OriginalId,
         };
         DropUploadedDurationOf(updated, existing);
@@ -472,7 +537,7 @@ public class StateSpansController : ControllerBase
             return;
 
         updated.Metadata = updated.Metadata?
-            .Where(field => field.Key != StateSpanMetadataExtensions.UploadedDurationKey)
+            .Where(field => field.Key is not (StateSpanMetadataExtensions.UploadedDurationKey or UploadedLength.ExactKey))
             .ToDictionary(field => field.Key, field => field.Value);
     }
 
@@ -634,6 +699,23 @@ public class StateSpanPage : PaginatedResponse<StateSpan>
     /// one of them does not mean that none is active. Empty when nothing was left out.
     /// </summary>
     public IReadOnlyList<StateSpanCategory> OmittedCategories { get; set; } = [];
+}
+
+/// <summary>An exercise or a pump connection problem with no recorded end, as alert rules read it.</summary>
+public class OpenStateSpan
+{
+    public string? Id { get; set; }
+    public StateSpanCategory Category { get; set; }
+    public string? State { get; set; }
+
+    /// <summary>When the state started, in Unix milliseconds.</summary>
+    public long StartMills { get; set; }
+
+    /// <summary>True when the state is past its longest run, so that rules do not know whether it is active.</summary>
+    public bool EndUnknown { get; set; }
+
+    /// <summary>Whether the caller may give the state an end.</summary>
+    public bool CanEnd { get; set; }
 }
 
 public class UpdateStateSpanRequest

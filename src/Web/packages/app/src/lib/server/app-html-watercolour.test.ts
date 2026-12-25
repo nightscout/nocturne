@@ -3,7 +3,8 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const appHtml = readFileSync(new URL("../../app.html", import.meta.url), "utf8");
-const inline = appHtml.match(/<script nonce="%sveltekit\.nonce%">([\s\S]*?)<\/script>/)?.[1] ?? "";
+const scripts = [...appHtml.matchAll(/<script nonce="%sveltekit\.nonce%">([\s\S]*?)<\/script>/g)];
+const inline = scripts.map(([, source]) => source!).find((s) => s.includes("nwcSurface")) ?? "";
 
 interface Device {
   dark?: boolean;
@@ -56,8 +57,10 @@ function open(device: Device): { dataset: Record<string, string>; fire: Fire } {
 }
 
 describe("app.html's script", () => {
-  it("runs after the head SvelteKit renders, which holds mode-watcher's script", () => {
+  it("runs after the theme script and after the head SvelteKit renders", () => {
     expect(inline).not.toBe("");
+    expect(appHtml.indexOf("%nocturne.theme%")).toBeGreaterThan(-1);
+    expect(appHtml.indexOf("%nocturne.theme%")).toBeLessThan(appHtml.indexOf(inline));
     expect(appHtml.indexOf("%sveltekit.head%")).toBeGreaterThan(-1);
     expect(appHtml.indexOf("%sveltekit.head%")).toBeLessThan(appHtml.indexOf(inline));
   });

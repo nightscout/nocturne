@@ -254,7 +254,7 @@ public class NightscoutTreatmentReconcileTests
         await harness.SyncAsync();
 
         harness.Deleted.Should().BeEmpty();
-        harness.Lookups.Should().BeEmpty();
+        harness.Lookups.Should().NotBeEmpty().And.NotContain(l => l.Contains("cccccccccc"), "only the other rows are searched for as moved");
     }
 
     /// <summary>Four of the five rows in the window are missing, which would delete none if they kept no dose.</summary>
@@ -455,7 +455,8 @@ public class NightscoutTreatmentReconcileTests
         var result = await harness.SyncAsync();
 
         result.Success.Should().BeTrue();
-        harness.Lookups.Should().BeEmpty();
+        harness.Lookups.Should().ContainSingle("they are searched for as moved, in one find")
+            .Which.Should().StartWith("find[_id][$in]=");
         harness.Deleted.Should().BeEmpty();
     }
 

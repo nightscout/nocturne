@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.CareLink.Utilities;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -174,22 +175,31 @@ public class CareLinkSensorGlucoseMapperTests
     private static DateTimeOffset Utc(string time) =>
         new(DateTime.Parse($"2024-01-15T{time}:00", System.Globalization.CultureInfo.InvariantCulture), TimeSpan.Zero);
 
-    private (string[] Stored, string[] LeftOut) MapSilent(CareLinkData data)
+    private (string[] Stored, string[] Undated) MapSilent(
+        CareLinkData data, ConnectorLastUpload? firstSeen = null, double? offsetMs = null)
     {
-        var leftOut = new List<DateTime>();
+        var undated = new List<DateTime>();
         var stored = _mapper.Map(
-            data, CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, null)!.Ms, leftOut);
-        return ([.. stored.Select(r => $"{r.Timestamp:HH:mm}")], [.. leftOut.Select(t => $"{t:HH:mm}")]);
+            data,
+            offsetMs ?? CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, null)!.Ms,
+            CareLinkPumpSilence.SilentSince(data, DateTimeOffset.FromUnixTimeMilliseconds(data.CurrentServerTime)),
+            firstSeen,
+            undated);
+        return ([.. stored.Select(r => $"{r.Timestamp:HH:mm}")], [.. undated.Select(t => $"{t:HH:mm}")]);
     }
+
+    /// <summary>What a sync at <paramref name="seenAt"/> (UTC) kept of the pump's upload at 12:30.</summary>
+    private static ConnectorLastUpload FirstSeen(string seenAt, string pumpTime) =>
+        new(Utc("12:30").ToUnixTimeMilliseconds(), Utc(seenAt).ToUnixTimeMilliseconds(), $"2024-01-15T{pumpTime}:00");
 
     [Fact]
     public void Map_StoresEveryReadingOfASilentPump_WhenItsClockRanOn()
     {
-        var (stored, leftOut) = MapSilent(
+        var (stored, undated) = MapSilent(
             UploadedAt("12:30", "14:30", ("13:28", 120), ("13:23", 118), ("01:00", 90)));
 
         stored.Should().Equal("12:28", "12:23", "00:00");
-        leftOut.Should().BeEmpty();
+        undated.Should().BeEmpty();
     }
 
     /// <summary>
@@ -199,44 +209,99 @@ public class CareLinkSensorGlucoseMapperTests
     [Fact]
     public void Map_StoresNoReadingOfASilentPump_WhenItsClockStoodStill()
     {
-        var (stored, leftOut) = MapSilent(
+        var (stored, undated) = MapSilent(
             UploadedAt("12:30", "13:30", ("13:28", 120), ("13:23", 118), ("01:00", 90)));
 
         stored.Should().BeEmpty();
-        leftOut.Should().Equal("13:28", "13:23", "01:00");
+        undated.Should().Equal("13:28", "13:23", "01:00");
     }
 
     /// <summary>A reading with no value still shows how far the pump's clock had come.</summary>
     [Fact]
     public void Map_SeesAClockThatStoodStill_ByAReadingWithNoValue()
     {
-        var (stored, leftOut) = MapSilent(UploadedAt("12:30", "13:30", ("13:28", 0), ("11:00", 118)));
+        var (stored, undated) = MapSilent(UploadedAt("12:30", "13:30", ("13:28", 0), ("11:00", 118)));
 
         stored.Should().BeEmpty();
-        leftOut.Should().Equal("11:00");
+        undated.Should().Equal("11:00");
     }
 
+    /// <summary>The offset is then the tenant zone's, which no pump clock moves.</summary>
     [Fact]
-    public void Map_StoresNoReadingOfASilentPump_WhosePumpTimeDoesNotRead()
+    public void Map_StoresTheReadingsOfASilentPump_WhosePumpTimeDoesNotRead()
     {
         var data = UploadedAt("12:30", "14:30", ("13:28", 120));
         data.MedicalDeviceTime = null;
 
-        var (stored, leftOut) = MapSilent(data);
+        MapSilent(data, offsetMs: 3_600_000).Stored.Should().Equal("12:28");
+    }
+
+    /// <summary>
+    /// The sensor had sent nothing for two hours before the upload, so the payload alone reads as a clock that
+    /// ran on. The pump time an earlier sync saw shows that it stands.
+    /// </summary>
+    [Fact]
+    public void Map_StoresNoReading_WhenThePumpTimeIsTheOneAnEarlierSyncSaw()
+    {
+        var data = UploadedAt("12:30", "13:30", ("11:30", 120), ("11:25", 118));
+
+        MapSilent(data).Stored.Should().NotBeEmpty("one payload cannot tell");
+        var (stored, undated) = MapSilent(data, FirstSeen("12:32", "13:30"));
 
         stored.Should().BeEmpty();
-        leftOut.Should().ContainSingle();
+        undated.Should().HaveCount(2);
+    }
+
+    /// <summary>A clock seen to run dates its readings however young the newest looks.</summary>
+    [Fact]
+    public void Map_StoresTheReadings_WhenThePumpTimeMovedOnSinceAnEarlierSync()
+    {
+        var data = UploadedAt("12:30", "14:30", ("13:45", 120), ("13:25", 118));
+
+        MapSilent(data).Stored.Should().BeEmpty("one payload cannot tell");
+        MapSilent(data, FirstSeen("12:32", "13:32")).Stored.Should().Equal("12:25");
+    }
+
+    /// <summary>Two syncs under two minutes apart, or one kept without its times, tell nothing.</summary>
+    [Theory]
+    [InlineData("13:28", "13:30", 0)]
+    [InlineData("13:29", "13:30", 1)]
+    public void Map_ComparesThePumpTimeOnlyOverTwoMinutesOrMore(string seenAt, string pumpTime, int stored)
+    {
+        var data = UploadedAt("12:30", "13:30", ("11:30", 120));
+
+        MapSilent(data, FirstSeen(seenAt, pumpTime)).Stored.Should().HaveCount(stored);
+        MapSilent(data, new ConnectorLastUpload(FirstSeen(seenAt, pumpTime).UploadedAtMills)).Stored.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void Map_MarksTheReadingsOfASilentPumpOnly()
+    {
+        var data = UploadedAt("12:30", "14:30", ("13:28", 120), ("13:23", 118));
+
+        _mapper.Map(data, 3_600_000, Utc("12:30").UtcDateTime).Should().HaveCount(2).And.OnlyContain(r => StoredAfterSilence.Is(r));
+        _mapper.Map(data, 3_600_000).Should().HaveCount(2).And.OnlyContain(r => !StoredAfterSilence.Is(r));
+    }
+
+    [Fact]
+    public void SilentSince_MeasuresToTheRunsOwnTime_WhenThePayloadHasNoServerTime()
+    {
+        var data = UploadedAt("12:30", "14:30");
+        data.CurrentServerTime = 0;
+
+        CareLinkPumpSilence.SilentSince(data, Utc("12:50")).Should().BeNull();
+        CareLinkPumpSilence.SilentSince(data, Utc("12:51")).Should().Be(Utc("12:30").UtcDateTime);
     }
 
     /// <summary>A clock six minutes fast dates its last reading after the upload that brought it.</summary>
     [Fact]
     public void Map_LeavesOutOnlyTheReadingsOfASilentPumpDatedAfterItsLastUpload()
     {
-        var (stored, leftOut) = MapSilent(
+        var (stored, undated) = MapSilent(
             UploadedAt("12:30", "14:36", ("13:35", 120), ("13:30", 118), ("13:25", 116)));
 
         stored.Should().Equal("12:30", "12:25");
-        leftOut.Should().Equal("12:35");
+        undated.Should().BeEmpty("it could be read");
     }
 
     /// <summary>A newest reading ten minutes younger than the last upload is a fast clock, one of eleven is not.</summary>
@@ -254,7 +319,8 @@ public class CareLinkSensorGlucoseMapperTests
         data.LastSG = data.Sgs![0];
         data.LastSGTrend = "UP";
 
-        MapSgs(data).Should().ContainSingle().Which.Direction.Should().Be(GlucoseDirection.None);
+        _mapper.Map(data, 3_600_000, Utc("12:30").UtcDateTime)
+            .Should().ContainSingle().Which.Direction.Should().Be(GlucoseDirection.None);
     }
 
     [Theory]

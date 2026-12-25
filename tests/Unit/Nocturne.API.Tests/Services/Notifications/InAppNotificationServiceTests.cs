@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.ClientDevices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -39,6 +40,7 @@ public class InAppNotificationServiceTests
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
             _bell.Object,
+            DeviceText.New(),
             new NotificationActionHandlerTable([]),
             Mock.Of<ILogger<InAppNotificationService>>()
         );
@@ -93,6 +95,25 @@ public class InAppNotificationServiceTests
         _repository.Verify(
             r => r.FindBySourceAsync(It.IsAny<string>(), It.Is<string>(t => t != wire), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>The tray gets the label to translate; the desktop app, which has no translations, gets words.</summary>
+    [Fact]
+    public async Task ALabelWithValuesReachesTheTrayAsAKeyAndADeviceInWords()
+    {
+        _repository
+            .Setup(r => r.CreateUnlessActiveAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
+
+        await _service.CreateNotificationUnlessActiveAsync(
+            "user-1", InAppNotificationType.MembershipRequested, NotificationLabel.MembershipRequested.ToWireString(), "request-1",
+            NotificationCategory.ActionRequired,
+            metadata: new Dictionary<string, object> { [NotificationParameters.RequesterName] = "Ada" });
+
+        _broadcast.Verify(b => b.BroadcastNotificationCreatedAsync(
+            "user-1", It.Is<InAppNotificationDto>(n => n.Title == "membership_requested")), Times.Once);
+        _broadcast.Verify(b => b.BroadcastDeviceNotificationAsync(
+            It.Is<DeviceNotificationMirror>(m => m.UserId == "user-1" && m.Notification.Title == "Membership request from Ada")), Times.Once);
     }
 
     private static InAppNotification Notification(
@@ -415,6 +436,7 @@ public class InAppNotificationServiceTests
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
             _bell.Object,
+            DeviceText.New(),
             new NotificationActionHandlerTable(handler is null ? [] : [handler]),
             Mock.Of<ILogger<InAppNotificationService>>());
 

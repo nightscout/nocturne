@@ -1,10 +1,12 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
@@ -45,9 +47,12 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     }
 
     private AlertDeliveryService CreateService(
-        ILogger<AlertDeliveryService>? logger = null, IEngineAlarmRelay? alarmRelay = null)
+        ILogger<AlertDeliveryService>? logger = null, IEngineAlarmRelay? alarmRelay = null,
+        HomeAssistantProvider? homeAssistant = null)
     {
         var services = new ServiceCollection();
+        if (homeAssistant is not null)
+            services.AddSingleton(homeAssistant);
         services.AddSingleton(_broadcast.Object);
         services.AddSingleton(_inApp.Object);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -131,7 +136,6 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         delivery.Status.Should().Be("failed");
         delivery.DeliveredAt.Should().BeNull();
         delivery.LastError.Should().NotBeNullOrWhiteSpace();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_push", It.IsAny<object>()), Times.Never);
     }
 
     [Fact]
@@ -355,6 +359,53 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         delivery.LastError.Should().NotBeNullOrWhiteSpace();
     }
 
+    /// <summary>
+    /// The hub sends a failed alert again when Home Assistant connects, and knows it by the error text.
+    /// </summary>
+    [Theory]
+    [InlineData("connected", "delivered", null)]
+    [InlineData("not connected", "failed", HomeAssistantProvider.NotConnected)]
+    [InlineData("drops", "failed", HomeAssistantProvider.SendFailedPrefix + "hub down")]
+    public async Task A_Home_Assistant_send_is_recorded_delivered_only_when_it_went_out(
+        string connection, string status, string? error)
+    {
+        var proxy = new Mock<IClientProxy>();
+        if (connection == "drops")
+            proxy.Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new HttpRequestException("hub down"));
+        var hub = new Mock<IHubContext<HomeAssistantHub>>();
+        hub.Setup(h => h.Clients.Group(It.IsAny<string>())).Returns(proxy.Object);
+        var connections = new HomeAssistantConnections();
+        if (connection != "not connected")
+            connections.Add(Tenant, "ha-instance", "connection-1");
+        var service = CreateService(homeAssistant: new HomeAssistantProvider(
+            hub.Object, connections, NullLogger<HomeAssistantProvider>.Instance));
+        var instanceId = await SeedInstanceAsync();
+
+        await service.DispatchAsync(
+            instanceId, [Channel(ChannelType.HomeAssistant, "ha-instance")], Payload(instanceId), CancellationToken.None);
+
+        var row = await SingleDeliveryAsync();
+        (row.Status, row.LastError).Should().Be((status, error));
+        (row.DeliveredAt is not null).Should().Be(status == "delivered");
+    }
+
+    [Fact]
+    public async Task A_device_action_asks_for_the_capabilities_the_channel_was_saved_with()
+    {
+        var instanceId = await SeedInstanceAsync();
+        var channel = Channel(ChannelType.DeviceAction, DeviceKinds.Companion) with
+        {
+            Metadata = """{"capabilities":["tray_flash"]}""",
+        };
+
+        await CreateService().DispatchAsync(instanceId, [channel], Payload(instanceId), CancellationToken.None);
+
+        _broadcast.Verify(b => b.BroadcastDeviceActionAsync(
+            It.Is<DeviceActionIntent>(i => i.Capabilities.SequenceEqual(new[] { "tray_flash" }))), Times.Once);
+        (await SingleDeliveryAsync()).Status.Should().Be("delivered");
+    }
+
     [Fact]
     public async Task A_device_action_channel_naming_no_known_device_kind_is_recorded_failed()
     {
@@ -377,7 +428,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         await service.DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
         await service.DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
 
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Once);
         alarmRelay.Verify(r => r.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         (await SingleDeliveryAsync()).Status.Should().Be(hasChannel ? "delivered" : "failed");
     }
@@ -425,6 +476,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     [InlineData(AlertPayloadKind.PartlyUnevaluable, "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated")]
     [InlineData(AlertPayloadKind.RepeatUnevaluable, "No channel of the rule carries a notice that its repeat settings cannot be evaluated")]
     [InlineData(AlertPayloadKind.NoLevelZeroChannel, "No channel of the rule carries a notice that no level 0 channel sends")]
+    [InlineData(AlertPayloadKind.OpenState, "No channel of the rule carries a notice that a state it reads has no recorded end")]
     [InlineData(AlertPayloadKind.ForecastOff, "No channel of the rule carries a notice that a setting its forecast needs is not set")]
     public async Task A_notice_with_only_device_action_channels_names_its_own_kind(AlertPayloadKind kind, string error)
     {
@@ -448,7 +500,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             Payload(instanceId) with { Kind = AlertPayloadKind.Unevaluable, GlucoseValue = null },
             CancellationToken.None);
 
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Never);
         (await SingleDeliveryAsync()).ChannelType.Should().Be(ChannelType.InApp);
     }
 

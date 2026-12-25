@@ -452,29 +452,9 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         GetLatestOfAnyTypeAsync([eventType], asOf, ct);
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Reads the newest survivor of the matching events (<see cref="DuplicateGroupPrimaries.ReadNewestSurvivorAsync"/>), so
-    /// a change whose survivor is of another kind, an inferred reservoir change a person recorded as an
-    /// insulin change say, is still found. The bound applies to the survivor as well as to the copies it
-    /// was found by, since a survivor may be dated after the copy that matched.
-    /// </remarks>
-    public async Task<DeviceEvent?> GetLatestOfAnyTypeAsync(
-        IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        await ctx.HoldConnectionOpenAsync(ct);
-        var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
-        var query = ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType));
-        if (asOf is { } cutoff)
-            query = query.Where(e => e.Timestamp <= cutoff);
-
-        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
-            ctx, RecordType.DeviceEvent, query,
-            survivors => asOf is { } survivorCutoff ? survivors.Where(e => e.Timestamp <= survivorCutoff) : survivors,
-            ct);
-
-        return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
-    }
+    public Task<DeviceEvent?> GetLatestOfAnyTypeAsync(
+        IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default) =>
+        GetLatestByEventTypesAsync([.. eventTypes], patientDeviceId: null, asOf, ct);
 
     /// <summary>
     /// Gets the latest device event from a set of event types.
@@ -483,9 +463,23 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// <param name="patientDeviceId">Optional filter restricting the search to a single registered patient device.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The latest device event, or null if none found.</returns>
-    public async Task<DeviceEvent?> GetLatestByEventTypesAsync(
+    public Task<DeviceEvent?> GetLatestByEventTypesAsync(
         DeviceEventType[] eventTypes,
         Guid? patientDeviceId = null,
+        CancellationToken ct = default) =>
+        GetLatestByEventTypesAsync(eventTypes, patientDeviceId, asOf: null, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads the newest survivor of the matching events (<see cref="DuplicateGroupPrimaries.ReadNewestSurvivorAsync"/>), so
+    /// a change whose survivor is of another kind, an inferred reservoir change a person recorded as an
+    /// insulin change say, is still found. The bound applies to the survivor as well as to the copies it
+    /// was found by, since a survivor may be dated after the copy that matched.
+    /// </remarks>
+    public async Task<DeviceEvent?> GetLatestByEventTypesAsync(
+        DeviceEventType[] eventTypes,
+        Guid? patientDeviceId,
+        DateTime? asOf,
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -495,8 +489,13 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
 
         if (patientDeviceId.HasValue)
             query = query.Where(e => e.PatientDeviceId == patientDeviceId.Value);
+        if (asOf is { } cutoff)
+            query = query.Where(e => e.Timestamp <= cutoff);
 
-        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(ctx, RecordType.DeviceEvent, query, survivors => survivors, ct);
+        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
+            ctx, RecordType.DeviceEvent, query,
+            survivors => asOf is { } survivorCutoff ? survivors.Where(e => e.Timestamp <= survivorCutoff) : survivors,
+            ct);
 
         return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
     }

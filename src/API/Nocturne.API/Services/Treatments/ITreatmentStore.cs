@@ -127,6 +127,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedRowsAsync"/>
+    Task<ServedByRows> ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>
     Task<ServedReshape> ReadReshapedAsync(
         LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);

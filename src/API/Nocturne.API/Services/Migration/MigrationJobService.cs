@@ -6,10 +6,13 @@ using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Uploads;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
 using Nocturne.Core.Models.Authorization;
@@ -2073,11 +2076,14 @@ internal class MigrationJob
             return async (page, ct) =>
             {
                 processing.PurifyDocuments(page);
-                var copies = await decomposer.PointAtStoredAsync(page, ct);
+                var (storable, refused) = UnstorableText.Split(page, UnstorableText.ReasonFor);
+                await UnstorableText.RecordAsync(refused, UnstorableText.Of, sp.GetRequiredService<IRejectedUploadRecorder>());
+                var copies = await decomposer.PointAtStoredAsync(storable, ct);
                 var result = await decomposer.DecomposeBatchAsync(
-                    [.. page.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
+                    [.. storable.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
                 await decomposer.RecordAppliedAsync(
-                    [.. page.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit && !ActivityTime.IsUndated(a))], ct);
+                    [.. storable.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit && !ActivityTime.IsUndated(a))], ct);
+                result.RefusedAlone += refused.Count;
                 return result;
             };
         });
@@ -2333,8 +2339,10 @@ internal class MigrationJob
             try
             {
                 var before = pull.Tally.DocumentsSkipped;
-                pull.Tally = pull.Tally.Add(await StoreAsync(decompose, reader, page, ct), collection.OneRecordPerDocument);
-                pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before);
+                var result = await StoreAsync(decompose, reader, page, ct);
+                pull.Tally = pull.Tally.Add(result, collection.OneRecordPerDocument);
+                pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before) - result.RefusedAlone;
+                pull.Failed += result.RefusedAlone;
                 pull.Tally = pull.Tally with
                 {
                     DosesNotTaken = pull.Tally.DosesNotTaken + CountDosesNotTaken(page, reader, pull.DosesNotTakenIds),
@@ -2555,7 +2563,9 @@ internal class MigrationJob
                 }
             }
 
-            await foodService.ImportFoodAsync(importing, ct);
+            var refused = await foodService.ImportFoodAsync(importing, ct);
+            totalMigrated -= refused;
+            totalFailed += refused;
             totalSkipped += documents.Length;
 
             UpdateCollectionProgress(collectionName, 0, totalMigrated, totalFailed, false);
@@ -2795,9 +2805,11 @@ internal class MigrationJob
 
             try
             {
-                var stored = tally.Add(await StoreAsync(decompose, reader, page, ct), collection.OneRecordPerDocument);
+                var result = await StoreAsync(decompose, reader, page, ct);
+                var stored = tally.Add(result, collection.OneRecordPerDocument);
                 return new MongoBatch(
-                    page.Length - (stored.DocumentsSkipped - tally.DocumentsSkipped), failed, outsideWindow,
+                    page.Length - (stored.DocumentsSkipped - tally.DocumentsSkipped) - result.RefusedAlone,
+                    failed + result.RefusedAlone, outsideWindow,
                     stored with { DosesNotTaken = stored.DosesNotTaken + CountDosesNotTaken(page, reader, dosesNotTakenIds) });
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
@@ -2895,8 +2907,8 @@ internal class MigrationJob
         CancellationToken ct
     )
     {
-        var pull = await ReadMongoCollectionAsync(
-            database.GetCollection<BsonDocument>(collectionName), collectionName, batchSize: 1000, StoreBatchAsync, ct);
+        var source = database.GetCollection<BsonDocument>(collectionName);
+        var pull = await ReadMongoCollectionAsync(source, collectionName, batchSize: 1000, StoreBatchAsync, ct);
         if (pull is null)
             return;
 
@@ -2910,7 +2922,8 @@ internal class MigrationJob
             {
                 try
                 {
-                    await TransformAndSaveDocumentAsync(collectionName, document, dbContext, foodService, ct);
+                    if (!await IsReplacedAsync(source, document, ct))
+                        await TransformAndSaveDocumentAsync(collectionName, document, dbContext, foodService, ct);
                 }
                 catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
@@ -2921,6 +2934,18 @@ internal class MigrationJob
 
             return new MongoBatch(batch.Length - failed, failed, 0, tally);
         }
+    }
+
+    /// <summary>Whether <paramref name="document"/> is an older copy of one write-back sent since (<see cref="UpstreamObjectId"/>).</summary>
+    private static async Task<bool> IsReplacedAsync(IMongoCollection<BsonDocument> source, BsonDocument document, CancellationToken ct)
+    {
+        if (document.GetValue("_id", BsonNull.Value) is not BsonString { Value: var id }
+            || !ObjectId.TryParse(UpstreamObjectId.Of(id), out var sentUnder))
+            return false;
+
+        return await source
+            .Find(Builders<BsonDocument>.Filter.Eq("_id", sentUnder) & Builders<BsonDocument>.Filter.In("identifier", LegacyIdCase.UpstreamForms(id)))
+            .AnyAsync(ct);
     }
 
     private async Task TransformAndSaveDocumentAsync(
@@ -2980,7 +3005,8 @@ internal class MigrationJob
         if (!await ImportableAsync(dbContext, food, ct))
             return;
 
-        await foodService.ImportFoodAsync([food], ct);
+        if (await foodService.ImportFoodAsync([food], ct) > 0)
+            throw new InputRefusedException("A text of the food is longer than Nocturne can store");
     }
 
     /// <summary>

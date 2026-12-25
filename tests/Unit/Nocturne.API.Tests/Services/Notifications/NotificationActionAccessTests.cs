@@ -93,7 +93,7 @@ public class NotificationActionAccessTests
     [InlineData("alerts", MealMatch, "review", NotificationActionGrant.Run, null)]
     [InlineData("alerts", MealMatch, "dismiss", NotificationActionGrant.Archive, null)]
     [InlineData("alerts", External, "navigate", NotificationActionGrant.Run, null)]
-    [InlineData("alerts", "api_key.rotation", "manage-keys", NotificationActionGrant.Run, null)]
+    [InlineData("alerts", "api-key-rotation", "manage-keys", NotificationActionGrant.Run, null)]
     [InlineData("alerts+food", MealMatch, "accept", NotificationActionGrant.Refused, Scope.TreatmentsReadWrite)]
     [InlineData("alerts+food", MealMatch, "dismiss", NotificationActionGrant.Run, null)]
     [InlineData("alerts+food+treatments", MealMatch, "accept", NotificationActionGrant.Run, null)]
@@ -128,12 +128,12 @@ public class NotificationActionAccessTests
     [InlineData("device.notify", MealMatch, new[] { "review", "dismiss" })]
     [InlineData("alerts", MealMatch, new[] { "review", "dismiss" })]
     [InlineData("alerts+food+treatments", MealMatch, new[] { "accept", "review", "dismiss" })]
-    [InlineData("device.notify", External, new[] { "dismiss" })]
+    [InlineData("device.notify", External, new[] { "navigate", "dismiss" })]
     [InlineData("alerts", External, new[] { "navigate", "dismiss" })]
     [InlineData("device.notify", AlertFiring, new[] { "ack", "dismiss" })]
     [InlineData("alerts.read", AlertFiring, new string[0])]
     [InlineData("alerts.read", MealMatch, new[] { "review" })]
-    [InlineData("alerts.read", External, new string[0])]
+    [InlineData("alerts.read", External, new[] { "navigate" })]
     public async Task ServeAsync_ServesTheActionsTheCredentialCanRunAndThoseThatOnlyOpenAPage(
         string credential, string type, string[] served)
     {
@@ -151,31 +151,41 @@ public class NotificationActionAccessTests
     }
 
     [Theory]
-    [InlineData("review")]
-    [InlineData("release_notes")]
-    [InlineData("open_connectors")]
-    [InlineData("open_alerts")]
-    [InlineData("open_platform_settings")]
-    [InlineData("open_rule")]
-    [InlineData("open_team")]
-    public async Task ServeAsync_AnActionThatOnlyOpensAPageIsServedWithItsStoredLabelThoughTheServerWouldRefuseIt(
-        string actionId)
+    [InlineData("meal_matching.suggested_match", "review", NotificationDestination.MealMatchReview)]
+    [InlineData("glucose.compression_low_review", "review", NotificationDestination.CompressionLows)]
+    [InlineData("data.rejected_uploads", "review", NotificationDestination.RejectedUploads)]
+    [InlineData("profile.raw_mmol_values", "review", NotificationDestination.TherapyProfile)]
+    [InlineData("system.update_available", "release_notes", NotificationDestination.ReleaseNotes)]
+    [InlineData("system.release_installed", "release_notes", NotificationDestination.ReleaseNotes)]
+    [InlineData("system.instance_key_changed", "open_connectors", NotificationDestination.Connectors)]
+    [InlineData("system.instance_key_changed", "open_alerts", NotificationDestination.Alerts)]
+    [InlineData("system.instance_key_changed_platform", "open_platform_settings", NotificationDestination.PlatformSettings)]
+    [InlineData("api-key-rotation", "manage-keys", NotificationDestination.ApiKeys)]
+    [InlineData("alerts.channelNotSending", "open_rule", NotificationDestination.AlertRule)]
+    [InlineData("team.staff_waiting", "open_team", NotificationDestination.Team)]
+    [InlineData("team.staff_joined", "open_team", NotificationDestination.Team)]
+    [InlineData("external.app", "navigate", NotificationDestination.ExternalLink)]
+    [InlineData("external.operator", "navigate", NotificationDestination.ExternalLink)]
+    public async Task ServeAsync_AnActionThatOpensSomethingIsServedWithItsDestinationThoughTheServerWouldRefuseIt(
+        string type, string actionId, NotificationDestination destination)
     {
-        var stored = Notification("system.instance_key_changed", actionId);
-        Admit("device.notify", stored.Type, actionId).Grant.Should().Be(NotificationActionGrant.Refused);
+        var stored = Notification(type, actionId);
+        Admit("device.notify", type, actionId).Grant.Should().Be(NotificationActionGrant.Refused);
 
-        var result = await Served("device.notify", stored);
+        var served = (await Served("device.notify", stored)).Actions.Should().ContainSingle().Subject;
 
-        result.Actions.Should().ContainSingle().Which.Label.Should().Be($"stored {actionId}");
+        served.Label.Should().Be($"stored {actionId}");
+        served.Destination.Should().Be(destination);
     }
 
     [Theory]
-    [InlineData("manage-keys")]
-    [InlineData("navigate")]
-    [InlineData("something-else")]
-    public async Task ServeAsync_AnActionTheServerRunsIsNotServedToACredentialItRefuses(string actionId)
+    [InlineData("api-key-rotation", "navigate")]
+    [InlineData("api-key-rotation", "review")]
+    [InlineData("api-key-rotation", "something-else")]
+    [InlineData("a.type.no.longer.known", "manage-keys")]
+    public async Task ServeAsync_AnActionTheServerRunsIsNotServedToACredentialItRefuses(string type, string actionId)
     {
-        var result = await Served("device.notify", Notification("api_key.rotation", actionId));
+        var result = await Served("device.notify", Notification(type, actionId));
 
         result.Actions.Should().BeEmpty();
     }

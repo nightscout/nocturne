@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -90,24 +91,34 @@ public class NightscoutProfileWriteBackSinkTests
 
     private static Profile Stored(string id) => new() { Id = id, DefaultProfile = "Default" };
 
-    [Fact]
-    public async Task An_updated_profile_whose_id_is_not_an_object_id_is_sent_as_a_put()
+    [Theory]
+    [InlineData("0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09", "0194f6a07c1e7d3a9b2f5e4d", "0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09")]
+    [InlineData("0194F6A0-7C1E-7D3A-9B2F-5E4D3C2B1A09", "0194f6a07c1e7d3a9b2f5e4d", "0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09")]
+    [InlineData("65A1B2C3D4E5F60718293A4B", "65a1b2c3d4e5f60718293a4b", "65A1B2C3D4E5F60718293A4B")]
+    [InlineData("65a1b2c3d4e5f60718293a4b", "65a1b2c3d4e5f60718293a4b", null)]
+    public async Task A_profile_is_put_under_an_object_id_with_its_own_as_identifier(string id, string upstreamId, string? identifier)
     {
         var handler = new RecordingHttpMessageHandler();
 
-        await Sink(handler).OnUpdatedAsync(Stored("0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09"));
+        await Sink(handler).OnCreatedAsync([Stored(id)]);
+        await Sink(handler).OnUpdatedAsync(Stored(id));
 
-        handler.Methods.Should().Equal(HttpMethod.Put);
-        handler.Uris.Should().ContainSingle().Which.AbsolutePath.Should().Be("/api/v1/profile");
+        handler.Methods.Should().Equal(HttpMethod.Put, HttpMethod.Put);
+        handler.Uris.Should().OnlyContain(uri => uri.AbsolutePath == "/api/v1/profile");
+        handler.Bodies.Select(b => JsonNode.Parse(b)!).Should().OnlyContain(d =>
+            (string?)d["_id"] == upstreamId && (string?)d["identifier"] == identifier);
     }
 
+    /// <summary>An <c>identifier</c> the stored document came with gives way, or a pull could not tell whose it is.</summary>
     [Fact]
-    public async Task A_created_profile_whose_id_is_not_an_object_id_is_sent_as_a_post()
+    public async Task An_identifier_the_uploader_set_gives_way_to_the_records_own_id()
     {
         var handler = new RecordingHttpMessageHandler();
+        var profile = Stored("0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09");
+        profile.ExtensionData = new() { ["identifier"] = JsonSerializer.SerializeToElement("theirs") };
 
-        await Sink(handler).OnCreatedAsync([Stored("0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09")]);
+        await Sink(handler).OnUpdatedAsync(profile);
 
-        handler.Methods.Should().Equal(HttpMethod.Post);
+        ((string?)JsonNode.Parse(handler.Bodies.Single())!["identifier"]).Should().Be(profile.Id);
     }
 }

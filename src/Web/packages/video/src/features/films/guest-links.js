@@ -1,4 +1,7 @@
-/** Labels quoted here come from src/fixtures/features/guest-links.json; re-capturing means re-reading them. */
+/**
+ * Labels quoted here come from src/fixtures/features/guest-links.json; re-capturing means
+ * re-reading them.
+ */
 const GUEST = '[data-testid="guest-links"]';
 
 export default {

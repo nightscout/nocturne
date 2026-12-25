@@ -3,11 +3,11 @@ import type { ComponentProps } from "svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toast } from "svelte-sonner";
-import { goto } from "$app/navigation";
-import { page as pageState } from "$app/state";
 import { missingScopeError } from "#lib/forms/submit-messages.svelte.js";
 import {
   InAppNotificationType,
+  NotificationActionId,
+  NotificationDestination,
   NotificationLabel,
   NotificationUrgency,
   type InAppNotificationDto,
@@ -17,12 +17,17 @@ const server = vi.hoisted(() => ({
   answer: (): Promise<unknown> => Promise.resolve(),
   executed: [] as string[],
   read: [] as string[],
+  dismissed: [] as string[],
   markedAll: 0,
 }));
 
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
   executeAction: ({ actionId }: { actionId: string }) => {
     server.executed.push(actionId);
+    return server.answer();
+  },
+  dismissNotification: (id: string) => {
+    server.dismissed.push(id);
     return server.answer();
   },
   markAsRead: (id: string) => {
@@ -33,11 +38,6 @@ vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
     server.markedAll += 1;
     return server.answer();
   },
-}));
-
-vi.mock("$app/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$app/navigation")>()),
-  goto: vi.fn(),
 }));
 
 import { TAKEOVER_SESSION_KEY } from "#lib/takeovers/takeover-queue.svelte.js";
@@ -66,13 +66,20 @@ function pending() {
   return settle;
 }
 
+/** Keeps the page while a test follows a link. */
+function stayOnPage() {
+  const stay = (e: Event) => e.preventDefault();
+  document.addEventListener("click", stay);
+  onTestFinished(() => document.removeEventListener("click", stay));
+}
+
 describe("SidebarNotifications", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.mocked(goto).mockClear();
     server.answer = () => Promise.resolve();
     server.executed = [];
     server.read = [];
+    server.dismissed = [];
     server.markedAll = 0;
   });
 
@@ -153,10 +160,6 @@ describe("SidebarNotifications", () => {
   });
 
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
-    pageState.data = { effectivePermissions: ["alerts.read"] };
-    onTestFinished(() => {
-      pageState.data = {};
-    });
     await render(Harness, {
       notifications: [
         {
@@ -168,13 +171,18 @@ describe("SidebarNotifications", () => {
           shownInBell: true,
           raisedOnDevice: false,
           metadata: { alertRuleId: "rule-7", state: "stopped", channelType: "webhook" },
+          actions: [
+            {
+              actionId: NotificationActionId.OpenRule,
+              label: NotificationLabel.EditAlert,
+              destination: NotificationDestination.AlertRule,
+            },
+          ],
         },
       ],
     });
 
-    const stayOnPage = (e: Event) => e.preventDefault();
-    document.addEventListener("click", stayOnPage);
-    onTestFinished(() => document.removeEventListener("click", stayOnPage));
+    stayOnPage();
 
     await page.getByRole("button", { name: "Notifications" }).click();
     await page.getByRole("link", { name: "Edit this alert" }).click();
@@ -200,13 +208,18 @@ describe("SidebarNotifications", () => {
             shownInBell: true,
             raisedOnDevice: false,
             metadata: { team: "Ward 4", teamId: "0199a1b2-0000-7000-8000-0000000000bb", count: 2 },
+            actions: [
+              {
+                actionId: NotificationActionId.OpenTeam,
+                label: NotificationLabel.OpenTeam,
+                destination: NotificationDestination.Team,
+              },
+            ],
           },
         ],
       });
 
-      const stayOnPage = (e: Event) => e.preventDefault();
-      document.addEventListener("click", stayOnPage);
-      onTestFinished(() => document.removeEventListener("click", stayOnPage));
+      stayOnPage();
 
       await page.getByRole("button", { name: "Notifications" }).click();
       await page.getByRole("link", { name: "Open the team" }).click();
@@ -235,8 +248,16 @@ describe("SidebarNotifications", () => {
             ],
           },
           actions: [
-            { actionId: "open_connectors", label: NotificationLabel.OpenConnectors },
-            { actionId: "open_alerts", label: NotificationLabel.OpenAlerts },
+            {
+              actionId: NotificationActionId.OpenConnectors,
+              label: NotificationLabel.OpenConnectors,
+              destination: NotificationDestination.Connectors,
+            },
+            {
+              actionId: NotificationActionId.OpenAlerts,
+              label: NotificationLabel.OpenAlerts,
+              destination: NotificationDestination.Alerts,
+            },
           ],
         },
       ],
@@ -252,9 +273,12 @@ describe("SidebarNotifications", () => {
       .element(page.getByTestId("instance-key-alert-channels"))
       .toMatchTextContent("Alert webhooks: High glucose (hooks.example.com) and Low glucose");
 
-    await page.getByRole("button", { name: "Open alerts", exact: true }).click();
+    stayOnPage();
+    const alerts = page.getByRole("link", { name: "Open alerts", exact: true });
+    await expect.element(alerts).toHaveAttribute("href", "/alerts");
+    await alerts.click();
 
-    expect(goto).toHaveBeenCalledWith("/alerts");
+    await expect.poll(() => server.read).toEqual(["k1"]);
     expect(server.executed).toEqual([]);
   });
 
@@ -271,7 +295,11 @@ describe("SidebarNotifications", () => {
           raisedOnDevice: false,
           metadata: { PlatformSettings: ["discord", "resend"] },
           actions: [
-            { actionId: "open_platform_settings", label: NotificationLabel.OpenPlatformSettings },
+            {
+              actionId: NotificationActionId.OpenPlatformSettings,
+              label: NotificationLabel.OpenPlatformSettings,
+              destination: NotificationDestination.PlatformSettings,
+            },
           ],
         },
       ],
@@ -284,10 +312,45 @@ describe("SidebarNotifications", () => {
         page.getByText("Nocturne cannot read the saved credentials for Discord and Resend (email).")
       )
       .toBeVisible();
-    await page.getByRole("button", { name: "Open platform settings", exact: true }).click();
-
-    expect(goto).toHaveBeenCalledWith("/settings/admin?tab=integrations");
+    await expect
+      .element(page.getByRole("link", { name: "Open platform settings", exact: true }))
+      .toHaveAttribute("href", "/settings/admin?tab=integrations");
   });
+
+  it.each([
+    {
+      type: InAppNotificationType.ExternalApp,
+      metadata: { senderName: "Sugarmate", linkUrl: "https://app.example.com/plan" },
+      action: {
+        actionId: NotificationActionId.Navigate,
+        label: "Open the link",
+        destination: NotificationDestination.ExternalLink,
+      },
+    },
+    {
+      type: InAppNotificationType.ApiKeyRotation,
+      metadata: {},
+      action: {
+        actionId: NotificationActionId.ManageKeys,
+        label: "Open the link",
+        destination: NotificationDestination.ApiKeys,
+      },
+    },
+  ])(
+    "archives a $type notice after its link opens without asking the server to run it",
+    async ({ type, metadata, action }) => {
+      await render(Harness, {
+        notifications: [{ ...changeSite, id: "x1", type, metadata, actions: [action] }],
+      });
+
+      stayOnPage();
+      await page.getByRole("button", { name: "Notifications" }).click();
+      await page.getByRole("link", { name: "Open the link" }).click();
+
+      await expect.poll(() => server.dismissed).toEqual(["x1"]);
+      expect(server.executed).toEqual([]);
+    }
+  );
 
   it("loads the meal match review dialog when a suggested match is first reviewed", async () => {
     await render(Harness, {
@@ -302,7 +365,13 @@ describe("SidebarNotifications", () => {
           raisedOnDevice: false,
           sourceId: "food-1",
           metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
-          actions: [{ actionId: "review", label: "Review" }],
+          actions: [
+            {
+              actionId: "review",
+              label: "Review",
+              destination: NotificationDestination.MealMatchReview,
+            },
+          ],
         },
       ],
     });

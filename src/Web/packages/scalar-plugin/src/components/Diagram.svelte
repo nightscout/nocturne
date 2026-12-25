@@ -1,12 +1,12 @@
 <script lang="ts" module>
   // Loaded on the first diagram that scrolls near the viewport, and once for the page.
-  const PELE = 'https://cdn.jsdelivr.net/npm/pele@1.6.0/dist/pele.js';
+  const PELE = "https://cdn.jsdelivr.net/npm/pele@1.6.0/dist/pele.js";
 
   type Pele = {
     mount: (
       target: HTMLElement,
       source: string,
-      options: { idPrefix: string; fontFamily: string; limit: number; onError: () => void },
+      options: { idPrefix: string; fontFamily: string; limit: number; onError: () => void }
     ) => { destroy?: () => void } | void;
   };
 
@@ -22,8 +22,8 @@
 
   let frame: HTMLDivElement;
   let canvas: HTMLDivElement;
-  let phase = $state<'pending' | 'rendered' | 'error'>('pending');
-  let message = $state('Loading diagram…');
+  let phase = $state<"pending" | "rendered" | "error">("pending");
+  let message = $state("Loading diagram…");
   let fullscreen = $state(false);
 
   $effect(() => {
@@ -38,25 +38,25 @@
         loadPele().then(
           ({ mount }) => {
             if (disposed) return;
-            phase = 'rendered';
+            phase = "rendered";
             handle = mount(canvas, source, {
               idPrefix: `m${Math.random().toString(36).slice(2)}-`,
               // Labels are measured in the font of the page, so the boxes fit the text Scalar draws.
               fontFamily: getComputedStyle(canvas).fontFamily,
               limit: SOURCE_LIMIT,
               onError: () => {
-                phase = 'error';
-                message = 'This diagram could not be drawn.';
+                phase = "error";
+                message = "This diagram could not be drawn.";
               },
             });
           },
           (error: Error) => {
-            phase = 'error';
+            phase = "error";
             message = `Diagram failed to load: ${error.message}`;
-          },
+          }
         );
       },
-      { rootMargin: '200px' },
+      { rootMargin: "200px" }
     );
 
     observer.observe(frame);
@@ -72,14 +72,20 @@
       if (document.fullscreenElement === frame) await document.exitFullscreen();
       else await frame.requestFullscreen();
     } catch (error) {
-      console.warn('Fullscreen failed:', error);
+      console.warn("Fullscreen failed:", error);
     }
   }
 </script>
 
-<div class="frame" bind:this={frame} onfullscreenchange={() => (fullscreen = document.fullscreenElement === frame)}>
-  <button type="button" onclick={toggleFullscreen}>{fullscreen ? 'Exit full screen' : 'Full screen'}</button>
-  {#if phase !== 'rendered'}<p class="status" role="status">{message}</p>{/if}
+<div
+  class="frame"
+  bind:this={frame}
+  onfullscreenchange={() => (fullscreen = document.fullscreenElement === frame)}
+>
+  <button type="button" onclick={toggleFullscreen}>
+    {fullscreen ? "Exit full screen" : "Full screen"}
+  </button>
+  {#if phase !== "rendered"}<p class="status" role="status">{message}</p>{/if}
   <!-- The diagram library owns the contents of this element; Svelte renders nothing into it. -->
   <div class="canvas" bind:this={canvas}></div>
 </div>
@@ -89,7 +95,8 @@
     position: relative;
     margin: 1rem 0;
     padding: 2.5rem 1rem 1rem;
-    border: var(--scalar-border-width, 1px) solid var(--scalar-border-color, rgba(127, 127, 127, 0.3));
+    border: var(--scalar-border-width, 1px) solid
+      var(--scalar-border-color, rgba(127, 127, 127, 0.3));
     border-radius: var(--scalar-radius, 6px);
     background: var(--scalar-background-1, transparent);
     --pele-bg: var(--scalar-background-1);
@@ -134,7 +141,8 @@
     font-size: 0.75em;
     background: var(--scalar-background-2, rgba(0, 0, 0, 0.6));
     color: var(--scalar-color-1, #fff);
-    border: var(--scalar-border-width, 1px) solid var(--scalar-border-color, rgba(127, 127, 127, 0.3));
+    border: var(--scalar-border-width, 1px) solid
+      var(--scalar-border-color, rgba(127, 127, 127, 0.3));
     border-radius: 4px;
     cursor: pointer;
   }

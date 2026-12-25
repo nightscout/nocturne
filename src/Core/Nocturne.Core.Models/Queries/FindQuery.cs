@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Queries;
 
@@ -290,23 +291,23 @@ public sealed class FindQuery
         Rewrite(from, cond => cond with { Path = to });
 
     /// <summary>
-    /// The query with each whole name a condition compares <c>device</c> with cut as a V4 record holds it
-    /// (<see cref="ColumnText.DeviceOrApp"/>), so a find by a name longer than the column matches the records stored
+    /// The query with each whole name a condition compares <c>device</c> with cut to
+    /// <paramref name="length"/>, by default as a V4 record holds it (<see cref="ColumnText.DeviceOrApp"/>), so a find by a name longer than the column matches the records stored
     /// under it. A <c>$regex</c> or a range is left as sent.
     /// </summary>
-    public FindQuery WithStoredDevice() => Rewrite("device", cond => cond.Op switch
+    public FindQuery WithStoredDevice(int length = RecordColumnLengths.Provenance) => Rewrite("device", cond => cond.Op switch
     {
-        "$eq" or "$ne" => cond with { StringValue = ColumnText.DeviceOrApp(cond.StringValue) },
+        "$eq" or "$ne" => cond with { StringValue = ColumnText.Fit(cond.StringValue, length) },
         "$in" or "$nin" when cond.JsonValue is { ValueKind: JsonValueKind.Array } names => cond with
         {
             JsonValue = JsonSerializer.SerializeToElement(names.EnumerateArray().Select(name =>
                 name.ValueKind == JsonValueKind.String
-                    ? JsonSerializer.SerializeToElement(ColumnText.DeviceOrApp(name.GetString()))
+                    ? JsonSerializer.SerializeToElement(ColumnText.Fit(name.GetString()!, length))
                     : name)),
         },
         "$in" or "$nin" => cond with
         {
-            StringValue = string.Join('|', cond.StringValue.Split('|').Select(name => ColumnText.DeviceOrApp(name))),
+            StringValue = string.Join('|', cond.StringValue.Split('|').Select(name => ColumnText.Fit(name, length))),
         },
         _ => cond,
     });
@@ -360,6 +361,31 @@ public sealed class FindQuery
             exceptField = null;
 
         return CountResidual(_root, andReachable: true, exceptField, comparison, _boundFields) > 0;
+    }
+
+    /// <summary>
+    /// The milliseconds a find names one by one with <c>$in</c> on <c>date</c>, inside its time bounds and possibly
+    /// none, or <c>null</c> when it names none that way or holds a condition beyond those lists, its time bounds and
+    /// an equality on <paramref name="exceptField"/>.
+    /// </summary>
+    public IReadOnlyList<long>? GetListedDates(string exceptField)
+    {
+        var lists = EnumerateAndReachable(_root).Where(c => c.Op == "$in" && c.Path == "date").ToList();
+        var excepted = GetPushableEquality(exceptField) is null ? null : exceptField;
+        if (lists.Count == 0
+            || CountResidual(_root, andReachable: true, excepted, StringComparison.OrdinalIgnoreCase, _boundFields) != lists.Count)
+        {
+            return null;
+        }
+
+        return lists
+            .Select(list => Operands(list)
+                .Select(value => long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var mills) ? mills : (long?)null)
+                .OfType<long>())
+            .Aggregate((one, other) => one.Intersect(other))
+            .Where(mills => !(mills < FromMills) && !(mills > ToMills))
+            .Distinct()
+            .ToList();
     }
 
     /// <summary>

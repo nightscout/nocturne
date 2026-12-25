@@ -4,7 +4,10 @@ using Nocturne.Core.Models.Alerts;
 namespace Nocturne.API.Services.Relay;
 
 /// <summary>What the process holding the socket reports of it each time it renews the lease.</summary>
+/// <param name="Open">Whether the socket is open.</param>
 /// <param name="ChangedAt">When the socket last opened or closed.</param>
+/// <param name="HeartbeatAt">When the relay last answered a heartbeat; null before the first answer.</param>
+/// <param name="Transports">The relay's status of each transport, as its last heartbeat answer gave it.</param>
 public sealed record RelaySocketReport(
     bool Open,
     DateTimeOffset? ChangedAt,
@@ -29,6 +32,8 @@ public sealed record RelaySocketRecord(
 }
 
 /// <summary>Whether channels on the relay deliver at one instant, and how the relay is doing.</summary>
+/// <param name="State">How the relay is doing.</param>
+/// <param name="Hold">Why channels on the relay do not deliver, or <see cref="RelayHold.None"/> when they do.</param>
 /// <param name="DownSince">Since when the relay was not heard from, when that is why it is down.</param>
 /// <param name="Transports">The relay's status of each transport, by name, which is the platform's name.</param>
 public sealed record RelayHealth(

@@ -1,4 +1,7 @@
-/** The reading quoted here comes from src/fixtures/features/clocks.json; re-capturing means re-reading it. */
+/**
+ * The reading quoted here comes from src/fixtures/features/clocks.json; re-capturing means
+ * re-reading it.
+ */
 // Actions run in the live app too, where the film's page wrapper does not exist.
 const FACE = ".z-10.flex-col.items-center";
 const ADD = '[data-slot="popover-content"] button';

@@ -9,9 +9,10 @@ namespace Nocturne.Core.Contracts.Glucose;
 /// <seealso cref="IStateSpanService"/>
 public interface ICompressionLowService
 {
-    /// <param name="status">Filter by <see cref="CompressionLowStatus"/>, or null to return all statuses.</param>
-    /// <param name="nightOf">Filter to a specific night, or null to return all nights.</param>
-    /// <returns>Matching compression-low suggestions.</returns>
+    /// <summary>
+    /// The suggestions with <paramref name="status"/> for <paramref name="nightOf"/>; null leaves out that
+    /// filter.
+    /// </summary>
     Task<IEnumerable<CompressionLowSuggestion>> GetSuggestionsAsync(
         CompressionLowStatus? status = null,
         DateOnly? nightOf = null,
@@ -25,8 +26,7 @@ public interface ICompressionLowService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Accept a suggestion with adjusted bounds, creating a DataExclusion StateSpan that marks the
-    /// range. Nothing filters on the span yet, so the readings still count in every statistic.
+    /// Accept a suggestion with adjusted bounds, writing its span through <see cref="IDataExclusionService"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown when the suggestion is not found or is not pending.</exception>
     Task<StateSpan> AcceptSuggestionAsync(

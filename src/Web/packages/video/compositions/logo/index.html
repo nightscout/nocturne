@@ -30,9 +30,18 @@
   </head>
   <body>
     <!-- The animation is src/logo/index.js, shared with the report films' end card. -->
-    <div id="root" data-composition-id="nocturne-logo" data-start="0" data-duration="6" data-width="1080" data-height="1080"></div>
+    <div
+      id="root"
+      data-composition-id="nocturne-logo"
+      data-start="0"
+      data-duration="6"
+      data-width="1080"
+      data-height="1080"
+    ></div>
     <script>
-      window.__timelines["nocturne-logo"] = NocturneLogo.buildLogo(document.getElementById("root")).tl;
+      window.__timelines["nocturne-logo"] = NocturneLogo.buildLogo(
+        document.getElementById("root")
+      ).tl;
     </script>
   </body>
 </html>

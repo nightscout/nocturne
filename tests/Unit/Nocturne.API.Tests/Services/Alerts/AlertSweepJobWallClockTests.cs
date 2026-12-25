@@ -41,6 +41,8 @@ public class AlertSweepJobWallClockTests
 
     private const string SignalLoss15 = """{"schema_version": 2, "timeout_minutes": 15}""";
 
+    private const string StaleTree = """{"schema_version": 2, "type": "staleness", "staleness": {"operator": ">", "minutes": 20}}""";
+
     [NativeFact]
     public async Task Tenant_with_no_reading_history_does_not_fire()
     {
@@ -373,25 +375,39 @@ public class AlertSweepJobWallClockTests
         fixture.InstancesCreated.Should().Be(1);
     }
 
+    [NativeFact]
+    public async Task With_every_reading_deleted_signal_loss_counts_from_the_last_one_the_tenant_had()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15) { LastReadingAt = T0, ReadingsDeleted = true };
+
+        await fixture.SweepAt(T0.AddMinutes(14));
+        fixture.InstancesCreated.Should().Be(0);
+
+        await fixture.SweepAt(T0.AddMinutes(15.5));
+        fixture.InstancesCreated.Should().Be(1);
+    }
+
     /// <summary>
     /// A reading-driven body is swept once an enabled auto-resolve tree holds a wall-clock kind
-    /// (docs/alerts/engine-semantics.md §5.1), and the sweep's kept verdict follows the edit.
+    /// (docs/alerts/engine-semantics.md §5.1), and the sweep's kept verdict follows the edit, of the
+    /// switch or of the tree.
     /// </summary>
-    [NativeFact]
-    public async Task A_wall_clock_auto_resolve_tree_puts_the_rule_on_the_sweep_once_enabled()
+    [NativeTheory]
+    [InlineData(false, StaleTree)]
+    [InlineData(true, """{"schema_version": 2, "type": "threshold", "threshold": {"operator": ">", "value": 80}}""")]
+    public async Task A_wall_clock_auto_resolve_tree_puts_the_rule_on_the_sweep(bool enabledBefore, string treeBefore)
     {
         var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
         {
             LastReadingAt = T0,
             LatestMgdl = 50,
         };
-        const string stale = """{"schema_version": 2, "type": "staleness", "staleness": {"operator": ">", "minutes": 20}}""";
-        fixture.Rules[0] = fixture.Rules[0] with { AutoResolveEnabled = false, AutoResolveParams = stale };
+        fixture.Rules[0] = fixture.Rules[0] with { AutoResolveEnabled = enabledBefore, AutoResolveParams = treeBefore };
 
         await fixture.SweepAt(T0.AddMinutes(1));
         fixture.InstancesCreated.Should().Be(0, "a threshold rule is evaluated per reading only");
 
-        fixture.Rules[0] = fixture.Rules[0] with { AutoResolveEnabled = true };
+        fixture.Rules[0] = fixture.Rules[0] with { AutoResolveEnabled = true, AutoResolveParams = StaleTree };
         await fixture.SweepAt(T0.AddMinutes(2));
         fixture.InstancesCreated.Should().Be(1);
     }
@@ -416,6 +432,27 @@ public class AlertSweepJobWallClockTests
         await fixture.SetOnUnknown(AlertRuleOnUnknown.NotMet);
         await fixture.SweepAt(T0.AddMinutes(2));
         fixture.InstancesCreated.Should().Be(1);
+    }
+
+    /// <summary>
+    /// The two kinds store the same payload, and no write announces the start of scheduled quiet hours,
+    /// so only the sweep can find it.
+    /// </summary>
+    [NativeFact]
+    public async Task An_edit_of_the_condition_type_alone_moves_the_rule_onto_the_sweep()
+    {
+        var fixture = new Fixture(AlertConditionType.SleepSessionActive, """{"schema_version": 2, "is_active": true}""")
+        {
+            LastReadingAt = T0,
+        };
+        await fixture.SweepAt(T0.AddMinutes(1));
+        fixture.Evaluations.Should().Be(0, "a write announces a sleep session");
+
+        fixture.Rules[0] = fixture.Rules[0] with { ConditionType = AlertConditionType.DoNotDisturb };
+        (await fixture.TrackerRepo.GetRuleAsync(RuleId))!.ConditionType = AlertConditionType.DoNotDisturb;
+        await fixture.SweepAt(T0.AddMinutes(2));
+
+        fixture.Evaluations.Should().Be(1);
     }
 
     [NativeFact]
@@ -1291,6 +1328,36 @@ public class AlertSweepJobWallClockTests
     }
 
     [NativeFact]
+    public async Task A_backstop_sweep_with_no_wall_clock_rule_reports_the_reading_once()
+    {
+        var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
+        {
+            NoEvaluationRecorded = true,
+        };
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 120 });
+
+        await fixture.SweepAt(T0.AddMinutes(1));
+
+        fixture.ClockNotice.Verify(n => n.ReportReadingAsync(
+            It.IsAny<AlertReadingSelection>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>A pass that recorded nothing keeps its claim on the reading, which refuses the next sweep's backstop.</summary>
+    [NativeFact]
+    public async Task A_sweep_whose_backstop_is_refused_the_reading_still_opens_signal_loss_on_time()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15) { NoEvaluationRecorded = true };
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 120 });
+        await fixture.SweepAt(T0.AddMinutes(14.75));
+        fixture.InstancesCreated.Should().Be(0);
+        fixture.Logger.Entries.Should().Contain(e => e.Message.Contains(BackstopRan), "the backstop claimed the reading");
+
+        await fixture.SweepAt(T0.AddMinutes(15.25));
+
+        fixture.InstancesCreated.Should().Be(1);
+    }
+
+    [NativeFact]
     public async Task A_sweep_with_no_backstop_evaluates_a_wall_clock_rule_in_its_wall_clock_pass()
     {
         var fixture = new Fixture(AlertConditionType.Composite, Or(NightWindow));
@@ -1326,6 +1393,10 @@ public class AlertSweepJobWallClockTests
         public ListLogger<AlertOrchestrator> OrchestratorLogger { get; } = new();
         public InMemoryTrackerRepository TrackerRepo { get; }
         public DateTime? LastReadingAt { get; set; }
+
+        /// <summary>No reading is stored any more, and <see cref="LastReadingAt"/> is what the tenant row keeps.</summary>
+        public bool ReadingsDeleted { get; init; }
+
         public double? LatestMgdl { get; set; }
         public DateTime? LastApsCycleAt { get; set; }
         public DateTime? LastSiteChangeAt { get; set; }
@@ -1523,7 +1594,7 @@ public class AlertSweepJobWallClockTests
                 .Setup(x => x.GetLatestAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Readings.Count > 0
                     ? Stored(Readings.MaxBy(r => r.Timestamp)!)
-                    : LastReadingAt is { } at
+                    : LastReadingAt is { } at && !ReadingsDeleted
                         ? new SensorGlucose { Timestamp = at, CreatedAt = at, Mgdl = LatestMgdl ?? 120 }
                         : null);
             canonical
@@ -1601,6 +1672,7 @@ public class AlertSweepJobWallClockTests
             services.AddSingleton<ILogger<AlertOrchestrator>>(OrchestratorLogger);
             services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
             services.AddSingleton<ILogger<UnevaluableRuleNotice>>(new ListLogger<UnevaluableRuleNotice>());
+            services.AddSingleton(Mock.Of<IStateSpanService>());
             services.AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>();
             services.AddSingleton(ClockNotice.Object);
             services.AddSweepServices();

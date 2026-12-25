@@ -138,7 +138,7 @@ public class OidcProviderRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AnEditKeepsTheSecretUnlessItBringsOne()
+    public async Task AnEditKeepsTheSecretUnlessItBringsOneOrRemovesIt()
     {
         var id = await Providers().CreateAsync(Keycloak(), CancellationToken.None);
         await AgeAsync(id);
@@ -160,6 +160,11 @@ public class OidcProviderRepositoryTests : IDisposable
         var replaced = await Providers().UpdateAsync(id, new OidcProviderEdit(
             "KC", "oauth2", null, "https://issuer.example", "client2", [9], ["read"], "{}", ["admin"], true, 3), CancellationToken.None);
         replaced!.ClientSecretEncrypted.Should().Equal(9);
+
+        await Providers().UpdateAsync(id, new OidcProviderEdit(
+            "KC", "oauth2", null, "https://issuer.example", "client2", null, ["read"], "{}", ["admin"], true, 3,
+            RemovesClientSecret: true), CancellationToken.None);
+        (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretEncrypted.Should().BeNull();
         (await Providers().UpdateAsync(Guid.CreateVersion7(), new OidcProviderEdit("x", "oidc", null, "i", "c", null, [], "{}", [], true, 0), CancellationToken.None))
             .Should().BeNull();
     }

@@ -342,7 +342,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
     {
         await using var ctx = Context(tenant);
         var reconciler = sliceLength is { } length
-            ? new DuplicateReconciler(ctx.AsFactory(), NullLogger<DuplicateReconciler>.Instance, changes) { RepickSliceLength = length }
+            ? new DuplicateReconciler(ctx.AsFactory(), DeduplicationModules.Linker(ctx.AsFactory()), NullLogger<DuplicateReconciler>.Instance, changes) { RepickSliceLength = length }
             : DeduplicationModules.Reconciler(ctx.AsFactory(), changes: changes);
         var slice = await reconciler.RepickRelayPrimariesAsync(null);
         List<Type> moved = [.. slice.MovedModels];

@@ -13,8 +13,10 @@ namespace Nocturne.API.Services.Analytics;
 /// <summary>A window's <see cref="ReportAnalysisResult"/> and its insulin delivery figures.</summary>
 public sealed record RangeReads(ReportAnalysisResult Analytics, InsulinDeliveryStatistics InsulinDelivery);
 
-/// <summary>The target range schedule in force (<see cref="ITargetRangeResolver.FindPermanentScheduleAsync"/>) and the time a window's readings spent against it.</summary>
-/// <param name="Time">Null where <see cref="IStatisticsService.CalculatePersonalRangeTime"/> has no answer.</param>
+/// <summary>
+/// The target range schedule in force (<see cref="ITargetRangeResolver.FindPermanentScheduleAsync"/>) and the time a window's readings spent against it,
+/// null where <see cref="IStatisticsService.CalculatePersonalRangeTime"/> has no answer.
+/// </summary>
 public sealed record PersonalRangeRead(TargetRangeSchedule Schedule, PersonalRangeTimeInRange? Time);
 
 /// <summary>

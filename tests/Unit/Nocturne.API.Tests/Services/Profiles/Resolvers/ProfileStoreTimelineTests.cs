@@ -72,6 +72,25 @@ public class ProfileStoreTimelineTests
         timeline.DefaultAt(T0 - 4 * Hour).Should().Be("Default");
         timeline.DefaultAt(T0 - Hour).Should().Be("Loop Profile");
         timeline.ChangesWithin(T0 - 24 * Hour, T0).Should().Equal(T0 - 2 * Hour);
+        timeline.ChangesWithin(T0 - 24 * Hour, T0 - 2 * Hour).Should().BeEmpty("a range ends before its end");
+        timeline.ChangesWithin(T0 - 2 * Hour, T0).Should().BeEmpty("it starts in the document that starts there");
+    }
+
+    [Fact]
+    public void TheNewestDefault_IsNamedOnlyWhileItsDocumentStartsLater()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("a", -72 * Hour, "Day", documentDefault: "Day"),
+            Document("a", -72 * Hour, "Night", documentDefault: "Day"),
+            Document("b", 2 * Hour, "Night", isDefault: true, documentDefault: "Night"),
+        ]);
+
+        timeline.DefaultAt(T0).Should().Be("Day");
+        timeline.NewestDefaultAfter(T0).Should().Be(("Night", T0 + 2 * Hour));
+        timeline.NewestDefaultAfter(T0 + 2 * Hour).Should().BeNull();
+        timeline.Names.Should().BeEquivalentTo("Day", "Night");
+        ProfileStoreTimeline.From([]).NewestDefaultAfter(T0).Should().BeNull();
     }
 
     [Fact]
@@ -126,6 +145,121 @@ public class ProfileStoreTimelineTests
 
         timeline.DefaultAt(T0).Should().Be("Old");
         timeline.StoreFor("Old", T0).Should().Be("Old");
+    }
+
+    [Fact]
+    public void AChosenDefaultFromAnOlderDocument_IsHeldByTheNewest()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("a", -72 * Hour, "Old", isDefault: true),
+            Document("b", -24 * Hour, "Default"),
+        ]);
+
+        timeline.Holds("Old", T0).Should().BeTrue("a switch to it reads its stored schedules, not the ones it was sent with");
+    }
+
+    [Fact]
+    public void AStoreOfADocumentWrittenAgainOnItsOwn_IsInForceFromThatWrite()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("a", -24 * Hour, "Day"),
+            Document("a", -192 * Hour, "Night"),
+            Document("b", -96 * Hour, "Loop"),
+        ]);
+
+        timeline.StoreFor("Day", T0).Should().Be("Day");
+        timeline.StoreFor("Day", T0 - 48 * Hour).Should().Be("Loop");
+    }
+
+    [Fact]
+    public void ADefaultPickedInTheNewestUpload_HoldsInItsOwnTime_WhenARowIsWrittenAfterIt()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("a", -8 * Hour, "Day", documentDefault: "Day"),
+            Document("a", -8 * Hour, "Night", isDefault: true, documentDefault: "Day"),
+            V4Row(-4 * Hour, "Exercise"),
+        ]);
+
+        timeline.DefaultAt(T0 - 6 * Hour).Should().Be("Night");
+    }
+
+    [Fact]
+    public void WhileTwoRowsCarryTheDefaultMark_TheNewerIsTheDefault()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            V4Row("day", -Hour, "Day", isDefault: true),
+            V4Row("night", -3 * Hour, "Night", isDefault: true),
+        ]);
+
+        timeline.DefaultAt(T0).Should().Be("Day");
+        timeline.JoinedStoresOf("day").Should().BeEquivalentTo(new Dictionary<string, string> { ["Night"] = "night" });
+    }
+
+    [Fact]
+    public void TheDefaultRowsDependents_IncludeTheRowsWhoseDefaultPassesThroughAnUploadWithoutOne()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("one", -6 * Hour, "Day", documentDefault: "Day"),
+            Document("two", -5 * Hour, "Day"),
+            Document("two", -5 * Hour, "Night"),
+            V4Row("ex", -4 * Hour, "Ex"),
+            Document("three", -3 * Hour, "Night", documentDefault: "Night"),
+            Document("four", -2 * Hour, "Night", isDefault: true, documentDefault: "Night"),
+        ]);
+
+        timeline.DocumentDefaultOf("ex").Should().Be("Night");
+        timeline.DependentsOf("four").Should().Contain("ex");
+    }
+
+    [Fact]
+    public void ARowsDependents_IncludeTheOneBeforeIt_WhichWasTheNewestUntilItCame()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            V4Row("night", -5 * Hour, "Night"),
+            Document("legacy", -4 * Hour, "Day", documentDefault: "Day"),
+            V4Row("ex", -3 * Hour, "Ex"),
+            V4Row("a", -2 * Hour, "A"),
+            V4Row("b", -1 * Hour, "B", isDefault: true),
+        ]);
+
+        timeline.DocumentDefaultOf("ex").Should().Be("Day", "it is no longer the newest");
+        timeline.DependentsOf("a").Should().Contain("ex");
+    }
+
+    [Fact]
+    public void ARowsDependents_AreFollowedThroughEveryRowThatKeepsItsDefault()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            V4Row("night1", -5 * Hour, "Night"),
+            V4Row("day", -4 * Hour, "Day"),
+            V4Row("night2", -3 * Hour, "Night"),
+            V4Row("ex", -2 * Hour, "Ex"),
+            V4Row("weekend", -1 * Hour, "Weekend", isDefault: true),
+        ]);
+
+        timeline.DocumentDefaultOf("ex").Should().Be("Night");
+        timeline.DependentsOf("night1").Should().Contain(["day", "night2", "ex"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(23)]
+    public void ADocumentAtOrAfterTheEndOfARange_IsNoChangeInIt(int hoursAfterTheEnd)
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("a", -72 * Hour, "Day"),
+            Document("b", hoursAfterTheEnd * Hour, "Loop", isDefault: true),
+        ]);
+
+        timeline.ChangesWithin(T0 - 24 * Hour, T0).Should().BeEmpty();
     }
 
     [Fact]

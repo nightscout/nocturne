@@ -1,12 +1,11 @@
 /**
- * Shared source of truth for the glucose-icon look: a rounded-rect tile filled
- * with the status color, BG value centered on top. The web app favicon
- * (`title-favicon-service`) and the browser extension's toolbar icon draw it here;
- * the desktop companion tray icon mirrors it.
+ * Shared source of truth for the glucose-icon look: a rounded-rect tile filled with the status
+ * color, BG value centered on top. The web app favicon (`title-favicon-service`) and the browser
+ * extension's toolbar icon draw it here; the desktop companion tray icon mirrors it.
  *
- * Colors are passed in by the caller (it does NOT resolve CSS variables) so the
- * renderer stays reusable across contexts. The caller picks them from the
- * server's status through `glucoseTileVariant` (`@nocturne/ui/glucose`).
+ * Colors are passed in by the caller (it does NOT resolve CSS variables) so the renderer stays
+ * reusable across contexts. The caller picks them from the server's status through
+ * `glucoseTileVariant` (`@nocturne/ui/glucose`).
  */
 
 export interface GlucoseIconOptions {
@@ -20,10 +19,7 @@ export interface GlucoseIconOptions {
   radius?: number;
 }
 
-/**
- * Render a glucose icon to a PNG data URL. Returns "" when there is no DOM
- * (non-browser).
- */
+/** Render a glucose icon to a PNG data URL. Returns "" when there is no DOM (non-browser). */
 export function renderGlucoseIcon(opts: GlucoseIconOptions): string {
   if (typeof document === "undefined") return "";
 
@@ -39,13 +35,13 @@ export function renderGlucoseIcon(opts: GlucoseIconOptions): string {
 }
 
 /**
- * Paint a glucose icon onto a canvas the caller owns, at its top-left corner, for a host
- * with no DOM (an extension service worker's `OffscreenCanvas`). The text scales with
- * `size`, so a 32 px icon matches `renderGlucoseIcon` exactly.
+ * Paint a glucose icon onto a canvas the caller owns, at its top-left corner, for a host with no
+ * DOM (an extension service worker's `OffscreenCanvas`). The text scales with `size`, so a 32 px
+ * icon matches `renderGlucoseIcon` exactly.
  */
 export function paintGlucoseIcon(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-  opts: GlucoseIconOptions,
+  opts: GlucoseIconOptions
 ): void {
   const size = opts.size ?? 32;
   const radius = opts.radius ?? 6;

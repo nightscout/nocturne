@@ -11,7 +11,6 @@ public interface ISessionService
     /// <summary>
     /// Issue a new session (access + refresh token pair) for a subject.
     /// </summary>
-    /// <param name="context">Contextual metadata for the session.</param>
     /// <exception cref="SubjectNotFoundException">No subject has <paramref name="subjectId"/>.</exception>
     /// <exception cref="RemoteAccountSessionException">The subject is a remote account.</exception>
     /// <exception cref="SignInProofEndedException">
@@ -25,7 +24,6 @@ public interface ISessionService
     /// freshly resolved roles and permissions. Everything the pair needs is read before the
     /// rotation commits, so a failed read leaves the presented token valid.
     /// </summary>
-    /// <param name="context">Contextual metadata for the session.</param>
     /// <returns>New token pair, or null if the refresh token is invalid.</returns>
     Task<SessionTokenPair?> RotateSessionAsync(
         string refreshToken, SessionContext context, CancellationToken ct = default);
@@ -74,9 +72,9 @@ public record SessionClaims(SubjectInfo Subject, List<string> Roles, List<string
 
 /// <summary>
 /// Contextual metadata attached to a session for audit and device tracking.
+/// <paramref name="LoginCodeId"/> is the login code the session is redeemed from; null for a sign-in.
+/// <paramref name="Proof"/> is what the sign-in proved the subject with; null for a session no sign-in factor started.
 /// </summary>
-/// <param name="LoginCodeId">The login code the session is redeemed from; null for a sign-in.</param>
-/// <param name="Proof">What the sign-in proved the subject with; null for a session no sign-in factor started.</param>
 public record SessionContext(
     string? OidcSessionId = null,
     string? DeviceDescription = null,

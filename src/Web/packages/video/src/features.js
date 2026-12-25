@@ -1,11 +1,11 @@
 /**
  * The app pages a feature film mounts, keyed by composition name (`compositions/feature-<name>/`),
- * fixture (`src/fixtures/features/<name>.json`) and film (`src/features/films/<name>.js`). A feature
- * stacks one or more pages, top to bottom, under one root. `page` is a page's path under the
- * `(authenticated)` route directory; `route` is the address the capture opens, where `{name}` is a
- * parameter the capture resolves from the tenant (see `scripts/capture-features.js`). A feature with
- * `fixture` films another feature's pages and recording, from a different angle.
- * A feature with `stage` films a component in `src/features/stages/` instead of app pages, for a
+ * fixture (`src/fixtures/features/<name>.json`) and film (`src/features/films/<name>.js`). A
+ * feature stacks one or more pages, top to bottom, under one root. `page` is a page's path under
+ * the `(authenticated)` route directory; `route` is the address the capture opens, where `{name}`
+ * is a parameter the capture resolves from the tenant (see `scripts/capture-features.js`). A
+ * feature with `fixture` films another feature's pages and recording, from a different angle. A
+ * feature with `stage` films a component in `src/features/stages/` instead of app pages, for a
  * feature that lives outside the web app (a chat bot, the Windows widget); it borrows `fixture`'s
  * clock and readings.
  */

@@ -40,7 +40,7 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
             foreach (var key in storedSecrets)
             {
                 if (!secretKeys.Contains(key))
-                    throw new InvalidVerificationRequestException($"'{key}' is not a secret of this connector.");
+                    throw new InvalidVerificationRequestException("A stored secret the request names is not a secret of this connector.");
                 if (secrets.ContainsKey(key))
                     throw new InvalidVerificationRequestException($"'{key}' is both submitted and stored.");
             }

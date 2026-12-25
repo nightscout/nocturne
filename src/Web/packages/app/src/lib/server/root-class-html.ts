@@ -16,15 +16,15 @@ const DARK_HTML_CLASS = '<html lang="en" class="dark">';
 
 /**
  * App.html ships dark. Only a stored light scheme changes that: the server cannot know the system
- * preference, so `system` keeps the dark default and mode-watcher's inline script corrects it. A
- * light page carries no class, which the watercolour stills' CSS reads as "follow the system", so
- * it also names the surface (`data-nwc-surface`) for a reader whose scripts do not run; app.html's
- * inline script writes it for everyone else, after mode-watcher's. A theme that is dark whatever
- * the scheme (`DARK_ONLY_COLOR_THEMES`) names the dark surface for every scheme, `system` included,
- * where mode-watcher may drop the class on a light device; the script keeps it. The named colour
- * theme and the distinct range palette come from the layers the browser resolves them through,
- * including the owner's presentation the root layout's load leaves on `locals` for a share or guest
- * viewer.
+ * preference, so `system` keeps the dark default and app.html's theme script corrects it. A light
+ * page carries no class, which the watercolour stills' CSS reads as "follow the system", so it also
+ * names the surface (`data-nwc-surface`) for a reader whose scripts do not run; app.html's inline
+ * script writes it for everyone else, after the theme script. A theme that is dark whatever the
+ * scheme (`DARK_ONLY_COLOR_THEMES`) names the dark surface for every scheme, `system` included,
+ * where the theme script may drop the class on a light device; the script keeps it. The named
+ * colour theme and the distinct range palette come from the layers the browser resolves them
+ * through, including the owner's presentation the root layout's load leaves on `locals` for a share
+ * or guest viewer.
  */
 export function renderRootClasses(
   html: string,

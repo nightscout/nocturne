@@ -177,8 +177,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 retry.Add(start);
         }
 
-        var ended = live.Where(t => t.Duration is > 0 && !due.Any(s => s.Trio && Names(t, s.LegacyId)
-                && (s.End - s.At)?.TotalMilliseconds == (long)(t.Duration.Value * 60 * 1000)))
+        var ended = live.Where(t => SentDuration.Ends(t) && !due.Any(s => s.Trio && Names(t, s.LegacyId)
+                && (s.End - s.At)?.TotalMilliseconds == (long)(t.Duration!.Value * 60 * 1000)))
             .Concat(reposts)
             .GroupBy(t => t.Id)
             .SelectMany(copies => copies.Key is null ? copies : copies.Take(1))
@@ -215,7 +215,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         foreach (var span in due.Where(span => !RecheckTrio(span) && !gone.Contains(span.LegacyId)))
         {
             var runningNow = span.Running && now - span.At < RecentlyStarted
-                && live.Any(t => Names(t, span.LegacyId) && t.Duration is not > 0);
+                && live.Any(t => Names(t, span.LegacyId) && !SentDuration.Ends(t));
             _lookups.Remember(LookupSource, span.LegacyId, now + (runningNow ? RunningLookUpAgainAfter : LookUpAgainAfter));
         }
 

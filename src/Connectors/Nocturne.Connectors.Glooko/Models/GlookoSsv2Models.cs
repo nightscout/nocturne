@@ -10,7 +10,7 @@ namespace Nocturne.Connectors.Glooko.Models;
 /// </summary>
 public abstract class GlookoSsv2Page
 {
-    [JsonPropertyName("lastPage")] public bool LastPage { get; set; }
+    [JsonPropertyName("lastPage")] public bool? LastPage { get; set; }
 
     [JsonPropertyName("lastUpdatedAt")] public string? LastUpdatedAt { get; set; }
 

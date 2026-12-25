@@ -42,19 +42,26 @@
     <span class="font-mono font-semibold {statusClass}">
       {displayBG}
     </span>
-    <span class="flex items-center gap-1 text-muted-foreground">
-      {#if direction !== null}
-        {@const Icon = getDirectionInfo(direction).icon}
-        <Icon class="h-3.5 w-3.5 {deltaColorClass(direction)}" />
-      {/if}
-      {displayDelta}
-    </span>
+    {#if !isStale}
+      <span class="flex items-center gap-1 text-muted-foreground">
+        {#if direction !== null}
+          {@const Icon = getDirectionInfo(direction).icon}
+          <Icon class="h-3.5 w-3.5 {deltaColorClass(direction)}" />
+        {/if}
+        {displayDelta}
+      </span>
+    {/if}
     <span class="ml-auto text-xs {isDisconnected ? 'text-destructive' : 'text-muted-foreground'}">
       {statusText}
     </span>
   {:else if !glucose.readFailed && realtimeStore.awaitsFirstRead("glucose")}
     <Skeleton class="h-4 w-24" role="status" aria-label="Loading" />
   {:else}
-    <GlucoseUnavailable class="text-muted-foreground" failed={glucose.readFailed} empty="No data" />
+    <GlucoseUnavailable
+      class="text-muted-foreground"
+      refused={glucose.readRefused}
+      failed={glucose.readFailed}
+      empty="No data"
+    />
   {/if}
 </div>

@@ -103,7 +103,7 @@ public static class ParityDivergences
 
     public static readonly IReadOnlyList<Divergence> All =
     [
-        new("V1.AlexaParityTests.PostAlexa_InvalidRequest_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, AlexaNoRequest),
+        new("V1.AlexaParityTests.PostAlexa_InvalidRequest_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.String, AlexaNoRequest),
         new("V1.AlexaParityTests.PostAlexa_IntentRequest_NSStatus_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, BasalNaN),
         new("V1.CountParityTests.CountGeneric_InvalidStorage_ReturnsSameShape", "GET /api/v1/count/nonexistent/where", 400, JsonValueKind.Object, CountUnknownStorage),
         new("V1.FoodParityTests.DeleteFood_ByCategory_ReturnsSameShape", "DELETE /api/v1/food", 200, JsonValueKind.Object, NoNightscoutRoute),
@@ -176,7 +176,6 @@ public static class ParityDivergences
         new("V3.EntriesParityTests.Create_Single_ReturnsSameShape", "POST /api/v3/entries", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.EntriesParityTests.Create_WithAllFields_ReturnsSameShape", "POST /api/v3/entries", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.EntriesParityTests.Search_InvalidSkip_ReturnsSameShape", "GET /api/v3/entries", 200, JsonValueKind.Object, V3TolerantSkip),
-        new("V3.EntriesParityTests.Update_NotFound_ReturnsSameShape", "PUT /api/v3/entries/nonexistent123456789012", 404, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Create_Empty_ReturnsSameShape", "POST /api/v3/profile", 400, JsonValueKind.Object, ProfileNothingToWrite),
         new("V3.ProfileParityTests.Create_MissingStore_ReturnsSameShape", "POST /api/v3/profile", 400, JsonValueKind.Object, ProfileNothingToWrite),
         new("V3.ProfileParityTests.Create_Simple_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
@@ -184,7 +183,6 @@ public static class ParityDivergences
         new("V3.ProfileParityTests.Create_WithMultipleTimePeriods_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Search_DefaultOrder_ReturnsSameShape", "GET /api/v3/profile", 200, JsonValueKind.Object, V3ProfileOrder),
         new("V3.ProfileParityTests.Search_WithSort_ReturnsSameShape", "GET /api/v3/profile", 200, JsonValueKind.Object, V3ProfileOrder),
-        new("V3.ProfileParityTests.Update_NotFound_ReturnsSameShape", "PUT /api/v3/profile/nonexistent123456789012", 200, JsonValueKind.Object, V3Tolerant),
         new("V3.TreatmentsParityTests.BulkCreate_Empty_ReturnsSameShape", "POST /api/v3/treatments/bulk", 400, JsonValueKind.Object, NoV3Bulk),
         new("V3.TreatmentsParityTests.BulkCreate_ReturnsSameShape", "POST /api/v3/treatments/bulk", 201, JsonValueKind.Array, NoV3Bulk),
         new("V3.TreatmentsParityTests.Create_Bolus_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),
@@ -196,7 +194,6 @@ public static class ParityDivergences
         new("V3.TreatmentsParityTests.Create_SensorStart_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.TreatmentsParityTests.Create_SiteChange_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.TreatmentsParityTests.Create_TempBasal_ReturnsSameShape", "POST /api/v3/treatments", 201, JsonValueKind.Object, V3Tolerant),
-        new("V3.TreatmentsParityTests.Update_NotFound_ReturnsSameShape", "PUT /api/v3/treatments/nonexistent123456789012", 404, JsonValueKind.Object, V3Tolerant),
     ];
 
     /// <summary>The divergence covering <paramref name="request"/> in <paramref name="test"/>, if any.</summary>

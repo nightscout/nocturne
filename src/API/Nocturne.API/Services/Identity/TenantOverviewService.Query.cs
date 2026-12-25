@@ -15,7 +15,10 @@ namespace Nocturne.API.Services.Identity;
 public partial class TenantOverviewService
 {
     /// <summary>The kept items of one read, in order, how many people wait on the rules or fact filters, and the teams whose rules it judged.</summary>
+    /// <param name="Items">The kept items, in order.</param>
+    /// <param name="Pending">As <see cref="TenantOverviewResponse.PeopleWithRulesPending"/>.</param>
     /// <param name="LeftOutPending">As <see cref="TenantOverviewResponse.PeopleLeftOutPending"/>.</param>
+    /// <param name="RuleTeams">As <see cref="TenantOverviewResponse.RuleTeams"/>.</param>
     private sealed record KeptItems(
         List<TenantOverviewItem> Items, int Pending, int LeftOutPending, IReadOnlyList<TenantOverviewRuleTeam> RuleTeams);
 

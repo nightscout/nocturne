@@ -110,13 +110,13 @@ public class CareLinkConnectorService
         await ConfigureCareLinkTimezoneAsync(data, cancellationToken);
 
         var activeTypes = ResolveActiveTypes(request, config);
-        await RememberLastUploadAsync(data, cancellationToken);
+        var firstSeen = await RememberLastUploadAsync(data, cancellationToken);
 
         var pumpOffset = await ResolvePumpOffsetAsync(data, result, cancellationToken);
 
         if (pumpOffset is { Ms: var ms })
         {
-            await PublishSensorGlucoseStepAsync(data, ms, config, activeTypes, result, cancellationToken);
+            await PublishSensorGlucoseStepAsync(data, ms, firstSeen, config, activeTypes, result, cancellationToken);
             await PublishDeviceStatusStepAsync(data, ms, config, activeTypes, result, cancellationToken);
             await PublishAlarmStepAsync(data, ms, config, activeTypes, result, cancellationToken);
         }
@@ -130,30 +130,34 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Resolves the offset the sync reads pump times with, and logs how it was found. Null when
-    ///     neither the payload's server time nor the tenant's time zone gives one: the records that
+    ///     neither the payload's two times nor the tenant's time zone gives one: the records that
     ///     carry a pump time are then not published, since any offset would be a guess, and the run
     ///     fails with the reason so the tenant's connector does not read as healthy.
     /// </summary>
     private async Task<CareLinkPumpOffset?> ResolvePumpOffsetAsync(
         CareLinkData data, SyncResult result, CancellationToken ct)
     {
+        var hasServerTime = CareLinkPumpOffset.HasServerTime(data.CurrentServerTime);
+        var pumpTimeReads = UploaderTimestamp.TryParse(data.MedicalDeviceTime, out _);
+        var missing = hasServerTime ? "pump time that reads" : "server time";
+
         (TenantZone? Zone, bool ReadFailed) tenantZone = (null, false);
-        if (!CareLinkPumpOffset.HasServerTime(data.CurrentServerTime))
+        if (hasServerTime != pumpTimeReads)
             tenantZone = await ReadTenantZoneAsync(ct);
 
         var offset = CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, tenantZone.Zone);
         if (offset is null)
         {
-            var reason = !UploaderTimestamp.TryParse(data.MedicalDeviceTime, out _)
+            var reason = !hasServerTime && !pumpTimeReads
                 ? "its pump time does not read"
                 : tenantZone.ReadFailed
                     ? "the tenant's time zone could not be read"
                     : "the tenant has no time zone for that time";
             _logger.LogWarning(
-                "[{ConnectorSource}] The CareLink payload has no server time and {Reason} (pump time '{PumpTime}'); skipping the records that carry a pump time",
-                ConnectorSource, reason, data.MedicalDeviceTime);
+                "[{ConnectorSource}] The CareLink payload has no {Missing} and {Reason}; skipping the records that carry a pump time",
+                ConnectorSource, missing, reason);
             result.Success = false;
-            result.Errors.Add($"The CareLink payload has no server time and {reason}, so the records that carry a pump time were not stored");
+            result.Errors.Add($"The CareLink payload has no {missing} and {reason}, so the records that carry a pump time were not stored");
             return null;
         }
 
@@ -162,26 +166,41 @@ public class CareLinkConnectorService
             ConnectorSource, offset.Ms / 60_000, offset.Source, offset.ResidualMinutes, data.PumpCommunicationState);
         if (offset.Source is CareLinkPumpOffsetSource.TenantZone)
             _logger.LogWarning(
-                "[{ConnectorSource}] The CareLink payload has no server time; its pump times were read with the tenant's time zone",
-                ConnectorSource);
+                "[{ConnectorSource}] The CareLink payload has no {Missing}; its pump times were read with the tenant's time zone",
+                ConnectorSource, missing);
         return offset;
     }
 
-    /// <summary>Keeps when the pump last uploaded where the connection list finds it.</summary>
-    private async Task RememberLastUploadAsync(CareLinkData data, CancellationToken ct)
+    /// <summary>
+    ///     Keeps the pump's last upload where the connection list finds it, and returns what an earlier sync kept
+    ///     of the same one. A payload that names no upload, or comes from a Guardian sensor with no pump,
+    ///     clears it, since the one kept may be another patient's.
+    /// </summary>
+    private async Task<ConnectorLastUpload?> RememberLastUploadAsync(CareLinkData data, CancellationToken ct)
     {
-        var uploadedAt = data.LastMedicalDeviceDataUpdateServerTime;
-        if (uploadedAt <= 0)
-            return;
+        var (wasRead, kept) = await ReadStateBestEffortAsync<(bool, ConnectorLastUpload?)>(
+            "read the last pump upload",
+            (false, null),
+            async () => (true, await VendorStateAsync<ConnectorLastUpload>(ConnectorLastUpload.VendorStateKey, ct)),
+            ct);
+        if (!wasRead)
+            return null;
+
+        var hasServerTime = CareLinkPumpOffset.HasServerTime(data.CurrentServerTime);
+        var current = new ConnectorLastUpload(
+            data.LastMedicalDeviceDataUpdateServerTime,
+            hasServerTime ? data.CurrentServerTime : null,
+            data.MedicalDeviceTime);
+        if (current.UploadedAt is null || data.IsGuardian)
+            current = null;
+        if (kept?.UploadedAtMills == current?.UploadedAtMills)
+            return kept;
 
         await WriteStateBestEffortAsync(
             "record the last pump upload",
-            async () =>
-            {
-                if (await VendorStateAsync<long>(ConnectorLastUpload.VendorStateKey, ct) != uploadedAt)
-                    await SetVendorStateAsync(ConnectorLastUpload.VendorStateKey, uploadedAt, ct);
-            },
+            () => SetVendorStateAsync(ConnectorLastUpload.VendorStateKey, current, ct),
             ct);
+        return null;
     }
 
     /// <summary>
@@ -274,6 +293,7 @@ public class CareLinkConnectorService
     private async Task PublishSensorGlucoseStepAsync(
         CareLinkData data,
         double pumpOffsetMs,
+        ConnectorLastUpload? firstSeen,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
         SyncResult result,
@@ -284,14 +304,15 @@ public class CareLinkConnectorService
 
         try
         {
-            var leftOut = new List<DateTime>();
-            var readings = _sgMapper.Map(data, pumpOffsetMs, leftOut);
-            if (leftOut.Count > 0)
+            var undated = new List<DateTime>();
+            var silentSince = CareLinkPumpSilence.SilentSince(data, Clock.GetUtcNow());
+            var readings = _sgMapper.Map(data, pumpOffsetMs, silentSince, firstSeen, undated);
+            if (undated.Count > 0)
             {
-                result.ItemsUnreadable += leftOut.Count;
+                result.ItemsUnreadable += undated.Count;
                 _logger.LogWarning(
-                    "[{ConnectorSource}] Left out {Count} readings that the pump time dates after the last pump upload at {LastUpload:o}, or that it cannot date",
-                    ConnectorSource, leftOut.Count, CareLinkPumpSilence.SilentSince(data));
+                    "[{ConnectorSource}] Left out {Count} readings: the pump time stood still since the last pump upload at {LastUpload:o}, so it cannot date them",
+                    ConnectorSource, undated.Count, silentSince);
             }
 
             await PublishRecordTypeAsync(result, activeTypes, readings, config, cancellationToken);
@@ -308,9 +329,6 @@ public class CareLinkConnectorService
         }
     }
 
-    /// <summary>
-    ///     Publishes device status.
-    /// </summary>
     private async Task PublishDeviceStatusStepAsync(
         CareLinkData data,
         double pumpOffsetMs,

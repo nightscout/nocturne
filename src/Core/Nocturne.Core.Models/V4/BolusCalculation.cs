@@ -40,6 +40,11 @@ public class BolusCalculation : V4RecordBase
     public double? InsulinRecommendation { get; set; }
 
     /// <summary>
+    /// Insulin recommended specifically for the correction of glucose, less than 0 when it takes insulin off the carb part
+    /// </summary>
+    public double? InsulinRecommendationForCorrection { get; set; }
+
+    /// <summary>
     /// Carb-to-insulin ratio used in the calculation
     /// </summary>
     public double? CarbRatio { get; set; }

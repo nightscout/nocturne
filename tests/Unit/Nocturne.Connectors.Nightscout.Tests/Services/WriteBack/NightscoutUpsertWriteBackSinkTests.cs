@@ -10,7 +10,7 @@ using Xunit;
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
 
 /// <summary>
-/// A food or a profile that names a document by its ObjectId is saved onto it, created there when it is not
+/// A food or a profile is saved onto the document of its id, created there when it is not
 /// held, so an uploader's re-send of a pulled one changes it rather than adding a second.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -19,7 +19,7 @@ public class NightscoutUpsertWriteBackSinkTests
     private const string Id = "65a1b2c3d4e5f60718293a4b";
 
     [Fact]
-    public async Task Created_foods_with_an_ObjectId_are_each_put_and_the_rest_posted()
+    public async Task Created_foods_with_an_id_are_each_put_and_the_rest_posted()
     {
         var upstream = new HeldUpstream();
         var sink = new NightscoutFoodWriteBackSink(
@@ -27,17 +27,19 @@ public class NightscoutUpsertWriteBackSinkTests
 
         await sink.OnCreatedAsync([new Food { Id = Id, Name = "Porridge" }, new Food { Id = "local-1", Name = "Apple" }, new Food { Name = "Pear" }]);
 
-        upstream.Requests.Should().Equal("POST /api/v1/food", "PUT /api/v1/food");
-        upstream.Bodies[0].AsArray().Select(f => (string?)f!["name"]).Should().Equal("Apple", "Pear");
+        upstream.Requests.Should().Equal("POST /api/v1/food", "PUT /api/v1/food", "PUT /api/v1/food");
+        upstream.Bodies[0].AsArray().Select(f => (string?)f!["name"]).Should().Equal("Pear");
         ((string?)upstream.Bodies[1]["_id"]).Should().Be(Id);
         ((string?)upstream.Bodies[1]["name"]).Should().Be("Porridge");
+        ((string?)upstream.Bodies[2]["_id"]).Should().Be(MongoObjectId.Coerce("local-1"));
+        ((string?)upstream.Bodies[2]["identifier"]).Should().Be("local-1");
     }
 
     [Theory]
     [InlineData(Id, "PUT")]
-    [InlineData("local-1", "POST")]
+    [InlineData("local-1", "PUT")]
     [InlineData(null, "POST")]
-    public async Task A_created_profile_is_put_when_it_has_an_ObjectId(string? id, string method)
+    public async Task A_created_profile_is_put_when_it_has_an_id(string? id, string method)
     {
         var upstream = new HeldUpstream();
         var sink = new NightscoutProfileWriteBackSink(

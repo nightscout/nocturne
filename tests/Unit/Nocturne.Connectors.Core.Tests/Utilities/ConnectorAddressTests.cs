@@ -120,26 +120,6 @@ public class ConnectorAddressTests
     }
 
     [Theory]
-    [InlineData("https://ns.example.com", "https://ns.example.com")]
-    [InlineData("https://ns.example.com/", "https://ns.example.com")]
-    [InlineData("http://ns.example.com:1337/?token=synthetic-token", "http://ns.example.com:1337")]
-    [InlineData("https://ns.example.com/s3cr3t", "https://ns.example.com/…")]
-    [InlineData("https://ns.example.com/s3cr3t/?token=synthetic-token", "https://ns.example.com/…")]
-    [InlineData("https://ns.example.com/api/v2/s3cr3t", "https://ns.example.com/…")]
-    [InlineData("https://ns.example.com/s3cr3t/socket.io", "https://ns.example.com/…")]
-    [InlineData("https://user:pass@ns.example.com/s3cr3t", "https://ns.example.com/…")]
-    [InlineData("http://[::1]:8080/s3cr3t", "http://[::1]:8080/…")]
-    public void ShownBase_shows_the_origin_and_marks_a_path_even_when_it_is_shaped_like_a_route(
-        string configured,
-        string expected)
-    {
-        var shown = ConnectorAddress.Resolve(configured, "Test").ShownBase;
-
-        shown.Should().Be(expected);
-        shown.Should().NotContainAny("s3cr3t", "token", "user", "pass", "?");
-    }
-
-    [Theory]
     [InlineData("https://ns.example.com", true)]
     [InlineData("https://ns.example.com/", true)]
     [InlineData("http://localhost:1337", true)]

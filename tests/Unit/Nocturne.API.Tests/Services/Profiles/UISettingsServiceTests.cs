@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -421,7 +422,7 @@ public class UISettingsServiceTests
         var patch = () => NewService(context)
             .PatchSectionAsync<FeatureSettings>(UISettingsSections.Features, Json("[1]"));
 
-        await patch.Should().ThrowAsync<ArgumentException>();
+        await patch.Should().ThrowAsync<InputRefusedException>();
         StoredRows(context).Should().BeEmpty();
     }
 
@@ -438,7 +439,8 @@ public class UISettingsServiceTests
             Json("""{"display":{"focusHours":"soon"}}""")
         );
 
-        await patch.Should().ThrowAsync<ArgumentException>();
+        await patch.Should().ThrowAsync<InputRefusedException>()
+            .WithMessage("display.focusHours has a value of the wrong type.");
         (await service.GetSettingsAsync())!.Features.Display.FocusHours.Should().Be(3);
     }
 
@@ -470,7 +472,7 @@ public class UISettingsServiceTests
 
         var patch = () => service.PatchSectionAsync<FeatureSettings>(UISettingsSections.Features, Json(body));
 
-        await patch.Should().ThrowAsync<ArgumentException>();
+        await patch.Should().ThrowAsync<InputRefusedException>();
         StoredRows(context).Should().BeEmpty();
     }
 

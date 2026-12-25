@@ -107,7 +107,7 @@ public class ConnectionService(
             connection.TimeZone = ConnectorTimeZone.FromStored(
                 await ReadVendorStateAsync(status, ConnectorTimeZone.VendorStateKey, ct));
             connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
-                await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct));
+                await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
             connections.Add(connection);
         }
 

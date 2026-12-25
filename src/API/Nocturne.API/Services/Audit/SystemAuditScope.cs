@@ -51,9 +51,6 @@ public sealed class SystemAuditScope : IDisposable
 
     /// <summary>
     /// Push a system-attribution scope onto <paramref name="ambient"/>.
-    /// Returns a no-op disposable if <paramref name="ambient"/> is not a mutable
-    /// <see cref="AuditContext"/> (e.g. a test double exposing only the interface),
-    /// so callers can use the scope uniformly without null-checking.
     /// </summary>
     /// <param name="ambient">The scope's audit context.</param>
     /// <param name="keepWriter">
@@ -65,7 +62,8 @@ public sealed class SystemAuditScope : IDisposable
     public static IDisposable Push(IAuditContext ambient, bool keepWriter = false)
         => ambient is AuditContext mutable
             ? new SystemAuditScope(mutable, keepWriter)
-            : NoOpScope.Instance;
+            : throw new InvalidOperationException(
+                $"Only an {nameof(AuditContext)} can be attributed to the system for a stretch, not a {ambient.GetType().Name}.");
 
     public void Dispose()
     {
@@ -78,11 +76,5 @@ public sealed class SystemAuditScope : IDisposable
         _target.UserAgent = _userAgent;
         _target.IsSystem = _isSystem;
         _target.KeptWriterGrantId = _keptWriter;
-    }
-
-    private sealed class NoOpScope : IDisposable
-    {
-        public static readonly NoOpScope Instance = new();
-        public void Dispose() { }
     }
 }

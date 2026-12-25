@@ -37,6 +37,39 @@ public class NightscoutDocumentReaderTests
         (treatment.Id, treatment.UpstreamIdentifier).Should().Be((Minted, Key));
     }
 
+    private const string Uuid = "0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09";
+    private const string SentUuid = "0194f6a07c1e7d3a9b2f5e4d";
+
+    [Theory]
+    [InlineData(SentUuid, Uuid, Uuid)]
+    [InlineData(SentUuid, "0194F6A0-7C1E-7D3A-9B2F-5E4D3C2B1A09", Uuid)]
+    [InlineData(Minted, Uuid, Minted)]
+    [InlineData(Key, Key, Key)]
+    [InlineData(Key, null, Key)]
+    public void A_profile_or_food_write_back_sent_is_read_under_its_records_id(string id, string? identifier, string expected)
+    {
+        var document = JsonSerializer.Serialize(new { _id = id, identifier });
+
+        ReadOne<Food>(document).Id.Should().Be(expected);
+        var profile = ReadOne<Profile>(document);
+        profile.Id.Should().Be(expected);
+        (profile.ExtensionData?.ContainsKey("identifier") ?? false).Should().Be(expected == id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_older_copy_under_the_records_own_id_gives_way_to_the_one_sent(bool sentFirst)
+    {
+        var sent = $$"""{"_id":"{{SentUuid}}","identifier":"{{Uuid}}","name":"new","defaultProfile":"new"}""";
+        var older = $$"""{"_id":"{{Uuid.ToUpperInvariant()}}","name":"old","defaultProfile":"old"}""";
+        var other = $$"""{"_id":"{{Key}}","name":"other","defaultProfile":"other"}""";
+        var page = sentFirst ? Page(sent, older, other) : Page(other, older, sent);
+
+        new NightscoutDocumentReader<Food>().Read(page).Documents.Select(f => f.Name).Should().BeEquivalentTo("new", "other");
+        new NightscoutDocumentReader<Profile>().Read(page).Documents.Select(p => p.DefaultProfile).Should().BeEquivalentTo("new", "other");
+    }
+
     [Theory]
     [InlineData("5")]
     [InlineData("true")]

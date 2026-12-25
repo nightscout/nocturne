@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V1;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.V4;
@@ -59,7 +60,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
                 interceptors: [new MutationAuditInterceptor()])
             .AttributedTo(_audit);
 
-    private readonly IAuditContext _audit = new TestAuditActor();
+    private readonly IAuditContext _audit = new AuditContext();
 
     private async Task<Setup> CreateAsync()
     {

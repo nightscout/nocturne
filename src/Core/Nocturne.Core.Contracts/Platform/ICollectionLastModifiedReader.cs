@@ -11,6 +11,7 @@ public interface ICollectionLastModifiedReader
     /// registrations the newest document serves last changed, a delete included.
     /// </summary>
     /// <param name="collection">One of <c>entries</c>, <c>treatments</c>, <c>profile</c> and <c>devicestatus</c>.</param>
+    /// <param name="ct">Stops the read.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="collection"/> is not one of those.</exception>
     Task<DateTime?> LastModifiedAsync(string collection, CancellationToken ct);
 

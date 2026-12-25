@@ -53,6 +53,7 @@ internal enum FlagComparison
 /// <param name="Dataset">The dataset and its parameters, as a report spec's <c>dataset</c> object: <c>{"name": "glucose_statistics"}</c>.</param>
 /// <param name="Field">The fact: a field of the dataset's stat tiles row that <see cref="FlagFacts.Of"/> lists.</param>
 /// <param name="Days">The last N days the figure covers, 1 to <see cref="FlagFacts.MaxDays"/>; null for a live fact.</param>
+/// <param name="Comparison">Which side of <paramref name="Value"/> the figure must be on for the condition to match.</param>
 /// <param name="Value">The value the figure is compared with, in <paramref name="Unit"/>.</param>
 /// <param name="Unit">The unit of <paramref name="Value"/>: the fact's unit, mg/dL for glucose, or null for a fact without one.</param>
 internal sealed record FlagCondition(JsonElement Dataset, string Field, int? Days, FlagComparison Comparison, double Value, string? Unit);

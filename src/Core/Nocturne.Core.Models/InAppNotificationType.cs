@@ -94,7 +94,7 @@ public enum InAppNotificationType
     [EnumMember(Value = "external.app"), JsonStringEnumMemberName("external.app")]
     ExternalApp,
 
-    /// <summary>Tells a member who can decide it that a request was filed. The title names the requester and the subtitle is the requester's message.</summary>
+    /// <summary>Tells a member who can decide it that a request was filed. The metadata names the requester and the subtitle is the requester's message.</summary>
     [EnumMember(Value = "membership.requested"), JsonStringEnumMemberName("membership.requested")]
     MembershipRequested,
 

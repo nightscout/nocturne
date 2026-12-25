@@ -1,10 +1,13 @@
 import {
-  InAppNotificationType,
   NotificationActionId,
+  NotificationDestination,
   NotificationUrgency,
   type InAppNotificationDto,
+  type NotificationActionDto,
 } from "@nocturne/api-client";
 import { resolve } from "$app/paths";
+import { isExternalNotice } from "#lib/utils/notification-labels.svelte.js";
+import { metadataText } from "#lib/utils/notification-metadata.js";
 import { compareUrgency } from "#lib/utils/notification-urgency.js";
 
 /** Most urgent first, then newest first. */
@@ -23,109 +26,110 @@ export function sortNotifications(
   });
 }
 
-/**
- * Where an in-app notification's action leads when it does not run on the server. Each page is
- * resolved here, from a literal, so the route is checked; a host whose `$app/paths` points at
- * another origin (the Chrome extension) gets that origin's URL.
- *
- * - `page`: the notification is marked read and the host opens `href`.
- * - `link`: the notification is marked read; in the app the action's button is a link to `href`
- *   (`NotificationItem` renders it), so only a host that runs the action elsewhere opens it.
- * - `dialog`: the app opens one of its dialogs (`NotificationDialogs`); only `release-notes` marks
- *   the notification read.
- *
- * Null means the server runs the action (`POST /api/v4/notifications/{id}/actions/{actionId}`),
- * which archives the notification.
- */
-export type NotificationDestination =
+/** What a client opens. `href` is a page of the app, or for `link` a page outside it. */
+type Opening =
   | { kind: "page"; href: string }
   | { kind: "link"; href: string }
   | { kind: "dialog"; dialog: "meal-match-review" | "release-notes" };
 
-function instanceKeyPage(actionId: string): string | null {
-  switch (actionId) {
-    case NotificationActionId.OpenConnectors:
-      return resolve("settings/connectors");
-    case NotificationActionId.OpenAlerts:
-      return resolve("alerts");
-    case NotificationActionId.OpenPlatformSettings:
-      return resolve("settings/admin?tab=integrations");
-    default:
-      return null;
-  }
+/**
+ * What a client does for a press of an action.
+ *
+ * - `opens`: the page, link or dialog to open, or null. Each page is resolved here, from a literal,
+ *   so the route is checked; a host whose `$app/paths` points at another origin (the browser
+ *   extension) gets that origin's URL.
+ * - `then`: what happens to the notification. `run` sends the action to the server, `read` marks the
+ *   notification read, `archive` dismisses it, and `keep` leaves it. Only `run` needs more than the
+ *   right to see the notification, and the server serves only the actions this credential can run.
+ */
+export interface NotificationActionPlan {
+  opens: Opening | null;
+  then: "run" | "read" | "archive" | "keep";
 }
 
-function metadataText(notification: InAppNotificationDto, key: string): string | undefined {
-  return notification.metadata?.[key]?.toString() || undefined;
-}
+const page = (href: string, then: "read" | "archive" = "read"): NotificationActionPlan => ({
+  opens: { kind: "page", href },
+  then,
+});
 
-export function notificationDestination(
-  notification: InAppNotificationDto,
-  actionId: string
-): NotificationDestination | null {
-  const type = notification.type;
+type Metadata = InAppNotificationDto["metadata"];
 
-  if (
-    type === InAppNotificationType.MealMatchingSuggestedMatch &&
-    actionId === NotificationActionId.Review
-  ) {
-    return { kind: "dialog", dialog: "meal-match-review" };
-  }
-
-  // Running the server action would only archive it; the notification auto-archives once its
-  // suggestions are resolved.
-  if (
-    type === InAppNotificationType.GlucoseCompressionLowReview &&
-    actionId === NotificationActionId.Review
-  ) {
-    return { kind: "page", href: resolve("reports/data-quality/compression-lows") };
-  }
-
-  // The notice stays until the owner dismisses it or a newer one supersedes it.
-  if (actionId === NotificationActionId.ReleaseNotes)
-    return { kind: "dialog", dialog: "release-notes" };
-
-  if (
-    type === InAppNotificationType.AlertChannelNotSending &&
-    actionId === NotificationActionId.OpenRule
-  ) {
-    const ruleId = metadataText(notification, "alertRuleId");
-    return { kind: "link", href: ruleId ? resolve(`alerts/${ruleId}`) : resolve("alerts") };
-  }
-
-  if (
-    (type === InAppNotificationType.TeamStaffWaiting ||
-      type === InAppNotificationType.TeamStaffJoined) &&
-    actionId === NotificationActionId.OpenTeam
-  ) {
-    const teamId = metadataText(notification, "teamId");
+const DESTINATIONS: Record<
+  NotificationDestination,
+  (metadata: Metadata) => NotificationActionPlan
+> = {
+  // Accepting or dismissing the match in the dialog archives the notification.
+  [NotificationDestination.MealMatchReview]: () => ({
+    opens: { kind: "dialog", dialog: "meal-match-review" },
+    then: "keep",
+  }),
+  [NotificationDestination.ReleaseNotes]: () => ({
+    opens: { kind: "dialog", dialog: "release-notes" },
+    then: "read",
+  }),
+  [NotificationDestination.CompressionLows]: () =>
+    page(resolve("reports/data-quality/compression-lows")),
+  [NotificationDestination.RejectedUploads]: () =>
+    page(resolve("reports/data-quality/rejected-uploads")),
+  [NotificationDestination.TherapyProfile]: () => page(resolve("settings/profile")),
+  [NotificationDestination.Connectors]: () => page(resolve("settings/connectors")),
+  [NotificationDestination.Alerts]: () => page(resolve("alerts")),
+  [NotificationDestination.PlatformSettings]: () =>
+    page(resolve("settings/admin?tab=integrations")),
+  // The notice has no other action, so opening the keys is also what clears it.
+  [NotificationDestination.ApiKeys]: () =>
+    page(resolve("settings/connectors#api-tokens-section"), "archive"),
+  [NotificationDestination.AlertRule]: (metadata) => {
+    const ruleId = metadataText(metadata, "alertRuleId");
+    return page(ruleId ? resolve(`alerts/${ruleId}`) : resolve("alerts"));
+  },
+  [NotificationDestination.Team]: (metadata) => {
+    const teamId = metadataText(metadata, "teamId");
+    return page(teamId ? resolve(`settings/members?team=${teamId}`) : resolve("settings/members"));
+  },
+  [NotificationDestination.ExternalLink]: (metadata) => {
+    const url = metadataText(metadata, "linkUrl");
     return {
-      kind: "link",
-      href: teamId ? resolve(`settings/members?team=${teamId}`) : resolve("settings/members"),
+      opens: url?.startsWith("https://") ? { kind: "link", href: url } : null,
+      then: "archive",
     };
-  }
+  },
+};
 
-  if (
-    type === InAppNotificationType.DataRejectedUploads &&
-    actionId === NotificationActionId.Review
-  ) {
-    return { kind: "page", href: resolve("reports/data-quality/rejected-uploads") };
-  }
+/**
+ * The actions that only ever open something. A server older than `destination` serves them without
+ * one, and the browser extension updates before the servers it links to.
+ */
+const OPENS_ONLY: ReadonlySet<string> = new Set([
+  NotificationActionId.Review,
+  NotificationActionId.ReleaseNotes,
+  NotificationActionId.OpenConnectors,
+  NotificationActionId.OpenAlerts,
+  NotificationActionId.OpenPlatformSettings,
+]);
 
-  if (
-    type === InAppNotificationType.ProfileRawMmolValues &&
-    actionId === NotificationActionId.Review
-  ) {
-    return { kind: "page", href: resolve("settings/profile") };
-  }
+function destinationOf(
+  notification: InAppNotificationDto,
+  action: NotificationActionDto
+): NotificationDestination | undefined {
+  if (action.destination) return action.destination;
+  return isExternalNotice(notification) && action.actionId === NotificationActionId.Navigate
+    ? NotificationDestination.ExternalLink
+    : undefined;
+}
 
-  if (
-    type === InAppNotificationType.SystemInstanceKeyChanged ||
-    type === InAppNotificationType.SystemInstanceKeyChangedPlatform
-  ) {
-    const href = instanceKeyPage(actionId);
-    if (href) return { kind: "page", href };
+/** What a press of `action` does, from the destination the server serves on it. */
+export function notificationActionPlan(
+  notification: InAppNotificationDto,
+  action: NotificationActionDto
+): NotificationActionPlan {
+  const list = { opens: { kind: "page", href: resolve("notifications") }, then: "keep" } as const;
+  const destination = destinationOf(notification, action);
+  if (!destination) {
+    return OPENS_ONLY.has(action.actionId ?? "") ? list : { opens: null, then: "run" };
   }
-
-  return null;
+  // A newer server can name a destination this client does not have.
+  return Object.hasOwn(DESTINATIONS, destination)
+    ? DESTINATIONS[destination](notification.metadata)
+    : list;
 }

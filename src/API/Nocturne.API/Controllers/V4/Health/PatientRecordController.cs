@@ -138,14 +138,7 @@ public class PatientRecordController : ControllerBase
         [FromBody] CarbAbsorptionRateSetting request,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _recordRepo.SetCarbAbsorptionRateAsync(request.GramsPerHour, cancellationToken);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        await _recordRepo.SetCarbAbsorptionRateAsync(request.GramsPerHour, cancellationToken);
         return Ok(request);
     }
 
@@ -180,14 +173,7 @@ public class PatientRecordController : ControllerBase
         [FromBody] TargetGroupSetting request,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await _recordRepo.SetTargetGroupAsync(request.Group, cancellationToken);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        await _recordRepo.SetTargetGroupAsync(request.Group, cancellationToken);
         await _tenantCache.RemoveFamilyAsync(TenantCacheFamily.Statistics, cancellationToken);
         return Ok(await TargetGroupStateAsync(cancellationToken));
     }

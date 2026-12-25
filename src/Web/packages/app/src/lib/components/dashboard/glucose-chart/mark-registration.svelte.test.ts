@@ -158,7 +158,7 @@ describe("glucose-chart mark registration", () => {
 
     // Inferred basal draws one fill rect per step, under a single <pattern>
     // per segment rather than one per step.
-    expect(container.querySelectorAll("rect[fill='insulin-temp-basal']").length).toBe(n - 1);
+    expect(container.querySelectorAll("rect[fill='insulin-temp-basal']").length).toBe(n);
     expect(container.querySelectorAll("pattern").length).toBeLessThanOrEqual(2);
   });
 

@@ -77,13 +77,21 @@ public interface ITreatmentPublisher
     /// (<see cref="SourceReadRange"/>) is then kept, whatever its stored time. Every position inside that range
     /// counts as read, so the batch must be a complete read of it.
     /// </param>
+    /// <param name="scheduleAsRead">
+    /// Whether the <see cref="TempBasal.ScheduledRate"/> of the records is the one in force when the batch was read,
+    /// not when each span ran. The newest span then keeps its rate, however long before the read it ended, so it is
+    /// wrong if the schedule changed in between. An older one that is not stored yet keeps it only
+    /// by the rule of <see cref="CompleteTempBasalsAsync"/>, and is otherwise stored with an unknown rate. The batch
+    /// must be the whole read, since the rule is judged by the rows stored for it.
+    /// </param>
     Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
         IReadOnlySet<string>? kept = null,
         bool reconcile = true,
-        Func<string, SourcePosition?>? positionOf = null);
+        Func<string, SourcePosition?>? positionOf = null,
+        bool scheduleAsRead = false);
 
     /// <summary>
     /// Gives each live temp basal of <paramref name="source"/> what it was stored without and the record of its
@@ -252,10 +260,17 @@ public interface ITreatmentPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The stored id of each live carb intake held under one of <paramref name="legacyIds"/>, keyed by
-    /// legacy id. A legacy id no live row holds is absent.
+    /// The live carb intakes held under one of <paramref name="legacyIds"/>, by legacy id.
     /// </summary>
-    Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(
+    Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The live boluses <paramref name="source"/> has stored under one of <paramref name="legacyIds"/>, by legacy id.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
+        string source,
         IReadOnlyCollection<string> legacyIds,
         CancellationToken cancellationToken = default);
 

@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
@@ -90,7 +91,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
         var stateSpanRepository = new StateSpanRepository(
             _context.AsFactory(),
             Mock.Of<IDuplicateLinker>(),
-            new TestAuditActor(),
+            new AuditContext(),
             NullLogger<StateSpanRepository>.Instance);
 
         _stateSpanService = new StateSpanService(
@@ -134,7 +135,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IBasalScheduleRepository>(),
-            new TestAuditActor(),
+            new AuditContext(),
             new PublishSkipTally(),
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
     }

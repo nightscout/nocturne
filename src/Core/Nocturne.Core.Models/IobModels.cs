@@ -55,7 +55,9 @@ public class IobResult
     [JsonIgnore]
     public double? DeviceBasaliob { get; set; }
 
-    /// <summary>Most recent <see cref="Bolus"/>.</summary>
+    /// <summary>
+    /// The newest bolus that still acts, or whose action time is unknown, as Nightscout names it; null when none does.
+    /// </summary>
     public Bolus? LastBolus { get; set; }
 
     /// <summary>Source of the IOB calculation (e.g., "iob", "openaps").</summary>

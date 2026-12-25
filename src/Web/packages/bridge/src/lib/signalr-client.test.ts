@@ -51,9 +51,7 @@ class FakeHubConnection {
   });
   invoke = vi.fn(async <T>(methodName: string): Promise<T> => {
     const result =
-      methodName === "Authorize"
-        ? { success: true }
-        : { success: true, collections: [] };
+      methodName === "Authorize" ? { success: true } : { success: true, collections: [] };
     return result as T;
   });
 
@@ -138,8 +136,9 @@ describe("SignalRClient connection lifecycle", () => {
 
   it("does not report the relay up when the hub refuses the subscription", async () => {
     const data = new FakeHubConnection();
-    data.invoke.mockImplementation(async (methodName: string) =>
-      ({ success: methodName === "Authorize" }) as never);
+    data.invoke.mockImplementation(
+      async (methodName: string) => ({ success: methodName === "Authorize" }) as never
+    );
     queueConnections(data);
     const translator = silentTranslator();
     const relayState = vi.spyOn(translator, "handleRelayState");
@@ -230,6 +229,22 @@ describe("SignalRClient connection lifecycle", () => {
     expect(retryAlarm.start).toHaveBeenCalledTimes(1);
   });
 
+  it("reconnects when the alarm hub alone closes, and again after each later loss", async () => {
+    const hubs = Array.from({ length: 6 }, () => new FakeHubConnection());
+    queueConnections(...hubs);
+    const client = createClient(true);
+    await client.connect();
+
+    for (const alarm of [hubs[1], hubs[3]]) {
+      alarm.emitClose();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.isConnected()).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(client.isConnected()).toBe(true);
+    }
+    expect(hubs[5].start).toHaveBeenCalledTimes(1);
+  });
+
   it("stops remaining hubs when one hub closes before retrying", async () => {
     const data = new FakeHubConnection();
     const alarm = new FakeHubConnection();
@@ -275,7 +290,7 @@ describe("SignalRClient connection lifecycle", () => {
       () =>
         new FakeHubConnection(async () => {
           throw new Error("API unavailable");
-        }),
+        })
     );
     const recovered = new FakeHubConnection();
     const reconnected = new FakeHubConnection();
@@ -418,7 +433,8 @@ describe("SignalRClient current alarm", () => {
     const alarmConnection = new FakeHubConnection();
     const subscribe = alarmConnection.invoke.getMockImplementation()!;
     alarmConnection.invoke.mockImplementation(async (methodName: string) =>
-      methodName === "CurrentAlarm" ? currentAlarm : subscribe(methodName));
+      methodName === "CurrentAlarm" ? currentAlarm : subscribe(methodName)
+    );
     queueConnections(new FakeHubConnection(), alarmConnection);
     const client = createClient(true);
     await client.connect();
@@ -453,7 +469,9 @@ describe("SignalRClient alarm ack", () => {
     const client = createClient(true);
     await client.connect();
 
-    await client.invokeAlarmAck(2, "excursion-id", 60000, { subjectId: "0192a3b4-0000-7000-8000-000000000001" });
+    await client.invokeAlarmAck(2, "excursion-id", 60000, {
+      subjectId: "0192a3b4-0000-7000-8000-000000000001",
+    });
 
     expect(alarmConnection.invoke).toHaveBeenCalledWith("AckFor", 2, "excursion-id", 60000, {
       subjectId: "0192a3b4-0000-7000-8000-000000000001",

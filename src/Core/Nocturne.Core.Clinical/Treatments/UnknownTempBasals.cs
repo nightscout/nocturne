@@ -24,7 +24,7 @@ public sealed class UnknownTempBasals(IEnumerable<Treatment> temps)
     /// </remarks>
     public double MinutesOf(Treatment known)
     {
-        var minutes = known.Duration ?? 0;
+        var minutes = known.LengthInMilliseconds / 60_000.0;
         var unknown = _byUploader[UploaderOf(known)];
         if (minutes <= 0 || !unknown.Any())
             return minutes;
@@ -45,7 +45,7 @@ public sealed class UnknownTempBasals(IEnumerable<Treatment> temps)
     private static TempBasal RecordOf(Treatment temp, double? rate) => new()
     {
         StartTimestamp = temp.Mills.ToUtcDateTime(),
-        EndTimestamp = (temp.Mills + (long)(Math.Max(temp.Duration ?? 0, 0) * 60_000)).ToUtcDateTime(),
+        EndTimestamp = (temp.Mills + temp.LengthInMilliseconds).ToUtcDateTime(),
         Rate = rate,
     };
 }

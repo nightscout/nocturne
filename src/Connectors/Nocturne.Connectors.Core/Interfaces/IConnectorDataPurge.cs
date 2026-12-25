@@ -3,8 +3,8 @@ using Nocturne.Core.Contracts.Audit;
 namespace Nocturne.Connectors.Core.Interfaces;
 
 /// <summary>
-///     Describes and removes the records a connector wrote that carry no data source id, which the
-///     source purge and the source filters of discovery and the summary cannot reach.
+///     Describes and removes the records a connector wrote that the source purge and the source filters of
+///     discovery and the summary do not reach: those that carry no data source id, and sleep sessions.
 /// </summary>
 public interface IConnectorDataPurge
 {

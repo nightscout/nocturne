@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -30,9 +31,14 @@ namespace Nocturne.API.Services.Treatments;
 /// (<see cref="TenantJobScope"/>): a copy its clamp hides can be what is served now. Nothing read is answered.
 /// </para>
 /// </remarks>
+/// <param name="projection">The reads of a caller that is not clamped.</param>
+/// <param name="events">The sends.</param>
+/// <param name="services">The caller's services.</param>
+/// <param name="logger">Told of a failed read.</param>
+/// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
 internal sealed class ServedRowChanges(
     IV4ToLegacyProjectionService projection, IDataEventSink<Treatment> events, IServiceProvider services,
-    ILogger<ServedRowChanges> logger)
+    ILogger<ServedRowChanges> logger, OverlappingWrites? overlapping = null)
 {
     /// <summary>Rows whose treatments are read together.</summary>
     internal const int RowsPerRead = 1_000;
@@ -82,7 +88,8 @@ internal sealed class ServedRowChanges(
     private async Task<T> AnnounceInTurnAsync<T>(
         Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
     {
-        var before = await ReadAsync(
+        var began = overlapping?.Begin();
+        var before = await TryReadAsync(
             async projection =>
             {
                 List<ServedRows> served = [];
@@ -98,13 +105,13 @@ internal sealed class ServedRowChanges(
         finally
         {
             if (before.Count > 0)
-                await SendChangesAsync(before);
+                await SendChangesAsync(before, began);
         }
     }
 
-    private async Task SendChangesAsync(IReadOnlyList<ServedRows> before)
+    private async Task SendChangesAsync(IReadOnlyList<ServedRows> before, long? began)
     {
-        var after = await ReadAsync(
+        var after = await TryReadAsync(
             async projection =>
             {
                 List<Treatment> served = [];
@@ -122,8 +129,17 @@ internal sealed class ServedRowChanges(
         List<Treatment> removed = [.. held.Values.Where(t => !after.ContainsKey(t.Id!))];
         foreach (var treatment in removed)
             treatment.IsValid = false;
-        if (created.Count + updated.Count + removed.Count > 0)
-            await events.OnServedChangedAsync(created, updated, removed, CancellationToken.None);
+        var told = new ToldChanges(
+        [
+            .. created.Select(t => new ServedChange(t, Created: true)), .. updated.Select(t => new ServedChange(t, Created: false)),
+        ])
+        {
+            Removed = removed,
+        };
+        await new ServedTreatmentEvents(
+                events, overlapping,
+                rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)))
+            .TellAsync(told, [.. before.SelectMany(b => b.Written).Select(row => row.Id)], began);
     }
 
     private static Dictionary<string, Treatment> ById(IEnumerable<Treatment> served) =>
@@ -131,20 +147,25 @@ internal sealed class ServedRowChanges(
 
     private static string Json(Treatment treatment) => JsonSerializer.Serialize(treatment, AnyNumber);
 
-    private async Task<T> ReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read, T failed)
+    private async Task<T> TryReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read, T failed)
     {
         try
         {
-            if (services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
-                return await read(projection);
-
-            await using var job = TenantJobScope.Open(services, services.GetRequiredService<ITenantAccessor>().Context, Actor);
-            return await read(job.ServiceProvider.GetRequiredService<IV4ToLegacyProjectionService>());
+            return await ReadAsync(read);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogWarning(ex, "The treatments a write changes could not be read, so clients are not told of it");
             return failed;
         }
+    }
+
+    private async Task<T> ReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read)
+    {
+        if (services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
+            return await read(projection);
+
+        await using var job = TenantJobScope.Open(services, services.GetRequiredService<ITenantAccessor>().Context, Actor);
+        return await read(job.ServiceProvider.GetRequiredService<IV4ToLegacyProjectionService>());
     }
 }

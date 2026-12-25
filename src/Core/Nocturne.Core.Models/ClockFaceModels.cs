@@ -115,8 +115,8 @@ public class ClockFaceConfig
             Rows =
             [
                 new ClockRow { Elements = [Element("sg", 40, "dynamic"), Element("arrow", 25, "dynamic")] },
-                new ClockRow { Elements = [Element("delta", 14, "dynamic", showUnits: true)] },
-                new ClockRow { Elements = [Element("age", 10, color: null, opacity: 0.7)] },
+                new ClockRow { Elements = [Element("delta", 20, "dynamic", showUnits: true)] },
+                new ClockRow { Elements = [Element("age", 18, color: null, opacity: 0.7)] },
             ],
             Settings = settings,
         };
@@ -549,6 +549,12 @@ public class ClockGlucoseDto
 {
     /// <summary>Reading time as Unix milliseconds.</summary>
     public long Mills { get; set; }
+
+    /// <summary>
+    /// The server's time of this answer in Unix milliseconds, so the clock gives the reading its age by the
+    /// server's clock, not by its own.
+    /// </summary>
+    public long ServerMills { get; set; }
 
     /// <summary>Glucose value in mg/dL.</summary>
     public double Mgdl { get; set; }

@@ -1,9 +1,11 @@
 <script lang="ts">
-	import { TextareaAutosize } from "runed";
+  import { TextareaAutosize } from "runed";
   import { cn, type WithElementRef, type WithoutChildren } from "../../../utils";
   import type { HTMLTextareaAttributes } from "svelte/elements";
 
-  type TextareaProps = WithoutChildren<WithElementRef<Omit<HTMLTextareaAttributes, "wrap"> & { wrap?: "hard" | "soft" | null }>>;
+  type TextareaProps = WithoutChildren<
+    WithElementRef<Omit<HTMLTextareaAttributes, "wrap"> & { wrap?: "hard" | "soft" | null }>
+  >;
 
   let {
     ref = $bindable(null),
@@ -12,11 +14,11 @@
     ...restProps
   }: TextareaProps = $props();
 
-	new TextareaAutosize({
-		element: () => ref ?? undefined,
-		input: () => String(value ?? ""),
-		styleProp: "minHeight"
-	});
+  new TextareaAutosize({
+    element: () => ref ?? undefined,
+    input: () => String(value ?? ""),
+    styleProp: "minHeight",
+  });
 </script>
 
 <textarea

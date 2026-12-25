@@ -111,12 +111,40 @@ describe("Hypnogram basal lane", () => {
     expect(bolus.height).toBeCloseTo(2 * below.height);
   });
 
-  it("draws no basal lane for a night with no known rate", async () => {
-    basal = { maxBasalRate: 1, points: [{ timestamp: start.getTime(), origin: "Unknown" }] };
+  it("hatches the whole night for a series with no known rate", async () => {
+    basal = { maxBasalRate: 0, points: [{ timestamp: start.getTime(), origin: "Unknown" }] };
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await expect.element(page.getByText("Basal", { exact: true })).toBeVisible();
+    expect(container.querySelectorAll("[data-testid='basal-gap']")).toHaveLength(1);
+  });
+
+  it("draws no basal lane for a series with no point", async () => {
+    basal = { maxBasalRate: 0, points: [] };
     await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
     await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("holds the last rate to now in a night that is not over", async () => {
+    vi.useFakeTimers({ now: start.getTime() + 3 * 3_600_000, toFake: ["Date"] });
+    try {
+      const [now] = basalOf(1).points;
+      const later = { ...now, timestamp: end.getTime() - 3_600_000 };
+      basal = { maxBasalRate: 1, points: [now, later] };
+      const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+      await expect.element(page.getByText("Basal", { exact: true })).toBeVisible();
+      expect(container.querySelectorAll('rect[opacity="0.6"]')).toHaveLength(1);
+      const rate = container.querySelector('rect[opacity="0.6"]');
+      const width = (r: Element | null) => Number(r?.getAttribute("width"));
+      // The lane is the 6 hour night with half an hour at each side.
+      const lanes = [...container.querySelectorAll("rect.opacity-15")];
+      expect(width(rate) / width(lanes[0])).toBeCloseTo(3 / 7);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("draws no basal lane for the empty range a reader without treatments.read is sent", async () => {

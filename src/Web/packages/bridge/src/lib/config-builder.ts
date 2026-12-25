@@ -1,11 +1,7 @@
 import type { BridgeConfig, CompleteBridgeConfig } from "../types.js";
-import {
-  EnvironmentVariables,
-} from "../constants.js";
+import { EnvironmentVariables } from "../constants.js";
 
-export function buildConfig(
-  userConfig: Partial<BridgeConfig>,
-): CompleteBridgeConfig {
+export function buildConfig(userConfig: Partial<BridgeConfig>): CompleteBridgeConfig {
   if (!userConfig.signalr?.hubUrl) {
     throw new Error("SignalR hubUrl must be provided in configuration");
   }
@@ -37,15 +33,10 @@ export function buildConfig(
       pingInterval: userConfig.socketio?.pingInterval || 25000,
     },
     logging: {
-      level:
-        userConfig.logging?.level ||
-        process.env[EnvironmentVariables.LogLevel] ||
-        "info",
+      level: userConfig.logging?.level || process.env[EnvironmentVariables.LogLevel] || "info",
       format:
         userConfig.logging?.format ||
-        (process.env[EnvironmentVariables.NodeEnv] === "production"
-          ? "json"
-          : "simple"),
+        (process.env[EnvironmentVariables.NodeEnv] === "production" ? "json" : "simple"),
     },
     instanceKey: userConfig.instanceKey || process.env.INSTANCE_KEY || "",
     baseDomain: userConfig.baseDomain || process.env.BASE_DOMAIN || undefined,

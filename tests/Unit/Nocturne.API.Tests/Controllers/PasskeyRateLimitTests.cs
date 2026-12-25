@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.RateLimiting;
+using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers;
@@ -84,14 +86,11 @@ public class PasskeyRateLimitTests
     /// failure would write.
     /// </summary>
     /// <remarks>
-    /// On its own host, because the window is spent by the time this returns and the partition here
-    /// is the connection: the test server presents no client address, and the signed header that
-    /// would name one is not honoured under
-    /// <see cref="AuthenticationTestFactory"/> — its configuration reaches the built host but not
-    /// the <c>builder.Configuration</c> the policy table reads the instance key from.
+    /// The test server gives a connection no address, so every request without a signed one shares one
+    /// window. Each caller here signs an address of its own.
     /// </remarks>
     [Fact]
-    public async Task RecoveryVerify_TurnsAwayTheAttemptPastTheCeiling()
+    public async Task RecoveryVerify_TurnsAwayTheAttemptPastTheCeiling_OfThatAddressAlone()
     {
         var permitLimit = FixedWindowPolicyLookup.PermitLimit("passkey-recovery");
 
@@ -100,20 +99,29 @@ public class PasskeyRateLimitTests
 
         for (var attempt = 1; attempt <= permitLimit; attempt++)
         {
-            var allowed = await VerifyAsync(client);
+            var allowed = await VerifyAsync(client, "203.0.113.7");
             allowed.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests,
                 $"attempt {attempt} is within the ceiling of {permitLimit}");
         }
 
-        var rejected = await VerifyAsync(client);
+        var rejected = await VerifyAsync(client, "203.0.113.7");
+        var neighbour = await VerifyAsync(client, "203.0.113.8");
 
         rejected.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        neighbour.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests, "another address has its own window");
     }
 
-    private static Task<HttpResponseMessage> VerifyAsync(HttpClient client) =>
-        client.PostAsJsonAsync(
-            "/api/auth/passkey/recovery/verify",
-            new { username = "test", code = "AAAAA-BBBBB" });
+    private static Task<HttpResponseMessage> VerifyAsync(HttpClient client, string address)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/passkey/recovery/verify")
+        {
+            Content = JsonContent.Create(new { username = "test", code = "AAAAA-BBBBB" }),
+        };
+        request.Headers.Add(ServiceNames.Headers.ClientIp, address);
+        request.Headers.Add(ServiceNames.Headers.ClientIpSignature,
+            ClientAddressSignature.Of(address, AuthenticationTestFactory.ApiSecret));
+        return client.SendAsync(request);
+    }
 
     private static string? PolicyOn(MethodInfo action) =>
         action.GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName;

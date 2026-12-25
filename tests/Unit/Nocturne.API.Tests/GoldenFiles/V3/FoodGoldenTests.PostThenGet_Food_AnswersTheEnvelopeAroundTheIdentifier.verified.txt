@@ -26,6 +26,8 @@
         hidden: false,
         position: 99999,
         created_at: DateTimeOffset_1,
+        date: 1768566512196,
+        utcOffset: 0,
         srvModified: {Scrubbed},
         srvCreated: {Scrubbed},
         identifier: {Scrubbed}

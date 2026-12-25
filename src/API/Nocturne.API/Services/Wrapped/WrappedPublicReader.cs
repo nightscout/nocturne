@@ -12,9 +12,10 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Wrapped;
 
-/// <summary>One image of a public link: its tag and type, and its bytes unless the caller already holds that tag.</summary>
-/// <param name="Sha256">Lowercase hex SHA-256 of the bytes, the image's ETag.</param>
-/// <param name="Data">Null when the caller's <c>If-None-Match</c> named <paramref name="Sha256"/>.</param>
+/// <summary>
+/// One image of a public link. <paramref name="Sha256"/> is the lowercase hex SHA-256 of the bytes, the image's ETag;
+/// <paramref name="Data"/> is null when the caller's <c>If-None-Match</c> named it.
+/// </summary>
 public sealed record WrappedPublicImage(string Sha256, string ContentType, byte[]? Data);
 
 /// <summary>

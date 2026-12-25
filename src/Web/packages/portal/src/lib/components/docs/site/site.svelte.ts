@@ -8,18 +8,18 @@ const STORAGE_KEY = "nocturne-docs:install-domain";
 
 /** The docs menu, a drawer below the lg breakpoint. */
 export class DocsMenu {
-    open = $state(false);
+  open = $state(false);
 }
 
 /** The reader's site, whose field is in the docs menu. */
 export function createDocsSite(menu: DocsMenu): ReaderSite {
-    return new ReaderSite({
-        placeholder: SITE_PLACEHOLDER,
-        storageKey: STORAGE_KEY,
-        reveal: () => {
-            menu.open = true;
-        },
-    });
+  return new ReaderSite({
+    placeholder: SITE_PLACEHOLDER,
+    storageKey: STORAGE_KEY,
+    reveal: () => {
+      menu.open = true;
+    },
+  });
 }
 
 export const docsMenu = new DocsMenu();

@@ -16,7 +16,6 @@ public interface IProfileDecomposer
     /// one create-or-update round per V4 table whatever the batch's size. A single profile is a batch
     /// of one.
     /// </summary>
-    /// <param name="profiles">The legacy Profiles to decompose</param>
     /// <remarks>
     /// A document sent with <c>isValid: false</c> writes nothing live: under the id of a live document
     /// it deletes that document, and otherwise it is stored deleted, so only v3 history serves it. A
@@ -39,7 +38,6 @@ public interface IProfileDecomposer
     /// Deletes all V4 records that were decomposed from a legacy Profile with the given ID.
     /// Uses prefix matching since one legacy Profile fans out to multiple composite LegacyIds.
     /// </summary>
-    /// <param name="legacyId">The legacy Profile._id</param>
     /// <returns>Total number of V4 records deleted across all tables</returns>
     Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default);
 

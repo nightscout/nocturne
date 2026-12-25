@@ -22,6 +22,7 @@ public static class BolusCalculationMapper
             CarbInput = model.CarbInput,
             InsulinOnBoard = model.InsulinOnBoard,
             InsulinRecommendation = model.InsulinRecommendation,
+            InsulinRecommendationForCorrection = model.InsulinRecommendationForCorrection,
             CarbRatio = model.CarbRatio,
             CalculationType = model.CalculationType?.ToString(),
             InsulinRecommendationForCarbs = model.InsulinRecommendationForCarbs,
@@ -47,6 +48,7 @@ public static class BolusCalculationMapper
             CarbInput = entity.CarbInput,
             InsulinOnBoard = entity.InsulinOnBoard,
             InsulinRecommendation = entity.InsulinRecommendation,
+            InsulinRecommendationForCorrection = entity.InsulinRecommendationForCorrection,
             CarbRatio = entity.CarbRatio,
             CalculationType = Enum.TryParse<CalculationType>(entity.CalculationType, out var ct) ? ct : null,
             InsulinRecommendationForCarbs = entity.InsulinRecommendationForCarbs,
@@ -71,6 +73,7 @@ public static class BolusCalculationMapper
         entity.CarbInput = model.CarbInput;
         entity.InsulinOnBoard = model.InsulinOnBoard;
         entity.InsulinRecommendation = model.InsulinRecommendation;
+        entity.InsulinRecommendationForCorrection = model.InsulinRecommendationForCorrection;
         entity.CarbRatio = model.CarbRatio;
         entity.CalculationType = model.CalculationType?.ToString();
         entity.InsulinRecommendationForCarbs = model.InsulinRecommendationForCarbs;

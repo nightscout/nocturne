@@ -762,6 +762,68 @@ public class TreatmentServiceTests
         _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>
+    /// A meal of two records is sent half by half, and to no sink whole. What a pull stores is known as the pull's to
+    /// the sink alone, and what a connector publishes is no edit.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "upload", false)]
+    [InlineData(false, "upload", true)]
+    [InlineData(true, "pull", true)]
+    [InlineData(true, "connector", true)]
+    public async Task CreateTreatmentsAsync_OnlyAMealOfTwoRecordsIsKeptFromTheSink(bool joins, string writer, bool toSink)
+    {
+        var meal = new Treatment { Id = "1", RecordId = Guid.CreateVersion7(), Insulin = 2, Carbs = 24, JoinsRecords = joins };
+        StoresAll(meal);
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        var service = SendingMealsApart(new HiddenTreatmentCopies(), scopes.Object);
+
+        using (writer == "pull" ? NightscoutPull.Begin() : null)
+        using (writer == "connector" ? Nocturne.Infrastructure.Data.Services.UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()) : null)
+            await service.CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(
+            x => x.OnCreatedAsync(It.Is<IReadOnlyList<Treatment>>(sent => sent.Single() == meal), It.IsAny<CancellationToken>()),
+            Times.Exactly(toSink ? 1 : 0));
+        scopes.Verify(x => x.CreateScope(), Times.Exactly(toSink ? 0 : 1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateTreatmentAsync_ThatTookOutAHalf_IsKeptFromTheSink(bool tookOut)
+    {
+        var left = new Treatment { Id = "1", RecordId = Guid.CreateVersion7(), Insulin = 2 };
+        _mockStore.Setup(x => x.ReadReshapedAsync(It.IsAny<LinkedCopies>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServedReshape.None);
+        var hiddenCopies = new HiddenTreatmentCopies();
+        _mockStore.Setup(x => x.UpdateAsync("1", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                if (tookOut)
+                    await hiddenCopies.OnChangedAsync(new RecordsChanged(
+                        [new(typeof(CarbIntake), WriteOrigin.Live, [], [], [new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 24 }])]),
+                        CancellationToken.None);
+                return left;
+            });
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+
+        await SendingMealsApart(hiddenCopies, scopes.Object).UpdateTreatmentAsync("1", new Treatment(), CancellationToken.None);
+
+        _mockEvents.Verify(x => x.OnUpdatedAsync(left, It.IsAny<CancellationToken>()), Times.Exactly(tookOut ? 0 : 1));
+        scopes.Verify(x => x.CreateScope(), Times.Exactly(tookOut ? 1 : 0));
+    }
+
+    private TreatmentService SendingMealsApart(
+        HiddenTreatmentCopies hiddenCopies, Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopes) =>
+        new(
+            _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object,
+            _mockLogger.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            hiddenCopies: hiddenCopies,
+            meals: new V4TreatmentChanges(
+                scopes, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance));
+
     private TreatmentService OverHiddenCopies(HiddenTreatmentCopies hiddenCopies) =>
         new(
             _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object,

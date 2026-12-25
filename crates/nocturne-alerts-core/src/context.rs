@@ -175,6 +175,10 @@ pub struct SensorContext {
     /// The `(category, state)` keys the host could not read; a `None` state
     /// covers the whole category.
     pub active_state_spans_unknown: HashSet<(StateSpanCategory, Option<String>)>,
+    /// Keys as in `active_state_spans`, each its own only, whose newest span
+    /// has no end and is past the longest its category runs, so the host does
+    /// not know whether it still does.
+    pub overrun_state_spans: HashSet<(StateSpanCategory, Option<String>)>,
     /// The active tracker instance per tracker definition. Absent key = no
     /// active instance, unless `active_trackers_unknown`.
     pub active_trackers: HashMap<Uuid, TrackerReference>,
@@ -214,12 +218,15 @@ pub struct LapsedSensorState {
 
 impl SensorContext {
     /// Whether the host could not read the state spans `(category, state)`
-    /// names.
+    /// names, or does not know whether an open one still runs.
     #[must_use]
     pub fn state_span_unknown(&self, category: StateSpanCategory, state: Option<&str>) -> bool {
         self.active_state_spans_unknown
             .iter()
             .any(|(c, s)| *c == category && (s.is_none() || s.as_deref() == state))
+            || self
+                .overrun_state_spans
+                .contains(&(category, state.map(str::to_owned)))
     }
 
     /// The points of the series `curve`; empty when the host sent none.
@@ -397,6 +404,8 @@ struct WireContext {
     active_state_spans: Option<Vec<WireStateSpan>>,
     #[serde(default)]
     active_state_spans_unknown: Option<Vec<WireStateSpanKey>>,
+    #[serde(default)]
+    overrun_state_spans: Option<Vec<WireStateSpanKey>>,
     #[serde(default)]
     active_trackers: Option<Vec<WireTrackerReference>>,
     #[serde(default)]
@@ -667,6 +676,12 @@ impl SensorContext {
             .into_iter()
             .filter_map(|s| Some((StateSpanCategory::from_name(&s.category)?, s.state)))
             .collect();
+        let overrun_state_spans = w
+            .overrun_state_spans
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|s| Some((StateSpanCategory::from_name(&s.category)?, s.state)))
+            .collect();
 
         Ok(SensorContext {
             latest_value: opt_dec(w.latest_value.as_ref(), "latest_value")?,
@@ -767,6 +782,7 @@ impl SensorContext {
             active_pump_modes_unknown: w.active_pump_modes_unknown.unwrap_or(false),
             active_state_spans,
             active_state_spans_unknown,
+            overrun_state_spans,
             active_trackers,
             active_trackers_unknown: w.active_trackers_unknown.unwrap_or(false),
             sleep_session_active: w.sleep_session_active,

@@ -87,6 +87,7 @@ public interface IOidcAuthService
     /// <param name="state">State parameter for CSRF verification</param>
     /// <param name="expectedState">Expected state value from cookie</param>
     /// <param name="ipAddress">Client IP address</param>
+    /// <param name="userAgent">Client user agent, recorded on the session.</param>
     /// <param name="currentTenantId">
     /// The tenant the login is being performed against (the resolved subdomain tenant).
     /// When set, the resolved subject must be a member of this tenant or no session is issued.
@@ -96,6 +97,10 @@ public interface IOidcAuthService
     /// <see cref="ITotpService.GetSecondFactorRequirementAsync"/>.
     /// </param>
     /// <param name="providerUser">The protected name a form-post relay carried (<see cref="GetFormPostRelayUrlAsync"/>).</param>
+    /// <param name="callbackIssuer">
+    /// The <c>iss</c> the callback carried. A Nocturne Relay sign-in is refused when it is absent or names
+    /// another issuer.
+    /// </param>
     /// <returns>Authentication result with session tokens</returns>
     Task<OidcCallbackResult> HandleCallbackAsync(
         string code,
@@ -109,7 +114,6 @@ public interface IOidcAuthService
         string? callbackIssuer = null
     );
 
-    /// <param name="ipAddress">Client IP address</param>
     /// <returns>New session tokens or null if refresh failed</returns>
     Task<OidcTokenResponse?> RefreshSessionAsync(
         string refreshToken,
@@ -141,6 +145,7 @@ public interface IOidcAuthService
     /// <summary>
     /// Generate an authorization URL for linking an additional OIDC identity to an already-authenticated subject.
     /// </summary>
+    /// <param name="providerId">The provider whose identity is linked.</param>
     /// <param name="subjectId">The currently authenticated subject's ID.</param>
     /// <param name="returnUrl">URL to return to after the linking flow completes.</param>
     /// <param name="tenantSlug">Optional tenant slug for subdomain-scoped deployments.</param>
@@ -159,6 +164,7 @@ public interface IOidcAuthService
     /// <param name="ipAddress">Client IP address for audit logging.</param>
     /// <param name="userAgent">Client user-agent string for audit logging.</param>
     /// <param name="providerUser">The protected name a form-post relay carried (<see cref="GetFormPostRelayUrlAsync"/>).</param>
+    /// <param name="callbackIssuer">As for <see cref="HandleCallbackAsync"/>.</param>
     /// <returns>An <see cref="OidcLinkResult"/> indicating success or failure of the link attempt.</returns>
     Task<OidcLinkResult> HandleLinkCallbackAsync(
         string code, string state, string expectedState,
@@ -179,12 +185,13 @@ public interface IOidcAuthService
         Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null);
 
     /// <summary>
-    /// Handle the link callback of a flow started by <see cref="GenerateRecoveryLinkAuthorizationUrlAsync"/>:
-    /// attaches the identity to <paramref name="recoverySubjectId"/>, the subject of the recovery
-    /// session the callback presents, when the state was issued for a recovery link for that
-    /// subject. An identity already linked to another subject is refused.
+    /// Handle the link callback of a flow started by
+    /// <see cref="GenerateRecoveryLinkAuthorizationUrlAsync"/>: attaches the identity to
+    /// <paramref name="recoverySubjectId"/>, the subject of the recovery session the callback presents,
+    /// when the state was issued for a recovery link for that subject. An identity already linked to
+    /// another subject is refused. <paramref name="providerUser"/> and <paramref name="callbackIssuer"/>
+    /// are as for <see cref="HandleLinkCallbackAsync"/>.
     /// </summary>
-    /// <param name="providerUser">The protected name a form-post relay carried (<see cref="GetFormPostRelayUrlAsync"/>).</param>
     Task<OidcLinkResult> HandleRecoveryLinkCallbackAsync(
         string code, string state, string expectedState, Guid recoverySubjectId, string? providerUser = null,
         string? callbackIssuer = null);
@@ -201,6 +208,11 @@ public interface IOidcAuthService
     /// pre-created subject, or adopts the subject that already holds it. It issues no session;
     /// the caller finishes setup and then the sign-in.
     /// </summary>
+    /// <param name="code">Authorization code from the provider.</param>
+    /// <param name="state">State parameter returned by the provider.</param>
+    /// <param name="expectedState">
+    /// The state the browser's cookie holds, which <paramref name="state"/> must equal.
+    /// </param>
     /// <param name="tenantId">
     /// The tenant being set up, whose setup the link or adoption claims. Fails with
     /// <c>setup_already_complete</c> when another completion has claimed it first.

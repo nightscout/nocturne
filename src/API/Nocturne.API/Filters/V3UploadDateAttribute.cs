@@ -10,12 +10,12 @@ namespace Nocturne.API.Filters;
 /// <summary>
 /// Reads the time forms of Nightscout 15.0.9's v3 create and replace that model binding does not
 /// (<see cref="V3UploadTime"/>): <c>date</c> becomes Unix milliseconds, with a missing <c>utcOffset</c> taken from
-/// its text, and a <c>created_at</c> that is a number becomes the ISO 8601 text of <c>date</c>, or of its own
-/// time when <c>date</c> gives none.
+/// its text, and a <c>created_at</c> that names another time than <c>date</c>, or that is a number, becomes the ISO
+/// 8601 text of <c>date</c>, or of its own time when <c>date</c> gives none.
 /// </summary>
 /// <remarks>
 /// A body with nothing to change reaches the action as it was sent, as does an array, which Nightscout does not
-/// take. Which of a <c>date</c> and a text <c>created_at</c> that differ wins is left to the bound type.
+/// take.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
@@ -104,13 +104,19 @@ public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
             ? Storable(date)
             : null;
 
-    private static string? CreatedAtToRewrite(JsonElement document) =>
-        document.TryGetProperty("created_at", out var createdAt)
-        && (createdAt.ValueKind == JsonValueKind.Number
-            || (createdAt.ValueKind == JsonValueKind.String && V3UploadTime.IsNumber(createdAt.GetString()!)))
-        && ((document.TryGetProperty("date", out var date) ? Storable(date) : null) ?? Storable(createdAt)) is { } time
-            ? IsoTimestamp.FromUnixMilliseconds(time.Mills)
-            : null;
+    private static string? CreatedAtToRewrite(JsonElement document)
+    {
+        if (!document.TryGetProperty("created_at", out var createdAt)
+            || createdAt.ValueKind is not (JsonValueKind.Number or JsonValueKind.String))
+            return null;
+
+        var sent = Storable(createdAt);
+        var isText = createdAt.ValueKind == JsonValueKind.String && !V3UploadTime.IsNumber(createdAt.GetString()!);
+        var time = (document.TryGetProperty("date", out var date) ? Storable(date) : null) ?? (isText ? null : sent);
+        return time is not { Mills: var mills } || (isText && sent?.Mills == mills)
+            ? null
+            : IsoTimestamp.FromUnixMilliseconds(mills);
+    }
 
     private static (long Mills, int Offset)? Storable(JsonElement value) =>
         V3UploadTime.Read(value) is { } time && time.Mills <= LastStoredMills ? time : null;

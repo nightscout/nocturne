@@ -9,12 +9,9 @@ namespace Nocturne.Core.Contracts.Analytics;
 public interface IAnalyticsService
 {
     /// <summary>
-    /// Track an API endpoint call with anonymous usage data
+    /// Track a call to an API path (e.g., "/api/v1/entries") with anonymous usage data.
+    /// <paramref name="responseTime"/> is in milliseconds.
     /// </summary>
-    /// <param name="endpoint">API endpoint path (e.g., "/api/v1/entries")</param>
-    /// <param name="method">HTTP method (GET, POST, etc.)</param>
-    /// <param name="responseTime">Response time in milliseconds</param>
-    /// <param name="statusCode">HTTP status code</param>
     Task TrackApiCallAsync(
         string endpoint,
         string method,
@@ -24,10 +21,9 @@ public interface IAnalyticsService
     );
 
     /// <summary>
-    /// Track a page view or UI navigation event
+    /// Track a page view (e.g., "dashboard", "reports") or UI navigation event. Of
+    /// <paramref name="userAgent"/> only the device type is kept.
     /// </summary>
-    /// <param name="page">Page identifier (e.g., "dashboard", "reports")</param>
-    /// <param name="userAgent">User agent string for device type detection</param>
     Task TrackPageViewAsync(
         string page,
         string? userAgent = null,
@@ -35,11 +31,9 @@ public interface IAnalyticsService
     );
 
     /// <summary>
-    /// Track feature usage (e.g., connector activation, report generation)
+    /// Track feature usage (e.g., connector activation, report generation). <paramref name="action"/> says
+    /// what was done (e.g., "enabled", "disabled", "used"); <paramref name="metadata"/> must be anonymous.
     /// </summary>
-    /// <param name="feature">Feature name</param>
-    /// <param name="action">Action taken (e.g., "enabled", "disabled", "used")</param>
-    /// <param name="metadata">Additional anonymous metadata</param>
     Task TrackFeatureUsageAsync(
         string feature,
         string action,
@@ -48,10 +42,8 @@ public interface IAnalyticsService
     );
 
     /// <summary>
-    /// Track system events (startup, shutdown, errors)
+    /// Track system events (startup, shutdown, errors). <paramref name="message"/> must be anonymous.
     /// </summary>
-    /// <param name="message">Anonymous event message</param>
-    /// <param name="severity">Event severity level</param>
     Task TrackSystemEventAsync(
         string eventType,
         string message,

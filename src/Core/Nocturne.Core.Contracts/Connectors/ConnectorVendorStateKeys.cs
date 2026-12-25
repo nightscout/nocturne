@@ -9,4 +9,10 @@ public static class ConnectorVendorStateKeys
     /// that does not read is cleared, since the connector stores nothing while it is there.
     /// </summary>
     public const string ProfileZones = "profile-zones";
+
+    /// <summary>
+    /// The hold on a connector's scheduled sign-in after its source refused one (<c>ConnectorSignInHold</c>).
+    /// Clearing the vendor state ends it.
+    /// </summary>
+    public const string SignInHold = "sign-in-hold";
 }

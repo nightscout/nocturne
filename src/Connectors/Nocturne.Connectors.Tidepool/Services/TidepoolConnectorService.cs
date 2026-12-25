@@ -54,7 +54,7 @@ public class TidepoolConnectorService
         ResolveActiveTypes(request, config).Count > 0;
 
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TidepoolConnectorConfiguration config) =>
-        ResolveActiveTypes(request, config).SelectMany(type => WindowResumesFrom(request, ResumeOf(type)));
+        ResolveActiveTypes(request, config).Select(ResumeOf);
 
     /// <summary>Each type resumes from its own newest record, so none moves past what another has not read.</summary>
     private static ResumeKey ResumeOf(SyncDataType type) =>
@@ -62,16 +62,16 @@ public class TidepoolConnectorService
 
     private static readonly SyncDataType[] TreatmentTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake];
 
-    /// <remarks>A reset that re-pulls a treatment type looks back for it again on the next scheduled run.</remarks>
+    /// <remarks>A reset that re-pulls a type looks back for it again on the next scheduled run.</remarks>
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
-        TreatmentTypes
+        TreatmentTypes.Append(SyncDataType.Glucose)
             .SelectMany(type => new[] { TidepoolConstants.LookBackReadStamp(type), TidepoolConstants.LookBackAttemptStamp(type) }
                 .Select(stamp => KeyValuePair.Create<string, IReadOnlyCollection<SyncDataType>>(stamp, [type])))
             .ToDictionary();
 
     private Task<DateTime?> LookBackStampAsync(string stamp, CancellationToken cancellationToken) =>
         ReadStateBestEffortAsync(
-            "read when the treatments were last read again; reading them again", (DateTime?)null,
+            "read when the records were last read again; reading them again", (DateTime?)null,
             () => ResumeStampAsync(stamp, cancellationToken), cancellationToken);
 
     private Task RecordLookBackAsync(IEnumerable<string> stamps, DateTime at, CancellationToken cancellationToken) =>
@@ -92,26 +92,17 @@ public class TidepoolConnectorService
     ///     own stamps, so one that fails, or was off, says nothing about the other.
     /// </remarks>
     private async Task SyncScheduledTreatmentsAsync(
-        TreatmentSync sync, SyncRequest request, CancellationToken cancellationToken)
+        TypeSync sync, SyncRequest request, CancellationToken cancellationToken)
     {
         var now = Clock.GetUtcNow().UtcDateTime;
-        var nothingStored = FirstSyncStart(sync.Config);
         var starts = new Dictionary<SyncDataType, DateTime?>();
         var due = new List<SyncDataType>();
         var neverRead = false;
         foreach (var type in TreatmentTypes.Where(sync.ActiveTypes.Contains))
         {
             var lastRead = await LookBackStampAsync(TidepoolConstants.LookBackReadStamp(type), cancellationToken);
-
-            // A type with nothing stored has no resume point, and would be read from the first-sync start on
-            // every run. All of that was read by the time of its last look-back, so it goes on from there.
-            var start = WindowStart(request, ResumeOf(type));
-            starts[type] = lastRead is { } read && start <= nothingStored ? read - CatchUpOverlap : start;
-
-            if (!FullWalkSchedule.IsDue(lastRead, TidepoolConstants.LookBackInterval, now)
-                || !FullWalkSchedule.IsDue(
-                    await LookBackStampAsync(TidepoolConstants.LookBackAttemptStamp(type), cancellationToken),
-                    TidepoolConstants.LookBackRetryInterval, now))
+            starts[type] = TreatmentResumePoint(request, sync.Config, type, lastRead);
+            if (!await LookBackIsDueAsync(type, lastRead, now, cancellationToken))
                 continue;
             due.Add(type);
             neverRead |= lastRead is null;
@@ -142,14 +133,92 @@ public class TidepoolConnectorService
         await RecordLookBackAsync(due.Where(landed.Contains).Select(TidepoolConstants.LookBackReadStamp), now, cancellationToken);
     }
 
-    /// <summary>What every treatment read of one run works with.</summary>
-    private sealed record TreatmentSync(
+    private async Task<bool> LookBackIsDueAsync(
+        SyncDataType type, DateTime? lastRead, DateTime now, CancellationToken cancellationToken) =>
+        FullWalkSchedule.IsDue(lastRead, TidepoolConstants.LookBackInterval, now)
+        && FullWalkSchedule.IsDue(
+            await LookBackStampAsync(TidepoolConstants.LookBackAttemptStamp(type), cancellationToken),
+            TidepoolConstants.LookBackRetryInterval, now);
+
+    /// <summary>
+    ///     Where <paramref name="type"/> resumes. One with nothing stored has no point of its own, and would
+    ///     be read from the first-sync start on every run. All of that was read by the time of its last
+    ///     look-back, so it goes on from there.
+    /// </summary>
+    private DateTime? TreatmentResumePoint(
+        SyncRequest request, TidepoolConnectorConfiguration config, SyncDataType type, DateTime? lastRead)
+    {
+        var point = request.Resume.Point(type);
+        return lastRead is { } read && point <= FirstSyncStart(config) ? read - CatchUpOverlap : point;
+    }
+
+    /// <summary>Reads the treatments of a range in one window, without the gap <see cref="BaseConnectorService{TConfig}.GaplessWindowStart"/> describes.</summary>
+    private async Task SyncTreatmentRangeAsync(
+        TypeSync sync, SyncRequest request, CancellationToken cancellationToken)
+    {
+        var from = request.From;
+        if (from is not null)
+            foreach (var type in TreatmentTypes.Where(sync.ActiveTypes.Contains))
+                from = ResumeFrom(from, TreatmentResumePoint(
+                    request, sync.Config, type,
+                    await LookBackStampAsync(TidepoolConstants.LookBackReadStamp(type), cancellationToken)));
+
+        await SyncTreatmentsAsync(sync, from, from, request.To, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Reads the finger-stick readings of the look-back, as <see cref="SyncScheduledTreatmentsAsync"/>
+    ///     reads the treatments: a CGM that reports all the time moves the resume point past the readings of
+    ///     a meter or pump uploaded later. CGM readings are not read again, because 30 days of them is a
+    ///     large answer.
+    /// </summary>
+    private async Task SyncMeterLookBackAsync(
+        TypeSync sync, SyncRequest request, CancellationToken cancellationToken)
+    {
+        const SyncDataType type = SyncDataType.Glucose;
+        var now = Clock.GetUtcNow().UtcDateTime;
+        var lastRead = await LookBackStampAsync(TidepoolConstants.LookBackReadStamp(type), cancellationToken);
+        if (!await LookBackIsDueAsync(type, lastRead, now, cancellationToken))
+            return;
+
+        await RecordLookBackAsync([TidepoolConstants.LookBackAttemptStamp(type)], now, cancellationToken);
+
+        DateTime? from = now - TidepoolConstants.LookBack;
+        var to = WindowStart(request, ResumeFamily.Glucose);
+        if (from < to
+            && !await SyncGlucoseAsync(sync, TidepoolConstants.DataTypes.Smbg, from, to, cancellationToken))
+            return;
+
+        await RecordLookBackAsync([TidepoolConstants.LookBackReadStamp(type)], now, cancellationToken);
+    }
+
+    /// <summary>Reads the glucose readings of <paramref name="dataTypes"/> and publishes them.</summary>
+    /// <returns>Whether they were read and saved.</returns>
+    private async Task<bool> SyncGlucoseAsync(
+        TypeSync sync, string dataTypes, DateTime? from, DateTime? to, CancellationToken cancellationToken)
+    {
+        var (result, activeTypes, config, session) = sync;
+        var (bgValues, refusal, failure) = await FetchDataAsync<TidepoolBgValue[]>(
+            config, session, dataTypes, from, to, cancellationToken);
+        if (bgValues is null)
+        {
+            RecordFetchFailure(result, SyncDataType.Glucose, activeTypes, refusal, failure);
+            return false;
+        }
+
+        var readings = _sensorGlucoseMapper.MapBgValues(bgValues).ToList();
+        return await PublishRecordTypeAsync(result, activeTypes, readings, config, cancellationToken)
+               || readings.Count == 0;
+    }
+
+    /// <summary>What every read of one run works with.</summary>
+    private sealed record TypeSync(
         SyncResult Result, HashSet<SyncDataType> ActiveTypes, TidepoolConnectorConfiguration Config, TokenSession Session);
 
     /// <summary>Reads the boluses and foods of one window each and publishes them.</summary>
     /// <returns>The types that were read and saved.</returns>
     private async Task<HashSet<SyncDataType>> SyncTreatmentsAsync(
-        TreatmentSync sync, DateTime? bolusFrom, DateTime? foodFrom, DateTime? to, CancellationToken cancellationToken)
+        TypeSync sync, DateTime? bolusFrom, DateTime? foodFrom, DateTime? to, CancellationToken cancellationToken)
     {
         var (result, activeTypes, config, session) = sync;
         var bolusTask = FetchDataAsync<TidepoolBolus[]>(config, session, TidepoolConstants.DataTypes.Bolus, bolusFrom, to, cancellationToken);
@@ -196,25 +265,17 @@ public class TidepoolConnectorService
         if (activeTypes.Count == 0)
             return result;
 
+        var sync = new TypeSync(result, activeTypes, config, session);
+        var glucoseLanded = false;
+
         // CBG and SMBG both map to SensorGlucose.
         if (activeTypes.Contains(SyncDataType.Glucose))
         {
             try
             {
-                var (bgValues, bgRefusal, bgFailure) = await FetchDataAsync<TidepoolBgValue[]>(
-                    config, session,
-                    $"{TidepoolConstants.DataTypes.Cbg},{TidepoolConstants.DataTypes.Smbg}",
-                    WindowStart(request, ResumeFamily.Glucose), request.To, cancellationToken);
-
-                if (bgValues is null)
-                {
-                    RecordFetchFailure(result, SyncDataType.Glucose, activeTypes, bgRefusal, bgFailure);
-                }
-                else
-                {
-                    await PublishRecordTypeAsync(result, activeTypes,
-                        _sensorGlucoseMapper.MapBgValues(bgValues).ToList(), config, cancellationToken);
-                }
+                glucoseLanded = await SyncGlucoseAsync(
+                    sync, $"{TidepoolConstants.DataTypes.Cbg},{TidepoolConstants.DataTypes.Smbg}",
+                    GaplessWindowStart(request, ResumeFamily.Glucose), request.To, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -226,15 +287,26 @@ public class TidepoolConnectorService
         {
             try
             {
-                var treatments = new TreatmentSync(result, activeTypes, config, session);
-                if (request.Resume.Scheduled)
-                    await SyncScheduledTreatmentsAsync(treatments, request, cancellationToken);
-                else
-                    await SyncTreatmentsAsync(treatments, request.From, request.From, request.To, cancellationToken);
+                await (request.Resume.Scheduled
+                    ? SyncScheduledTreatmentsAsync(sync, request, cancellationToken)
+                    : SyncTreatmentRangeAsync(sync, request, cancellationToken));
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Treatments", ex);
+            }
+        }
+
+        // After the treatments, so a look-back that is slow or fails holds back no new dose.
+        if (glucoseLanded && request.Resume.Scheduled)
+        {
+            try
+            {
+                await SyncMeterLookBackAsync(sync, request, cancellationToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            {
+                RecordTypeSyncError(result, "Glucose", ex);
             }
         }
 

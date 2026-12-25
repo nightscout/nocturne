@@ -23,9 +23,10 @@ namespace Nocturne.Core.Models;
 /// values that differ from a document that leaves them out. <c>location</c> and <c>arrow</c> are read
 /// only when one is sent, and <see cref="Treatment.UnreadDoses"/> only when there is one, so the fingerprints rows
 /// keep of treatments without them still match.
-/// <c>programmed</c> and <c>unabsorbed</c> are sent and not read, so an upstream edit of them alone is taken for an
-/// echo. Reading them would take a pulled document that holds one for edited where the row keeps the fingerprint
-/// of that document from before they were read.
+/// A treatment's has a second part for the fields it only keeps (<see cref="KeptFieldsFingerprint"/>).
+/// The <c>isCalibration</c> and <c>sensorMgdlAtPairing</c> of an entry are sent and not read, so an upstream edit of
+/// them alone is taken for an echo. Reading them would take a pulled document that holds one for edited where the row
+/// keeps the fingerprint of that document from before they were read.
 /// </remarks>
 public static class WriteBackFingerprint
 {
@@ -66,7 +67,7 @@ public static class WriteBackFingerprint
         if (treatment.UnreadDoses != UnreadDoses.None)
             fields = [.. fields, $"unread {treatment.UnreadDoses}"];
 
-        return Hash(fields);
+        return KeptFieldsFingerprint.Append(Hash(fields), treatment);
     }
 
     /// <summary>
@@ -139,7 +140,7 @@ public static class WriteBackFingerprint
         new(StringComparer.Ordinal) { "identifier", "srvModified", "srvCreated", "sysTime", "isValid" };
 
     /// <summary>A JSON value with its numbers in one spelling and its objects in key order; null for a null.</summary>
-    private static string? Canonical(JsonNode? node) => node switch
+    internal static string? Canonical(JsonNode? node) => node switch
     {
         null => null,
         JsonObject properties => "{" + string.Join(',', properties
@@ -185,6 +186,12 @@ public static class WriteBackFingerprint
     /// </summary>
     public static bool SendAccepted(string? stored) =>
         stored is not null && !stored.StartsWith(NoSendAccepted, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Stands among the documents of a send for the half of its record that was not sent, so the send reads as one of
+    /// two halves (<see cref="Sends"/>) and a pull does not take the other half out for want of it.
+    /// </summary>
+    public const string UnsentHalf = "-";
 
     private const char SendSeparator = ';';
     private const char DocumentSeparator = ' ';
@@ -369,7 +376,7 @@ public static class WriteBackFingerprint
         /// <summary>Whether a send it keeps, current or earlier, went as the document of <paramref name="fingerprint"/>.</summary>
         public bool Holds(string fingerprint) =>
             Current.Concat(Earlier.Select(e => e.Send))
-                .Any(send => send.Split(DocumentSeparator).Contains(fingerprint, StringComparer.Ordinal));
+                .Any(send => send.Split(DocumentSeparator).Any(kept => KeptFieldsFingerprint.Names(kept, fingerprint)));
 
         private static bool TryReadSecond(string text, out long second) =>
             long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out second);

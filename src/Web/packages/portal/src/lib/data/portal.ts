@@ -183,7 +183,10 @@ const githubRepoSchema = z.object({
 export type GitHubContributor = z.infer<typeof githubContributorSchema>;
 
 // Fetch releases from GitHub
-export async function getChangelog(options?: { page?: number; per_page?: number }): Promise<ChangelogRelease[]> {
+export async function getChangelog(options?: {
+  page?: number;
+  per_page?: number;
+}): Promise<ChangelogRelease[]> {
   const page = options?.page ?? 1;
   const per_page = options?.per_page ?? 30;
   const cacheKey = `changelog-page-${page}-${per_page}`;
@@ -219,21 +222,20 @@ export async function getCommunityData(): Promise<CommunityData> {
     return cached;
   }
 
-  const [repoResponse, contributorsResponse, releasesResponse] =
-    await Promise.all([
-      fetch(`${GITHUB_API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}`, {
-        headers,
-        signal: AbortSignal.timeout(10000),
-      }),
-      fetch(
-        `${GITHUB_API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contributors?per_page=100`,
-        { headers, signal: AbortSignal.timeout(10000) }
-      ),
-      fetch(
-        `${GITHUB_API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=1`,
-        { headers, signal: AbortSignal.timeout(10000) }
-      ),
-    ]);
+  const [repoResponse, contributorsResponse, releasesResponse] = await Promise.all([
+    fetch(`${GITHUB_API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}`, {
+      headers,
+      signal: AbortSignal.timeout(10000),
+    }),
+    fetch(`${GITHUB_API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contributors?per_page=100`, {
+      headers,
+      signal: AbortSignal.timeout(10000),
+    }),
+    fetch(`${GITHUB_API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=1`, {
+      headers,
+      signal: AbortSignal.timeout(10000),
+    }),
+  ]);
 
   if (!repoResponse.ok || !contributorsResponse.ok) {
     throw new Error(
@@ -248,9 +250,7 @@ export async function getCommunityData(): Promise<CommunityData> {
 
   let latestRelease: string | null = null;
   if (releasesResponse.ok) {
-    const releases = z
-      .array(githubReleaseSchema)
-      .parse(await releasesResponse.json());
+    const releases = z.array(githubReleaseSchema).parse(await releasesResponse.json());
     const published = releases.find((r) => !r.draft);
     latestRelease = published?.tag_name ?? null;
   }

@@ -7,12 +7,9 @@ namespace Nocturne.API.Attributes;
 /// <remarks>
 /// Applied to v1/v2/v3 controller actions to record the original Nightscout endpoint path.
 /// Used alongside <see cref="Middleware.JsonExtensionMiddleware"/> which strips <c>.json</c>
-/// extensions from incoming requests to match these routes. The
-/// <see cref="Middleware.CompatibilityProxyMiddleware"/> can then compare Nocturne's response
-/// against the upstream Nightscout instance for marked endpoints.
+/// extensions from incoming requests to match these routes.
 /// </remarks>
 /// <seealso cref="Middleware.JsonExtensionMiddleware"/>
-/// <seealso cref="Middleware.CompatibilityProxyMiddleware"/>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 public class NightscoutEndpointAttribute : Attribute
 {

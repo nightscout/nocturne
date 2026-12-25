@@ -1,5 +1,6 @@
 using Nocturne.API.Models.OAuth;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Relay;
 
@@ -22,10 +23,10 @@ public static class RelaySignInErrors
         "plan_ended" => AuthErrorCode.RelayPlanEnded,
         "idp_unavailable" or "rate_limited" => AuthErrorCode.RelayUnavailable,
         "upstream_denied" => AuthErrorCode.RelayDenied,
-        _ => error switch
+        _ => EnumWireNames<OAuthErrorCode>.Parse(error) switch
         {
-            "temporarily_unavailable" or "server_error" => AuthErrorCode.RelayUnavailable,
-            "access_denied" => AuthErrorCode.RelayDenied,
+            OAuthErrorCode.TemporarilyUnavailable or OAuthErrorCode.ServerError => AuthErrorCode.RelayUnavailable,
+            OAuthErrorCode.AccessDenied => AuthErrorCode.RelayDenied,
             _ => AuthErrorCode.RelayError,
         },
     };

@@ -14,12 +14,16 @@ public class IobCobSeriesWindowTests
     private static readonly IobCobSeriesWindow Window = new(FirstTick, LastTick, 5 * Minute);
 
     [Fact]
-    public void BolusesAndCarbs_AreReadFromEightHoursBeforeTheFirstTick() =>
-        Window.InsulinReadStart.Should().Be(FirstTick - 8 * Hour);
+    public void Boluses_AreReadFromADayBeforeTheFirstTick() =>
+        Window.InsulinReadStart.Should().Be(FirstTick - 24 * Hour);
+
+    [Fact]
+    public void Carbs_AreReadFromEightHoursBeforeTheFirstTick() =>
+        Window.CarbReadStart.Should().Be(FirstTick - 8 * Hour);
 
     [Fact]
     public void TempBasals_AreReadFromADayBeforeTheInsulinLookBack() =>
-        Window.TempBasalReadStart.Should().Be(FirstTick - 32 * Hour);
+        Window.TempBasalReadStart.Should().Be(FirstTick - 48 * Hour);
 
     [Fact]
     public void Treatments_AreReadToTheLastTick() =>
@@ -47,11 +51,14 @@ public class IobCobSeriesWindowTests
 
     [Fact]
     public void TheTherapyTimelineAndOverrides_StartAtTheInsulinLookBack() =>
-        Window.TherapyStart.Should().Be(FirstTick - 8 * Hour);
+        Window.TherapyStart.Should().Be(FirstTick - 24 * Hour);
 
     [Fact]
-    public void TheTherapyTimeline_EndsJustPastTheLastTick() =>
-        Window.TimelineEnd.Should().Be(LastTick + 1);
+    public void TheTherapyTimeline_EndsEightHoursPastTheLastTick_AndTheScheduledBasalJustPastIt()
+    {
+        Window.TimelineEnd.Should().Be(LastTick + 1 + 8 * Hour);
+        Window.ScheduleEnd.Should().Be(LastTick + 1);
+    }
 
     [Fact]
     public void Overrides_AreReadToTheLastTick() =>

@@ -217,6 +217,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("active_pump_modes_unknown")] public bool? ActivePumpModesUnknown { get; init; }
     [JsonPropertyName("active_state_spans")] public List<ScenarioStateSpan>? ActiveStateSpans { get; init; }
     [JsonPropertyName("active_state_spans_unknown")] public List<ScenarioStateSpanKey>? ActiveStateSpansUnknown { get; init; }
+    [JsonPropertyName("overrun_state_spans")] public List<ScenarioStateSpanKey>? OverrunStateSpans { get; init; }
     [JsonPropertyName("active_trackers")] public List<ScenarioTrackerReference>? ActiveTrackers { get; init; }
     [JsonPropertyName("active_trackers_unknown")] public bool? ActiveTrackersUnknown { get; init; }
     [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
@@ -272,7 +273,7 @@ public sealed record ScenarioPumpMode(
     [property: JsonPropertyName("mode")] string Mode,
     [property: JsonPropertyName("started_at")] DateTime StartedAt);
 
-/// <summary>As <see cref="ScenarioStateSpan"/>, with no span: a null state covers its category.</summary>
+/// <summary>As <see cref="ScenarioStateSpan"/>, with no span: a key that has no answer.</summary>
 public sealed record ScenarioStateSpanKey(
     [property: JsonPropertyName("category")] string Category,
     [property: JsonPropertyName("state")] string? State = null);

@@ -232,6 +232,16 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 extras = await _extrasRepo.GetByGuidRangeAsync(low, high, ct);
         }
 
+        // Or from a UUID its uploader chose for it.
+        if (aps == null && pump == null && uploader == null && extras == null)
+        {
+            aps = await _apsRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
+            if (aps == null)
+                pump = await _pumpRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
+            if (aps == null && pump == null)
+                uploader = await _uploaderRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
+        }
+
         if (aps == null && pump == null && uploader == null && extras == null)
             return null;
 
@@ -358,6 +368,9 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             {
                 ProjectOpenApsData(ds, aps, logger);
             }
+
+            if (!string.IsNullOrEmpty(aps.OverrideJson))
+                ds.Override = DeserializeOrNull<OverrideStatus>(aps.OverrideJson, logger);
         }
 
         // Project pump data
@@ -427,9 +440,6 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 RecommendedBolus = aps.RecommendedBolus,
             };
         }
-
-        if (!string.IsNullOrEmpty(aps.OverrideJson))
-            ds.Override = DeserializeOrNull<OverrideStatus>(aps.OverrideJson, logger);
     }
 
     private static void ProjectOpenApsData(DeviceStatus ds, ApsSnapshot aps, ILogger? logger = null)

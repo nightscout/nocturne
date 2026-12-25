@@ -1,17 +1,12 @@
 import { describe, it, expect } from "vitest";
-import {
-  encodeActionValue,
-  decodeActionValue,
-  encodeTenantKey,
-} from "./action-value.js";
+import { encodeActionValue, decodeActionValue, encodeTenantKey } from "./action-value.js";
 
 const TENANT = "018f2a1b-3c4d-7000-8000-a1b2c3d4e5f6";
 const EXCURSION = "33333333-3333-3333-3333-333333333333";
 
 /**
- * UUIDv7 ids minted in the same millisecond: identical for their leading 48
- * timestamp bits, and — the pair below — for their trailing three bytes too.
- * Only rand_b in between tells them apart.
+ * UUIDv7 ids minted in the same millisecond: identical for their leading 48 timestamp bits, and —
+ * the pair below — for their trailing three bytes too. Only rand_b in between tells them apart.
  */
 const SAME_MS_A = "018f2a1b-3c4d-7000-8000-aaaa00000001";
 const SAME_MS_B = "018f2a1b-3c4d-7000-8000-bbbb00000001";
@@ -92,7 +87,7 @@ describe("card button values", () => {
         excursionId: null,
         unreadableExcursion: true,
       });
-    },
+    }
   );
 
   it("addresses only a tenant when the value carries no separator", () => {

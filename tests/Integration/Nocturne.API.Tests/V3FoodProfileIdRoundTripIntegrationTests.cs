@@ -106,7 +106,8 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
         (await ResultAsync(read)).GetProperty("identifier").GetString().Should().Be(identifier);
 
         var put = await client.PutAsJsonAsync(
-            $"/api/v3/food/{id}", new { date = Now, type = "food", name = "Apple", carbs = 25 });
+            $"/api/v3/food/{id}",
+            new { date = listed.TryGetProperty("date", out var date) ? date.GetInt64() : Now, type = "food", name = "Apple", carbs = 25 });
         await AssertReplacedAsync(put);
         var replaced = (await ListAsync(client, "food")).Should().ContainSingle().Subject;
         replaced.GetProperty("identifier").GetString().Should().Be(identifier);
@@ -262,8 +263,8 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
     {
         var data = new TheoryData<Seed, Address>();
         foreach (var seed in Enum.GetValues<Seed>())
-        foreach (var address in Enum.GetValues<Address>())
-            data.Add(seed, address);
+            foreach (var address in Enum.GetValues<Address>())
+                data.Add(seed, address);
         return data;
     }
 
@@ -271,8 +272,8 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
     {
         var data = new TheoryData<Seed, Address>();
         foreach (var seed in new[] { Seed.LegacyId, Seed.UuidKeyed, Seed.V3Created })
-        foreach (var address in Enum.GetValues<Address>())
-            data.Add(seed, address);
+            foreach (var address in Enum.GetValues<Address>())
+                data.Add(seed, address);
         return data;
     }
 }

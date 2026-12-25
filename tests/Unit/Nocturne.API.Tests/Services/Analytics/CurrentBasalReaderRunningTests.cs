@@ -71,6 +71,19 @@ public class CurrentBasalReaderRunningTests
         await NothingRunsAsync(unknown: false);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cancel_long_after_the_longest_run_leaves_nothing_unknown(bool suspended)
+    {
+        var cancel = Temp(40, 40, rate: 0);
+        if (suspended)
+            SuspendedFrom(80);
+        PumpDeliveryStores.HoldTempBasals(_temps, suspended ? [cancel] : [Temp(80), cancel]);
+
+        await NothingRunsAsync(unknown: false);
+    }
+
     [Fact]
     public async Task A_temp_basal_with_an_end_of_its_own_24_hours_on_leaves_nothing_unknown()
     {

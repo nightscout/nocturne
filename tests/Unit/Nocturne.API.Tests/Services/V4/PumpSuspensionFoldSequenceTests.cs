@@ -175,18 +175,8 @@ public class PumpSuspensionFoldSequenceTests
     [InlineData("0 S0 | 100 S1540 | 120 R10 S20 R20", "0-10 20-20 1540-open")]
     [InlineData("58 S0 R60 | 59 S30 R30", "0-30 30-60")]
     public async Task ASuspendAndResumeAtOneInstant_ResumeFirstOnlyWhenTheEndAroundThemHasHappened(
-        string arrivals, string expected)
-    {
-        using var pump = new Pump(Source.Treatments);
-
-        foreach (var arrival in arrivals.Split(" | "))
-        {
-            var events = arrival.IndexOf(' ');
-            await pump.ArriveAsync(int.Parse(arrival[..events]), arrival[(events + 1)..]);
-        }
-
-        Text(await pump.SuspensionsAsync()).Should().Be(expected);
-    }
+        string arrivals, string expected) =>
+        Text(await SpansOfAsync(arrivals)).Should().Be(expected);
 
     /// <summary>
     /// An upload that sends a suspend again whose span a person deleted (<c>DEL</c>). The span stays deleted, and the
@@ -366,6 +356,68 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
+    /// Suspends and resumes that come after a suspend was moved past an ended suspension, or inside a cut that opened
+    /// a stored suspend again. The suspended time is that of the records in date order, where a resume dated a day ahead
+    /// counts at its arrival.
+    /// </summary>
+    [Theory]
+    [InlineData("150 S30 R90 | 160 S110 R110 | 180 S60", "30-90 110-110")]
+    [InlineData("150 R50 S10 R60 | 160 S90 | 170 S60 | 180 S20", "10-50 60-open")]
+    [InlineData("150 S20 R80 | 160 S50 R100 | 170 S0 S80 | 180 R10 S70", "0-10 20-100")]
+    [InlineData("140 S10 R60 | 150 S30 R80 | 180 R20 S50", "10-20 30-60")]
+    [InlineData("140 S20 R50 | 160 S45 R2880 | 170 S60", "20-50 60-160")]
+    [InlineData("140 S10 R90 | 150 S60 S120 R110 | 160 S100", "10-90 100-110 120-open")]
+    public async Task ALateSuspendOrResume_RunsNoSuspensionPastTheResumeAfterIt(string arrivals, string expected) =>
+        Text(Joined(await SpansOfAsync(arrivals))).Should().Be(expected);
+
+    /// <summary>
+    /// Statuses (<c>s</c> suspended, <c>r</c> delivering, <c>u</c> not said) beside treatments, some from a pump whose
+    /// clock (<c>@</c>) was ahead or behind. A suspension dated ahead leaves the one of the next suspended status its
+    /// time, though the time before that status is lost. In these histories a clock that is behind neither loses a suspension nor lets
+    /// one run on, and a status that does not say hides none that does.
+    /// </summary>
+    [Theory]
+    [InlineData("1 s0 | 31 r30 | 41 S1440 | 42 r30", "0-30 1440-open")]
+    [InlineData("1 s0@180 | 41 r40 | 62 s10", "10-40 180-180")]
+    [InlineData("1 s0@180 | 11 s10 | 41 r40", "10-40 180-180")]
+    [InlineData("1 r0 | 61 s60 | 71 r70 | 81 s60@50", "60-70")]
+    [InlineData("11 s10@80 | 21 r20 | 100 s30", "30-open 80-80")]
+    [InlineData("1 r-5 | 11 r10@-50 | 31 s30 | 42 s0", "0-10 30-open")]
+    [InlineData("11 s10 | 51 s50 | 121 r20 s90 r120", "10-20 50-120")]
+    [InlineData("31 s0 u30 | 81 r50 u80", "0-50")]
+    [InlineData("21 u10 r20 | 22 s0", "0-20")]
+    [InlineData("51 u5 r50 | 60 s0 s3", "0-50")]
+    [InlineData("1 s0 | 71 u70 | 1451 u1450 | 1501 u10 u1500", "0-10")]
+    [InlineData("1 s0 | 2881 u2880 | 2882 S1500 | 2886 s2885", "0-1440 1500-open")]
+    public async Task StatusesBesideTreatments_AndAPumpClockThatIsWrong_GiveTheseSpans(string arrivals, string expected) =>
+        Text(await SpansOfAsync(arrivals)).Should().Be(expected);
+
+    /// <summary>
+    /// Only the suspension of a status expires. A delivering status ends a treatment's only when the status before it that
+    /// says reports the pump suspended.
+    /// </summary>
+    [Fact]
+    public async Task ATreatmentsSuspension_DoesNotExpire()
+    {
+        var spans = await SpansOfAsync("1 r0 | 11 S10 | 16 u15 | 1451 u1450 | 1452 r1451");
+
+        Text(spans).Should().Be("10-open");
+    }
+
+    private static async Task<IReadOnlyList<(int Start, int? End)>> SpansOfAsync(string arrivals)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var arrival in arrivals.Split(" | "))
+        {
+            var events = arrival.IndexOf(' ');
+            await pump.ArriveAsync(int.Parse(arrival[..events]), arrival[(events + 1)..]);
+        }
+
+        return await pump.SuspensionsAsync();
+    }
+
+    /// <summary>
     /// A late resume cuts a suspension that covered two stored suspends. The first opens the rest of it, and the
     /// second adds nothing to that.
     /// </summary>
@@ -469,7 +521,10 @@ public class PumpSuspensionFoldSequenceTests
         return joined;
     }
 
-    /// <summary>One pump whose suspends (<c>S</c>) and resumes (<c>R</c>), each at a minute, one source reports.</summary>
+    /// <summary>
+    /// One pump whose suspends (<c>S</c>) and resumes (<c>R</c>), each at a minute, one source reports. An event in lower
+    /// case is a status whatever the source, with <c>@</c> the minute its pump clock showed.
+    /// </summary>
     private sealed class Pump : IDisposable
     {
         private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
@@ -514,10 +569,11 @@ public class PumpSuspensionFoldSequenceTests
         {
             _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(arrived)));
             var events = upload.Split(' ');
-            if (_source == Source.Treatments)
-                await _uploadTreatments([.. events.Select(TreatmentOf)]);
-            else
-                await _uploadStatuses([.. events.Select(StatusOf)]);
+            var bySource = events.ToLookup(e => _source == Source.Treatments && char.IsUpper(e[0]) ? Source.Treatments : Source.Statuses);
+            if (bySource.Contains(Source.Treatments))
+                await _uploadTreatments([.. bySource[Source.Treatments].Select(TreatmentOf)]);
+            if (bySource.Contains(Source.Statuses))
+                await _uploadStatuses([.. bySource[Source.Statuses].Select(StatusOf)]);
         }
 
         private static Treatment TreatmentOf(string pumpEvent) => new()
@@ -532,13 +588,17 @@ public class PumpSuspensionFoldSequenceTests
             Id = pumpEvent,
             Mills = MillsOf(pumpEvent),
             Device = "openaps://test",
-            Pump = new PumpStatus { Status = new PumpStatusDetails { Suspended = IsSuspend(pumpEvent) } },
+            Pump = new PumpStatus
+            {
+                Clock = pumpEvent.Split('@') is [_, var shown] ? T.AddMinutes(int.Parse(shown)).ToString("o") : null,
+                Status = new PumpStatusDetails { Suspended = pumpEvent[0] == 'u' ? null : IsSuspend(pumpEvent) },
+            },
         };
 
-        private static bool IsSuspend(string pumpEvent) => pumpEvent[0] == 'S';
+        private static bool IsSuspend(string pumpEvent) => char.ToUpperInvariant(pumpEvent[0]) == 'S';
 
         private static long MillsOf(string pumpEvent) =>
-            new DateTimeOffset(T.AddMinutes(int.Parse(pumpEvent[1..]))).ToUnixTimeMilliseconds();
+            new DateTimeOffset(T.AddMinutes(int.Parse(pumpEvent[1..].Split('@')[0]))).ToUnixTimeMilliseconds();
 
         /// <summary>Stores an open suspension as another writer does.</summary>
         public async Task StoreOtherSuspensionAsync(string id, int arrived, int start)

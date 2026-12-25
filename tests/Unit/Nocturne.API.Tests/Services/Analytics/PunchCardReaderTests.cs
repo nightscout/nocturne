@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Mocks;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -45,7 +46,7 @@ public class PunchCardReaderTests
             .ReturnsAsync([new CarbIntake { Timestamp = Window.Start.AddHours(8), Carbs = 45 }]);
     }
 
-    private PunchCardReader ReaderOver(Mock<IBasalSegmentService> schedule) =>
+    private PunchCardReader ReaderOver(Mock<IBasalSegmentService> schedule, TimeProvider? time = null) =>
         new(
             _glucose.Object,
             _carbs.Object,
@@ -55,13 +56,33 @@ public class PunchCardReaderTests
                 _tempBasals.Object,
                 _injections.Object,
                 MockStateSpans.Empty().Object,
+                Mock.Of<IPumpSnapshotRepository>(),
                 schedule.Object,
                 _statistics,
                 new CategoryReadContext(),
-                TimeProvider.System),
+                time ?? TimeProvider.System),
             _spans.Object,
             _statistics,
-            TimeProvider.System);
+            time ?? TimeProvider.System);
+
+    /// <summary>A person on a pump with no basal schedule, read on the second day of the card.</summary>
+    [Fact]
+    public async Task ReadAsync_TheMonthsHoursWithoutASchedule_AreThoseOfTheDaysItsTddCovers()
+    {
+        var range = StatisticsService.PunchCardRange(Day, Day.AddDays(1), Zone);
+        _glucose
+            .Setup(r => r.GetForAnalyticsAsync(
+                range.StartUtc, range.EndUtc, null, null, int.MaxValue, 0, false, null, null, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync([new SensorGlucose { Timestamp = Window.Start.AddHours(8), Mgdl = 110 }]);
+        ServeTemps(Temp(-2, -1, 1.0), Temp(8, 10, 2.0));
+
+        var read = await ReaderOver(MockBasalSegments.None(), new FakeTimeProvider(new DateTimeOffset(Window.End.AddHours(6))))
+            .ReadAsync(Day, Day.AddDays(1), Zone, treatments: true, schedule: true, excludedDays: false, CancellationToken.None);
+
+        var month = read.Card.Months.Should().ContainSingle().Subject;
+        month.Days.Select(d => d.BasalScheduleMissingHours).Should().Equal(22, 6);
+        month.Summary!.BasalScheduleMissingHours.Should().Be(22, "today is in neither");
+    }
 
     private static TempBasal Temp(double fromHours, double toHours, double rate, double? scheduledRate = 1.0) => new()
     {
