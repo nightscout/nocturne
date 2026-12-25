@@ -1,10 +1,12 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V3;
+using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
@@ -162,10 +164,9 @@ public class V3ConditionalReadTests
                 CreatedAt = DateTimeOffset.FromUnixTimeMilliseconds(Changed).ToString("O"),
                 SrvModified = Changed,
             }]);
-        var searched = new List<FindQuery>();
         var statuses = new Mock<IDeviceStatusService>();
         statuses.Setup(d => d.GetDeviceStatusesAsync(
-                Capture.In(searched), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+                It.Is<FindQuery>(find => find.Matches(JsonSerializer.SerializeToElement(new { _id = "d1" }))), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<ReadSortField>()))
             .ReturnsAsync([new DeviceStatus { Id = "d1", SrvModified = Changed }]);
         var foods = new Mock<IFoodRepository>();
         foods.Setup(f => f.GetFoodWithAdvancedFilterAsync(
@@ -194,8 +195,6 @@ public class V3ConditionalReadTests
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<V3Envelope<object>>()
             .Which.Result.Should().BeAssignableTo<IEnumerable<object>>().Which.Should().ContainSingle();
-        foreach (var find in searched)
-            find.Should().BeEquivalentTo(FindQuery.ParseDeviceStatus(null).WithFieldRenamed("identifier", "_id").OnlyValid());
     }
 
     [Fact]

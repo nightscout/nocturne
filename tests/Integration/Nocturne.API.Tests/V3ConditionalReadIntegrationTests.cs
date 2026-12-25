@@ -149,8 +149,8 @@ public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture
             })).IsSuccessStatusCode.Should().BeTrue();
         var path = $"/api/v3/{collection}?limit=5";
         var whole = await client.GetAsync(path);
-        var documents = (await ResultAsync(whole)).GetRawText();
-        (await ResultAsync(whole)).GetArrayLength().Should().BeGreaterThan(0);
+        var documents = await ResultAsync(whole);
+        documents.GetArrayLength().Should().BeGreaterThan(0);
 
         var conditions = new List<string> { "if-modified-since=2100-01-01T00:00:00Z" };
         if (whole.Headers.ETag is { } etag)
@@ -160,7 +160,7 @@ public class V3ConditionalReadIntegrationTests(ApiIntegrationTestFixture fixture
             var response = await ReadAsync(client, $"{path}&{condition}", DateTimeOffset.UtcNow.AddYears(1));
 
             response.StatusCode.Should().Be(HttpStatusCode.OK, condition);
-            (await ResultAsync(response)).GetRawText().Should().Be(documents, condition);
+            (await ResultAsync(response)).GetRawText().Should().Be(documents.GetRawText(), condition);
         }
     }
 
