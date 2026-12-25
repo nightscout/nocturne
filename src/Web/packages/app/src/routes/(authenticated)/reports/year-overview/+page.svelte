@@ -341,10 +341,11 @@
   let excludedTime = $state<ExcludedTimeNotice>();
 
   setReportPrintMeta(() => {
-    if (sortedYears.length === 0) return {};
+    if (sortedYears.length === 0) return { orientation: "landscape" };
     const first = sortedYears.at(-1);
     const last = sortedYears[0];
     return {
+      orientation: "landscape",
       period: { label: first === last ? `${last}` : `${first} – ${last}` },
     };
   });
@@ -618,8 +619,8 @@
       sortedYears.some((year) => !yearData.has(year) || !griTimelineData.has(year))
     }
       <p class="hidden print:block">
-        This overview is incomplete. Use the report's Print button to load all years before
-        printing.
+        This overview is incomplete. Select “Print or save PDF” in the report's menu to load all
+        years before printing.
       </p>
     {/if}
     <!-- Header / interactive filters — hidden on print -->
@@ -719,7 +720,7 @@
 
           {@const griPeriods = griTimelineData.get(year) ?? []}
           {#if griPeriods.length > 1}
-            <div class="@container mt-4 border-t border-border pt-4">
+            <div class="@container mt-4 break-inside-avoid border-t border-border pt-4">
               <VisibleChart
                 label={`${year} monthly GRI chart`}
                 eager={yearIndex === 0}
