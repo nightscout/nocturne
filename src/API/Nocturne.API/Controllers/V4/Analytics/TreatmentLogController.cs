@@ -6,6 +6,7 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
@@ -31,7 +32,8 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [ClientPropertyName("treatmentLog")]
 public class TreatmentLogController(
     TreatmentRecordsReader reader,
-    IStatisticsService statisticsService) : ControllerBase
+    IStatisticsService statisticsService,
+    IDeletedTreatmentsReader deletedTreatments) : ControllerBase
 {
     /// <summary>Records read per kind: <see cref="TreatmentRecordsReader.RecordLimit"/>.</summary>
     public const int RecordLimit = TreatmentRecordsReader.RecordLimit;
@@ -104,4 +106,40 @@ public class TreatmentLogController(
                 : null,
         });
     }
+
+    /// <summary>
+    /// The treatment records that people and apps deleted, latest delete first, with who deleted each when that is
+    /// known. Temporary basals are included. Records that Nocturne or a connector removed are left out.
+    /// </summary>
+    /// <param name="kind">The kind to list, or every kind when it is left out.</param>
+    /// <param name="limit">Records to return, of all kinds together.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// A kind is listed only for a caller who may write it, since only that caller can restore a record and a read-only
+    /// credential must not list what was deleted (<see cref="V4CrudControllerBase{TModel,TCreateRequest,TUpdateRequest,TRepository}.ListDeleted"/>).
+    /// </remarks>
+    [HttpGet("deleted")]
+    [RemoteQuery]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(DeletedTreatmentsPage), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<DeletedTreatmentsPage>> GetDeleted(
+        [FromQuery] TreatmentRecordKind? kind = null,
+        [FromQuery] int limit = 50,
+        CancellationToken ct = default)
+    {
+        limit = V4ReadLimits.ClampLimit(limit);
+        TreatmentRecordKind[] asked = kind is { } one ? [one] : Enum.GetValues<TreatmentRecordKind>();
+        var granted = HttpContext.GetGrantedScopes();
+        var writable = asked.Where(k => Scope.Satisfies(granted, TreatmentRecordsReader.WriteScopeOf(k))).ToList();
+        if (writable.Count == 0)
+            return this.ForbiddenForScope(TreatmentRecordsReader.WriteScopeOf(asked[0]));
+
+        var latest = await deletedTreatments.GetLatestAsync(writable, limit + 1, ct);
+        return Ok(new DeletedTreatmentsPage([.. latest.Take(limit)], latest.Count > limit));
+    }
 }
+
+/// <param name="Records">The latest deletes, latest first.</param>
+/// <param name="HasMore">Whether a larger limit returns older deletes.</param>
+public sealed record DeletedTreatmentsPage(IReadOnlyList<DeletedTreatment> Records, bool HasMore);
