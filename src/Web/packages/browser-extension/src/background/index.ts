@@ -7,8 +7,10 @@ import {
   readSettings,
   writeDisplay,
 } from "../lib/settings";
+import { serverTime } from "@nocturne/app/stores/server-clock.svelte";
 import { singleFlightWithRerun } from "@nocturne/app/utils/single-flight";
 import { REFRESH_MESSAGE } from "../lib/messages";
+import { readSummary } from "../lib/summary";
 import { NOTIFICATION_FEATURES } from "../lib/target";
 import * as notifier from "./notifier";
 import { ensureRealtime, stopRealtime, type RealtimeHandlers } from "./realtime";
@@ -66,8 +68,8 @@ async function refreshReading(): Promise<void> {
     await writeDisplay(displayFrom(preferences.preferences));
     displayReadAt = Date.now();
   }
-  const summary = await api.summary.getSummary(0, false);
-  await showReading(summary, await readDisplay(), await readSettings());
+  const summary = await readSummary(api);
+  await showReading(summary, await readDisplay(), await readSettings(), serverTime(Date.now()));
 }
 
 async function readAndReconcile(): Promise<void> {

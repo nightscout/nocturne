@@ -180,6 +180,28 @@ public class WidgetSummaryServiceStatusTests
         summary.History.Should().ContainSingle().Which.Status.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task ANewestReadingWithoutAValue_isNoCurrentReading(int hours)
+    {
+        var summary = await NewService(Reading(0, minutesAgo: 1), Reading(110, minutesAgo: 6)).GetSummaryAsync(hours);
+
+        summary.Current.Should().BeNull("an older reading is not the current one, and 0 would show as a low");
+        summary.History.Select(r => r.Sgv).Should().Equal(hours == 0 ? [] : [110]);
+        summary.StaleAfterMills.Should().BePositive();
+    }
+
+    [Fact]
+    public async Task History_leavesOutReadingsWithoutAValue()
+    {
+        var summary = await NewService(Reading(120, minutesAgo: 1), Reading(0, minutesAgo: 6), Reading(110, minutesAgo: 11))
+            .GetSummaryAsync(hours: 1);
+
+        summary.Current!.Sgv.Should().Be(120);
+        summary.History.Select(r => r.Sgv).Should().Equal(110);
+    }
+
     [Fact]
     public async Task History_ofAOneMinuteSensor_coversEveryHourAskedFor()
     {

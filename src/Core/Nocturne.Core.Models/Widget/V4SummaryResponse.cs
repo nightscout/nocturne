@@ -9,15 +9,15 @@ namespace Nocturne.Core.Models.Widget;
 public class V4SummaryResponse
 {
     /// <summary>
-    /// Current (most recent) glucose reading.
-    /// Null if no recent reading is available.
+    /// Current (most recent) glucose reading, however old it is. Null when there is none, and when the most recent
+    /// one has no value.
     /// </summary>
     [JsonPropertyName("current")]
     public V4GlucoseReading? Current { get; set; }
 
     /// <summary>
     /// Historical glucose readings for trend display.
-    /// Ordered from oldest to newest.
+    /// Ordered from oldest to newest, without readings that have no value.
     /// </summary>
     [JsonPropertyName("history")]
     public List<V4GlucoseReading> History { get; set; } = [];

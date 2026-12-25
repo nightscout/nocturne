@@ -343,6 +343,19 @@ describe("a person's row", () => {
     }
   });
 
+  it("states the age of the pump values by the server's clock on a device that is 15 minutes fast", async () => {
+    const asked = Date.now();
+    readServerClock(asked - 15 * 60_000, asked);
+    try {
+      const devices = { reservoirUnits: 120, snapshotAt: minutesAgo(20) };
+      await renderRoster([makePerson({ devices })], { columns: [PeopleColumn.Reservoir] });
+
+      await expect.element(page.getByTestId("pump-age")).toMatchTextContent(/^\s*5\s*m/);
+    } finally {
+      readServerClock(Date.now(), Date.now());
+    }
+  });
+
   it("states the age of a reading that is not current beside its value", async () => {
     await renderOne({ status: GlucoseStatus.Stale, lastReadingAt: minutesAgo(32) });
 

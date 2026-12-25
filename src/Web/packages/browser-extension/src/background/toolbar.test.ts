@@ -52,7 +52,8 @@ describe("the toolbar icon", () => {
     await showReading(
       { ...summary, current: { ...summary.current, outsideSensorRange } },
       display,
-      settings
+      settings,
+      NOW
     );
 
     expect(titles).toHaveLength(1);
@@ -63,16 +64,46 @@ describe("the toolbar icon", () => {
     [12 * MINUTE, "high-fill"],
     [12 * MINUTE + 1, "neutral-fill"],
   ])("paints a reading %d ms old with %s when the server serves no age", async (age, fill) => {
-    await showReading(summaryAged(age), display, settings);
+    await showReading(summaryAged(age), display, settings, NOW);
 
     expect(new Set(painted.fills)).toEqual(new Set([fill]));
+  });
+
+  it.each([
+    [-10, "a slow device"],
+    [15, "a fast device"],
+  ])("gives the reading its age by the time it is given, %d minutes off on %s", async (off) => {
+    const titles: string[] = [];
+    chrome.action.setTitle = async (details: { title: string }) => void titles.push(details.title);
+    vi.setSystemTime(NOW + off * MINUTE);
+
+    await showReading(summaryAged(5 * MINUTE), display, settings, NOW);
+    await showReading(summaryAged(20 * MINUTE), display, settings, NOW);
+
+    expect(titles.map((title) => /(\d+)\s*m/.exec(title.split(", ")[1])?.[1])).toEqual(["5", "20"]);
+    expect([...new Set(painted.fills)]).toEqual(["high-fill", "neutral-fill"]);
+  });
+
+  it("shows no reading for one without a value", async () => {
+    const titles: string[] = [];
+    chrome.action.setTitle = async (details: { title: string }) => void titles.push(details.title);
+
+    await showReading(
+      { current: { sgv: 0, mills: NOW, status: GlucoseStatus.UrgentLow } },
+      display,
+      settings,
+      NOW
+    );
+
+    expect(painted.fills).toEqual([]);
+    expect(titles).toEqual(["Nocturne"]);
   });
 
   it.each([
     [20 * MINUTE, "high-fill"],
     [20 * MINUTE + 1, "neutral-fill"],
   ])("follows the served age: %d ms old is %s", async (age, fill) => {
-    await showReading(summaryAged(age, 20 * MINUTE), display, settings);
+    await showReading(summaryAged(age, 20 * MINUTE), display, settings, NOW);
 
     expect(new Set(painted.fills)).toEqual(new Set([fill]));
   });

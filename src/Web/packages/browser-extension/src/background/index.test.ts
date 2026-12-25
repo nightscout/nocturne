@@ -4,6 +4,11 @@ import type { RealtimeHandlers } from "./realtime";
 const mocks = vi.hoisted(() => ({
   captured: { handlers: null as RealtimeHandlers | null },
   pushed: [] as string[],
+  settingsChanged: { run: () => {} },
+  serverMills: vi.fn(() => Date.now()),
+  showReading: vi.fn(
+    async (_summary: unknown, _display: unknown, _settings: unknown, _now: number) => {}
+  ),
   getNotifications: vi.fn(async () => [] as unknown[]),
   reconcile: vi.fn(async (_active: unknown[], _link: unknown) => {}),
 }));
@@ -12,7 +17,7 @@ vi.mock("../lib/api", () => ({
   nocturne: async () => ({
     notifications: { getNotifications: mocks.getNotifications },
     preferences: { getPreferences: async () => ({ preferences: {} }) },
-    summary: { getSummary: async () => ({ current: null }) },
+    summary: { getSummary: async () => ({ current: null, serverMills: mocks.serverMills() }) },
   }),
 }));
 vi.mock("../lib/session", () => ({
@@ -23,7 +28,10 @@ vi.mock("../lib/session", () => ({
 }));
 vi.mock("../lib/settings", () => ({
   displayFrom: () => ({}),
-  onSettingsChanged: () => () => {},
+  onSettingsChanged: (run: () => void) => {
+    mocks.settingsChanged.run = run;
+    return () => {};
+  },
   readDisplay: async () => ({}),
   readSettings: async () => ({}),
   writeDisplay: async () => {},
@@ -46,7 +54,7 @@ vi.mock("./realtime", () => ({
   },
   stopRealtime: async () => {},
 }));
-vi.mock("./toolbar", () => ({ showNoReading: async () => {}, showReading: async () => {} }));
+vi.mock("./toolbar", () => ({ showNoReading: async () => {}, showReading: mocks.showReading }));
 
 const listener = { addListener: vi.fn() };
 
@@ -100,5 +108,21 @@ describe("background notification reads", () => {
     expect(mocks.reconcile.mock.calls.at(-1)?.[0]).toEqual(
       ["a", "b", "c", "d", "e"].map((id) => ({ id }))
     );
+  });
+});
+
+describe("the toolbar's reading", () => {
+  it.each([-10, 15])("is aged by the site's clock on a device %d minutes ahead", async (ahead) => {
+    await import("./index");
+    await vi.waitFor(() => expect(mocks.captured.handlers).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    mocks.showReading.mockClear();
+    mocks.serverMills.mockImplementation(() => Date.now() - ahead * 60_000);
+
+    mocks.settingsChanged.run();
+    await vi.waitFor(() => expect(mocks.showReading).toHaveBeenCalled());
+
+    const offBy = Date.now() - ahead * 60_000 - mocks.showReading.mock.calls[0][3];
+    expect(Math.abs(offBy)).toBeLessThan(1_000);
   });
 });

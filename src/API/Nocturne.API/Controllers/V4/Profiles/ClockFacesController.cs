@@ -153,7 +153,7 @@ public class ClockFacesController : ControllerBase
     /// <param name="id">Clock face UUID</param>
     /// <param name="visible">Whether the polling page is showing on its screen. Only the face's public view
     /// sends it, so an omitted value records no heartbeat.</param>
-    /// <returns>The most recent sensor glucose reading with its change, no reading when there is none, or 404 if the clock does not exist.</returns>
+    /// <returns>The most recent sensor glucose reading with its change, no reading when there is none or the most recent has no value, or 404 if the clock does not exist.</returns>
     [HttpGet("{id:guid}/glucose")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockGlucoseDto[]), 200)]
@@ -191,13 +191,11 @@ public class ClockFacesController : ControllerBase
             return [];
         }
 
-        var newest = (await _sensorGlucoseRepository.GetAsync(
+        var newest = (await _sensorGlucoseRepository.GetTrustedAsync(
             from: null, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime),
-            device: null, source: null,
-            limit: 1, offset: 0, descending: true, ct: HttpContext.RequestAborted,
-            streams: GlucoseStreams.Canonical)).FirstOrDefault();
+            limit: 1, offset: 0, descending: true, HttpContext.RequestAborted)).FirstOrDefault();
 
-        if (newest is null)
+        if (newest is null || !newest.HasUsableValue())
         {
             return [];
         }

@@ -40,7 +40,10 @@ public sealed record BwpSandbox(
 
     public double? LastScaledSGV() => LastSgv?.GlucoseMgdl();
 
-    public bool IsCurrent(Entry entry) => Time - entry.Mills <= CurrentForMills;
+    public bool IsCurrent(Entry entry) => IsCurrent(entry, Time);
+
+    /// <summary>Nightscout's <c>sbx.isCurrent</c>: whether a plugin still takes the reading for the one now.</summary>
+    public static bool IsCurrent(Entry entry, long now) => now - entry.Mills <= CurrentForMills;
 
     public List<CarbIntake> GetCarbIntakes() => CarbIntakes;
 

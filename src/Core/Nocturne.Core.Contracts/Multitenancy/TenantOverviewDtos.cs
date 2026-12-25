@@ -39,6 +39,12 @@ public record TenantOverviewResponse(
     /// read under a filter for a goal not met. The list may grow by them on a later read, which a page makes soon.
     /// </summary>
     public int PeopleLeftOutPending { get; init; }
+
+    /// <summary>
+    /// The server's time of this answer in Unix milliseconds, so a page tells the ages in it by the server's clock.
+    /// 0 for a caller who has no people.
+    /// </summary>
+    public long ServerMills { get; init; }
 }
 
 /// <summary>A team whose flag rules a read judged, as a reason it gives names it.</summary>
@@ -73,9 +79,9 @@ public enum OverviewRuleSet
 /// <param name="Slug">The tenant's subdomain.</param>
 /// <param name="DisplayName">The name people see.</param>
 /// <param name="LastReadingAt">
-/// When the latest reading was taken; null when there is none the caller may read.
+/// When the latest reading with a value was taken, which is before a <paramref name="Latest"/> left out for having none; null when there is none the caller may read.
 /// </param>
-/// <param name="Latest">The latest reading, or null when there is none the caller may read or the read of the person failed.</param>
+/// <param name="Latest">The latest reading, or null when there is none the caller may read, it has no value or the read of the person failed.</param>
 /// <param name="Status">
 /// How the latest reading stands against <paramref name="Thresholds"/>, or that it is stale.
 /// </param>

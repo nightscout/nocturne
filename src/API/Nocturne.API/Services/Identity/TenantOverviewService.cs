@@ -92,12 +92,12 @@ public partial class TenantOverviewService : ITenantOverviewService
         var overview = await BuildOverviewAsync(
             subjectId, await GetGlucoseReadTenantsAsync(subjectId, ct), null, rules, query,
             credentialLimitTo24Hours, goals, ct);
-        var (items, hiddenCount, rulesPending, ruleTeams) = overview;
         var firstGroups = await _teams.GetFirstGroupOfPeopleAsync(subjectId, _time.GetUtcNow().UtcDateTime, ct);
+        var (items, _, _, _) = overview;
         var headed = items
             .Select(item => firstGroups.TryGetValue(item.TenantId, out var group) ? item with { FirstGroupId = group } : item)
             .ToList();
-        return new(headed, hiddenCount, rulesPending, ruleTeams) { PeopleLeftOutPending = overview.PeopleLeftOutPending };
+        return overview with { Tenants = headed };
     }
 
     public Task<IReadOnlyList<StaffGroup>> GetGroupsAsync(Guid subjectId, CancellationToken ct) =>
@@ -153,7 +153,11 @@ public partial class TenantOverviewService : ITenantOverviewService
         CancellationToken ct)
     {
         var kept = await KeptItemsAsync(subjectId, glucoseReadTenants, rules, query, credentialLimitTo24Hours, goals, ct);
-        return new(kept.Items, hiddenCount, kept.Pending, [.. kept.RuleTeams]) { PeopleLeftOutPending = kept.LeftOutPending };
+        return new(kept.Items, hiddenCount, kept.Pending, [.. kept.RuleTeams])
+        {
+            PeopleLeftOutPending = kept.LeftOutPending,
+            ServerMills = _time.GetUtcNow().ToUnixTimeMilliseconds(),
+        };
     }
 
     /// <summary>
@@ -295,7 +299,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             _classifier.Defaults, ActiveAlertCount: null, HighestActiveSeverity: null,
             RecentReadings: [], Therapy: null, Devices: null, Trackers: null,
             Attention: BuildAttention(
-                fallbackStatus, latest: null, fallbackLastReadingAt,
+                fallbackStatus, fallbackLastReadingAt,
                 activeAlertCount: null, highestSeverity: null, trackers: null,
                 nowUtc),
             FirstGroupId: null)
@@ -667,6 +671,7 @@ public partial class TenantOverviewService : ITenantOverviewService
     private sealed record PersonReads(
         DateTime NowUtc,
         SensorGlucose? Latest,
+        DateTime? LastUsableAt,
         IReadOnlyList<SensorGlucose> Recent,
         int? ActiveAlertCount,
         AlertRuleSeverity? HighestSeverity,
@@ -730,6 +735,10 @@ public partial class TenantOverviewService : ITenantOverviewService
         var recent = (await canonical.GetRecentAsync(nowUtc - TraceWindow, ct)).Where(r => r.IsTrusted()).ToList();
         // The recent read is newest first and bounded as GetLatestTrustedAsync is, so its first reading is the latest whenever it has one.
         var latest = recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct);
+
+        // As for signal loss, a reading without a value does not end the silence since the last one that has one.
+        var lastUsable = recent.Append(latest).FirstOrDefault(r => r?.HasUsableValue() == true)
+            ?? (latest is null ? null : await canonical.GetLatestUsableAsync(DateTime.UnixEpoch, latest.Timestamp, ct));
 
         await using var db = await services
             .GetRequiredService<INocturneDbContextFactory>()
@@ -799,7 +808,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             ? null
             : await CurrentGlucoseChange.ForAsync(latest, canonical, _logger, ct);
         return new PersonReads(
-            nowUtc, latest, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
+            nowUtc, latest, lastUsable?.Timestamp, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
             thresholds, goals?.All,
             goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate, glucoseChange);
     }
@@ -814,20 +823,21 @@ public partial class TenantOverviewService : ITenantOverviewService
     {
         var tenant = readable.Tenant;
         var latest = reads.Latest;
-        var reading = latest is null
+        var reading = latest is null || !latest.HasUsableValue()
             ? null
             : new TenantOverviewReading(
                 latest.Mgdl, reads.GlucoseChange, latest.Direction, latest.TrendRate, latest.Timestamp, latest.OutsideSensorRange);
 
         // tenant.LastReadingAt is denormalised from glucose rows RLS never sees, so a clamped
-        // caller must not read an older reading's time off it.
-        var lastReadingAt = access.HistoryClamped ? null : tenant.LastReadingAt;
+        // caller must not read an older reading's time off it. It counts readings without a value too.
+        var lastReadingAt = reads.LastUsableAt
+            ?? (access.HistoryClamped || latest is not null ? null : tenant.LastReadingAt);
 
         var status = _classifier.Classify(
-            latest?.Mgdl, latest?.Timestamp, lastReadingAt, reads.Thresholds, reads.NowUtc);
+            reading?.Mgdl, reading?.Timestamp, lastReadingAt, reads.Thresholds, reads.NowUtc);
 
         var attention = BuildAttention(
-            status, reading, lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc,
+            status, lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc,
             reads.ActiveAlertNames);
         var matchesFilters = true;
         TenantOverviewGoals? goals = null;
@@ -845,7 +855,7 @@ public partial class TenantOverviewService : ITenantOverviewService
 
         return new BuiltItem(new TenantOverviewItem(
             tenant.Id, tenant.Slug, tenant.DisplayName,
-            latest?.Timestamp ?? lastReadingAt,
+            lastReadingAt,
             reading, status, reads.Thresholds,
             reads.ActiveAlertCount, reads.HighestSeverity,
             ThinToBuckets(reads.Recent),
@@ -855,10 +865,10 @@ public partial class TenantOverviewService : ITenantOverviewService
         { Goals = goals }, matchesFilters);
     }
 
-    /// <summary>Oldest first, the newest reading of each 5-minute bucket.</summary>
+    /// <summary>Oldest first, the newest reading with a usable value of each 5-minute bucket.</summary>
     internal static List<TenantOverviewPoint> ThinToBuckets(IEnumerable<SensorGlucose> readings)
     {
-        var sorted = readings.OrderBy(r => r.Timestamp).ToList();
+        var sorted = readings.Where(r => r.HasUsableValue()).OrderBy(r => r.Timestamp).ToList();
         var starts = GlucoseGaps.StartsAcrossBuckets(sorted, GlucoseGaps.Mark(sorted), (long)TraceBucket.TotalMilliseconds);
         return sorted
             .Select((Reading, i) => (Reading, StartsRun: starts[i]))
@@ -870,7 +880,6 @@ public partial class TenantOverviewService : ITenantOverviewService
     /// <summary>Most severe first. A plain high is not a reason: the alert rules cover it.</summary>
     internal static List<TenantOverviewAttention> BuildAttention(
         GlucoseStatus status,
-        TenantOverviewReading? latest,
         DateTime? lastReadingAt,
         int? activeAlertCount,
         AlertRuleSeverity? highestSeverity,
@@ -891,10 +900,9 @@ public partial class TenantOverviewService : ITenantOverviewService
                 break;
         }
 
-        var lastAt = latest?.Timestamp ?? lastReadingAt;
-        if (status == GlucoseStatus.Stale || lastAt is null)
+        if (status == GlucoseStatus.Stale || lastReadingAt is null)
         {
-            int? minutes = lastAt is { } at
+            int? minutes = lastReadingAt is { } at
                 ? (int)Math.Max(0, Math.Floor((nowUtc - at).TotalMinutes))
                 : null;
             reasons.Add(new(TenantOverviewAttentionKind.NoRecentReading, NotificationUrgency.Warn, minutes));

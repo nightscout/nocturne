@@ -212,7 +212,8 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
         var freshness = readingTimestamp ?? lastReadingAt;
         if (freshness is null) return GlucoseStatus.Unknown;
         if (nowUtc - freshness.Value > staleAfter) return GlucoseStatus.Stale;
-        if (mgdl is null) return GlucoseStatus.Unknown;
+        // An upload without a value is stored as 0, which is not a low.
+        if (mgdl is not > 0) return GlucoseStatus.Unknown;
 
         return mgdl.Value switch
         {

@@ -53,7 +53,8 @@ export function openRequests(): OpenRequest[] {
   vi.spyOn(window, "fetch").mockImplementation(
     (input, init) =>
       new Promise((resolve) => {
-        const id = String(input).split("/remote/")[1].split("?")[0];
+        const [id, search] = String(input).split("/remote/")[1].split("?");
+        const payload = new URLSearchParams(search).get("payload") ?? "";
         const respond = (body: object) => resolve(Response.json(body));
         requests.push({
           id,
@@ -61,7 +62,9 @@ export function openRequests(): OpenRequest[] {
             respond({
               type: "result",
               data: transport.stringify(
-                init?.method === "POST" ? { _: value } : { q: { [`${id}/`]: { v: value } } }
+                init?.method === "POST"
+                  ? { _: value }
+                  : { q: { [`${id}/${payload}`]: { v: value } } }
               ),
             }),
           fail: () => respond({ type: "error", error: { status: 500, message: "down" } }),
