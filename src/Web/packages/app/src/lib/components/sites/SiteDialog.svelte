@@ -70,6 +70,8 @@
 
   async function save() {
     if (!site?.zone) return;
+    // Closing takes the props away with the dialog.
+    const saved = kind;
     const shared = {
       zone: site.zone,
       orientation: kind === SitePlacementKind.Injection ? undefined : site.orientation,
@@ -94,7 +96,7 @@
         }).updates(getSitePlacements);
       }
       onClose();
-      await refreshSiteQueries(kind);
+      await refreshSiteQueries(saved);
     });
   }
 </script>

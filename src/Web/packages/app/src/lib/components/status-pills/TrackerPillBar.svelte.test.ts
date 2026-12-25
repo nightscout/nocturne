@@ -10,12 +10,20 @@ import {
 import { page as pageState } from "$app/state";
 import TrackerPillBar from "./TrackerPillBar.svelte";
 
-const needed = vi.hoisted(() => ({ runs: [] as unknown[] }));
+const needed = vi.hoisted(() => ({ runs: [] as unknown[], reads: vi.fn(), toast: vi.fn() }));
+vi.mock("svelte-sonner", () => ({ toast: { error: needed.toast, success: vi.fn() } }));
+vi.mock("#lib/api/generated/sitePlacements.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getSitePlacements: () => remoteQuery(() => ({ data: [] })),
+    createSitePlacement: remoteCommand(async () => ({})),
+  };
+});
 vi.mock("#lib/api/generated/siteRotations.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   const { SITE_MAP } = await import("#lib/components/sites/site-fixtures.js");
   return {
-    getRunsWithoutSite: () => remoteQuery(() => needed.runs),
+    getRunsWithoutSite: () => remoteQuery(() => needed.runs, { refresh: needed.reads }),
     getSiteZones: () => remoteQuery(() => SITE_MAP),
   };
 });
@@ -62,6 +70,19 @@ describe("the site of a tracker", () => {
     await open(["*"]);
     await addSite().click();
     await expect.element(page.getByTestId("site-dialog")).toBeVisible();
+  });
+
+  it("is asked for again once it is saved and the dialog is gone", async () => {
+    needed.reads.mockClear();
+    needed.toast.mockClear();
+    await open(["*"]);
+    await addSite().click();
+    await page.getByRole("button", { name: "Use Left buttock" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(needed.reads).toHaveBeenCalled());
+    await expect.element(page.getByTestId("site-dialog")).not.toBeInTheDocument();
+    expect(needed.toast).not.toHaveBeenCalled();
   });
 
   it("is not offered once it is recorded", async () => {
