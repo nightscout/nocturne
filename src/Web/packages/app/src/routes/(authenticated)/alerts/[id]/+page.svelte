@@ -94,6 +94,7 @@
   } from "#lib/components/alerts/severityLabel.svelte.js";
   import {
     parseRule,
+    passesDnd,
     buildBody,
     freshnessIssue,
     markFreshnessSaved,
@@ -602,7 +603,11 @@
           </CardHeader>
           <CardContent>
             {#if editor.condition}
-              <RuleBuilder bind:node={editor.condition} {availableRules} />
+              <RuleBuilder
+                bind:node={editor.condition}
+                {availableRules}
+                alertsThroughDnd={passesDnd(editor)}
+              />
             {/if}
           </CardContent>
         </Card>
@@ -620,6 +625,7 @@
               bind:channels={editor.channels}
               severity={editor.severity}
               condition={editor.condition}
+              renotify={editor.renotify}
               {ruleId}
               busy={saving}
             />
