@@ -118,7 +118,7 @@ public interface IAlertTrackerRepository
     /// <param name="excursionId">The open excursion.</param>
     /// <param name="read">Its answer as the evaluation read it.</param>
     /// <param name="endedAt">When the evaluation ended it.</param>
-    /// <param name="mutedBy">A mute made after this was made inside the gap, or landed since, and stands.</param>
+    /// <param name="mutedBy">A mute given after this was given inside the gap, or since, and stands.</param>
     /// <param name="renotify">
     /// Whether the alert is sent again. The send is then recorded at <paramref name="endedAt"/> and holds
     /// the excursion's opening owed, so the sweep finishes a run that dies.

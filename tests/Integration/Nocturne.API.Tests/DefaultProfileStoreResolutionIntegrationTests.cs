@@ -104,7 +104,7 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
     }
 
     private sealed record Answers(
-        double? Sens, double? CarbRatio, double? Basal, double? BatchBasal, (double, double) Targets,
+        double? Sens, double? CarbRatio, double? Basal, double? BatchBasal, (double, double)? Targets,
         double? Dia, double? CarbsHr, double? TimelineSens, double? TimelineCarbRatio,
         double? TimelineDia, IReadOnlyList<BasalSegment> Segments);
 
@@ -124,7 +124,7 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
                 await services.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(at),
                 await services.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(at),
                 batch(at),
-                await services.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(at),
+                await services.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(at),
                 await services.GetRequiredService<ITherapySettingsResolver>().GetDIAAsync(at),
                 await services.GetRequiredService<ITherapySettingsResolver>().GetCarbAbsorptionRateAsync(at),
                 timeline.FindSensitivityAt(at),

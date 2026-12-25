@@ -91,14 +91,18 @@ export function formatGlucoseText(mgdl: number, units: GlucoseUnits, locale: str
   return formatDisplayGlucoseText(formatGlucoseValue(mgdl, units), units, locale);
 }
 
-/** The two edges of a glucose range as an en-dash range, with no unit: "3.9–10.0" or "70–180". */
+/**
+ * The two edges of a glucose range as an en-dash range, with no unit: "3.9–10.0" or "70–180". A
+ * single target, whose edges are equal, is one value: "110".
+ */
 export function formatGlucoseEdges(
   lowMgdl: number,
   highMgdl: number,
   units: GlucoseUnits,
   locale: string
 ): string {
-  return `${formatGlucoseText(lowMgdl, units, locale)}–${formatGlucoseText(highMgdl, units, locale)}`;
+  const low = formatGlucoseText(lowMgdl, units, locale);
+  return lowMgdl === highMgdl ? low : `${low}–${formatGlucoseText(highMgdl, units, locale)}`;
 }
 
 /** A glucose range with its unit label: "3.9–10.0 mmol/L" or "70–180 mg/dL". */

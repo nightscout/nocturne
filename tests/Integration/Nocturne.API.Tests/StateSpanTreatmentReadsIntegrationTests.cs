@@ -926,7 +926,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
             Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
             CarbRatio: await sp.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(now),
             Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
-            Targets: await sp.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(now)));
+            Targets: await sp.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(now)));
 
         resolved.Profile.Should().Be("A");
         resolved.Basal.Should().BeApproximately(1.6, 0.001);

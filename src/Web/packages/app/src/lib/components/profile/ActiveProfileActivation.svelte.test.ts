@@ -26,7 +26,8 @@ import { words } from "#lib/test-utils/words.js";
 
 const recorded = {
   id: "11111111-1111-1111-1111-111111111111",
-  baseProfileName: "Rhys",
+  baseProfileName: "Rhys@@@@@1700000000000",
+  displayName: "Rhys",
   percentage: 110,
   timeshiftHours: 1,
   origin: "User",
@@ -39,6 +40,7 @@ const recorded = {
 const reported = {
   id: "22222222-2222-2222-2222-222222222222",
   baseProfileName: "Pump",
+  displayName: "Pump",
   percentage: 100,
   timeshiftHours: 0,
   origin: "Uploader",

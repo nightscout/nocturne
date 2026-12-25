@@ -57,6 +57,7 @@ function reviewOf(source: TherapySource, extra: Partial<TherapyReview> = {}): Th
     confirmed: false,
     revision: "shown",
     settings: { profileName: "Default" } as TherapyReview["settings"],
+    displayName: "Default",
     basal: { entries: [{ time: "00:00", value: 0.8 }] } as TherapyReview["basal"],
     carbRatio: { entries: [{ time: "00:00", value: 10 }] } as TherapyReview["carbRatio"],
     sensitivity: { entries: [{ time: "00:00", value: 54 }] } as TherapyReview["sensitivity"],
@@ -234,7 +235,7 @@ describe("therapy settings, nothing yet", () => {
     await expect
       .element(page.getByTestId("therapy-defaults"))
       .toMatchTextContent(
-        "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
+        "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity or no target range, Nocturne cannot calculate a forecast. With no insulin sensitivity, Nocturne does not look for compression lows at times with insulin on board."
       );
     await expect.element(page.getByTestId("action-time")).toHaveAttribute("data-source", "Unset");
     await expect
@@ -377,7 +378,8 @@ describe("therapy settings, synced from an app", () => {
       reviewState = reviewOf(TherapySource.Synced, {
         sourceName: "Loop",
         revision: "synced",
-        settings: { profileName: "Night" } as TherapyReview["settings"],
+        settings: { profileName: "Night@@@@@1700000000000" } as TherapyReview["settings"],
+        displayName: "Night",
       });
       throw Object.assign(new Error("Conflict"), { status: 409 });
     });
@@ -388,7 +390,7 @@ describe("therapy settings, synced from an app", () => {
     await expect
       .element(page.getByTestId("therapy-changed"))
       .toMatchTextContent("nothing was confirmed. Check the values below again.");
-    await expect.element(page.getByTestId("therapy-profile-name")).toMatchTextContent("Night");
+    await expect.element(page.getByTestId("therapy-profile-name")).toMatchTextContent(/Night$/);
     expect(hubRefresh).not.toHaveBeenCalled();
   });
 
