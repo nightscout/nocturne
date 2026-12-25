@@ -97,21 +97,16 @@ export function playAnswer(
 /** Starts the sound of an alert on the alarm that tracks it; null when nothing started. */
 export type RuleAlertSound = (alarm: TrackedAlarm) => AlarmPlayback | null;
 
-/** The last answer for a warning alert in this page. */
-let lastWarning: EffectiveAlarm | null = null;
-
 /**
  * The sound of a rule's alert: the one of the alarm profile for its urgency. With the in-app alarm
  * or its sound off it is silent; the alert still shows. A viewer without an account may not read
- * the profiles, so the alert plays the urgency's default sound.
- *
- * A critical alert whose read fails plays that sound too, whatever the switches said before. A
- * warning then does as the last answer said, so a failed read does not undo a sound that is off.
+ * the profiles, so the alert plays the urgency's default sound. Null when the read failed: whether
+ * the sound is off is then unknown.
  */
 export async function readRuleAlertSound(
   urgency: AlarmUrgency,
   hasAccount: boolean
-): Promise<RuleAlertSound> {
+): Promise<RuleAlertSound | null> {
   if (!hasAccount) return (alarm) => play(alarm, null, { urgency });
 
   let answer: EffectiveAlarm | null = null;
@@ -120,12 +115,8 @@ export async function readRuleAlertSound(
   } catch (error) {
     console.error("The alarm profile of an alert could not be read", error);
   }
-  if (urgency === AlarmUrgency.Warning) {
-    if (answer?.profile) lastWarning = answer;
-    else answer = lastWarning;
-  }
   const profile = answer?.profile;
-  if (!answer || !profile) return (alarm) => playUnreadAlarm(alarm, urgency);
+  if (!answer || !profile) return null;
   if (answer.fire === false) return () => null;
   const served = { ...answer, profile };
   return (alarm) => playAnswer(alarm, urgency, served);

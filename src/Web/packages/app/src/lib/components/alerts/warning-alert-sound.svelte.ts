@@ -50,6 +50,11 @@ export function soundWarningAlerts(): void {
       alarm.wait(AlarmUrgency.Warning);
       return;
     }
+    if (!play) {
+      // Not heard, so the next poll that still lists the alerts tries again.
+      stop();
+      return;
+    }
     const playback = play(alarm);
     if (!playback && alarm.waiting) return;
     sounded.add(...current);
