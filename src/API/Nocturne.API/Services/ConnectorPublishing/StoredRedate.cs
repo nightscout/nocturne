@@ -83,6 +83,36 @@ internal static class StoredRedate
     }
 
     /// <summary>
+    /// The live rows of <paramref name="source"/> that <paramref name="records"/> name, each with its record: the row that
+    /// holds the record's sync key in <paramref name="keyed"/>, when given, and the one with its legacy id. A row two
+    /// records name is that of the sync key.
+    /// </summary>
+    public static async Task<IReadOnlyCollection<(T Row, T Record)>> ReadNamedAsync<T>(
+        ILegacyKeyedRepository<T> repository, ISyncKeyedRepository<T>? keyed, IEnumerable<T> records, string source,
+        CancellationToken ct)
+        where T : class, IV4Record
+    {
+        var list = records.ToList();
+        var byLegacyId = ByLegacyId(list);
+        var named = new Dictionary<Guid, (T Row, T Record)>();
+        foreach (var (id, row) in await ReadAsync(repository, byLegacyId.Keys, source, ct))
+            named[row.Id] = (row, byLegacyId[id]);
+        if (keyed is null)
+            return named.Values;
+
+        var bySyncKey = list
+            .Select(record => (Key: (record as ISyncIdentified)?.SyncIdentifier ?? record.LegacyId, Record: record))
+            .Where(record => !string.IsNullOrEmpty(record.Key))
+            .GroupBy(record => record.Key!, record => record.Record, StringComparer.Ordinal)
+            .ToDictionary(same => same.Key, same => same.Last(), StringComparer.Ordinal);
+        foreach (var keys in bySyncKey.Keys.Chunk(LookupChunk))
+            foreach (var row in await keyed.GetLiveBySyncIdentifierAsync(source, keys, ct))
+                if (row is ISyncIdentified { SyncIdentifier: { } key } && bySyncKey.TryGetValue(key, out var record))
+                    named[row.Id] = (row, record);
+        return named.Values;
+    }
+
+    /// <summary>
     /// Writes <paramref name="rows"/>, moved in place, by id: <paramref name="beforeWrite"/> runs on them
     /// first. It only updates, so a row deleted since it was read stays deleted and is counted skipped. Once
     /// <paramref name="stop"/> is cancelled, no further row is written.

@@ -511,7 +511,7 @@ internal sealed class LegacyTreatmentStore(
 
     /// <summary>
     /// The records of <paramref name="together"/>, those served as one treatment with <paramref name="stored"/>
-    /// (<see cref="ServedTogetherAsync"/>), that a write by its id reaches. Reads serve a meal under its bolus's id, so an
+    /// (<see cref="ServedTogetherAsync(StoredRecord, CancellationToken)"/>), that a write by its id reaches. Reads serve a meal under its bolus's id, so an
     /// id of its carbs is one the client knows them by alone, and a write by it never reaches the bolus. Carbs the id
     /// names that are under the bolus's legacy id were sent with it as one document, which any id of theirs names. It is
     /// the record the id names that tells, not the copy of another source reads show in its place. The same holds for a
@@ -689,10 +689,10 @@ internal sealed class LegacyTreatmentStore(
 
     /// <summary>
     /// The LegacyId the decomposer upserts a stored record on, with every record served beside it
-    /// (<see cref="ServedTogetherAsync"/>): that of the record the treatment is served under, a meal's bolus, else the id
+    /// (<see cref="ServedTogetherAsync(IReadOnlyList{StoredRecord}, CancellationToken)"/>): that of the record the treatment is served under, a meal's bolus, else the id
     /// the wire already shows. Never that of a meal's carbs: a client that deletes its carbs by it would take the bolus.
     /// </summary>
-    /// <param name="records">A stored record and those served beside it, as <see cref="ServedTogetherAsync"/> finds them.</param>
+    /// <param name="records">A stored record and those served beside it, as <see cref="ServedTogetherAsync(IReadOnlyList{StoredRecord}, CancellationToken)"/> finds them.</param>
     private static string KeyFor(IReadOnlyList<StoredRecord> records) =>
         records[0].Record.LegacyId is { Length: > 0 } held ? held : MongoObjectId.FromGuid(records[0].Record.Id);
 

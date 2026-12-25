@@ -7,8 +7,10 @@
   import { curveMonotoneX } from "d3";
   import {
     glucoseAxisMax,
-    glucoseMarks,
+    dotScale,
     isDrawn,
+    loneRunPoints,
+    withRunBreaks,
     type ChartThresholds,
   } from "@nocturne/charts/core";
   import { time } from "#lib/utils/formatting.js";
@@ -63,8 +65,10 @@
         startsRun: d.point.startsRun,
       }))
   );
-  const screenMarks = $derived(glucoseMarks(bgChartData, true));
-  const paperMarks = $derived(glucoseMarks(bgChartData, false));
+  const lineData = $derived(withRunBreaks(bgChartData));
+
+  /** The radius, in pixels, of the dot of a run too short for a line on paper. */
+  const LONE_DOT_RADIUS = 1.5;
 </script>
 
 <div class="h-(--row-h)" style:--row-h="{height}px">
@@ -111,7 +115,7 @@
             />
           {/each}
           <Spline
-            data={screenMarks.line}
+            data={lineData}
             x={(d) => d.time}
             defined={isDrawn}
             y={(d) => d.sgv}
@@ -128,7 +132,7 @@
              O(N^2). Data mode renders all points from a single mark. -->
           <Circle
             data-testid="actogram-glucose-reading"
-            data={screenMarks.dots}
+            data={bgChartData}
             key={(d) => d.time}
             cx={(d) => d.time}
             cy={(d) => d.sgv}
@@ -136,14 +140,19 @@
             fill={(d) => d.color}
             class="opacity-80 print:hidden"
           />
-          {#if paperMarks.dots.length > 0}
+          {@const loneRuns = loneRunPoints(
+            bgChartData,
+            (d) => d.sgv,
+            dotScale(dayStart, xDomainEnd, context.width, LONE_DOT_RADIUS)
+          )}
+          {#if loneRuns.length > 0}
             <Circle
               data-testid="actogram-lone-reading"
-              data={paperMarks.dots}
+              data={loneRuns}
               key={(d) => d.time}
               cx={(d) => d.time}
               cy={(d) => d.sgv}
-              r={1.5}
+              r={LONE_DOT_RADIUS}
               class="hidden fill-muted-foreground print:inline"
             />
           {/if}
