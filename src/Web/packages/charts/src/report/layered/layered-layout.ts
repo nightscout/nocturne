@@ -298,7 +298,9 @@ export function lineEnds(
   if (!last) return [];
   return boundFields(layer, layer.bindings.y).flatMap((field) => {
     const value = num(last, field.name);
-    return value === null ? [] : [{ field, value, word: wordOf(last, field), color: fieldColor(layer, field) }];
+    return value === null
+      ? []
+      : [{ field, value, word: wordOf(last, field), color: fieldColor(layer, field) }];
   });
 }
 

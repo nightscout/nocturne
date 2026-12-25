@@ -806,10 +806,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     public BasicGlucoseStats CalculateBasicStats(IReadOnlyCollection<SensorGlucose> readings)
     {
         var stats = CalculateBasicStats(ExtractGlucoseValues(readings));
-        SensorRangeSide? SideAt(double mgdl) =>
-            readings.FirstOrDefault(r => r.Mgdl == mgdl && r.OutsideSensorRange is not null)?.OutsideSensorRange;
-        stats.MinOutsideSensorRange = SideAt(stats.Min);
-        stats.MaxOutsideSensorRange = SideAt(stats.Max);
+        stats.MinOutsideSensorRange = readings.SideAt(stats.Min);
+        stats.MaxOutsideSensorRange = readings.SideAt(stats.Max);
         return stats;
     }
 

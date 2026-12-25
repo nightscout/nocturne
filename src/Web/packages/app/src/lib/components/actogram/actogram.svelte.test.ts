@@ -90,8 +90,14 @@ describe("the tooltip of a glucose reading", () => {
 
     await userEvent.hover(page.getByTestId("actogram-glucose-reading").first(), { force: true });
 
-    const row = page.getByText("Glucose", { exact: true }).element().parentElement;
-    await expect.element(row).toHaveTextContent(new RegExp(`Glucose\\s*${text}$`));
+    await expect
+      .poll(() =>
+        page
+          .getByText("Glucose", { exact: true })
+          .elements()
+          .map((label) => label.parentElement?.textContent?.replace(/\s+/g, " ").trim())
+      )
+      .toContain(`Glucose ${text}`);
   });
 });
 

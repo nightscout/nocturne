@@ -193,7 +193,12 @@ describe("Hypnogram glucose overlay", () => {
   ])("a reading with the side %s reads %s in the tooltip", async (outsideSensorRange, text) => {
     actogram = {
       glucoseData: [
-        { mills: (start.getTime() + end.getTime()) / 2, sgv: 300, color: "red", outsideSensorRange },
+        {
+          mills: (start.getTime() + end.getTime()) / 2,
+          sgv: 300,
+          color: "red",
+          outsideSensorRange,
+        },
       ],
       glucoseMax: 300,
       thresholds: {},
@@ -203,8 +208,14 @@ describe("Hypnogram glucose overlay", () => {
     await expect.poll(() => container.querySelectorAll("circle").length).toBe(1);
     await userEvent.hover(container.querySelector("circle")!, { force: true });
 
-    const row = page.getByText("Glucose", { exact: true }).element().parentElement;
-    await expect.element(row).toHaveTextContent(new RegExp(`Glucose\\s*${text}$`));
+    await expect
+      .poll(() =>
+        page
+          .getByText("Glucose", { exact: true })
+          .elements()
+          .map((label) => label.parentElement?.textContent?.replace(/\s+/g, " ").trim())
+      )
+      .toContain(`Glucose ${text}`);
   });
 
   it("draws no overlay for a night with no readings", async () => {

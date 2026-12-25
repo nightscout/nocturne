@@ -217,10 +217,7 @@
                   ></div>
                   <span class="text-muted-foreground">Glucose</span>
                   <span class="ml-auto font-mono font-medium tabular-nums">
-                    {shownGlucoseWithUnit(
-                      d.bgPoint.point.sgv,
-                      d.bgPoint.point.outsideSensorRange
-                    )}
+                    {shownGlucoseWithUnit(d.bgPoint.point.sgv, d.bgPoint.point.outsideSensorRange)}
                   </span>
                 </div>
               {/if}

@@ -57,7 +57,10 @@ describe("leafFactText reservoir", () => {
 });
 
 describe("leafFactText threshold", () => {
-  const leaf: ConditionNode = { type: "threshold", threshold: { direction: "below", value: 70 } };
+  const leaf: ConditionNode = {
+    type: "threshold",
+    threshold: { operator: "<", value: 70 },
+  };
   const log = new FactSnapshotLog({
     latest_glucose: [
       { atMs: 0, value: 39 },
