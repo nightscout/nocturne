@@ -399,7 +399,8 @@ public partial class RetrospectiveControllerTests
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long time, bool live, CancellationToken _) => new IobCobReading(
                 new IobResult { Iob = live ? 9 : 1.5 }, new CobResult { Cob = live ? 90 : 20 },
-                new IobCobInputs([], [], [], PumpSuspensions.None)) { At = time });
+                new IobCobInputs([], [], [], PumpSuspensions.None))
+            { At = time });
 
         var result = await CreateController(Mock.Of<IIobCobSeriesReader>(), pointReader: reader.Object).GetRetrospectiveData(at);
 
@@ -602,7 +603,7 @@ public partial class RetrospectiveControllerTests
 
         var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
         response.Iob!.Total.Should().BeNull();
-        response.NoInsulinActionTime.Should().BeTrue();
+        response.IobMissingSettings.Should().Equal(MissingTherapySetting.InsulinActionTime);
         response.Cob.Should().BeNull();
         response.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
     }
@@ -650,7 +651,7 @@ public partial class RetrospectiveControllerTests
 
         var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
         response.Iob!.Total.Should().Be(1.2);
-        response.NoInsulinActionTime.Should().BeFalse();
+        response.IobMissingSettings.Should().BeNull();
         response.Iob.ExtendedBolusCountedWhole.Should().BeTrue();
     }
 

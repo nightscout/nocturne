@@ -8,7 +8,7 @@ import { AlertDeliveryHandler } from "./deliver.js";
 import { parseChatAlertDispatch } from "./parse-dispatch.js";
 import type { ChatAlertDispatch, BotApiClient } from "../types.js";
 import { cardButtons, cardTexts } from "../cards/card.test-utils.js";
-import { MissingTherapySetting } from "@nocturne/api-client";
+import { ChatSendFailure, MissingTherapySetting, RelayNoticeKind } from "@nocturne/api-client";
 import { encodeActionValue } from "../lib/action-value.js";
 import { currentAlertAccent } from "../lib/severity.js";
 import { MarkFailedRequestSchema } from "@nocturne/api-client/schemas";
@@ -171,6 +171,7 @@ describe("AlertDeliveryHandler adapter routing", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "No chat adapter delivers 'carrier_pigeon'",
+      failure: ChatSendFailure.NotSent,
     });
   });
 
@@ -184,6 +185,7 @@ describe("AlertDeliveryHandler adapter routing", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "Adapter 'resend' cannot open a direct message",
+      failure: ChatSendFailure.NotSent,
     });
   });
 });
@@ -330,6 +332,7 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "channel_not_found",
+      failure: ChatSendFailure.Unknown,
     });
   });
 
@@ -347,6 +350,7 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: expect.stringContaining("discord_unavailable"),
+      failure: ChatSendFailure.Unknown,
       relayError: "discord_unavailable",
       relayFault: true,
     });
@@ -401,6 +405,7 @@ describe("AlertDeliveryHandler outcome reporting", () => {
 
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: expect.stringContaining("discord_refused"),
+      failure: ChatSendFailure.Refused,
       relayError: "discord_refused",
     });
     expect(apiBits.markFailed.mock.calls[0]?.[1]).not.toHaveProperty("relayFault");
@@ -419,6 +424,7 @@ describe("AlertDeliveryHandler outcome reporting", () => {
 
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: expect.stringContaining("must run /connect"),
+      failure: ChatSendFailure.Refused,
       relayError: "not_linked",
     });
   });
@@ -434,6 +440,7 @@ describe("AlertDeliveryHandler outcome reporting", () => {
 
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "rate limited",
+      failure: ChatSendFailure.Unknown,
     });
   });
 
@@ -685,6 +692,7 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: WINDOW_CLOSED_REASON,
+      failure: ChatSendFailure.Refused,
     });
   });
 
@@ -720,6 +728,7 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
 
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: WINDOW_CLOSED_REASON,
+      failure: ChatSendFailure.Refused,
     });
     await expect(window.isClosed(THREAD, Date.now())).resolves.toBe(true);
   });
@@ -736,7 +745,10 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
 
-    expect(apiBits.markFailed).toHaveBeenCalledWith("delivery-1", { error: WINDOW_CLOSED_REASON });
+    expect(apiBits.markFailed).toHaveBeenCalledWith("delivery-1", {
+      error: WINDOW_CLOSED_REASON,
+      failure: ChatSendFailure.Refused,
+    });
     expect(bits.post).toHaveBeenCalledTimes(2);
   });
 
@@ -752,6 +764,7 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: WINDOW_CLOSED_REASON,
+      failure: ChatSendFailure.Refused,
       platformMessageId: "platform-message-1",
     });
     await expect(window.isClosed(THREAD, Date.now())).resolves.toBe(true);
@@ -797,6 +810,7 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
 
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: expect.stringContaining("Message undeliverable"),
+      failure: ChatSendFailure.Refused,
     });
     await expect(window.isClosed(THREAD, Date.now())).resolves.toBe(false);
   });
@@ -914,6 +928,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: expect.stringContaining("Re-engagement message"),
+      failure: ChatSendFailure.Refused,
       platformMessageId: undefined,
     });
   });
@@ -968,6 +983,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(sendTemplate).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: WINDOW_CLOSED_REASON,
+      failure: ChatSendFailure.Refused,
       platformMessageId: "platform-message-1",
     });
   });
@@ -990,6 +1006,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     sendTemplate.mockImplementationOnce(async () => {
       await window.rememberEarlyFailure("wamid.template", {
         reason: "Message undeliverable",
+        failure: ChatSendFailure.NotSent,
         windowClosed: false,
       });
       return { id: "wamid.template", threadId: THREAD, raw: {} };
@@ -1000,6 +1017,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "Message undeliverable",
+      failure: ChatSendFailure.NotSent,
       platformMessageId: "wamid.template",
     });
   });
@@ -1013,6 +1031,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(sendTemplate).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: WINDOW_CLOSED_REASON,
+      failure: ChatSendFailure.Refused,
       platformMessageId: undefined,
     });
   });
@@ -1028,6 +1047,60 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "Template name does not exist in the translation",
+      failure: ChatSendFailure.Unknown,
     });
+  });
+});
+
+describe("AlertDeliveryHandler.deliverNotice", () => {
+  const notice = {
+    deliveryId: "notice-1",
+    channelType: "resend_email",
+    destination: "alerts@example.org",
+    tenantSlug: "acme",
+    kind: RelayNoticeKind.RelayStopped,
+    site: "Alex at home",
+    since: "2026-12-25T08:01:00Z",
+  };
+
+  it("posts plain text to the destination and records it", async () => {
+    const { bot, post, openDM } = createBot();
+    const { api, markDelivered, markFailed } = createApi();
+
+    await new AlertDeliveryHandler(bot, api).deliverNotice(notice);
+
+    expect(openDM).toHaveBeenCalledExactlyOnceWith("alerts@example.org");
+    expect(post).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Alex at home: /));
+    expect(markDelivered).toHaveBeenCalledExactlyOnceWith("notice-1", {
+      platformMessageId: "platform-message-1",
+    });
+    expect(markFailed).not.toHaveBeenCalled();
+  });
+
+  it("reports a failure before the post as not sent and one of the post as unknown", async () => {
+    const { bot, post, openDM } = createBot();
+    const { api, markDelivered, markFailed } = createApi();
+    const handler = new AlertDeliveryHandler(bot, api);
+
+    openDM.mockRejectedValueOnce(new Error("no thread"));
+    await handler.deliverNotice(notice);
+    post.mockRejectedValueOnce(new Error("socket closed"));
+    await handler.deliverNotice(notice);
+
+    expect(markFailed.mock.calls.map((call) => call[1].failure)).toEqual([
+      ChatSendFailure.NotSent,
+      ChatSendFailure.Unknown,
+    ]);
+    expect(markDelivered).not.toHaveBeenCalled();
+  });
+
+  it("does not report a sent notice as failed when its record fails", async () => {
+    const { bot } = createBot();
+    const { api, markDelivered, markFailed } = createApi();
+    markDelivered.mockRejectedValue(Object.assign(new Error("gone"), { status: 404 }));
+
+    await new AlertDeliveryHandler(bot, api).deliverNotice(notice);
+
+    expect(markFailed).not.toHaveBeenCalled();
   });
 });

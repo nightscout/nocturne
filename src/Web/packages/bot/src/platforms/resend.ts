@@ -1,4 +1,4 @@
-import { createResendAdapter } from "@resend/chat-sdk-adapter";
+import { createNocturneResendAdapter } from "../adapters/nocturne-resend.js";
 import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformModule } from "./platform.js";
 
@@ -21,14 +21,14 @@ export const resend = {
   configuredInEnvironment: (env) => !!(env.RESEND_API_KEY && env.RESEND_FROM_ADDRESS),
   createAdapter: (credentials) =>
     credentials
-      ? createResendAdapter({
+      ? createNocturneResendAdapter({
           fromAddress: credentials.fromAddress!,
           fromName: credentials.fromName,
           apiKey: credentials.apiKey!,
           webhookSecret: credentials.webhookSecret,
         })
       : // The API key and the webhook secret come from the environment.
-        createResendAdapter({
+        createNocturneResendAdapter({
           fromAddress: process.env.RESEND_FROM_ADDRESS!,
           fromName: process.env.RESEND_FROM_NAME,
         }),

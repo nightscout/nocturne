@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Services.Platform;
@@ -96,6 +97,7 @@ public sealed class BotHealthService(TimeProvider time)
                 }
 
                 entry.ViaRelay = relay?.IsRelayed(ct) == true;
+                entry.FallsBack = ChatBotProvider.SupportedChannelTypes.Contains(ct);
                 if (!reportedPlatforms.Contains(platform))
                 {
                     entry.Status = ChannelStatus.Unavailable;
@@ -139,4 +141,7 @@ public class ChannelStatusEntry
 
     /// <summary>Whether this channel sends through Nocturne Relay.</summary>
     public bool ViaRelay { get; set; }
+
+    /// <summary>Whether an alert that this channel cannot send goes to the fallback channels.</summary>
+    public bool FallsBack { get; set; }
 }

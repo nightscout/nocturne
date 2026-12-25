@@ -161,6 +161,8 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         var carbRatio = await ActiveSchedule.EntriesAsync(
             anchorDt, profileName, schedules, _carbRatioRepo, _versions, s => s.Entries, s => s.CarbRatio, ct);
 
+        var takesNoInsulin = carbRatio?.Any(e => e.Value > 0) != true && await _therapySettings.TakesNoInsulinAsync(ct);
+
         return new TherapySnapshot(
             dia: dia,
             carbsPerHour: carbsHr,
@@ -168,7 +170,8 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
             ccpPercentage: ccp?.Percentage,
             ccpTimeshiftMs: ccp?.TimeshiftMs ?? 0,
             sensitivityEntries: sens,
-            carbRatioEntries: carbRatio
+            carbRatioEntries: carbRatio,
+            takesNoInsulin: takesNoInsulin
         );
     }
 

@@ -60,7 +60,7 @@ public class TenantAlertSettingsController : ControllerBase
     }
 
     /// <summary>
-    /// The channels an alert goes to when a channel on Nocturne Relay cannot deliver it. The
+    /// The channels an alert goes to when a chat channel cannot deliver it. The
     /// in-app notifications of the site's owners get it as well, whatever is set. Where each channel
     /// sends is given only to a caller who may change them.
     /// </summary>
@@ -87,7 +87,7 @@ public class TenantAlertSettingsController : ControllerBase
     }
 
     /// <summary>
-    /// Replace the channels an alert goes to when a channel on Nocturne Relay cannot deliver it. An
+    /// Replace the channels an alert goes to when a chat channel cannot deliver it. An
     /// in-app channel names a member of the site.
     /// </summary>
     [HttpPut("relay-fallback")]
@@ -273,8 +273,8 @@ public class RelayFallbackChannelsResponse
     public List<ChannelType> AllowedChannelTypes { get; set; } = [];
 
     /// <summary>
-    /// The allowed kinds this server sends through its web app, which may fail together with a
-    /// send through the relay.
+    /// The allowed kinds this server sends through its web app, which may fail together with the
+    /// chat channel the alert falls back from.
     /// </summary>
     public List<ChannelType> ThroughWebAppChannelTypes { get; set; } = [];
 }

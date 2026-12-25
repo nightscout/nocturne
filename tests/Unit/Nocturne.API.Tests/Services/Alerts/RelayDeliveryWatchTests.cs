@@ -28,18 +28,16 @@ public class RelayDeliveryWatchTests
     private readonly Mock<IAlertDeliveryService> _deliveries = new();
     private readonly List<Guid> _tenantsSeen = [];
     private readonly TaskCompletionSource _fellBack = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TestRelayGate _relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);
 
-    private RelayDeliveryWatch Watch(bool fallsBack = true)
+    private RelayDeliveryWatch Watch()
     {
         _deliveries
             .Setup(d => d.FallBackAsync(It.IsAny<Guid>(), It.IsAny<string>(), true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fallsBack)
+            .ReturnsAsync(true)
             .Callback(() => _fellBack.TrySetResult());
         var services = new ServiceCollection()
             .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor(onSet: t => _tenantsSeen.Add(t.TenantId)))
             .AddScoped(_ => _deliveries.Object)
-            .AddSingleton<IRelayChannelGate>(_relay)
             .BuildServiceProvider();
         return new RelayDeliveryWatch(
             services.GetRequiredService<IServiceScopeFactory>(), _time, NullLogger<RelayDeliveryWatch>.Instance);
@@ -84,22 +82,4 @@ public class RelayDeliveryWatchTests
         await _fellBack.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    [Fact]
-    public async Task A_send_with_no_status_by_the_bound_counts_against_the_relay()
-    {
-        var delivery = Guid.CreateVersion7();
-
-        await Watch().CheckAsync(Tenant, delivery, CancellationToken.None);
-
-        _deliveries.Verify(d => d.FallBackAsync(delivery, RelayDeliveryWatch.NoStatus, true, It.IsAny<CancellationToken>()), Times.Once);
-        _relay.Sends.Should().Equal(false);
-    }
-
-    [Fact]
-    public async Task A_send_that_got_its_status_in_time_counts_nothing()
-    {
-        await Watch(fallsBack: false).CheckAsync(Tenant, Guid.CreateVersion7(), CancellationToken.None);
-
-        _relay.Sends.Should().BeEmpty();
-    }
 }

@@ -41,7 +41,7 @@ public class WidgetSummaryShareViewTests
         ["V4SummaryResponse.Cob"] = OnBoard,
         ["V4SummaryResponse.CobKnown"] = OnBoard,
         ["V4SummaryResponse.CobDetail"] = OnBoard,
-        ["V4SummaryResponse.NoInsulinActionTime"] = Never,
+        ["V4SummaryResponse.IobMissingSettings"] = Never,
         ["V4SummaryResponse.CobMissingSettings"] = Never,
         ["V4SummaryResponse.Basal"] = Treatments,
         ["V4SummaryResponse.BasalInjection"] = Treatments,

@@ -71,6 +71,7 @@ public class NotificationTypeGuardTests
         "system.relay_discord_not_linked",
         "system.relay_ending",
         "system.relay_outage",
+        "system.fallback_failed",
         "system.statistics_summary",
         "system.update_available",
         "team.renamed",

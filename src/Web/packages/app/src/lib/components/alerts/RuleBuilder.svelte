@@ -32,6 +32,8 @@
     purpose?: RulePurpose;
     /** Do Not Disturb does not silence the rule. */
     alertsThroughDnd?: boolean;
+    /** This group is inside "for at least", which refuses a clear margin. */
+    underSustained?: boolean;
   }
 
   let {
@@ -40,6 +42,7 @@
     nested = false,
     purpose = "notify",
     alertsThroughDnd = false,
+    underSustained = false,
   }: Props = $props();
 
   // The rule builder always edits at the group level; if a caller hands us a
@@ -110,6 +113,7 @@
             {shiftHeld}
             {purpose}
             {alertsThroughDnd}
+            {underSustained}
           />
         </div>
       {/each}

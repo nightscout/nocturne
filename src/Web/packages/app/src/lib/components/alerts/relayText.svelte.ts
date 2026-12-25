@@ -1,4 +1,4 @@
-import { RelayFallbackReason, RelayHold } from "@nocturne/api-client";
+import { ChannelType, RelayFallbackReason, RelayHold } from "@nocturne/api-client";
 import { formatDayTime, formatList } from "#lib/utils/formatting.js";
 import { channelLabel } from "./channelText.svelte";
 import { isChannelKind } from "./channelMeta";
@@ -45,7 +45,7 @@ export function relayFallbackReasonText(reason: string | undefined): string | nu
     case RelayFallbackReason.TransportFailing:
       return "Nocturne Relay could not deliver to the chat service.";
     case RelayFallbackReason.NoStatus:
-      return "Nocturne Relay sent no status in 60 seconds.";
+      return "No status came back in 60 seconds.";
     case RelayFallbackReason.NoReport:
       return "No status came back in 5 minutes.";
     case RelayFallbackReason.SendFailed:
@@ -53,6 +53,18 @@ export function relayFallbackReasonText(reason: string | undefined): string | nu
     default:
       return null;
   }
+}
+
+/** Which fallback channel did not take a message, and what to do about it. */
+export function fallbackFailedText(
+  channel: string | undefined,
+  destination: string | undefined
+): string {
+  const type = Object.values(ChannelType).find((t) => t === channel);
+  const name = isChannelKind(type) ? channelLabel(type) : "A channel";
+  return destination
+    ? `${name} (${destination}) did not get a message about Nocturne Relay. An alert would not arrive there either. Correct the channel in the alert settings.`
+    : `${name} did not get a message about Nocturne Relay. An alert would not arrive there either. Correct the channel in the alert settings.`;
 }
 
 /** Where alerts go while Nocturne Relay does not send them, from the kinds of fallback channel. */

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Services.Alerts.Providers;
 
@@ -30,10 +31,15 @@ internal sealed class WebhookProvider(
     /// Thrown when the configured secret cannot be decrypted, or when one or more URLs fail to
     /// receive the payload.
     /// </exception>
-    public async Task SendAsync(string destination, string? encryptedSecret, AlertPayload payload, CancellationToken ct)
-    {
-        var payloadJson = JsonSerializer.Serialize(payload);
+    public Task SendAsync(string destination, string? encryptedSecret, AlertPayload payload, CancellationToken ct) =>
+        SendAsync(destination, encryptedSecret, JsonSerializer.Serialize(payload), $"instance {payload.InstanceId}", ct);
 
+    /// <summary>Posts a relay notice as an alert is posted, signed with the channel's secret when it has one.</summary>
+    public Task SendAsync(string destination, string? encryptedSecret, RelayNoticeMessage notice, CancellationToken ct) =>
+        SendAsync(destination, encryptedSecret, JsonSerializer.Serialize(notice), $"relay notice {notice.Id}", ct);
+
+    private async Task SendAsync(string destination, string? encryptedSecret, string payloadJson, string what, CancellationToken ct)
+    {
         // Destination may contain multiple URLs separated by commas
         var urls = destination.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
@@ -41,13 +47,13 @@ internal sealed class WebhookProvider(
 
         if (failures.Count > 0)
         {
-            logger.LogWarning("Webhook delivery failed for {FailCount}/{Total} URLs for instance {InstanceId}",
-                failures.Count, urls.Length, payload.InstanceId);
+            logger.LogWarning("Webhook delivery failed for {FailCount}/{Total} URLs for {What}",
+                failures.Count, urls.Length, what);
             throw new InvalidOperationException($"Webhook delivery failed for {failures.Count} of {urls.Length} URLs");
         }
 
-        logger.LogDebug("Webhook alert sent to {UrlCount} URLs for instance {InstanceId}",
-            urls.Length, payload.InstanceId);
+        logger.LogDebug("Webhook sent to {UrlCount} URLs for {What}",
+            urls.Length, what);
     }
 
     // A channel that carries a secret has a receiver that verifies signatures, so an

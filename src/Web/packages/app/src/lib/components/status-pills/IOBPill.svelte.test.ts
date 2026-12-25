@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { page as pageState } from "$app/state";
+import { MissingTherapySetting } from "@nocturne/api-client";
 import { timeFormat } from "#lib/stores/appearance-store.svelte.js";
 import type { IOBPillData } from "#lib/types/status-pills.js";
 import IOBPill from "./IOBPill.svelte";
@@ -75,7 +76,10 @@ describe("IOBPill with no insulin action time", () => {
 
   it("gives a reader who cannot set it the reason and no instruction", async () => {
     pageState.data = { effectivePermissions: ["glucose.read", "therapy.read"] };
-    await render(IOBPill, { data: null, noInsulinActionTime: true });
+    await render(IOBPill, {
+      data: null,
+      iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
+    });
 
     await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText("No insulin action time")).toBeVisible();
@@ -85,7 +89,7 @@ describe("IOBPill with no insulin action time", () => {
   it("shows no number and gives the reason", async () => {
     const { container } = await render(IOBPill, {
       data: null,
-      noInsulinActionTime: true,
+      iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
     });
 
     await expect.element(page.getByText("--", { exact: true })).toBeVisible();
@@ -106,7 +110,10 @@ describe("IOBPill with no insulin action time", () => {
   });
 
   it("shows a device's own IOB, which does not need an insulin action time", async () => {
-    await render(IOBPill, { data: iobPill({}), noInsulinActionTime: true });
+    await render(IOBPill, {
+      data: iobPill({}),
+      iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
+    });
 
     await expect.element(page.getByText("1.25U")).toBeVisible();
   });

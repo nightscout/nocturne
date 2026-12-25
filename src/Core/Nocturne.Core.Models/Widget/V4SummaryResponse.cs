@@ -37,11 +37,11 @@ public class V4SummaryResponse
     public bool IobKnown { get; set; }
 
     /// <summary>
-    /// Whether <see cref="IobKnown"/> is false because no insulin action time is set (no insulin, or
-    /// one with no action time) while insulin with no curve of its own is on board.
+    /// When <see cref="IobKnown"/> is false because the calculation lacked settings, every one it
+    /// lacked; null when IOB is known, no insulin stood in the window or the calculation failed.
     /// </summary>
-    [JsonPropertyName("noInsulinActionTime")]
-    public bool NoInsulinActionTime { get; set; }
+    [JsonPropertyName("iobMissingSettings")]
+    public IReadOnlyList<MissingTherapySetting>? IobMissingSettings { get; set; }
 
     /// <summary>
     /// Current carbs on board in grams. 0 when <see cref="CobKnown"/> is false.

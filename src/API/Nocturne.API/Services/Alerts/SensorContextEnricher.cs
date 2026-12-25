@@ -33,9 +33,9 @@ namespace Nocturne.API.Services.Alerts;
 ///
 /// Live and replay paths share a single internal dispatch; <see cref="EnrichAsync"/>
 /// passes "now" as the as-of timestamp, and <c>EnrichAsOfAsync</c> passes the replay tick.
-/// Replay skips the prediction service (intrinsically forward-looking) and the active-alerts
-/// repo fetch (the replay walker maintains its own running set across the window and threads
-/// it in via <see cref="SensorContext.ActiveAlerts"/>), and reads no recent readings: the walker
+/// Replay reads the forecast as of its tick, skips the active-alerts repo fetch (the replay walker
+/// maintains its own running set across the window and threads it in via
+/// <see cref="SensorContext.ActiveAlerts"/>), and reads no recent readings: the walker
 /// selects <see cref="SensorContext.GlucoseSeries"/> from the readings it walks, by
 /// <see cref="RecentReadings"/> as this does.
 ///

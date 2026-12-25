@@ -1,4 +1,5 @@
 import type { StateAdapter } from "chat";
+import type { ChatSendFailure } from "@nocturne/api-client";
 import { WhatsAppApiError } from "@chat-adapter/whatsapp";
 
 /**
@@ -67,6 +68,8 @@ const fallbackKey = (cardId: string) => `nocturne:whatsapp:fallback:${cardId}`;
  */
 export interface EarlyFailure {
   reason: string;
+  /** Absent on one that a version before this field remembered. */
+  failure?: ChatSendFailure;
   windowClosed: boolean;
 }
 
