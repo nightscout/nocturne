@@ -57,7 +57,7 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
         return deviceEvent.Id;
     }
 
-    private async Task<Guid> PlacementAsync(Guid tenant, Guid? deviceEvent, DateTime? deletedAt = null)
+    private async Task<Guid> PlacementAsync(Guid tenant, Guid? deviceEvent, DateTime? deletedAt = null, DateTime? placedAt = null)
     {
         await using var db = Context(tenant);
         var placement = new SitePlacementEntity
@@ -65,7 +65,7 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
             Id = Guid.CreateVersion7(),
             TenantId = tenant,
             DeviceEventId = deviceEvent,
-            Timestamp = Now.AddHours(-1),
+            Timestamp = placedAt ?? Now.AddHours(-1),
             DataSource = "aaps",
             Kind = nameof(SitePlacementKind.InfusionSite),
             BodySite = nameof(BodySite.BackLeftButtock),
@@ -103,7 +103,7 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
         var live = await PlacementAsync(tenant, asked);
         await PlacementAsync(tenant, other);
         await PlacementAsync(tenant, deleted, Now);
-        await PlacementAsync(tenant, null);
+        await PlacementAsync(tenant, null, placedAt: Now.AddDays(-9));
 
         var read = await Repository(tenant).GetLiveByDeviceEventIdsAsync([asked, deleted]);
 

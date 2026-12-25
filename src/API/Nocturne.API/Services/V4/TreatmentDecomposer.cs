@@ -2677,14 +2677,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (sent.Count == 0)
             return;
 
+        var created = deviceEvents.Created.Select(e => e.Id).ToHashSet();
         IReadOnlySet<Guid> touched;
         try
         {
-            touched = await EditSitePlacementsAsync(sent, ct);
+            touched = await EditSitePlacementsAsync(sent, created, ct);
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
-            touched = await EditSitePlacementsAsync(sent, ct);
+            touched = await EditSitePlacementsAsync(sent, created, ct);
         }
 
         foreach (var deviceEvent in deviceEvents.Unchanged.Where(e => touched.Contains(e.Id)))
@@ -2698,9 +2699,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Reads the live placements of the events in <paramref name="sent"/>, applies each treatment's edit
     /// and writes the result. Returns the ids of the events whose placement it wrote.
     /// </summary>
+    /// <remarks>
+    /// An event this batch <paramref name="created"/> can have taken over a site a person recorded shortly before
+    /// (<see cref="V4Models.SiteWear"/>). When the upload names another zone, that site was the one before it: it is
+    /// given up again, with the zone the person set, and the event gets one of its own.
+    /// </remarks>
     private async Task<IReadOnlySet<Guid>> EditSitePlacementsAsync(
         IReadOnlyList<(V4Models.DeviceEvent Event, V4Models.SitePlacementKind Kind, Treatment Treatment)> sent,
-        CancellationToken ct)
+        IReadOnlySet<Guid> created, CancellationToken ct)
     {
         var stored = (await _repositories.SitePlacements.GetLiveByDeviceEventIdsAsync([.. sent.Select(s => s.Event.Id)], ct))
             .ToDictionary(p => p.DeviceEventId!.Value);
@@ -2712,8 +2718,20 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var edit = V4Models.SiteWire.Edit(
                 current is null ? null : V4Models.SiteState.Of(current), treatment.Location, treatment.Arrow);
             if (edit is V4Models.SiteEdit.Remove)
+            {
                 removed.Add(current!);
-            else if (edit is V4Models.SiteEdit.Place { Site: var site } && Placed(deviceEvent, kind, site, current) is { } placement)
+                continue;
+            }
+
+            if (current is { PlacedAtSetByUser: true } && created.Contains(deviceEvent.Id)
+                && edit is V4Models.SiteEdit.Place { Site.BodySite: var zone } && zone != current.BodySite)
+            {
+                current.DeviceEventId = null;
+                placed.Add(current);
+                current = null;
+            }
+
+            if (edit is V4Models.SiteEdit.Place { Site: var site } && Placed(deviceEvent, kind, site, current) is { } placement)
                 placed.Add(placement);
         }
 
