@@ -53,22 +53,28 @@
     </div>
   </div>
 
-  <InputGroup.Root>
-    <InputGroup.Addon>
-      <Search aria-hidden="true" />
-    </InputGroup.Addon>
-    <InputGroup.Input
-      type="search"
-      placeholder="Search the notes"
-      aria-label="Search the notes"
-      maxlength={200}
-      bind:value={text}
-    />
-  </InputGroup.Root>
-
   {#if !readable}
     <NotAvailable />
-  {:else if found.error}
+  {:else}
+    <InputGroup.Root>
+      <InputGroup.Addon>
+        <Search aria-hidden="true" />
+      </InputGroup.Addon>
+      <InputGroup.Input
+        type="search"
+        placeholder="Search the notes"
+        aria-label="Search the notes"
+        maxlength={200}
+        bind:value={text}
+      />
+    </InputGroup.Root>
+
+    {@render list()}
+  {/if}
+</div>
+
+{#snippet list()}
+  {#if found.error}
     <ReadFailed message="Could not load the notes. Reload the page to try again." />
   {:else if !found.current}
     <Skeleton class="h-40 w-full rounded-lg" data-testid="notes-loading" />
@@ -128,4 +134,4 @@
       {/if}
     </div>
   {/if}
-</div>
+{/snippet}

@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note } from "@nocturne/api-client";
+import { notAvailableText } from "#lib/utils/access-text.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const server = vi.hoisted(() => ({
@@ -100,7 +101,8 @@ describe("the notes page", () => {
     viewer.data.effectivePermissions = ["glucose.read"];
     await render(NotesPage);
 
-    await expect.element(page.getByRole("searchbox")).toBeVisible();
+    await expect.element(page.getByText(notAvailableText())).toBeVisible();
+    await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
     await expect.element(page.getByText("Could not load the notes")).not.toBeInTheDocument();
   });
 
