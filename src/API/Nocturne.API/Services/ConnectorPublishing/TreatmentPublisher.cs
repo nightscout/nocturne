@@ -199,6 +199,29 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         return deleted;
     }
 
+    /// <inheritdoc />
+    public Task<int> WithdrawDosesAsync(
+        SyncDataType type, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken = default)
+        => type switch
+        {
+            SyncDataType.Boluses => WithdrawAsync(_repositories.Boluses, source, keys, cancellationToken),
+            SyncDataType.CarbIntake => WithdrawAsync(_repositories.CarbIntakes, source, keys, cancellationToken),
+            SyncDataType.BasalInjections => WithdrawAsync(_basalInjectionRepository, source, keys, cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a dose or carbs."),
+        };
+
+    private async Task<int> WithdrawAsync<TRecord>(
+        ISyncKeyedRepository<TRecord> repository, string source, IReadOnlySet<string> keys, CancellationToken cancellationToken)
+        where TRecord : class, IV4Record
+    {
+        IReadOnlyList<TRecord> deleted;
+        using (PushSystemAudit())
+            deleted = await repository.WithdrawUneditedAsync(source, keys, WriteOrigin.Live, cancellationToken);
+        if (deleted.Count > 0)
+            await _treatmentService.SendChangedByConnectorAsync([], deleted);
+        return deleted.Count;
+    }
+
     public Task<bool> PublishCarbIntakesAsync(
         IEnumerable<CarbIntake> records,
         string source,

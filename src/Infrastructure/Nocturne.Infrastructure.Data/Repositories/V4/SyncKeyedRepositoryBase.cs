@@ -75,6 +75,27 @@ public abstract class SyncKeyedRepositoryBase<TModel, TEntity> : V4RepositoryBas
             $"sync_identifier={dataSource}/{syncIdentifier}", DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 
+    /// <inheritdoc cref="Core.Contracts.V4.Repositories.ISyncKeyedRepository{T}.WithdrawUneditedAsync"/>
+    public async Task<IReadOnlyList<TModel>> WithdrawUneditedAsync(
+        string dataSource, IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (keys.Count == 0)
+            return [];
+
+        string[] syncIdentifiers = [.. keys];
+        var legacyIds = LegacyKeyCase.LookupForms<TEntity>(keys);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = ctx.Set<TEntity>().Where(e => e.DataSource == dataSource
+            && (syncIdentifiers.Contains(e.SyncIdentifier!)
+                || (e.SyncIdentifier == null && legacyIds.Contains(e.LegacyId!))));
+        if (IsPersonEdited)
+            rows = rows.Where(PersonEdits.IsUnedited<TEntity>());
+        var deleted = await SoftDeleteAndBroadcastAsync(
+            ctx, rows, $"data_source={dataSource};key={string.Join(",", syncIdentifiers)}",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
+        return [.. deleted.Entities.Select(ToDomain)];
+    }
+
     /// <summary>The rows a withdrawal may find, for a type whose reads hide some of its own source's rows.</summary>
     protected virtual IQueryable<TEntity> Withdrawable(IQueryable<TEntity> rows) => rows;
 

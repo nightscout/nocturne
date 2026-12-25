@@ -66,4 +66,16 @@ public interface IConnectorFoodEntryService
         IEnumerable<string> presentExternalEntryIds,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// As <see cref="MarkMissingAsDeletedAsync"/>, for the still-pending entries the connector says were deleted. One
+    /// linked to a carb entry stays, as the carbs do when a person chose them for it.
+    /// </summary>
+    /// <returns>The number of entries marked deleted</returns>
+    Task<int> MarkDeletedAsync(
+        string? userId,
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    );
 }

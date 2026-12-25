@@ -156,6 +156,10 @@ public static class PersonEdits
         row => (("," + (string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) + ",")
             .Contains("," + nameof(V4RecordBase.Timestamp) + ",")) == moved;
 
+    /// <summary>A filter for the rows of which a person changed no field.</summary>
+    internal static Expression<Func<T, bool>> IsUnedited<T>() where T : class =>
+        row => EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) == null;
+
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
             nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v,

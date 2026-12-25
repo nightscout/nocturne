@@ -86,6 +86,22 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// <returns>The changed rows.</returns>
     Task<IReadOnlyList<T>> ReplaceChangedAsync(
         string dataSource, IReadOnlyList<ChangedRecord<T>> changes, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// Soft-deletes the live rows of <paramref name="dataSource"/> stored under one of <paramref name="keys"/>, for
+    /// records their source deleted. A row that a person changed stays, and a copy another source reported becomes its
+    /// group's primary.
+    /// </summary>
+    /// <param name="dataSource">The connector whose rows go.</param>
+    /// <param name="keys">
+    /// Their sync identifiers. A row with none is matched by its legacy id. One with a sync identifier is not: after
+    /// <see cref="ReplaceChangedAsync"/> its legacy id is that of another record.
+    /// </param>
+    /// <param name="origin">How the delete is announced.</param>
+    /// <param name="ct">Stops the write.</param>
+    /// <returns>The deleted rows.</returns>
+    Task<IReadOnlyList<T>> WithdrawUneditedAsync(
+        string dataSource, IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken ct = default);
 }
 
 /// <summary>

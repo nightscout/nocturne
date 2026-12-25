@@ -79,9 +79,10 @@ internal sealed class GlookoSyncContext
 
     /// <summary>
     ///     The SSV2 resume cursors this run's scans reached, by resource, awaiting the publish of the
-    ///     records fetched under them.
+    ///     records fetched under them, each with the keys it is stored under.
     /// </summary>
-    internal Dictionary<string, GlookoSsv2Cursor> PendingSsv2Cursors { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, (GlookoSsv2Cursor Cursor, IReadOnlyList<string> Keys)> PendingSsv2Cursors { get; } =
+        new(StringComparer.Ordinal);
 
     /// <summary>Whether this SSV2 pass reads on from the stored cursors, rather than a range.</summary>
     internal bool ReadsFromCursors { get; set; }
@@ -112,6 +113,17 @@ internal sealed class GlookoSyncContext
     ///     so a feed it does not read counts as short.
     /// </summary>
     internal HashSet<string> FeedsReadInFull { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The SSV2 feeds the current pass reads on from a stored cursor, by resource. Even when read to its last
+    ///     record, such a feed gives only what changed.
+    /// </summary>
+    internal HashSet<string> FeedsReadFromCursor { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The SSV2 feeds the current pass reads for a type that is behind: records of a long time ago, which are no news.
+    /// </summary>
+    internal HashSet<string> FeedsCatchingUp { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The V3 basal series this run has already warned are missing.</summary>
     internal HashSet<string> MissingSeriesWarned { get; } = new(StringComparer.Ordinal);

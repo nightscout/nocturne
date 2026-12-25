@@ -496,18 +496,43 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         await using var db = await _contexts.CreateAsync(ct);
 
         var removed = await ReadMissingAsync(db, connectorSource, from, to, presentExternalEntryIds, ct);
-        if (removed.Count == 0)
+        return await WithdrawPendingAsync(db, [.. removed.Select(e => e.Id)], resolvedAt, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> MarkDeletedAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, DateTimeOffset resolvedAt,
+        CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var ids = new List<Guid>();
+        foreach (var externalIds in externalEntryIds.Distinct(StringComparer.Ordinal).Chunk(LookupChunk))
+            ids.AddRange(await db.ReadPlannedForAsync(externalIds.Length, token => db.ConnectorFoodEntries
+                .AsNoTracking()
+                .Where(e => e.ConnectorSource == connectorSource && e.Status == ConnectorFoodEntryStatus.Pending
+                            && externalIds.Contains(e.ExternalEntryId))
+                .Select(e => e.Id)
+                .ToListAsync(token), ct));
+        return await WithdrawPendingAsync(db, ids, resolvedAt, ct);
+    }
+
+    /// <summary>
+    /// Withdraws each of <paramref name="ids"/> by its own claim on Pending, as an accept claims it, so one an accept
+    /// linked after it was read stays linked and is not reported as withdrawn.
+    /// </summary>
+    private static async Task<IReadOnlyList<Guid>> WithdrawPendingAsync(
+        NocturneDbContext db, IReadOnlyList<Guid> ids, DateTimeOffset resolvedAt, CancellationToken ct)
+    {
+        if (ids.Count == 0)
         {
             return [];
         }
 
-        // Each entry is withdrawn by its own claim on Pending, as an accept claims it, so one an
-        // accept linked after the read above stays linked and is not reported as withdrawn.
         return await db.ExecuteInTransactionJudgedByCommitAsync<IReadOnlyList<Guid>>(
             async token =>
             {
-                var withdrawn = new List<Guid>(removed.Count);
-                foreach (var (id, _) in removed)
+                var withdrawn = new List<Guid>(ids.Count);
+                foreach (var id in ids)
                 {
                     var claimed = await db.ConnectorFoodEntries
                         .Where(e => e.Id == id && e.Status == ConnectorFoodEntryStatus.Pending)

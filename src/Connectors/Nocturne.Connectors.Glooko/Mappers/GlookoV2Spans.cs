@@ -56,7 +56,7 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         var timed = new List<(T Record, DateTime Raw)>();
         var deleted = new HashSet<DateTime>();
         var skipped = records.Count(record => record is null);
-        foreach (var record in LastOfEach(ConnectorFaults.NonNullRecords(records, logger, connectorSource, recordType)))
+        foreach (var record in ConnectorFaults.NonNullRecords(records, logger, connectorSource, recordType))
         {
             var start = RawOf(record);
             if (record.SoftDeleted == true)
@@ -108,14 +108,6 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         ];
 
         int Length(int i) => timed[i].Record.Duration ?? 0;
-    }
-
-    /// <summary>A record that changed while the feed was read is on two pages, and the last one holds.</summary>
-    private static IEnumerable<T> LastOfEach<T>(IReadOnlyList<T> records) where T : class, IGlookoV2Span
-    {
-        var last = records.Where(record => !string.IsNullOrEmpty(record.Guid))
-            .GroupBy(record => record.Guid).ToDictionary(same => same.Key!, same => same.Last());
-        return records.Where(record => string.IsNullOrEmpty(record.Guid) || ReferenceEquals(last[record.Guid], record));
     }
 
     private static TimeSpan? OffsetOf(IGlookoV2Span span)

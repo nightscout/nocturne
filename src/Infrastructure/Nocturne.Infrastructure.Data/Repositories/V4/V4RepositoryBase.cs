@@ -1560,11 +1560,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <returns>The number of rows soft-deleted.</returns>
     protected async Task<int> AuditedSoftDeleteAndBroadcastAsync(
         NocturneDbContext ctx, IQueryable<TEntity> rows, string scope, DuplicateDelete duplicates,
+        WriteOrigin origin, CancellationToken ct) =>
+        (await SoftDeleteAndBroadcastAsync(ctx, rows, scope, duplicates, origin, ct)).Count;
+
+    /// <summary>As <see cref="AuditedSoftDeleteAndBroadcastAsync"/>, with the deleted rows.</summary>
+    private protected async Task<AuditedSoftDeleteResult<TEntity>> SoftDeleteAndBroadcastAsync(
+        NocturneDbContext ctx, IQueryable<TEntity> rows, string scope, DuplicateDelete duplicates,
         WriteOrigin origin, CancellationToken ct)
     {
         var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct: ct);
         await BroadcastDeleteAsync(ctx, result, origin, ct);
-        return result.Count;
+        return result;
     }
 
     private async Task BroadcastDeleteAsync(
@@ -1654,7 +1660,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             .MinAsync(e => (DateTime?)(e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt), ct);
     }
 
-    private static readonly bool IsPersonEdited = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(TEntity));
+    private protected static readonly bool IsPersonEdited = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(TEntity));
 
     /// <summary>Oldest stored record timestamp, optionally scoped to a data source.</summary>
     public async Task<DateTime?> GetOldestTimestampAsync(string? source = null, CancellationToken ct = default)

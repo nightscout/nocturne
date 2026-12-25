@@ -21,7 +21,7 @@ public class GlookoBatchData
     [JsonPropertyName("temporaryBasals")] public GlookoTempBasal[]? TempBasals { get; set; }
 }
 
-public class GlookoFood
+public class GlookoFood : IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
@@ -66,6 +66,8 @@ public class GlookoFood
 
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 
+    [JsonIgnore] public bool IsDeleted => SoftDeleted == true;
+
     [JsonPropertyName("favoriteGuid")] public string? FavoriteGuid { get; set; }
 
     [JsonPropertyName("updatedAt")] public string? UpdatedAt { get; set; }
@@ -74,13 +76,30 @@ public class GlookoFood
     public JsonElement? ManuallyEnteredText { get; set; }
 }
 
-/// <summary>What the three V2 basal feeds share.</summary>
-public interface IGlookoV2Span
+/// <summary>What the feeds share whose deleted records Nocturne follows.</summary>
+public interface IGlookoDeletable
 {
+    string? Guid { get; }
+
+    /// <summary>Whether Glooko deleted the record, so its insulin or carbs do not count.</summary>
+    bool IsDeleted { get; }
+
+    /// <summary>
+    /// Whether the ids of its stored rows hold the guid. Otherwise they are made of its time and values, and a live
+    /// record with the same ones has the same rows, so a deletion read alone does not say that they can go.
+    /// </summary>
+    bool IsNamedByGuid => !string.IsNullOrEmpty(Guid);
+}
+
+/// <summary>What the three V2 basal feeds share.</summary>
+public interface IGlookoV2Span : IGlookoDeletable
+{
+    bool IGlookoDeletable.IsDeleted => SoftDeleted == true;
+
+    bool IGlookoDeletable.IsNamedByGuid => false;
+
     /// <summary>The start on the wall clock of the pump, stamped as UTC.</summary>
     string Timestamp { get; }
-
-    string? Guid { get; }
 
     /// <summary>In seconds; 0 or null when the end is not known.</summary>
     int? Duration { get; }
@@ -114,24 +133,36 @@ public class GlookoBasal : IGlookoV2Span
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
-public class GlookoBolus
+public class GlookoBolus : IGlookoDeletable
 {
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("insulinDelivered")] public double? InsulinDelivered { get; set; }
 
-    [JsonPropertyName("carbsInput")] public double CarbsInput { get; set; }
+    [JsonPropertyName("carbsInput")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double CarbsInput { get; set; }
 
-    [JsonPropertyName("deliveredUnits")] public double DeliveredUnits { get; set; }
+    [JsonPropertyName("deliveredUnits")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double DeliveredUnits { get; set; }
 
-    [JsonPropertyName("programmedUnits")] public double ProgrammedUnits { get; set; }
+    [JsonPropertyName("programmedUnits")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double ProgrammedUnits { get; set; }
 
     /// <summary>Real-UTC upload time, present on SSV2 pages.</summary>
     [JsonPropertyName("syncTimestamp")] public string? SyncTimestamp { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
+
+    [JsonIgnore] public bool IsNamedByGuid => false;
 }
 
 public class GlookoCgmReading

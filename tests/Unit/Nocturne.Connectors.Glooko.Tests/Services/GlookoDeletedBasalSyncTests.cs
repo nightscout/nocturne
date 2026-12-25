@@ -21,6 +21,8 @@ public class GlookoDeletedBasalSyncTests
 
     private static readonly long Ten = GlookoAccount.Utc("10:00", 0).Ticks;
 
+    private static string Key(string feed, SyncDataType type) => GlookoConstants.Ssv2CursorKey(feed, type);
+
     private static readonly string[] BasalIds =
         [GlookoTempBasalId.V2Scheduled.Of(Ten), GlookoTempBasalId.V2Temporary.Of(Ten), GlookoTempBasalId.V2Suspend.Of(Ten)];
 
@@ -124,7 +126,7 @@ public class GlookoDeletedBasalSyncTests
         await account.SyncAsync();
 
         account.Removed.Should().Equal(SuspensionId);
-        account.State.Vendor.Should().NotContainKey(GlookoConstants.ScheduledBasalsPath);
+        account.State.Vendor.Should().NotContainKey(Key(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals));
 
         account.Fails.Clear();
         await account.SyncAsync();
@@ -158,8 +160,8 @@ public class GlookoDeletedBasalSyncTests
 
         account.Of<Bolus>().Should().HaveCount(boluses);
         account.Of<CarbIntake>().Select(intake => intake.Carbs).Should().Equal(Enumerable.Repeat(45.0, carbs));
-        account.State.Vendor.ContainsKey(GlookoConstants.Ssv2ExtendedBolusesPath).Should().Be(boluses > 0);
-        account.State.Vendor.ContainsKey(GlookoConstants.Ssv2ExtendedCarbsCursorKey).Should().Be(carbs > 0);
+        account.State.Vendor.ContainsKey(Key(GlookoConstants.Ssv2ExtendedBolusesPath, SyncDataType.Boluses)).Should().Be(boluses > 0);
+        account.State.Vendor.ContainsKey(Key(GlookoConstants.Ssv2ExtendedBolusesPath, SyncDataType.CarbIntake)).Should().Be(carbs > 0);
 
         await account.SyncAsync(only);
         (account.Of<Bolus>().Count, account.Of<CarbIntake>().Count).Should().Be((boluses, carbs), "the feed is read on from its cursor");
@@ -183,7 +185,7 @@ public class GlookoDeletedBasalSyncTests
         (await account.SyncAsync()).Success.Should().BeFalse();
 
         account.State.Vendor.Should().NotContainKeys(
-            GlookoConstants.Ssv2ExtendedBolusesPath, GlookoConstants.Ssv2ExtendedCarbsCursorKey);
+            Key(GlookoConstants.Ssv2ExtendedBolusesPath, SyncDataType.Boluses), Key(GlookoConstants.Ssv2ExtendedBolusesPath, SyncDataType.CarbIntake));
     }
 
     private static string PageAt(string guid, params string[] records) =>
@@ -252,7 +254,7 @@ public class GlookoDeletedBasalSyncTests
 
         account.Removed.Should().Equal(BasalIds[0]);
         account.Asked(GlookoConstants.ScheduledBasalsPath, "startDate")[^1].Should().Be("2026-07-19T00:00:00.000Z");
-        account.State.Vendor[GlookoConstants.ScheduledBasalsPath].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c2");
+        account.State.Vendor[Key(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals)].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c2");
     }
 
     [Theory]
@@ -362,7 +364,7 @@ public class GlookoDeletedBasalSyncTests
 
         result.Errors.Should().Equal("Glooko sent only a part of TempBasals");
         account.Removed.Should().BeEmpty();
-        account.State.Vendor[GlookoConstants.ScheduledBasalsPath].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c1");
+        account.State.Vendor[Key(GlookoConstants.ScheduledBasalsPath, SyncDataType.TempBasals)].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c1");
     }
 
     [Fact]

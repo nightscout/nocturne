@@ -147,4 +147,15 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
 
         return removed.Count;
     }
+
+    /// <inheritdoc />
+    public async Task<int> MarkDeletedAsync(
+        string? userId, string connectorSource, IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default)
+    {
+        var removed = await _entries.MarkDeletedAsync(
+            connectorSource, externalEntryIds, _time.GetUtcNow(), cancellationToken);
+        await WithdrawSuggestionsAsync(userId, removed, cancellationToken);
+        return removed.Count;
+    }
 }

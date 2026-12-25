@@ -229,6 +229,23 @@ public interface ITreatmentPublisher
         string source,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Soft-deletes the doses or carbs of <paramref name="type"/> that <paramref name="source"/> deleted
+    /// (<see cref="ISyncKeyedRepository{T}.WithdrawUneditedAsync"/>), as a system sweep, so a person's change stays and
+    /// the source can publish them again. The documents that Nightscout holds from write-back go with them.
+    /// </summary>
+    /// <param name="type">Boluses, carb intakes or basal injections.</param>
+    /// <param name="source">The connector data source the records were written under.</param>
+    /// <param name="keys">The keys of the records.</param>
+    /// <param name="cancellationToken">Stops the write.</param>
+    /// <returns>How many rows were deleted. A failure of the store is thrown.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is none of the three.</exception>
+    Task<int> WithdrawDosesAsync(
+        SyncDataType type,
+        string source,
+        IReadOnlySet<string> keys,
+        CancellationToken cancellationToken = default);
+
     /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="cancellationToken">Cancels the read.</param>
