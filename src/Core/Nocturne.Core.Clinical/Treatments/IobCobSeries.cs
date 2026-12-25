@@ -53,8 +53,8 @@ public static class IobCobSeries
     private const long CobAbsorptionMs = 6L * 60 * 60 * 1000;
 
     /// <param name="suspensions">Read beside the temp basals; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
-    /// <param name="timeline">Covers at least <c>[startTime - DIA, endTime + 1)</c>.</param>
-    /// <param name="scheduled">Over the same time as <paramref name="timeline"/>: it is read under every chunk of temp basal still on board at a tick.</param>
+    /// <param name="timeline">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.TimelineEnd"/>: insulin on board reads it at the tick, and carbs on board as <see cref="ICobCalculator.FromCarbIntakes"/> says.</param>
+    /// <param name="scheduled">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.ScheduleEnd"/>: it is read under every chunk of temp basal still on board at a tick.</param>
     /// <param name="deviceReadings">The APS and pump snapshots from <see cref="DeviceReportedValues.RecencyThresholdMs"/> before <paramref name="startTime"/>; null for none.</param>
     /// <param name="nowMills">The present. A temp basal or suspension still running stops at it or at <paramref name="endTime"/>; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <returns>One tick at <paramref name="startTime"/> and every <paramref name="intervalMs"/> after it, up to and including <paramref name="endTime"/>.</returns>
@@ -183,7 +183,7 @@ public static class IobCobSeries
                         basalCount > 0
                             ? sortedTempBasals.GetRange(basalLo, basalCount)
                             : null,
-                        snapshot,
+                        timeline,
                         scheduled.Under,
                         t,
                         missing => cobMissingSettings = missing

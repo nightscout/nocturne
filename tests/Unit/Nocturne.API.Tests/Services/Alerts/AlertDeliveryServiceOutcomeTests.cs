@@ -424,6 +424,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     [InlineData(AlertPayloadKind.PartlyUnevaluable, "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated")]
     [InlineData(AlertPayloadKind.RepeatUnevaluable, "No channel of the rule carries a notice that its repeat settings cannot be evaluated")]
     [InlineData(AlertPayloadKind.NoLevelZeroChannel, "No channel of the rule carries a notice that no level 0 channel sends")]
+    [InlineData(AlertPayloadKind.OpenState, "No channel of the rule carries a notice that a state it reads has no recorded end")]
     [InlineData(AlertPayloadKind.ForecastOff, "No channel of the rule carries a notice that a setting its forecast needs is not set")]
     public async Task A_notice_with_only_device_action_channels_names_its_own_kind(AlertPayloadKind kind, string error)
     {

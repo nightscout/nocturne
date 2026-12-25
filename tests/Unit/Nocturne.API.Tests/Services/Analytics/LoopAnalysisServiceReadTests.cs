@@ -46,6 +46,7 @@ public class LoopAnalysisServiceReadTests
     private readonly List<long> _timelineStarts = [];
     private double _dia = 5.0;
     private double? _diaBeforeFrom;
+    private readonly List<long> _timelineEnds = [];
     private readonly Mock<ISleepSessionRepository> _sleep = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IStatisticsService> _statistics = new();
@@ -104,7 +105,11 @@ public class LoopAnalysisServiceReadTests
         var timeline = new Mock<ITherapyTimelineResolver>();
         timeline
             .Setup(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Callback((long from, long _, string? _, CancellationToken _) => _timelineStarts.Add(from))
+            .Callback((long from, long to, string? _, CancellationToken _) =>
+            {
+                _timelineStarts.Add(from);
+                _timelineEnds.Add(to);
+            })
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, From.ToMills(), new TherapySnapshot(_diaBeforeFrom ?? _dia, 30.0, null, null, 0, null, null)),
                 new TherapySegment(From.ToMills(), long.MaxValue, new TherapySnapshot(_dia, 30.0, null, null, 0, null, null)),
@@ -317,6 +322,9 @@ public class LoopAnalysisServiceReadTests
 
         _timelineStarts.Should().NotBeEmpty().And.OnlyContain(start =>
             start == new DateTimeOffset(From.AddHours(-24)).ToUnixTimeMilliseconds());
+        _timelineEnds.Should().OnlyContain(
+            end => end > new DateTimeOffset(To).ToUnixTimeMilliseconds() + DailyProfileCalculator.ActingMs / 2,
+            "carbs still absorbing at the last tick read the settings in force later");
     }
 
     /// <summary>One bolus with no pump records, under a DIA of 10 hours from the settings or of the bolus's own.</summary>

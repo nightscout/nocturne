@@ -62,8 +62,11 @@ public class IobCobSeriesWindowTests
         Window.TherapyStart.Should().Be(FirstTick - 24 * Hour);
 
     [Fact]
-    public void TheTherapyTimeline_EndsJustPastTheLastTick() =>
-        Window.TimelineEnd.Should().Be(LastTick + 1);
+    public void TheTherapyTimeline_EndsEightHoursPastTheLastTick_AndTheScheduledBasalJustPastIt()
+    {
+        Window.TimelineEnd.Should().Be(LastTick + 1 + 8 * Hour);
+        Window.ScheduleEnd.Should().Be(LastTick + 1);
+    }
 
     [Fact]
     public void Overrides_AreReadToTheLastTick() =>
