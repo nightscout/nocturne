@@ -109,6 +109,15 @@ export function errorCode(err: unknown): string | undefined {
   return parseCode(body.code);
 }
 
+/** How many people the refused change affects, when the rejection carries the number. */
+export function errorAffectedUserCount(err: unknown): number | undefined {
+  const body = errorBody(err);
+  if (body === undefined || !("affectedUserCount" in body)) return undefined;
+
+  const { affectedUserCount } = body;
+  return typeof affectedUserCount === "number" ? affectedUserCount : undefined;
+}
+
 /**
  * The sentences a call site has for the problem codes it knows, keyed by code. A code outside the
  * map, or none, leaves the answer to {@link RemoteErrorPolicy}.

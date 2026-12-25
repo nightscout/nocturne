@@ -37,6 +37,8 @@ declare global {
       code?: string;
       /** The server's messages for each field it refused, keyed as the API names the field. */
       fields?: Record<string, string[]>;
+      /** How many people the refused change affects, when the server counted them. */
+      affectedUserCount?: number;
     }
     type TenantStatus = TenantStatusResponse;
     /** How this request's status call settled: its body, or the failure the client threw. */

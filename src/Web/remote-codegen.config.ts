@@ -114,6 +114,9 @@ export default {
     // as `body.fields` beside the flattened message, so a form can put each
     // message at its own field.
     //
+    // A 409 that counts the people a change leaves without a sign-in forwards
+    // the number as `body.affectedUserCount`, for the question the page asks.
+    //
     // A forwarded 404 reaches a query and a command differently, and both are
     // wanted: a query awaited by a page load renders the not-found page, while a
     // command or form rejects its caller with an `HttpError(404)` — SvelteKit
@@ -133,9 +136,10 @@ export default {
       `    const code = parseCode(e?.code) ?? b?.code;\n` +
       `    const coded = code ? { code } : {};\n` +
       `    const fields = parseFieldErrors(errors);\n` +
+      `    const affected = Number.isInteger(e?.affectedUserCount) ? e.affectedUserCount : b?.affectedUserCount;\n` +
       `    if (status === 429) throw error(429, 'Too many requests', coded);\n` +
       `    if (status === 404) throw error(404, 'Not found', coded);\n` +
-      `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...(fields ? { fields } : {}), ...coded });\n` +
+      `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...(fields ? { fields } : {}), ...(affected !== undefined ? { affectedUserCount: affected } : {}), ...coded });\n` +
       `    if (status >= 400 && status < 500) throw error(status, message ?? \`Request failed (\${status})\`, coded);\n` +
       `    ${logError};\n` +
       `    throw error(500, message ?? 'Failed to ${functionName}')`,

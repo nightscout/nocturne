@@ -107,6 +107,7 @@
       const id = editingProvider?.id;
       if (id) {
         const saved = await withLockoutOverride(
+          "disable",
           editingProvider?.name,
           (force) => oidcRemote.update({ id, request: providerData, force }),
           askLockout
@@ -133,7 +134,13 @@
     });
     if (!confirmed) return;
     await providerAction(
-      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force }), askLockout),
+      () =>
+        withLockoutOverride(
+          "delete",
+          p.name,
+          (force) => oidcRemote.remove({ id, force }),
+          askLockout
+        ),
       "Failed to delete provider."
     );
   }
@@ -146,7 +153,12 @@
         await oidcRemote.enable(id);
         return true;
       }
-      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }), askLockout);
+      return withLockoutOverride(
+        "disable",
+        p.name,
+        (force) => oidcRemote.disable({ id, force }),
+        askLockout
+      );
     }, "Failed to change whether this provider is enabled.");
   }
 

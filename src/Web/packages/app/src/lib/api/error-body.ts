@@ -17,6 +17,8 @@ export interface ParsedErrorBody {
   issues?: RustValidationIssue[];
   /** The stable machine code of the problem, when the body carries a well-formed one. */
   code?: string;
+  /** How many people the refused change affects, when the body counts them. */
+  affectedUserCount?: number;
 }
 
 /**
@@ -54,6 +56,7 @@ export function parseErrorBody(err: unknown): ParsedErrorBody | undefined {
     errors: isPlainObject(parsed.errors) ? parsed.errors : undefined,
     issues: parseIssues(parsed.issues),
     code: parseCode(parsed.code),
+    affectedUserCount: wholeNumber(parsed.affectedUserCount),
   };
 }
 
@@ -110,4 +113,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function sentence(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+function wholeNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) ? value : undefined;
 }
