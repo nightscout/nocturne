@@ -212,4 +212,84 @@ public sealed class MyFitnessPalReimportStoredEntriesTests : IDisposable
         result.Success.Should().BeTrue();
         (await RowsAsync()).Select(e => (e.ConsumedAt, e.Status)).Should().Equal((stored, ConnectorFoodEntryStatus.Pending));
     }
+
+    private Task<SyncResult> ScheduledAsync(FakeHttpHandler source) =>
+        SyncAsync(source, new SyncRequest { DataTypes = [SyncDataType.Food] });
+
+    private static readonly DateTimeOffset InTheWindow = new(2026, 7, 18, 16, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// The diary now has the entry on a day before the window of a scheduled run. The one with no time takes its
+    /// hour from the meal the new day names, or else from the stored one.
+    /// </summary>
+    [Theory]
+    [InlineData("12:00:00", null, 16, "Dinner")]
+    [InlineData(null, null, 22, "Dinner")]
+    [InlineData(null, "Breakfast", 12, "Breakfast")]
+    public async Task An_entry_moved_to_a_day_before_the_window_goes_to_that_day_on_its_own_row(
+        string? time, string? newMeal, int hour, string meal)
+    {
+        var moved = await StoredAsync("moved", InTheWindow, "Dinner");
+        var source = MyFitnessPalDiary.Of([new("moved", "2026-07-05", time), new("never-stored", "2026-07-04", "12:00:00")]);
+        if (newMeal is not null)
+            source = source.NamingMeal("2026-07-05", newMeal);
+
+        var result = await ScheduledAsync(source);
+
+        result.Success.Should().BeTrue();
+        (await RowsAsync()).Select(e => (e.Id, e.ConsumedAt, e.MealName, e.Status, e.Carbs)).Should().Equal(
+            (moved, new DateTimeOffset(2026, 7, 5, hour, 0, 0, TimeSpan.Zero), meal, ConnectorFoodEntryStatus.Pending, 30m));
+    }
+
+    [Fact]
+    public async Task An_entry_moved_to_a_day_after_the_range_of_a_manual_sync_goes_to_that_day()
+    {
+        await StoredAsync("moved", Noon);
+
+        await SyncAsync(
+            MyFitnessPalDiary.Of([new("moved", "2026-07-15", "12:00:00")]),
+            new SyncRequest { From = Noon.UtcDateTime.AddDays(-1), To = Noon.UtcDateTime.AddDays(1) });
+
+        (await RowsAsync()).Select(e => (e.ConsumedAt, e.Status)).Should().Equal(
+            (new DateTimeOffset(2026, 7, 15, 16, 0, 0, TimeSpan.Zero), ConnectorFoodEntryStatus.Pending));
+    }
+
+    /// <summary>The first page holds the current copy, and the entry was read again from its old place.</summary>
+    [Theory]
+    [InlineData("2026-07-05", "2026-07-18", 5)]
+    [InlineData("2026-07-18", "2026-07-05", 18)]
+    public async Task An_entry_read_twice_goes_to_the_day_of_its_current_copy(string current, string old, int day)
+    {
+        await StoredAsync("moved", InTheWindow);
+
+        await ScheduledAsync(MyFitnessPalDiary.OfPages(
+            [[new("moved", current, "12:00:00")], [new("moved", old, "12:00:00")]]));
+
+        (await RowsAsync()).Should().ContainSingle().Which.ConsumedAt.Day.Should().Be(day);
+    }
+
+    [Theory]
+    [InlineData(ConnectorFoodEntryStatus.Matched)]
+    [InlineData(ConnectorFoodEntryStatus.Standalone)]
+    [InlineData(ConnectorFoodEntryStatus.Deleted)]
+    public async Task An_entry_that_is_on_offer_no_more_stays_when_the_diary_moves_it_before_the_window(ConnectorFoodEntryStatus status)
+    {
+        await StoredAsync("moved", InTheWindow, status: status);
+
+        await ScheduledAsync(MyFitnessPalDiary.Of([new("moved", "2026-07-05", "12:00:00")]));
+
+        (await RowsAsync()).Select(e => (e.ConsumedAt, e.Status)).Should().Equal((InTheWindow, status));
+    }
+
+    [Fact]
+    public async Task An_entry_stored_before_the_window_is_not_touched()
+    {
+        var old = new DateTimeOffset(2026, 7, 5, 9, 0, 0, TimeSpan.Zero);
+        await StoredAsync("old", old);
+
+        await ScheduledAsync(MyFitnessPalDiary.Of([new("old", "2026-07-05", "12:00:00")]));
+
+        (await RowsAsync()).Should().ContainSingle().Which.ConsumedAt.Should().Be(old);
+        _matching.Invocations.Should().BeEmpty();
+    }
 }

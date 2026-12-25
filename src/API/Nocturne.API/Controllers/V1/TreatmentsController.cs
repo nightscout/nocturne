@@ -474,7 +474,9 @@ public class TreatmentsController : ControllerBase
     /// </summary>
     /// <remarks>
     /// Documents with an identity are written in runs, so a replaced treatment is stored before a later
-    /// document of the same request looks for it.
+    /// document of the same request looks for it. A run ends before a document that names one of it by its
+    /// <c>syncIdentifier</c> alone: the two are one treatment, and a refusal of the second keeps the first. A replacement the store refuses is answered as a refused
+    /// create is (<see cref="TreatmentEcho"/>), and the documents after it are stored.
     /// </remarks>
     private async Task<Treatment[]> CreateOrReplaceAsync(
         List<Treatment> treatments,
@@ -498,15 +500,26 @@ public class TreatmentsController : ControllerBase
         {
             if (!string.IsNullOrWhiteSpace(treatment.Id) || !string.IsNullOrWhiteSpace(treatment.SyncIdentifier))
             {
+                if (string.IsNullOrWhiteSpace(treatment.Id)
+                    && withIdentity.Exists(t => !string.IsNullOrWhiteSpace(t.Id) && t.SyncIdentifier == treatment.SyncIdentifier))
+                    await FlushAsync();
                 withIdentity.Add(treatment);
                 continue;
             }
 
             await FlushAsync();
 
-            if (await ReplaceSameEventAsync(treatment, upload: true, cancellationToken) is { } replaced)
+            try
             {
-                results.Add(replaced);
+                if (await ReplaceSameEventAsync(treatment, upload: true, cancellationToken) is { } replaced)
+                {
+                    results.Add(replaced);
+                    continue;
+                }
+            }
+            catch (TreatmentRefusedException ex)
+            {
+                results.Add(TreatmentEcho.Refused(treatment, ex.Message));
                 continue;
             }
 
@@ -530,7 +543,8 @@ public class TreatmentsController : ControllerBase
     {
         // NIGHTSCOUT-COMPAT: Nightscout replaces that document with one sent with isValid: false,
         // which deletes it. A time and an event type do not name a treatment, and a dose deleted by
-        // another record's upload leaves IOB and COB, so such a document replaces nothing.
+        // another record's upload leaves IOB and COB, so such a document replaces nothing here. One with a
+        // syncIdentifier does name a treatment, which the create path deletes.
         if (treatment.IsValid == false)
             return null;
 

@@ -45,6 +45,14 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
     "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back.",
   [NotificationLabel.AlertForecastOffSubtitle]:
     "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set.",
+  [NotificationLabel.AlertOpenExerciseSubtitle]:
+    "This rule uses an exercise that started more than 24 hours ago and has no recorded end. Nocturne does not know if the exercise is still active, so this rule possibly does not work as set.",
+  [NotificationLabel.AlertOpenExerciseSilentSubtitle]:
+    "This rule uses an exercise that started more than 24 hours ago and has no recorded end. Nocturne does not know if the exercise is still active, so this rule cannot send alerts.",
+  [NotificationLabel.AlertOpenPumpConnectionSubtitle]:
+    "This rule uses a pump connection problem that started more than 24 hours ago and has no recorded end. Nocturne does not know if the problem is still active, so this rule possibly does not work as set.",
+  [NotificationLabel.AlertOpenPumpConnectionSilentSubtitle]:
+    "This rule uses a pump connection problem that started more than 24 hours ago and has no recorded end. Nocturne does not know if the problem is still active, so this rule cannot send alerts.",
   [NotificationLabel.AlertChannelStopped]: "An alert channel stopped",
   [NotificationLabel.AlertChannelStoppedSubtitle]: "An alert channel stopped.",
   [NotificationLabel.AlertChannelNoRecipient]: "An alert channel has no recipient",
@@ -180,6 +188,14 @@ const ruleInstructions = (): Readonly<Record<string, string>> => ({
   [NotificationLabel.AlertRepeatUnevaluableSubtitle]: checkSettings(),
   [NotificationLabel.AlertNoLevelZeroChannelSubtitle]: "Open the rule and check its channels.",
   [NotificationLabel.AlertHeldSubtitle]: "Open the rule to see the cause.",
+  [NotificationLabel.AlertOpenExerciseSubtitle]:
+    "Open the rule to set the end. You must have the treatments.readwrite permission.",
+  [NotificationLabel.AlertOpenExerciseSilentSubtitle]:
+    "Open the rule to set the end. You must have the treatments.readwrite permission.",
+  [NotificationLabel.AlertOpenPumpConnectionSubtitle]:
+    "Open the rule to set the end. You must have the devices.readwrite permission.",
+  [NotificationLabel.AlertOpenPumpConnectionSilentSubtitle]:
+    "Open the rule to set the end. You must have the devices.readwrite permission.",
   [NotificationLabel.AlertForecastOffSubtitle]: "Open the rule to see which setting.",
 });
 
