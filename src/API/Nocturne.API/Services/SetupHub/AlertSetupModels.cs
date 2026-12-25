@@ -45,8 +45,17 @@ public enum AlertThresholdSource
 /// a target or a condition held for a time. The setup step has no level to offer for it, a level sent for it is
 /// ignored, and a save leaves its conditions and resolve condition as they are.
 /// </param>
+/// <param name="HasOwnChannels">
+/// Whether the saved rule sends elsewhere than the item shows: to other channels, or to them at other levels.
+/// A save that does not <see cref="SaveAlertSetupRequest.KeepChannels"/> replaces them.
+/// </param>
+/// <param name="OnlyToMembers">
+/// Whether the saved rule sends only to other members in the app. No test alert goes to them, so the rule needs
+/// another channel before the item can be done.
+/// </param>
 public record StarterAlertRule(
-    StarterAlertKind Kind, Guid? RuleId, bool IsEnabled, decimal? Threshold, bool SetInRuleEditor = false);
+    StarterAlertKind Kind, Guid? RuleId, bool IsEnabled, decimal? Threshold, bool SetInRuleEditor = false,
+    bool HasOwnChannels = false, bool OnlyToMembers = false);
 
 /// <summary>A member of the tenant other than the caller, who can also be sent urgent low alerts.</summary>
 public record AlertSetupMember(Guid SubjectId, string Name, bool AlertedToUrgentLows);
@@ -60,7 +69,7 @@ public record AlertSetupMember(Guid SubjectId, string Name, bool AlertedToUrgent
 /// Whether alerts come to the caller's own account in Nocturne rather than to <paramref name="Channels"/>.
 /// Before the rules are saved, whether that is the suggested choice.
 /// </param>
-/// <param name="Channels">Where alerts go when not to this device, each with the state the rule editor shows for it.</param>
+/// <param name="Channels">Where the first starter rule that sends to the caller or outside the app sends when not to this device, each with the state the rule editor shows for it.</param>
 /// <param name="ChannelTypesOffered">The channel types that can be chosen instead of this device: those that deliver while Nocturne is closed.</param>
 /// <param name="DeliversWhileClosed">Whether a saved destination that delivers now reaches the caller with no Nocturne page open.</param>
 /// <param name="NeedsDeliveryWhileClosed">Whether the item needs such a destination to be done, as a caregiver's does.</param>
@@ -105,8 +114,14 @@ public record SaveAlertSetupRequest
     [Required]
     public List<StarterAlertRuleRequest> Rules { get; init; } = [];
 
-    /// <summary>Where every starter rule sends its alerts. Null sends them to the caller on this device.</summary>
+    /// <summary>
+    /// Where every starter rule sends its alerts, or, with <see cref="KeepChannels"/>, each one this save creates.
+    /// Null sends them to the caller on this device.
+    /// </summary>
     public List<CreateAlertRuleChannelRequest>? Channels { get; init; }
+
+    /// <summary>Whether each starter rule that exists keeps the channels it has.</summary>
+    public bool KeepChannels { get; init; }
 }
 
 public record ConfirmSetupTestAlertRequest
