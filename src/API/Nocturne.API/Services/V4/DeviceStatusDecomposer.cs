@@ -398,7 +398,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private static string StoredKey(V4Models.ApsSnapshotMark mark) => mark.LegacyId ?? MongoObjectId.FromGuid(mark.Id);
 
     /// <summary>
-    /// The <see cref="StoredKey"/> of the status whose snapshots were just written, so an override
+    /// The <see cref="StoredKey(V4Models.IV4Record)"/> of the status whose snapshots were just written, so an override
     /// uploaded with a status that has no id is still stored under the key a replace or delete finds.
     /// <see langword="null"/> when no snapshot was written.
     /// </summary>
@@ -823,7 +823,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     }
 
     /// <summary>A stored status that holds a span at the time it starts.</summary>
-    /// <param name="Key">The status's <see cref="StoredKey"/>.</param>
+    /// <param name="Key">The status's <see cref="StoredKey(V4Models.IV4Record)"/>.</param>
     /// <param name="Reported">The active override it sent, or null when it stored none that can be read.</param>
     /// <param name="DeclaredEnd">
     /// The latest end declared by the statuses of that time, but the retracted one, that report
@@ -1078,11 +1078,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
     /// <summary>
     /// <see cref="DecomposerBase.PointAtStoredRecordsAsync"/> across the snapshot tables. A status
-    /// with no legacy id is named by its anchor snapshot's id, as <see cref="StoredKey"/> puts it on
+    /// with no legacy id is named by its anchor snapshot's id, as <see cref="StoredKey(V4Models.IV4Record)"/> puts it on
     /// the wire, and the anchor's siblings follow it through their shared correlation id.
     /// </summary>
     /// <remarks>
-    /// An override uploaded with such a status is stored under that same <see cref="StoredKey"/>, so
+    /// An override uploaded with such a status is stored under that same <see cref="StoredKey(V4Models.IV4Record)"/>, so
     /// the adopted legacy id is the override's key too, and its upsert updates the span in place.
     /// </remarks>
     /// <returns>The write-back echoes, which store nothing.</returns>

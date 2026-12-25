@@ -299,6 +299,23 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         return targets;
     }
 
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.FindUpsertTargetsAsync" />
+    public async Task<IEnumerable<(TModel Sent, TModel Stored)>> FindUpsertTargetsAsync(
+        IReadOnlyCollection<TModel> records, CancellationToken ct = default)
+    {
+        var keyed = records
+            .Select(record => (Record: record, Entity: ToEntity(record)))
+            .Where(r => r.Entity.SyncKey() is not null)
+            .ToList();
+        if (keyed.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var stored = await ctx.Set<TEntity>().AsNoTracking().GoverningRowsBySyncKeyAsync(keyed.Select(r => r.Entity), ct);
+        return [.. keyed.Where(r => stored.ContainsKey(r.Entity.SyncKey()!))
+            .Select(r => (r.Record, ToDomain(stored[r.Entity.SyncKey()!])))];
+    }
+
     /// <inheritdoc cref="ISyncKeyedRepository{T}.OfStoredGroupsAsync" />
     public async Task<IEnumerable<TModel>> OfStoredGroupsAsync(
         IReadOnlyCollection<TModel> records, CancellationToken ct = default)
@@ -353,7 +370,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     protected virtual bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutDocuments.AreUnderWay;
 
     /// <summary>
-    /// The legacy ids of <paramref name="entities"/> that rows they are written onto take. A row keeps its own when
+    /// The legacy ids of the entities of <paramref name="newer"/> that the rows they are written onto take. A row keeps its own when
     /// write-back may have sent it, since the echo of that send is known by it, and when another row, or a record the
     /// user deleted, holds the new one.
     /// </summary>
