@@ -37,6 +37,7 @@ public class TreatmentCreateBroadcastTests
     private readonly Mock<IProfileActivationRepository> _activations = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly List<StorageDocumentEvent> _creates = [];
+    private readonly List<StorageDocumentEvent> _updates = [];
     private readonly TreatmentService _service;
 
     public TreatmentCreateBroadcastTests()
@@ -44,6 +45,10 @@ public class TreatmentCreateBroadcastTests
         _broadcast
             .Setup(b => b.BroadcastStorageCreateAsync("treatments", It.IsAny<object>()))
             .Callback<string, object>((_, data) => _creates.Add((StorageDocumentEvent)data))
+            .Returns(Task.CompletedTask);
+        _broadcast
+            .Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
+            .Callback<string, object>((_, data) => _updates.Add((StorageDocumentEvent)data))
             .Returns(Task.CompletedTask);
 
         _tempBasals.AnswersServedIdsPerKey<ITempBasalRepository, TempBasal>();
@@ -430,7 +435,8 @@ public class TreatmentCreateBroadcastTests
         ]);
 
         await act.Should().ThrowAsync<TreatmentBatchFailedException>();
-        _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>()
+        _creates.Should().BeEmpty("the note was stored before");
+        _updates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>()
             .Which.DataSource.Should().Be("glooko-connector");
     }
 

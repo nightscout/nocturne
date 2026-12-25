@@ -10,7 +10,7 @@ namespace Nocturne.API.Services.Profiles;
 /// <summary>
 /// The <c>pump</c>, <c>loop</c> and <c>openaps</c> properties, as Nightscout's <c>pump.js</c>,
 /// <c>loop.js</c> and <c>openaps.js</c> offer them, read from the device statuses as
-/// <c>/api/v1/devicestatus</c> serves them.
+/// Nightscout loads them (<see cref="DeviceStatus.LoadUploaderBattery"/>).
 /// </summary>
 /// <remarks>
 /// Nightscout's plugins stamp <c>moment</c> fields onto the statuses they read, and the pump
@@ -49,7 +49,7 @@ internal static class DeviceStatusProperties
     }
 
     /// <summary>
-    /// The status as <c>/api/v1/devicestatus</c> serves it, with the battery fields Nightscout's
+    /// The status in the wire form of <c>/api/v1/devicestatus</c>, with the battery fields Nightscout's
     /// <c>upbat.js</c> stamps onto its uploader (see <see cref="UploaderBatteryProperty"/>).
     /// </summary>
     internal static JsonObject Document(DeviceStatus status)

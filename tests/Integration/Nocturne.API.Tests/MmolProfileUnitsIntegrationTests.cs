@@ -207,8 +207,8 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             var sensitivity = services.GetRequiredService<ISensitivityResolver>();
             var targets = services.GetRequiredService<ITargetRangeResolver>();
             return (
-                Early: (await sensitivity.FindSensitivityAsync(At(3)), await targets.GetBGTargetRangeAsync(At(3))),
-                Late: (await sensitivity.FindSensitivityAsync(At(7)), await targets.GetBGTargetRangeAsync(At(7))));
+                Early: (await sensitivity.FindSensitivityAsync(At(3)), await targets.FindBGTargetRangeAsync(At(3))),
+                Late: (await sensitivity.FindSensitivityAsync(At(7)), await targets.FindBGTargetRangeAsync(At(7))));
         });
 
         answers.Early.Should().Be((63, (90, 99)));
@@ -280,8 +280,8 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var (sensitivity, targets) = await WithTenantScopeAsync(async services => (
             await services.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
-            await services.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(now)));
+            await services.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(now)));
         sensitivity.Should().Be(63);
-        targets.Should().Be((90, 99));
+        targets.Should().Be((90d, 99d));
     }
 }

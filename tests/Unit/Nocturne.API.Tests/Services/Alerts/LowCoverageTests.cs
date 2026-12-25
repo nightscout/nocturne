@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.Services.Relay;
@@ -17,6 +18,7 @@ namespace Nocturne.API.Tests.Services.Alerts;
 public class LowCoverageTests
 {
     private static readonly IReadOnlyList<RustValidationIssue> NoIssues = [];
+    private static readonly RuleScopeClassifier Classifier = new(NullLogger<RuleScopeClassifier>.Instance);
     private static readonly Guid Tenant = Guid.CreateVersion7();
     private static readonly DateTime Now = new(2026, 11, 22, 9, 0, 0, DateTimeKind.Utc);
     private static readonly Guid Live = Guid.CreateVersion7();
@@ -104,7 +106,7 @@ public class LowCoverageTests
         LastUsedAt: null, CreatedFromInviteId: null, SysCreatedAt: Now, Reasons: []);
 
     private static async Task<bool> CoversAsync(AlertRuleRecord rule, IReadOnlyList<RustValidationIssue>? issues) =>
-        LowCoverage.Covers(rule, issues, await StatesAsync(rule));
+        LowCoverage.Covers(rule, issues, await StatesAsync(rule), Classifier);
 
     [Fact]
     public async Task A_rule_whose_issues_could_not_be_determined_does_not_cover_lows()
@@ -119,17 +121,30 @@ public class LowCoverageTests
     }
 
     [Theory]
-    [InlineData(RuleScopeClass.Low)]
-    [InlineData(RuleScopeClass.Composite)]
-    public async Task A_low_or_composite_rule_covers_lows(RuleScopeClass scopeClass)
+    [InlineData("""{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData("""{"type":"rate_of_change","rate_of_change":{"operator":"<","value":-2}}""", false)]
+    public async Task A_composite_rule_covers_lows_when_a_low_triggers_it(string beside, bool covers)
     {
-        (await CoversAsync(Rule(scopeClass), NoIssues)).Should().BeTrue();
+        var rule = Rule(RuleScopeClass.Composite);
+        rule = rule with
+        {
+            Rule = rule.Rule with
+            {
+                ConditionType = AlertConditionType.Composite,
+                ConditionParams = $$$"""
+                    {"schema_version":2,"operator":"and","conditions":[
+                     {"type":"threshold","threshold":{"operator":">","value":250}},{{{beside}}}]}
+                    """,
+            },
+        };
+
+        (await CoversAsync(rule, NoIssues)).Should().Be(covers);
     }
 
     [Theory]
     [InlineData(RuleScopeClass.High)]
     [InlineData(RuleScopeClass.Undirected)]
-    public async Task A_high_or_undirected_rule_does_not_cover_lows(RuleScopeClass scopeClass)
+    public async Task A_high_rule_or_an_undirected_one_with_no_low_condition_does_not_cover_lows(RuleScopeClass scopeClass)
     {
         (await CoversAsync(Rule(scopeClass), NoIssues)).Should().BeFalse();
     }
@@ -217,7 +232,8 @@ public class LowCoverageTests
 
         LowCoverage.CoveringRuleIds(
                 [(covering, NoIssues), (high, NoIssues), (stopped, NoIssues)],
-                await StatesAsync(covering, high, stopped))
+                await StatesAsync(covering, high, stopped),
+                Classifier)
             .Should().BeEquivalentTo([covering.Rule.Id]);
     }
 }

@@ -58,6 +58,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
       origins: therapySettings.map(
         ({ profileName, source = "Entered", updatedRecently, enteredBy, sentOverBy }) => ({
           profileName,
+          displayName: profileName.split("@@@@@")[0],
           source,
           sourceName: sentOverBy ?? enteredBy,
           valuesEnteredHere: source === "Entered" || sentOverBy !== undefined,
@@ -135,6 +136,31 @@ const permissions = (scopes: string[]) => {
 const CHANGES = /^(Edit |Set (a|the) (carb ratio|insulin|basal|target))/;
 const copyButton = () => page.getByRole("button", { name: "Copy to my own profile" });
 
+describe("settings/profile names", () => {
+  it("shows a profile AAPS named after a switch without the suffix, and links and deletes it by its full name", async () => {
+    const full = "Base (90%)@@@@@1700000000000 (90%)";
+    therapySettings = [
+      therapy({ profileName: "Mine", isDefault: true }),
+      therapy({ profileName: full, source: "Synced" }),
+    ];
+    select(full);
+
+    await render(ProfilePage, {});
+
+    const card = page.getByRole("link", { name: /Base \(90%\)/ });
+    await expect
+      .element(card)
+      .toHaveAttribute("href", expect.stringContaining(encodeURIComponent(full)));
+    expect(document.body.textContent).toContain("Base (90%)");
+    expect(document.body.textContent).not.toContain("@@@@@");
+
+    await deleteButton().click();
+    await expect.element(page.getByText("Delete the profile “Base (90%)”?")).toBeVisible();
+    await page.getByRole("button", { name: "Delete profile" }).click();
+    await expect.poll(() => deleted).toEqual([full]);
+  });
+});
+
 describe("settings/profile editing", () => {
   it("offers every value of a hand-entered profile, and no copy", async () => {
     therapySettings = [therapy({ profileName: "Mine", isDefault: true })];
@@ -200,6 +226,7 @@ describe("settings/profile editing", () => {
     select("Mine");
     await render(ProfilePage, {});
     await expect.element(page.getByText("No carb ratio set")).toBeVisible();
+    await expect.element(page.getByText("You can see this page but not change it.")).toBeVisible();
     expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
   });
 
@@ -392,6 +419,28 @@ describe("settings/profile delete", () => {
     await render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeEnabled();
+  });
+
+  it("says until when a planned default stays", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day", isDefault: true }),
+      therapy({ profileName: "Night" }),
+    ];
+    namedDefault = { name: "Day" };
+    standingOverrides = {
+      Night: {
+        deleteRefusal: ProfileDeletionRefusal.DefaultPlanned,
+        defaultUntil: "2027-02-09T12:00:00Z",
+      },
+    };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(deleteButton()).toBeDisabled();
+    await expect
+      .element(page.getByText(/later start date.*cannot delete this profile before Feb 9, 2027/))
+      .toBeVisible();
   });
 
   it("says when a profile becomes the default, and lets the current default be kept", async () => {

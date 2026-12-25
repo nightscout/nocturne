@@ -220,7 +220,10 @@ public class DtoMappingStageTests
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
         StateSpan Span(string id, StateSpanCategory category, string state, int from, int? to) => new()
         {
-            Id = id, Category = category, State = state, StartTimestamp = start.AddMinutes(from),
+            Id = id,
+            Category = category,
+            State = state,
+            StartTimestamp = start.AddMinutes(from),
             EndTimestamp = to is { } end ? start.AddMinutes(end) : null,
             Metadata = new() { ["notes"] = "private" },
         };
@@ -248,6 +251,42 @@ public class DtoMappingStageTests
         off.Category.Should().Be(StateSpanCategory.LoopSuspension);
         (off.EndMills - off.StartMills).Should().Be(30 * 60_000);
         off.Metadata.Should().BeNull("the lane is read without the treatments scope");
+    }
+
+    /// <remarks>Minutes from the start of the window; no end is open.</remarks>
+    [Theory]
+    [InlineData("Off", 12, 40, "10-12")]
+    [InlineData("Suspended", 12, 40, "10-12")]
+    [InlineData("Off", 12, 30, "10-12 30-40")]
+    [InlineData("Off", 5, null, "")]
+    [InlineData("Automatic", 12, 30, "10-40")]
+    public async Task ExecuteAsync_DrawsTheTimeAStatusReportsAsOffOrSuspendedOnce(string state, int from, int? to, string expected)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(string id, StateSpanCategory category, string spanState, int spanFrom, int? spanTo) => new()
+        {
+            Id = id, Category = category, State = spanState, StartTimestamp = start.AddMinutes(spanFrom),
+            EndTimestamp = spanTo is { } end ? start.AddMinutes(end) : null,
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                NowMills = StartTime + 60 * 60_000,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+                {
+                    [StateSpanCategory.PumpMode] = [Span("status", StateSpanCategory.PumpMode, state, from, to)],
+                    [StateSpanCategory.LoopSuspension] = [Span("treatment", StateSpanCategory.LoopSuspension, "Suspended", 10, 40)],
+                },
+            },
+            CancellationToken.None);
+
+        var pieces = result.PumpModeSpans.Where(s => s.Category == StateSpanCategory.LoopSuspension).OrderBy(s => s.StartMills).ToList();
+        string.Join(" ", pieces.Select(s => $"{(s.StartMills - StartTime) / 60_000}-{(s.EndMills - StartTime) / 60_000}"))
+            .Should().Be(expected);
+        pieces.Select(s => s.Id).Should().OnlyHaveUniqueItems();
     }
 
     [Fact]
@@ -282,8 +321,11 @@ public class DtoMappingStageTests
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
         StateSpan Span(string id, DateTime? end) => new()
         {
-            Id = id, Category = StateSpanCategory.DataExclusion, State = "UserMarked",
-            StartTimestamp = start.AddHours(2), EndTimestamp = end,
+            Id = id,
+            Category = StateSpanCategory.DataExclusion,
+            State = "UserMarked",
+            StartTimestamp = start.AddHours(2),
+            EndTimestamp = end,
         };
         var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
         {
@@ -584,6 +626,7 @@ public class DtoMappingStageTests
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 0, FoodName = "Ham" },
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 90, FoodName = "Rice" },
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 90, FoodName = "Beans" },
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 45, FoodName = "Soup", CarbsUnknown = true },
             ]);
 
         var result = await _stage.ExecuteAsync(
@@ -688,6 +731,35 @@ public class DtoMappingStageTests
         activation.Percentage.Should().Be(110);
         activation.TimeshiftHours.Should().Be(1);
         activation.Phase.Should().Be(ProfileActivationPhase.Effective);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OneActivationReadingOtherSchedulesPartWay_IsOneProfileSpan()
+    {
+        var activation = new ProfileActivation { Id = Guid.CreateVersion7(), BaseProfileName = "Rhys" };
+        var other = new ProfileActivation { Id = Guid.CreateVersion7(), BaseProfileName = "Weekend" };
+        static Nocturne.Core.Contracts.Profiles.Resolvers.ResolvedProfileActivation Read(
+            ProfileActivation from, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource source) =>
+            new(from, from.BaseProfileName, source, null, null);
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await _stage.ExecuteAsync(new ChartDataContext
+        {
+            StartTime = StartTime,
+            EndTime = EndTime,
+            StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>(),
+            ProfileSegments =
+            [
+                new(StartTime, StartTime + 1_000, Read(activation, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.ProfileStore)),
+                new(StartTime + 1_000, StartTime + 2_000, Read(activation, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.BaseSnapshot)),
+                new(StartTime + 2_000, EndTime, Read(other, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.ProfileStore)),
+            ],
+        }, CancellationToken.None);
+
+        result.ProfileSpans.Select(s => (s.ProfileActivation!.BaseProfileName, s.StartMills, s.EndMills))
+            .Should().Equal(("Rhys", StartTime, StartTime + 2_000), ("Weekend", StartTime + 2_000, EndTime));
     }
 
     [Fact]

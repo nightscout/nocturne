@@ -130,6 +130,7 @@ public class NightscoutBackfillReconcileTests
     [Theory]
     [InlineData("sgv", "\"sgv\":120,\"mgdl\":100", 120)]
     [InlineData("mbg", "\"mbg\":130,\"sgv\":90,\"mgdl\":100", 130)]
+    [InlineData("MBG", "\"mbg\":130,\"sgv\":90,\"mgdl\":100", 130)]
     [InlineData("mbg", "\"mgdl\":100", 100)]
     [InlineData("sgv", "\"sgv\":0,\"mgdl\":100", 100)]
     public async Task An_entry_changed_at_the_source_is_read_with_the_value_shown_there(string type, string values, double mgdl)
@@ -348,8 +349,8 @@ public class NightscoutBackfillReconcileTests
         await harness.SyncAsync(SyncDataType.Glucose);
 
         harness.Lookups.Should().Equal(
-            stored.Where(s => s.Key != NewId).OrderBy(s => s.Value).Take(10).Select(s => s.Key),
-            "a list found none, so the oldest are searched for alone");
+            stored.Where(s => s.Key != NewId).OrderBy(s => s.Value).Select(s => s.Key),
+            "a list found none, so each is searched for alone, the oldest first");
         harness.Deleted.Should().BeEmpty();
     }
 
@@ -904,7 +905,7 @@ public class NightscoutBackfillReconcileTests
     {
         private const string Url = "https://nightscout.example.com";
 
-        private readonly NightscoutLookups _lookups = new();
+        private readonly RecordLookups _lookups = new();
         private int _activityReads;
 
         public string[] Entries { get; init; } = [];

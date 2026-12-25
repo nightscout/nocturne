@@ -27,8 +27,8 @@ namespace Nocturne.API.Services.V4;
 /// Extracts APS (<see cref="V4Models.ApsSnapshot"/> for OpenAPS/AAPS/Trio and Loop), pump
 /// (<see cref="V4Models.PumpSnapshot"/>), and uploader (<see cref="V4Models.UploaderSnapshot"/>)
 /// snapshots, and persists them with idempotent create-or-update via <c>LegacyId</c> matching. The
-/// sections no snapshot holds go to <see cref="V4Models.DeviceStatusExtras"/>, and a sensor state the
-/// status reports (<see cref="ReportedSensorStates"/>) to a <see cref="V4Models.SensorStateReport"/>
+/// sections no snapshot holds go to <see cref="V4Models.DeviceStatusExtras"/>, and what the status
+/// reports of its CGM sensor (<see cref="ReportedSensorStates"/>) to a <see cref="V4Models.SensorStateReport"/>
 /// written with them.
 /// Device override state is folded into one <see cref="StateSpanCategory.Override"/> span per
 /// override period.
@@ -113,7 +113,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 await _apsRepo.DeleteAsync(aps.Id, origin, ct);
             if (group.Pump is { } pump && ds.Pump == null)
                 await _pumpRepo.DeleteAsync(pump.Id, origin, ct);
-            if (group.Uploader is { } uploader && ds.Uploader == null && !ds.UploaderBattery.HasValue)
+            if (group.Uploader is { } uploader && !HasUploader(ds))
                 await _uploaderRepo.DeleteAsync(uploader.Id, origin, ct);
             if (!StaysAlone(group, ds))
                 await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
@@ -159,7 +159,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <see cref="BuildModels"/>.</remarks>
     public bool HasLegacyKeyedSnapshot(DeviceStatus ds)
         => ds.Pump != null || ds.OpenAps != null || ds.Loop != null
-            || ds.Uploader != null || ds.UploaderBattery.HasValue;
+            || HasUploader(ds);
+
+    private static bool HasUploader(DeviceStatus ds) => ds.Uploader is not null || ds.UploaderBattery is not null;
 
     /// <summary>
     /// AAPS sends <c>date</c> instead of <c>mills</c>. A status without <c>created_at</c> is dated
@@ -1281,7 +1283,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             if (ds.Cgm != null)
                 sightings.Add(new(V4Models.DeviceCategory.CGM, ds.Cgm.Manufacturer, ds.Cgm.Serial ?? ds.Cgm.Model, status.Mills));
 
-            if (ds.Uploader != null || ds.UploaderBattery.HasValue)
+            if (HasUploader(ds))
             {
                 uploader = sightings.Count;
                 sightings.Add(new(V4Models.DeviceCategory.Uploader, ds.Uploader?.Name, ds.Uploader?.Type ?? "unknown", status.Mills));
@@ -1331,7 +1333,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         }
 
         V4Models.UploaderSnapshot? uploader = null;
-        if (ds.Uploader != null || ds.UploaderBattery.HasValue)
+        if (HasUploader(ds))
         {
             uploader = MapToUploaderSnapshot(ds, legacyId, source, correlationId);
             uploader.DeviceId = uploaderDeviceId;
@@ -1894,10 +1896,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         };
     }
 
-    /// <remarks>
-    /// The battery is <c>uploader.battery</c> when the status sends one, else the flattened <c>uploaderBattery</c>,
-    /// so a V3 edit of <c>uploader.battery</c> takes effect.
-    /// </remarks>
     private V4Models.UploaderSnapshot MapToUploaderSnapshot(
         DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
     {
@@ -1910,13 +1908,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             DataSource = source,
             CorrelationId = correlationId,
             Name = ds.Uploader?.Name,
-            Battery = ds.Uploader?.Battery ?? ds.UploaderBattery,
+            Battery = ds.ReportedUploaderBattery,
             BatteryVoltage = ds.Uploader?.BatteryVoltage,
             IsCharging = ds.IsCharging ?? ds.Uploader?.IsCharging,
             Temperature = ds.Uploader?.Temperature,
             Type = ds.Uploader?.Type,
-            HasUploaderBlock = ds.HasUploaderKey,
-            AdditionalProperties = UploadedExtras.OfUploader(ds.Uploader),
+            HasUploaderBlock = ds.Uploader is not null,
+            AdditionalProperties = UploadedExtras.OfUploader(ds),
         };
     }
 

@@ -127,7 +127,12 @@ public sealed record WireLegacyId(string WireId, string LegacyId);
 /// what <see cref="WriteBackSendable"/> carries for it.
 /// </summary>
 public sealed record UnkeyedOwnId(
-    string WireId, bool WriteBackMaySend, string? DataSource = null, string? SentFingerprint = null, bool Live = true);
+    string WireId, bool WriteBackMaySend, string? DataSource = null, string? SentFingerprint = null, bool Live = true, StoredAt? Row = null);
+
+/// <summary>The row a write-back lookup read.</summary>
+/// <param name="Id">The row's own id, which an earlier write-back may have sent the record as.</param>
+/// <param name="At">The time the record is stored at.</param>
+public sealed record StoredAt(Guid Id, DateTime At);
 
 /// <summary>
 /// A legacy id held by a record Nightscout write-back may have sent upstream, from
@@ -144,7 +149,9 @@ public sealed record UnkeyedOwnId(
 /// Whether the row is live rather than the user's deletion. A deletion keeps what was sent before it,
 /// which no longer describes the record once a live row of it is sent again.
 /// </param>
-public sealed record WriteBackSendable(string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true);
+/// <param name="Row">The row, or null from a lookup that does not name it.</param>
+public sealed record WriteBackSendable(
+    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null);
 
 /// <summary>
 /// A V4 repository addressable by the legacy MongoDB <c>_id</c> its records were decomposed from.
@@ -386,4 +393,35 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live records of <paramref name="source"/> stored under a legacy id and timed at or before
+    /// <paramref name="notAfter"/>, or all of them when it is null, newest first and at most <paramref name="limit"/>.
+    /// </summary>
+    /// <param name="source">The source whose records are read.</param>
+    /// <param name="notAfter">The newest time read, or null for no bound.</param>
+    /// <param name="limit">The most records read.</param>
+    /// <param name="auditedSince">
+    /// The earliest time from which the mutation audit log is complete, or null when it is never purged. In a table that
+    /// marks no edited fields a record changed since it was stored, and stored before that, reads as edited: the log can
+    /// no longer tell.
+    /// </param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<IReadOnlyList<CopiedRecord>> GetNewestCopiedAsync(
+        string source, DateTime? notAfter, int limit, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// The records of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a person
+    /// edited or deleted, by legacy id, each with its time.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
+        string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>As <see cref="DeleteFromSourceAsync"/>, but a record a person edited stays.</summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteUneditedFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct = default);
 }

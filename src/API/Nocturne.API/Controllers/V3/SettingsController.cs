@@ -63,7 +63,6 @@ public class SettingsController : BaseV3Controller<Settings>
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.SettingsAdmin)]
     [ErrorEnvelope]
@@ -80,13 +79,6 @@ public class SettingsController : BaseV3Controller<Settings>
             .Take(parameters.Limit)
             .ToList();
 
-        var lastModified = GetLastModified(settingsList.Cast<object>());
-
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-        {
-            return this.NotModified();
-        }
-
         _logger.LogDebug(
             "Successfully returned {Count} settings with V3 format",
             settingsList.Count
@@ -94,7 +86,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
         // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
         // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters, lastModified);
+        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters);
     }
 
     /// <summary>

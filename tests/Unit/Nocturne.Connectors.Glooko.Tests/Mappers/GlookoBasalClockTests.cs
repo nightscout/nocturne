@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Tests.Shared.Connectors;
@@ -91,5 +92,42 @@ public class GlookoBasalClockTests
         foreach (var feed in new[] { "scheduledBasals", "temporaryBasals", "suspendBasals" })
             Basal(feed, pump).Start.Should().Be(GeneralUtc);
         Suspension(pump).Start.Should().Be(GeneralUtc);
+    }
+
+    private static GlookoBasal InTheRepeatedHour(double rate, string? offset = null) => new()
+    {
+        Timestamp = "2026-11-01T02:00:00.000Z",
+        PumpTimestamp = "2026-11-01T01:00:00.000Z",
+        Rate = rate,
+        Duration = 3600,
+        PumpTimestampUtcOffset = offset,
+    };
+
+    private GlookoTempBasals Map(string[] readInFull, params GlookoBasal[] basals) =>
+        new GlookoTempBasalMapper("glooko-connector", _time, NullLogger.Instance)
+            .TransformV2ToTempBasals(new GlookoBatchData { ScheduledBasals = basals }, readInFull.ToHashSet());
+
+    /// <summary>In New York the clocks show 01:00 twice on 1 November 2026, at 05:00Z and at 06:00Z.</summary>
+    [Fact]
+    public void The_pump_clock_places_a_basal_in_the_repeated_hour_and_the_general_time_names_it()
+    {
+        var mapped = Map([], InTheRepeatedHour(0.5), InTheRepeatedHour(0.9));
+
+        var id = GlookoTempBasalId.V2Scheduled.Of(new DateTime(2026, 11, 1, 2, 0, 0).Ticks);
+        mapped.Spans.Select(span => (span.StartTimestamp.Hour, span.Rate, span.LegacyId)).Should()
+            .Equal((5, 0.5, id), (6, 0.9, id + GlookoTempBasalId.Again));
+        var general = new DateTime(2026, 11, 1, 7, 0, 0, DateTimeKind.Utc);
+        mapped.GeneralStarts.Should().BeEquivalentTo(
+            new Dictionary<string, DateTime> { [id] = general, [id + GlookoTempBasalId.Again] = general });
+    }
+
+    [Fact]
+    public void A_second_showing_that_is_alone_moves_a_stored_row_only_when_the_feed_was_read_in_full()
+    {
+        var alone = InTheRepeatedHour(0.9, offset: "-05:00");
+
+        Map([], alone).GeneralStarts.Should().BeEmpty();
+        Map([GlookoConstants.ScheduledBasalsPath], alone).GeneralStarts.Should().ContainSingle()
+            .Which.Value.Should().Be(new DateTime(2026, 11, 1, 7, 0, 0, DateTimeKind.Utc));
     }
 }

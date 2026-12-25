@@ -34,6 +34,28 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    public async Task<StoredTreatmentRecords> GetStoredAtAsync(
+        IReadOnlyCollection<DateTime> times, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        DateTime[] at = [.. times.Distinct()];
+        return await db.WriteWithHistoryClampLiftedAsync(
+            lifted => db.LookUpPlannedForAsync(
+                at.Length,
+                async token =>
+                {
+                    var records = new List<Core.Models.V4.IV4Record>();
+                    foreach (var table in DecomposedTreatmentTables.All)
+                        records.AddRange(await table.StoredAtAsync(db, at, token));
+                    var spans = await TreatmentSpans(db).AsNoTracking()
+                        .Where(s => at.Contains(s.StartTimestamp)).OrderBy(s => s.Id).ToListAsync(token);
+                    return new StoredTreatmentRecords(records, [.. spans.Select(StateSpanMapper.ToDomainModel)]);
+                },
+                lifted),
+            ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
@@ -492,6 +514,19 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             .Select(s => s.Id)
             .ToListAsync(ct));
         return sent;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var found = new HashSet<Guid>();
+        if (rowIds.Count == 0)
+            return found;
+
+        await using var db = await contexts.CreateAsync(ct);
+        foreach (var type in (RecordType[])[RecordType.Bolus, RecordType.CarbIntake])
+            found.UnionWith(await DuplicateGroupServing.WithLiveCopiesAsync(db, type, [.. rowIds], ct));
+        return found;
     }
 
     /// <inheritdoc />

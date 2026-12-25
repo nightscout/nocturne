@@ -849,6 +849,8 @@ public class DDataService : IDDataService
                 skip: 0,
                 cancellationToken: cancellationToken
             );
+            foreach (var status in deviceStatuses)
+                status.LoadUploaderBattery();
             ddata.DeviceStatus = deviceStatuses.ToList();
         }
         catch (Exception ex)

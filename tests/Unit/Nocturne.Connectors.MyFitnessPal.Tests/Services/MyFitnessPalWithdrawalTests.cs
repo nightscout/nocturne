@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
@@ -24,6 +25,7 @@ public class MyFitnessPalWithdrawalTests
     private readonly InMemoryConnectorStateStore _state = new();
     private readonly HashSet<string> _pending = ["kept"];
     private readonly List<string> _withdrawn = [];
+    private readonly List<ConnectorFoodEntryImport> _imported = [];
     private bool _findFails;
     private bool _withdrawalFails;
 
@@ -31,6 +33,10 @@ public class MyFitnessPalWithdrawalTests
     {
         _store.Setup(p => p.PublishConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<ConnectorFoodEntryImport> batch, string _, WriteOrigin _, CancellationToken _) => _imported.AddRange(batch))
+            .ReturnsAsync([]);
+        _store.Setup(p => p.GetFoodEntriesByIdAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _store.Setup(p => p.FindMissingConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -50,7 +56,7 @@ public class MyFitnessPalWithdrawalTests
             });
     }
 
-    private async Task<SyncResult> SyncAsync(FakeHttpHandler source)
+    private async Task<SyncResult> SyncAsync(FakeHttpHandler source, DateTime? from = null)
     {
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
@@ -58,7 +64,7 @@ public class MyFitnessPalWithdrawalTests
         publisher.Setup(p => p.State).Returns(_state);
         var fixture = new MyFitnessPalClockTests.Fixture(new FakeTimeProvider(Now), [], publisher.Object, source);
         return await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+            new SyncRequest { From = from, DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
     }
 
     private bool FullReadRecorded => _state.Resume.ContainsKey(MyFitnessPalConstants.FullWalkStamp);
@@ -206,6 +212,55 @@ public class MyFitnessPalWithdrawalTests
         _withdrawn.Should().Equal("gone");
     }
 
+    /// <summary>
+    /// The run that reaches the day stores it again. The diary answers for the entry, so no second read is needed,
+    /// nor one to the end of the diary.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-07-25", null)]
+    [InlineData("2026-07-25", "12:00:00")]
+    [InlineData("2026-07-21", "11:00:00")]
+    public async Task An_entry_moved_further_ahead_than_a_run_imports_is_taken_off_its_old_day(string date, string? time)
+    {
+        _pending.UnionWith(["planned", "not-read"]);
+        var source = MyFitnessPalDiary.WithNoCursor(Entry("kept"), new("planned", date, time));
+
+        await SyncAsync(source);
+
+        _withdrawn.Should().Equal("planned");
+        MyFitnessPalDiary.PagesRead(source).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("""{"hasPreviousPage":null}""")]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task A_page_that_does_not_say_that_the_diary_ends_is_no_proof_that_an_entry_is_gone(string pageInfo)
+    {
+        _pending.Add("not-read");
+        const string edge = """{"node":{"id":"kept","date":"2026-07-18","consumedAt":"12:00:00","consumedNutrientSet":{"totalCarbohydrates":30}}}""";
+        var source = MyFitnessPalDiary.Answering(
+            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":[EDGE],"pageInfo":INFO}}}}"""
+                .Replace("EDGE", edge).Replace("INFO", pageInfo));
+
+        var result = await SyncAsync(source);
+
+        result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+    }
+
+    /// <summary>With no reported time the hour is a guess, which alone does not say that the entry moved.</summary>
+    [Fact]
+    public async Task An_entry_with_no_time_on_the_last_day_of_the_window_is_kept()
+    {
+        _pending.Add("tomorrow");
+
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept"), new MyFitnessPalDiaryEntry("tomorrow", "2026-07-21")));
+
+        _withdrawn.Should().BeEmpty();
+    }
+
     /// <summary>The run is judged by its first read, which reached the end of the diary.</summary>
     [Fact]
     public async Task A_second_read_that_is_cut_short_withdraws_nothing_and_leaves_the_sync_a_success()
@@ -252,5 +307,128 @@ public class MyFitnessPalWithdrawalTests
         result.ItemsSynced[SyncDataType.Food].Should().Be(1);
         _withdrawn.Should().BeEmpty();
         FullReadRecorded.Should().BeFalse();
+    }
+
+    private const string KeptEdge =
+        """{"node":{"__typename":"ActiveFoodDiaryEntry","id":"kept","date":"2026-07-18","consumedAt":"12:00:00","quantity":1,"consumedNutrientSet":{"totalCarbohydrates":30}},"syncEdgeInfo":{"operation":"UPSERT"}}""";
+
+    private static string Page(params string[] edges) =>
+        $$$"""{"data":{"batchSync":{"foodDiaryEntries":{"edges":[{{{string.Join(',', edges)}}}],"pageInfo":{"hasPreviousPage":false} } } } }""";
+
+    /// <summary>The source still has such an entry, and nothing says which stored one it is.</summary>
+    [Theory]
+    [InlineData("""{"node":null,"syncEdgeInfo":{"operation":"UPSERT"}}""")]
+    [InlineData("""{"node":null}""")]
+    [InlineData("""{"node":{"__typename":"ActiveFoodDiaryEntry","id":null,"date":"2026-07-18"}}""")]
+    [InlineData("""{"node":{"__typename":"ActiveFoodDiaryEntry","date":"2026-07-18"}}""")]
+    [InlineData("null")]
+    public async Task An_unreadable_entry_withdraws_nothing_and_the_rest_is_stored(string edge)
+    {
+        _pending.Add("missing");
+        var source = MyFitnessPalDiary.Answering(Page(edge, KeptEdge));
+
+        var result = await SyncAsync(source);
+
+        _withdrawn.Should().BeEmpty();
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("kept");
+        (result.Success, result.ItemsUnreadable).Should().Be((true, 1));
+        MyFitnessPalDiary.PagesRead(source).Should().Be(1);
+        FullReadRecorded.Should().BeTrue("an account that always has one would otherwise read its whole diary at every sync");
+    }
+
+    [Fact]
+    public async Task A_null_entry_that_is_reported_as_deleted_is_no_unreadable_one()
+    {
+        _pending.Add("gone");
+
+        var result = await SyncAsync(MyFitnessPalDiary.Answering(
+            Page("""{"node":null,"syncEdgeInfo":{"operation":"DELETE"}}""", KeptEdge)));
+
+        _withdrawn.Should().Equal("gone");
+        result.ItemsUnreadable.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_unreadable_entry_in_the_second_read_only_withdraws_nothing()
+    {
+        _pending.Add("missing");
+        var pages = 0;
+        var first = MyFitnessPalDiary.Of(Entry("kept"));
+        var source = new FakeHttpHandler()
+            .OnAsync("/oauth2/token", (request, ct) => new HttpMessageInvoker(first).SendAsync(request, ct))
+            .On("/graphql", _ => FakeHttpHandler.Json(++pages == 1 ? Page(KeptEdge) : Page("null", KeptEdge)));
+
+        await SyncAsync(source);
+
+        pages.Should().Be(2);
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeTrue();
+    }
+
+    private static readonly DateTime LongAgo = new(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>The lookback alone would leave the entries a person deleted here to import them again.</summary>
+    [Fact]
+    public async Task The_first_scheduled_run_after_a_delete_reads_back_to_the_oldest_deleted_entry_and_only_that_one_does()
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = LongAgo;
+        MyFitnessPalDiaryEntry[] diary =
+            [Entry("kept"), new("deleted", "2024-03-01", "12:00:00"), new("never-here", "2024-02-01", "12:00:00")];
+
+        await SyncAsync(MyFitnessPalDiary.Of(diary));
+
+        _imported.Select(e => (e.ExternalEntryId, e.IsHistory)).Should().Equal(("kept", false), ("deleted", true));
+        _state.Resume.Should().NotContainKey(ConnectorReimport.FromStamp);
+
+        _imported.Clear();
+        await SyncAsync(MyFitnessPalDiary.Of(diary));
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("kept");
+    }
+
+    /// <summary>It was stored as a dinner, and comes back with neither a time nor a meal name, so it is read as midday.</summary>
+    [Fact]
+    public async Task The_oldest_deleted_entry_comes_back_also_at_an_earlier_hour_of_its_day()
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = LongAgo.AddHours(18);
+
+        await SyncAsync(MyFitnessPalDiary.Of(new MyFitnessPalDiaryEntry("dinner", "2024-03-01")));
+
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("dinner");
+    }
+
+    [Fact]
+    public async Task A_run_from_a_later_time_a_caller_named_leaves_the_deleted_entries_owed()
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = LongAgo;
+
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept")), from: Now.UtcDateTime.AddDays(-4));
+
+        _state.Resume[ConnectorReimport.FromStamp].Should().Be(LongAgo);
+    }
+
+    [Fact]
+    public async Task A_start_inside_the_lookback_does_not_shorten_it()
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = Now.UtcDateTime.AddHours(-1);
+
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept")));
+
+        _imported.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_run_that_did_not_store_or_read_the_deleted_entries_leaves_them_owed(bool publishFails)
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = LongAgo;
+        if (publishFails)
+            _store.Setup(p => p.PublishConnectorFoodEntriesAsync(
+                    It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyList<ConnectorFoodEntry>?)null);
+
+        await SyncAsync(publishFails ? MyFitnessPalDiary.Of(Entry("kept")) : MyFitnessPalDiary.WithNoCursor(Entry("kept")));
+
+        _state.Resume[ConnectorReimport.FromStamp].Should().Be(LongAgo);
     }
 }

@@ -15,6 +15,7 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <param name="Cob">Grams; null when it is unknown (<see cref="ICobCalculator.FromCarbIntakes"/>).</param>
 /// <param name="CobSource">Device or calculated.</param>
 /// <param name="CobMissingSettings">The settings whose absence made <paramref name="Cob"/> null; null when it is known.</param>
+/// <param name="ExtendedBolusCountedWhole">As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false on a device's <paramref name="Iob"/>.</param>
 public readonly record struct IobCobTick(
     long Mills,
     double? Iob,
@@ -23,7 +24,8 @@ public readonly record struct IobCobTick(
     IobCobSource CobSource,
     double? BolusIob = null,
     double? BasalIob = null,
-    IReadOnlyList<MissingTherapySetting>? CobMissingSettings = null);
+    IReadOnlyList<MissingTherapySetting>? CobMissingSettings = null,
+    bool ExtendedBolusCountedWhole = false);
 
 /// <summary>
 /// IOB and COB at every tick of a window, preferring the devices' own values.
@@ -40,9 +42,7 @@ public readonly record struct IobCobTick(
 /// contribute to IOB, and only carb intakes within 6 hours to COB, so the inner-loop work is
 /// O(ticks + active window) rather than O(ticks × treatments). The window is the longest DIA in
 /// play: the timeline's longest over <c>[startTime, endTime]</c> or the DIA of any bolus's or temp basal's own curve
-/// (<see cref="IobCalculator.CurveDia"/>), which the calculator reads in preference. Where the timeline
-/// has no DIA its part is <see cref="DailyProfileCalculator.ActingMs"/>, for as long as insulin with no curve
-/// leaves a tick unknown (<see cref="IobCalculator"/>). Temp basals and pump suspensions count as delivered
+/// (<see cref="LongestDiaMs"/>), which the calculator reads in preference. Temp basals and pump suspensions count as delivered
 /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), one still running up to now or the
 /// window's end, whichever comes first, as an extended bolus is (<see cref="BolusDelivery.GivenBy"/>),
 /// and each tick takes their net basal IOB up to the tick on the model
@@ -93,27 +93,20 @@ public static class IobCobSeries
             .Select(b => (Bolus: b, Delivery: BolusDelivery.Of(b)))
             .OrderBy(b => b.Bolus.Mills)
             .ToList();
-        var sortedBoluses = given.Where(b => b.Delivery.ExtendedMs == 0).Select(b => b.Bolus).ToList();
+        var sortedBoluses = given.Where(b => !GivenOverTime(b.Delivery)).Select(b => b.Bolus).ToList();
         // Apart, since they do not end in the order they start.
-        var extendedBoluses = given.Where(b => b.Delivery.ExtendedMs > 0).ToList();
+        var extendedBoluses = given.Where(b => GivenOverTime(b.Delivery))
+            .Select(b => (b.Bolus, EndMills: BolusDelivery.LatestEnd(b.Bolus)))
+            .ToList();
         var sortedCarbs = carbIntakes
             .Where(c => c.Carbs > 0)
             .OrderBy(c => c.Mills)
             .ToList();
         var sortedTempBasals = StatisticsService.ClipOverlappingTempBasals(tempBasals ?? [], suspensions, Math.Min(endTime, nowMills));
 
-        const double actingHours = DailyProfileCalculator.ActingMs / 3_600_000.0;
-        var diaHours = timeline.Segments
-            .Where(s => s.EndMills > startTime && s.StartMills <= endTime)
-            .Select(s => s.Snapshot.Dia ?? actingHours)
-            .DefaultIfEmpty(timeline.SnapshotAt(endTime).Dia ?? actingHours)
-            .Max();
-        foreach (var context in given.Select(b => b.Bolus.InsulinContext)
-                     .Concat(sortedTempBasals.Select(p => p.InsulinContext)))
-        {
-            diaHours = Math.Max(diaHours, IobCalculator.CurveDia(context, null) ?? 0);
-        }
-        var diaMs = (long)(diaHours * 60 * 60 * 1000);
+        var diaMs = LongestDiaMs(
+            given.Select(b => b.Bolus.InsulinContext).Concat(sortedTempBasals.Select(p => p.InsulinContext)),
+            timeline, startTime, endTime);
 
         int insulinHi = 0,
             insulinLo = 0;
@@ -147,7 +140,7 @@ public static class IobCobSeries
 
             var actingBoluses = sortedBoluses.GetRange(insulinLo, insulinHi - insulinLo);
             actingBoluses.AddRange(extendedBoluses
-                .Where(b => b.Bolus.Mills <= t && b.Delivery.EndMills >= t - diaMs)
+                .Where(b => b.Bolus.Mills <= t && b.EndMills >= t - diaMs)
                 .Select(b => b.Bolus));
             var basalCount = basalHi - basalLo;
 
@@ -155,6 +148,7 @@ public static class IobCobSeries
             IobCobSource iobSource;
             double? bolusIob = null,
                 basalIob = null;
+            var extendedCountedWhole = false;
             if (device?.Iob?.Iob is { } deviceIob)
             {
                 iob = deviceIob;
@@ -162,9 +156,11 @@ public static class IobCobSeries
             }
             else
             {
-                var bolus = actingBoluses.Count > 0
-                    ? iobCalculator.FromBoluses(actingBoluses, snapshot, t, t).Iob
-                    : 0;
+                var fromBoluses = actingBoluses.Count > 0
+                    ? iobCalculator.FromBoluses(actingBoluses, snapshot, t, t)
+                    : null;
+                var bolus = fromBoluses is null ? 0 : fromBoluses.Iob;
+                extendedCountedWhole = fromBoluses?.ExtendedBolusCountedWhole == true;
                 var basal = basalCount > 0
                     ? iobCalculator.FromTempBasals(sortedTempBasals.GetRange(basalLo, basalCount), snapshot, scheduled.Under, t, t) is { Iob: not null } known
                         ? known.BasalIob ?? 0
@@ -204,9 +200,33 @@ public static class IobCobSeries
                 cobSource = IobCobSource.Calculated;
             }
 
-            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings));
+            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings, extendedCountedWhole));
         }
 
         return ticks;
     }
+
+    /// <summary>
+    /// The longest DIA in play over the ticks from <paramref name="startTime"/> to <paramref name="endTime"/>: the
+    /// timeline's, or that of a record's own curve (<see cref="IobCalculator.CurveDia"/>). Where the timeline has no DIA
+    /// its part is <see cref="DailyProfileCalculator.ActingMs"/>, for as long as insulin with no curve leaves a tick
+    /// unknown (<see cref="IobCalculator"/>).
+    /// </summary>
+    /// <param name="contexts">Those of the boluses and temp basals read.</param>
+    /// <param name="timeline">The therapy settings over the ticks.</param>
+    /// <param name="startTime">The first tick, in Unix milliseconds.</param>
+    /// <param name="endTime">The last tick, in Unix milliseconds.</param>
+    public static long LongestDiaMs(
+        IEnumerable<TreatmentInsulinContext?> contexts, TherapyTimeline timeline, long startTime, long endTime)
+    {
+        const double actingHours = DailyProfileCalculator.ActingMs / (double)LocalSlotBinning.HourMs;
+        var settings = timeline.Segments
+            .Where(s => s.EndMills > startTime && s.StartMills <= endTime)
+            .Select(s => s.Snapshot.Dia ?? actingHours)
+            .DefaultIfEmpty(timeline.SnapshotAt(endTime).Dia ?? actingHours)
+            .Max();
+        return (long)(contexts.Select(c => IobCalculator.CurveDia(c, null) ?? 0).Append(settings).Max() * LocalSlotBinning.HourMs);
+    }
+
+    private static bool GivenOverTime(BolusDelivery delivery) => delivery.ExtendedMs > 0 || delivery.ShapeUnknown;
 }
