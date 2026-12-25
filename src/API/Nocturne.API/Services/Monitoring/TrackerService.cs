@@ -77,7 +77,7 @@ public interface ITrackerService
 
     /// <summary>
     /// The run a start of <paramref name="definitionId"/> at <paramref name="startedAt"/>, or now, would
-    /// complete (<see cref="TrackerSuccession.Replaces"/>).
+    /// complete (<see cref="TrackerSuccession.ReplacesAsync"/>).
     /// </summary>
     Task<TrackerReplacementPreview> PreviewReplacementAsync(Guid definitionId, DateTime? startedAt, CancellationToken ct);
 
@@ -321,10 +321,15 @@ public sealed class TrackerService(
         if (await repository.GetDefinitionByIdAsync(definitionId, ct) is not { } definition)
             return new TrackerReplacementPreview(null);
 
-        var running = await repository.GetActiveInstancesForDefinitionAsync(definitionId, ct);
+        var at = startedAt ?? UtcNow;
         return new TrackerReplacementPreview(
-            definition, TrackerSuccession.Replaces(definition, running, startedAt ?? UtcNow));
+            definition,
+            await TrackerSuccession.ReplacesAsync(repository, definition, at, StartEvent(definition, at), ct));
     }
+
+    /// <summary>The device event a start of <paramref name="definition"/> at <paramref name="startedAt"/> records, or null.</summary>
+    private static DeviceEvent? StartEvent(TrackerDefinition definition, DateTime startedAt) =>
+        TrackerDeviceEventWriter.Describe(definition.StartEventType, startedAt, notes: null, syncIdentifier: null);
 
     /// <inheritdoc />
     public async Task<TrackerStartResult?> ApplyPresetAsync(
@@ -380,10 +385,10 @@ public sealed class TrackerService(
             startedAt,
             completionNotes: null,
             completeTreatmentId: null,
-            (tx, token) => tx.StartInstanceAsync(
+            (tx, copysNotes, token) => tx.StartInstanceAsync(
                 definition.Id,
                 userId,
-                startNotes,
+                string.IsNullOrWhiteSpace(startNotes) ? copysNotes ?? startNotes : startNotes,
                 startTreatmentId,
                 startedAt,
                 scheduledAt,
@@ -397,12 +402,13 @@ public sealed class TrackerService(
                 var written = await deviceEvents.WriteAsync(
                     definition.StartEventType,
                     started.StartedAt,
-                    startNotes,
+                    started.StartNotes,
                     TrackerStartEvent.KeyOf(started.Id),
                     CancellationToken.None);
                 return written is { } id ? await WithdrawCopiesRunsAsync(definition, succession, id) : succession;
             },
-            replaced: replaced
+            replaced: replaced,
+            records: StartEvent(definition, startedAt)
         );
     }
 
@@ -427,6 +433,7 @@ public sealed class TrackerService(
             var copies = (await repository.GetDeviceEventCopiesAsync(startEventId, CancellationToken.None) ?? [])
                 .Select(id => id.ToString()).ToHashSet();
             var completed = new List<TrackerInstance>();
+            string? copysNotes = null;
             foreach (var run in succession.Completed)
             {
                 if (run.StartTreatmentId is not { } startedBy || !copies.Contains(startedBy)
@@ -442,9 +449,19 @@ public sealed class TrackerService(
                 await broadcast.BroadcastTrackerUpdateAsync(
                     TrackerRealtimeAction.Delete, TrackerInstanceDto.From(run, UtcNow));
                 completed.AddRange(endedInstead);
+                copysNotes ??= run.StartNotes;
             }
 
-            return succession with { Completed = completed };
+            succession = succession with { Completed = completed };
+            return copysNotes is not null && string.IsNullOrWhiteSpace(succession.Started!.StartNotes)
+                && await repository.ExecuteUnderDefinitionLockAsync(
+                    definition.Id,
+                    (tx, token) => tx.CorrectInstanceAsync(
+                        succession.Started.Id, definition.Id, null, definition.Id, copysNotes, null, token),
+                    standsWithoutCheck: attempt => attempt is null,
+                    CancellationToken.None) is { } noted
+                ? succession with { Started = noted }
+                : succession;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

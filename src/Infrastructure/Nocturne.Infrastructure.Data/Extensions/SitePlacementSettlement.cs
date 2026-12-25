@@ -23,8 +23,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </para>
 /// <para>
 /// The changes reach it at the places every write goes through: a save (<see cref="Read"/>), the statements of a bulk
-/// delete, of an array insert and of a moved duplicate flag (<see cref="AfterRowsChangedAsync"/>), and a run completed
-/// by statement (<see cref="AfterRunEndedAsync"/>). A row that is erased takes its placement with it by foreign key.
+/// delete, of an array insert and of a moved duplicate flag (<see cref="AfterRowsChangedAsync"/>), and a run ended or
+/// reopened by statement (<see cref="AfterRunEndChangedAsync"/>). A row that is erased takes its placement with it by foreign key.
 /// </para>
 /// <para>
 /// A settlement holds the tenant's lock to its commit, so two events saved at once are both seen by the one that comes
@@ -182,8 +182,8 @@ internal static class SitePlacementSettlement
         await db.ExecuteInTransactionAsync(token => SettleAsync(db, changes, token), ct);
     }
 
-    /// <summary>Settles the placement of the run <paramref name="runId"/>, which a statement completed.</summary>
-    public static async Task AfterRunEndedAsync(NocturneDbContext db, Guid runId, CancellationToken ct)
+    /// <summary>Settles the placement of the run <paramref name="runId"/>, which a statement ended or reopened.</summary>
+    public static async Task AfterRunEndChangedAsync(NocturneDbContext db, Guid runId, CancellationToken ct)
     {
         if (!await AnyAsync(db, ct))
             return;

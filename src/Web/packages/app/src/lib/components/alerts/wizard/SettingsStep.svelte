@@ -18,7 +18,7 @@
   import AdvancedSection from "../AdvancedSection.svelte";
   import RuleBuilder from "../RuleBuilder.svelte";
   import ForecastOffWarning from "../ForecastOffWarning.svelte";
-  import type { RuleEditorState } from "../types";
+  import { passesDnd, type RuleEditorState } from "../types";
   import { valueStep } from "../valueStep";
   import NumberField from "./NumberField.svelte";
   import {
@@ -78,7 +78,7 @@
       <p class="text-sm text-muted-foreground">
         Add the conditions for this alert. The alert starts when they are true.
       </p>
-      <RuleBuilder bind:node={draft.custom} {availableRules} />
+      <RuleBuilder bind:node={draft.custom} {availableRules} alertsThroughDnd={passesDnd(editor)} />
     </div>
   {:else if leaf}
     {#if leaf.threshold}

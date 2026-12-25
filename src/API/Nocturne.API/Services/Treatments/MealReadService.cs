@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -15,19 +16,22 @@ public sealed class MealReadService : IMealReadService
     private readonly ITreatmentFoodService _treatmentFoods;
     private readonly IConnectorFoodEntryRepository _connectorEntries;
     private readonly DemoReadScope _demoData;
+    private readonly TimeProvider _time;
 
     public MealReadService(
         ICarbIntakeRepository carbIntakes,
         IBolusRepository boluses,
         ITreatmentFoodService treatmentFoods,
         IConnectorFoodEntryRepository connectorEntries,
-        DemoReadScope demoData)
+        DemoReadScope demoData,
+        TimeProvider time)
     {
         _carbIntakes = carbIntakes;
         _boluses = boluses;
         _treatmentFoods = treatmentFoods;
         _connectorEntries = connectorEntries;
         _demoData = demoData;
+        _time = time;
     }
 
     /// <inheritdoc />
@@ -76,7 +80,7 @@ public sealed class MealReadService : IMealReadService
         return matching.OrderByDescending(e => e.Timestamp).ToList();
     }
 
-    private static MealEvent BuildEvent(
+    private MealEvent BuildEvent(
         Guid? correlationId,
         IReadOnlyList<CarbIntake> carbIntakes,
         Bolus[] boluses,
@@ -87,6 +91,7 @@ public sealed class MealReadService : IMealReadService
             .SelectMany(c => foodsByCarbIntake[c.Id])
             .ToArray();
 
+        var nowMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var totalCarbs = carbIntakes.Sum(c => c.Carbs);
         var attributedCarbs = (double)foods.Sum(f => f.Carbs);
 
@@ -106,7 +111,7 @@ public sealed class MealReadService : IMealReadService
             TotalCarbs = totalCarbs,
             AttributedCarbs = attributedCarbs,
             UnspecifiedCarbs = totalCarbs - attributedCarbs,
-            TotalInsulin = boluses.Sum(b => b.Insulin),
+            TotalInsulin = boluses.Sum(b => BolusDelivery.GivenBy(b, nowMills).Insulin),
             IsAttributed = foods.Length > 0,
         };
     }

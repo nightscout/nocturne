@@ -26,6 +26,12 @@ public class ChannelDestinationsGuardTests
         ChannelType.DeviceAction,
     ];
 
+    /// <summary>Which delivery counts as somebody told (docs/alerts/engine-semantics.md §4).</summary>
+    [Fact]
+    public void Every_type_the_bot_a_webhook_or_home_assistant_delivers_reaches_outside_the_app_and_no_other() =>
+        ChannelDestinations.OutsideApp.Should().BeEquivalentTo(
+            [ChannelType.Webhook, ChannelType.HomeAssistant, .. ChatBotProvider.SupportedChannelTypes]);
+
     [Fact]
     public void Every_offered_channel_type_reaches_a_provider()
     {

@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261225044345_SiteRotation")]
-    partial class SiteRotation
+    [Migration("20261224204029_StoreTheWholeRecommendation")]
+    partial class StoreTheWholeRecommendation
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -6038,62 +6038,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_setup_hub_items_tenant_item_key");
 
                     b.ToTable("setup_hub_items");
-                });
-
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.SiteRotationSettingsEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<bool>("InfusionSiteEnabled")
-                        .HasColumnType("boolean")
-                        .HasColumnName("infusion_site_enabled");
-
-                    b.Property<int>("InfusionSiteRestDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("infusion_site_rest_days");
-
-                    b.Property<bool>("InjectionEnabled")
-                        .HasColumnType("boolean")
-                        .HasColumnName("injection_enabled");
-
-                    b.Property<int>("InjectionRestDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("injection_rest_days");
-
-                    b.Property<bool>("SensorEnabled")
-                        .HasColumnType("boolean")
-                        .HasColumnName("sensor_enabled");
-
-                    b.Property<int>("SensorRestDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("sensor_rest_days");
-
-                    b.Property<DateTime>("SysCreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("sys_created_at")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-                    b.Property<DateTime>("SysUpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("sys_updated_at")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TenantId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_site_rotation_settings_tenant_id");
-
-                    b.ToTable("site_rotation_settings");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.SleepBiometricSampleEntity", b =>
@@ -12594,10 +12538,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("device_event_id");
 
-                    b.Property<bool>("EditedByUser")
-                        .HasColumnType("boolean")
-                        .HasColumnName("edited_by_user");
-
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -12608,11 +12548,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("notes");
 
                     b.Property<string>("Orientation")
                         .HasMaxLength(32)
@@ -12656,10 +12591,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sys_updated_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-                    b.Property<bool>("TakenOver")
-                        .HasColumnType("boolean")
-                        .HasColumnName("taken_over");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -14541,15 +14472,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.SiteRotationSettingsEntity", b =>
-                {
-                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.SleepBiometricSampleEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
@@ -15601,12 +15523,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.BasalInjectionEntity", null)
                         .WithMany()
                         .HasForeignKey("BasalInjectionId")
-                        .OnDelete(DeleteBehavior.Cascade);
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.BolusEntity", null)
                         .WithMany()
                         .HasForeignKey("BolusId")
-                        .OnDelete(DeleteBehavior.Cascade);
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.DeviceEventEntity", null)
                         .WithMany()
@@ -15616,7 +15538,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.DeviceEventEntity", null)
                         .WithMany()
                         .HasForeignKey("DeviceEventId")
-                        .OnDelete(DeleteBehavior.Cascade);
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.PatientDeviceEntity", null)
                         .WithMany()
