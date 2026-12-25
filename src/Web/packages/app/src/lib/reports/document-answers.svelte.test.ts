@@ -9,6 +9,7 @@ import {
   type OpenRequest,
 } from "#lib/test-stubs/kit-client.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
+import { openDocument, silentPulse } from "#lib/test-utils/document-pulse.js";
 import { openingKey, type PageOpening } from "./opening.js";
 import Harness from "./DocumentAnswersHarness.test.svelte";
 // @ts-expect-error -- Kit publishes no path to it
@@ -34,6 +35,7 @@ let requests: OpenRequest[];
 const brings = (answer: Promise<unknown>, change: Partial<PageOpening> = {}): PageOpening => ({
   servedAt: Date.now(),
   answers: { [openingKey("read", ARG)]: answer },
+  pulse: silentPulse,
   ...change,
 });
 
@@ -212,6 +214,21 @@ describe("the answers a document brings", () => {
     await open(brings(Promise.resolve(null)));
 
     await expectAsked();
+  });
+
+  it("are waited for as long as the server says that it still reads them", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { pulse, outlastLimit } = openDocument();
+    let arrive!: (value: string) => void;
+    await open(brings(new Promise((resolve) => (arrive = resolve)), { pulse }));
+    await outlastLimit();
+    vi.useRealTimers();
+    expect(requests).toHaveLength(0);
+
+    arrive("sent");
+
+    await expect.element(shown()).toMatchTextContent("sent");
+    expect(requests).toHaveLength(0);
   });
 
   it("leave the page to ask when the document was cut off", async () => {
