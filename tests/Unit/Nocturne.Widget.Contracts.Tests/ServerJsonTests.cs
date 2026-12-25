@@ -81,7 +81,7 @@ public class ServerJsonTests
         summary.Basal!.Origin.Should().Be(BasalDeliveryOrigin.Unknown);
         GlucoseFormatHelper.FormatReading(summary.Current!, GlucoseUnit.MgDl).Should().Be("112");
         GlucoseFormatHelper.FormatReadingUnit(summary.Current!, GlucoseUnit.MgDl).Should().Be("mg/dL");
-        DirectionHelper.GetArrowText(DirectionHelper.ShownDirection(summary.Current!)).Should().Be(DirectionHelper.UnknownArrow);
+        DirectionHelper.GetArrowText(summary.Current!.Direction.ToString()).Should().Be(DirectionHelper.UnknownArrow);
     }
 
     [Fact]
