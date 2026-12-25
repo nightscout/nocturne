@@ -8,25 +8,18 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// Adds the source a step count or a heart rate has on the Nocturne instance it was copied from, and the index its
     /// day owner is found by.
     /// </summary>
+    /// <remarks>
+    /// The index builds end the transaction, so a process killed in one runs the whole migration again on the next boot,
+    /// and a column is added only where it is missing.
+    /// </remarks>
     [OverlapSafe]
     public partial class AddHealthSeriesOriginSource : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<string>(
-                name: "origin_source",
-                table: "step_counts",
-                type: "character varying(256)",
-                maxLength: 256,
-                nullable: true);
-
-            migrationBuilder.AddColumn<string>(
-                name: "origin_source",
-                table: "heart_rates",
-                type: "character varying(256)",
-                maxLength: 256,
-                nullable: true);
+            migrationBuilder.Sql("ALTER TABLE step_counts ADD COLUMN IF NOT EXISTS origin_source character varying(256);");
+            migrationBuilder.Sql("ALTER TABLE heart_rates ADD COLUMN IF NOT EXISTS origin_source character varying(256);");
 
             ConcurrentIndexBuilder.Build(
                 migrationBuilder,

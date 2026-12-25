@@ -117,7 +117,7 @@ public class ImportHelperTests
         {
             Id = RemoteId, LegacyId = legacyId, DataSource = source, InsulinRecommendation = whole,
             InsulinRecommendationForCarbs = forCarbs, InsulinRecommendationForCorrection = forCorrection,
-        }]).Single();
+        }], PatientLinks.None).Single();
 
     [Fact]
     public void AGlucoseReadingLosesTheRemotePatientDevice()

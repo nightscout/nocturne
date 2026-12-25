@@ -26,6 +26,24 @@ public class HealthSourceOrderTests
             DataSources.GlookoConnector, DataSources.NightscoutConnector, null, DataSources.DemoService);
     }
 
+    [Fact]
+    public void ACopiedSource_HasThePlaceOfTheSourceItIsThere_AfterThatSourceItself()
+    {
+        static string Copied(string origin) => $"{DataSources.NocturneRemoteConnector}/{origin}";
+        string?[] sources =
+        [
+            DataSources.NocturneRemoteConnector, Copied(DataSources.DemoService), Copied(DataSources.GlookoConnector), "watch",
+            Copied("watch"), DataSources.OuraConnector, Copied(DataSources.GoogleHealthConnector), DataSources.GoogleHealthConnector,
+        ];
+
+        sources.Order(new HealthSourceOrder(null)).Should().Equal(
+            DataSources.GoogleHealthConnector, Copied(DataSources.GoogleHealthConnector), DataSources.OuraConnector, "watch", Copied("watch"),
+            DataSources.NocturneRemoteConnector, Copied(DataSources.GlookoConnector), Copied(DataSources.DemoService));
+        sources.Order(new HealthSourceOrder(Copied(DataSources.GlookoConnector))).First().Should().Be(Copied(DataSources.GlookoConnector));
+        sources.Order(new HealthSourceOrder(DataSources.GoogleHealthConnector)).Take(2)
+            .Should().Equal([DataSources.GoogleHealthConnector, Copied(DataSources.GoogleHealthConnector)], "a choice names the source and not its copy");
+    }
+
     [Theory]
     [InlineData("glooko-connector", "glooko-connector")]
     [InlineData("GLOOKO-connector", "glooko-connector")]

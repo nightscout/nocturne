@@ -7,6 +7,8 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.NocturneRemote.Configurations;
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -52,6 +54,8 @@ public class NocturneRemotePatientRecordTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             TimeProvider.System,
             _publisher)
         .SyncDataAsync(new SyncRequest { DataTypes = [.. types] }, _config, _run.Token);
@@ -379,6 +383,10 @@ public class NocturneRemotePatientRecordTests
         {
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
+            // A remote from before the lists of every source answers for the list of one source a day.
+            if (path.EndsWith("/all-sources", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+
             var (status, body) = Answers.TryGetValue(path, out var answer) ? answer : (HttpStatusCode.OK, path switch
             {
                 NocturneRemoteConstants.PatientInsulins =>

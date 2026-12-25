@@ -579,7 +579,13 @@ public class NocturneRemoteHeartRateSleepTests
             var path = uri.AbsolutePath;
 
             HttpResponseMessage response;
-            if (path == NocturneRemoteConstants.HeartRate)
+            if (path.EndsWith("/all-sources", StringComparison.Ordinal))
+            {
+                // A remote from before the lists of every source, which NocturneRemoteFollowsRowDeletesTests covers.
+                Requests.RemoveAt(Requests.Count - 1);
+                response = new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+            else if (path == NocturneRemoteConstants.HeartRate)
                 response = HeartRateStatus is { } status ? Refusal(status, "heartrate.read") : HeartRatePage(query);
             else if (path == NocturneRemoteConstants.SleepSessions)
                 response = SleepStatus is { } refused ? Refusal(refused, "sleep.read") : SleepPage(query);
