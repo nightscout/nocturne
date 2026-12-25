@@ -23,7 +23,7 @@ public interface IIobCalculator
     /// (<c>StatisticsService.ClipOverlappingTempBasals</c>), on the model <c>IobCalculator.CalcNetBasal</c>
     /// describes.
     /// </summary>
-    /// <param name="suspensions">Time in them that no temp basal covers delivers no basal.</param>
+    /// <param name="suspensions">See <c>StatisticsService.ClipOverlappingTempBasals</c>.</param>
     /// <param name="deliveredUntil">When temp basals and extended boluses stop delivering; <paramref name="time"/>
     /// when null or later. A reading after the present, such as the carb delay's activity at a future decay time,
     /// passes the present so a running one does not deliver into the future.</param>

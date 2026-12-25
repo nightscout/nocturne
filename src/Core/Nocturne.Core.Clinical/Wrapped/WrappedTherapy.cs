@@ -35,7 +35,7 @@ public sealed record WrappedTherapyInputs
     /// <summary>The temp basal records the pump or the AID system uploaded, as stored.</summary>
     public IReadOnlyList<TempBasal> TempBasals { get; init; } = [];
 
-    /// <summary>The pump's suspensions, read as no delivery wherever no temp basal covers them.</summary>
+    /// <summary>The pump's suspensions.</summary>
     public PumpSuspensions Suspensions { get; init; } = PumpSuspensions.None;
 
     /// <summary>
