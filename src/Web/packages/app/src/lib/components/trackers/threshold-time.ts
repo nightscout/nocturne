@@ -36,10 +36,14 @@ export function splitHours(hours: number | undefined, mode: TrackerMode): Thresh
   };
 }
 
-/** The stored hours, which are whole: a part of an hour is rounded. Undefined with no amount. */
+/**
+ * The stored hours, which are whole: a part of an hour is rounded, but never to 0, which has no side
+ * and would move a time just before the end to the start. Undefined with no amount.
+ */
 export function joinHours({ amount, unit, side }: ThresholdTime): number | undefined {
   if (amount === undefined || !Number.isFinite(amount) || amount < 0) return undefined;
-  const size = Math.round(amount * (unit === "days" ? 24 : 1));
+  const exact = amount * (unit === "days" ? 24 : 1);
+  const size = exact > 0 ? Math.max(1, Math.round(exact)) : 0;
   // No negative zero: it would not equal the zero that comes back from the server.
   return side === "before" && size !== 0 ? -size : size;
 }

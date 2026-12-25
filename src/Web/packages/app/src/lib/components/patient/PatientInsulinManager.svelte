@@ -191,7 +191,7 @@
       insulinEndDate = insulin.endDate ? new Date(insulin.endDate).toISOString().split("T")[0] : "";
       insulinIsCurrent = insulin.isCurrent ?? true;
       insulinNotes = insulin.notes ?? "";
-      // The API answers 0 for a time that is not set, which the field does not take.
+      // The API answers 0 for a time that is not set.
       insulinDia = insulin.dia || null;
       insulinPeak = insulin.peak || null;
       insulinCurve = insulin.curve ?? "";
