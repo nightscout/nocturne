@@ -323,7 +323,11 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     {
         var stored = await client.PostAsJsonAsync("/api/v4/glucose/sensor", new
         {
-            timestamp = Now.AddMinutes(-minutesAgo), mgdl, dataSource = source, device = source, quality,
+            timestamp = Now.AddMinutes(-minutesAgo),
+            mgdl,
+            dataSource = source,
+            device = source,
+            quality,
         });
         stored.StatusCode.Should().Be(HttpStatusCode.Created, await stored.Content.ReadAsStringAsync());
     }
