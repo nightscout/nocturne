@@ -68,7 +68,7 @@ public class GlookoTimeMapper
             DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
     }
 
-    /// <summary>A time Glooko sends in real UTC, or null when it cannot be read.</summary>
+    /// <summary>A time read as UTC, or null when it cannot be read. Whether Glooko meant UTC is for the caller to know.</summary>
     public static DateTime? ParseUtc(string? time) =>
         DateTime.TryParse(
             time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
