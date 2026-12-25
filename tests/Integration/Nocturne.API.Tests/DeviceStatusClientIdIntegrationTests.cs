@@ -185,7 +185,7 @@ public class DeviceStatusClientIdIntegrationTests(ApiIntegrationTestFixture fixt
             : await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{row}");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        (await BatteriesAsync()).Should().BeEquivalentTo(write == "put" ? [70, 11] : [70]);
+        (await BatteriesAsync()).Should().BeEquivalentTo(write == "put" ? new[] { 70, 11 } : [70]);
     }
 
     private async Task<(string Sent, string Served)> StoreAsync(string kind)

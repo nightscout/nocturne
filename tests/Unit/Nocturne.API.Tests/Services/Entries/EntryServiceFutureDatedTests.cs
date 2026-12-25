@@ -199,7 +199,7 @@ public class EntryServiceFutureDatedTests
             new SensorGlucose { Id = Guid.CreateVersion7() }, Primary: null));
 
     private Task EditAsync(bool patch, long mills) => patch
-        ? _sut.PatchEntryAsync("6b2177a5576f225474e518c4", JsonSerializer.SerializeToElement(new { date = mills }))
+        ? _sut.PatchEntryAsync("6b2177a5576f225474e518c4", JsonSerializer.SerializeToElement(new { mills }))
         : _sut.UpdateEntryAsync(
             "6b2177a5576f225474e518c4",
             new Entry { Sgv = 130, Mills = mills, Type = "sgv", DataSource = "src", App = "Trio", Device = "G6" });

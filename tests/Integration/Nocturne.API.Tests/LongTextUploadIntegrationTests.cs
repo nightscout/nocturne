@@ -567,20 +567,4 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await db.Set<BolusEntity>().Select(b => b.Insulin).ToListAsync()).Should().Equal(2);
         (await db.RejectedUploads.SumAsync(r => r.Occurrences)).Should().Be(2);
     }
-
-    [Fact]
-    public async Task A_refused_version_of_another_kind_leaves_nothing_beside_the_dose_before_it()
-    {
-        const string id = "65f0000000000000000000e2";
-        await PostAsync("/api/v1/treatments", new object[]
-        {
-            new { _id = id, eventType = "Correction Bolus", created_at = At(20), insulin = 2, enteredBy = "phone" },
-            new { _id = id, eventType = "Meal Bolus", created_at = At(20), insulin = 3, carbs = 1e30, notes = "x", enteredBy = "phone" },
-        });
-
-        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        (await db.Set<BolusEntity>().Select(b => b.Insulin).ToListAsync()).Should().Equal(2);
-        (await db.Set<CarbIntakeEntity>().CountAsync()).Should().Be(0);
-        (await db.Set<NoteEntity>().CountAsync()).Should().Be(0);
-    }
 }

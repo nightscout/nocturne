@@ -38,7 +38,7 @@ public class DeviceStatusServiceWriteTests
             .ReturnsAsync(new ApsSnapshot { Id = uuid, Timestamp = DateTime.UtcNow });
         var decomposer = new Mock<IDeviceStatusDecomposer>();
         decomposer
-            .Setup(d => d.DeleteStoredAsync(uuid.ToString(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Setup(d => d.DeleteStoredAsync(uuid.ToString(), WriteOrigin.Live, It.IsAny<CancellationToken>(), uuid))
             .ReturnsAsync(2);
 
         var deleted = await Service(decomposer.Object).DeleteDeviceStatusAsync(MongoObjectId.FromGuid(uuid));
@@ -65,7 +65,7 @@ public class DeviceStatusServiceWriteTests
         _aps.Setup(r => r.GetByLegacyIdAsync(StoredId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ApsSnapshot { Id = Guid.CreateVersion7(), LegacyId = StoredId, Timestamp = DateTime.UtcNow });
         var decomposer = new Mock<IDeviceStatusDecomposer>();
-        decomposer.Setup(d => d.DeleteStoredAsync(StoredId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+        decomposer.Setup(d => d.DeleteStoredAsync(StoredId, WriteOrigin.Live, It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
             .ReturnsAsync(3);
 
         var deleted = await Service(decomposer.Object)
@@ -73,7 +73,7 @@ public class DeviceStatusServiceWriteTests
 
         deleted.Should().Be(1);
         decomposer.Verify(
-            d => d.DeleteStoredAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            d => d.DeleteStoredAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()),
             Times.Once);
         _changes.Deleted.Should().ContainSingle().Which.Id.Should().Be(StoredId);
         _events.Verify(e => e.OnBulkDeletedAsync(1, It.IsAny<CancellationToken>()));
@@ -110,15 +110,15 @@ public class DeviceStatusServiceWriteTests
                 new HistoryRecord<DeviceStatusGroup>(new(null, null, deleted, null, deleted.Timestamp), true),
             ]);
         var decomposer = new Mock<IDeviceStatusDecomposer>();
-        decomposer.Setup(d => d.DeleteStoredAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+        decomposer.Setup(d => d.DeleteStoredAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
             .ReturnsAsync(1);
 
         var count = await Service(decomposer.Object)
             .DeleteDeviceStatusesAsync(FindQuery.ParseDeviceStatus("find[isValid][$ne]=true"));
 
         count.Should().Be(1);
-        decomposer.Verify(d => d.DeleteStoredAsync("live-status", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
-        decomposer.Verify(d => d.DeleteStoredAsync("deleted-status", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        decomposer.Verify(d => d.DeleteStoredAsync("live-status", WriteOrigin.Live, It.IsAny<CancellationToken>(), live.Id), Times.Once);
+        decomposer.Verify(d => d.DeleteStoredAsync("deleted-status", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Fact]
@@ -138,8 +138,9 @@ public class DeviceStatusServiceWriteTests
     public async Task Replace_ReadsTheStatusBackUnderTheIdItWasWrittenUnder_ElseServesTheBody(bool readsBack)
     {
         const string writtenId = "5f8d0c1e8a7b4c3d9e5f0002";
+        var row = Guid.CreateVersion7();
         _aps.Setup(r => r.GetByLegacyIdAsync(StoredId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ApsSnapshot { Id = Guid.CreateVersion7(), LegacyId = StoredId, Timestamp = DateTime.UtcNow });
+            .ReturnsAsync(new ApsSnapshot { Id = row, LegacyId = StoredId, Timestamp = DateTime.UtcNow });
         if (readsBack)
             _aps.Setup(r => r.GetByLegacyIdAsync(writtenId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ApsSnapshot
@@ -148,8 +149,8 @@ public class DeviceStatusServiceWriteTests
                 });
         var decomposer = new Mock<IDeviceStatusDecomposer>();
         decomposer
-            .Setup(d => d.ReplaceAsync(StoredId, It.IsAny<DeviceStatus>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .Callback<string, DeviceStatus, WriteOrigin, CancellationToken>((_, body, _, _) => body.Id = writtenId)
+            .Setup(d => d.ReplaceAsync(StoredId, It.IsAny<DeviceStatus>(), WriteOrigin.Live, It.IsAny<CancellationToken>(), row))
+            .Callback<string, DeviceStatus, WriteOrigin, CancellationToken, Guid?>((_, body, _, _, _) => body.Id = writtenId)
             .ReturnsAsync(new DecompositionResult());
         var body = new DeviceStatus { Device = "body" };
 
