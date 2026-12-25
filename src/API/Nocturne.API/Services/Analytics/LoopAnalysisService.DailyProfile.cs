@@ -89,20 +89,26 @@ internal sealed partial class LoopAnalysisService
             DeviceReadings.Of(apsPoints, await pumpTask),
             series.FirstTick, series.LastTick, now, series.IntervalMs, ct);
 
+        var visibleFrom = filter.HistoryVisibleFrom?.ToMills();
         var inputs = new DailyProfileInputs
         {
             Zone = zone,
-            Glucose = [.. common.Glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl))],
+            Glucose = [.. common.Glucose.Select(GlucoseSample.Of)],
             Insulin = delivery.Insulin,
             Carbs = [.. carbs.Where(c => c.Mills >= from && c.Mills < to).Select(c => new CarbEvent(c.Mills, c.Carbs, c.CorrelationId))],
             IobCob = iobCob,
             IobCobIntervalMs = TickMs,
-            HistoryVisibleFrom = filter.HistoryVisibleFrom is { } edge ? edge.ToMills() : null,
+            HistoryVisibleFrom = visibleFrom,
+            LongestDiaMs = IobCobSeries.LongestDiaMs(
+                common.Boluses.Where(b => b.Insulin > 0).Select(b => b.InsulinContext)
+                    .Concat(common.TempBasals.Select(t => t.InsulinContext)),
+                delivery.Timeline, Math.Max(series.FirstTick, visibleFrom ?? series.FirstTick), series.LastTick),
             CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                 delivery.Evidence,
-                common.Boluses.Where(b => b.Insulin > 0)
-                    .SelectMany(b => BolusDelivery.Of(b).Steps(now).Select(s => s.Mills))
-                    .Concat(carbs.Where(c => c.Carbs > 0).Select(c => c.Mills))),
+                [.. common.Boluses.Where(b => b.Insulin > 0)
+                    .SelectMany(b => BolusDelivery.Of(b).Steps(now).Select(s => (s.Mills, b.InsulinContext)))],
+                carbs.Where(c => c.Carbs > 0).Select(c => c.Mills),
+                delivery.Timeline),
             TargetAt = await TargetRangesAsync(
                 common.Profiles, ActiveTemporaryTargets(common.Spans, to), to, ct),
         };

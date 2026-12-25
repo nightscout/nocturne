@@ -64,14 +64,11 @@ public sealed class TandemBffSettingsEnvelope
     public TandemPumpSettings? Details { get; set; }
 }
 
-/// <summary>Pump settings snapshot (profiles and CGM alert thresholds), from <c>settings.details</c>.</summary>
+/// <summary>Pump settings snapshot, from <c>settings.details</c>.</summary>
 public sealed class TandemPumpSettings
 {
     [JsonPropertyName("profiles")]
     public TandemPumpProfiles? Profiles { get; set; }
-
-    [JsonPropertyName("cgmSettings")]
-    public TandemPumpCgmSettings? CgmSettings { get; set; }
 }
 
 public sealed class TandemPumpProfiles
@@ -125,23 +122,11 @@ public sealed class TandemPumpProfileSegment
     [JsonPropertyName("carbRatio")]
     public int CarbRatio { get; set; }
 
+    /// <summary>The one glucose value the pump corrects to, in mg/dL.</summary>
     [JsonPropertyName("targetBg")]
     public int TargetBg { get; set; }
 
     /// <summary>An all-zero placeholder segment that should be ignored (matches tconnectsync's <c>skip</c>).</summary>
     [JsonIgnore]
     public bool Skip => StartTime == 0 && BasalRate is null or 0 && Isf == 0 && CarbRatio == 0 && TargetBg == 0;
-}
-
-/// <summary>
-/// CGM alert thresholds. The BFF <c>cgmSettings</c> block is flat (no nested per-alert object as in
-/// the pre-BFF shape).
-/// </summary>
-public sealed class TandemPumpCgmSettings
-{
-    [JsonPropertyName("highGlucoseAlertMgPerDl")]
-    public int HighGlucoseAlertMgPerDl { get; set; }
-
-    [JsonPropertyName("lowGlucoseAlertMgPerDl")]
-    public int LowGlucoseAlertMgPerDl { get; set; }
 }
