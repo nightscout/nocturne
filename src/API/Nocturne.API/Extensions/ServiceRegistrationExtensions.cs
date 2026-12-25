@@ -1164,6 +1164,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
+        services.AddScheduledJob<SettleSitePlacementsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();

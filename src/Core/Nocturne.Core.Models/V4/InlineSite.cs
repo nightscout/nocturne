@@ -15,3 +15,13 @@ public interface ISiteSource
     /// <summary>The site this write gives the record, or null to leave its placement alone.</summary>
     InlineSite? InlineSite { get; set; }
 }
+
+/// <summary>Which boluses a person gives themselves with a pen or syringe.</summary>
+public static class InjectableBolus
+{
+    /// <summary>
+    /// Whether a site can be recorded for <paramref name="bolus"/>: a bolus that a loop gave came out of a pump, whose
+    /// site is recorded once for the set.
+    /// </summary>
+    public static bool IsInjectable(this Bolus bolus) => !bolus.Automatic && bolus.Kind != BolusKind.Algorithm;
+}

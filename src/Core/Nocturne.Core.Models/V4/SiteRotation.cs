@@ -127,8 +127,8 @@ public static class SiteRotation
                     : isResting ? SiteZoneState.Resting
                     : use is null ? SiteZoneState.NotUsed
                     : SiteZoneState.Rested,
-                LastPlacedMills = use is null ? null : MillsOf(use.LastPlacedAt),
-                RestingUntilMills = isResting ? MillsOf(restingUntil!.Value) : null,
+                LastPlacedMills = use is null ? null : use.LastPlacedAt.ToMills(),
+                RestingUntilMills = isResting ? restingUntil!.Value.ToMills() : null,
             };
         }).ToList();
 
@@ -152,5 +152,4 @@ public static class SiteRotation
         };
     }
 
-    private static long MillsOf(DateTime time) => new DateTimeOffset(DateTime.SpecifyKind(time, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
 }

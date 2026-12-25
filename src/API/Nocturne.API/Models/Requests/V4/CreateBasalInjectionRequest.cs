@@ -75,4 +75,11 @@ public class CreateBasalInjectionRequest : IBulkUpsertRequest, IRepeatableCreate
     /// Correlation identifier for grouping related events.
     /// </summary>
     public Guid? CorrelationId { get; set; }
+
+    /// <summary>
+    /// Where on the body the injection went in.
+    /// It is stored as a site placement of its own, and no response of this endpoint has it. A create that finds the
+    /// record already stored gives it the site only when it has none.
+    /// </summary>
+    public SiteRequest? Site { get; set; }
 }

@@ -49,6 +49,9 @@ public class ShareDataCategoriesGuardTests
         // over all of history, no readings.
         "exercise_adjustment_settings",
 
+        // Which kinds of site a tenant records and how long a zone rests: no readings.
+        "site_rotation_settings",
+
         // Goals and their records: a fact, a value and who agreed to it, no readings. A history-clamped member reads
         // the goal without its progress, and without its reached entries (GoalViews.Of), so the goal stays theirs to see.
         "goals", "goal_events",

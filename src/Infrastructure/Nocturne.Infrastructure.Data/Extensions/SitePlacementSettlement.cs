@@ -194,9 +194,16 @@ internal static class SitePlacementSettlement
     /// Settles every placement of the tenant, the ones stored before their sources were followed too. Returns how many
     /// it changed.
     /// </summary>
+    /// <remarks>
+    /// A placement with no source whose time no person set was placed by an event that has since been erased, which
+    /// once left it behind. It is erased too.
+    /// </remarks>
     public static Task<int> SettleAllAsync(NocturneDbContext db, CancellationToken ct) =>
         db.ExecuteInTransactionAsync(async token =>
         {
+            var erased = await db.SitePlacements.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])
+                .Where(p => p.DeviceEventId == null && p.BolusId == null && p.BasalInjectionId == null && !p.PlacedAtSetByUser)
+                .ExecuteDeleteAsync(token);
             var changes = new Changes();
             var stored = await db.SitePlacements.AsNoTracking()
                 .Select(p => new { p.Kind, p.Timestamp, p.DeviceEventId, p.BolusId, p.BasalInjectionId })
@@ -213,7 +220,7 @@ internal static class SitePlacementSettlement
                     changes.SettleFrom(kind, placement.Timestamp);
             }
 
-            return stored.Count == 0 ? 0 : await SettleAsync(db, changes, token);
+            return erased + (stored.Count == 0 ? 0 : await SettleAsync(db, changes, token));
         }, ct: ct);
 
     private static readonly HashSet<Type> SourceTypes = [typeof(DeviceEventEntity), typeof(BolusEntity), typeof(BasalInjectionEntity)];
@@ -329,7 +336,7 @@ internal static class SitePlacementSettlement
                 }
 
                 var entry = db.Entry(placement);
-                Follow(entry, placement, source, changes);
+                Follow(db, entry, placement, source, changes);
                 if (source.DeletedAt is null && placement.DeletedAt is not null
                     && !await PlacedBy(db.SitePlacements, type, [source.Id]).AnyAsync(ct))
                     Set(entry, nameof(ISoftDeletable.DeletedAt), null);
@@ -344,7 +351,8 @@ internal static class SitePlacementSettlement
     }
 
     /// <summary>Gives a placement the deletion, kind, device and, unless a person set it, the time of its source.</summary>
-    private static void Follow(EntityEntry entry, SitePlacementEntity placement, Source source, Changes changes)
+    private static void Follow(
+        NocturneDbContext db, EntityEntry entry, SitePlacementEntity placement, Source source, Changes changes)
     {
         if (source.DeletedAt is { } deletedAt)
         {
@@ -354,7 +362,7 @@ internal static class SitePlacementSettlement
 
         if (source.Kind is not { } kind)
         {
-            Set(entry, nameof(ISoftDeletable.DeletedAt), placement.DeletedAt ?? DateTime.UtcNow);
+            Set(entry, nameof(ISoftDeletable.DeletedAt), placement.DeletedAt ?? db.NowAtStoredPrecision());
             return;
         }
 
@@ -402,7 +410,7 @@ internal static class SitePlacementSettlement
 
             Set(entry, SourceProperty(type), primary.Id);
             Set(entry, nameof(ISoftDeletable.DeletedAt), null);
-            Follow(entry, placement, primary, changes);
+            Follow(db, entry, placement, primary, changes);
         }
 
         changes.SettleFrom(Enum.Parse<SitePlacementKind>(placement.Kind), placement.Timestamp);

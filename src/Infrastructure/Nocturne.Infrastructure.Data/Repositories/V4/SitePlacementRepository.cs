@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -58,5 +60,226 @@ public class SitePlacementRepository(
 
         await ctx.SaveChangesAsync(ct);
         await changes.PublishWrittenAsync([typeof(SitePlacement)]);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SitePlacement>> GetAsync(
+        SitePlacementQuery query, int limit, int offset, bool descending, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        var rows = Matching(ctx, query);
+        rows = descending
+            ? rows.OrderByDescending(p => p.Timestamp).ThenByDescending(p => p.Id)
+            : rows.OrderBy(p => p.Timestamp).ThenBy(p => p.Id);
+        return [.. (await rows.Skip(offset).Take(limit).ToListAsync(ct)).Select(SitePlacementMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    public async Task<int> CountAsync(SitePlacementQuery query, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        return await Matching(ctx, query).CountAsync(ct);
+    }
+
+    private static IQueryable<SitePlacementEntity> Matching(NocturneDbContext ctx, SitePlacementQuery query)
+    {
+        var rows = ctx.SitePlacements.AsNoTracking();
+        if (query.Kind?.ToString() is { } kind)
+            rows = rows.Where(p => p.Kind == kind);
+        if (query.Zone?.ToString() is { } zone)
+            rows = rows.Where(p => p.BodySite == zone);
+        if (query.From is { } from)
+            rows = rows.Where(p => p.Timestamp >= from);
+        if (query.To is { } to)
+            rows = rows.Where(p => p.Timestamp <= to);
+        if (query.DeviceEventId is { } deviceEvent)
+            rows = rows.Where(p => p.DeviceEventId == deviceEvent);
+        if (query.BolusId is { } bolus)
+            rows = rows.Where(p => p.BolusId == bolus);
+        if (query.BasalInjectionId is { } injection)
+            rows = rows.Where(p => p.BasalInjectionId == injection);
+        if (query.TrackerInstanceId is { } run)
+            rows = rows.Where(p => p.TrackerInstanceId == run);
+        return rows;
+    }
+
+    /// <inheritdoc />
+    public async Task<SitePlacement?> GetByIdAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        return await ReadAsync(ctx, id, ct);
+    }
+
+    private static async Task<SitePlacement?> ReadAsync(NocturneDbContext ctx, Guid id, CancellationToken ct) =>
+        await ctx.SitePlacements.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct) is { } row
+            ? SitePlacementMapper.ToDomainModel(row)
+            : null;
+
+    /// <inheritdoc />
+    public async Task<SitePlacement?> CreateAsync(SitePlacement placement, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        var row = SitePlacementMapper.ToEntity(placement);
+        ctx.SitePlacements.Add(row);
+        try
+        {
+            await SaveAsync(ctx, row.DeviceEventId, ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            return null;
+        }
+
+        // A history-clamped writer can store a site it may not read, so what it stored answers it.
+        return await ReadAsync(ctx, row.Id, ct) ?? SitePlacementMapper.ToDomainModel(row);
+    }
+
+    /// <inheritdoc />
+    public async Task<SitePlacement?> UpdateAsync(SitePlacement placement, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        if (await ctx.SitePlacements.FirstOrDefaultAsync(p => p.Id == placement.Id, ct) is not { } row)
+            return null;
+
+        row.EditKeepingSyncKey(() => SitePlacementMapper.UpdateEntity(row, placement));
+        await SaveAsync(ctx, row.DeviceEventId, ct);
+        return await ReadAsync(ctx, row.Id, ct) ?? SitePlacementMapper.ToDomainModel(row);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        if (await ctx.SitePlacements.FirstOrDefaultAsync(p => p.Id == id, ct) is not { } row)
+            return false;
+
+        row.DeletedAt = ctx.NowAtStoredPrecision();
+        await SaveAsync(ctx, row.DeviceEventId, ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Saves, and touches the device event the change belongs to for the reason
+    /// <see cref="ISitePlacementRepository.WriteForDeviceEventsAsync"/> gives.
+    /// </summary>
+    private async Task SaveAsync(NocturneDbContext ctx, Guid? deviceEventId, CancellationToken ct)
+    {
+        if (deviceEventId is { } id && await ctx.DeviceEvents.FirstOrDefaultAsync(e => e.Id == id, ct) is { } deviceEvent)
+            deviceEvent.SysUpdatedAt = ctx.NowAtStoredPrecision();
+        await ctx.SaveChangesAsync(ct);
+        ctx.ChangeTracker.Clear();
+        await changes.PublishWrittenAsync([typeof(SitePlacement)]);
+    }
+
+    /// <inheritdoc />
+    public async Task<SiteSourceRecord?> GetSourceAsync(SiteSourceId source, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        if (source.DeviceEventId is { } deviceEventId)
+        {
+            return await ctx.DeviceEvents.AsNoTracking().FirstOrDefaultAsync(e => e.Id == deviceEventId, ct) is { } row
+                ? new(SiteEvents.KindInsertedBy(DeviceEventMapper.EventTypeOf(row.EventType)),
+                    row.Timestamp, row.PatientDeviceId, row.DataSource, row.CorrelationId, row.UtcOffset)
+                : null;
+        }
+
+        if (source.BolusId is { } bolusId)
+        {
+            return await ctx.Boluses.AsNoTracking().FirstOrDefaultAsync(e => e.Id == bolusId, ct) is { } row
+                ? new(BolusMapper.ToDomainModel(row).IsInjectable() ? SitePlacementKind.Injection : null,
+                    row.Timestamp, row.PatientDeviceId, row.DataSource, row.CorrelationId, row.UtcOffset)
+                : null;
+        }
+
+        return await ctx.BasalInjections.AsNoTracking().FirstOrDefaultAsync(e => e.Id == source.BasalInjectionId, ct) is { } injection
+            ? new(SitePlacementKind.Injection,
+                injection.Timestamp, injection.PatientDeviceId, injection.DataSource, injection.CorrelationId, injection.UtcOffset)
+            : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SiteZoneUse>> GetZoneUsesAsync(DateTime now, CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        var uses = await ctx.SitePlacements.AsNoTracking()
+            .Where(p => p.Timestamp <= now)
+            .GroupBy(p => new { p.Kind, p.BodySite })
+            .Select(g => new
+            {
+                g.Key.Kind,
+                g.Key.BodySite,
+                Placed = g.Max(p => p.Timestamp),
+                Removed = g.Max(p => p.RemovedAt),
+                Worn = g.Count(p => p.RemovedAt == null || p.RemovedAt > now),
+            })
+            .ToListAsync(ct);
+
+        List<SiteZoneUse> read = [];
+        foreach (var use in uses)
+        {
+            if (Enum.TryParse<SitePlacementKind>(use.Kind, out var kind) && Enum.TryParse<BodySite>(use.BodySite, out var zone))
+                read.Add(new SiteZoneUse(zone, kind, use.Placed, use.Removed, use.Worn > 0));
+        }
+
+        return read;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RunWithoutSite>> GetRunsWithoutSiteAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        var runs = (await ctx.TrackerInstances.AsNoTracking()
+                .Where(r => r.CompletedAt == null)
+                .Select(r => new { r.Id, r.StartedAt, r.StartTreatmentId, r.Definition.Category })
+                .ToListAsync(ct))
+            .Select(r => (Run: r, Kind: SitePlacementSettlement.KindOf(r.Category),
+                StartedBy: Guid.TryParse(r.StartTreatmentId, out var id) ? id : (Guid?)null))
+            .Where(r => r.Kind is not null)
+            .ToList();
+        if (runs.Count == 0)
+            return [];
+
+        Guid[] startedBy = [.. runs.Select(r => r.StartedBy).OfType<Guid>()];
+        var events = (await ctx.DeviceEvents.AsNoTracking().Where(e => startedBy.Contains(e.Id))
+                .Select(e => new { e.Id, e.EventType, e.PatientDeviceId }).ToListAsync(ct))
+            .ToDictionary(e => e.Id);
+        var now = ctx.NowAtStoredPrecision();
+        var worn = await ctx.SitePlacements.AsNoTracking()
+            .Where(p => p.RemovedAt == null || p.RemovedAt > now)
+            .Select(p => new { p.Kind, p.PatientDeviceId, p.TrackerInstanceId })
+            .ToListAsync(ct);
+
+        List<RunWithoutSite> without = [];
+        foreach (var (run, kind, starter) in runs)
+        {
+            var deviceEvent = starter is { } id ? events.GetValueOrDefault(id) : null;
+            var name = kind!.Value.ToString();
+            if (worn.Any(p => p.Kind == name
+                    && (deviceEvent?.PatientDeviceId is not { } device || p.PatientDeviceId is null || p.PatientDeviceId == device || p.TrackerInstanceId == run.Id)))
+                continue;
+
+            var canHoldIt = deviceEvent is not null
+                && SiteEvents.KindInsertedBy(DeviceEventMapper.EventTypeOf(deviceEvent.EventType)) == kind;
+            without.Add(new RunWithoutSite
+            {
+                TrackerInstanceId = run.Id,
+                Kind = kind.Value,
+                DeviceEventId = canHoldIt ? deviceEvent!.Id : null,
+                PatientDeviceId = deviceEvent?.PatientDeviceId,
+                StartedMills = run.StartedAt.ToMills(),
+            });
+        }
+
+        return without;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> SettleAllAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await contextFactory.CreateAsync(ct);
+        var settled = await SitePlacementSettlement.SettleAllAsync(ctx, ct);
+        if (settled > 0)
+            await changes.PublishWrittenAsync([typeof(SitePlacement)]);
+        return settled;
     }
 }

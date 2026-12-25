@@ -182,7 +182,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         model.AdditionalProperties ??= before.AdditionalProperties;
         WriteSyncUpsert(stored, model, hidden: false);
         V4RecordTables.CutRecordTimes(ctx.Entry(stored));
-        var changed = HasMaterialChange(ctx, stored);
+        var changed = HasMaterialChange(ctx, stored) || model is ISiteSource { InlineSite: not null };
         if (stored is IPatientDeviceLinkedEntity { PatientDeviceId: var link } && model is IDeviceAttributed attributed)
             attributed.PatientDeviceId = link;
         if (changed)
