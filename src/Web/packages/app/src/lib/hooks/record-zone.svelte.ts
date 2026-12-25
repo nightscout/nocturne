@@ -5,7 +5,7 @@
  */
 import { getContext, setContext } from "svelte";
 
-const KEY = Symbol("record-zone");
+const KEY = "nocturne:app:record-zone";
 
 interface RecordZone {
   /** The IANA zone, or undefined for the viewer's own. */
