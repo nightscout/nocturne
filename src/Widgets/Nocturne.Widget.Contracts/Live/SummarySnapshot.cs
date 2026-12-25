@@ -14,14 +14,14 @@ public sealed class SummarySnapshot
     internal SummarySnapshot(
         V4SummaryResponse summary, string rawJson, TimeProvider time, long askedAt, SummarySnapshot? previous)
     {
-        Summary = summary;
+        Summary = WithoutValuelessReadings(summary);
         RawJson = rawJson;
         _time = time;
         _askedAt = askedAt;
         _alarmRead = summary.AlarmKnown ? this : previous?._alarmRead;
     }
 
-    /// <summary>The summary as the server sent it.</summary>
+    /// <summary>The summary as the server sent it, without readings that have no value.</summary>
     public V4SummaryResponse Summary { get; }
 
     /// <summary>The body <see cref="Summary"/> was read from, unchanged.</summary>
@@ -54,6 +54,18 @@ public sealed class SummarySnapshot
                 alarm,
                 held || stale ? $"{alarm.Message} (Updated {TimeAgoHelper.FormatMilliseconds(age)})" : alarm.Message);
         }
+    }
+
+    /// <summary>
+    /// A server from before <see cref="V4SummaryResponse.Current"/> left out a reading without a value sends it as 0,
+    /// which would show as a low.
+    /// </summary>
+    private static V4SummaryResponse WithoutValuelessReadings(V4SummaryResponse summary)
+    {
+        if (summary.Current is not { Sgv: > 0 })
+            summary.Current = null;
+        summary.History.RemoveAll(reading => reading.Sgv <= 0);
+        return summary;
     }
 
     private long ServerNowMills => Summary.ServerMills + (long)Age.TotalMilliseconds;

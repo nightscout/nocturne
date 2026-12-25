@@ -15,17 +15,24 @@
   import { formatCarbDisplay, formatInsulinDisplay } from "@nocturne/charts/core";
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import type { V4SummaryResponse } from "@nocturne/api-client";
+  import { readingWithValue } from "../lib/reading";
 
-  let { summary, units, now }: { summary: V4SummaryResponse; units: GlucoseUnits; now: number } =
-    $props();
+  interface Props {
+    summary: V4SummaryResponse;
+    units: GlucoseUnits;
+    /** By the server's clock. */
+    now: number;
+  }
 
-  const reading = $derived(summary.current);
+  let { summary, units, now }: Props = $props();
+
+  const reading = $derived(readingWithValue(summary));
   const isStale = $derived(isReadingStale(reading?.mills, now, summary.staleAfterMills));
   const word = $derived(pastRangeText(reading?.outsideSensorRange));
   const direction = $derived(shownDirection(reading?.direction, reading?.outsideSensorRange));
 </script>
 
-{#if reading?.sgv != null && reading.mills != null}
+{#if reading}
   <div class="flex flex-col items-center gap-2 py-4">
     <div class="flex items-center gap-3">
       <GlucoseValueIndicator

@@ -1,5 +1,6 @@
 import { getContext, setContext } from "svelte";
 import type { TenantOverviewItem } from "@nocturne/api-client";
+import { serverTime } from "#lib/stores/server-clock.svelte.js";
 import { readingIsNotCurrent } from "./person.js";
 
 export interface ReadState {
@@ -18,6 +19,11 @@ export function setReadState(state: ReadState): void {
 
 export function getReadState(): ReadState {
   return getContext<ReadState | undefined>(KEY) ?? DEFAULT;
+}
+
+/** The time the ages of a read are told against, by the server's clock. */
+export function serverNow(read: ReadState): number {
+  return serverTime(read.now ?? Date.now());
 }
 
 /** The one decision whether a reading is drawn as current: the server's status and the read's state. */

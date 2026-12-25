@@ -464,6 +464,35 @@ public class ClockFacesControllerTests
             .Which.Single().OutsideSensorRange.Should().Be(SensorRangeSide.Above);
     }
 
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(40, SensorGlucoseQuality.Invalid)]
+    public async Task GetGlucose_ServesNoReadingWhenTheNewestHasNoUsableValue(double mgdl, SensorGlucoseQuality? quality)
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+        _sensorGlucoseRepositoryMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync(
+            [
+                new SensorGlucose
+                {
+                    Id = Guid.NewGuid(), Timestamp = _time.GetUtcNow().UtcDateTime.AddMinutes(-1), Mgdl = mgdl, Quality = quality,
+                },
+            ]);
+
+        var result = await CreateController().GetGlucose(id);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task GetGlucose_RequestsOnlyTheLatestCanonicalReading()
     {

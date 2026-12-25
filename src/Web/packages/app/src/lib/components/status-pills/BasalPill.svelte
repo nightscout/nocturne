@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Now } from "#lib/hooks/now.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import {
     formatMediumDateTime,
     formatShortDate,
@@ -122,7 +123,7 @@
   });
   const display = $derived(
     data?.injection
-      ? `${data.display} · ${relativeAge(data.injection.mills, { now: now.current })}`
+      ? `${data.display} · ${relativeAge(data.injection.mills, { now: serverTime(now.current) })}`
       : (data?.display ?? "---U/h")
   );
 </script>

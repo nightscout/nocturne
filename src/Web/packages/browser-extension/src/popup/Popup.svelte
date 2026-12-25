@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { readServerClock, serverTime } from "@nocturne/app/stores/server-clock.svelte";
   import { Button } from "@nocturne/ui/ui/button";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -33,7 +34,8 @@
   let notifications = $state<InAppNotificationDto[] | null>(null);
   let error = $state<string | null>(null);
   let loaded = $state(false);
-  let now = $state(Date.now());
+  let readAt = $state(Date.now());
+  const now = $derived(serverTime(readAt));
 
   const host = $derived(link ? new URL(link.server).host : null);
 
@@ -48,7 +50,8 @@
   }
 
   async function load() {
-    now = Date.now();
+    const asked = Date.now();
+    readAt = asked;
     try {
       const client = api ?? (await nocturne());
       api = client;
@@ -69,6 +72,7 @@
         applyTheme(next);
         await storeTileColours();
       }
+      if (nextSummary?.serverMills) readServerClock(nextSummary.serverMills, asked);
       summary = nextSummary;
       alerts = nextAlerts;
       notifications = nextNotifications;

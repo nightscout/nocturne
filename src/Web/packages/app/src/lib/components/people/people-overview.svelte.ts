@@ -1,5 +1,7 @@
+import { untrack } from "svelte";
 import { getOverview } from "#lib/api/generated/myTenants.generated.remote.js";
 import type { OverviewRuleSet } from "@nocturne/api-client";
+import { readServerClock, serverClockKnown } from "#lib/stores/server-clock.svelte.js";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { followOverview } from "./live-overview.svelte.js";
 import { goalsPending } from "./person-goals.svelte.js";
@@ -35,7 +37,8 @@ export type PeopleRead = { tab: PeopleTab; query: QueryState } | null;
  * answers true, each person carries their goals. While the API says rules, filters or a person's
  * goals are still being checked for some people, the read runs again after
  * {@link RULES_PENDING_REREAD_MS}. `answeredWithGoals` is whether the last answer was read with
- * goals. Call during component initialization.
+ * goals. Each answer gives the server's clock, which a host without a site has from nothing else.
+ * Call during component initialization.
  */
 export function followPeople(
   read: () => PeopleRead,
@@ -43,16 +46,39 @@ export function followPeople(
   rules: OverviewRuleSet,
   goals: () => boolean = () => false
 ) {
+  let firstAsked: number | undefined;
   const query = $derived.by(() => {
     const current = read();
-    return current
-      ? getOverview(overviewRequest(current.tab, current.query, rules, goals()))
-      : null;
+    if (!current) return null;
+    const asked = Date.now();
+    const next = getOverview(overviewRequest(current.tab, current.query, rules, goals()));
+    // An answer already here was asked for at a time nobody noted.
+    firstAsked = untrack(() => next.ready) ? undefined : asked;
+    return next;
+  });
+  async function reread() {
+    const asked = Date.now();
+    const current = query;
+    try {
+      await current?.refresh();
+    } catch {
+      // The page shows the query's error.
+      return;
+    }
+    const servedAt = current?.current?.serverMills;
+    if (servedAt) readServerClock(servedAt, asked);
+  }
+  $effect(() => {
+    const servedAt = query?.current?.serverMills;
+    if (!servedAt || serverClockKnown()) return;
+    untrack(() => {
+      if (!readServerClock(servedAt, firstAsked)) void reread();
+    });
   });
   $effect(() => {
     const current = query?.current;
     if (!awaitsChecks(current) && !(current?.tenants ?? []).some(goalsPending)) return;
-    const reread = setTimeout(() => void query?.refresh(), RULES_PENDING_REREAD_MS);
+    const reread = setTimeout(() => void reread(), RULES_PENDING_REREAD_MS);
     return () => clearTimeout(reread);
   });
   let answeredWithGoals = $state(false);
@@ -61,10 +87,10 @@ export function followPeople(
   });
   // A bare await would answer with the value this page already holds.
   refreshOnVisible(() => {
-    void query?.refresh();
+    void reread();
     alongside();
   }, PERSON_POLL_MS);
-  const feed = followOverview(() => void query?.refresh());
+  const feed = followOverview(() => void reread());
   return {
     get query() {
       return query;

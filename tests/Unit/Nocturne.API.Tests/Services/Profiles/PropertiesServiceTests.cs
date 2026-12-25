@@ -218,7 +218,7 @@ public class PropertiesServiceTests
     private PropertiesService ServiceWithBudget(int maxMiB) =>
         ServiceWithBudget(new DbSizeOptions { MaxMiB = maxMiB });
 
-    private PropertiesService ServiceWithBudget(DbSizeOptions budget) =>
+    private PropertiesService ServiceWithBudget(DbSizeOptions budget, TimeProvider? time = null) =>
         new(
             _mockDDataService.Object,
             _mockLogger.Object,
@@ -232,9 +232,28 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
-            TimeProvider.System,
+            time ?? TimeProvider.System,
             Options.Create(budget)
         );
+
+    [Theory]
+    [InlineData(15 * 60_000, true)]
+    [InlineData(15 * 60_000 + 1, false)]
+    [InlineData(16 * 60_000, false)]
+    public async Task Direction_IsLeftOutOnceTheNewestReadingIsMoreThan15MinutesOld(long ageMills, bool served)
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 6, 11, 12, 0, 0, TimeSpan.Zero));
+        var newest = time.GetUtcNow().ToUnixTimeMilliseconds() - ageMills;
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DData { Sgvs = [new Entry { Type = "sgv", Mills = newest, Mgdl = 120, Direction = "SingleUp" }] });
+
+        var result = await ServiceWithBudget(new DbSizeOptions(), time)
+            .GetPropertiesAsync(["bgnow", "direction"], CancellationToken.None);
+
+        result.ContainsKey("direction").Should().Be(served);
+        result.Should().ContainKey("bgnow", "the reading itself is served whatever its age");
+    }
 
     [Fact]
     public async Task GetPropertiesAsync_WithSpecificNames_ReturnsOnlyRequestedProperties()

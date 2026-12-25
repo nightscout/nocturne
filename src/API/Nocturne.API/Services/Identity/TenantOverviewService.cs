@@ -92,12 +92,11 @@ public partial class TenantOverviewService : ITenantOverviewService
         var overview = await BuildOverviewAsync(
             subjectId, await GetGlucoseReadTenantsAsync(subjectId, ct), null, rules, query,
             credentialLimitTo24Hours, goals, ct);
-        var (items, hiddenCount, rulesPending, ruleTeams) = overview;
         var firstGroups = await _teams.GetFirstGroupOfPeopleAsync(subjectId, _time.GetUtcNow().UtcDateTime, ct);
-        var headed = items
+        var headed = overview.Tenants
             .Select(item => firstGroups.TryGetValue(item.TenantId, out var group) ? item with { FirstGroupId = group } : item)
             .ToList();
-        return new(headed, hiddenCount, rulesPending, ruleTeams) { PeopleLeftOutPending = overview.PeopleLeftOutPending };
+        return overview with { Tenants = headed };
     }
 
     public Task<IReadOnlyList<StaffGroup>> GetGroupsAsync(Guid subjectId, CancellationToken ct) =>
@@ -153,7 +152,11 @@ public partial class TenantOverviewService : ITenantOverviewService
         CancellationToken ct)
     {
         var kept = await KeptItemsAsync(subjectId, glucoseReadTenants, rules, query, credentialLimitTo24Hours, goals, ct);
-        return new(kept.Items, hiddenCount, kept.Pending, [.. kept.RuleTeams]) { PeopleLeftOutPending = kept.LeftOutPending };
+        return new(kept.Items, hiddenCount, kept.Pending, [.. kept.RuleTeams])
+        {
+            PeopleLeftOutPending = kept.LeftOutPending,
+            ServerMills = _time.GetUtcNow().ToUnixTimeMilliseconds(),
+        };
     }
 
     /// <summary>
@@ -295,7 +298,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             _classifier.Defaults, ActiveAlertCount: null, HighestActiveSeverity: null,
             RecentReadings: [], Therapy: null, Devices: null, Trackers: null,
             Attention: BuildAttention(
-                fallbackStatus, latest: null, fallbackLastReadingAt,
+                fallbackStatus, fallbackLastReadingAt,
                 activeAlertCount: null, highestSeverity: null, trackers: null,
                 nowUtc),
             FirstGroupId: null)
@@ -814,7 +817,7 @@ public partial class TenantOverviewService : ITenantOverviewService
     {
         var tenant = readable.Tenant;
         var latest = reads.Latest;
-        var reading = latest is null
+        var reading = latest is null || !latest.HasUsableValue()
             ? null
             : new TenantOverviewReading(
                 latest.Mgdl, reads.GlucoseChange, latest.Direction, latest.TrendRate, latest.Timestamp, latest.OutsideSensorRange);
@@ -827,7 +830,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             latest?.Mgdl, latest?.Timestamp, lastReadingAt, reads.Thresholds, reads.NowUtc);
 
         var attention = BuildAttention(
-            status, reading, lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc,
+            status, latest?.Timestamp ?? lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc,
             reads.ActiveAlertNames);
         var matchesFilters = true;
         TenantOverviewGoals? goals = null;
@@ -848,7 +851,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             latest?.Timestamp ?? lastReadingAt,
             reading, status, reads.Thresholds,
             reads.ActiveAlertCount, reads.HighestSeverity,
-            ThinToBuckets(reads.Recent),
+            ThinToBuckets(reads.Recent.Where(r => r.HasUsableValue())),
             reads.Therapy, reads.Devices, reads.Trackers,
             attention,
             FirstGroupId: null)
@@ -870,7 +873,6 @@ public partial class TenantOverviewService : ITenantOverviewService
     /// <summary>Most severe first. A plain high is not a reason: the alert rules cover it.</summary>
     internal static List<TenantOverviewAttention> BuildAttention(
         GlucoseStatus status,
-        TenantOverviewReading? latest,
         DateTime? lastReadingAt,
         int? activeAlertCount,
         AlertRuleSeverity? highestSeverity,
@@ -891,10 +893,9 @@ public partial class TenantOverviewService : ITenantOverviewService
                 break;
         }
 
-        var lastAt = latest?.Timestamp ?? lastReadingAt;
-        if (status == GlucoseStatus.Stale || lastAt is null)
+        if (status == GlucoseStatus.Stale || lastReadingAt is null)
         {
-            int? minutes = lastAt is { } at
+            int? minutes = lastReadingAt is { } at
                 ? (int)Math.Max(0, Math.Floor((nowUtc - at).TotalMinutes))
                 : null;
             reasons.Add(new(TenantOverviewAttentionKind.NoRecentReading, NotificationUrgency.Warn, minutes));

@@ -263,6 +263,20 @@ public class LiveSummaryReadTests
         (starts[4] - starts[3]).Should().BeGreaterThan(TimeSpan.FromSeconds(12));
     }
 
+    [Fact]
+    public async Task A_reading_an_older_server_sends_without_a_value_is_no_reading()
+    {
+        await using var h = new LiveSummaryHarness();
+        h.Source.Answer = () => Task.FromResult(
+            """{"serverMills":1772366400000,"current":{"sgv":0,"mills":3},"history":[{"sgv":110,"mills":1},{"sgv":0,"mills":2}]}""");
+
+        await h.ConnectAsync();
+
+        var summary = h.Live.LastRead!.Latest!.Summary;
+        summary.Current.Should().BeNull();
+        summary.History.Select(r => r.Sgv).Should().Equal(110);
+    }
+
     private static V4BasalStatus EndsAt(DateTimeOffset end) =>
         new() { Rate = 1.2, HoldsUntilMills = end.ToUnixTimeMilliseconds() };
 

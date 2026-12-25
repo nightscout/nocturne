@@ -9,6 +9,7 @@ import {
 } from "@nocturne/ui/glucose";
 import { paintGlucoseIcon } from "@nocturne/ui/glucose-icon";
 import { relativeAge } from "@nocturne/ui/relative-time";
+import { readingWithValue } from "../lib/reading";
 import { readTileColours, type Display, type Settings } from "../lib/settings";
 
 const ICON_SIZES = [16, 32] as const;
@@ -25,15 +26,17 @@ function iconImage(size: number, text: string, fill: string, ink: string): Image
 
 /**
  * Draws the reading as the toolbar icon, the tile the app's favicon draws. Until one of the
- * extension's pages has stored the theme's tile colours, the value goes on the badge instead.
+ * extension's pages has stored the theme's tile colours, the value goes on the badge instead. `now`
+ * is the server's time.
  */
 export async function showReading(
   summary: V4SummaryResponse,
   display: Display,
-  settings: Settings
+  settings: Settings,
+  now: number
 ): Promise<void> {
-  const reading = summary.current;
-  if (!settings.toolbarGlucose || reading?.sgv == null || reading.mills == null) {
+  const reading = readingWithValue(summary);
+  if (!settings.toolbarGlucose || !reading) {
     await showNoReading();
     return;
   }
@@ -41,8 +44,8 @@ export async function showReading(
   const word = pastRangeText(reading.outsideSensorRange);
   const text = word ?? String(formatGlucoseValue(reading.sgv, display.units));
   const shown = word ?? `${text} ${getUnitLabel(display.units)}`;
-  const stale = isReadingStale(reading.mills, Date.now(), summary.staleAfterMills);
-  const age = relativeAge(reading.mills, navigator.language);
+  const stale = isReadingStale(reading.mills, now, summary.staleAfterMills);
+  const age = relativeAge(reading.mills, navigator.language, { now });
   await chrome.action.setTitle({ title: `Nocturne: ${shown}, ${age}` });
 
   const colours = await readTileColours();

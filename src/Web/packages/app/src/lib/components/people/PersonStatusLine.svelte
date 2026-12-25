@@ -2,6 +2,7 @@
   import type { TenantOverviewItem } from "@nocturne/api-client";
   import { formatInsulinDisplay, relativeAge, toDate } from "#lib/utils/formatting.js";
   import { readingIsNotCurrent } from "./person.js";
+  import { getReadState, serverNow } from "./read-state.js";
 
   interface Props {
     person: TenantOverviewItem;
@@ -9,6 +10,7 @@
 
   const { person }: Props = $props();
 
+  const read = getReadState();
   const therapy = $derived(person.therapy);
   const showIob = $derived(!!therapy?.iobKnown && therapy.iob != null);
   const showCob = $derived(!!therapy?.cobKnown && therapy.cob != null);
@@ -45,7 +47,7 @@
       {@render statusItem(
         "Reservoir",
         `${Math.round(reservoirUnits)} U`,
-        snapshotAt ? relativeAge(snapshotAt) : undefined
+        snapshotAt ? relativeAge(snapshotAt, { now: serverNow(read) }) : undefined
       )}
     {/if}
   </div>

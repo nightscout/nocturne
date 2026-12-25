@@ -52,7 +52,8 @@ describe("the toolbar icon", () => {
     await showReading(
       { ...summary, current: { ...summary.current, outsideSensorRange } },
       display,
-      settings
+      settings,
+      NOW
     );
 
     expect(titles).toHaveLength(1);
@@ -63,7 +64,7 @@ describe("the toolbar icon", () => {
     [12 * MINUTE, "high-fill"],
     [12 * MINUTE + 1, "neutral-fill"],
   ])("paints a reading %d ms old with %s when the server serves no age", async (age, fill) => {
-    await showReading(summaryAged(age), display, settings);
+    await showReading(summaryAged(age), display, settings, NOW);
 
     expect(new Set(painted.fills)).toEqual(new Set([fill]));
   });
@@ -72,7 +73,7 @@ describe("the toolbar icon", () => {
     [20 * MINUTE, "high-fill"],
     [20 * MINUTE + 1, "neutral-fill"],
   ])("follows the served age: %d ms old is %s", async (age, fill) => {
-    await showReading(summaryAged(age, 20 * MINUTE), display, settings);
+    await showReading(summaryAged(age, 20 * MINUTE), display, settings, NOW);
 
     expect(new Set(painted.fills)).toEqual(new Set([fill]));
   });
