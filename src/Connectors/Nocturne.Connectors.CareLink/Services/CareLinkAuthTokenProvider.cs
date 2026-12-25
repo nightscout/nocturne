@@ -69,7 +69,7 @@ public class CareLinkAuthTokenProvider(
             {
                 if (!string.IsNullOrEmpty(refresh.NewRefreshToken))
                     refreshToken = refresh.NewRefreshToken;
-                return (refresh.Token, refresh.ExpiresAt, BuildMetadata(config.Username, refreshToken, clientId, tokenUrl, audience));
+                return (refresh.Token, refresh.ExpiresAt, BuildMetadata(refreshToken, clientId, tokenUrl, audience));
             }
 
             // Replaying the member's password against Auth0 risks a CAPTCHA and lockout, so a token
@@ -126,7 +126,7 @@ public class CareLinkAuthTokenProvider(
         audience = result.Audience;
 
         return (result.AccessToken, GetTokenExpiry(result.AccessToken),
-            BuildMetadata(config.Username, refreshToken, clientId, tokenUrl, audience));
+            BuildMetadata(refreshToken, clientId, tokenUrl, audience));
     }
 
     /// <summary>
@@ -135,10 +135,10 @@ public class CareLinkAuthTokenProvider(
     /// </summary>
     protected virtual CareLinkAuthFlowService CreateAuthFlow() => new(_logger);
 
-    private static IReadOnlyDictionary<string, string> BuildMetadata(
-        string username, string? refreshToken, string? clientId, string? tokenUrl, string? audience)
+    private static IReadOnlyDictionary<string, string>? BuildMetadata(
+        string? refreshToken, string? clientId, string? tokenUrl, string? audience)
     {
-        var metadata = new Dictionary<string, string> { [AccountBoundRefreshToken.UsernameKey] = username };
+        var metadata = new Dictionary<string, string>();
         if (!string.IsNullOrEmpty(refreshToken))
             metadata["RefreshToken"] = refreshToken;
         if (!string.IsNullOrEmpty(clientId))
@@ -147,7 +147,7 @@ public class CareLinkAuthTokenProvider(
             metadata["TokenUrl"] = tokenUrl;
         if (!string.IsNullOrEmpty(audience))
             metadata["Audience"] = audience;
-        return metadata;
+        return metadata.Count > 0 ? metadata : null;
     }
 
     /// <summary>

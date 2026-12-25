@@ -59,14 +59,6 @@ public class CareLinkConnectorService
 
     public override string ServiceName => ServiceNames.CareLinkConnector;
 
-    /// <summary>Drops a session of the username the settings named before, so that this run signs in for the one they name now.</summary>
-    protected override async Task PrepareSignInAsync(
-        CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
-    {
-        if (AccountBoundRefreshToken.IsAnothers(await TokenProvider.GetCachedSessionAsync(), config.Username))
-            TokenProvider.InvalidateToken();
-    }
-
     /// <inheritdoc />
     protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
@@ -830,7 +822,7 @@ public class CareLinkConnectorService
         var updates = signedIn?.GetValueOrDefault("RefreshToken") is { Length: > 0 } refreshToken
             ? CareLinkSignInSecrets.Updates(
                 refreshToken,
-                signedIn.GetValueOrDefault(AccountBoundRefreshToken.UsernameKey),
+                config.Username,
                 signedIn.GetValueOrDefault("ClientId"),
                 signedIn.GetValueOrDefault("TokenUrl"),
                 signedIn.GetValueOrDefault("Audience"))

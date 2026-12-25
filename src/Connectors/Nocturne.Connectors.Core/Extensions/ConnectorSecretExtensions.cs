@@ -71,8 +71,7 @@ public static class ConnectorSecretExtensions
         foreach (var (key, value) in updates)
             changed |= ApplySecret(merged, key, value);
 
-        // Also with nothing to write: a session signed in with secrets that someone replaced meanwhile
-        // would be cached for the next run, which would then store that session's token over the new one.
+        // Also with nothing to write, so that a run learns that its secrets were replaced.
         if (!await configService.SaveRuntimeSecretsAsync(connectorName, read, merged, ct))
         {
             config.MarkStoredSecretsReplaced();
@@ -109,6 +108,10 @@ public static class ConnectorSecretExtensions
             return false;
         }
     }
+
+    /// <summary>Whether two secrets documents hold the same keys with the same values.</summary>
+    public static bool SameSecrets(IReadOnlyDictionary<string, string> one, IReadOnlyDictionary<string, string> other) =>
+        one.Count == other.Count && one.All(s => other.TryGetValue(s.Key, out var value) && value == s.Value);
 
     /// <summary>
     ///     Applies one secret to the document, removing the key when the value is gone.

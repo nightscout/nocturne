@@ -80,7 +80,7 @@ public class TwiistRefreshTokenTests
 
         await provider.GetValidTokenAsync(ConfigWith("refused-refresh"), CancellationToken.None);
 
-        (await provider.GetCachedSessionAsync())!.Metadata.Should().NotContainKey("RefreshToken");
+        (await provider.GetCachedSessionAsync())!.Metadata.Should().BeNull();
     }
 
     [Fact]

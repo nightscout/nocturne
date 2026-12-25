@@ -107,11 +107,11 @@ public class TwiistAuthTokenProvider(
             "Twiist Cognito authentication successful, token expires at {ExpiresAt}",
             expiresAt);
 
-        var metadata = new Dictionary<string, string> { [AccountBoundRefreshToken.UsernameKey] = config.Username };
+        var metadata = new Dictionary<string, string>();
         if (!string.IsNullOrEmpty(refreshToken))
             metadata["RefreshToken"] = refreshToken;
 
-        return (accessToken, expiresAt, metadata);
+        return (accessToken, expiresAt, metadata.Count > 0 ? metadata : null);
     }
 
     private async Task<(string? AccessToken, string? RefreshToken)> LoginWithPasswordAsync(

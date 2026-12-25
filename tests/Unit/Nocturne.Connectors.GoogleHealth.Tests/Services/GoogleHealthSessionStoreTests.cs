@@ -278,8 +278,7 @@ public class GoogleHealthSessionStoreTests : IDisposable
             }
             return new HttpResponseMessage(outcome == "ok"
                 ? System.Net.HttpStatusCode.OK
-                : System.Net.HttpStatusCode.ServiceUnavailable)
-            { Content = new StringContent("{}") };
+                : System.Net.HttpStatusCode.ServiceUnavailable) { Content = new StringContent("{}") };
         }), revokeTimeout: TimeSpan.FromMilliseconds(100));
 
         var revoke = store.RevokeAsync("refresh", "account", default);

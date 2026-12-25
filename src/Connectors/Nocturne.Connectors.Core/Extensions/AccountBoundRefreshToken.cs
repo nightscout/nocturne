@@ -35,14 +35,6 @@ public static class AccountBoundRefreshToken
         string.IsNullOrEmpty(tokenUsername) ? token : For(username, token, tokenUsername);
 
     /// <summary>
-    ///     Whether <paramref name="session"/> was signed in for another username than <paramref name="username"/>.
-    ///     A provider records the username in the session's metadata under <see cref="UsernameKey"/>.
-    /// </summary>
-    public static bool IsAnothers(ConnectorSession? session, string? username) =>
-        session?.Metadata?.GetValueOrDefault(UsernameKey) is { Length: > 0 } signedInFor
-        && !string.Equals(signedInFor, username, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
     ///     Removes the stored token and its username when the run's stored token is still
     ///     <paramref name="refusedToken"/>, and not one the run has stored since.
     /// </summary>

@@ -67,10 +67,7 @@ public class GoogleHealthTests : IDisposable
         db.TenantId = tenantId;
         db.GoogleHealthWork.Add(new GoogleHealthWorkEntity
         {
-            TenantId = tenantId,
-            ProgressPhase = phase,
-            ProgressTotalDataTypes = 1,
-            ProgressWorkerOwned = true
+            TenantId = tenantId, ProgressPhase = phase, ProgressTotalDataTypes = 1, ProgressWorkerOwned = true
         });
         await db.SaveChangesAsync();
         var services = new ServiceCollection();
@@ -290,12 +287,8 @@ public class GoogleHealthTests : IDisposable
         var reconciledAt = new DateTimeOffset(2026, 10, 29, 3, 4, 5, TimeSpan.Zero);
         SleepSessionEntity Session(string identifier, DateTimeOffset end, string source = "Google", string app = "Google Health") => new()
         {
-            Id = Guid.NewGuid(),
-            OriginalId = identifier,
-            Source = source,
-            SourceApp = app,
-            StartTime = end.AddHours(-8).UtcDateTime,
-            EndTime = end.UtcDateTime
+            Id = Guid.NewGuid(), OriginalId = identifier, Source = source, SourceApp = app,
+            StartTime = end.AddHours(-8).UtcDateTime, EndTime = end.UtcDateTime
         };
         db.SleepSessions.AddRange(
             Session("before", from.AddSeconds(-1)),
@@ -372,11 +365,8 @@ public class GoogleHealthTests : IDisposable
         var start = new DateTime(2026, 9, 1, 22, 0, 0, DateTimeKind.Utc);
         var otherSource = await repository.UpsertSessionAsync(new SleepSession
         {
-            Source = SleepSource.Google,
-            OriginalId = "google-sleep-1",
-            SourceApp = "Google Fit",
-            StartTime = start,
-            EndTime = start.AddHours(8),
+            Source = SleepSource.Google, OriginalId = "google-sleep-1", SourceApp = "Google Fit",
+            StartTime = start, EndTime = start.AddHours(8),
             Stages = [new SleepStageInterval { StartTime = start, EndTime = start.AddHours(1), Stage = SleepStageType.Light }]
         });
         using var document = JsonDocument.Parse("""
@@ -609,8 +599,7 @@ public class GoogleHealthTests : IDisposable
 
         await service.CompleteAsync(new GoogleHealthCallback
         {
-            State = query["state"].ToString(),
-            Code = "code"
+            State = query["state"].ToString(), Code = "code"
         }, subject, default);
 
         var expectedScopes = explicitScopes
@@ -835,19 +824,13 @@ public class GoogleHealthTests : IDisposable
         var start = new DateTime(2026, 9, 1, 22, 0, 0, DateTimeKind.Utc);
         await repository.UpsertSessionAsync(new SleepSession
         {
-            Source = SleepSource.Google,
-            OriginalId = "fit-sleep-1",
-            SourceApp = "Google Fit",
-            StartTime = start,
-            EndTime = start.AddHours(8)
+            Source = SleepSource.Google, OriginalId = "fit-sleep-1", SourceApp = "Google Fit",
+            StartTime = start, EndTime = start.AddHours(8)
         });
         var session = new SleepSession
         {
-            Source = SleepSource.Google,
-            OriginalId = "google-sleep-1",
-            SourceApp = "Google Health",
-            StartTime = start,
-            EndTime = start.AddHours(8)
+            Source = SleepSource.Google, OriginalId = "google-sleep-1", SourceApp = "Google Health",
+            StartTime = start, EndTime = start.AddHours(8)
         };
         await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         var store = new TestConnectorStore();
@@ -991,7 +974,7 @@ public class GoogleHealthTests : IDisposable
         {
             "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}} {{GoogleHealthClient.ActivityScope}} {{GoogleHealthClient.SleepScope}} {{GoogleHealthClient.NutritionScope}}"}"""),
             "/v1/userinfo" => Json("{\"sub\":\"account\"}"),
-            _ => Json("{\"dataPoints\":[{}]}")
+            _ => Json("{\"dataPoints\":[{}]}" )
         });
         var service = Service(store, handler, tenantId);
         await service.SaveAsync(Options(), subject, default);
@@ -1233,20 +1216,13 @@ public class GoogleHealthTests : IDisposable
         });
         db.StepCounts.Add(new StepCountEntity
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = timestamp,
-            Metric = 123,
-            DataSource = GoogleHealthReadingWriter.Source,
-            SyncIdentifier = "old-steps"
+            Id = Guid.CreateVersion7(), Timestamp = timestamp, Metric = 123,
+            DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = "old-steps"
         });
         db.SleepSessions.Add(new SleepSessionEntity
         {
-            Id = Guid.CreateVersion7(),
-            StartTime = timestamp.AddHours(-8),
-            EndTime = timestamp,
-            Source = "Google",
-            SourceApp = "Google Health",
-            OriginalId = "old-sleep"
+            Id = Guid.CreateVersion7(), StartTime = timestamp.AddHours(-8), EndTime = timestamp,
+            Source = "Google", SourceApp = "Google Health", OriginalId = "old-sleep"
         });
         await db.SaveChangesAsync();
         var writer = new GoogleHealthReadingWriter(
@@ -1308,9 +1284,7 @@ public class GoogleHealthTests : IDisposable
             Mock.Of<ISleepService>(), Mock.Of<IFluidIntakeService>(), Nutrition(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
         var readings = Enumerable.Range(0, 5).Select(index => new GoogleHealthReading
         {
-            DataType = "heart-rate",
-            Mills = index,
-            Value = 60 + index
+            DataType = "heart-rate", Mills = index, Value = 60 + index
         }).ToArray();
 
         await writer.WriteAsync(readings, [], 2, WriteOrigin.Live, default);

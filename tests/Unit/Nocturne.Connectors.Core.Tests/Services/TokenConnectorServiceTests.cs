@@ -142,6 +142,55 @@ public class TokenConnectorServiceTests
         service.Failed().Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
+    /// <summary>
+    /// The sign-in cached its session after a save, and the run ended before it could compare what is stored.
+    /// </summary>
+    [Fact]
+    public async Task ASessionOfSecretsReplacedUnseen_IsNotUsedNorStoredByTheNextRun()
+    {
+        var secrets = new ConnectorSecretStore(new() { ["password"] = "old" });
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["old-account", "new-account"]);
+        secrets.Down();
+        await new ProbeService(provider, secrets: secrets).RunAsync();
+        secrets.OnRuntimeSave = null;
+        secrets.Current = new() { ["password"] = "new", ["refreshToken"] = "pasted" };
+
+        var next = new ProbeService(provider, secrets: secrets);
+        await next.RunAsync();
+
+        next.TokenSeen.Should().Be("new-account");
+        secrets.Current.Should().Contain("refreshToken", "refresh-of-new-account");
+    }
+
+    [Fact]
+    public async Task ATokenThatCouldNotBeStored_IsStoredByTheNextRunWithoutASecondSignIn()
+    {
+        var secrets = new ConnectorSecretStore(new() { ["password"] = "same" });
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["first"]);
+        secrets.Down();
+        await new ProbeService(provider, secrets: secrets).RunAsync();
+        secrets.OnRuntimeSave = null;
+
+        await new ProbeService(provider, secrets: secrets).RunAsync();
+        await new ProbeService(provider, secrets: secrets).RunAsync();
+
+        secrets.Current.Should().Contain("refreshToken", "refresh-of-first");
+        provider.Acquired.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("before@example.com", 1)]
+    [InlineData("after@example.com", 2)]
+    public async Task ASessionOfAnotherUsername_IsNotUsed(string username, int signIns)
+    {
+        var provider = new ScriptedTokenProvider(refuse: false, tokens: ["first", "second"]);
+        await provider.GetValidTokenAsync(new TestConnectorConfig { Username = "before@example.com" });
+
+        await provider.GetValidTokenAsync(new TestConnectorConfig { Username = username });
+
+        provider.Acquired.Should().Be(signIns);
+    }
+
     [Fact]
     public async Task SecretsSavedBeforeARepeatedSignIn_LeaveNoSessionOfTheOldOnes()
     {

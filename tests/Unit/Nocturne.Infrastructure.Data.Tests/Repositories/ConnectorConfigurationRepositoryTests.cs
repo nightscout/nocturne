@@ -181,9 +181,7 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
         {
             db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = _tenant,
-                ConnectorName = "dexcom",
+                Id = Guid.CreateVersion7(), TenantId = _tenant, ConnectorName = "dexcom",
                 ConfigurationJson = """{"Enabled":true,"region":"us"}""",
             });
             db.SaveChanges();

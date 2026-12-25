@@ -156,6 +156,7 @@ public class MyFitnessPalConnectorServiceTests
         result.Success.Should().BeTrue();
         fixture.Published.Should().ContainSingle();
         fixture.Secrets.Current.Should().BeSameAs(saved);
+        fixture.TokenProvider.IsTokenExpired.Should().BeTrue("the next run signs in with what is stored");
     }
 
     [Fact]
@@ -213,6 +214,7 @@ public class MyFitnessPalConnectorServiceTests
         internal MyFitnessPalConnectorConfiguration Config { get; }
         internal List<List<ConnectorFoodEntryImport>> Published { get; }
         internal ConnectorSecretStore Secrets { get; }
+        internal MyFitnessPalAuthTokenProvider TokenProvider { get; }
 
         internal ServiceFixture(
             MyFitnessPalFakeHandler handler,
@@ -232,7 +234,7 @@ public class MyFitnessPalConnectorServiceTests
             var serverResolver = new ConnectorServerResolver<MyFitnessPalConnectorConfiguration>(
                 null, null, null);
 
-            var tokenProvider = new MyFitnessPalAuthTokenProvider(
+            TokenProvider = new MyFitnessPalAuthTokenProvider(
                 new HttpClient(handler),
                 new ConnectorTokenCache(TimeProvider.System),
                 serverResolver,
@@ -263,7 +265,7 @@ public class MyFitnessPalConnectorServiceTests
                 serverResolver,
                 logger ?? NullLogger<MyFitnessPalConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                tokenProvider,
+                TokenProvider,
                 Secrets.Service,
                 TimeProvider.System,
                 publisher.Object);

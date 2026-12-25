@@ -197,6 +197,7 @@ internal static class ReportDataSources
             db.StateSpans
                 .Where(e => names.Contains(e.Category))
                 .OverlapsWindow(e => e.StartTimestamp, e => e.EndTimestamp, from, to, OverlapEdges.BothExcluded)
+                .WhereCanRunAt(from, OverlapEdges.BothExcluded)
                 .AnyAsync(ct));
     }
 }
