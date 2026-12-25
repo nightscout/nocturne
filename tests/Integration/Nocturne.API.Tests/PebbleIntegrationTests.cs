@@ -110,5 +110,13 @@ public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         (await BatteryAsync()).Should().Be("30");
         await PatchAsync(new { uploader = new { battery = 70 }, uploaderBattery = 20 });
         (await BatteryAsync()).Should().Be("20");
+
+        var read = (await GetAsync($"/api/v3/devicestatus/{id}"))["result"]!.AsObject();
+        read["uploaderBattery"]!.GetValue<int>().Should().Be(20);
+        read["app"] = "integration";
+        read["uploader"]!["battery"] = 45;
+        var put = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", read);
+        put.IsSuccessStatusCode.Should().BeTrue(await put.Content.ReadAsStringAsync());
+        (await BatteryAsync()).Should().Be("45");
     }
 }
