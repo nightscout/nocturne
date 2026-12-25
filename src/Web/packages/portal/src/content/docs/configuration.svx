@@ -94,6 +94,7 @@ roles yourself and point Nocturne at them with connection strings.
 
 | Group | Variables | What it enables |
 |-------|-----------|-----------------|
+| **Nightscout import** | `MIGRATION_*` | A Nightscout source for the import page. See [Import from Nightscout with server settings](#import-from-nightscout-with-server-settings). |
 | **Telemetry** | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` | Export metrics, traces, and logs to an OTLP collector. Off while the endpoint is empty. See [Observability](/docs/observability). |
 | **CDN** | `TRUSTED_PROXIES` | Space-separated CIDRs of a CDN in front of the deployment (for example Cloudflare's published ranges). Decides whose `CF-Connecting-IP` header the bundled Caddy believes when recording client addresses. Leave at the default `127.0.0.1/32` unless a CDN is present, and never set it empty. |
 | **Page counts** | `PAGE_COUNTS_ENABLED` | Count how often each page of the app is opened each day, added up across all sites, with nothing about who opened it. Off (`false`) by default. Update your privacy policy before you turn it on. See [Page counts](/docs/page-counts). |
@@ -106,6 +107,50 @@ roles yourself and point Nocturne at them with connection strings.
 
 Leave any of these blank or commented out if you do not use them.
 Nothing here is required for a working install.
+
+### Import from Nightscout with server settings
+
+You can name the Nightscout source in `.env`. Then open **Move from Nightscout** in
+the settings of your site, select **Test connection**, and select **Start migration**.
+You do not have to type anything on the page.
+
+| Variable | Used by | What it does |
+|----------|---------|--------------|
+| `MIGRATION_MODE` | Both modes | `Api` reads the Nightscout site. `MongoDb` reads its database. The import page opens with this mode. If it is empty, Nocturne ignores the other four. |
+| `MIGRATION_NS_URL` | `Api` | The address of the Nightscout site. Required for this mode. |
+| `MIGRATION_NS_API_SECRET` | `Api` | The API secret of the site. Leave it empty if the site needs none. Nocturne sends it only to the address in `MIGRATION_NS_URL`. |
+| `MIGRATION_MONGO_CONNECTION_STRING` | `MongoDb` | The connection string of the database. Required for this mode. |
+| `MIGRATION_MONGO_DATABASE_NAME` | `MongoDb` | The database that Nocturne opens with that connection string. If you set it, Nocturne opens no other database with that string. If it is empty, enter the name on the import page. |
+
+For example, for a Nightscout site:
+
+```bash
+MIGRATION_MODE=Api
+MIGRATION_NS_URL=https://nightscout.example.com
+MIGRATION_NS_API_SECRET='your-api-secret'
+```
+
+Docker Compose reads a `$` in `.env` as the start of a variable. If a value contains
+a `$`, put the value in single quotes.
+
+**Who can use them:** a person with full access to the site can use these settings if
+one of these conditions is true:
+
+- The person is a platform administrator.
+- The site is the only site on the server.
+
+The page never shows the API secret or the connection string. It says only that the
+server holds them. A person who can use the settings can also enter other values on
+the page. If you type an address, Nocturne does not send the saved API secret to it.
+
+**When you change them:** the API reads these settings when it starts. Create the API
+container again after each change, for example with `docker compose up -d`.
+
+After the import is complete, you can remove all five settings. An import that already
+started keeps its own encrypted copy of the values.
+
+The Home Assistant app does not offer these settings. Enter the source on the import
+page instead.
 
 ### Alert webhooks on a private network
 

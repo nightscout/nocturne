@@ -77,6 +77,36 @@ public sealed class MigrationAlreadyRunningException(Guid jobId)
     public Guid JobId { get; } = jobId;
 }
 
+/// <summary>The fields of a start or a test request that name its source; a blank one is null.</summary>
+public sealed record MigrationSourceFields
+{
+    public MigrationSourceFields(
+        MigrationMode mode,
+        string? nightscoutUrl,
+        string? nightscoutApiSecret,
+        string? mongoConnectionString,
+        string? mongoDatabaseName)
+    {
+        Mode = mode;
+        NightscoutUrl = OrNull(nightscoutUrl);
+        NightscoutApiSecret = OrNull(nightscoutApiSecret);
+        MongoConnectionString = OrNull(mongoConnectionString);
+        MongoDatabaseName = OrNull(mongoDatabaseName);
+    }
+
+    public MigrationMode Mode { get; }
+    public string? NightscoutUrl { get; init; }
+    public string? NightscoutApiSecret { get; init; }
+    public string? MongoConnectionString { get; init; }
+    public string? MongoDatabaseName { get; init; }
+
+    /// <summary>Whether the request leaves open where to read, which only the configured source can fill.</summary>
+    public bool NamesNoSource =>
+        Mode == MigrationMode.Api ? NightscoutUrl is null : MongoConnectionString is null;
+
+    internal static string? OrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}
+
 /// <summary>
 /// Parameters for starting a new data migration from Nightscout or MongoDB.
 /// </summary>
@@ -462,12 +492,13 @@ public record PendingMigrationConfig
     /// <summary>
     /// <c>MIGRATION_NS_URL</c> in its <c>ConnectorAddress.Shown</c> form, never the URL itself: its
     /// path or query can be the credential. An API-mode request that sends no URL reads the
-    /// configured one (<see cref="IMigrationJobService.ResolveNightscoutUrl"/>).
+    /// configured one (<see cref="IMigrationJobService.ResolveSource"/>).
     /// </summary>
     public string? NightscoutUrl { get; init; }
 
     /// <summary>
-    /// Whether MIGRATION_NS_API_SECRET is set (never returns the actual secret)
+    /// Whether MIGRATION_NS_API_SECRET is set beside MIGRATION_NS_URL, the only address it is sent to
+    /// (never returns the actual secret)
     /// </summary>
     public bool HasApiSecret { get; init; }
 
