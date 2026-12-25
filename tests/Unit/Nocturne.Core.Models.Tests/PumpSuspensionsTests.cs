@@ -234,7 +234,7 @@ public class PumpSuspensionsTests
     [Fact]
     public void AClockCorrectedBetweenTwoDeliveries_IsReadForEachByTheStatusesAroundIt()
     {
-        PumpSnapshot[] statuses = [.. EveryFiveMinutes(1, 5, clockAheadHours: 1), .. EveryFiveMinutes(5, 9, clockAheadHours: 0)];
+        PumpSnapshot[] statuses = [.. EveryFiveMinutes(1, 5, clockAheadHours: 1), .. EveryFiveMinutes(5, 7.25, clockAheadHours: 0)];
 
         Resumed(Span(1, null), [], [BolusAt(4.01), BolusAt(7.01)], statuses: statuses).Should().Equal((1, 25));
     }
