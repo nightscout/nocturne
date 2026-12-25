@@ -13,7 +13,7 @@ public sealed partial class GatewayRoutesPageGuardTests
 {
     private const string ListIntroduction = "The gateway sends these paths directly to `nocturne-api`:";
 
-    /// <summary>Routed, but a published API runs outside Development and has no controller for it.</summary>
+    /// <summary>Routed, but a published API does not serve it by default.</summary>
     private const string DevOnly = "/api/v4/dev-only";
 
     private static readonly string Docs = Path.Combine(RepoTree.Root, "docs");
