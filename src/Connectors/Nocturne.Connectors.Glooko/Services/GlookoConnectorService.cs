@@ -16,7 +16,6 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
@@ -2438,15 +2437,9 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Publishes a batch of CGM readings. While <see cref="GlookoSyncContext.UnwalkedGlucoseZones"/> is set, or
-    ///     an SSV2 run reads <see cref="GlookoConstants.Ssv2ZoneReread"/> again, the ones older than
-    ///     <see cref="LiveGlucoseSpan"/> are written as a backfill, so a walk that moves months of them neither
-    ///     broadcasts them nor writes each back to Nightscout as an edit.
+    ///     an SSV2 run reads <see cref="GlookoConstants.Ssv2ZoneReread"/> again, it can move months of
+    ///     them (<see cref="BaseConnectorService{TConfig}.PublishOlderGlucoseSilentlyAsync"/>).
     /// </summary>
-    /// <remarks>
-    ///     The recent part goes first, so alerts do not wait for the older one. It keeps the origin the run
-    ///     would give it, read before anything is written: on a first sync that is a backfill too. Both
-    ///     parts are upserts, so a run that stops between them repeats them.
-    /// </remarks>
     /// <returns>Whether every reading reached the tenant.</returns>
     private async Task<bool> PublishSensorGlucoseAsync(
         GlookoSyncContext context, List<SensorGlucose> readings, SyncResult result,
@@ -2457,21 +2450,8 @@ public class GlookoConnectorService
         if (!mayMove || !activeTypes.Contains(SyncDataType.Glucose))
             return await PublishRecordTypeAsync(result, activeTypes, readings, context.Config, cancellationToken);
 
-        var origin = await GlucosePublishOriginAsync();
-        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveGlucoseSpan;
-        var recent = readings.Where(r => r.Timestamp >= liveFrom).ToList();
-        var older = readings.Where(r => r.Timestamp < liveFrom).ToList();
-
-        var recentLanded = Landed(activeTypes, SyncDataType.Glucose, recent,
-            await PublishRecordTypeAsync(result, activeTypes, recent, context.Config, cancellationToken, origin: origin));
-        var olderLanded = Landed(activeTypes, SyncDataType.Glucose, older,
-            await PublishRecordTypeAsync(
-                result, activeTypes, older, context.Config, cancellationToken, origin: WriteOrigin.Backfill));
-        return recentLanded && olderLanded;
+        return await PublishOlderGlucoseSilentlyAsync(result, activeTypes, readings, context.Config, cancellationToken);
     }
-
-    /// <summary>How far back a reading a run moves is still published live, so alerts and followers see it.</summary>
-    private static readonly TimeSpan LiveGlucoseSpan = TimeSpan.FromHours(24);
 
     /// <summary>
     ///     Fetches user profile from v3 API to get meter units and the account's home timezone.
