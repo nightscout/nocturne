@@ -4598,6 +4598,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 KeepStoredDelivery(bolus, treatment, StoredUnder(stored.Of<V4Models.Bolus>(), id));
             bolus.InsulinContext = AapsInsulin.KeepUnlessChanged(
                 bolus.InsulinContext, StoredUnder(stored.Of<V4Models.Bolus>(), id)?.InsulinContext);
+            BolusUploadedFields.MarkTakenAway(bolus, StoredUnder(stored.Of<V4Models.Bolus>(), id));
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
             TakeStoredOrAddedKey(bolus);
         }
@@ -4608,6 +4609,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (c.Writes<V4Models.CarbIntake>())
         {
             carbs = Mapped(() => MapToCarbIntake(treatment, correlationId, c.KeepsUploadedEventType));
+            if (treatment.Insulin is not > 0 && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is { } before)
+                carbs.AdditionalProperties = UploadedLength.SettleOver(carbs.AdditionalProperties, before.AdditionalProperties);
             if (stored.KeyOf<V4Models.CarbIntake>(id, batched.Start) is { } storedCarbs)
             {
                 if (edit)
@@ -4659,6 +4662,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // be a treatment of its own, and the one that id finds.
         var writesNote = c.Writes<V4Models.Note>() && !(carbs is not null && MealCarbsApartScope.Of(id) is not null);
         var note = Added(writesNote ? Mapped(() => MapToNote(treatment, correlationId, c.IsAnnouncement)) : null);
+        if (note is not null && StoredUnder(stored.Of<V4Models.Note>(), id) is { } noted)
+            note.AdditionalProperties = UploadedLength.SettleOver(note.AdditionalProperties, noted.AdditionalProperties);
         var calculation = Added(c.Writes<V4Models.BolusCalculation>() ? Mapped(() => MapToBolusCalculation(treatment, correlationId)) : null);
         if (calculation is not null)
         {

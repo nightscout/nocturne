@@ -321,7 +321,7 @@ internal class TreatmentReadService : ITreatmentStore
             {
                 var deleted = servedBefore.GetValueOrDefault(index) ?? treatments[index];
                 deleted.IsValid = false;
-                stored?.Add(new StoredTreatment.Deleted(deleted));
+                stored?.Add(new StoredTreatment.Deleted(deleted, treatments[index].Id));
             }
 
             foreach (var (index, replaced) in decomposition.HeldFoodLogs.OrderBy(h => h.Key))
@@ -335,7 +335,7 @@ internal class TreatmentReadService : ITreatmentStore
                         EventType = TreatmentTypes.CarbCorrection,
                         Mills = treatments[index].Mills,
                         IsValid = false,
-                    }));
+                    }, Key: null));
                 }
             }
         }
