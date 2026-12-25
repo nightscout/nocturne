@@ -966,7 +966,7 @@ public class SignalRBroadcastServiceTests
             Hub<HomeAssistantHub>(),
             Hub<OverviewHub>(),
             failure == BroadcastFailure.NoTenant ? new SettableTenantAccessor() : SettableTenantAccessor.Resolved(),
-            _overlayAlarms,
+            new OverlayAlarmState(),
             Options.Create(new JsonHubProtocolOptions()),
             logger);
         return (service, sends);
