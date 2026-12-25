@@ -548,6 +548,15 @@ class SignalRClient {
   }
 
   /**
+   * Whether the API says that the last alarm of the web app's overlay was cleared. False while the
+   * AlarmHub connection isn't open: the relay asks once it is.
+   */
+  async overlayAlarmCleared(): Promise<boolean> {
+    if (this.alarmConnection?.state !== "Connected") return false;
+    return (await this.alarmConnection.invoke<unknown>("OverlayAlarmCleared")) === true;
+  }
+
+  /**
    * Forward an alarm ack to the API's AlarmHub. The v3 `/alarm` namespace receives positional `ack`
    * events from AAPS and relays them here so the silence propagates server-side, naming the
    * subscriber it is for. No-op when the AlarmHub connection isn't open. Failures are logged and

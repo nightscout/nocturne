@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Controllers.V3;
 using Nocturne.API.Hubs;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
@@ -53,6 +54,7 @@ public class SettingsBroadcastTests : IDisposable
             StubHub<HomeAssistantHub>(),
             StubHub<OverviewHub>(),
             SettableTenantAccessor.Resolved(),
+            new OverlayAlarmState(),
             Options.Create(_protocol),
             NullLogger<SignalRBroadcastService>.Instance
         );

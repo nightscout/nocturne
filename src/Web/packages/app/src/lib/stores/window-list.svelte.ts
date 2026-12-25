@@ -4,6 +4,7 @@ import { isRecordDocument } from "#lib/websocket/payloads.js";
 import { entryReadingIdentity, namedEntry, unseenEntries } from "./entry-identity";
 import { DAY_MS, initialReadWindows } from "./initial-reads";
 import { answerOf } from "./read-answer";
+import { serverTime } from "./server-clock.svelte";
 
 export type StorageAction = "create" | "update" | "delete";
 
@@ -175,7 +176,7 @@ export abstract class WindowList<T extends { mills?: number }> {
     if (whole) this.wholeOwed = nth;
     this.wholeDue = false;
     const startsOver = this.startsOverAfter !== null;
-    const { fromMs, rows } = this.request(nowMs);
+    const { fromMs, endMs, rows } = this.request(nowMs);
     const startsWhole = fromMs <= Math.max(this.coveredFrom, nowMs - DAY_MS);
     this.inFlight++;
     return rows.then((answer) => () => {
@@ -183,7 +184,14 @@ export abstract class WindowList<T extends { mills?: number }> {
         if (answer === null || answer === "refused") {
           return this.miss(nth, nowMs, answer === "refused");
         }
-        return this.land(answer, { nth, fromMs, toMs: nowMs, whole: startsWhole, startsOver });
+        return this.land(answer, {
+          nth,
+          fromMs,
+          toMs: nowMs,
+          endMs,
+          whole: startsWhole,
+          startsOver,
+        });
       } catch (error) {
         console.error(`Failed to merge ${this.options.name}:`, error);
         return this.miss(nth, nowMs, false);
@@ -249,11 +257,17 @@ export abstract class WindowList<T extends { mills?: number }> {
    * Asks from the point the last answer reached, whatever live rows came since, or from the start
    * of the covered period while a whole read is owed, and at most a day back. A list never read, or
    * whose period ended over a day ago, starts with its first read, and so does one told to
-   * {@link startOver}.
+   * {@link startOver}. `endMs` is the latest time the answer covers.
    */
-  private request(nowMs: number): { fromMs: number; rows: Promise<T[] | "refused" | null> } {
+  private request(nowMs: number): {
+    fromMs: number;
+    endMs: number;
+    rows: Promise<T[] | "refused" | null>;
+  } {
     const { name, cap, firstRead } = this.options;
-    const { oneDayAgo, to } = initialReadWindows(nowMs);
+    const { oneDayAgo } = initialReadWindows(nowMs);
+    // By the server's clock: a device whose clock is behind would leave out the newest rows.
+    const { to } = initialReadWindows(serverTime(nowMs));
     const dayAgoMs = nowMs - DAY_MS;
 
     const startsOver = this.startsOverAfter !== null;
@@ -267,7 +281,11 @@ export abstract class WindowList<T extends { mills?: number }> {
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- formatted at once, never state
       const from = new Date(fromMs).toISOString();
       const read = firstRead ? firstRead.read(from) : this.options.read(from, to, cap);
-      return { fromMs, rows: answerOf<T[] | "refused">(name, read, "refused") };
+      return {
+        fromMs,
+        endMs: firstRead ? Infinity : Date.parse(to),
+        rows: answerOf<T[] | "refused">(name, read, "refused"),
+      };
     }
 
     // A period that ends ahead of now was stamped before the clock was set back, so it says nothing.
@@ -276,7 +294,11 @@ export abstract class WindowList<T extends { mills?: number }> {
     const fromMs = Math.max(startMs, dayAgoMs);
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- formatted at once, never state
     const read = this.options.read(new Date(fromMs).toISOString(), to, cap);
-    return { fromMs, rows: answerOf<T[] | "refused">(`${name} backfill`, read, "refused") };
+    return {
+      fromMs,
+      endMs: Date.parse(to),
+      rows: answerOf<T[] | "refused">(`${name} backfill`, read, "refused"),
+    };
   }
 
   /** Marks the list for a read that brought no answer. It added no rows. */
@@ -295,9 +317,17 @@ export abstract class WindowList<T extends { mills?: number }> {
       nth,
       fromMs,
       toMs,
+      endMs,
       whole,
       startsOver,
-    }: { nth: number; fromMs: number; toMs: number; whole: boolean; startsOver: boolean }
+    }: {
+      nth: number;
+      fromMs: number;
+      toMs: number;
+      endMs: number;
+      whole: boolean;
+      startsOver: boolean;
+    }
   ): number {
     // A later read has answered since, for a period that ends later.
     if (nth < this.lastAnswered) return 0;
@@ -315,7 +345,7 @@ export abstract class WindowList<T extends { mills?: number }> {
     // Rows a full page's oldest one shares its time with may not have fitted on the page.
     const covers = (row: T) => {
       const mills = row.mills ?? 0;
-      return (startsOver || mills <= toMs) && (full ? mills > reachMs : mills >= reachMs);
+      return mills <= endMs && (full ? mills > reachMs : mills >= reachMs);
     };
     this.replaceCovered(answer, covers);
     for (const { after, change } of this.arrived) if (after >= nth) this.rows = change(this.rows);
@@ -420,6 +450,16 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
   }
 }
 
+/** Whether a chart draws both entries the same. A read and an event give other fields differently. */
+function drawnAlike(a: Entry, b: Entry): boolean {
+  return (
+    a.mills === b.mills &&
+    (a.sgv ?? a.mgdl) === (b.sgv ?? b.mgdl) &&
+    (a.direction ?? null) === (b.direction ?? null) &&
+    (a.outsideSensorRange ?? null) === (b.outsideSensorRange ?? null)
+  );
+}
+
 /** The glucose entries, which are the same reading by `_id` or by time and value. */
 export class GlucoseList extends WindowList<Entry> {
   protected unseen(known: readonly Entry[], pending: readonly Entry[]): Entry[] {
@@ -441,6 +481,21 @@ export class GlucoseList extends WindowList<Entry> {
 
   /** The read answers sensor readings only; meter and calibration entries arrive live. */
   protected override serves = (row: Entry): boolean => row.type === "sgv";
+
+  /**
+   * Whether the list no longer holds a reading of `before` as it was drawn. One the list dropped
+   * for its age or its cap does not count.
+   */
+  revises(before: readonly Entry[]): boolean {
+    if (before === this.rows) return false;
+    const holds = this.finder(this.rows);
+    const oldest = this.rows.at(-1)?.mills ?? 0;
+    return before.some((entry) => {
+      if (!this.serves(entry) || (entry.mills ?? 0) < oldest) return false;
+      const now = holds(entry);
+      return !now || !drawnAlike(entry, now);
+    });
+  }
 
   /** Adds live creates, given oldest first; the latest leads where no record id gives an order. */
   addCreated(created: Entry[]): void {

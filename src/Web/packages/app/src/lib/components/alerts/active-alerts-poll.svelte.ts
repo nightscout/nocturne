@@ -3,6 +3,8 @@ import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 
 /** How often to re-read the active-alert surface while the tab is visible. */
 const POLL_MS = 10_000;
+/** How often to re-read it in a hidden tab, where a critical alert must still open and sound. */
+const HIDDEN_POLL_MS = 30_000;
 
 /**
  * Keeps the shared `getActiveAlerts` query fresh.
@@ -14,4 +16,10 @@ const POLL_MS = 10_000;
  */
 export function pollActiveAlerts(): void {
   refreshOnVisible(() => getActiveAlerts().refresh(), POLL_MS);
+  $effect(() => {
+    const timer = setInterval(() => {
+      if (document.hidden) void getActiveAlerts().refresh();
+    }, HIDDEN_POLL_MS);
+    return () => clearInterval(timer);
+  });
 }

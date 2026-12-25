@@ -17,6 +17,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Monitoring;
+using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -323,7 +324,7 @@ public class TenantIsolationTests
 
         var service = new SignalRBroadcastService(
             mockDataHub.Object, mockAlarmHub.Object, mockConfigHub.Object, mockAlertHub.Object,
-            mockHaHub.Object, mockOverviewHub.Object, accessor,
+            mockHaHub.Object, mockOverviewHub.Object, accessor, new OverlayAlarmState(),
             Options.Create(new JsonHubProtocolOptions()), mockLogger.Object);
 
         return (service, dataClients, alarmClients, configClients, dataProxy, alarmProxy, configProxy);
@@ -989,7 +990,8 @@ public class TenantIsolationTests
         var mockLogger = new Mock<ILogger<AlarmHub>>();
         var mockAuthorizer = new Mock<Nocturne.API.Services.Identity.IHubTokenAuthorizer>();
         var hub = new AlarmHub(
-            mockLogger.Object, mockAuthorizer.Object, Mock.Of<IAlarmAckHandler>(), Mock.Of<IEngineAlarmRelay>());
+            mockLogger.Object, mockAuthorizer.Object, Mock.Of<IAlarmAckHandler>(), Mock.Of<IEngineAlarmRelay>(),
+            new OverlayAlarmState());
 
         var httpContext = new DefaultHttpContext();
         httpContext.Items["TenantContext"] = tenantContext;

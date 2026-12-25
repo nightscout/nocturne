@@ -92,6 +92,7 @@
 
   const realtimeStore = createRealtimeStore(config);
   realtimeStore.readsLiveData = () => data.canViewRealtimeData;
+  realtimeStore.limitedToOneDay = () => data.limitTo24Hours === true;
   // svelte-ignore state_referenced_locally
   if (data.canViewRealtimeData) {
     realtimeStore.firstReading ??= page.data.firstReading ?? null;

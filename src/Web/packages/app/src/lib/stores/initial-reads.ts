@@ -20,6 +20,11 @@ declare global {
 const MAX_AGE_MS = 15_000;
 /** The span the store's starting reads cover, ending now. */
 export const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * How far after now a read ends: the API's `DeviceClockSkew`. A live event brings a record that is
+ * this far ahead of the server's clock, so a read must be able to show that it changed or is gone.
+ */
+const CLOCK_SKEW_MS = 5 * 60_000;
 /** The hours of glucose the store starts with: the sidebar sparkline draws from the store alone. */
 export const GLUCOSE_WINDOW_HOURS = 3;
 
@@ -43,7 +48,7 @@ export function initialReadWindows(referenceMs: number): {
   const oneDayAgoMs = referenceMs - DAY_MS;
   return {
     oneDayAgo: new Date(oneDayAgoMs).toISOString(),
-    to: new Date(referenceMs).toISOString(),
+    to: new Date(referenceMs + CLOCK_SKEW_MS).toISOString(),
     glucoseFrom: new Date(referenceMs - GLUCOSE_WINDOW_HOURS * 60 * 60 * 1000).toISOString(),
   };
 }

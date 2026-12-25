@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Monitoring;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Tests.Shared.Logging;
@@ -47,6 +48,7 @@ public class SignalRBroadcastServiceTests
     private readonly Mock<IHubClients> _mockOverviewClients;
     private readonly Mock<IClientProxy> _mockOverviewGroupProxy;
     private readonly SignalRBroadcastService _service;
+    private readonly OverlayAlarmState _overlayAlarms = new();
 
     public SignalRBroadcastServiceTests()
     {
@@ -102,6 +104,7 @@ public class SignalRBroadcastServiceTests
             _mockHomeAssistantHubContext.Object,
             _mockOverviewHubContext.Object,
             SettableTenantAccessor.Resolved(),
+            _overlayAlarms,
             Options.Create(new JsonHubProtocolOptions()),
             _mockLogger.Object
         );
@@ -410,6 +413,41 @@ public class SignalRBroadcastServiceTests
                 ),
             Times.Once
         );
+    }
+
+    [Theory]
+    [InlineData(AlarmClearReach.Every)]
+    [InlineData(AlarmClearReach.WebOverlay)]
+    public async Task The_web_overlay_is_cleared_from_an_all_clear_until_the_next_alarm(AlarmClearReach reach)
+    {
+        var tenant = SettableTenantAccessor.Resolved().TenantId;
+        _overlayAlarms.IsCleared(tenant).Should().BeFalse("nothing is known yet");
+
+        await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
+        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, reach);
+        _overlayAlarms.IsCleared(tenant).Should().BeTrue();
+        _overlayAlarms.IsCleared(Guid.NewGuid()).Should().BeFalse("it is another tenant's");
+
+        await _service.BroadcastUrgentAlarmAsync(new NotificationBase { Title = "Urgent low" });
+        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, reach);
+        await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
+        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_alert_engine_alarm_or_all_clear_leaves_the_web_overlay_as_it_is()
+    {
+        var tenant = SettableTenantAccessor.Resolved().TenantId;
+        await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
+
+        await _service.BroadcastEngineAlarmAsync(HubEvent.EngineClearAlarm, new NotificationBase { Clear = true });
+        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+
+        await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, AlarmClearReach.WebOverlay);
+        await _service.BroadcastEngineAlarmAsync(HubEvent.EngineAlarm, new NotificationBase { Title = "Low" });
+        _overlayAlarms.IsCleared(tenant).Should().BeTrue();
     }
 
     [Fact]
@@ -761,6 +799,7 @@ public class SignalRBroadcastServiceTests
             haHub.Object,
             _mockOverviewHubContext.Object,
             SettableTenantAccessor.Resolved(),
+            _overlayAlarms,
             Options.Create(new JsonHubProtocolOptions()),
             _mockLogger.Object
         );
@@ -927,6 +966,7 @@ public class SignalRBroadcastServiceTests
             Hub<HomeAssistantHub>(),
             Hub<OverviewHub>(),
             failure == BroadcastFailure.NoTenant ? new SettableTenantAccessor() : SettableTenantAccessor.Resolved(),
+            _overlayAlarms,
             Options.Create(new JsonHubProtocolOptions()),
             logger);
         return (service, sends);
