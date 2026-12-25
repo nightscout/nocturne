@@ -119,6 +119,7 @@ type TestStore = StoreInternals &
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
     | "pumpValuesMills"
+    | "sensorReadings"
     | "chartThresholds"
     | "entries"
     | "boluses"
@@ -502,6 +503,26 @@ describe("RealtimeStore reservoir freshness", () => {
 
     expect(store.currentReservoir).toBe(42);
     expect(store.pumpValuesMills).toBe(1_000);
+    store.destroy();
+  });
+
+  it("holds what the sensor last reported, null where it reported nothing", async () => {
+    api.getCurrentTherapyState.mockResolvedValue({
+      transmitterBatteryPercent: 0,
+      transmitterBatteryMills: 1_000,
+    });
+    const store = makeStore();
+    expect(store.sensorReadings).toBeUndefined();
+
+    store.handleCreate(deviceStatus("ds-1"));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(store.sensorReadings).toEqual({
+      transmitterBatteryPercent: 0,
+      transmitterBatteryMills: 1_000,
+      lifeLeftMinutes: null,
+      lifeLeftMills: null,
+    });
     store.destroy();
   });
 
