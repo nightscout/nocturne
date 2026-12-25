@@ -314,7 +314,7 @@ public interface ISensorGlucoseRepository
     /// <c>sys_created_at</c> per writer, data source and device, in one grouped read. It is read with
     /// the member history clamp lifted, since it feeds only the classification of readings as live
     /// arrivals or imported history (docs/alerts/engine-semantics.md §8) and no row of it reaches the
-    /// caller.
+    /// caller, but for an instant inside the caller's own window.
     /// </summary>
     Task<IEnumerable<GlucoseStreamArrival>> GetStreamFirstArrivalsAsync(CancellationToken ct = default);
 

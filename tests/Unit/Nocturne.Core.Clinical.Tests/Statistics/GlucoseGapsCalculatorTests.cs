@@ -192,7 +192,7 @@ public class GlucoseGapsCalculatorTests
 
         report.CoverageNowPercent.Should().BeApproximately(100, 1e-9);
         report.CoverageAtTheTimePercent.Should().BeApproximately(100, 1e-9);
-        report.KnownFromMills.Should().Be(At(12).ToMills());
+        report.KnownFromMills.Should().Be(At(12).AddMinutes(-10).ToMills(), "that reading was not late");
         report.NotKnown.Should().BeEmpty();
         report.Gaps.Should().BeEmpty("an import is not a gap that was filled");
     }
@@ -224,20 +224,48 @@ public class GlucoseGapsCalculatorTests
         report.KnownFromMills.Should().BeNull();
         var span = report.NotKnown.Should().ContainSingle().Subject;
         Hour(span.StartMills).Should().BeApproximately(6 - 5 / 60.0, 1e-3);
-        Hour(span.EndMills).Should().Be(18);
+        span.EndMills.Should().Be(At(18).AddMinutes(-10).ToMills(), "that reading was not late");
         report.Gaps.Should().BeEmpty();
     }
 
     [Fact]
     public void Time_with_no_source_and_no_history_is_a_gap()
     {
-        var next = new GlucoseConnection("next", At(18));
+        var next = new GlucoseConnection("next", At(18).AddMinutes(1));
 
         var report = Day([.. Series(Phone, Midnight, At(6)), .. Series(next, At(18), NextMidnight)]);
 
         report.CoverageAtTheTimePercent.Should().BeApproximately(50, 1e-9);
         report.NotKnown.Should().BeEmpty();
         Hours(report.Gaps.Should().ContainSingle().Subject).Should().Be((6 - 5 / 60.0, 18.0, null));
+    }
+
+    [Fact]
+    public void The_hours_before_a_short_first_sync_are_a_gap_and_only_its_history_is_left_out()
+    {
+        var next = new GlucoseConnection("next", At(18));
+
+        var report = Day(
+        [
+            .. Series(Phone, Midnight, At(6)),
+            .. Series(next, At(15), NextMidnight, at => at < At(18) ? At(18) : at.AddMinutes(1)),
+        ]);
+
+        Hour(report.NotKnown.Should().ContainSingle().Subject.StartMills).Should().Be(15);
+        report.CoverageAtTheTimePercent.Should().BeApproximately(100 * (12 + 1 / 6.0) / (21 + 1 / 6.0), 1e-9);
+        Hours(report.Gaps.Should().ContainSingle().Subject).Should().Be((6 - 5 / 60.0, 15.0, null));
+    }
+
+    [Fact]
+    public void A_late_reading_takes_nothing_from_the_reading_before_it()
+    {
+        var report = Day(
+        [
+            .. Series(Phone, Midnight, NextMidnight),
+            .. Series(Phone, Midnight.AddMinutes(2.5), NextMidnight, at => at.AddHours(1), cadence: 60),
+        ]);
+
+        report.CoverageAtTheTimePercent.Should().BeApproximately(100, 1e-9);
     }
 
     [Fact]
@@ -269,7 +297,7 @@ public class GlucoseGapsCalculatorTests
     [Fact]
     public void The_time_before_the_first_source_started_is_no_gap()
     {
-        var started = new GlucoseConnection("new", At(6));
+        var started = new GlucoseConnection("new", At(6).AddMinutes(1));
 
         var report = Day(Series(started, At(6), NextMidnight));
 

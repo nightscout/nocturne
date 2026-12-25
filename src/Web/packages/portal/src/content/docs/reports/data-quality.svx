@@ -55,8 +55,8 @@ is the default limit that alerts use for an old reading.
 - **Coverage now**: the part of the period with readings, late readings
   included.
 - **Gaps**: each period without readings at the time. The **Filled** column
-  shows when late readings filled the gap, or that the gap is not filled. One
-  or two late readings do not make a gap.
+  shows when late readings filled the gap, or that the gap is not filled. A
+  single late reading does not make a gap.
 
 Nocturne does not know the coverage at the time for history that you imported.
 The page then shows from when the figure is known. If all the readings were

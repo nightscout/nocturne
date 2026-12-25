@@ -11,7 +11,8 @@ namespace Nocturne.Core.Clinical.Statistics;
 internal static class GlucoseCoverage
 {
     /// <summary>
-    /// The time each reading covers. <paramref name="cadences"/> holds the catalogue cadence, in minutes, of the
+    /// The time each reading covers, which may run into the next reading's: a reading left out of a figure takes
+    /// nothing from the one before it. <paramref name="cadences"/> holds the catalogue cadence, in minutes, of the
     /// registered devices that have one.
     /// </summary>
     internal static List<(SensorGlucose Reading, DateTime Start, DateTime End)> Credit(
@@ -26,13 +27,7 @@ internal static class GlucoseCoverage
                     ? registered
                     : GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(ordered)));
 
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                var end = ordered[i].Timestamp + cadence;
-                if (i + 1 < ordered.Count && ordered[i + 1].Timestamp < end)
-                    end = ordered[i + 1].Timestamp;
-                credited.Add((ordered[i], ordered[i].Timestamp, end));
-            }
+            credited.AddRange(ordered.Select(reading => (reading, reading.Timestamp, reading.Timestamp + cadence)));
         }
 
         return credited;

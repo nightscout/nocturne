@@ -64,7 +64,7 @@ public class GlucoseGapsControllerTests
 
         var report = ReportOf(await Controller().GetGlucoseGaps(Start, Start.AddDays(2)));
 
-        report.KnownFromMills.Should().Be(connected.ToMills());
+        report.KnownFromMills.Should().Be(connected.AddMinutes(-10).ToMills(), "that reading was not late");
         report.CoverageAtTheTimePercent.Should().BeApproximately(100, 1e-9);
         report.Gaps.Should().BeEmpty();
     }

@@ -10,9 +10,9 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// </summary>
 /// <remarks>
 /// A shown reading was there at the time when it, or a copy of it from another source, arrived no more than
-/// <see cref="GlucoseConstants.StaleAfterMinutes"/> after its own time. Only the time that some connection was sending
-/// can be judged so: from its first arrival to its last reading that was not imported. Readings stored for other time
-/// are history from before Nocturne got readings as they came, so that time counts neither way.
+/// <see cref="GlucoseConstants.StaleAfterMinutes"/> after its own time. The time of imported history
+/// (<see cref="GlucoseConnection.Imported"/>) cannot be judged so while no connection was sending, and counts neither
+/// way.
 /// </remarks>
 public static class GlucoseGapsCalculator
 {
@@ -37,7 +37,8 @@ public static class GlucoseGapsCalculator
         if (shown.Count == 0)
             return report;
 
-        var known = Known(rows, shown, from, end);
+        var limits = Limits(shown);
+        var known = Known(rows, shown, limits, from, end);
         if (known.Count > 0 && known[0].Start > from)
             report.KnownFromMills = known[0].Start.ToMills();
         for (var i = 0; i < known.Count; i++)
@@ -53,7 +54,7 @@ public static class GlucoseGapsCalculator
         report.CoverageAtTheTimePercent = GlucoseCoverage.Percent(
             credit.Where(c => atTheTime.Contains(c.Reading)).Select(c => (c.Start, c.End)), known);
 
-        report.Gaps = [.. Gaps(shown, known, from, end, end == now).OrderByDescending(g => g.StartMills)];
+        report.Gaps = [.. Gaps(shown, limits, known, end, end == now).OrderByDescending(g => g.StartMills)];
         return report;
     }
 
@@ -110,44 +111,72 @@ public static class GlucoseGapsCalculator
         && a.Reading.DataSource == b.Reading.DataSource
         && a.Reading.Device == b.Reading.Device;
 
+    /// <summary>How long after each reading the next one may come before it is a gap.</summary>
+    private static TimeSpan[] Limits(List<ShownReading> shown)
+    {
+        var intervals = GlucoseCadence.ReadingIntervals([.. shown.Select(s => s.Reading)]);
+        return [.. shown.Select((_, i) => TimeSpan.FromMinutes(GlucoseGaps.LimitMinutes(intervals, i)))];
+    }
+
     /// <summary>
-    /// The parts of the period that can be judged. Between the times that connections were sending, a stretch with no
-    /// reading at all is still known: nothing was there.
+    /// The parts of the period that can be judged: from the time a connection first sent, all but the runs of imported
+    /// readings between the times that connections were sending. Hours with no reading at all are known: nothing was
+    /// there.
     /// </summary>
+    /// <remarks>
+    /// The reading a connection starts with is dated a little before its first arrival, as an import is, so one that
+    /// was not late counts as sent.
+    /// </remarks>
     private static List<(DateTime Start, DateTime End)> Known(
-        List<(GlucoseArrival Arrival, GlucoseConnection Connection)> rows, List<ShownReading> shown, DateTime from, DateTime end)
+        List<(GlucoseArrival Arrival, GlucoseConnection Connection)> rows, List<ShownReading> shown, TimeSpan[] limits,
+        DateTime from, DateTime end)
     {
         var sending = IntervalUnion.Merge(rows
-            .Where(r => !r.Connection.Imported(r.Arrival.Reading.Timestamp))
+            .Where(r => !r.Connection.Imported(r.Arrival.Reading.Timestamp) || !IsLate(r.Arrival))
             .GroupBy(r => r.Connection.Key, StringComparer.Ordinal)
-            .Select(c => (
-                TimeBounds.Later(from, c.First().Connection.FirstArrival ?? from),
-                c.Last().Arrival.Reading.Timestamp.AddTicks(1))));
+            .Select(c =>
+            {
+                var first = c.First();
+                var started = TimeBounds.Earlier(first.Connection.FirstArrival ?? from, first.Arrival.Reading.Timestamp);
+                return (TimeBounds.Later(from, started), c.Last().Arrival.Reading.Timestamp.AddTicks(1));
+            }));
 
         var known = new List<(DateTime Start, DateTime End)>();
-        foreach (var span in sending)
+        for (var i = 0; i < sending.Count; i++)
         {
-            if (known.Count > 0 && !AnyShown(known[^1].End, span.Start))
-                known[^1] = (known[^1].Start, span.End);
-            else
-                known.Add(span);
+            var start = sending[i].Start;
+            var silence = sending[i].End;
+            var until = i + 1 < sending.Count ? sending[i + 1].Start : end;
+            foreach (var import in ImportedRuns(shown, limits, silence, until))
+            {
+                known.Add((start, import.Start));
+                start = import.End;
+            }
+
+            known.Add((start, until));
         }
 
-        if (known.Count > 0 && !AnyShown(known[^1].End, end))
-            known[^1] = (known[^1].Start, end);
-        return known;
+        return IntervalUnion.Merge(known);
+    }
 
-        bool AnyShown(DateTime start, DateTime until) => shown.Exists(s => s.At >= start && s.At < until);
+    /// <summary>The runs of readings in [<paramref name="from"/>, <paramref name="until"/>) with no gap in them.</summary>
+    private static IEnumerable<(DateTime Start, DateTime End)> ImportedRuns(
+        List<ShownReading> shown, TimeSpan[] limits, DateTime from, DateTime until)
+    {
+        var i = shown.FindIndex(s => s.At >= from);
+        while (i >= 0 && i < shown.Count && shown[i].At < until)
+        {
+            var start = shown[i].At - from <= limits[Math.Max(i - 1, 0)] ? from : shown[i].At;
+            while (i + 1 < shown.Count && shown[i + 1].At < until && shown[i + 1].At - shown[i].At <= limits[i])
+                i++;
+            yield return (start, until - shown[i].At <= limits[i] ? until : shown[i].At);
+            i++;
+        }
     }
 
     private static List<GlucoseGap> Gaps(
-        List<ShownReading> shown, List<(DateTime Start, DateTime End)> known, DateTime from, DateTime end, bool endsNow)
+        List<ShownReading> shown, TimeSpan[] limits, List<(DateTime Start, DateTime End)> known, DateTime end, bool endsNow)
     {
-        var intervals = GlucoseCadence.ReadingIntervals([.. shown.Select(s => s.Reading)]);
-        var limits = new TimeSpan[shown.Count];
-        for (var i = 0; i < limits.Length; i++)
-            limits[i] = TimeSpan.FromMinutes(GlucoseGaps.LimitMinutes(intervals, i));
-
         var gaps = new List<GlucoseGap>();
         void Add(DateTime start, DateTime until, DateTime? filledAt = null, bool ongoing = false) => gaps.Add(new GlucoseGap
         {
