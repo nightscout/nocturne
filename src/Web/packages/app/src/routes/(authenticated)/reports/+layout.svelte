@@ -73,6 +73,7 @@
   const useResourceGuard = $derived(page.url.pathname !== "/reports");
 
   const printCtx = createReportPrintContext();
+  const printOrientation = $derived(printCtx.meta.orientation ?? "portrait");
 
   /** Resolves true once the print dialog has run, false when it never opened. */
   async function handlePrint(): Promise<boolean> {
@@ -83,7 +84,8 @@
     try {
       await printReport(
         () => printCtx.prepare(),
-        () => page.url.href === url && printCtx.preparationVersion === preparationVersion
+        () => page.url.href === url && printCtx.preparationVersion === preparationVersion,
+        printOrientation
       );
       return true;
     } catch (error) {
@@ -139,7 +141,12 @@
       ? (savedReports?.current ?? []).find((r) => r.id === at)?.name
       : undefined;
   });
-  $effect(() => installPrintFitFallback(() => reportRoot));
+  $effect(() =>
+    installPrintFitFallback(
+      () => reportRoot,
+      () => printOrientation
+    )
+  );
 
   const registryTitles = $derived(
     new Map(reportCategories().flatMap((c) => c.reports.map((r) => [r.href, reportTitle(c, r)])))
@@ -193,6 +200,7 @@
     : headerFallback})"
   bind:this={reportRoot}
   data-report-root
+  data-print-orientation={printOrientation}
 >
   {#if page.url.pathname !== "/reports"}
     <ReportPrintHeader title={reportName} period={printPeriod} />

@@ -79,6 +79,10 @@
     plotSnapshot?: string | null;
     /** Keep the plot's size where the server reads it, to render the next document's snapshot. */
     recordsPlotSize?: boolean;
+    /** The legend's toggles, for a page whose charts share them; the chart's own when left out. */
+    legend?: ReturnType<typeof createLegendState>;
+    /** Heads the card in place of "Blood glucose". */
+    title?: string;
   }
 
   let {
@@ -96,6 +100,8 @@
     glucoseUnits,
     plotSnapshot,
     recordsPlotSize = false,
+    legend = createLegendState(),
+    title,
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
@@ -203,9 +209,6 @@
     canLogEvents,
     () => !!page.data.isShareHost
   );
-
-  // ===== LEGEND STATE =====
-  const legend = createLegendState();
 
   // ===== BRUSH / ZOOM =====
   let brushDomain = $state<[Date, Date] | null>(null);
@@ -329,7 +332,7 @@
     <CardHeader class="pb-2 px-1 @2xl/chart-card:px-6">
       <div class="flex items-center justify-between flex-wrap gap-2">
         <CardTitle class="flex items-center gap-2">
-          Blood glucose
+          {#if title}{title}{:else}Blood glucose{/if}
           {#if displayDemoMode}
             <Badge variant="demo">Demo</Badge>
           {/if}

@@ -84,7 +84,7 @@ To see the summary for a longer period:
 Use the buttons at the bottom of the page to open the
 [AGP](/docs/reports/agp), the [Readings](/docs/reports/readings) or the
 [Treatment log](/docs/reports/treatments). To prepare for a clinic visit,
-select **Print**.
+select **Print or save PDF**.
 
 ## Good to know
 

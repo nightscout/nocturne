@@ -1,5 +1,5 @@
 <!--
-  The reports header's menu: the links the report adds (ReportSlots.menuLinks), then Print, and Filters
+  The reports header's menu: the links the report adds (ReportSlots.menuLinks), then printing, and Filters
   where the report reads the shared range.
 -->
 <script lang="ts">
@@ -63,7 +63,7 @@
     {/if}
     <DropdownMenu.Item disabled={printing} onSelect={onPrint}>
       <Printer aria-hidden="true" />
-      Print
+      Print or save PDF
     </DropdownMenu.Item>
     {#if openFilters}
       <DropdownMenu.Item onSelect={openFilters}>

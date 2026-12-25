@@ -64,10 +64,15 @@ range: [Comparison](/docs/reports/comparison),
 
 ## Print a report
 
-Open the menu at the top right of a report and select **Print**, or press
-Ctrl+P (Cmd+P on a Mac). The
-app loads the complete report before it prints. The printed page shows the
-report name and the period.
+Open the menu at the top right of a report and select **Print or save
+PDF**, or press Ctrl+P (Cmd+P on a Mac). The app loads the complete report
+before it prints. To get a PDF file, select the option to save as PDF in the
+print window of your browser. The printed page shows the report name and the
+period.
+
+[Readings](/docs/reports/readings) and
+[Year overview](/docs/reports/year-overview) print in landscape format, because
+their charts are wide.
 
 ## Which report to use
 

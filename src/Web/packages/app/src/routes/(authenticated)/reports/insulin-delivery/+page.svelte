@@ -41,6 +41,9 @@
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
+
+  const print = new PrintMode();
 
   // Get shared date params from context (set by reports layout)
   // Default: 30 days for insulin delivery analysis (TDD and ratios benefit from more data)
@@ -106,6 +109,37 @@
   const dayCount = $derived(insulinResource.date.dayCount);
 </script>
 
+{#snippet explanation()}
+  <Card variant="info">
+    <CardHeader class="pb-3">
+      <CardTitle class="flex items-center gap-2 text-base">
+        <HelpCircle class="h-5 w-5 text-info" />
+        Understanding basal/bolus balance
+      </CardTitle>
+    </CardHeader>
+    <CardContent size="sm" class="space-y-2">
+      <p>
+        Your <strong>total daily dose (TDD)</strong>
+        is split between two types of insulin:
+      </p>
+      <ul class="list-inside list-disc space-y-1 pl-2 text-muted-foreground">
+        <li>
+          <strong>Basal insulin:</strong>
+          Continuous background insulin that covers your body's baseline needs
+        </li>
+        <li>
+          <strong>Bolus insulin:</strong>
+          Insulin taken for meals and to correct high glucose, plus automatic boluses delivered by a
+          loop
+        </li>
+      </ul>
+      <p class="text-muted-foreground">
+        A typical split is around 50/50, and it varies with diet, activity and individual needs.
+      </p>
+    </CardContent>
+  </Card>
+{/snippet}
+
 {#if insulinResource.current}
   <div class="@container space-y-8">
     <div class="space-y-4">
@@ -136,34 +170,7 @@
       <ReliabilityBadge reliability={insulinStats?.reliability} />
     </div>
 
-    <Card variant="info">
-      <CardHeader class="pb-3">
-        <CardTitle class="flex items-center gap-2 text-base">
-          <HelpCircle class="h-5 w-5 text-info" />
-          Understanding basal/bolus balance
-        </CardTitle>
-      </CardHeader>
-      <CardContent size="sm" class="space-y-2">
-        <p>
-          Your <strong>total daily dose (TDD)</strong>
-          is split between two types of insulin:
-        </p>
-        <ul class="list-inside list-disc space-y-1 pl-2 text-muted-foreground">
-          <li>
-            <strong>Basal insulin:</strong>
-            Continuous background insulin that covers your body's baseline needs
-          </li>
-          <li>
-            <strong>Bolus insulin:</strong>
-            Insulin taken for meals and to correct high glucose, plus automatic boluses delivered by
-            a loop
-          </li>
-        </ul>
-        <p class="text-muted-foreground">
-          A typical split is around 50/50, and it varies with diet, activity and individual needs.
-        </p>
-      </CardContent>
-    </Card>
+    {#if !print.active}{@render explanation()}{/if}
 
     <FigureStrip
       figures={[
@@ -325,6 +332,8 @@
         {/if}
       </CardContent>
     </Card>
+
+    {#if print.active}{@render explanation()}{/if}
 
     <Separator class="print:hidden" />
     <div class="flex flex-wrap items-center justify-center gap-2 print:hidden">

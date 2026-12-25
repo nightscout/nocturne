@@ -5,6 +5,22 @@
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { onDestroy } from "svelte";
+  import { createLegendState } from "@nocturne/charts";
+  import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
+  import {
+    getReportPrintContext,
+    setReportPrintMeta,
+    setReportPrintPreparation,
+  } from "#lib/components/reports/print/report-print.svelte.js";
+  import {
+    readPrintedWeeks,
+    weeksOf,
+    type PrintedWeek,
+  } from "#lib/components/reports/readings/printed-weeks.js";
+  import type { ChartRead } from "#lib/utils/chart-read.js";
+  import { endOfDay, startOfDay } from "#lib/utils/date-range.js";
+  import { formatMediumDateRange } from "#lib/utils/formatting.js";
 
   // Get shared date params from context (set by reports layout)
   // Default: 7 days for day-by-day readings view
@@ -27,15 +43,64 @@
       ? { from: rangeResource.current.startDate, to: rangeResource.current.endDate }
       : undefined
   );
+
+  const legend = createLegendState();
+  const heightClass = "h-[400px] @md:h-[450px] print:h-[440px]";
+
+  setReportPrintMeta(() => ({ orientation: "landscape" }));
+
+  const print = new PrintMode();
+  const printContext = getReportPrintContext();
+  let disposed = false;
+  onDestroy(() => (disposed = true));
+
+  let readWeeks = $state.raw<PrintedWeek[]>([]);
+  // The browser's own Print command does not wait for these reads, so it prints the screen's chart.
+  const printedWeeks = $derived(print.active && printContext?.printing ? readWeeks : []);
+
+  setReportPrintPreparation(async () => {
+    readWeeks = [];
+    const range = { from: reportsParams.fromDay, to: reportsParams.toDay };
+    if (weeksOf(range).length === 1) return;
+    const weeks = await readPrintedWeeks(
+      range,
+      () => !disposed && range.from === reportsParams.fromDay && range.to === reportsParams.toDay
+    );
+    if (!weeks) throw new Error("Readings changed before printing");
+    readWeeks = weeks;
+  });
+
+  const alreadyRead = (current: ChartRead) => () => ({
+    loading: false,
+    error: undefined,
+    current,
+    refresh: () => {},
+  });
 </script>
 
 <div class="@container">
   {#if dateRange}
-    <GlucoseChartCard
-      {dateRange}
-      showPredictions={reachesToday}
-      {readChartData}
-      heightClass="h-[400px] @md:h-[450px] print:h-[620px]"
-    />
+    <!-- Hidden, not removed, while the weeks print: it keeps its readings and its zoom. -->
+    <div class={{ hidden: printedWeeks.length > 0 }}>
+      <GlucoseChartCard
+        {dateRange}
+        {legend}
+        showPredictions={reachesToday}
+        {readChartData}
+        {heightClass}
+      />
+    </div>
   {/if}
+  {#each printedWeeks as week (week.days.from)}
+    <div class="mb-6" data-testid="printed-week">
+      <GlucoseChartCard
+        title={formatMediumDateRange(startOfDay(week.days.from), endOfDay(week.days.to))}
+        dateRange={week.dateRange}
+        {legend}
+        showPredictions={false}
+        readChartData={alreadyRead(week.chart)}
+        {heightClass}
+      />
+    </div>
+  {/each}
 </div>

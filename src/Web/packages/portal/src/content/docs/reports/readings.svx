@@ -50,3 +50,9 @@ The report opens on the last 7 days. To look closer at a few days:
 
 To see a single day in full detail, open
 [Day in review](/docs/reports/day-in-review).
+
+## Print the report
+
+Select **Print or save PDF** in the menu at the top right. If the period is
+longer than 7 days, the printed report has one chart for each 7 days, one below
+the other. The last chart shows the days that are left.
