@@ -90,7 +90,9 @@ internal static class UploadedExtras
             .ToDictionary(kvp => kvp.Key, kvp => JsonSerializer.SerializeToElement(kvp.Value));
         uploader.ExtensionData = extras is { Count: > 0 } ? extras : null;
         uploader.SentAsName = stored?.ContainsKey(UploaderStringKey) == true;
-        uploader.SentAsNull = stored?.ContainsKey(UploaderNullKey) == true;
+        // A v4 edit can give a battery to an uploader that was sent as null.
+        uploader.SentAsNull = stored?.ContainsKey(UploaderNullKey) == true
+            && (uploader.Battery is null || stored.ContainsKey(UploaderBatteryKey));
         if (stored?.TryGetValue(UploaderBatteryKey, out var nested) == true)
         {
             status.UploaderBattery = uploader.Battery;

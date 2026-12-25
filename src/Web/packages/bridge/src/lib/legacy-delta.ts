@@ -119,8 +119,21 @@ function millsOf(doc: Payload): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-/** A v1 document as upstream's ddata holds it: `mills` on every record, `mgdl` on a reading. */
-function ddataDocument(key: DeltaKey, doc: Payload): Payload {
+/**
+ * A device status with its flattened battery as the `uploader`, as upstream's `dataloader.js`
+ * rewrites it.
+ */
+function loadedUploader(status: Payload): Payload {
+  const { uploaderBattery, ...rest } = status;
+  return uploaderBattery == null ? status : { ...rest, uploader: { battery: uploaderBattery } };
+}
+
+/**
+ * A v1 document as upstream's ddata holds it: `mills` on every record, `mgdl` on a reading, one
+ * battery on a device status.
+ */
+function ddataDocument(key: DeltaKey, sent: Payload): Payload {
+  const doc = key === "devicestatus" ? loadedUploader(sent) : sent;
   const mills = millsOf(doc);
   const mgdl = key === "sgvs" ? doc.sgv : key === "mbgs" ? doc.mbg : undefined;
   return {

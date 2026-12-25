@@ -83,6 +83,17 @@ public class LenientUploaderShapesTests
         restored.ExtensionData!["voltagea"].GetInt32().Should().Be(296);
     }
 
+    [Fact]
+    public void ABatteryThatAV4EditGaveToANullUploader_IsRead()
+    {
+        var stored = UploadedExtras.OfUploader(Read("""[{ "uploader": null }]""").Single());
+        var status = new DeviceStatus { Uploader = new UploaderStatus { Battery = 50 } };
+
+        UploadedExtras.RestoreUploader(status, stored);
+
+        (status.Uploader.SentAsNull, status.Uploader.Battery).Should().Be((false, 50));
+    }
+
     /// <summary>A v4 client may store any value under any key of a snapshot's additional properties.</summary>
     [Theory]
     [InlineData("1.5")]
