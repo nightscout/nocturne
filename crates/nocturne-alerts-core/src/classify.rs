@@ -1044,6 +1044,7 @@ mod tests {
             ),
             (and(&not_above_70, not(tally("count", "<", 3))), &["low"]),
             (and(&not(rate("<", -5)), rate("<", -2)), &["fall"]),
+            (and(&not(rate(">", 5)), rate(">", 2)), &["rise"]),
             (and(&not(rate("<", -5)), trend("falling_fast")), &["fall"]),
             (and(&not(rate(">", 5)), trend("flat")), &[]),
             (

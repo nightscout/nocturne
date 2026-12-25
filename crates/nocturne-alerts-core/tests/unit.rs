@@ -3304,6 +3304,7 @@ fn an_exact_reservoir_compares_and_a_lower_bound_outranks_an_upper_bound() {
 const LOW_ALERT: Uuid = Uuid::from_u128(0xa1);
 const OTHER_ALERT: Uuid = Uuid::from_u128(0xa2);
 const THIRD_ALERT: Uuid = Uuid::from_u128(0xa3);
+const FOURTH_ALERT: Uuid = Uuid::from_u128(0xa4);
 
 fn unless(alert: Uuid, state: &str) -> Value {
     json!({ "type": "not", "not": { "child":
@@ -3397,6 +3398,43 @@ fn a_rule_names_the_alerts_without_which_it_would_be_true() {
             &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT],
         ),
         (
+            "an alert that only another branch waits for does not count",
+            group(
+                "or",
+                vec![
+                    group(
+                        "and",
+                        vec![
+                            below(70),
+                            low(),
+                            group("or", vec![other(), unless(THIRD_ALERT, "firing")]),
+                        ],
+                    ),
+                    group("and", vec![below(55), unless(FOURTH_ALERT, "firing")]),
+                ],
+            ),
+            &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT, FOURTH_ALERT],
+            &[LOW_ALERT, OTHER_ALERT, THIRD_ALERT],
+        ),
+        (
+            "a rule that waits for data is not said to be held back",
+            group(
+                "or",
+                vec![
+                    json!({ "type": "iob", "iob": { "operator": ">", "value": 1 } }),
+                    low(),
+                ],
+            ),
+            &[LOW_ALERT],
+            &[],
+        ),
+        (
+            "a rule that is true is not held back",
+            group("or", vec![below(70), low()]),
+            &[LOW_ALERT],
+            &[],
+        ),
+        (
             "the other branch waits for the glucose",
             group(
                 "or",
@@ -3468,4 +3506,31 @@ fn asking_what_holds_a_rule_back_moves_no_timer() {
             .collect::<Vec<_>>(),
         [TimerState::NotTrue(at(0))]
     );
+}
+
+#[test]
+fn a_run_beside_the_wait_counts_from_its_own_start() {
+    let mut rule = relapsing_low_rule();
+    rule.auto_resolve_enabled = false;
+    rule.condition_type = ConditionKind::Composite;
+    rule.condition_params = json!({ "schema_version": 2, "operator": "and", "conditions": [
+        { "type": "sustained", "sustained": { "minutes": 10, "child":
+            { "type": "threshold", "threshold": { "operator": "<", "value": 70 } } } },
+        unless(LOW_ALERT, "firing"),
+    ] });
+    let mut state = EngineState::new();
+    let mut held = |minutes: i64| {
+        let mut ctx = reading_ctx(minutes, 60);
+        ctx.active_alerts = serde_json::from_value::<SensorContext>(json!({ "active_alerts": [
+            { "alert_id": LOW_ALERT, "state": "firing", "triggered_at": at(-10) }] }))
+        .unwrap()
+        .active_alerts;
+        evaluate_rule(&rule, &ctx, at(minutes), &mut state, false)
+            .evaluation
+            .unwrap()
+            .held_back_by
+    };
+    assert!(held(0).is_empty());
+    assert!(held(5).is_empty());
+    assert_eq!(held(10), [LOW_ALERT]);
 }

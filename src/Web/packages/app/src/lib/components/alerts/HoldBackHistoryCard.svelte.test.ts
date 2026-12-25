@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AlertHoldBackHistoryResponse } from "@nocturne/api-client";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const api = vi.hoisted(() => ({
   answer: {} as AlertHoldBackHistoryResponse,
@@ -11,7 +12,7 @@ const api = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
   getHoldBacks: (request: unknown) => {
     api.asked.push(request);
-    return Promise.resolve(api.answer);
+    return remoteQuery(() => api.answer);
   },
 }));
 
