@@ -419,12 +419,13 @@
             <ol class="grid grid-cols-7 gap-1" data-testid="agp-days">
               {#each days as day (day.date)}
                 <li class="min-w-0" data-testid="agp-day">
-                  <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- dayReport resolves it -->
+                  <!-- eslint-disable svelte/no-navigation-without-resolve -- dayReport resolves it -->
                   <a
                     href={openedReport?.href(day.date!)}
                     class="group block rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     data-testid="agp-day-link"
                   >
+                    <!-- eslint-enable svelte/no-navigation-without-resolve -->
                     <p class="truncate text-2xs text-muted-foreground group-hover:text-foreground">
                       {formatCalendarDate(day.date!, formatLocale(), {
                         weekday: "short",
