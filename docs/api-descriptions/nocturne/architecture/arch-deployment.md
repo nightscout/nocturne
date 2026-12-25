@@ -27,7 +27,6 @@ The gateway sends these paths directly to `nocturne-api`:
 - `/.well-known`
 - `/openapi` and `/scalar`
 - `/pebble`
+- `/hubs`, the SignalR hubs
 
 Every other path goes to `nocturne-web`. Its server side forwards most `/api` requests to `nocturne-api`, answers a few itself, and renders the app for the rest. The diagram is the full list.
-
-The gateway has no route for `/hubs`, so the SignalR hubs are not reachable from outside the instance.

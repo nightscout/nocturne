@@ -6,8 +6,8 @@ How a client gets a new reading or an alert when it happens, with no polling.
 
 Nocturne sends real-time events over SignalR hubs. The hubs are not HTTP operations, so they do not appear in the lists of this reference.
 
-```callout warning
-The gateway of the Docker Compose bundle does not route `/hubs`. On an instance installed from that bundle, a client outside the instance cannot connect to a hub, and must poll the API. The web app of the instance connects to the hubs from inside.
+```callout info
+The gateway of an instance sends `/hubs` to the API, so a client outside the instance can connect to a hub. If the compose file of an instance is older than this route, a client outside must poll the API until the operator installs the compose file of the latest release.
 ```
 
 ## Hubs
