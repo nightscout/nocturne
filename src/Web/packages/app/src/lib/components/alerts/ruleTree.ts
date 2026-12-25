@@ -11,6 +11,37 @@ export function addLeaf(parent: ConditionNode, kind: LeafKind): void {
   parent.composite.conditions.push(defaultPayload(kind));
 }
 
+/**
+ * Sets the state each condition on another alert starts with, by its use. A rule that waits on the
+ * other alert ("unless") asks whether it was delivered, since a silenced alert is still firing. Any
+ * other use, such as an escalation, asks whether it is firing.
+ *
+ * @param waits Whether the node stands where its truth keeps the rule quiet: under an odd number of
+ *   NOTs.
+ */
+export function suggestAlertStates(node: ConditionNode, waits: boolean): void {
+  if (node.type === "not" && node.not) suggestAlertStates(node.not.child, !waits);
+  else if (node.type === "sustained" && node.sustained)
+    suggestAlertStates(node.sustained.child, waits);
+  else if (node.type === "composite" && node.composite)
+    node.composite.conditions.forEach((child) => suggestAlertStates(child, waits));
+  else if (node.type === "alert_state" && node.alert_state) {
+    const { state } = node.alert_state;
+    if (state === "firing" || state === "delivered")
+      node.alert_state.state = waits ? "delivered" : "firing";
+  }
+}
+
+/** Whether a rule with this condition stays quiet while another alert is firing, silenced or not. */
+export function waitsOnFiring(node: ConditionNode, waits = false): boolean {
+  if (node.type === "not" && node.not) return waitsOnFiring(node.not.child, !waits);
+  if (node.type === "sustained" && node.sustained)
+    return waitsOnFiring(node.sustained.child, waits);
+  if (node.type === "composite" && node.composite)
+    return node.composite.conditions.some((child) => waitsOnFiring(child, waits));
+  return waits && node.type === "alert_state" && node.alert_state?.state === "firing";
+}
+
 export function addGroup(parent: ConditionNode, operator: "and" | "or"): void {
   if (!parent.composite) return;
   const seed = defaultPayload("composite");
