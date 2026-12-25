@@ -191,55 +191,36 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     ];
 
     /// <inheritdoc />
-    public async Task<DeviceStatus?> GetByIdAsync(string id, CancellationToken ct)
+    public Task<DeviceStatus?> GetByIdAsync(string id, CancellationToken ct) =>
+        GetByKeysAsync(LegacyRecordKey.For(id), ct);
+
+    /// <inheritdoc />
+    public Task<DeviceStatus?> GetByUploadedIdAsync(string id, CancellationToken ct) =>
+        GetByKeysAsync(LegacyRecordKey.For(id).Where(key => key is not LegacyRecordKey.LegacyIdHash), ct);
+
+    private async Task<DeviceStatus?> GetByKeysAsync(IEnumerable<LegacyRecordKey> keys, CancellationToken ct)
     {
         ApsSnapshot? aps = null;
         PumpSnapshot? pump = null;
         UploaderSnapshot? uploader = null;
         DeviceStatusExtras? extras = null;
 
-        if (Guid.TryParse(id, out var uuid))
+        foreach (var key in keys)
         {
-            aps = await _apsRepo.GetByIdAsync(uuid, ct);
+            aps = await key.FindInAsync(_apsRepo, ct);
             if (aps == null)
-                pump = await _pumpRepo.GetByIdAsync(uuid, ct);
+                pump = await key.FindInAsync(_pumpRepo, ct);
             if (aps == null && pump == null)
-                uploader = await _uploaderRepo.GetByIdAsync(uuid, ct);
+                uploader = await key.FindInAsync(_uploaderRepo, ct);
             if (aps == null && pump == null && uploader == null)
-                extras = await _extrasRepo.GetByIdAsync(uuid, ct);
-        }
-
-        // Fallback to legacy ID
-        if (aps == null && pump == null && uploader == null && extras == null)
-        {
-            aps = await _apsRepo.GetByLegacyIdAsync(id, ct);
-            if (aps == null)
-                pump = await _pumpRepo.GetByLegacyIdAsync(id, ct);
-            if (aps == null && pump == null)
-                uploader = await _uploaderRepo.GetByLegacyIdAsync(id, ct);
-        }
-
-        // Fallback to a 24-hex ObjectId derived from the record's UUID (resolved via prefix range).
-        if (aps == null && pump == null && uploader == null && extras == null
-            && MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
-        {
-            aps = await _apsRepo.GetByGuidRangeAsync(low, high, ct);
-            if (aps == null)
-                pump = await _pumpRepo.GetByGuidRangeAsync(low, high, ct);
-            if (aps == null && pump == null)
-                uploader = await _uploaderRepo.GetByGuidRangeAsync(low, high, ct);
-            if (aps == null && pump == null && uploader == null)
-                extras = await _extrasRepo.GetByGuidRangeAsync(low, high, ct);
-        }
-
-        // Or from a UUID its uploader chose for it.
-        if (aps == null && pump == null && uploader == null && extras == null)
-        {
-            aps = await _apsRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
-            if (aps == null)
-                pump = await _pumpRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
-            if (aps == null && pump == null)
-                uploader = await _uploaderRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
+                extras = key switch
+                {
+                    LegacyRecordKey.RecordId k => await _extrasRepo.GetByIdAsync(k.Id, ct),
+                    LegacyRecordKey.RecordIdPrefix k => await _extrasRepo.GetByGuidRangeAsync(k.Low, k.High, ct),
+                    _ => null,
+                };
+            if (aps != null || pump != null || uploader != null || extras != null)
+                break;
         }
 
         if (aps == null && pump == null && uploader == null && extras == null)
