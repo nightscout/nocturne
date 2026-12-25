@@ -798,7 +798,7 @@ public class GlookoConnectorService
                 bgChecks, config, cancellationToken));
 
         var (boluses, carbs, _) = context.V4TreatmentMapper.MapBatchData(batchData);
-        var tempBasals = context.TempBasalMapper.TransformV2ToTempBasals(batchData, context.FeedsReadInFull);
+        var tempBasals = context.TempBasalMapper.TransformV2ToTempBasals(batchData);
         var (leftOutBoluses, leftOutCarbs) = MovesRows ? context.V4TreatmentMapper.LeftOutRows(batchData) : ([], []);
 
         await MoveStoredInsulinAsync(

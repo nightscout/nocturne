@@ -1,7 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Tests.Shared.Connectors;
@@ -103,15 +102,15 @@ public class GlookoBasalClockTests
         PumpTimestampUtcOffset = offset,
     };
 
-    private GlookoTempBasals Map(string[] readInFull, params GlookoBasal[] basals) =>
+    private GlookoTempBasals Map(params GlookoBasal[] basals) =>
         new GlookoTempBasalMapper("glooko-connector", _time, NullLogger.Instance)
-            .TransformV2ToTempBasals(new GlookoBatchData { ScheduledBasals = basals }, readInFull.ToHashSet());
+            .TransformV2ToTempBasals(new GlookoBatchData { ScheduledBasals = basals });
 
     /// <summary>In New York the clocks show 01:00 twice on 1 November 2026, at 05:00Z and at 06:00Z.</summary>
     [Fact]
     public void The_pump_clock_places_a_basal_in_the_repeated_hour_and_the_general_time_names_it()
     {
-        var mapped = Map([], InTheRepeatedHour(0.5), InTheRepeatedHour(0.9));
+        var mapped = Map(InTheRepeatedHour(0.5), InTheRepeatedHour(0.9));
 
         var id = GlookoTempBasalId.V2Scheduled.Of(new DateTime(2026, 11, 1, 2, 0, 0).Ticks);
         mapped.Spans.Select(span => (span.StartTimestamp.Hour, span.Rate, span.LegacyId)).Should()
@@ -122,12 +121,6 @@ public class GlookoBasalClockTests
     }
 
     [Fact]
-    public void A_second_showing_that_is_alone_moves_a_stored_row_only_when_the_feed_was_read_in_full()
-    {
-        var alone = InTheRepeatedHour(0.9, offset: "-05:00");
-
-        Map([], alone).GeneralStarts.Should().BeEmpty();
-        Map([GlookoConstants.ScheduledBasalsPath], alone).GeneralStarts.Should().ContainSingle()
-            .Which.Value.Should().Be(new DateTime(2026, 11, 1, 7, 0, 0, DateTimeKind.Utc));
-    }
+    public void A_basal_that_is_alone_in_the_repeated_hour_of_the_pump_moves_no_stored_row() =>
+        Map(InTheRepeatedHour(0.9, offset: "-05:00")).GeneralStarts.Should().BeEmpty();
 }

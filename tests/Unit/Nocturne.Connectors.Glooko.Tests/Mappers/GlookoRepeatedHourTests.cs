@@ -2,7 +2,6 @@ using System.Globalization;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models.Timezones;
@@ -149,11 +148,6 @@ public class GlookoRepeatedHourTests
         return basal;
     }
 
-    private static GlookoTempBasals MapFull(params GlookoBasal[] basals) =>
-        new GlookoTempBasalMapper("glooko-connector", NewYork, NullLogger.Instance)
-            .TransformV2ToTempBasals(
-                new GlookoBatchData { ScheduledBasals = basals }, new HashSet<string> { GlookoConstants.ScheduledBasalsPath });
-
     private static GlookoTempBasals MapAll(params GlookoBasal[] basals) =>
         new GlookoTempBasalMapper("glooko-connector", NewYork, NullLogger.Instance)
             .TransformV2ToTempBasals(new GlookoBatchData { ScheduledBasals = basals });
@@ -178,11 +172,10 @@ public class GlookoRepeatedHourTests
     [Fact]
     public void The_pump_clock_places_a_basal_in_the_repeated_hour_and_the_general_time_gives_the_id()
     {
-        var mapped = MapFull(WithPump("02:00", "01:00"), WithPump("03:00", "01:00"), WithPump("04:00", "01:30", offset: "-05:00"));
+        var mapped = MapAll(WithPump("02:00", "01:00"), WithPump("03:00", "01:00"), WithPump("04:00", "01:30", offset: "-05:00"));
 
         Placed(mapped).Should().Equal(("05:00", Id("02:00")), ("06:00", Id("03:00")), ("06:30", Id("04:00")));
-        mapped.GeneralStarts.Select(start => (start.Key, Hour(start.Value))).Should().BeEquivalentTo(
-            new[] { (Id("02:00"), "07:00"), (Id("03:00"), "08:00"), (Id("04:00"), "09:00") });
+        mapped.GeneralStarts.Should().BeEmpty("the pump shows each time twice, and the stored row can be the other one");
     }
 
     /// <summary>The stored span with its id can be that of the first hour, which would move to the second.</summary>
@@ -193,7 +186,6 @@ public class GlookoRepeatedHourTests
 
         Placed(mapped).Should().Equal(("07:00", Id("01:00")));
         mapped.GeneralStarts.Should().BeEmpty();
-        MapFull(WithPump("01:00", "02:00")).GeneralStarts.Should().ContainSingle().Which.Value.Hour.Should().Be(5);
     }
 
     /// <summary>

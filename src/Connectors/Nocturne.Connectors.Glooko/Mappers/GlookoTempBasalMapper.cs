@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models.V4;
 
@@ -167,9 +166,7 @@ public class GlookoTempBasalMapper
     internal DateTime? UnsettledFrom<T>(IEnumerable<T?> records) where T : class, IGlookoV2Span =>
         _v2Spans.UnsettledFrom(records);
 
-    /// <param name="batchData">The records of the V2 or SSV2 feeds.</param>
-    /// <param name="readInFull">The paths of the feeds read to their last record. Null when that is not known of any.</param>
-    public GlookoTempBasals TransformV2ToTempBasals(GlookoBatchData batchData, IReadOnlySet<string>? readInFull = null)
+    public GlookoTempBasals TransformV2ToTempBasals(GlookoBatchData batchData)
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
@@ -181,7 +178,7 @@ public class GlookoTempBasalMapper
             return new GlookoTempBasals(tempBasals, skipped);
 
         // TempBasals -> origin=Manual
-        foreach (var span in Read(batchData.TempBasals, "V2 temp basal", GlookoTempBasalId.V2Temporary, GlookoConstants.TemporaryBasalsPath))
+        foreach (var span in Read(batchData.TempBasals, "V2 temp basal", GlookoTempBasalId.V2Temporary))
         {
             var rate = ReportedBasalRate.Known(span.Record.Rate);
             tempBasals.Add(
@@ -202,7 +199,7 @@ public class GlookoTempBasalMapper
         // ScheduledBasals -> origin=Scheduled. See note on the v3 path above:
         // ScheduledRate is left null so the publisher can resolve it from the user's
         // programmed basal_schedules and reclassify algorithm-driven adjustments.
-        foreach (var span in Read(batchData.ScheduledBasals, "V2 scheduled basal", GlookoTempBasalId.V2Scheduled, GlookoConstants.ScheduledBasalsPath))
+        foreach (var span in Read(batchData.ScheduledBasals, "V2 scheduled basal", GlookoTempBasalId.V2Scheduled))
         {
             var rate = ReportedBasalRate.Known(span.Record.Rate);
             tempBasals.Add(
@@ -221,7 +218,7 @@ public class GlookoTempBasalMapper
         }
 
         // SuspendBasals -> rate=0, origin=Suspended
-        foreach (var span in Read(batchData.SuspendBasals, "V2 suspend basal", GlookoTempBasalId.V2Suspend, GlookoConstants.SuspendBasalsPath))
+        foreach (var span in Read(batchData.SuspendBasals, "V2 suspend basal", GlookoTempBasalId.V2Suspend))
         {
             tempBasals.Add(
                 new TempBasal
@@ -251,10 +248,10 @@ public class GlookoTempBasalMapper
 
         return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, GeneralStarts = generalStarts, DeletedIds = deletedIds, ReplacedIds = replacedIds };
 
-        IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, GlookoTempBasalId kind, string path)
+        IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, GlookoTempBasalId kind)
             where T : class, IGlookoV2Span
         {
-            var feed = _v2Spans.Read(records, recordType, readInFull?.Contains(path) == true);
+            var feed = _v2Spans.Read(records, recordType);
             skipped += feed.Skipped;
             deletedIds.UnionWith(feed.Deleted.Select(raw => kind.Of(raw.Ticks)));
             replacedIds.UnionWith(feed.Replaced.Select(raw => kind.Of(raw.Ticks)));
