@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.Schedules;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -21,9 +20,6 @@ internal sealed class TargetRangeResolver : ITargetRangeResolver
     private readonly ProfileVersionCache _versions;
     private readonly ILogger<TargetRangeResolver> _logger;
 
-    private const double DefaultLow = GlucoseConstants.TargetBottomMgdl;
-    private const double DefaultHigh = GlucoseConstants.TargetTopMgdl;
-
     public TargetRangeResolver(
         ITargetRangeScheduleRepository repo,
         ITherapySettingsRepository therapyRepo,
@@ -39,21 +35,6 @@ internal sealed class TargetRangeResolver : ITargetRangeResolver
         _versions = versions;
         _logger = logger;
     }
-
-    public async Task<double> GetLowBGTargetAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
-    {
-        var (low, _) = await ResolveRangeAsync(timeMills, specProfile, ct);
-        return low;
-    }
-
-    public async Task<double> GetHighBGTargetAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
-    {
-        var (_, high) = await ResolveRangeAsync(timeMills, specProfile, ct);
-        return high;
-    }
-
-    public Task<(double Low, double High)> GetBGTargetRangeAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
-        => ResolveRangeAsync(timeMills, specProfile, ct);
 
     public async Task<(double Low, double High)?> FindBGTargetRangeAsync(
         long timeMills, string? specProfile = null, CancellationToken ct = default) =>
@@ -113,8 +94,4 @@ internal sealed class TargetRangeResolver : ITargetRangeResolver
             ? new TargetRangeSchedule { ProfileName = profileName, Entries = ActiveSchedule.Shifted(entries, active?.Scaling) }
             : null;
     }
-
-    private async Task<(double Low, double High)> ResolveRangeAsync(
-        long timeMills, string? specProfile, CancellationToken ct)
-        => await FindBGTargetRangeAsync(timeMills, specProfile, ct) ?? (DefaultLow, DefaultHigh);
 }

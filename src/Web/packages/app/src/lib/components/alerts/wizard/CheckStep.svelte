@@ -103,7 +103,7 @@
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-3">
-      <Button variant="outline" size="touch" onclick={sendTest} disabled={testState === "sending"}>
+      <Button variant="outline" onclick={sendTest} disabled={testState === "sending"}>
         {#if testState === "sending"}
           <Loader2 class="animate-spin" aria-hidden="true" />
         {:else}

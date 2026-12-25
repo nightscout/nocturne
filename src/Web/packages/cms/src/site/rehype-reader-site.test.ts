@@ -40,6 +40,11 @@ describe("rehypeReaderSite", () => {
     expect(code).not.toContain("example");
   });
 
+  it("interpolates the domain into the code of a component", async () => {
+    const code = await render("<Block code={`curl https://nocturne.example.com`} />");
+    expect(code).toContain("<Block code={`curl https://${__readerSite.shown}`} />");
+  });
+
   it("swaps the domain inside a component in the markdown", async () => {
     const code = await render(
       '<Callout title="Address">Use https://nocturne.example.com here.</Callout>'
