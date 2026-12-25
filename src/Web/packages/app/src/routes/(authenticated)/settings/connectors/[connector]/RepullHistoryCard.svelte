@@ -226,6 +226,7 @@
               refused={result.itemsRefused}
               unreadable={result.itemsUnreadable}
               dosesUnreadable={result.dosesUnreadable}
+              carbsInExchanges={result.carbsInExchanges}
               unreadableBasalPrograms={result.unreadableBasalPrograms}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
             />

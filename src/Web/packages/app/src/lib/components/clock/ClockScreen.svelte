@@ -8,6 +8,7 @@
   import ClockIcon from "@lucide/svelte/icons/clock";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Now } from "#lib/hooks/now.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import type { ClockFaceConfig } from "#lib/api/index.js";
   import ClockFaceRenderer from "./ClockFaceRenderer.svelte";
@@ -26,15 +27,15 @@
 
   // The reading's age, driven by this ticker so it advances while the CGM is silent.
   const clock = new Now(1000);
-  const currentTime = $derived(new Date(clock.current));
+  const serverNow = $derived(serverTime(clock.current));
 
   const isStale = $derived(
-    isClockReadingStale(config.settings?.staleMinutes, glucose.lastUpdated, currentTime.getTime())
+    isClockReadingStale(config.settings?.staleMinutes, glucose.lastUpdated, serverNow)
   );
   const timeSince = $derived(
-    glucose.lastUpdated === null ? "" : readingAgeLabel(glucose.lastUpdated, currentTime.getTime())
+    glucose.lastUpdated === null ? "" : readingAgeLabel(glucose.lastUpdated, serverNow)
   );
-  const clockTime = $derived(formatClockTime(currentTime, config.settings?.timeFormat));
+  const clockTime = $derived(formatClockTime(new Date(clock.current), config.settings?.timeFormat));
   const showTime = $derived(config.settings?.alwaysShowTime || isStale);
   const screensaver = $derived(config.settings?.screensaverMode ?? false);
 </script>

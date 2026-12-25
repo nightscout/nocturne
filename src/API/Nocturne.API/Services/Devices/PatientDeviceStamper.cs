@@ -75,7 +75,7 @@ internal sealed class PatientDeviceStamper : IPatientDeviceStamper
         if (candidates.Count == 0) return;
 
         DeviceDateClock? clock = null;
-        if (unstamped.Any(r => r.UtcOffset is null))
+        if (unstamped.Any(r => PatientDeviceUsage.PossibleOffset(r.UtcOffset) is null))
             clock = await _deviceDates.ResolveAsync(ct);
 
         var unresolved = 0;
