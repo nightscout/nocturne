@@ -130,18 +130,8 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
             "</s:Body>" +
             "</s:Envelope>";
 
-        var url = CombineUrl(serviceUrl, MyLifeConstants.ServicePaths.SyncService);
-
-        var response = await PostSoapAsync(
-            url,
-            MyLifeConstants.SoapActions.SyncEvents,
-            body,
-            cancellationToken
-        );
-
-        if (string.IsNullOrWhiteSpace(response)) return null;
-
-        return ReadSoapResult(response, "SyncEventsResult");
+        return await PostSyncAsync(
+            serviceUrl, MyLifeConstants.SoapActions.SyncEvents, body, "SyncEventsResult", cancellationToken);
     }
 
     public async Task<string?> SyncPumpSettingsAsync(
@@ -161,18 +151,8 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
             "</s:Body>" +
             "</s:Envelope>";
 
-        var url = CombineUrl(serviceUrl, MyLifeConstants.ServicePaths.SyncService);
-
-        var response = await PostSoapAsync(
-            url,
-            MyLifeConstants.SoapActions.SyncPumpSettings,
-            body,
-            cancellationToken
-        );
-
-        if (string.IsNullOrWhiteSpace(response)) return null;
-
-        return ReadSoapResult(response, "SyncPumpSettingsResult");
+        return await PostSyncAsync(
+            serviceUrl, MyLifeConstants.SoapActions.SyncPumpSettings, body, "SyncPumpSettingsResult", cancellationToken);
     }
 
     private async Task<string> PostSoapAsync(
@@ -223,8 +203,26 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         }
     }
 
-    /// <summary>The text of the result element, or null when the envelope has none: mylife holds nothing to send.</summary>
+    /// <returns>The text of the result element, or null when mylife holds nothing to send.</returns>
     /// <exception cref="InvalidDataException">The answer is no SOAP envelope, or is a SOAP fault.</exception>
+    private async Task<string?> PostSyncAsync(
+        string serviceUrl, string action, string body, string resultElement, CancellationToken cancellationToken)
+    {
+        string response;
+        try
+        {
+            response = await PostSoapAsync(
+                CombineUrl(serviceUrl, MyLifeConstants.ServicePaths.SyncService), action, body, cancellationToken);
+        }
+        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
+        {
+            // How HttpContent refuses to read text in a charset .NET does not know.
+            throw new InvalidDataException("its charset is not known", ex);
+        }
+
+        return string.IsNullOrWhiteSpace(response) ? null : ReadSoapResult(response, resultElement);
+    }
+
     private static string? ReadSoapResult(string xml, string elementName)
     {
         XElement? envelope;
@@ -234,7 +232,8 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         }
         catch (XmlException ex)
         {
-            throw new InvalidDataException("it is not XML", ex);
+            // The message of the inner exception would quote names out of the answer, and it is logged.
+            throw new InvalidDataException($"it is not XML (line {ex.LineNumber}, position {ex.LinePosition})");
         }
 
         if (envelope?.Name.LocalName != "Envelope")

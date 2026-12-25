@@ -24,6 +24,7 @@ public class MyLifeUnreadableAnswerTests
     private const string November = "202611";
     private const string Events = "SyncEventsResult";
     private const string Settings = "SyncPumpSettingsResult";
+    private const string UnknownCharset = "a page with an unknown charset";
     private const string Secret = "content-of-the-answer";
 
     private static readonly DateTime InSeptember = Utc(9, 28, 22);
@@ -51,6 +52,8 @@ public class MyLifeUnreadableAnswerTests
     [
         "not XML",
         "an HTML page",
+        "a page with a broken tag",
+        UnknownCharset,
         "an XHTML page",
         "an XHTML page with a document type",
         "a SOAP fault",
@@ -73,7 +76,7 @@ public class MyLifeUnreadableAnswerTests
     [MemberData(nameof(UnreadableAnswers))]
     public async Task A_month_that_cannot_be_read_stops_the_run_until_a_later_sync_reads_it(string answer)
     {
-        _mylife.Answers[October] = Body(answer, Events);
+        Give(October, answer, Events);
 
         var result = await ScheduledAsync();
 
@@ -82,6 +85,7 @@ public class MyLifeUnreadableAnswerTests
         _mylife.Asked.Should().Equal(September, October);
 
         _mylife.Asked.Clear();
+        _mylife.Charsets.Clear();
         _mylife.Answers[October] = Answer(Events, Bolus(InOctober));
 
         (await ScheduledAsync()).Success.Should().BeTrue();
@@ -93,7 +97,7 @@ public class MyLifeUnreadableAnswerTests
     [MemberData(nameof(EmptyAnswers))]
     public async Task A_month_with_no_events_does_not_stop_the_run(string answer)
     {
-        _mylife.Answers[October] = Body(answer, Events);
+        Give(October, answer, Events);
 
         var result = await ScheduledAsync();
 
@@ -105,7 +109,7 @@ public class MyLifeUnreadableAnswerTests
     [MemberData(nameof(UnreadableAnswers))]
     public async Task Pump_settings_that_cannot_be_read_fail_the_run_after_the_events_are_stored(string answer)
     {
-        _mylife.Answers[SoapStubHandler.PumpSettings] = Body(answer, Settings);
+        Give(SoapStubHandler.PumpSettings, answer, Settings);
 
         var result = await ScheduledAsync();
 
@@ -121,7 +125,7 @@ public class MyLifeUnreadableAnswerTests
         (await ScheduledAsync()).Success.Should().BeTrue();
         _store.Offered.Keys.Should().Contain([nameof(Profile), nameof(ProfileActivation)]);
         var offered = _store.Offered[nameof(Profile)];
-        _mylife.Answers[SoapStubHandler.PumpSettings] = Body(answer, Settings);
+        Give(SoapStubHandler.PumpSettings, answer, Settings);
 
         (await ScheduledAsync()).Success.Should().BeTrue();
 
@@ -210,6 +214,13 @@ public class MyLifeUnreadableAnswerTests
         PatientId = "patient-1",
     };
 
+    private void Give(string key, string answer, string element)
+    {
+        _mylife.Answers[key] = Body(answer, element);
+        if (answer == UnknownCharset)
+            _mylife.Charsets[key] = "windows-1252";
+    }
+
     private static string Body(string answer, string element)
     {
         var zip = MyLifeArchives.Zip($$"""[{"Id":"{{Secret}}"}]""");
@@ -217,7 +228,8 @@ public class MyLifeUnreadableAnswerTests
         {
             "not XML" => Secret,
             "an HTML page" => $"<!DOCTYPE html><html><body><p>{Secret}<br></body></html>",
-            "an XHTML page" => $"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>{Secret}</body></html>",
+            "a page with a broken tag" => $"<html><{Secret}></html>",
+            "an XHTML page" or UnknownCharset => $"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>{Secret}</body></html>",
             "an XHTML page with a document type" =>
                 "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \"http://localhost:9/xhtml1-strict.dtd\">"
                 + $"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>{Secret}</body></html>",

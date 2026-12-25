@@ -80,6 +80,9 @@ internal sealed class SoapStubHandler(
     /// <summary>The body to answer a month (yyyyMM) or the <see cref="PumpSettings"/> with.</summary>
     public Dictionary<string, string> Answers { get; } = [];
 
+    /// <summary>The charset that <see cref="Answers"/> under these keys are said to be in.</summary>
+    public Dictionary<string, string> Charsets { get; } = [];
+
     /// <summary>The months asked for, in order.</summary>
     public List<string> Asked { get; } = [];
 
@@ -102,10 +105,13 @@ internal sealed class SoapStubHandler(
         if (action.Contains("SyncEvents") || action.Contains("SyncPumpSettings"))
             body = Answers.GetValueOrDefault(key, body);
 
-        return new HttpResponseMessage(status)
+        var response = new HttpResponseMessage(status)
         {
             Content = new StringContent(body, Encoding.UTF8, "text/xml")
         };
+        if (action.Contains("SyncEvents") || action.Contains("SyncPumpSettings"))
+            response.Content.Headers.ContentType!.CharSet = Charsets.GetValueOrDefault(key, "utf-8");
+        return response;
     }
 
     private (HttpStatusCode Status, string Body) Respond(string action)
