@@ -6,7 +6,11 @@
   import BellOff from "@lucide/svelte/icons/bell-off";
   import Check from "@lucide/svelte/icons/check";
   import { stopAlarmSound, trackAlarm } from "#lib/audio/alarm-sounds.js";
-  import { playUnreadAlarm, readRuleAlertSound } from "#lib/audio/profile-alarm.js";
+  import {
+    playUnreadAlarm,
+    readRuleAlertSound,
+    type RuleAlertSound,
+  } from "#lib/audio/profile-alarm.js";
   import AlarmBanner from "#lib/components/settings/alarm-preview/AlarmBanner.svelte";
   import { AlarmUrgency, type ActiveExcursionResponse } from "#lib/api/index.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
@@ -92,10 +96,11 @@
   const notRecorded = $derived(currentId !== undefined && !pending && answered.has(currentId));
 
   /**
-   * The alert whose sound the server last gave as off. When it returns after its quiet and the read
-   * fails, it stays silent; any other alert whose read fails sounds.
+   * The last answer the server gave, with its alert. When that alert returns after its quiet and
+   * the read fails, it sounds, or stays silent, as answered. Any other alert whose read fails
+   * sounds.
    */
-  let silentId: string | undefined;
+  let answeredSound: { id: string; play: RuleAlertSound } | undefined;
 
   // Keyed on the id, so the sound starts once for each new critical alert and not
   // on every poll. The browser can block audio until the page has had a click;
@@ -120,12 +125,9 @@
     alarm.renew(AlarmUrgency.Urgent);
     void readRuleAlertSound(AlarmUrgency.Urgent, hasAccount).then((play) => {
       if (!shown) return;
-      const playback = play
-        ? play(alarm)
-        : silentId === id
-          ? null
-          : playUnreadAlarm(alarm, AlarmUrgency.Urgent);
-      silentId = playback ? undefined : id;
+      if (play) answeredSound = { id, play };
+      else if (answeredSound?.id === id) play = answeredSound.play;
+      const playback = play ? play(alarm) : playUnreadAlarm(alarm, AlarmUrgency.Urgent);
       // The alert this one replaced may still sound.
       if (!playback) alarm.stopUpTo(AlarmUrgency.Urgent);
       playback?.done.catch((err: unknown) => {

@@ -540,30 +540,37 @@ describe("CriticalAlertTakeover", () => {
     });
   });
 
-  it("stays silent when an alert answered as silent returns and its read fails, and sounds a new one", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    calls.read = () => Promise.resolve(answer({ playSound: false, vibrate: false }));
-    activeAlerts = [excursion("a")];
-    calls.answer = () => Promise.reject(new Error("offline"));
-    const quiet = vi.spyOn(globalThis, "setTimeout");
-    await render(CriticalAlertTakeover);
-    await expect.poll(() => calls.reads).toHaveLength(1);
-    await page.getByRole("button", { name: "Snooze for 15 minutes" }).click();
-    await expect.element(page.getByRole("alert")).toBeVisible();
-    const end = quiet.mock.calls.find(([, ms]) => ms === 300_000)?.[0] as () => void;
-    quiet.mockRestore();
+  it.each([
+    ["silent", { playSound: false, vibrate: false }, 0],
+    ["only vibrating", { playSound: false, vibrate: true }, 2],
+  ])(
+    "is %s again when an alert answered so returns and its read fails, and sounds a new one",
+    async (_name, overrides, vibrations) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      calls.read = () => Promise.resolve(answer(overrides));
+      activeAlerts = [excursion("a")];
+      calls.answer = () => Promise.reject(new Error("offline"));
+      const quiet = vi.spyOn(globalThis, "setTimeout");
+      await render(CriticalAlertTakeover);
+      await expect.poll(() => calls.reads).toHaveLength(1);
+      await page.getByRole("button", { name: "Snooze for 15 minutes" }).click();
+      await expect.element(page.getByRole("alert")).toBeVisible();
+      const end = quiet.mock.calls.find(([, ms]) => ms === 300_000)?.[0] as () => void;
+      quiet.mockRestore();
 
-    calls.read = () => Promise.reject(new Error("offline"));
-    end();
-    flushSync();
-    await expect.poll(() => calls.reads).toHaveLength(2);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(calls.sounds).toEqual([]);
+      calls.read = () => Promise.reject(new Error("offline"));
+      end();
+      flushSync();
+      await expect.poll(() => calls.reads).toHaveLength(2);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(calls.sounds).toEqual([]);
+      expect(calls.vibrations).toBe(vibrations);
 
-    activeAlerts = [excursion("b")];
-    flushSync();
-    await expect.poll(() => calls.sounds).toEqual([null]);
-  });
+      activeAlerts = [excursion("b")];
+      flushSync();
+      await expect.poll(() => calls.sounds).toEqual([null]);
+    }
+  );
 
   it("reads the alerts on in a hidden tab only while an alert is up, so an answer elsewhere stops it", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
