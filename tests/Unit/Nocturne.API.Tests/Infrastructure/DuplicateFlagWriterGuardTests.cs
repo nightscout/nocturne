@@ -87,6 +87,8 @@ public partial class DuplicateFlagWriterGuardTests
             "selects the purged rows' own links to delete them",
         [$"{Data}/Extensions/SoftDeleteRestoreExtensions.cs: SoftDeleteRestoreExtensions.CoDeletedCopiesAsync"] =
             "finds the group mates a restore brings back with a row, which is group bookkeeping, not visibility",
+        [$"{Data}/Repositories/DeletedTreatmentsReader.cs: DeletedTreatmentsReader.WithoutCopies"] =
+            "lists one row for the copies a restore brings back together, since a deleted row is flagged too when a live copy took its place",
         [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetLatestByEventTypesAsync"] =
             "serves the survivor of each matching event, so a change whose survivor is of another kind, an insulin change a person recorded for an inferred reservoir change, is still the latest, and a read scoped to a device finds a change whose survivor names no device",
         [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.CountByEventTypesSinceAsync"] =

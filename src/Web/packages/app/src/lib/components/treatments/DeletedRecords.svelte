@@ -133,9 +133,9 @@
         this page does not apply here.
       </p>
       <p class="mt-1">
-        Records that Nocturne or a connector removed, or that an app marked as not valid, are not in
-        this list. A temp basal that you restore shows on the dashboard chart, not in the treatment
-        log.
+        Records that Nocturne or a connector removed are not in this list. A record that an app
+        marked as not valid can also be missing. A temp basal that you restore shows on the
+        dashboard chart, not in the treatment log.
       </p>
     </Card.Description>
   </Card.Header>

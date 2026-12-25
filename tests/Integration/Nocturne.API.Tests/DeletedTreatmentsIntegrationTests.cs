@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
-/// <summary>What an app or a person deletes is listed, and the listed id restores it.</summary>
+/// <summary>What an app deletes is listed, and the listed id restores it.</summary>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class DeletedTreatmentsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
