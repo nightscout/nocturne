@@ -164,9 +164,9 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         folds = await WithSuspendsAfterAnExpiryAsync(folds, expired, spans, openers, successors.ContainsKey, ct);
         await ReadGuardedSpansAsync(folds, spans, ct);
         // A suspension that expired can have ended long before the batch, at an end none of its transitions gives. It may
-        // have before a resume whose suspend arrived after it, or with a snapshot between the two that does not say.
+        // have before a resume whose suspend arrived after it, or is old, or with a snapshot between the two that does not say.
         bool MayHaveExpired(PumpTransition.Resume resume, PumpTransition.Suspend prior) =>
-            prior.Clock.ArrivedAt > resume.Clock.ArrivedAt
+            prior.Clock.ArrivedAt > resume.Clock.ArrivedAt || resume.Clock.SuspendedAt is not null
             || timeline.Any(p => p.Timestamp > prior.Clock.SentAt && p.Timestamp < resume.Clock.SentAt);
         await expired.ReadAroundAsync(
             [.. reported.Expiries.Select(e => TransitionOf(e.Status))
@@ -426,7 +426,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         (snapshot.SaysSuspended(), suspendedBy) switch
         {
             (true, null) => SuspendOf(snapshot, snapshot.Device, foldedAgain),
-            (false, { } prior) => new PumpTransition.Resume(TransitionOf(snapshot)) { Prior = SuspendOf(prior, snapshot.Device) },
+            (false, { } prior) => new PumpTransition.Resume(ResumeOf(snapshot, prior)) { Prior = SuspendOf(prior, snapshot.Device) },
             _ => null,
         };
 
@@ -528,7 +528,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                 if (resumes.FirstOrDefault(p => p.Timestamp > from) is { } first
                     && (!counted.Contains(suspend) || first.Timestamp - from <= PumpSuspensionFold.Expiry)
                     && !transitions.Any(t => snapshotOf.TryGetValue(t, out var p) && p.Timestamp > from && p.Timestamp <= first.Timestamp))
-                    _storedResumes[suspend] = TransitionOf(first);
+                    _storedResumes[suspend] = counted.Contains(suspend) ? ResumeOf(first, snapshotOf[suspend]) : TransitionOf(first);
             }
         }
 
@@ -749,6 +749,16 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// </summary>
     internal static PumpModeSpanClock.Transition TransitionOf(PumpSnapshot snapshot) =>
         new(RecordTime.ParseUploaded(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
+
+    /// <summary>
+    /// The transition of <paramref name="delivering"/>, which says that the pump delivers after
+    /// <paramref name="suspended"/> said suspended. More than <see cref="PumpSuspensionFold.Confirmed"/> later it does not
+    /// say when the pump resumed, so it ends the suspension no later than an expiry would.
+    /// </summary>
+    internal static PumpModeSpanClock.Transition ResumeOf(PumpSnapshot delivering, PumpSnapshot? suspended) =>
+        suspended is not null && delivering.Timestamp - suspended.Timestamp > PumpSuspensionFold.Confirmed
+            ? TransitionOf(delivering) with { SuspendedAt = SuspendedAt(TransitionOf(suspended)) }
+            : TransitionOf(delivering);
 
     /// <summary>The end of a suspension that expired.</summary>
     internal static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry) =>
