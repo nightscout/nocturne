@@ -541,6 +541,20 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.Boluses.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_running_extended_bolus_with_no_readable_time_is_counted_though_nothing_was_given_at_once()
+    {
+        var (fixture, result) = await RunOverAsync(
+        [
+            .. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 0, minutes: 120),
+            WithoutTime(Completed(20, 1110, "2026-05-15T22:01:00", 0)),
+            Logs.Event(59, 1111, "2026-05-15T22:01:00", """{"bolusId": 7, "iob": 2, "bolexSize": 5}"""),
+        ]);
+
+        result.DosesUnreadable.Should().Be(1);
+        fixture.Publisher.Boluses.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(20)]
     [InlineData(21)]

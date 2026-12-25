@@ -127,7 +127,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             var delivered = KnownTotal(immediate, Amount(bolex, "InsulinDelivered"));
             if (!completed.HasTime)
             {
-                LeaveOut(completed, delivered);
+                LeaveOut(completed, bolexStart is not null && bolex is null ? null : delivered);
                 continue;
             }
 
