@@ -253,10 +253,7 @@
   // mode. The dialog keys off the absent id to switch its title/buttons and the
   // save handler routes id-less records to createEntry.
   function makeBlankRecord(kind: EntryCategoryId): EntryRecord {
-    const data = {
-      mills: Date.now(),
-      utcOffset: -new Date().getTimezoneOffset(),
-    };
+    const data = { mills: Date.now() };
     switch (kind) {
       case "bolus":
         return { kind, data };

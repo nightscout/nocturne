@@ -272,14 +272,11 @@ public class BasalInjectionController(
         return null;
     }
 
-    /// <summary>
-    /// The person's local day of an injection. A zero offset in <paramref name="timestamp"/> says nothing about
-    /// where the person was, because clients write any instant in UTC.
-    /// </summary>
+    /// <summary>The person's local day of an injection.</summary>
     private async Task<DateOnly> LocalDateAsync(BasalInjection model, DateTimeOffset timestamp, CancellationToken ct)
     {
         var offset = PatientDeviceUsage.PossibleOffset(model.UtcOffset)
-            ?? (timestamp.Offset == TimeSpan.Zero ? null : (int)timestamp.Offset.TotalMinutes);
+            ?? timestamp.WrittenOffsetMinutes();
         if (offset is null)
             _clock ??= await deviceDates.ResolveAsync(ct);
 

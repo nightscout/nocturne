@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { cdp, page } from "vitest/browser";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 // Mock the generated remote functions before importing the component. DeviceListState reads
@@ -345,6 +345,23 @@ describe("PatientDeviceManager", () => {
         .element(page.getByRole("alert"))
         .toMatchTextContent("That device already exists");
       await expect.element(page.getByLabelText("Manufacturer")).toHaveValue("Dexcom");
+    });
+  });
+
+  describe.each(["America/Los_Angeles", "Australia/Adelaide"])("in %s", (timezoneId) => {
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId });
+    });
+    afterEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    });
+
+    it("shows the first and the last day as they were entered", async () => {
+      devicesCurrent = [makeDevice("d1", { startDate: "2026-11-01", endDate: "2026-12-10" })];
+      await render(PatientDeviceManager, { variant: "dialog" });
+
+      await expect.element(page.getByText("From Nov 1, 2026")).toBeVisible();
+      await expect.element(page.getByText("Until Dec 10, 2026")).toBeVisible();
     });
   });
 });

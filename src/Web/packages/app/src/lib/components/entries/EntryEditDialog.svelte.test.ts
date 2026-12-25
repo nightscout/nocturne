@@ -1,7 +1,7 @@
 import { tick } from "svelte";
 import { overlayFocused, renderDialog as render } from "#lib/test-utils/overlay-focus.js";
-import { page, userEvent } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cdp, page, userEvent } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
@@ -248,6 +248,44 @@ describe("EntryEditDialog saves", () => {
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Insulin is too high"));
     await expect.element(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe.each([
+    ["America/Los_Angeles", -480],
+    ["Australia/Adelaide", 630],
+  ])("in %s", (timezoneId, utcOffset) => {
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId });
+    });
+    afterEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    });
+
+    it("sends the UTC offset at the time of each new record", async () => {
+      const winter = Date.UTC(2025, 11, 11, 4);
+      await render(EntryEditDialog, {
+        open: true,
+        entry: null,
+        initialMills: winter,
+        onClose: () => {},
+      });
+      for (const name of ["BG checks", "Notes", "Device events", "Long-acting injection"]) {
+        await page.getByRole("button", { name: "Add section" }).click();
+        await page.getByRole("menuitem", { name }).click();
+      }
+      await enterMeal();
+      await page.getByLabelText("Glucose").fill("120");
+      await page.getByLabelText("Units (U)").fill("10");
+      await saveButton().click();
+
+      for (const kind of ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]) {
+        await vi.waitFor(() => expect(handlers[`${kind}.create`], kind).toHaveBeenCalledOnce());
+        expect(handlers[`${kind}.create`].mock.calls[0][0], kind).toMatchObject({
+          timestamp: new Date(winter).toISOString(),
+          utcOffset,
+        });
+      }
+    });
   });
 
   describe("a save whose answer was lost", () => {

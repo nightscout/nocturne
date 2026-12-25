@@ -87,21 +87,15 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
 
-    /// <summary>
-    /// Gets patient devices that were active within a date range.
-    /// </summary>
-    /// <param name="from">The start of the date range.</param>
-    /// <param name="to">The end of the date range.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>A collection of patient devices active in the range.</returns>
+    /// <inheritdoc />
     public async Task<IEnumerable<PatientDevice>> GetByDateRangeAsync(
         DateTime from,
         DateTime to,
         CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var fromDate = DateOnly.FromDateTime(from);
-        var toDate = DateOnly.FromDateTime(to);
+        var fromDate = ShiftDay(from, -1);
+        var toDate = ShiftDay(to, 1);
 
         var entities = await ctx.PatientDevices
             .AsNoTracking()
@@ -114,6 +108,11 @@ public class PatientDeviceRepository : IPatientDeviceRepository
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
+
+    /// <summary>The UTC day of <paramref name="utc"/> moved by <paramref name="days"/>, within the days a date can hold.</summary>
+    private static DateOnly ShiftDay(DateTime utc, int days) =>
+        DateOnly.FromDayNumber(Math.Clamp(
+            DateOnly.FromDateTime(utc).DayNumber + days, DateOnly.MinValue.DayNumber, DateOnly.MaxValue.DayNumber));
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<PatientDevice>> GetByDeviceIdsAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken ct = default)

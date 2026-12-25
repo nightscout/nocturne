@@ -23,6 +23,7 @@ import {
   relativeTime as sharedRelativeTime,
   type RelativeTimeOptions,
 } from "@nocturne/ui/relative-time";
+import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
 import type { OverallAverages, Treatment, TreatmentSummary } from "@nocturne/api-client";
 import {
   formatClockTime,
@@ -477,6 +478,19 @@ export function formatLongDate(date: Date | string | number): string {
 export function formatMediumDate(date: Date | string | number): string {
   const d = date instanceof Date ? date : new Date(date);
   return d.toLocaleDateString(formatLocale(), {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/**
+ * A calendar date such as "2026-12-10", at {@link formatMediumDate}'s precision. It has no time or
+ * zone, so it is written from its own year, month and day: read as an instant, it shows the day
+ * before to a reader west of UTC.
+ */
+export function formatMediumDay(day: string): string {
+  return formatCalendarDate(day.slice(0, 10), formatLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",

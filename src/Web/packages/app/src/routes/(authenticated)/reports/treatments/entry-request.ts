@@ -7,6 +7,7 @@
  */
 import { BolusType } from "#lib/api/index.js";
 import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
+import { utcOffsetAt } from "#lib/utils/timezone.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
 const APP = "Nocturne Web";
@@ -16,8 +17,7 @@ function common(data: EntryRecord["data"]) {
   const mills = data.mills ?? Date.now();
   return {
     timestamp: new Date(mills).toISOString(),
-    utcOffset:
-      typeof data.utcOffset === "number" ? data.utcOffset : -new Date(mills).getTimezoneOffset(),
+    utcOffset: utcOffsetAt(mills),
     app: APP,
   };
 }

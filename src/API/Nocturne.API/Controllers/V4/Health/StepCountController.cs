@@ -50,7 +50,7 @@ public class StepCountController(IStepCountService stepCountService)
     protected override StepCount ToModel(UpsertStepCountRequest request) => new()
     {
         Timestamp = request.Timestamp.UtcDateTime,
-        UtcOffset = request.UtcOffset,
+        UtcOffset = request.UtcOffset ?? request.Timestamp.WrittenOffsetMinutes(),
         Metric = request.Metric,
         Source = request.Source,
         Device = request.Device,

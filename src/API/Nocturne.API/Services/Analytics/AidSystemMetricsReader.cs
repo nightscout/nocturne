@@ -109,7 +109,8 @@ public sealed class AidSystemMetricsReader(
     public AidSystemMetrics Calculate(
         AidSystemMetricsRecords records, DateTime start, DateTime end, DeviceDateClock deviceDates)
     {
-        var deviceSegments = records.Devices
+        var devices = PatientDeviceUsage.InUse(records.Devices, start, end, deviceDates).ToList();
+        var deviceSegments = devices
             .Where(d => d.DeviceCategory == DeviceCategory.InsulinPump && d.AidAlgorithm.HasValue)
             .Select(d =>
             {
@@ -125,7 +126,7 @@ public sealed class AidSystemMetricsReader(
 
         var siteChangeCount = DeviceChanges.Of(LegacyConsumableKind.Site, records.DeviceEvents ?? []).Count;
 
-        var cgmDevices = records.Devices.Where(d => d.DeviceCategory == DeviceCategory.CGM).ToList();
+        var cgmDevices = devices.Where(d => d.DeviceCategory == DeviceCategory.CGM).ToList();
         var cgmDeviceNames = cgmDevices.Count > 0
             ? string.Join(", ", cgmDevices
                 .Select(d => d.CatalogId != null ? DeviceCatalog.GetById(d.CatalogId)?.Name : null)
@@ -133,7 +134,7 @@ public sealed class AidSystemMetricsReader(
                 .DefaultIfEmpty(cgmDevices.First().Model ?? cgmDevices.First().Manufacturer))
             : null;
 
-        var pumpDevices = records.Devices.Where(d => d.DeviceCategory == DeviceCategory.InsulinPump).ToList();
+        var pumpDevices = devices.Where(d => d.DeviceCategory == DeviceCategory.InsulinPump).ToList();
         var pumpCatalogNames = pumpDevices
             .Select(d => d.CatalogId != null ? DeviceCatalog.GetById(d.CatalogId)?.Name : null)
             .Where(n => !string.IsNullOrWhiteSpace(n))

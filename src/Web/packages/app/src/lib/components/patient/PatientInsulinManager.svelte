@@ -1,7 +1,7 @@
 <script lang="ts">
   import { toast } from "svelte-sonner";
   import { labelFor } from "#lib/components/ui/enum-value.js";
-  import { formatMediumDate } from "#lib/utils/formatting.js";
+  import { formatMediumDay } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -39,12 +39,6 @@
   const dialogSubmission = useSubmission();
 
   // ── Helpers ──────────────────────────────────────────────────────
-
-  function formatDate(date: Date | string | undefined): string {
-    if (!date) return "";
-    const d = new Date(date);
-    return formatMediumDate(d);
-  }
 
   /** Get formulations matching the selected category */
   function formulationsForCategory(category: string): InsulinFormulation[] {
@@ -420,10 +414,10 @@
                 <span>DIA {insulin.dia}h</span>
               {/if}
               {#if insulin.startDate}
-                <span>From {formatDate(insulin.startDate)}</span>
+                <span>From {formatMediumDay(insulin.startDate)}</span>
               {/if}
               {#if insulin.endDate}
-                <span>Until {formatDate(insulin.endDate)}</span>
+                <span>Until {formatMediumDay(insulin.endDate)}</span>
               {/if}
             </div>
           </div>

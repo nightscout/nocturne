@@ -46,6 +46,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
+  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
   import { missingBolusParts } from "./extended-bolus-parts.svelte";
@@ -192,6 +193,7 @@
     return stored === undefined ? mills : stored + moved;
   }
   const timestampOf = (kind: EntryCategoryId) => new Date(millsOf(kind)).toISOString();
+  const utcOffsetOf = (kind: EntryCategoryId) => utcOffsetAt(millsOf(kind));
 
   let carbsPendingFoods = $state<PendingFood[]>([]);
 
@@ -909,6 +911,7 @@
       />
     {:else}
       <input {...createBolusForm.fields.timestamp.as("hidden", timestampOf("bolus"))} />
+      <input {...createBolusForm.fields.utcOffset.as("hidden", utcOffsetOf("bolus"))} />
       {#if correlationId}
         <input {...createBolusForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -975,6 +978,7 @@
       />
     {:else}
       <input {...createCarbIntakeForm.fields.timestamp.as("hidden", timestampOf("carbs"))} />
+      <input {...createCarbIntakeForm.fields.utcOffset.as("hidden", utcOffsetOf("carbs"))} />
       {#if correlationId}
         <input {...createCarbIntakeForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -1018,6 +1022,7 @@
       />
     {:else}
       <input {...createBGCheckForm.fields.timestamp.as("hidden", timestampOf("bgCheck"))} />
+      <input {...createBGCheckForm.fields.utcOffset.as("hidden", utcOffsetOf("bgCheck"))} />
       <input {...createBGCheckForm.fields.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
       <input
         {...createBGCheckForm.fields.glucoseType.as(
@@ -1054,6 +1059,7 @@
       />
     {:else}
       <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
+      <input {...createNoteForm.fields.utcOffset.as("hidden", utcOffsetOf("note"))} />
       <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
       <input
         {...createNoteForm.fields.isAnnouncement.as(
@@ -1092,6 +1098,7 @@
       />
     {:else}
       <input {...createDeviceEventForm.fields.timestamp.as("hidden", timestampOf("deviceEvent"))} />
+      <input {...createDeviceEventForm.fields.utcOffset.as("hidden", utcOffsetOf("deviceEvent"))} />
       <input
         {...createDeviceEventForm.fields.eventType.as(
           "hidden",
@@ -1140,6 +1147,9 @@
     {:else}
       <input
         {...createBasalInjectionForm.fields.timestamp.as("hidden", timestampOf("basalInjection"))}
+      />
+      <input
+        {...createBasalInjectionForm.fields.utcOffset.as("hidden", utcOffsetOf("basalInjection"))}
       />
       {#if correlationId}
         <input {...createBasalInjectionForm.fields.correlationId.as("hidden", correlationId)} />
