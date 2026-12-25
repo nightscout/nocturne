@@ -40,6 +40,14 @@
     margin: 1.2cm;
   }
 
+  @page report-landscape {
+    size: landscape;
+  }
+  /* On the body: a page name on the report alone would break the page after whatever comes before it. */
+  body:has([data-print-orientation="landscape"]) {
+    page: report-landscape;
+  }
+
   /* Print colors faithfully — glucose bands and badges encode meaning. */
   html,
   body {

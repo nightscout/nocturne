@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
@@ -32,9 +33,28 @@ import PatientInsulinManager from "./PatientInsulinManager.svelte";
 describe("PatientInsulinManager", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     insulinsCurrent = [];
     catalogCurrent = [];
     nameMatches = {};
+  });
+
+  it("shows the list to a reader who cannot change it, with no action", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
+    await render(PatientInsulinManager, { variant: "dialog" });
+
+    await expect.element(page.getByText("Fiasp", { exact: true })).toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
+  });
+
+  it("does not ask a reader who cannot change it to add the first insulin", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    await render(PatientInsulinManager, { variant: "dialog" });
+
+    await expect.element(page.getByText("No insulins added yet")).toBeVisible();
+    expect(page.getByText(/to get started/).elements()).toHaveLength(0);
+    expect(page.getByRole("button").elements()).toHaveLength(0);
   });
 
   it.each(["inline", "dialog"] as const)(
@@ -211,6 +231,32 @@ describe("PatientInsulinManager", () => {
       await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
       expect(createInsulin.mock.calls[0][0].concentration).toBe(200);
     });
+
+    it.each([
+      ["inline", "Add insulin"],
+      ["dialog", "Add insulin"],
+    ] as const)(
+      "empties with the formulation's other values when the category changes, %s",
+      async (variant, opener) => {
+        catalogCurrent = [humalogU200];
+        await render(PatientInsulinManager, { variant });
+
+        await page.getByRole("button", { name: opener }).click();
+        if (variant === "dialog") await overlayFocused();
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Rapid acting/ }).click();
+        await page.getByLabelText("Formulation").click();
+        await page.getByRole("option", { name: /Humalog U200/ }).click();
+        await expect.element(page.getByLabelText("Concentration")).toHaveValue(200);
+        await page.getByLabelText("Category").click();
+        await page
+          .getByRole("option", { name: /Long acting/ })
+          .first()
+          .click();
+
+        await expect.element(page.getByLabelText("Concentration")).toHaveValue(null);
+      }
+    );
 
     it("empties again when the person clears the field", async () => {
       catalogCurrent = [humalogU200];
