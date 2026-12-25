@@ -101,6 +101,10 @@ internal class EntryService : IEntryService
     }
 
     /// <inheritdoc />
+    public Task<Entry?> GetEntryByUploadedIdAsync(string id, CancellationToken cancellationToken = default) =>
+        _store.GetByUploadedIdAsync(id, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<Entry?> CheckForDuplicateEntryAsync(
         string? device,
         string type,
@@ -320,6 +324,9 @@ internal class EntryService : IEntryService
     private static string? ReasonNotToWrite(Entry entry) =>
         IsStored(entry) ? UnstorableText.ReasonFor(entry) : null;
 
+    private static string? ReasonNotToDate(Entry entry, DateTimeOffset now) =>
+        IsStored(entry) && FutureDatedReadings.IsRefused(entry.Mills, now) ? FutureDatedReadings.Message : null;
+
     private static bool IsStored(Entry entry) => entry.Type is { } type && ValidEntryTypes.Contains(type);
 
     /// <summary>
@@ -330,8 +337,7 @@ internal class EntryService : IEntryService
     private IReadOnlyList<BulkWriteRejection<Entry>> FutureDated(IReadOnlyList<Entry> entries, string? uploader)
     {
         var now = _time.GetUtcNow();
-        var (_, refused) = UnstorableText.Split(
-            entries, e => IsStored(e) && FutureDatedReadings.IsRefused(e.Mills, now) ? FutureDatedReadings.Message : null);
+        var (_, refused) = UnstorableText.Split(entries, e => ReasonNotToDate(e, now));
         if (refused.Count == 0)
             return refused;
 
@@ -406,7 +412,7 @@ internal class EntryService : IEntryService
         if (await _store.GetForEditAsync(id, cancellationToken) is not { } existing) return null;
 
         entry.Id = id;
-        await UnstorableText.RefuseEditAsync(entry, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
+        await RefuseEditAsync(entry, existing.Entry.Mills);
         await _decomposer.EditAsync(entry, existing.StoredFor(entry.Type), WriteOrigin.Live, cancellationToken);
 
         entry.Id = id;
@@ -428,15 +434,28 @@ internal class EntryService : IEntryService
             return null;
 
         var existing = edited.Entry;
+        var storedMills = existing.Mills;
         ApplyJsonPatch(existing, patchData, _processing);
         existing.Id = id;
-        await UnstorableText.RefuseEditAsync(existing, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
+        await RefuseEditAsync(existing, storedMills);
 
         await _decomposer.EditAsync(existing, edited.StoredFor(existing.Type), WriteOrigin.Live, cancellationToken);
 
         existing.Id = id;
         return existing;
     }
+
+    /// <summary>
+    /// Refuses an edit whose text cannot be stored, or that gives the reading a date <see cref="FutureDatedReadings"/>
+    /// refuses. A reading that holds such a date already can be edited at it.
+    /// </summary>
+    /// <exception cref="InputRefusedException">The edit cannot be stored.</exception>
+    private Task RefuseEditAsync(Entry edited, long storedMills) =>
+        UnstorableText.RefuseEditAsync(
+            edited,
+            entry => (entry.Mills == storedMills ? null : ReasonNotToDate(entry, _time.GetUtcNow())) ?? UnstorableText.ReasonFor(entry),
+            UnstorableText.Of,
+            _rejected);
 
     private static void ApplyJsonPatch(Entry entry, JsonElement patchData, IDocumentProcessingService processing)
     {

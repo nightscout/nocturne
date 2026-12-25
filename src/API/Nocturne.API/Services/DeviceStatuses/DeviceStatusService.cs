@@ -50,6 +50,9 @@ internal sealed class DeviceStatusService(
         long lastModified, int limit, CancellationToken cancellationToken) =>
         store.GetModifiedSinceAsync(lastModified, limit, cancellationToken);
 
+    public Task SettleServedIdsAsync(IReadOnlyList<DeviceStatus> statuses, CancellationToken cancellationToken) =>
+        decomposer.SettleServedIdsAsync(statuses, cancellationToken);
+
     public bool HasLegacyKeyedSnapshot(DeviceStatus status) => decomposer.HasLegacyKeyedSnapshot(status);
 
     /// <remarks>
@@ -62,6 +65,8 @@ internal sealed class DeviceStatusService(
         CancellationToken cancellationToken = default)
     {
         processing.PurifyDocuments(statuses);
+        if (source is null)
+            await decomposer.SettleServedIdsAsync(statuses, cancellationToken);
         (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
 
         var announce = origin == WriteOrigin.Live;
@@ -172,11 +177,11 @@ internal sealed class DeviceStatusService(
     private async Task<DeviceStatus?> ReplaceAsync(
         string id, DeviceStatus status, WriteOrigin origin, CancellationToken cancellationToken)
     {
-        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId })
+        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } stored)
             return null;
 
         await UnstorableText.RefuseEditAsync(status, ReasonFor, r => UnstorableText.Of(r, null), rejected);
-        if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken) is null)
+        if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken, stored.AnchorId) is null)
             return null;
 
         if (origin != WriteOrigin.Live)
@@ -197,7 +202,7 @@ internal sealed class DeviceStatusService(
     public async Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default)
     {
         if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } deleted
-            || await decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken) == 0)
+            || await decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken, deleted.AnchorId) == 0)
             return false;
 
         await PublishAsync(deleted: [deleted]);
@@ -223,7 +228,7 @@ internal sealed class DeviceStatusService(
         foreach (var status in matching.Where(s => s.IsValid != false))
         {
             if (!string.IsNullOrEmpty(status.Id)
-                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken) > 0)
+                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken, status.AnchorId) > 0)
                 deleted.Add(status);
         }
 

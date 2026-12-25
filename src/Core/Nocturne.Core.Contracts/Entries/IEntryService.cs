@@ -33,6 +33,13 @@ public interface IEntryService
     Task<Entry?> GetEntryByIdAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="GetEntryByIdAsync"/> for the id of an upload, which mostly names no entry yet. It does not find an
+    /// entry by the ObjectId a text id is served as, since that lookup hashes every stored id: a re-send of such an
+    /// entry is matched by its time (<see cref="CheckForDuplicateEntryAsync"/>).
+    /// </summary>
+    Task<Entry?> GetEntryByUploadedIdAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Find the stored entry an upload would duplicate: one of the same type, from the same device (any
     /// device when <paramref name="device"/> is null), at the same Unix millisecond.
     /// </summary>

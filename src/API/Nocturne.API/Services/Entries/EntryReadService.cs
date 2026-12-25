@@ -204,6 +204,13 @@ internal class EntryReadService : IEntryStore
         => await ProjectAsync(await GetStoredByIdAsync(id, ct), ct);
 
     /// <inheritdoc />
+    public async Task<Entry?> GetByUploadedIdAsync(string id, CancellationToken ct = default)
+    {
+        var (named, primary) = await ServedAsync(await GetNamedByIdAsync(id, ct), ct);
+        return await ProjectAsync(primary ?? named, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<EditedEntry?> GetForEditAsync(string id, CancellationToken ct = default)
     {
         var (named, primary) = await ReachedByIdAsync(id, ct);
@@ -232,15 +239,20 @@ internal class EntryReadService : IEntryStore
     /// The stored record <paramref name="id"/> names, and the primary of the duplicate group served under the named
     /// reading's identity when that is another record.
     /// </summary>
-    private async Task<(IV4Record? Named, SensorGlucose? Primary)> ReachedByIdAsync(string id, CancellationToken ct)
+    private async Task<(IV4Record? Named, SensorGlucose? Primary)> ReachedByIdAsync(string id, CancellationToken ct) =>
+        await ServedAsync(await GetNamedByIdAsync(id, ct) ?? await GetByLegacyIdHashAsync(id, ct), ct);
+
+    private async Task<(IV4Record? Named, SensorGlucose? Primary)> ServedAsync(IV4Record? named, CancellationToken ct)
     {
-        var named = await GetNamedByIdAsync(id, ct);
         return named is SensorGlucose sg && await _sgRepo.GetServedPrimaryIdAsync(sg.Id, ct) is { } primaryId
             ? (named, await _sgRepo.GetByIdAsync(primaryId, ct))
             : (named, null);
     }
 
-    /// <summary>The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary.</summary>
+    /// <summary>
+    /// The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary. The ObjectId
+    /// a text id is served as names none here (<see cref="GetByLegacyIdHashAsync"/>).
+    /// </summary>
     private async Task<IV4Record?> GetNamedByIdAsync(string id, CancellationToken ct)
     {
         // A uuid-shaped id may also be a client-supplied legacy id, or the dashless uuid an older v1
@@ -755,6 +767,13 @@ internal class EntryReadService : IEntryStore
         => await _sgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
             ?? await _mgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
             ?? await _calRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct);
+
+    private async Task<IV4Record?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct)
+        => MongoObjectId.IsObjectId(objectId)
+            ? await _sgRepo.GetByLegacyIdHashAsync(objectId, ct) as IV4Record
+                ?? await _mgRepo.GetByLegacyIdHashAsync(objectId, ct) as IV4Record
+                ?? await _calRepo.GetByLegacyIdHashAsync(objectId, ct)
+            : null;
 
     #endregion
 

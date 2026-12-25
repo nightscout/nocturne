@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -528,5 +529,58 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.RejectedUploads.CountAsync()).Should().Be(0);
+    }
+
+    public static TheoryData<string, string> SecondVersions()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var path in new[] { "/api/v1/treatments", "/api/v3/treatments/bulk" })
+        {
+            foreach (var key in new[] { "_id", "syncIdentifier" })
+                data.Add(path, key);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(SecondVersions))]
+    public async Task A_refused_version_of_a_dose_leaves_the_last_one_before_it_that_can_be_stored(string path, string key)
+    {
+        JsonObject Version(double insulin, string source) => new()
+        {
+            [key] = key == "_id" ? "65f0000000000000000000e1" : "dose-1",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At(20),
+            ["app"] = "test",
+            ["insulin"] = insulin,
+            ["data_source"] = source,
+        };
+
+        var response = await AuthenticatedClient.PostAsJsonAsync(
+            path, new JsonArray(Version(1, "test"), Version(2, "test"), Version(3, Long('s', 400)), Version(4, Long('s', 400))));
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(body);
+        JsonNode.Parse(body)!.AsArray().Select(t => t!["nocturneError"] is null).Should().Equal(true, true, false, false);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().Select(b => b.Insulin).ToListAsync()).Should().Equal(2);
+        (await db.RejectedUploads.SumAsync(r => r.Occurrences)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_refused_version_of_another_kind_leaves_nothing_beside_the_dose_before_it()
+    {
+        const string id = "65f0000000000000000000e2";
+        await PostAsync("/api/v1/treatments", new object[]
+        {
+            new { _id = id, eventType = "Correction Bolus", created_at = At(20), insulin = 2, enteredBy = "phone" },
+            new { _id = id, eventType = "Meal Bolus", created_at = At(20), insulin = 3, carbs = 1e30, notes = "x", enteredBy = "phone" },
+        });
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().Select(b => b.Insulin).ToListAsync()).Should().Equal(2);
+        (await db.Set<CarbIntakeEntity>().CountAsync()).Should().Be(0);
+        (await db.Set<NoteEntity>().CountAsync()).Should().Be(0);
     }
 }

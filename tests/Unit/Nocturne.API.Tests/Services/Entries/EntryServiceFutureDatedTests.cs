@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -17,7 +18,7 @@ namespace Nocturne.API.Tests.Services.Entries;
 /// <summary>
 /// Every entry write <see cref="EntryService"/> takes (a v1 upload, a v3 or socket create, a
 /// connector's entries, a migration import) drops the readings <see cref="FutureDatedReadings"/>
-/// refuses, keeps the cause in the rejected uploads and stores the rest of the batch. A v1 upload still echoes the refused readings, since a
+/// refuses, keeps the cause in the rejected uploads and stores the rest of the batch. An edit is refused whole. A v1 upload still echoes the refused readings, since a
 /// v1 uploader retries a batch whose response is shorter than the upload.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -189,5 +190,55 @@ public class EntryServiceFutureDatedTests
         await _sut.CreateEntriesAsync([atMargin, pastMargin]);
 
         _written.Should().Equal(atMargin);
+    }
+
+    private void Stored(long mills) => _store
+        .Setup(x => x.GetForEditAsync("6b2177a5576f225474e518c4", It.IsAny<CancellationToken>()))
+        .ReturnsAsync(() => new EditedEntry(
+            new Entry { Id = "6b2177a5576f225474e518c4", Sgv = 120, Mills = mills, Type = "sgv", DataSource = "src", App = "Trio", Device = "G6" },
+            new SensorGlucose { Id = Guid.CreateVersion7() }, Primary: null));
+
+    private Task EditAsync(bool patch, long mills) => patch
+        ? _sut.PatchEntryAsync("6b2177a5576f225474e518c4", JsonSerializer.SerializeToElement(new { date = mills }))
+        : _sut.UpdateEntryAsync(
+            "6b2177a5576f225474e518c4",
+            new Entry { Sgv = 130, Mills = mills, Type = "sgv", DataSource = "src", App = "Trio", Device = "G6" });
+
+    private void ShouldWriteEdits(int times) => _decomposer.Verify(
+        x => x.EditAsync(It.IsAny<Entry>(), It.IsAny<IV4Record>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Exactly(times));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEditPastTheMargin_IsRefusedAndListed_AndOneAtItIsWritten(bool patch)
+    {
+        var margin = Now + (long)FutureDatedReadings.Margin.TotalMilliseconds;
+        Stored(Now);
+
+        var edit = () => EditAsync(patch, margin + 1);
+
+        (await edit.Should().ThrowAsync<InputRefusedException>()).WithMessage(FutureDatedReadings.Message);
+        ShouldWriteEdits(0);
+        _kept.Should().Equal(FutureDate);
+
+        await EditAsync(patch, margin);
+        ShouldWriteEdits(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReadingStoredPastTheMargin_CanBeEditedAtItsDateOrRedated_ButNotToAnotherSuchDate(bool patch)
+    {
+        var stored = Backfilled().Mills;
+        Stored(stored);
+
+        await EditAsync(patch, stored);
+        await EditAsync(patch, Now);
+        ShouldWriteEdits(2);
+
+        var edit = () => EditAsync(patch, stored - 1);
+        await edit.Should().ThrowAsync<InputRefusedException>();
+        ShouldWriteEdits(2);
     }
 }

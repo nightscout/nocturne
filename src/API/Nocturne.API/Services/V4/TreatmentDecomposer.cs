@@ -2342,8 +2342,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// events, the pump suspension fold over them and the span writes in bulk. What a treatment no longer
     /// writes is dropped after its records are stored (<see cref="DropAbsentAsync"/>), in at most two
     /// transactions for the batch. A legacy id the batch sends
-    /// more than once is written as its last version that writes anything, which is what one at a time
-    /// leaves.
+    /// more than once is written as its last version that writes anything, or, when that one is refused, as the
+    /// one before it, which is what one at a time leaves.
     /// </remarks>
     public Task<TreatmentDecomposition> DecomposeBatchAsync(
         IReadOnlyList<Treatment> treatments, WriteOrigin origin, CancellationToken ct = default,
@@ -2370,6 +2370,30 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatments.Count == 0)
             return result;
 
+        var superseded = await WriteLastVersionsAsync(treatments, origin, editing, result, ct);
+        List<int> refusedOver = [.. superseded.Where(s => result.Rejected.ContainsKey(s.Key)).SelectMany(s => s.Value).Order()];
+        if (refusedOver.Count == 0)
+            return result;
+
+        var earlier = new TreatmentDecomposition();
+        try
+        {
+            await WriteBatchAsync([.. refusedOver.Select(i => treatments[i])], origin, editing, earlier, ct);
+        }
+        finally
+        {
+            result.TakeEarlierVersions(refusedOver, refusedOver.Select(i => treatments[i].Id).OfType<string>().ToHashSet(StringComparer.Ordinal), earlier);
+        }
+
+        return result;
+    }
+
+    /// <summary>Writes the last version of each legacy id of the batch (<see cref="Writing"/>).</summary>
+    /// <returns>The indices of the versions each written one stands for, by its own index.</returns>
+    private async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> WriteLastVersionsAsync(
+        IReadOnlyList<Treatment> treatments, WriteOrigin origin, bool editing, TreatmentDecomposition result,
+        CancellationToken ct)
+    {
         var heldBefore = result.HeldByAnother.Count;
         using var untold = UntoldGroups.Watch(origin, tellsLegacyClients: true);
 
@@ -2399,7 +2423,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
 
         var replaceable = await ReplaceableTempBasalsAsync(batch, stored, echoes, ct);
-        var invalid = await SortInvalidAsync(Writing(batch, stored, echoes, replaceable, result), batch, stored, result, ct);
+        var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, result);
+        var invalid = await SortInvalidAsync(lastVersions, batch, stored, result, ct);
         var writing = invalid.Writing;
         var devices = await ResolvePumpsAsync(writing, ct);
         var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Values, ct);
@@ -2665,7 +2690,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ct);
 
         LogHeldByAnother(result.HeldByAnother.Skip(heldBefore));
-        return result;
+        return superseded;
     }
 
     /// <summary>
@@ -3141,7 +3166,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// replaces the other: an invalid one after a valid one writes nothing, and one before it is sorted
     /// on its own, under a correlation of its own, as if sent alone first (<see cref="SortInvalidAsync"/>).
     /// </summary>
-    private List<BatchTreatment> Writing(
+    /// <returns>Those treatments, and the indices of the earlier versions each stands for, by its own index.</returns>
+    private (List<BatchTreatment> LastVersions, IReadOnlyDictionary<int, IReadOnlyList<int>> Superseded) Writing(
         IReadOnlyList<BatchTreatment> batch, StoredRows stored, IReadOnlySet<Treatment> echoes,
         IReadOnlySet<string> replaceable, TreatmentDecomposition result)
     {
@@ -3152,6 +3178,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ToHashSet(StringComparer.Ordinal);
         var last = new Dictionary<string, BatchTreatment>(StringComparer.Ordinal);
         var writing = new List<BatchTreatment>();
+        var superseded = new Dictionary<int, IReadOnlyList<int>>();
         var skipped = new SkippedTreatments();
         foreach (var treatment in batch)
         {
@@ -3201,6 +3228,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 }
 
                 writing.Add(kept with { CorrelationId = Guid.CreateVersion7() });
+                last.Remove(id);
             }
 
             if ((c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && heldByTempBasal.Contains(id))
@@ -3213,6 +3241,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
+            if (last.TryGetValue(id, out var before))
+                superseded[treatment.Index] = [.. superseded.GetValueOrDefault(before.Index, []), before.Index];
             last[id] = treatment;
             if (c.Writes<V4Models.TempBasal>())
                 heldByTempBasal.Add(id);
@@ -3224,7 +3254,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.SkippedUnsupported += skipped.Unsupported;
         result.SkippedEmptyDoses += skipped.EmptyDoses;
         result.SkippedUnreadDoses += skipped.Unread;
-        return [.. writing.Concat(last.Values).OrderBy(t => t.Index)];
+        return ([.. writing.Concat(last.Values).OrderBy(t => t.Index)], superseded);
     }
 
     /// <summary>The treatments a write leaves out because Nocturne stores nothing of them, reported once per batch.</summary>

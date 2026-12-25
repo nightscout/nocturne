@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -114,6 +115,77 @@ public class DeviceStatusClientIdIntegrationTests(ApiIntegrationTestFixture fixt
         put.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await put.Content.ReadAsStringAsync()).Should().Contain("ID mismatch");
         (await BatteriesAsync()).Should().Equal(70);
+    }
+
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v3")]
+    [InlineData("v3 array")]
+    public async Task A_status_posted_again_under_its_served_id_is_stored_once(string version)
+    {
+        var (sent, served) = await StoreAsync("text");
+        var again = Document(served, 41);
+
+        var post = await AuthenticatedClient.PostAsJsonAsync(
+            $"/api/{version[..2]}/devicestatus", version == "v3" ? (JsonNode)again : new JsonArray(again));
+
+        post.IsSuccessStatusCode.Should().BeTrue(await post.Content.ReadAsStringAsync());
+        (await BatteriesAsync()).Should().Equal(41);
+        (await V3Async(sent))!["identifier"]!.GetValue<string>().Should().Be(served);
+    }
+
+    [Fact]
+    public async Task A_deleted_status_posted_again_under_its_served_id_stays_deleted()
+    {
+        var (sent, served) = await StoreAsync("text");
+        (await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{sent}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Document(served, 41)));
+
+        (await BatteriesAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A status with no legacy id is served under its row's uuid, and an uploader may store another under that uuid.
+    /// </summary>
+    [Theory]
+    [InlineData("put")]
+    [InlineData("delete")]
+    public async Task A_write_by_a_uuid_reaches_the_status_a_read_by_it_serves(string write)
+    {
+        var at = DateTime.UtcNow.AddMinutes(-30);
+        var row = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.UploaderSnapshots.Add(new UploaderSnapshotEntity
+            {
+                Id = row, TenantId = Fixture.TenantId, Timestamp = at, Battery = 10, Device = "connector", CorrelationId = Guid.CreateVersion7(),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var other = Document(null, 70);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.UploaderSnapshots.Add(new UploaderSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at.AddMinutes(5), Battery = 70, Device = "other",
+                LegacyId = row.ToString(), CorrelationId = Guid.CreateVersion7(),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        (await V3Async(row.ToString()))!["uploader"]!["battery"]!.GetValue<int>().Should().Be(10);
+
+        other["created_at"] = at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        other["device"] = "connector";
+        other["uploader"] = new JsonObject { ["battery"] = 11 };
+        var response = write == "put"
+            ? await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{row}", other)
+            : await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{row}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await BatteriesAsync()).Should().BeEquivalentTo(write == "put" ? [70, 11] : [70]);
     }
 
     private async Task<(string Sent, string Served)> StoreAsync(string kind)

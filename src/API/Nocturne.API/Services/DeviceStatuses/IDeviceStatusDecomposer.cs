@@ -21,10 +21,20 @@ internal interface IDeviceStatusDecomposer
     /// written under.</param>
     /// <param name="origin">Write classification, as for <see cref="DecomposeBatchAsync"/>.</param>
     /// <param name="ct">Cancels the operation.</param>
+    /// <param name="anchorId">The <see cref="DeviceStatus.AnchorId"/> of the stored status, when the caller read it.
+    /// It alone then names the status.</param>
     /// <returns>The decomposition, or <see langword="null"/> when nothing is stored under
     /// <paramref name="storedId"/>.</returns>
     Task<DecompositionResult?> ReplaceAsync(
-        string storedId, DeviceStatus deviceStatus, WriteOrigin origin, CancellationToken ct = default);
+        string storedId, DeviceStatus deviceStatus, WriteOrigin origin, CancellationToken ct = default,
+        Guid? anchorId = null);
+
+    /// <summary>
+    /// Gives each of the uploaded <paramref name="statuses"/> whose id is the ObjectId a stored text id is served as
+    /// (<see cref="MongoObjectId.Coerce"/>) that stored id, so a client that sends back a status it read writes onto it.
+    /// A re-send carries the time of the status it read, so only ids stored about that time are hashed.
+    /// </summary>
+    Task SettleServedIdsAsync(IReadOnlyList<DeviceStatus> statuses, CancellationToken ct = default);
 
     /// <summary>
     /// Whether decomposing <paramref name="deviceStatus"/> stores an APS, pump or uploader snapshot,
@@ -94,8 +104,10 @@ internal interface IDeviceStatusDecomposer
     /// snapshot's uuid when it has none.</param>
     /// <param name="origin">Write classification, as for <see cref="DecomposeBatchAsync"/>.</param>
     /// <param name="ct">Cancels the operation.</param>
+    /// <param name="anchorId">As for <see cref="ReplaceAsync"/>.</param>
     /// <returns>Total number of v4 records deleted; 0 when nothing is stored under the id.</returns>
-    Task<int> DeleteStoredAsync(string storedId, WriteOrigin origin, CancellationToken ct = default);
+    Task<int> DeleteStoredAsync(
+        string storedId, WriteOrigin origin, CancellationToken ct = default, Guid? anchorId = null);
 
     /// <summary>
     /// The deleted override spans an erasure of a device status takes with it: of the spans stored under the key of

@@ -34,6 +34,9 @@ internal interface IEntryStore
     /// <returns>The <see cref="Entry"/> if found, or <c>null</c>.</returns>
     Task<Entry?> GetByIdAsync(string id, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IEntryService.GetEntryByUploadedIdAsync"/>
+    Task<Entry?> GetByUploadedIdAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// Returns the stored record <see cref="GetByIdAsync"/> projects for <paramref name="id"/>: a
     /// <see cref="SensorGlucose"/>, <see cref="MeterGlucose"/> or <see cref="Calibration"/>. An id

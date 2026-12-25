@@ -194,7 +194,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
         // A create with isValid: false is not a duplicate of the entry its id names: it deletes
         // it, when the write names it (InvalidUploads in Services/V4).
-        var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
+        var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetEntryByUploadedIdAsync(entry.Id, cancellationToken);
         var named = existingEntry is not null;
         if (!named && await IsErasedAsync(V3Collection.Entries, entry.Id, cancellationToken))
             return V3Deduplicated(entry.Id, srvModified: null);

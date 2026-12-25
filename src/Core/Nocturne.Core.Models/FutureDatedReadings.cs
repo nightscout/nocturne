@@ -13,8 +13,9 @@ namespace Nocturne.Core.Models;
 /// </para>
 /// <para>
 /// A legacy batch upload and a connector's batch drop only their refused readings and store the rest,
-/// because an uploader that is refused a whole batch sends it again and again. A legacy write of one
+/// because an uploader that is refused a whole batch sends it again and again. A legacy write or edit of one
 /// reading, and any V4 write, is refused with a 400, as V4 refuses a request with any invalid item.
+/// A legacy edit that keeps the date a reading is stored under is not refused.
 /// </para>
 /// <para>
 /// <see cref="DeviceClockSkew"/> is the narrower bound a stored reading is believed under.

@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Treatments;
@@ -43,6 +44,65 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     public IReadOnlyCollection<int> Invalidated => _invalidated;
 
     internal void Invalidate(int index) => _invalidated.Add(index);
+
+    /// <summary>
+    /// Takes in what <paramref name="earlier"/> wrote of the treatments at <paramref name="indices"/>, versions of
+    /// <paramref name="legacyIds"/> whose later version this decomposition refused. What a refused version did store of
+    /// an id is replaced by what the earlier one left of it.
+    /// </summary>
+    internal void TakeEarlierVersions(
+        IReadOnlyList<int> indices, IReadOnlySet<string> legacyIds, TreatmentDecomposition earlier)
+    {
+        var createdBefore = CreatedRecords.Select(RowOf).OfType<Guid>().ToHashSet();
+        var rewritten = earlier.StoredRecords.Select(RowOf).OfType<Guid>().ToHashSet();
+        bool IsReplaced(object record) =>
+            (RowOf(record) is { } row && rewritten.Contains(row)) || (LegacyIdOf(record) is { } id && legacyIds.Contains(id));
+        foreach (var records in new[] { CreatedRecords, UpdatedRecords, UnchangedRecords })
+            records.RemoveAll(IsReplaced);
+
+        // A row the refused version created is new to the client, whatever the earlier one then did to it.
+        bool IsNew(object record) => RowOf(record) is { } row && createdBefore.Contains(row);
+        CreatedRecords.AddRange(earlier.CreatedRecords.Concat(earlier.UpdatedRecords.Concat(earlier.UnchangedRecords).Where(IsNew)));
+        UpdatedRecords.AddRange(earlier.UpdatedRecords.Where(r => !IsNew(r)));
+        UnchangedRecords.AddRange(earlier.UnchangedRecords.Where(r => !IsNew(r)));
+
+        foreach (var (span, owner) in earlier.SpanOwners)
+            SpanOwners[span] = owner;
+        foreach (var (record, owner) in earlier.RecordOwners)
+            RecordOwners[record] = owner;
+        HeldByAnother.AddRange(earlier.HeldByAnother);
+        SkippedDeleted += earlier.SkippedDeleted;
+        SkippedUnsupported += earlier.SkippedUnsupported;
+        SkippedEmptyDoses += earlier.SkippedEmptyDoses;
+        SkippedUnreadDoses += earlier.SkippedUnreadDoses;
+
+        if (earlier.Groups.Count == indices.Count)
+        {
+            Guid[] groups = [.. Groups];
+            for (var i = 0; i < indices.Count; i++)
+                groups[indices[i]] = earlier.Groups[i];
+            Begin(groups);
+        }
+
+        foreach (var (index, refusal) in earlier._rejected)
+            Reject(indices[index], refusal);
+        _wroteNothing.UnionWith(earlier._wroteNothing.Select(i => indices[i]));
+        _invalidated.UnionWith(earlier._invalidated.Select(i => indices[i]));
+    }
+
+    private static Guid? RowOf(object record) => record switch
+    {
+        IV4Record v4 => v4.Id,
+        StateSpan span => span.RecordId,
+        _ => null,
+    };
+
+    private static string? LegacyIdOf(object record) => record switch
+    {
+        IV4Record v4 => v4.LegacyId,
+        StateSpan span => span.OriginalId,
+        _ => null,
+    };
 
     /// <summary>
     /// The batch indices of the treatments that leave a record stored, as <see cref="Of"/> reports them:
