@@ -163,6 +163,7 @@ public class MyLifeUnreadableAnswerTests
     [Fact]
     public async Task A_month_that_ends_where_the_range_of_a_person_starts_is_passed_over()
     {
+        _store.Watermark = InNovember;
         _mylife.Answers[October] = Body("not a ZIP file", Events);
 
         var result = await RangeAsync(StartOfNovember);
@@ -176,6 +177,7 @@ public class MyLifeUnreadableAnswerTests
     [Fact]
     public async Task A_month_that_the_range_of_a_person_starts_in_is_not_passed_over()
     {
+        _store.Watermark = InNovember;
         _mylife.Answers[October] = Body("not a ZIP file", Events);
 
         var result = await RangeAsync(StartOfNovember.AddMilliseconds(-1));
@@ -184,13 +186,17 @@ public class MyLifeUnreadableAnswerTests
         StoredBoluses().Should().BeEmpty();
     }
 
-    /// <summary>An open-ended request reads from the resume point, which can be before the start a person gave.</summary>
-    [Fact]
-    public async Task A_month_between_the_resume_point_and_the_start_of_a_person_is_passed_over()
+    /// <summary>A sync reads from the resume point, which can be before the start a person gave.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_month_between_the_resume_point_and_the_start_of_a_person_is_passed_over(bool range)
     {
         _mylife.Answers[October] = Body("not a ZIP file", Events);
 
-        var result = await RunAsync(new SyncRequest { From = StartOfNovember });
+        var result = range
+            ? await RangeAsync(StartOfNovember)
+            : await RunAsync(new SyncRequest { From = StartOfNovember });
 
         ShouldReportAnUnreadableAnswer(result, $"month {October}");
         StoredBoluses().Should().Equal(InSeptember, InNovember);

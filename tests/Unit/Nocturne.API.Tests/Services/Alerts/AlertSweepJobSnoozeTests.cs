@@ -776,4 +776,50 @@ public class AlertSweepJobSnoozeTests
         _updates.Should().NotContain(u => u.Id == failing.InstanceId, "a resume that fails leaves the snooze lapsed for the next run");
         ShouldBeCleared(next);
     }
+
+    /// <summary>
+    /// The rise is judged on the primary CGM alone while it sends: another CGM's lower readings between its own would
+    /// read as a fall.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LowSnooze_ARiseOfThePrimaryCgm_IsNotHiddenByAnother(bool named)
+    {
+        var (dexcom, libre) = (Guid.NewGuid(), Guid.NewGuid());
+        FiveMinuteReadings(58, 60, 65, ageMinutes: 2);
+        _readings.ForEach(r => r.PatientDeviceId = dexcom);
+        var primary = _readings[^1];
+        SensorGlucose[] others = [Reading(6, 64), Reading(1, 50, trendRate: -3)];
+        foreach (var other in others)
+            other.PatientDeviceId = libre;
+        _readings.AddRange(others);
+        if (named)
+            _canonical.Setup(c => c.GetPrimaryAsync(Now, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+        var instance = Instance(SmartOn);
+
+        await SweepAsync(instance);
+
+        if (named) ShouldBeExtended(instance);
+        else ShouldBeCleared(instance);
+    }
+
+    /// <summary>Another app's copies can be the ones shown, so every reading of the primary CGM's own is hidden.</summary>
+    [NativeFact]
+    public async Task LowSnooze_ARiseOfAPrimaryCgmWhoseCopiesAreHidden_IsExtended()
+    {
+        FiveMinuteReadings(58, 60, 65, ageMinutes: 3);
+        var hidden = _readings;
+        hidden.ForEach(r => r.PatientDeviceId = Tenant);
+        var newest = hidden[^1];
+        _canonical.Setup(c => c.GetPrimaryAsync(Now, It.IsAny<CancellationToken>())).ReturnsAsync(newest);
+        _canonical.Setup(c => c.GetStreamSeriesAsync(newest, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. hidden.Select(r => (r, (Guid?)null))]);
+        _readings = [Reading(1, 50)];
+        var instance = Instance(SmartOn);
+
+        await SweepAsync(instance);
+
+        ShouldBeExtended(instance);
+    }
 }

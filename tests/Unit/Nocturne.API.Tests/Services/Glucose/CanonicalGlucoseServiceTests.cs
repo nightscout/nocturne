@@ -17,6 +17,7 @@ public class CanonicalGlucoseServiceTests
 {
     private readonly Mock<ISensorGlucoseRepository> _sgRepo = new();
     private readonly Mock<IDemoModeService> _demoMode = new();
+    private readonly Mock<IPrimaryCgm> _primaryCgm = new();
 
     private static readonly DateTime Now = new(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(Now));
@@ -25,7 +26,7 @@ public class CanonicalGlucoseServiceTests
     {
         _demoMode.Setup(d => d.IsEnabled).Returns(demoMode);
         var tenant = new SettableTenantAccessor(new TenantContext(Guid.NewGuid(), "t", "T", true, demoTenant));
-        return new CanonicalGlucoseService(_sgRepo.Object, new DemoReadScope(_demoMode.Object, tenant), _time);
+        return new CanonicalGlucoseService(_sgRepo.Object, new DemoReadScope(_demoMode.Object, tenant), _primaryCgm.Object, _time);
     }
 
     private static SensorGlucose Reading(double minutesAgo, double mgdl = 120) => new()
@@ -226,4 +227,27 @@ public class CanonicalGlucoseServiceTests
                         || (r.Timestamp == afterTimestamp && r.Id.CompareTo(afterId!.Value) < 0))
                     .OrderByDescending(r => r.Timestamp).ThenByDescending(r => r.Id)
                     .Take(limit).ToList());
+
+    [Fact]
+    public async Task GetPrimaryAsync_WithNoPrimaryInUse_ReadsNothing()
+    {
+        (await CreateSut().GetPrimaryAsync(Now)).Should().BeNull();
+
+        _sgRepo.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, DataSources.DemoService)]
+    public async Task GetPrimaryAsync_ReadsTheNamedDevicesNewestValueOfTheLastTwelveMinutes(bool demoMode, string? source)
+    {
+        var primary = Guid.NewGuid();
+        var reading = Reading(11);
+        _primaryCgm.Setup(p => p.InUseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+        _sgRepo.Setup(r => r.GetLatestUsableOfDeviceAsync(
+                primary, Now.AddMinutes(-12), Now.AddMinutes(5), source, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reading);
+
+        (await CreateSut(demoMode).GetPrimaryAsync(Now)).Should().BeSameAs(reading);
+    }
 }

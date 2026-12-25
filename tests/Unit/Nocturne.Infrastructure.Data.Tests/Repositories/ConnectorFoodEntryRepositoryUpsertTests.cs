@@ -321,6 +321,101 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         (await _context.ConnectorFoodEntries.CountAsync()).Should().Be(0);
     }
 
+    private static ConnectorFoodEntryImport Unmeasured(string entryId = "entry-1")
+    {
+        var import = Import("soup", entryId);
+        (import.Carbs, import.Protein, import.Fat, import.Energy) = (null, null, null, null);
+        import.Food!.Carbs = null;
+        return import;
+    }
+
+    [Fact]
+    public async Task AFoodWithNoCarbsValue_IsStoredByNameWithNothingKnown_AndIsNotInTheFoodList()
+    {
+        var upsert = await _repository.UpsertAsync([Unmeasured()]);
+
+        (await _context.Foods.IgnoreQueryFilters().AnyAsync()).Should().BeFalse("the food list serves carbs as a number");
+        var stored = await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync();
+        (stored.FoodName, stored.FoodId, stored.ExternalFoodId).Should().Be(("soup", null, "food-1"));
+        (stored.Carbs, stored.Protein, stored.Fat, stored.Energy).Should().Be((null, null, null, null));
+        var entry = upsert.Entries.Should().ContainSingle().Subject;
+        (entry.FoodName, entry.Carbs, entry.Protein, entry.Fat, entry.Energy).Should().Be(("soup", null, null, null, null));
+    }
+
+    [Fact]
+    public async Task AZeroIsStoredAsZero()
+    {
+        var import = Import();
+        (import.Carbs, import.Protein, import.Fat, import.Energy) = (0, 0, 0, 0);
+        import.Food!.Carbs = 0;
+
+        var entry = (await _repository.UpsertAsync([import])).Entries.Single();
+
+        (entry.Carbs, entry.Protein, entry.Fat, entry.Energy).Should().Be((0m, 0m, 0m, 0m));
+        (await _context.Foods.AsNoTracking().SingleAsync()).Carbs.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AFoodWithNoCarbsValue_KeepsWhatTheFoodListHoldsAndIsLinkedToIt()
+    {
+        await _repository.UpsertAsync([Import("apple")]);
+
+        await _repository.UpsertAsync([Unmeasured("entry-2")]);
+
+        var food = await _context.Foods.AsNoTracking().SingleAsync();
+        (food.Name, food.Carbs).Should().Be(("apple", 10));
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "entry-2"))
+            .FoodId.Should().Be(food.Id);
+    }
+
+    [Fact]
+    public async Task ANutrientTheSourceLeavesOut_KeepsTheOneTheFoodListHolds()
+    {
+        var first = Import();
+        (first.Food!.Protein, first.Food.Fat, first.Food.Energy) = (3, 4, 5);
+        await _repository.UpsertAsync([first]);
+
+        await _repository.UpsertAsync([Import()]);
+
+        var food = await _context.Foods.AsNoTracking().SingleAsync();
+        (food.Protein, food.Fat, food.Energy).Should().Be((3, 4, 5));
+    }
+
+    [Fact]
+    public async Task CarbsThatBecomeKnown_UpdateTheEntryAndAreMatchedAgain()
+    {
+        var id = (await _repository.UpsertAsync([Unmeasured()])).Entries.Single().Id;
+        (await _repository.UpsertAsync([Unmeasured()])).EntriesToMatch.Should().BeEmpty("nothing changed");
+
+        var upsert = await _repository.UpsertAsync([Import("soup")]);
+
+        var stored = await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync();
+        (stored.Id, stored.Carbs).Should().Be((id, 10m));
+        stored.FoodId.Should().Be((await _context.Foods.AsNoTracking().SingleAsync()).Id);
+        upsert.EntriesToMatch.Should().Equal(id);
+    }
+
+    [Fact]
+    public async Task CarbsThatBecomeKnownOnAnEntrySomebodyResolved_AreNotMatchedAgain()
+    {
+        await _repository.UpsertAsync([Unmeasured()]);
+        (await _context.ConnectorFoodEntries.SingleAsync()).Status = ConnectorFoodEntryStatus.Standalone;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        (await _repository.UpsertAsync([Import("soup")])).EntriesToMatch.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnImportThatLeavesOutTheFood_KeepsTheStoredName()
+    {
+        await _repository.UpsertAsync([Unmeasured()]);
+        var unnamed = Unmeasured();
+        unnamed.Food = null;
+
+        (await _repository.UpsertAsync([unnamed])).Entries.Single().FoodName.Should().Be("soup");
+    }
+
     private sealed class FailingSaveInterceptor : SaveChangesInterceptor
     {
         /// <summary>Refuses a save that inserts an entry, so a food saved before it would survive.</summary>

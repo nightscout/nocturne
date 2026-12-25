@@ -100,7 +100,7 @@
   {:else if searchError}
     <div class="space-y-3">
       <p class="text-sm text-destructive" role="alert">{searchError}</p>
-      <Button variant="outline" size="touch-sm" onclick={runSearch}>Try again</Button>
+      <Button variant="outline" size="sm" onclick={runSearch}>Try again</Button>
     </div>
   {:else if search && selected}
     <div class="space-y-1" aria-busy={searching}>
@@ -154,7 +154,7 @@
               <li>
                 <Button
                   variant={index === selectedIndex ? "secondary" : "outline"}
-                  size="touch-sm"
+                  size="sm"
                   aria-pressed={index === selectedIndex}
                   onclick={() => (selectedIndex = index)}
                 >

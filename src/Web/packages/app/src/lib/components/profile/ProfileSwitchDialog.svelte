@@ -22,9 +22,10 @@
   interface Props {
     open: boolean;
     profileName: string;
+    displayName: string;
   }
 
-  let { open = $bindable(false), profileName }: Props = $props();
+  let { open = $bindable(false), profileName, displayName }: Props = $props();
 
   let percentage = $state(100);
   let timeshiftHours = $state(0);
@@ -102,7 +103,7 @@
 >
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>Switch to {profileName}</Dialog.Title>
+      <Dialog.Title>Switch to {displayName}</Dialog.Title>
       <Dialog.Description>
         Starts now. Scales the profile by a percentage and shifts its schedule by whole hours.
       </Dialog.Description>

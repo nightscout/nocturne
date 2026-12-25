@@ -103,6 +103,13 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
     ) => _entries.GetStoredEntriesAsync(connectorSource, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ConnectorFoodEntry>> GetByExternalIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetBySourceExternalIdsAsync(connectorSource, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<string>> FindMissingAsync(
         string connectorSource,
         DateTimeOffset from,
@@ -146,5 +153,25 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             source);
 
         return removed.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> PurgeSourceAsync(
+        string? userId, string connectorSource, bool keepOut, CancellationToken cancellationToken = default)
+    {
+        var purge = await _entries.PurgeSourceAsync(connectorSource, keepOut, cancellationToken);
+        if (purge.Pending.Count > 0 && !string.IsNullOrEmpty(userId))
+        {
+            try
+            {
+                await _mealMatchingService.WithdrawSuggestionsAsync(userId, purge.Pending, cancellationToken);
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                _logger.LogWarning(ex, "Failed to archive the match notifications of the deleted food entries");
+            }
+        }
+
+        return purge.Count;
     }
 }
