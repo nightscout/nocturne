@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Entries;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
@@ -131,7 +132,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             foreach (var table in LegacyTreatmentTables.MealTables)
             {
                 rows.AddRange(await LegacyTreatmentTables.GuardedAsync(
-                    table, _logger, () => table.LiveByCorrelationBeforeAsync(db, correlations, range.From, start, ct), []));
+                    table, _logger, () => table.InWindowByCorrelationAsync(
+                        db, correlations, range.From, start.AddMicroseconds(-1), includeDeleted: false, ct), []));
             }
         }
 
@@ -1010,6 +1012,85 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             count += await table.CountAsync(_repositories, db, from, to, _logger, ct);
 
         return count;
+    }
+
+    /// <summary>The records of one table a page of <see cref="CountMatchingTreatmentsAsync"/> reads.</summary>
+    internal int CountPageSize { get; set; } = FindFilteredFetch.CountPageSize;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The window is cut into slices of whole milliseconds, newest first. A table that fills its page has more rows
+    /// before the oldest it read, so the slice starts after that one, and the tables read after it read no further
+    /// back. A meal is counted in the slice of its bolus, whatever slice its carbs are in
+    /// (<see cref="AssembleSliceAsync"/>).
+    /// </remarks>
+    public async Task<long> CountMatchingTreatmentsAsync(
+        DateTime? from, DateTime? to, bool includeDeleted, Func<Treatment, bool> matches, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var count = 0L;
+        var end = to;
+        var limit = CountPageSize;
+
+        while (true)
+        {
+            long? cut = null;
+            var rows = new List<FetchedRecord>();
+            foreach (var table in LegacyTreatmentTables.All)
+            {
+                var start = cut is { } before ? (before + 1).ToUtcDateTime() : from;
+                var read = await FetchSafe(table, t => t.InRangeAsync(
+                    _repositories, db, new LegacyTreatmentRange(start, end, limit, Descending: true, includeDeleted), ct));
+                rows.AddRange(read);
+                if (read.Count >= limit)
+                    cut = read.Min(row => StartOf(row).ToMills());
+            }
+
+            if (cut is { } last)
+            {
+                rows.RemoveAll(row => StartOf(row).ToMills() <= last);
+                if (rows.Count == 0)
+                {
+                    limit *= 2;
+                    continue;
+                }
+            }
+
+            var treatments = await AssembleSliceAsync(db, rows, from, to, includeDeleted, ct);
+            count += treatments.LongCount(t => !(t.Mills <= cut) && !(t.Mills > end?.ToMills()) && matches(t));
+
+            if (cut is not { } next)
+                return count;
+            end = TimeBounds.Earlier(FindFilteredFetch.LastInstantOf(next), to);
+            limit = CountPageSize;
+        }
+    }
+
+    /// <summary>
+    /// The treatments of one slice of a window, <paramref name="rows"/>, as a read of the whole window serves them:
+    /// with the bolus and the carbs of each of their correlations that are in the window but not in the slice. A
+    /// treatment that starts outside the slice comes with them, for the caller to leave out.
+    /// </summary>
+    private async Task<List<Treatment>> AssembleSliceAsync(
+        NocturneDbContext db, List<FetchedRecord> rows, DateTime? from, DateTime? to, bool includeDeleted, CancellationToken ct)
+    {
+        var correlations = rows
+            .Where(r => r.Record is Bolus or CarbIntake or BolusCalculation)
+            .Select(r => ((IV4Record)r.Record).CorrelationId)
+            .OfType<Guid>()
+            .ToHashSet();
+        if (correlations.Count > 0)
+        {
+            var seen = rows.Select(RecordId).ToHashSet();
+            foreach (var table in LegacyTreatmentTables.MealTables)
+            {
+                var correlated = await LegacyTreatmentTables.GuardedAsync(
+                    table, _logger, () => table.InWindowByCorrelationAsync(db, correlations, from, to, includeDeleted, ct), []);
+                rows.AddRange(correlated.Where(row => seen.Add(RecordId(row))));
+            }
+        }
+
+        return await AssembleAsync(db, rows, ct);
     }
 
     private static IQueryable<StateSpanEntity> MatchingId(IQueryable<StateSpanEntity> rows, string id) =>

@@ -150,4 +150,16 @@ internal interface IV4ToLegacyProjectionService
         DateTime? to,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// How many of the treatments <see cref="GetProjectedTreatmentsAsync"/> serves over the window
+    /// <paramref name="matches"/> passes, however many there are, with one page of them in memory at a time.
+    /// </summary>
+    Task<long> CountMatchingTreatmentsAsync(
+        DateTime? from,
+        DateTime? to,
+        bool includeDeleted,
+        Func<Treatment, bool> matches,
+        CancellationToken ct = default
+    );
 }

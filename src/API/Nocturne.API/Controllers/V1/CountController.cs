@@ -63,7 +63,7 @@ public class CountController : ControllerBase
     /// <param name="profileProjectionService">Service for profile projection and counting.</param>
     /// <param name="foodRepository">Repository for food records.</param>
     /// <param name="activityService">Service for activity operations.</param>
-    /// <param name="timeProvider">Clock for the legacy default treatment find window.</param>
+    /// <param name="timeProvider">Clock for the legacy default find window.</param>
     /// <param name="logger">Logger instance.</param>
     public CountController(
         IEntryService entryService,
@@ -104,8 +104,6 @@ public class CountController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        find = LegacyFindQueryString.Resolve(HttpContext?.Request, find);
-
         _logger.LogDebug(
             "Count entries endpoint requested with find: {Find}, type: {Type} from {RemoteIpAddress}",
             find,
@@ -113,7 +111,7 @@ public class CountController : ControllerBase
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        var count = await _entryService.CountEntriesAsync(find, type, cancellationToken);
+        var count = await CountEntriesAsync(find, type, cancellationToken);
 
         _logger.LogDebug("Found {Count} entries matching criteria", count);
         return LegacyCountResult.For(count);
@@ -135,16 +133,13 @@ public class CountController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        find = LegacyFindQueryString.Resolve(HttpContext?.Request, find);
-
         _logger.LogDebug(
             "Count treatments endpoint requested with find: {Find} from {RemoteIpAddress}",
             find,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        var count = await _treatmentService.CountTreatmentsAsync(
-            LegacyFindDateWindow.Apply(find, _timeProvider.GetUtcNow()), cancellationToken);
+        var count = await CountTreatmentsAsync(find, cancellationToken);
 
         _logger.LogDebug("Found {Count} treatments matching criteria", count);
         return LegacyCountResult.For(count);
@@ -166,17 +161,13 @@ public class CountController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        find = LegacyFindQueryString.Resolve(HttpContext?.Request, find);
-
         _logger.LogDebug(
             "Count device status endpoint requested with find: {Find} from {RemoteIpAddress}",
             find,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        var count = await _deviceStatuses.CountDeviceStatusesAsync(
-            FindQuery.ParseDeviceStatus(LegacyFindDateWindow.Apply(find, _timeProvider.GetUtcNow())),
-            cancellationToken);
+        var count = await CountDeviceStatusesAsync(find, cancellationToken);
 
         _logger.LogDebug("Found {Count} device status entries matching criteria", count);
         return LegacyCountResult.For(count);
@@ -291,23 +282,13 @@ public class CountController : ControllerBase
         switch (storage.ToLowerInvariant())
         {
             case "entries":
-                count = await _entryService.CountEntriesAsync(
-                    LegacyFindQueryString.Resolve(HttpContext?.Request, find),
-                    type,
-                    cancellationToken
-                );
+                count = await CountEntriesAsync(find, type, cancellationToken);
                 break;
             case "treatments":
-                count = await _treatmentService.CountTreatmentsAsync(
-                    LegacyFindDateWindow.Apply(
-                        LegacyFindQueryString.Resolve(HttpContext?.Request, find), _timeProvider.GetUtcNow()),
-                    cancellationToken);
+                count = await CountTreatmentsAsync(find, cancellationToken);
                 break;
             case "devicestatus":
-                count = await _deviceStatuses.CountDeviceStatusesAsync(
-                    FindQuery.ParseDeviceStatus(LegacyFindDateWindow.Apply(
-                        LegacyFindQueryString.Resolve(HttpContext?.Request, find), _timeProvider.GetUtcNow())),
-                    cancellationToken);
+                count = await CountDeviceStatusesAsync(find, cancellationToken);
                 break;
             case "profile":
                 count = await _profileProjectionService.CountProfilesAsync(find, cancellationToken);
@@ -341,6 +322,24 @@ public class CountController : ControllerBase
         _logger.LogDebug("Found {Count} {Storage} records matching criteria", count, storage);
         return LegacyCountResult.For(count);
     }
+
+    private Task<long> CountEntriesAsync(string? find, string? type, CancellationToken ct) =>
+        _entryService.CountEntriesAsync(Windowed(find, "date"), type, ct);
+
+    private Task<long> CountTreatmentsAsync(string? find, CancellationToken ct) =>
+        _treatmentService.CountTreatmentsAsync(Windowed(find, "created_at"), ct);
+
+    private Task<long> CountDeviceStatusesAsync(string? find, CancellationToken ct) =>
+        _deviceStatuses.CountDeviceStatusesAsync(FindQuery.ParseDeviceStatus(Windowed(find, "created_at")), ct);
+
+    /// <summary>
+    /// The request's find over the last four days, unless it names a date or an id. Nightscout's
+    /// <c>aggregate.js</c> windows every count, one with no find included.
+    /// </summary>
+    private string? Windowed(string? find, string dateField) =>
+        LegacyFindDateWindow.Apply(
+            LegacyFindQueryString.Resolve(HttpContext?.Request, find), _timeProvider.GetUtcNow(), dateField,
+            windowUnfiltered: true);
 }
 
 /// <summary>

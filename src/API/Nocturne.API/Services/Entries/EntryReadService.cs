@@ -49,6 +49,9 @@ internal class EntryReadService : IEntryStore
     /// </summary>
     private const int MaxFilterFetch = 100_000;
 
+    /// <summary>The records of one type a page of a field-filtered count reads.</summary>
+    internal int CountPageSize { get; set; } = FindFilteredFetch.CountPageSize;
+
     /// <summary>
     /// Widest time span one batch duplicate query may cover, whatever the batch asks for.
     /// </summary>
@@ -406,13 +409,10 @@ internal class EntryReadService : IEntryStore
 
         if (findQuery.HasFieldFiltersExcept("type"))
         {
-            // Field filters only exist on the projected shape; count matches within the
-            // (bounded) window instead of delegating to per-repo counts.
-            var (source, excludeDemo) = ResolveDemoFilter();
-            var page = await QueryByTypeAsync(
-                effectiveType, from, to, source, excludeDemo, MaxFilterFetch, 0, descending: true, ReadSortField.Time,
-                findQuery.ReadsDeleted, ct);
-            return page.Count(findQuery.Matches);
+            var count = await CountMatchingAsync(findQuery, effectiveType, from, to, ct);
+            if (findQuery.HasAbandonedRegex)
+                _logger.LogWarning("A find $regex ran out of its time budget; the entry count may be too low");
+            return count;
         }
 
         return effectiveType switch
@@ -423,6 +423,39 @@ internal class EntryReadService : IEntryStore
             null or "" => await CountAllTypesAsync(from, to, ct),
             _ => 0,
         };
+    }
+
+    /// <summary>
+    /// Counts by the projected entry, the only shape field filters can be tested on. Each type is paged apart,
+    /// because the page of a merge is cut anew for every bound.
+    /// </summary>
+    private async Task<long> CountMatchingAsync(
+        FindQuery find, string? type, DateTime? from, DateTime? to, CancellationToken ct)
+    {
+        var (source, excludeDemo) = ResolveDemoFilter();
+        var every = string.IsNullOrEmpty(type);
+        var count = 0L;
+
+        if (every || type == "sgv")
+            count += await CountPagesAsync((bound, limit) => ReadCanonicalSgvAsync(
+                from, bound, source, excludeDemo, limit, 0, descending: true, ReadSortField.Time, find.ReadsDeleted, ct));
+        if (every || type == "mbg")
+            count += await CountPagesAsync((bound, limit) => ReadMbgAsync(
+                from, bound, source, limit, 0, descending: true, find.ReadsDeleted, ct));
+        if (every || type == "cal")
+            count += await CountPagesAsync((bound, limit) => ReadCalAsync(
+                from, bound, source, limit, 0, descending: true, find.ReadsDeleted, ct));
+
+        return count;
+
+        Task<long> CountPagesAsync<T>(Func<DateTime?, int, Task<IReadOnlyList<HistoryRecord<T>>>> fetchNewest)
+            where T : IV4Record =>
+            FindFilteredFetch.CountAsync(
+                fetchNewest,
+                row => row.Record.Timestamp.ToMills(),
+                row => !(excludeDemo && DataSources.IsEphemeral(row.Record.DataSource)) && find.Matches(ToEntry(row)),
+                to,
+                CountPageSize);
     }
 
     private async Task<long> CountAllTypesAsync(DateTime? from, DateTime? to, CancellationToken ct)
