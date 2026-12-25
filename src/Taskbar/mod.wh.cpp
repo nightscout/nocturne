@@ -215,7 +215,8 @@ struct GlucoseSnapshot {
     double current = 0; std::wstring pastRange; std::wstring trend; double delta = 0; bool hasDelta = false;
     std::vector<GPoint> readings, predicted;
     bool predictedIsEstimate = false; // the forecast starts from a reading past the sensor's range
-    double currentMills = 0;          // current.mills, or serverMills with no current reading; drives staleness
+    double currentMills = 0;          // current.mills (latest reading time), drives staleness
+    double answeredMills = 0;         // serverMills: the age of a card with no current reading
     double staleAfterMills = 0;       // the server's stale age; 0 when the summary has none
     double iob = 0, cob = 0;          // loop status (units / grams)
     bool hasIob = false, hasCob = false;
@@ -528,8 +529,7 @@ static GlucoseSnapshot ReadOneGlucoseFile(const std::wstring& path) {
         if (auto* p = cur->get("mills"); p && p->isNum()) s.currentMills = p->num;
         if (!s.hasCurrent) { s.trend.clear(); s.pastRange.clear(); s.hasDelta = false; }
     }
-    // Without a reading the card is as old as the answer, so an alarm in a fresh one still pulses.
-    if (auto* p = d.get("serverMills"); p && p->isNum() && s.currentMills <= 0) s.currentMills = p->num;
+    if (auto* p = d.get("serverMills"); p && p->isNum()) s.answeredMills = p->num;
 
     if (auto* a = d.get("alarm"); a && a->type == JsonValue::Obj) {
         s.hasAlarmField = true;
@@ -584,7 +584,11 @@ static GlucoseSnapshot ReadGlucose() {
     bool haveBest = false;
     for (const auto& path : g_settings.dataPaths) {
         GlucoseSnapshot s = ReadOneGlucoseFile(path);
-        if (!s.ok) continue;
+        if (!s.ok) {
+            // With no reading anywhere, an active alarm still pulses.
+            if (!haveBest && s.alarmActive && s.answeredMills > best.answeredMills) best = std::move(s);
+            continue;
+        }
         if (!haveBest || SnapshotFreshness(s) > SnapshotFreshness(best)) {
             best = std::move(s);
             haveBest = true;
@@ -940,7 +944,8 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
         // Position is owned by the shared TaskbarHost; the tile only sizes to its content.
 
         // Dim the whole card when the latest reading is old or unread.
-        double ageMs = s.currentMills > 0 ? (double)NowMsEpoch() - s.currentMills : 1e18;
+        double asOfMs = s.currentMills > 0 ? s.currentMills : s.answeredMills;
+        double ageMs = asOfMs > 0 ? (double)NowMsEpoch() - asOfMs : 1e18;
         bool stale = !s.ok || ageMs > StaleAfterMs(s);
         root.Opacity(stale ? 0.45 : 1.0);
 
@@ -999,7 +1004,8 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
                 band.Visibility(Visibility::Collapsed);
             if (auto dot = root.FindName(L"CurrentDot").try_as<Shapes::Ellipse>())
                 dot.Visibility(Visibility::Collapsed);
-            UpdateAlertBorder(root, false, g_settings.colorLow);
+            bool pulse = g_settings.pulseOutOfRange && s.alarmActive && ageMs <= StaleAfterMs(s);
+            UpdateAlertBorder(root, pulse, s.alarmLow ? g_settings.colorLow : g_settings.colorHigh);
             return;
         }
 

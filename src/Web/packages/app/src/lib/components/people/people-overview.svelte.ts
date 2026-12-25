@@ -74,6 +74,9 @@ export function followPeople(
     if (servedAt && servedAt !== held) readServerClock(servedAt, asked);
   }
   $effect(() => {
+    if (query?.error) firstAsked = undefined;
+  });
+  $effect(() => {
     const servedAt = query?.current?.serverMills;
     if (!servedAt || serverClockKnown() || dating) return;
     untrack(() => {

@@ -57,14 +57,10 @@ async function answer(index: number, serverMills: number) {
   await settle();
 }
 
-async function follow() {
+async function follow(read: Parameters<typeof followPeople>[0] = () => everyone) {
   roots.push(
     $effect.root(() => {
-      const people = followPeople(
-        () => everyone,
-        () => {},
-        OverviewRuleSet.Fixed
-      );
+      const people = followPeople(read, () => {}, OverviewRuleSet.Fixed);
       $effect(() => void people.query?.current);
     })
   );
@@ -131,6 +127,22 @@ describe("the server's clock on the People pages", () => {
 
     opened[2].fail();
     await settle();
+
+    expect(Math.abs(ahead())).toBeLessThan(1_000);
+  });
+
+  it("dates the answer to a new filter from its own ask when the first read failed", async () => {
+    let search = $state("");
+    await follow(() => ({ ...everyone, query: { ...EMPTY_QUERY, search } }));
+    opened[0].fail();
+    await settle();
+    await vi.advanceTimersByTimeAsync(PERSON_POLL_MS / 2);
+
+    search = "ann";
+    flushSync();
+    await settle();
+    expect(opened).toHaveLength(2);
+    await answer(1, Date.now());
 
     expect(Math.abs(ahead())).toBeLessThan(1_000);
   });
