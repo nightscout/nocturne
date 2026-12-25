@@ -150,8 +150,8 @@ public class AlarmHub : TenantAwareHub
     /// <param name="group">Alarm group to acknowledge</param>
     /// <param name="silenceTime">Time to silence alarm in milliseconds</param>
     /// <param name="subscriber">Who the bridge acknowledges for, from the subscriber's admission.</param>
-    [HubScope(Scope.AlertsAcknowledge)]
     /// <exception cref="HubException">The bridge named no subscriber.</exception>
+    [HubScope(Scope.AlertsAcknowledge)]
     public Task AckFor(int level, string? group, int silenceTime, AlarmAckSubscriber? subscriber)
     {
         if (HubAuthorizationState.Resolve(Context) is { IsInfrastructure: true })

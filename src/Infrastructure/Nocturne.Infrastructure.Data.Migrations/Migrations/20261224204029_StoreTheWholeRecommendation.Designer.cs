@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261224223504_AddPatientDeviceIsPrimary")]
-    partial class AddPatientDeviceIsPrimary
+    [Migration("20261224204029_StoreTheWholeRecommendation")]
+    partial class StoreTheWholeRecommendation
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -11180,12 +11180,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("IsCurrent")
                         .HasColumnType("boolean")
                         .HasColumnName("is_current");
-
-                    b.Property<bool>("IsPrimary")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("is_primary");
 
                     b.Property<string>("Manufacturer")
                         .IsRequired()

@@ -30,6 +30,7 @@ public class AlertReplayServiceLeafLogTests
 {
     private static readonly RuleScopeClassifier ScopeClassifier = new(NullLogger<RuleScopeClassifier>.Instance);
     private readonly Mock<IAlertRepository> _alertRepository = new();
+    private readonly Mock<IAlertRuleRepository> _ruleRepository = new();
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
     private readonly Mock<ISensorGlucoseRepository> _glucoseRepository = new();
@@ -51,6 +52,8 @@ public class AlertReplayServiceLeafLogTests
 
     public AlertReplayServiceLeafLogTests()
     {
+        _ruleRepository.Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
         _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
         _glucoseRepository
             .Setup(r => r.GetHiddenAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(),
@@ -96,7 +99,7 @@ public class AlertReplayServiceLeafLogTests
             NullLogger<SensorContextEnricher>.Instance);
 
         _sut = new AlertReplayService(
-            _alertRepository.Object,
+            _alertRepository.Object, _ruleRepository.Object,
             _dndWindows.Object,
             _glucoseRepository.Object,
             enricher,

@@ -427,6 +427,7 @@ public class ClockFacesControllerTests
 
         dtos.Should().ContainSingle();
         dtos[0].Mills.Should().Be(newest.Mills);
+        dtos[0].ServerMills.Should().Be(_time.GetUtcNow().ToUnixTimeMilliseconds());
         dtos[0].Mgdl.Should().Be(120);
         dtos[0].Direction.Should().Be("Flat");
         dtos[0].Delta.Should().Be(3);

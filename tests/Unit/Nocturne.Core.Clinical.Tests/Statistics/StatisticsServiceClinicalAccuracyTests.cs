@@ -79,7 +79,7 @@ public class StatisticsServiceClinicalAccuracyTests
 
     #endregion
 
-    #region GRI (Glycemic Risk Index) Tests
+    #region GRI (Glycemia Risk Index) Tests
 
     /// <summary>
     /// GRI formula: (3.0 × Hypo) + (1.6 × Hyper), where Hypo = VLow% + (0.8 × Low%)

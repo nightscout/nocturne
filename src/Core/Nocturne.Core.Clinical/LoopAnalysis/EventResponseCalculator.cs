@@ -316,7 +316,7 @@ public static class EventResponseCalculator
     {
         public double? StartGlucose(EventAnchor anchor) => EventEpisode.StartGlucoseOf(anchor, series);
 
-        public double? Iob(EventAnchor anchor) => series.IobAt(anchor.Mills);
+        public double? Iob(EventAnchor anchor) => series.IobBefore(anchor.Mills);
 
         /// <summary>
         /// Minutes from the last carb entry strictly before the anchor; null where none was loaded,

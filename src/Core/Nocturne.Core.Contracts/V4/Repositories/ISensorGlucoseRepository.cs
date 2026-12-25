@@ -92,6 +92,14 @@ public interface ISensorGlucoseRepository
     /// <summary>When each reading <see cref="CountTrustedAsync"/> counts was taken, in no order.</summary>
     Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
+    /// <summary>
+    /// When each reading of <paramref name="source"/> in [<paramref name="from"/>, <paramref name="to"/>] was taken, in
+    /// no order. Those a person deleted count, so that a copy of one is not stored in its place; those the system
+    /// deleted do not.
+    /// </summary>
+    Task<IReadOnlyList<DateTime>> GetHeldTimesAsync(
+        string source, DateTime from, DateTime to, CancellationToken ct = default);
+
     Task<int> IV4Repository<SensorGlucose>.CountAsync(
         DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)
         => CountAsync(from, to, device, source, patientDeviceId: null, ct: ct);
@@ -172,7 +180,7 @@ public interface ISensorGlucoseRepository
     /// legacy entries serve it: its primary, filled from its other live copies, with
     /// <see cref="IV4Record.LegacyId"/> the id the group is served under
     /// (<see cref="EntryProjection.ServedId"/> of its earliest-arrived live member). Null when the
-    /// reading is served under its own identity; it is then filled in place.
+    /// reading is in no such group. <paramref name="reading"/> is left as it is stored, since an edit is written onto it.
     /// </summary>
     Task<SensorGlucose?> GetServedForEntriesAsync(SensorGlucose reading, CancellationToken ct = default);
 
