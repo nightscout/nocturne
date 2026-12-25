@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getMealNameForTime } from "./meal-time-labels.svelte";
 
-const at = (hour: number) => new Date(2026, 0, 15, hour, 0);
+const at = (hour: number) => new Date(Date.UTC(2026, 0, 15, hour));
 
 describe("getMealNameForTime", () => {
   it.each([
@@ -15,6 +15,11 @@ describe("getMealNameForTime", () => {
     [0, "Late Night"],
     [4, "Late Night"],
   ])("names hour %i %s", (hour, name) => {
-    expect(getMealNameForTime(at(hour))).toBe(name);
+    expect(getMealNameForTime(at(hour), "UTC")).toBe(name);
+  });
+
+  it("reads the hour on the clock of the zone", () => {
+    expect(getMealNameForTime(at(23), "Asia/Tokyo")).toBe("Breakfast");
+    expect(getMealNameForTime(at(23), "America/New_York")).toBe("Dinner");
   });
 });

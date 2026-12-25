@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -191,5 +192,15 @@ public class RiseWithoutCarbsDetectorTests
         result.Breakdown.Buckets.Select(b => (b.MealSlot, b.Count)).Should().Equal(
             (RecurringEventMealSlot.Lunch, 2),
             (RecurringEventMealSlot.Dinner, 1));
+    }
+
+    [Fact]
+    public void AClimbToAStandIn_SaysSo_AndHasNoSizeOfTheRise()
+    {
+        var occurrence = Result(Climb(new RecurringEventsScenario(), 0, 13, peak: 401)).Occurrences.Single();
+
+        occurrence.StartOutsideSensorRange.Should().BeNull();
+        occurrence.PeakOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+        occurrence.Rise.Should().BeNull();
     }
 }

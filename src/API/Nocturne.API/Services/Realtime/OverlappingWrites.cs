@@ -34,12 +34,20 @@ internal sealed class OverlappingWrites(
     /// <param name="sent">The documents the write sends together.</param>
     /// <param name="creates">As <see cref="RecentWrites.Tell"/> has it.</param>
     /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
+    /// <param name="recreates">Whether the write deletes the document first.</param>
     public Telling Tell(
-        IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates, long? began = null) =>
-        recent.Tell(tenant.TenantId, began ?? _start, rows, document, sent, creates);
+        IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates, long? began = null,
+        bool recreates = false) =>
+        recent.Tell(tenant.TenantId, _start, began ?? _start, rows, document, sent, creates, recreates);
 
-    /// <inheritdoc cref="RecentWrites.Forget"/>
-    public void Forget(IReadOnlySet<string> documents) => recent.Forget(tenant.TenantId, documents);
+    /// <summary><see cref="RecentWrites.Sent"/> for this scope.</summary>
+    public IReadOnlyCollection<CrossedRow> Sent() => recent.Sent(tenant.TenantId, _start);
+
+    /// <summary><see cref="RecentWrites.Forget"/> for this scope.</summary>
+    /// <param name="documents">The documents deleted.</param>
+    /// <param name="began"><see cref="Begin"/>, taken before the delete was sent.</param>
+    public IReadOnlyCollection<CrossedRow> Forget(IReadOnlySet<string> documents, long began) =>
+        recent.Forget(tenant.TenantId, _start, began, documents);
 
     /// <summary>
     /// Those of <paramref name="rows"/> another write noted after <paramref name="since"/>, which becomes the time of
@@ -68,12 +76,20 @@ internal sealed class OverlappingWrites(
     /// <param name="rows">The rows the write sent.</param>
     /// <param name="correct">Reads and sends the rows it is given.</param>
     /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
+    /// <param name="again">The rows whose last events are to be corrected although no other write noted them since; none when not given.</param>
     public async Task CorrectAsync(
-        IReadOnlyCollection<Guid> rows, Func<IReadOnlyCollection<Guid>, Task> correct, long? began = null)
+        IReadOnlyCollection<Guid> rows, Func<IReadOnlyCollection<Guid>, Task> correct, long? began = null,
+        Func<IEnumerable<Guid>>? again = null)
     {
         var since = began ?? _start;
-        while (TakeMoved(rows, ref since) is { Count: > 0 } moved)
+        while (true)
         {
+            var moved = TakeMoved(rows, ref since);
+            if (again is not null)
+                moved = [.. moved.Union(again())];
+            if (moved.Count == 0)
+                return;
+
             try
             {
                 await correct(moved);
