@@ -311,6 +311,26 @@ public class ExtendedBolusIobTests
         ticks[^1].Iob.Should().Be(0);
     }
 
+    /// <summary>Also past the point where the sum has none of it left, as the total does.</summary>
+    [Theory]
+    [InlineData(BolusType.Dual, 240d)]
+    [InlineData(BolusType.Dual, null)]
+    [InlineData(BolusType.Square, null)]
+    public void Every_tick_that_can_hold_an_extended_bolus_of_unknown_shape_says_so(BolusType type, double? minutes)
+    {
+        List<Bolus> boluses = [Bolus(6, type, minutes)];
+        var end = Start + 910 * Minute;
+
+        var ticks = Series(boluses, Start - 10 * Minute, end, end);
+
+        ticks.Should().OnlyContain(t =>
+            t.ExtendedBolusCountedWhole == _calculator.FromBoluses(boluses, t.Mills).ExtendedBolusCountedWhole);
+        ticks[0].ExtendedBolusCountedWhole.Should().BeFalse("it is before the bolus");
+        ticks[2].ExtendedBolusCountedWhole.Should().BeTrue();
+        ticks[^1].ExtendedBolusCountedWhole.Should().BeFalse();
+        Series([Bolus(6, BolusType.Dual, 240, immediate: 2)], Start, end, end).Should().NotContain(t => t.ExtendedBolusCountedWhole);
+    }
+
     [Fact]
     public void A_series_past_the_present_counts_no_insulin_that_is_still_to_be_given()
     {
@@ -333,5 +353,31 @@ public class ExtendedBolusIobTests
         var ticks = Series([own, Bolus(1, null, null)], end, end, end, dia: null);
 
         ticks.Single().Iob.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void Two_extended_boluses_of_unknown_shape_still_say_so() =>
+        _calculator.FromBoluses([Bolus(6, BolusType.Square, null), Bolus(2, BolusType.Dual, null)], Start + 30 * Minute)
+            .ExtendedBolusCountedWhole.Should().BeTrue();
+
+    [Fact]
+    public void The_immediate_part_counts_from_the_tick_it_is_given_at() =>
+        Series([Bolus(6, BolusType.Dual, 240, immediate: 2)], Start, Start + 60 * Minute, Start + 60 * Minute)[0].Iob.Should().Be(2);
+
+    [Fact]
+    public void The_last_bolus_is_the_last_one_with_insulin_given_by_then()
+    {
+        Bolus At(double minutes, double units)
+        {
+            var bolus = Bolus(units, null, null);
+            bolus.Timestamp = bolus.Timestamp.AddMinutes(minutes);
+            return bolus;
+        }
+        var given = At(0, 4);
+
+        var result = _calculator.FromBoluses([given, At(20, 0), At(40, 3)], Start + 30 * Minute);
+
+        result.LastBolus.Should().BeSameAs(given);
+        result.Iob.Should().Be(IobAt(given, 30));
     }
 }

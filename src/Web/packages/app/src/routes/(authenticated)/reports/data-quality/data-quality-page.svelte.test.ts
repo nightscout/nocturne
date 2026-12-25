@@ -37,6 +37,16 @@ describe("data quality page", () => {
     answers.rejected = undefined;
   });
 
+  it("says what accepting does to statistics beside the items that wait for review", async () => {
+    pageState.data = { user, effectivePermissions: ["glucose.read"] };
+    answers.suggestions = [{ status: "Pending" }];
+
+    await render(DataQualityPage, {});
+
+    await expect.element(page.getByText("You have 1 item waiting for review")).toBeVisible();
+    await expect.element(page.getByText(/If you accept one, statistics do not use/)).toBeVisible();
+  });
+
   it("lists every sub-report for an owner, with their counts", async () => {
     answers.suggestions = [{ status: "Accepted" }, { status: "Pending" }, { status: "Pending" }];
     answers.rejected = { pagination: { total: 3 } };

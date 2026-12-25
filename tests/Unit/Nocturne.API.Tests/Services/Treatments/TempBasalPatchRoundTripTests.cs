@@ -58,6 +58,49 @@ public class TempBasalPatchRoundTripTests
         return stored;
     }
 
+    private static TempBasal StoredFor(int seconds)
+    {
+        var stored = StoredByAV4Client();
+        stored.EndTimestamp = stored.StartTimestamp.AddSeconds(seconds);
+        return stored;
+    }
+
+    [Theory]
+    [InlineData(1, 0, 1000L)]
+    [InlineData(45, 1, 45_000L)]
+    [InlineData(60, 1, null)]
+    [InlineData(0, 0, null)]
+    public void ATempShorterThanAMinute_ServesItsMillisecondsBesideTheWholeMinutes(int seconds, int minutes, long? expected)
+    {
+        var served = TempBasalToTreatmentMapper.ToTreatment(StoredFor(seconds));
+
+        served.DurationOnWire.Should().Be(minutes);
+        served.DurationInMilliseconds.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("""{"notes":"seen"}""", 1)]
+    [InlineData("""{"duration":5}""", 300)]
+    [InlineData("""{"durationInMilliseconds":2000}""", 2)]
+    public void AnEditOfATempShorterThanAMinute_KeepsItsLengthUnlessItStatesOne(string patch, int seconds)
+    {
+        var written = Patched(StoredFor(1), patch);
+
+        (written.EndTimestamp - written.StartTimestamp).Should().Be(TimeSpan.FromSeconds(seconds));
+        written.Rate.Should().Be(1.2);
+    }
+
+    [Fact]
+    public void AnUploadedShortDuration_ServesNoMillisecondsItsUploaderDidNotSend()
+    {
+        var stored = TreatmentDecomposer.MapToTempBasal(
+            new Treatment { EventType = "Temp Basal", Mills = 1_750_000_000_000, DurationOnWire = 0.5, Absolute = 1.2 }, correlationId: null);
+
+        var served = TempBasalToTreatmentMapper.ToTreatment(stored);
+
+        (served.DurationOnWire, served.DurationInMilliseconds).Should().Be((0.5, null));
+    }
+
     /// <summary>A V4 update stating <paramref name="origin"/>, as <c>TempBasalController</c> maps it.</summary>
     private static TempBasal EditedThroughV4(TempBasal stored, TempBasalOrigin origin)
     {

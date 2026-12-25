@@ -392,6 +392,21 @@ describe("People wall display", () => {
       );
     });
 
+    it("draws a newest reading without a value as no current reading, with no trend", async () => {
+      const latest = { ...makePerson().latest!, mgdl: 0 };
+      overview.data = {
+        tenants: [named(1), named(2, { latest, status: GlucoseStatus.UrgentLow })],
+      };
+      await render(PeopleWall);
+      await expect.element(page.getByText("Person 002")).toBeVisible();
+
+      const trends = page.getByTestId("wall-line").getByRole("img", { name: "stable" });
+      expect(trends.elements()).toHaveLength(1);
+      const none = page.getByTestId("wall-line").nth(1);
+      await expect.element(none.getByText("—", { exact: true }).first()).toBeVisible();
+      await expect.element(none.getByTestId("age-history-icon")).toBeInTheDocument();
+    });
+
     it("shows No reading for a person with no reading", async () => {
       overview.data = {
         tenants: [

@@ -3,6 +3,7 @@ import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
+import { serverTime } from "./server-clock.svelte";
 import { readingKey, type FirstReading } from "./first-reading";
 import {
   GlucoseList,
@@ -83,7 +84,7 @@ import {
   type SensorRangeSide,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
+import { measuredMgdl, rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { isRefusal } from "#lib/forms/submit-error.js";
@@ -652,7 +653,7 @@ export class RealtimeStore {
   lastUpdated = $derived(this.currentEntry?.mills || null);
 
   /** Human readable time since {@link lastUpdated}, empty when that is not known. */
-  timeSinceReading = $derived(relativeAge(this.lastUpdated, { now: this.now }));
+  timeSinceReading = $derived(relativeAge(this.lastUpdated, { now: serverTime(this.now) }));
 
   /**
    * `now` at minute resolution, so windows cut from it re-evaluate once a minute rather than every
@@ -1777,13 +1778,13 @@ export function tenantChartThresholds(): { readonly current: ChartThresholds | n
  * knowing which one it has.
  */
 export interface ClockGlucoseSource {
-  /** Null when there is no reading; a face must not present a stand-in as one. */
+  /** Null when there is no reading, or it has no value ({@link measuredMgdl}). */
   readonly currentBG: number | null;
   /** The side of the sensor's range glucose was past, so `currentBG` is a stand-in. */
   readonly outsideSensorRange?: SensorRangeSide;
   /** Null when nothing measures a change, so no rise or fall can be claimed. */
   readonly bgDelta: number | null;
-  /** Empty when the reading carried no direction. */
+  /** Empty when there is no reading, or it carried no direction. */
   readonly direction: string;
   /** Null when there is no reading, so age and staleness have nothing to measure. */
   readonly lastUpdated: number | null;
@@ -1798,18 +1799,13 @@ interface SummaryReads {
   changeOf(reading: Entry | null): number | null;
 }
 
-/**
- * The store's own `currentBG` falls back to 0 for the dashboard tiles, which cannot tell an absent
- * reading from a real one.
- */
 export function clockGlucoseSourceOf(
   store: Pick<RealtimeStore, "currentEntry" | "direction" | "demoMode">,
   reads?: SummaryReads
 ): ClockGlucoseSource {
-  const mgdlOf = (entry: Entry | null) => entry?.sgv ?? entry?.mgdl ?? null;
   return {
     get currentBG() {
-      return mgdlOf(store.currentEntry);
+      return measuredMgdl(store.currentEntry?.sgv ?? store.currentEntry?.mgdl);
     },
     get outsideSensorRange() {
       return rangeSideOf(store.currentEntry?.outsideSensorRange);
@@ -1818,7 +1814,7 @@ export function clockGlucoseSourceOf(
       return reads?.changeOf(store.currentEntry) ?? null;
     },
     get direction() {
-      return store.direction;
+      return this.currentBG === null ? "" : store.direction;
     },
     get lastUpdated() {
       return store.currentEntry?.mills ?? null;
@@ -1827,7 +1823,7 @@ export function clockGlucoseSourceOf(
       return store.demoMode;
     },
     get status() {
-      return reads?.statusOf(store.currentEntry);
+      return this.currentBG === null ? undefined : reads?.statusOf(store.currentEntry);
     },
   };
 }
