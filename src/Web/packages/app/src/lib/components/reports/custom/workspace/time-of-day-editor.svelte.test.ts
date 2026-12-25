@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { emulateTouch } from "#lib/test-stubs/touch-device.js";
 import { minuteLabel } from "./clock.js";
 import TimeOfDayEditor from "./TimeOfDayEditor.svelte";
 
@@ -18,6 +19,8 @@ async function editor(from: number, to: number) {
 }
 
 describe("the time of day of a group of events", () => {
+  afterEach(() => emulateTouch(false));
+
   it("sets a part of the day that runs past midnight in one step", async () => {
     const { changes } = await editor(360, 600);
     await page.getByRole("radio", { name: "Overnight" }).click();
@@ -73,8 +76,8 @@ describe("the time of day of a group of events", () => {
     expect(changes.at(-1)).toEqual([720, 1080]);
   });
 
-  it("gives each control a 44px target on a phone", async () => {
-    await page.viewport(390, 844);
+  it("gives each control a 44px target on a touch device", async () => {
+    await emulateTouch(true);
     await editor(360, 600);
 
     expect(
