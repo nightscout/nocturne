@@ -60,7 +60,8 @@ public class EversenseConnectorConfiguration : BaseConnectorConfiguration
 
     /// <summary>
     /// Username (email) of the patient to follow. Required when the account follows multiple patients.
-    /// If omitted and only one patient is followed, that patient is auto-selected.
+    /// If omitted and only one patient is followed, that patient is auto-selected. One that is set but not
+    /// followed fails the sync.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.PatientUsername)]
     public string? PatientUsername { get; init; }

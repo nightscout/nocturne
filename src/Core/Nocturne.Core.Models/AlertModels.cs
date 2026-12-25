@@ -1164,6 +1164,13 @@ public record AlertPayload
     public MissingTherapySetting? MissingSetting { get; init; }
 
     /// <summary>
+    /// On an <see cref="Alerts.AlertPayloadKind.OpenState"/> notice, the state with no recorded end and what it
+    /// does to the rule; absent on every other kind.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.AlertOpenState? OpenState { get; init; }
+
+    /// <summary>
     /// What each true <c>predicted</c>, <c>eventual_glucose</c> and <c>carbs_required</c> condition of
     /// the rule, and each true <c>threshold</c> whose limit names a fact, met its comparison with on the
     /// evaluation that opened the alert: the forecast curve and point, or the value. Every send of the alert carries it, a late or repeated one too, as its
