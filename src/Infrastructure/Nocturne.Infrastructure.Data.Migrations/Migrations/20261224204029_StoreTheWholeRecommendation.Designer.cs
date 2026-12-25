@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261224204538_RetireScopeClassBackfillJobV3")]
-    partial class RetireScopeClassBackfillJobV3
+    [Migration("20261224204029_StoreTheWholeRecommendation")]
+    partial class StoreTheWholeRecommendation
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

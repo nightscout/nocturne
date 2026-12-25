@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.API.Services.Realtime;
@@ -322,8 +323,8 @@ internal sealed class AlertDeliveryService(
     /// after it. Every such failure is isolated, a defect included, because the rows are already
     /// persisted and a provider reports a bad URL or secret as an <see cref="InvalidOperationException"/>,
     /// which no failure predicate separates from a defect. It is logged at error and, unless the
-    /// delivery is a <see cref="DispatchKind.DryRun"/> with no row, recorded on its row; a store failure
-    /// in that recording is not isolated.
+    /// delivery is a <see cref="DispatchKind.DryRun"/> with no row, recorded on its row
+    /// (<see cref="RecordAsync"/>).
     /// </summary>
     private async Task DispatchIsolatedAsync(
         AlertDeliveryEntity delivery,
@@ -333,24 +334,88 @@ internal sealed class AlertDeliveryService(
         DispatchKind kind,
         CancellationToken ct)
     {
+        SendOutcome outcome;
         try
         {
-            await DispatchToProviderAsync(delivery, channel, states, payload, ct);
+            outcome = await SendToProviderAsync(delivery, channel, states, payload, ct);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            if (kind == DispatchKind.DryRun)
-            {
-                logger.LogError(ex, "Failed to dispatch dry-run delivery via {ChannelType}", delivery.ChannelType);
-                return;
-            }
-
             logger.LogError(ex, "Failed to dispatch {Kind} delivery {DeliveryId} via {ChannelType}",
                 kind, delivery.Id, delivery.ChannelType);
-            await MarkFailedAsync(
-                delivery.Id,
-                delivery.ChannelType == ChannelType.HomeAssistant ? Providers.HomeAssistantProvider.SendFailed(ex) : ex.Message,
-                ct);
+            outcome = SendOutcome.Failed(
+                delivery.ChannelType == ChannelType.HomeAssistant ? Providers.HomeAssistantProvider.SendFailed(ex) : ex.Message);
+        }
+
+        if (kind != DispatchKind.DryRun)
+            await RecordAsync(delivery, outcome, ct);
+    }
+
+    /// <summary>What a provider did with one delivery.</summary>
+    /// <param name="Taken">Whether the provider took the alert; null when the row stays pending, for a bot that has yet to report or a channel with no provider here.</param>
+    /// <param name="Error">Why the alert was not sent, for one not taken.</param>
+    /// <param name="FallBack">Why a delivery through the relay that was not taken falls back, or null when it does not.</param>
+    private sealed record SendOutcome(bool? Taken, string? Error = null, RelayFallbackReason? FallBack = null)
+    {
+        public static readonly SendOutcome Delivered = new(true);
+        public static readonly SendOutcome Unsettled = new((bool?)null);
+
+        public static SendOutcome Failed(string error, RelayFallbackReason? fallBack = RelayFallbackReason.SendFailed) =>
+            new(false, error, fallBack);
+    }
+
+    /// <summary>
+    /// How often the outcome of a send is saved before it is given up. Each save already waits out a
+    /// transient failure in the context's own retries, and the channels after it wait meanwhile.
+    /// </summary>
+    private const int MaxRecordAttempts = 2;
+
+    /// <summary>
+    /// Saves what became of a send, again on a fresh context when the save fails. Once the provider took
+    /// the alert, no failure of the save records it as failed or stops the deliveries after it: its row
+    /// stays pending (<see cref="IAlertDeliveryService.DispatchAsync"/>), and a stop of the caller does
+    /// not cancel the save. A failure that cannot be recorded reaches the caller, since the alert did not
+    /// go out either.
+    /// </summary>
+    private async Task RecordAsync(AlertDeliveryEntity delivery, SendOutcome outcome, CancellationToken ct)
+    {
+        if (outcome.Taken is not { } taken)
+            return;
+
+        (AlertDeliveryEntity Delivery, RelayFallbackReason? Owed)? failed = null;
+        var token = taken ? CancellationToken.None : ct;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (taken)
+                    await MarkDeliveredAsync(delivery.Id, null, null, token);
+                else
+                    failed = await SaveFailedAsync(delivery.Id, outcome.Error!, outcome.FallBack, token);
+                break;
+            }
+            catch (Exception ex) when (attempt < MaxRecordAttempts && CallerCancellation.IsNot(ex, token))
+            {
+                logger.LogWarning(ex, "Could not record the outcome of delivery {DeliveryId}; trying again", delivery.Id);
+            }
+            catch (Exception ex) when (taken)
+            {
+                logger.LogError(ex,
+                    "Delivery {DeliveryId} via {ChannelType} was sent and could not be recorded; it stays pending",
+                    delivery.Id, delivery.ChannelType);
+                return;
+            }
+        }
+
+        if (failed is not { } recorded)
+            return;
+        try
+        {
+            await RelayFailedAsync(recorded.Delivery, relayFault: false, recorded.Owed, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Delivery {DeliveryId} could not fall back; the alert sweep falls back for it", delivery.Id);
         }
     }
 
@@ -527,7 +592,7 @@ internal sealed class AlertDeliveryService(
 
     /// <summary>
     /// The channels a test fire does not send to, by position in <paramref name="channels"/>: those
-    /// <see cref="DispatchToProviderAsync"/> skips for their state.
+    /// <see cref="SendToProviderAsync"/> skips for their state.
     /// </summary>
     private static List<AlertChannelNotSent> NotSent(
         IReadOnlyList<AlertRuleChannelSnapshot> channels, AlertChannelStates states)
@@ -596,16 +661,24 @@ internal sealed class AlertDeliveryService(
     private async Task MarkFailedAsync(
         Guid deliveryId, string error, bool relayFault, RelayFallbackReason? fallBack, CancellationToken ct)
     {
+        if (await SaveFailedAsync(deliveryId, error, fallBack, ct) is { } failed)
+            await RelayFailedAsync(failed.Delivery, relayFault, failed.Owed, ct);
+    }
+
+    /// <summary>Records a pending delivery as failed, with the fallback it owes; null when it was settled before.</summary>
+    private async Task<(AlertDeliveryEntity Delivery, RelayFallbackReason? Owed)?> SaveFailedAsync(
+        Guid deliveryId, string error, RelayFallbackReason? fallBack, CancellationToken ct)
+    {
         await using var db = await contextFactory.CreateAsync(ct);
         var delivery = await db.AlertDeliveries.FirstOrDefaultAsync(d => d.Id == deliveryId, ct);
-        if (delivery is null || delivery.Status != "pending") return;
+        if (delivery is null || delivery.Status != "pending") return null;
 
         delivery.Status = "failed";
         delivery.RetryCount++;
         delivery.LastError = ColumnText.Fit(error, ColumnLengths.AlertDelivery.LastError);
         var owed = OweFallback(delivery, fallBack);
         await db.SaveChangesAsync(ct);
-        await RelayFailedAsync(delivery, relayFault, owed, ct);
+        return (delivery, owed);
     }
 
     /// <summary>
@@ -675,28 +748,47 @@ internal sealed class AlertDeliveryService(
         logger.LogWarning(
             "Alert instance {InstanceId} falls back from Nocturne Relay to {Count} channels: {Reason}",
             payload.InstanceId, rows.Count, reason);
-        var handedOver = await HandOverAsync([.. rows.Select(r => r.Row.Id)], ct);
         var states = await StatesAsync([.. rows.Select(r => r.Channel)], ct);
-        foreach (var (row, channel) in rows.Where(r => handedOver.Contains(r.Row.Id)))
-            await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);
+        foreach (var (row, channel) in rows)
+        {
+            try
+            {
+                if (await HandOverAsync(row.Id, ct))
+                    await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                logger.LogError(ex, "Fallback delivery {DeliveryId} via {ChannelType} could not be claimed or recorded",
+                    row.Id, row.ChannelType);
+            }
+        }
         return true;
     }
 
+    private const int HandOverLockClass = 0x4E46_424B;
+
     /// <summary>
-    /// Records that fallback rows go to their channels now, so the alert sweep does not send them
-    /// again while a bot has yet to report; returns the ids this call claimed.
+    /// Claims one fallback row directly before its send, so that the alert sweep sends each row this
+    /// process stopped before, and none that waits for the report of a bot. The lock lets one claim win
+    /// when the sweep reaches a row while the sends before it are still slow.
     /// </summary>
-    private async Task<HashSet<Guid>> HandOverAsync(IReadOnlyCollection<Guid> deliveryIds, CancellationToken ct)
+    private async Task<bool> HandOverAsync(Guid deliveryId, CancellationToken ct)
     {
         await using var db = await contextFactory.CreateAsync(ct);
-        var rows = await db.AlertDeliveries
-            .Where(d => deliveryIds.Contains(d.Id) && d.DispatchedAt == null && d.Status == "pending")
-            .ToListAsync(ct);
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        foreach (var row in rows)
-            row.DispatchedAt = now;
-        await db.SaveChangesAsync(ct);
-        return [.. rows.Select(r => r.Id)];
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await db.LockForTransactionAsync(HandOverLockClass, deliveryId, token);
+                var row = await db.AlertDeliveries.FirstOrDefaultAsync(
+                    d => d.Id == deliveryId && d.DispatchedAt == null && d.Status == "pending", token);
+                if (row is null)
+                    return false;
+                row.DispatchedAt = timeProvider.GetUtcNow().UtcDateTime;
+                await db.SaveChangesAsync(token);
+                return true;
+            },
+            standsWithoutCheck: claimed => !claimed,
+            ct: ct);
     }
 
     /// <summary>
@@ -807,14 +899,17 @@ internal sealed class AlertDeliveryService(
             }
         }
 
-        if (row is null || !(await HandOverAsync([deliveryId], ct)).Contains(deliveryId))
+        if (row is null)
             return;
 
         var payload = JsonSerializer.Deserialize<AlertPayload>(row.Payload)
             ?? throw new InvalidOperationException($"Delivery {deliveryId} has no payload");
         var channel = new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, row.ChannelType, row.Destination, null, 0);
-        logger.LogWarning("Fallback delivery {DeliveryId} via {ChannelType} was never sent; sending it now", deliveryId, row.ChannelType);
         var states = await StatesAsync([channel], ct);
+        if (!await HandOverAsync(deliveryId, ct))
+            return;
+
+        logger.LogWarning("Fallback delivery {DeliveryId} via {ChannelType} was never sent; sending it now", deliveryId, row.ChannelType);
         await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);
     }
 
@@ -870,7 +965,7 @@ internal sealed class AlertDeliveryService(
         }
     }
 
-    private async Task DispatchToProviderAsync(
+    private async Task<SendOutcome> SendToProviderAsync(
         AlertDeliveryEntity delivery,
         AlertRuleChannelSnapshot channel,
         AlertChannelStates states,
@@ -881,81 +976,56 @@ internal sealed class AlertDeliveryService(
         {
             logger.LogInformation(
                 "Delivery {DeliveryId} via {ChannelType} not sent: {Reason}", delivery.Id, delivery.ChannelType, reason);
-            await MarkFailedAsync(
-                delivery.Id,
+            return SendOutcome.Failed(
                 reason!,
-                relayFault: false,
-                verdict.State == AlertChannelState.RelayUnavailable ? RelayFallbackReasons.Of(verdict.RelayHold) : null,
-                ct);
-            return;
+                verdict.State == AlertChannelState.RelayUnavailable ? RelayFallbackReasons.Of(verdict.RelayHold) : null);
         }
 
         switch (delivery.ChannelType)
         {
             case ChannelType.InApp:
-                var inAppProvider = serviceProvider.GetService<Providers.InAppProvider>();
-                if (inAppProvider is not null)
-                {
-                    if (await inAppProvider.SendAsync(delivery.Destination, payload, ct))
-                        await MarkDeliveredAsync(delivery.Id, null, null, ct);
-                    else
-                        await MarkFailedAsync(delivery.Id, "In-app channel names no recipient", ct);
-                }
-                break;
+                if (serviceProvider.GetService<Providers.InAppProvider>() is not { } inAppProvider)
+                    return SendOutcome.Unsettled;
+                return await inAppProvider.SendAsync(delivery.Destination, payload, ct)
+                    ? SendOutcome.Delivered
+                    : SendOutcome.Failed("In-app channel names no recipient");
 
             case ChannelType.Webhook:
-                var webhookProvider = serviceProvider.GetService<Providers.WebhookProvider>();
-                if (webhookProvider is not null)
-                {
-                    await webhookProvider.SendAsync(delivery.Destination, channel.Secret, payload, ct);
-                    await MarkDeliveredAsync(delivery.Id, null, null, ct);
-                }
-                break;
+                if (serviceProvider.GetService<Providers.WebhookProvider>() is not { } webhookProvider)
+                    return SendOutcome.Unsettled;
+                await webhookProvider.SendAsync(delivery.Destination, channel.Secret, payload, ct);
+                return SendOutcome.Delivered;
 
             case var ch when Providers.ChatBotProvider.SupportedChannelTypes.Contains(ch):
-                var chatBotProvider = serviceProvider.GetService<Providers.ChatBotProvider>();
-                if (chatBotProvider is not null)
-                {
+                if (serviceProvider.GetService<Providers.ChatBotProvider>() is { } chatBotProvider)
                     await chatBotProvider.SendAsync(
                         delivery.Id, delivery.ChannelType, delivery.Destination, payload,
                         await WithProfileAsync(states.RecipientOf(channel), payload, ct), ct);
-                }
-                break;
+                return SendOutcome.Unsettled;
 
             case ChannelType.HomeAssistant:
-                var haProvider = serviceProvider.GetService<Providers.HomeAssistantProvider>();
-                if (haProvider is not null)
-                {
-                    var delivered = await haProvider.SendAsync(delivery.TenantId, delivery.Destination, payload, ct);
-                    if (delivered)
-                        await MarkDeliveredAsync(delivery.Id, null, null, ct);
-                    else
-                        await MarkFailedAsync(delivery.Id, Providers.HomeAssistantProvider.NotConnected, ct);
-                }
-                break;
+                if (serviceProvider.GetService<Providers.HomeAssistantProvider>() is not { } haProvider)
+                    return SendOutcome.Unsettled;
+                return await haProvider.SendAsync(delivery.TenantId, delivery.Destination, payload, ct)
+                    ? SendOutcome.Delivered
+                    : SendOutcome.Failed(Providers.HomeAssistantProvider.NotConnected);
 
             case ChannelType.DeviceAction:
-                var deviceActionProvider = serviceProvider.GetService<Providers.DeviceActionProvider>();
-                if (deviceActionProvider is not null)
-                {
-                    // Destination is the target device kind. The provider suppresses local-engine
-                    // kinds and broadcasts to push-mode devices; either of those is "handled" (the
-                    // active-intents snapshot is the source of truth for reconcile). A false result
-                    // means a misconfigured channel (unknown kind) — record it as failed so History
-                    // doesn't show a silent success.
-                    var handled = await deviceActionProvider.SendAsync(delivery.Destination, payload, channel.Metadata, ct);
-                    if (handled)
-                        await MarkDeliveredAsync(delivery.Id, null, null, ct);
-                    else
-                        await MarkFailedAsync(delivery.Id, $"Unknown device_action target kind '{delivery.Destination}'", ct);
-                }
-                break;
+                if (serviceProvider.GetService<Providers.DeviceActionProvider>() is not { } deviceActionProvider)
+                    return SendOutcome.Unsettled;
+                // Destination is the target device kind. The provider suppresses local-engine
+                // kinds and broadcasts to push-mode devices; either of those is "handled" (the
+                // active-intents snapshot is the source of truth for reconcile). A false result
+                // means a misconfigured channel (unknown kind), recorded as failed so History
+                // doesn't show a silent success.
+                return await deviceActionProvider.SendAsync(delivery.Destination, payload, channel.Metadata, ct)
+                    ? SendOutcome.Delivered
+                    : SendOutcome.Failed($"Unknown device_action target kind '{delivery.Destination}'");
 
             default:
                 logger.LogWarning("Unsupported channel type '{ChannelType}' for delivery {DeliveryId}",
                     delivery.ChannelType, delivery.Id);
-                await MarkFailedAsync(delivery.Id, $"Channel type '{delivery.ChannelType}' has no delivery path", ct);
-                break;
+                return SendOutcome.Failed($"Channel type '{delivery.ChannelType}' has no delivery path");
         }
     }
 }
