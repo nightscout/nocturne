@@ -94,7 +94,7 @@
   }
 </script>
 
-{#if used || channels.length > 0}
+{#if used || draft !== null || channels.length > 0}
   <Card data-testid="relay-fallback-card">
     <CardHeader>
       <CardTitle>When Nocturne Relay does not send alerts</CardTitle>

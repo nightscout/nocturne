@@ -109,6 +109,10 @@ describe("RelayFallbackCard", () => {
     };
     await render(RelayFallbackCard, { canEdit: true, used: false });
     await expect.element(page.getByTestId("relay-fallback-channel")).toBeVisible();
+
+    await page.getByRole("button", { name: "Remove fallback channel" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => saved.mock.calls[0]?.[0]).toEqual({ channels: [] });
   });
 
   describe("the signing secret of a webhook", () => {

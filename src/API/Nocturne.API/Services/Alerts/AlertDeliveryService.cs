@@ -807,16 +807,20 @@ internal sealed class AlertDeliveryService(
             }
         }
 
-        if (row is null || !(await HandOverAsync([deliveryId], ct)).Contains(deliveryId))
+        if (row is null)
             return;
 
-        var payload = JsonSerializer.Deserialize<AlertPayload>(row.Payload)
-            ?? throw new InvalidOperationException($"Delivery {deliveryId} has no payload");
-        // A channel removed since gets the alert it was already owed, with no secret to sign it.
+        // Read before the hand-over, so that a read that fails leaves the row for the next sweep. A channel
+        // removed since still gets the alert it was owed, with no secret to sign it.
         var key = ChannelDestinations.Key(row.ChannelType, row.Destination);
         var channel = (await fallbackChannels.ChannelsAsync(row.TenantId, ct))
                       .FirstOrDefault(c => ChannelDestinations.Key(c.ChannelType, c.Destination) == key)
                       ?? new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, row.ChannelType, row.Destination, null, 0);
+        if (!(await HandOverAsync([deliveryId], ct)).Contains(deliveryId))
+            return;
+
+        var payload = JsonSerializer.Deserialize<AlertPayload>(row.Payload)
+            ?? throw new InvalidOperationException($"Delivery {deliveryId} has no payload");
         logger.LogWarning("Fallback delivery {DeliveryId} via {ChannelType} was never sent; sending it now", deliveryId, row.ChannelType);
         var states = await StatesAsync([channel], ct);
         await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);

@@ -40,7 +40,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         _owners.Setup(o => o.GetOwnerSubjectIdsAsync(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync([Owner.ToString()]);
     }
 
-    private AlertDeliveryService Service()
+    private AlertDeliveryService Service(IRelayFallbackChannels? fallback = null)
     {
         var services = new ServiceCollection()
             .AddSingleton(new WebhookProvider(
@@ -56,7 +56,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             SettableTenantAccessor.Resolved(Tenant),
             providers: services,
             relay: _relay,
-            fallback: Fallback());
+            fallback: fallback ?? Fallback());
     }
 
     private RelayFallbackChannels Fallback() =>
@@ -229,6 +229,22 @@ public class AlertDeliveryServiceRelayFallbackTests
 
         _webhook.CapturedBody.Should().NotBeNull();
         _webhook.Signature.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_fallback_whose_channel_cannot_be_read_is_sent_by_a_later_sweep()
+    {
+        var (instance, _) = await SeedAsync();
+        var unsent = await AddUnsentFallbackAsync(instance, Owner);
+        var broken = new Mock<IRelayFallbackChannels>();
+        broken.Setup(f => f.ChannelsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+
+        await Service(broken.Object).Awaiting(s => s.DispatchFallbackAsync(unsent.Id, CancellationToken.None))
+            .Should().ThrowAsync<TimeoutException>();
+        VerifyOwnerTold(Times.Never());
+        await Service().DispatchFallbackAsync(unsent.Id, CancellationToken.None);
+
+        VerifyOwnerTold(Times.Once());
     }
 
     [Fact]
