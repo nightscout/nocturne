@@ -13,6 +13,8 @@ Nocturne serves the Nightscout v1, v2 and v3 APIs with the same paths and the sa
 | API secret | The SHA-1 hash of the secret, in the `api-secret` header. |
 | Nightscout token | The `token` query parameter. |
 
+A credential in the request body does not sign in. A script that sends its API secret or token only in the body must send it in the `api-secret` header.
+
 Both also work on version 4 paths. The legacy operations are in the **Nightscout API** document. Select it at the top of the sidebar.
 
 ## What is different behind the API
