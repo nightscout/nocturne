@@ -126,7 +126,7 @@ async fn interruptible_sleep(notify: &Notify, secs: u64) {
 /// Called when the user unlinks: withdraws every actuation immediately (stops all flashes and
 /// clears the tray), flags the actuation loop to reset its state and registration, and wakes it
 /// out of any backoff.
-pub fn on_unlink(app: &tauri::AppHandle) {
+pub fn on_unlink<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     reset_registration(app);
 }
 
@@ -134,7 +134,7 @@ pub fn on_unlink(app: &tauri::AppHandle) {
 /// replaces the stored credentials in place must reset too: the reading, any active actuations and the
 /// registration belong to the previous credential/server, and the loop may be sitting in a
 /// register backoff that would otherwise run out before the new credential is tried.
-pub fn on_link(app: &tauri::AppHandle) {
+pub fn on_link<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     reset_registration(app);
 }
 
@@ -142,16 +142,16 @@ pub fn on_link(app: &tauri::AppHandle) {
 /// next pass re-register with the new advertised set; the state reset withdraws what is actuating
 /// now, so a capability switched off stops immediately rather than at the next excursion. Leaves
 /// `NEEDS_RELINK` alone — a capability choice says nothing about the grant's scopes.
-pub fn on_capabilities_changed(app: &tauri::AppHandle) {
+pub fn on_capabilities_changed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     restart(app, tray::stop_all_flashes);
 }
 
-fn reset_registration(app: &tauri::AppHandle) {
+fn reset_registration<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     NEEDS_RELINK.store(false, Ordering::SeqCst);
     restart(app, tray::clear);
 }
 
-fn restart(app: &tauri::AppHandle, reset_tray: fn(&tauri::AppHandle)) {
+fn restart<R: tauri::Runtime>(app: &tauri::AppHandle<R>, reset_tray: fn(&tauri::AppHandle<R>)) {
     RESET_STATE.store(true, Ordering::SeqCst);
     reset_tray(app);
     wake().notify_one();

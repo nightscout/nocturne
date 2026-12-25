@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 
 pub const TRAY_ID: &str = "nocturne-companion";
 pub const MAIN_WINDOW_LABEL: &str = "main";
@@ -352,7 +352,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 ///
 /// Caches `current` as the last reading. While a flash is active the flash task owns the icon, so
 /// only the tooltip is refreshed here — the icon is left to the pulse (which re-reads the cache).
-pub fn update_tray(app: &AppHandle, current: Option<&CurrentBg>) {
+pub fn update_tray<R: Runtime>(app: &AppHandle<R>, current: Option<&CurrentBg>) {
     let flashing = match tray_state().lock() {
         Ok(mut state) => {
             state.last_reading = current.cloned();
@@ -377,7 +377,7 @@ pub fn update_tray(app: &AppHandle, current: Option<&CurrentBg>) {
 /// Renders the tile for `current` (`--` when `None`) and sets it as the tray icon. When `attention`
 /// is set, the tile uses the attention fill (the flash "on" frame) instead of the glucose-status
 /// color, keeping the value legible. A render failure leaves the existing icon.
-fn render_icon(app: &AppHandle, current: Option<&CurrentBg>, attention: bool) {
+fn render_icon<R: Runtime>(app: &AppHandle<R>, current: Option<&CurrentBg>, attention: bool) {
     let tray = match app.tray_by_id(TRAY_ID) {
         Some(t) => t,
         None => return,
@@ -488,7 +488,7 @@ pub fn set_tray_flash(app: &AppHandle, excursion_id: &str, on: bool) {
 
 /// Forgets the reading and stops every flash, for a link that ended or was replaced: `--` on the icon
 /// and `No data` in the tooltip until a poll of the next link.
-pub fn clear(app: &AppHandle) {
+pub fn clear<R: Runtime>(app: &AppHandle<R>) {
     update_tray(app, None);
     stop_all_flashes(app);
 }
@@ -512,11 +512,11 @@ pub fn show_while_linked(
     false
 }
 
-/// Stops every flash at once (all actuations withdrawn): clears the flashing
-/// set, retires the pulse task, and restores the normal icon. Idempotent: the generation is bumped
-/// even when nothing is flashing, so a pulse task orphaned by any interleaving is retired rather
-/// than left pulsing forever, and the extra restore repaint of the normal tile is harmless.
-pub fn stop_all_flashes(app: &AppHandle) {
+/// Stops every flash at once (all actuations withdrawn): clears the flashing set, retires the pulse
+/// task, and restores the normal icon. Idempotent: the generation is bumped even when nothing is
+/// flashing, so a pulse task orphaned by any interleaving is retired rather than left pulsing forever,
+/// and the extra restore repaint of the normal tile is harmless.
+pub fn stop_all_flashes<R: Runtime>(app: &AppHandle<R>) {
     let reading = {
         let mut state = match tray_state().lock() {
             Ok(s) => s,
@@ -750,6 +750,28 @@ mod tests {
             FlashTransition::Unchanged
         );
         assert!(s.flashing.is_empty());
+    }
+
+    /// The one test that touches the shared state: the others would race it.
+    #[test]
+    fn an_unlink_and_a_new_link_forget_the_reading_and_the_flashes() {
+        let app = tauri::test::mock_app();
+        type Hook = fn(&AppHandle<tauri::test::MockRuntime>);
+        let hooks: [(Hook, Option<f64>); 3] = [
+            (crate::alert_actuation::on_unlink, None),
+            (crate::alert_actuation::on_link, None),
+            (crate::alert_actuation::on_capabilities_changed, Some(120.0)),
+        ];
+        for (hook, kept) in hooks {
+            update_tray(app.handle(), Some(&reading(120.0)));
+            apply_flash_change(&mut tray_state().lock().unwrap(), "a", true);
+
+            hook(app.handle());
+
+            let state = tray_state().lock().unwrap();
+            assert_eq!(state.last_reading.as_ref().map(|c| c.sgv_mgdl), kept);
+            assert!(state.flashing.is_empty());
+        }
     }
 
     /// The sgv of each paint, for a link that holds for the first `linked_checks` checks.
