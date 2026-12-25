@@ -16,9 +16,7 @@ describe("DawnPhenomenonCard", () => {
       },
     });
 
-    await expect
-      .element(page.getByRole("paragraph"))
-      .toHaveTextContent("Trough 100 → peak HIGH");
+    await expect.element(page.getByRole("paragraph")).toHaveTextContent("Trough 100 → peak HIGH");
     await expect.element(page.getByText("≈+301 mg/dL", { exact: true })).toBeVisible();
     await expect.element(page.getByText("≈+150 mg/dL/h", { exact: true })).toBeVisible();
   });
@@ -26,9 +24,7 @@ describe("DawnPhenomenonCard", () => {
   it("shows measured figures as numbers alone", async () => {
     await render(DawnPhenomenonCard, { dawnPhenomenon: change });
 
-    await expect
-      .element(page.getByRole("paragraph"))
-      .toHaveTextContent("Trough 100 → peak 401");
+    await expect.element(page.getByRole("paragraph")).toHaveTextContent("Trough 100 → peak 401");
     await expect.element(page.getByText("+301 mg/dL", { exact: true })).toBeVisible();
   });
 });
