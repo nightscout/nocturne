@@ -431,7 +431,11 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         var other = (await _carbs.GetLiveBySyncIdentifierAsync(Source, ["glooko_other"])).Single();
         _context.TreatmentFoods.Add(new TreatmentFoodEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = Tenant, CarbIntakeId = withFood ? read.Id : other.Id, Portions = 1, Carbs = 5,
+            Id = Guid.CreateVersion7(),
+            TenantId = Tenant,
+            CarbIntakeId = withFood ? read.Id : other.Id,
+            Portions = 1,
+            Carbs = 5,
         });
         await _context.SaveChangesAsync();
         read.Carbs = readAs;
