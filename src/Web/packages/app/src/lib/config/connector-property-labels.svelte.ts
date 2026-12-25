@@ -248,7 +248,8 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     },
     EnableMealCarbConsolidation: {
       label: "Consolidate meal carbs",
-      description: "Combine multiple carb entries from the same meal",
+      description:
+        "Join a carb entry to the bolus of the same meal. If this is off, Nocturne can count the carbs of one meal twice.",
     },
     AppPlatform: {
       label: "App platform",
@@ -345,6 +346,14 @@ function connectorPropertyLabels(
             US: "United States (US)",
             OUS: "Outside the United States (OUS)",
           },
+        },
+      };
+    case "librelinkup":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account follows only one person. If the account follows more than one person, enter the LibreLinkUp ID of the person whose data you want.",
         },
       };
     case "mylife":

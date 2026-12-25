@@ -165,7 +165,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
                 .Where(e => e.Timestamp > expiresAt && e.SysCreatedAt > expiresAt)
                 .MinAsync(e => (DateTime?)e.Timestamp, token);
             if (expired is not { } through
-                || await snapshots.AnyAsync(e => e.Timestamp > reportedAt && e.Timestamp <= through && e.Suspended != null, token))
+                || await snapshots.AnyAsync(e => e.Timestamp > reportedAt && e.Timestamp < through && e.Suspended != null, token))
                 return null;
 
             return await snapshots.Where(e => e.Timestamp > reportedAt)
@@ -353,7 +353,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             || reported.Any(p => p.StoredAt > e.StoredAt)
             || (e.Suspended is { } suspended
                 ? reported.Count == 0 ? suspended : reported.Any(p => p.Suspended != suspended)
-                    || (suspended && (expired || before[0].At != reported[0].At))
+                    || (suspended && (expired || Expires(e) || before[0].At != reported[0].At))
                 : reported.Any(p => p.Suspended == true) && (before[0].At == reported[0].At || (!expired && Expires(e))));
 
         bool Expires(SnapshotState e) =>

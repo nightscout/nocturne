@@ -10,7 +10,9 @@ namespace Nocturne.API.Services.Alerts.Conditions;
 /// Whether an auto-resolve tree can be true together with the condition it closes, so an alert can open
 /// and close on one evaluation, which <see cref="AutoResolveSuggestion"/> never lets its own answer do.
 /// It answers for one glucose threshold against one, each alone or inside a wait or a group of one, the
-/// shape the suggestion gives a starter rule; any other pair is not judged.
+/// shape the suggestion gives a starter rule, and for a condition that waits until another alert is
+/// <c>delivered</c> against a tree that closes while that alert is <c>firing</c>, as it is when it was muted. Any
+/// other pair is not judged.
 /// </summary>
 internal static class AutoResolveOverlap
 {
@@ -23,7 +25,7 @@ internal static class AutoResolveOverlap
     public readonly record struct TargetRange(decimal Low, decimal High);
 
     /// <summary>
-    /// Whether a glucose value meets both <paramref name="condition"/> and <paramref name="autoResolve"/>,
+    /// Whether a glucose value, or the state of another alert, meets both <paramref name="condition"/> and <paramref name="autoResolve"/>,
     /// nodes as the rule editor holds them, under any of <paramref name="targets"/>, the ranges a limit
     /// that names a target can take. False when either cannot be read or is not such a threshold.
     /// </summary>
@@ -31,8 +33,10 @@ internal static class AutoResolveOverlap
     {
         try
         {
-            if (ThresholdOf(JsonNode.Parse(condition)) is not { } fires
-                || ThresholdOf(JsonNode.Parse(autoResolve)) is not { } closes)
+            var (body, resolve) = (JsonNode.Parse(condition), JsonNode.Parse(autoResolve));
+            if (ClosesOnAMutedAlert(body, resolve))
+                return true;
+            if (ThresholdOf(body) is not { } fires || ThresholdOf(resolve) is not { } closes)
                 return false;
             return targets.DefaultIfEmpty(NoSchedule).Any(target => Meet(fires, closes, target));
         }
@@ -46,6 +50,11 @@ internal static class AutoResolveOverlap
             return false;
         }
     }
+
+    private static bool ClosesOnAMutedAlert(JsonNode? body, JsonNode? resolve) =>
+        AlertStateLeaves.WaitedOn(body).Where(p => AlertStateLeaves.StateOf(p) == "delivered").Select(AlertStateLeaves.AlertOf)
+            .Intersect(AlertStateLeaves.ClosedBy(resolve).Where(p => AlertStateLeaves.StateOf(p) == "firing").Select(AlertStateLeaves.AlertOf))
+            .Any(alert => !string.IsNullOrEmpty(alert));
 
     private static bool Meet(Threshold a, Threshold b, TargetRange target)
     {

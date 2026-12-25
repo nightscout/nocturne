@@ -499,6 +499,8 @@ function alertStateChip(name: string, state: string | undefined): string {
   switch (state) {
     case "firing":
       return `Alert ${name} firing`;
+    case "delivered":
+      return `Alert ${name} delivered`;
     case "unacknowledged":
       return `Alert ${name} unacknowledged`;
     case "acknowledged":
