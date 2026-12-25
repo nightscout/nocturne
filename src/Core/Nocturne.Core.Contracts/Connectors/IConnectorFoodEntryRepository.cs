@@ -59,6 +59,12 @@ public interface IConnectorFoodEntryRepository
     /// legacy treatment is served with the name of its food. Imports of one connector source and trimmed
     /// external entry id are one entry, written from the first of them; the others, and the food they
     /// carry, are ignored.
+    /// <para>
+    /// A row under a <see cref="ConnectorFoodEntryImport.FormerExternalEntryId"/> goes to the import at its time, and of
+    /// several to the one with its carbs, else the first. The time of a row matched to a carb intake of the same source
+    /// is that of the carb intake, since <see cref="ConnectorFoodEntry.ConsumedAt"/> may have been overwritten by
+    /// another meal. A block under the former id keeps out only what was consumed before it was made.
+    /// </para>
     /// </remarks>
     Task<ConnectorFoodEntryUpsert> UpsertAsync(
         IReadOnlyList<ConnectorFoodEntryImport> imports,
@@ -112,6 +118,15 @@ public interface IConnectorFoodEntryRepository
     /// </summary>
     Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
         string connectorSource, CancellationToken ct = default);
+
+    /// <summary>
+    /// Those of <paramref name="externalEntryIds"/> that a new entry of <paramref name="connectorSource"/> cannot take,
+    /// each with the meal name stored under it: empty for an entry stored without one, and null for an id that only a
+    /// purge keeps out, whose name is gone. An entry withdrawn without a name leaves its id free, for the source to
+    /// report it again.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string?>> GetTakenIdsAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);
 
     /// <summary>The matched entries that are food lines of the carb intakes in <paramref name="carbIntakeIds"/>, oldest first.</summary>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetMatchedToAsync(

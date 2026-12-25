@@ -40,6 +40,19 @@ public interface IMetadataPublisher
         string source,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetTakenIdsAsync"/>
+    Task<IReadOnlyDictionary<string, string?>> GetTakenFoodEntryIdsAsync(
+        string source,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Each of <paramref name="mealNames"/> as a food entry published with it holds it, to compare it with a stored one.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>> GetMealNamesAsStoredAsync(
+        IReadOnlyCollection<string> mealNames,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// The external entry ids of the food entries <see cref="ReconcileConnectorFoodEntriesAsync"/> would
     /// withdraw, or <c>null</c> if they could not be read.

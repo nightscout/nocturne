@@ -717,6 +717,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
+    public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+        => _repositories.CarbIntakes.GetHeldLegacyIdsAsync(legacyIds, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         => await StoredRedate.ReadAsync(_repositories.Boluses, legacyIds, source, cancellationToken);

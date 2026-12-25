@@ -249,6 +249,20 @@ public class ConnectorFoodEntryImport
     public bool IsRecorrection { get; set; }
 
     /// <summary>
+    /// Whether the run that imports the entry stores its carbs too, and links the two afterwards. The entry then raises
+    /// no match suggestion: before its own carbs are there, the nearest meal is another one.
+    /// </summary>
+    [JsonIgnore]
+    public bool BringsItsCarbs { get; set; }
+
+    /// <summary>
+    /// An id that entries of several meals shared, which this one can be stored under. A row found there takes
+    /// <see cref="ExternalEntryId"/> in place, when it is at the time of this entry and that id is free.
+    /// </summary>
+    [JsonIgnore]
+    public string? FormerExternalEntryId { get; set; }
+
+    /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.
     /// When provided, Nocturne will create or update a <see cref="Food"/> record using the external food data.
     /// </summary>
