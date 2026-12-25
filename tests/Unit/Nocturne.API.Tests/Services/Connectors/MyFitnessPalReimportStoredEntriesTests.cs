@@ -332,29 +332,33 @@ public sealed class MyFitnessPalReimportStoredEntriesTests : IDisposable
     }
 
     /// <summary>
-    /// The window of a scheduled run is 06:00 on 07-13 to 06:00 on 07-21 in New York. The hour of each meal is on the
-    /// first or the last day, and outside the window.
+    /// The window of a scheduled run ends at 06:00 on 07-21 in New York, before the hour of any meal. The next run
+    /// finds the entry on its day and leaves it there.
     /// </summary>
     [Theory]
-    [InlineData("2026-07-21", null, "Lunch", ConnectorFoodEntryStatus.Pending, 16)]
-    [InlineData("2026-07-21", null, "", ConnectorFoodEntryStatus.Pending, 16)]
-    [InlineData("2026-07-21", "Breakfast", "Dinner", ConnectorFoodEntryStatus.Pending, 12)]
-    [InlineData("2026-07-21", "Breakfast", "Dinner", ConnectorFoodEntryStatus.Deleted, 12)]
-    [InlineData("2026-07-21", "Breakfast", "Dinner", ConnectorFoodEntryStatus.Matched, 12)]
-    [InlineData("2026-07-21", "Breakfast", "Dinner", ConnectorFoodEntryStatus.Standalone, 12)]
+    [InlineData(null, "Lunch", ConnectorFoodEntryStatus.Pending, 16)]
+    [InlineData(null, "", ConnectorFoodEntryStatus.Pending, 16)]
+    [InlineData("Breakfast", "Dinner", ConnectorFoodEntryStatus.Pending, 12)]
+    [InlineData("Breakfast", "Dinner", ConnectorFoodEntryStatus.Deleted, 12)]
+    [InlineData("Breakfast", "Dinner", ConnectorFoodEntryStatus.Matched, 12)]
+    [InlineData("Breakfast", "Dinner", ConnectorFoodEntryStatus.Standalone, 12)]
     public async Task An_untimed_entry_moved_to_the_last_day_goes_there_though_its_meal_hour_is_after_the_window(
-        string date, string? newMeal, string storedMeal, ConnectorFoodEntryStatus status, int hour)
+        string? newMeal, string storedMeal, ConnectorFoodEntryStatus status, int hour)
     {
         var moved = await StoredAsync("moved", InTheWindow, storedMeal, status);
-        var source = MyFitnessPalDiary.Of([new("moved", date)]);
-        if (newMeal is not null)
-            source = source.NamingMeal(date, newMeal);
 
-        await ScheduledAsync(source);
+        for (var run = 1; run <= 2; run++)
+        {
+            var source = MyFitnessPalDiary.Of([new("moved", "2026-07-21")]);
+            if (newMeal is not null)
+                source = source.NamingMeal("2026-07-21", newMeal);
 
-        (await RowsAsync()).Select(e => (e.Id, e.ConsumedAt, e.MealName, e.Status)).Should().Equal(
-            (moved, new DateTimeOffset(2026, 7, 21, hour, 0, 0, TimeSpan.Zero), newMeal ?? storedMeal,
-                status == ConnectorFoodEntryStatus.Deleted ? ConnectorFoodEntryStatus.Pending : status));
+            await ScheduledAsync(source);
+
+            (await RowsAsync()).Select(e => (e.Id, e.ConsumedAt, e.MealName, e.Status)).Should().Equal(
+                [(moved, new DateTimeOffset(2026, 7, 21, hour, 0, 0, TimeSpan.Zero), newMeal ?? storedMeal,
+                    status == ConnectorFoodEntryStatus.Deleted ? ConnectorFoodEntryStatus.Pending : status)], "of run {0}", run);
+        }
     }
 
     private static readonly SyncRequest FromTenOnTheSixth = new()
@@ -386,7 +390,7 @@ public sealed class MyFitnessPalReimportStoredEntriesTests : IDisposable
             (new DateTimeOffset(2026, 7, 6, 12, 0, 0, TimeSpan.Zero), "Breakfast"));
     }
 
-    /// <summary>One entry stays on the first day, one has a time, and one was never stored.</summary>
+    /// <summary>One entry stays on the first day, one has a time, two were never stored, and one moved to a day before the window.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -395,15 +399,16 @@ public sealed class MyFitnessPalReimportStoredEntriesTests : IDisposable
         var sameDay = new DateTimeOffset(2026, 7, 6, 23, 30, 0, TimeSpan.Zero);
         await StoredAsync("a-same-day", sameDay, "Dinner");
         await StoredAsync("b-timed", InTheWindow, "Dinner");
+        await StoredAsync("e-before", InTheWindow, "Dinner");
         var source = MyFitnessPalDiary.Of(
             [new("a-same-day", "2026-07-06"), new("b-timed", "2026-07-08", "11:00:00"), new("c-new", "2026-07-08", "11:00:00"),
-             new("d-new", "2026-07-08")])
+             new("d-new", "2026-07-08"), new("e-before", "2026-07-01")])
             .NamingMeal("2026-07-06", "Breakfast");
 
         await SyncAsync(source, Request(recorrection));
 
         (await RowsAsync()).Select(e => (e.ExternalEntryId, e.ConsumedAt, e.MealName)).Should().Equal(
-            ("a-same-day", sameDay, "Dinner"), ("b-timed", InTheWindow, "Dinner"));
+            ("a-same-day", sameDay, "Dinner"), ("b-timed", InTheWindow, "Dinner"), ("e-before", InTheWindow, "Dinner"));
         _matching.Invocations.Should().BeEmpty();
     }
 
