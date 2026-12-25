@@ -13,9 +13,11 @@ export interface ReportedAge {
  * clock (`serverTime`).
  */
 export function reportedAge(atMills: number | null, now: number): ReportedAge {
+  // @wc-include
+  const fallback = "age unknown";
   return {
     isStale: atMills === null || now - atMills > PUMP_SYNC_STALE_MS,
-    age: relativeAge(atMills, { now, fallback: "age unknown" }),
+    age: relativeAge(atMills, { now, fallback }),
   };
 }
 
