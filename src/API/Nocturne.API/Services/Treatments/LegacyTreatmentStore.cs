@@ -21,16 +21,22 @@ internal abstract record LegacyResolvedTreatment
     /// <summary>The treatment a write by it changes, as <see cref="EditAsync"/> hands it over, under the id it is served by.</summary>
     internal abstract Task<Treatment?> ReadNamedAsync(CancellationToken ct);
 
+    /// <inheritdoc cref="ITreatmentStore.GetUploadAsync"/>
+    internal abstract Task<StoredUpload?> ReadUploadAsync(CancellationToken ct);
+
+    /// <summary>The treatment an upload by it with <c>isValid: false</c> deletes, under the id clients hold it by.</summary>
+    internal abstract Task<Treatment?> ReadInvalidatedAsync(CancellationToken ct);
+
     /// <summary>
     /// Runs <paramref name="write"/> on the treatment served for it under the id the decomposer upserts
-    /// it on, or answers none when it serves nothing.
+    /// it on, or answers none when it serves nothing. <paramref name="mode"/> decides which treatment that is.
     /// </summary>
     internal abstract Task<Treatment?> EditAsync(
-        Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct);
+        Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, TreatmentWriteMode mode, CancellationToken ct);
 
     /// <summary>
     /// Re-decomposes <paramref name="treatment"/> under the id the decomposer upserts it on and reads
-    /// it back, or none when it serves nothing.
+    /// it back, or none when it serves nothing. <paramref name="mode"/> decides which record is written.
     /// </summary>
     internal abstract Task<Treatment?> UpdateAsync(Treatment treatment, TreatmentWriteMode mode, CancellationToken ct);
 
@@ -40,6 +46,9 @@ internal abstract record LegacyResolvedTreatment
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
     internal abstract Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct);
+
+    /// <inheritdoc cref="ITreatmentStore.TakeBackAsync"/>
+    internal abstract Task<TreatmentDeletion?> TakeBackAsync(CancellationToken ct);
 }
 
 /// <summary>
@@ -108,9 +117,10 @@ internal sealed class LegacyTreatmentStore(
     /// objectIdCache) replaces it, as Nightscout's upsert on <c>_id</c> does, and runs
     /// <paramref name="write"/> (<see cref="KeyedAsync{T}"/>). Only ids shaped like a served one
     /// are looked up, and never by <see cref="LegacyRecordKey.LegacyIdHash"/>, which scans every legacy
-    /// id. Each table is read once for all of them, the records served with what they name once
-    /// more, and the state spans once for those no record holds. Only carbs that may share a bolus's legacy id are looked
-    /// up one by one (<see cref="ApartAsync"/>).
+    /// id. An id keys its treatment to the record it names, also where reads show another copy in its place
+    /// (<see cref="TreatmentWriteMode"/>). Each table is read once for all of them, the records served with
+    /// what they name once more, and the state spans once for those no record holds. Only carbs that may share a bolus's
+    /// legacy id are looked up one by one (<see cref="ApartAsync"/>).
     /// </summary>
     /// <param name="treatments">The treatments of the create, in the order they were sent.</param>
     /// <param name="write">Writes the treatments, once they are keyed.</param>
@@ -134,7 +144,7 @@ internal sealed class LegacyTreatmentStore(
         foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
             found[table] = await table.Records.FindServedAsync(_repositories, ids, ct);
 
-        var hits = new Dictionary<string, (ILegacyKeyedTreatmentTable Table, IV4Record Record)>(StringComparer.Ordinal);
+        var named = new Dictionary<string, StoredRecord>(StringComparer.Ordinal);
         foreach (var id in ids)
         {
             var stored = LegacyRecordKey.For(id)
@@ -143,18 +153,8 @@ internal sealed class LegacyTreatmentStore(
                     .Select(table => (Table: table, Record: table.Records.Pick(found[table], key))))
                 .FirstOrDefault(hit => hit.Record is not null);
             if (stored.Record is not null)
-                hits[id] = (stored.Table, stored.Record);
+                named[id] = new StoredRecord(this, stored.Table, stored.Record, id);
         }
-
-        var reached = await ReachedAsync([.. hits.Values], ct);
-        var named = hits.ToDictionary(
-            hit => hit.Key,
-            hit =>
-            {
-                var stored = new StoredRecord(this, hit.Value.Table, reached[hit.Value.Record], hit.Key) { Named = hit.Value.Record };
-                return treatments.Last(t => t.Id == hit.Key).IsValid == false ? stored.AsInvalidated() : stored;
-            },
-            StringComparer.Ordinal);
 
         var rekeyed = named.Values.Where(s => s.Record.LegacyId != s.Id).ToList();
         var together = await ServedTogetherAsync(rekeyed, ct);
@@ -237,8 +237,8 @@ internal sealed class LegacyTreatmentStore(
                     continue;
                 }
 
-                treatment.Id = spanId;
-                results.Add(new StoredTreatment.Named(treatment, span.Mills));
+                treatment.Id = storedSpan.RecordId?.ToString() ?? spanId;
+                results.Add(new StoredTreatment.Named(treatment, span.Mills) { ServedId = spanId });
             }
             else if (record is null)
             {
@@ -410,44 +410,20 @@ internal sealed class LegacyTreatmentStore(
         foreach (var table in tables)
         {
             if (await table.Records.FindAsync(_repositories, key, ct) is { } record)
-                return new StoredRecord(this, table, (await ReachedAsync([(table, record)], ct))[record], id) { Named = record };
+                return new StoredRecord(this, table, await ReachedAsync(table, record, ct), id) { Named = record };
         }
 
         return null;
     }
 
     /// <summary>
-    /// The record a client-sent id naming each of <paramref name="named"/> reaches, keyed by the record
-    /// named: the primary of the duplicate group served under its identity
-    /// (<see cref="IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync"/>), else the record itself. The
-    /// primaries are read once per table, whatever the number named.
+    /// The record a client-sent id naming <paramref name="named"/> reaches: the primary of the duplicate group served
+    /// under its identity (<see cref="IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync"/>), else the record itself.
     /// </summary>
-    private async Task<Dictionary<IV4Record, IV4Record>> ReachedAsync(
-        IReadOnlyList<(ILegacyKeyedTreatmentTable Table, IV4Record Record)> named, CancellationToken ct)
-    {
-        var reached = new Dictionary<IV4Record, IV4Record>(ReferenceEqualityComparer.Instance);
-        foreach (var (_, record) in named)
-            reached.TryAdd(record, record);
-        if (reached.Count == 0)
-            return reached;
-
-        var primaries = await _projection.GetServedPrimaryIdsAsync([.. reached.Keys], ct);
-        if (primaries.Count == 0)
-            return reached;
-
-        foreach (var table in named.Where(n => primaries.ContainsKey(n.Record.Id)).GroupBy(n => n.Table))
-        {
-            var found = await table.Key.Records.FindServedAsync(
-                _repositories, [.. table.Select(n => MongoObjectId.FromGuid(primaries[n.Record.Id])).Distinct()], ct);
-            foreach (var (_, record) in table)
-            {
-                if (table.Key.Records.Pick(found, new LegacyRecordKey.RecordId(primaries[record.Id])) is { } primary)
-                    reached[record] = primary;
-            }
-        }
-
-        return reached;
-    }
+    private async Task<IV4Record> ReachedAsync(ILegacyKeyedTreatmentTable table, IV4Record named, CancellationToken ct) =>
+        (await _projection.GetServedPrimaryIdsAsync([named], ct)).TryGetValue(named.Id, out var primary)
+            ? await table.Records.FindAsync(_repositories, new LegacyRecordKey.RecordId(primary), ct) ?? named
+            : named;
 
     private async Task<bool> SpanHoldsAsync(string treatmentId, CancellationToken ct) =>
         await _projection.HoldsStateSpanTreatmentIdAsync(treatmentId, ct);
@@ -545,13 +521,21 @@ internal sealed class LegacyTreatmentStore(
     /// </summary>
     private async Task<Treatment?> ProjectNamedAsync(StoredRecord stored, CancellationToken ct)
     {
+        var (document, served) = await DocumentOfAsync(stored, ct);
+        if (stored.AsUploaded)
+            return (await _projection.GetUploadAsync(document, ct))?.Treatment;
+        return served
+            ? await ProjectAsync(stored.Record, ct)
+            : (await _projection.GetProjectedTogetherAsync(document, ct)).FirstOrDefault();
+    }
+
+    /// <summary>The records of the treatment <see cref="ProjectNamedAsync"/> answers, and whether it is served as they are.</summary>
+    private async Task<(IReadOnlyList<IV4Record> Records, bool Served)> DocumentOfAsync(StoredRecord stored, CancellationToken ct)
+    {
         var together = await ServedTogetherAsync(stored, ct);
         var named = NamedOf(stored, together);
         if (await ApartAsync(stored, together, withInsulin: false, ct) is var (apart, _))
-        {
-            IV4Record[] document = stored.Record is Bolus ? [stored.Record, apart] : [apart];
-            return (await _projection.GetProjectedTogetherAsync(document, ct)).FirstOrDefault();
-        }
+            return (stored.Record is Bolus ? [stored.Record, apart] : [apart], false);
 
         if (named.All(r => r.Record is not CarbIntake)
             && named[0] is { Record: Bolus { CorrelationId: { } group, LegacyId: { Length: > 0 } legacyId } } half)
@@ -562,10 +546,7 @@ internal sealed class LegacyTreatmentStore(
                 named = [half, other, .. named.Skip(1)];
         }
 
-        if (ReferenceEquals(named, together))
-            return await ProjectAsync(stored.Record, ct);
-
-        return (await _projection.GetProjectedTogetherAsync([.. named.Select(r => r.Record)], ct)).FirstOrDefault();
+        return ([.. named.Select(r => r.Record)], ReferenceEquals(named, together));
     }
 
     /// <inheritdoc cref="ITreatmentStore.GetUpstreamDocumentAsync"/>
@@ -993,11 +974,13 @@ internal sealed class LegacyTreatmentStore(
         /// <summary>The record the id names, which <see cref="Record"/> is, or is the copy shown for.</summary>
         internal IV4Record Named { get; init; } = Record;
 
-        /// <summary>
-        /// Itself for a document sent with <c>isValid: false</c>: its source takes back the carbs it sent, and not the
-        /// copy another source still reports.
-        /// </summary>
-        internal StoredRecord AsInvalidated() => Named is CarbIntake ? this with { Record = Named } : this;
+        /// <summary>Whether it is read as it was uploaded (<see cref="IV4ToLegacyProjectionService.GetUploadAsync"/>), and not as it is served.</summary>
+        internal bool AsUploaded { get; private init; }
+
+        private StoredRecord Uploaded() => this with { Record = Named, AsUploaded = true };
+
+        /// <summary>Itself for a document sent with <c>isValid: false</c>.</summary>
+        private StoredRecord Invalidated() => ReferenceEquals(Named, Record) ? this : Uploaded();
 
         internal override async Task<Treatment?> ReadAsync(CancellationToken ct) =>
             await Store.ProjectAsync(Record, ct)
@@ -1007,9 +990,20 @@ internal sealed class LegacyTreatmentStore(
             await Store.ProjectNamedAsync(this, ct)
                 ?? await Store._projection.GetProjectedStateSpanTreatmentAsync(Id, ct);
 
+        internal override async Task<StoredUpload?> ReadUploadAsync(CancellationToken ct) =>
+            await Store._projection.GetUploadAsync((await Store.DocumentOfAsync(Uploaded(), ct)).Records, ct)
+                ?? (await Store._projection.GetProjectedStateSpanTreatmentAsync(Id, ct) is { } span
+                    ? new StoredUpload(span, IsCopy: false)
+                    : null);
+
+        internal override Task<Treatment?> ReadInvalidatedAsync(CancellationToken ct) =>
+            Invalidated() is { AsUploaded: true } own ? Store.ProjectDeletedAsync(own, ct) : ReadAsync(ct);
+
         internal override async Task<Treatment?> EditAsync(
-            Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct)
+            Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, TreatmentWriteMode mode, CancellationToken ct)
         {
+            if (mode == TreatmentWriteMode.Upload && !AsUploaded)
+                return await Uploaded().EditAsync(write, mode, ct);
             if (await Store.ProjectNamedAsync(this, ct) is not { } existing)
                 return null;
 
@@ -1025,10 +1019,13 @@ internal sealed class LegacyTreatmentStore(
 
         internal override async Task<Treatment?> UpdateAsync(Treatment treatment, TreatmentWriteMode mode, CancellationToken ct)
         {
-            if (treatment.IsValid == false && !ReferenceEquals(Named, Record) && Named is CarbIntake)
-                return await AsInvalidated().UpdateAsync(treatment, mode, ct);
-            if (await (treatment.IsValid == false ? Store.ProjectDeletedAsync(this, ct) : Store.ProjectNamedAsync(this, ct)) is not { } existing)
-                return null;
+            if (!ReferenceEquals(Named, Record) && (treatment.IsValid == false || mode == TreatmentWriteMode.Upload))
+                return await Uploaded().UpdateAsync(treatment, mode, ct);
+            // A copy that names no group is served as nothing, and its source can still take it back.
+            if (await (treatment.IsValid == false
+                    ? Store.ProjectDeletedAsync(this, ct)
+                    : Store.ProjectNamedAsync(this, ct)) is not { } existing)
+                return treatment.IsValid == false && !AsUploaded ? await Uploaded().UpdateAsync(treatment, mode, ct) : null;
 
             Treatment? invalidated = null;
             var upsertKeys = await Store.KeyedAsync(this, treatment.Insulin > 0, async key =>
@@ -1086,6 +1083,34 @@ internal sealed class LegacyTreatmentStore(
                 };
         }
 
+        internal override async Task<TreatmentDeletion?> TakeBackAsync(CancellationToken ct)
+        {
+            var own = Uploaded();
+            var together = await Store.ServedTogetherAsync(own, ct);
+            var named = NamedOf(own, together);
+            var copies = await Store._projection.GetCopiesAsync(
+                [.. named.Select(r => new StoredTreatmentRow(r.Table.Model, r.Record.Id))], ct);
+            if (copies.All(copy => copy.IsOf(Named.DataSource)))
+                return await DeleteAsync(findUpstreamCopies: true, ct);
+
+            var served = await Store.ProjectDeletedAsync(Invalidated(), ct) ?? await Store.ProjectDeletedAsync(own, ct);
+            var apart = await Store.ApartAsync(own, together, withInsulin: false, ct);
+            IReadOnlySet<string> upstream = apart is null ? await Store.UpstreamCopiesMayBeDeletedAsync(named, ct) : new HashSet<string>();
+            var leftId = apart is var (_, bolus) ? bolus.ToString()
+                : named.Count < together.Count ? together[0].Record.Id.ToString()
+                : await Store.MealOfItsCarbsAsync(named, ct);
+            // An app can store one dose twice, and one it takes back is not to be served from its second record.
+            List<StoredTreatmentRow> second =
+                [.. copies.Where(copy => copy.IsOf(Named.DataSource) && named.All(r => r.Record.Id != copy.Row.Id)).Select(copy => copy.Row)];
+            var deleted = 0;
+            await Store.KeyedAsync(own, withInsulin: false, async key =>
+            {
+                deleted = await Store._decomposer.TakeBackAsync(key, second, WriteOrigin.Live, ct);
+                return true;
+            }, ct);
+            return deleted > 0 ? new TreatmentDeletion(served, [.. upstream]) { LeftId = leftId } : null;
+        }
+
         /// <param name="served">The treatment the deleted record was served as, which the deletion carries.</param>
         /// <param name="upstream">The legacy ids whose upstream copy may be deleted, from <see cref="UpstreamCopiesMayBeDeletedAsync"/>.</param>
         /// <param name="findUpstreamCopies">As <see cref="DeleteAsync"/> is asked, for a span the legacy id also names.</param>
@@ -1121,12 +1146,38 @@ internal sealed class LegacyTreatmentStore(
     {
         internal override Task<Treatment?> ReadAsync(CancellationToken ct) => Task.FromResult<Treatment?>(Served);
 
+        /// <summary>The treatment id an upload's span was written under (<see cref="UploadedAsync"/>), or null for the span reads show.</summary>
+        private string? UploadedKey { get; init; }
+
+        /// <summary>The span an upload of the id is of, under the id clients hold its duplicate group by.</summary>
+        private async Task<ServedSpan> UploadedAsync(CancellationToken ct)
+        {
+            if (await Store._projection.GetUploadedStateSpanTreatmentAsync(SpanId, ct) is not { LegacyId: { } key } own)
+                return this;
+            own.Id = Served.Id;
+            return this with { Served = own, UploadedKey = key };
+        }
+
+        private async Task<string?> UpsertKeyAsync(CancellationToken ct) =>
+            UploadedKey ?? await Store._projection.GetStateSpanTreatmentIdAsync(SpanId, ct);
+
         internal override Task<Treatment?> ReadNamedAsync(CancellationToken ct) => ReadAsync(ct);
 
-        internal override async Task<Treatment?> EditAsync(
-            Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct)
+        internal override async Task<StoredUpload?> ReadUploadAsync(CancellationToken ct)
         {
-            if (await Store._projection.GetStateSpanTreatmentIdAsync(SpanId, ct) is not { } upsertKey)
+            var own = await Store._projection.GetUploadedStateSpanTreatmentAsync(SpanId, ct) ?? Served;
+            return new StoredUpload(own, IsCopy: own.RecordId != Served.RecordId);
+        }
+
+        internal override async Task<Treatment?> ReadInvalidatedAsync(CancellationToken ct) => (await UploadedAsync(ct)).Served;
+
+        internal override async Task<Treatment?> EditAsync(
+            Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, TreatmentWriteMode mode, CancellationToken ct)
+        {
+            if (mode == TreatmentWriteMode.Upload && UploadedKey is null
+                && await UploadedAsync(ct) is { UploadedKey: not null } own)
+                return await own.EditAsync(write, mode, ct);
+            if (await UpsertKeyAsync(ct) is not { } upsertKey)
                 return null;
 
             Served.Id = upsertKey;
@@ -1136,8 +1187,10 @@ internal sealed class LegacyTreatmentStore(
         /// <remarks>The decomposer upserts the span on the treatment id it was written under.</remarks>
         internal override async Task<Treatment?> UpdateAsync(Treatment treatment, TreatmentWriteMode mode, CancellationToken ct)
         {
-            if (Served.Id is not { } servedId
-                || await Store._projection.GetStateSpanTreatmentIdAsync(SpanId, ct) is not { } upsertKey)
+            if ((treatment.IsValid == false || mode == TreatmentWriteMode.Upload) && UploadedKey is null
+                && await UploadedAsync(ct) is { UploadedKey: not null } own)
+                return await own.UpdateAsync(treatment, mode, ct);
+            if (Served.Id is not { } servedId || await UpsertKeyAsync(ct) is not { } upsertKey)
                 return null;
 
             if (await Store.WriteUnderKeyAsync(treatment, upsertKey, Served, mode, ct) is { } invalidated)
@@ -1145,6 +1198,22 @@ internal sealed class LegacyTreatmentStore(
 
             return await Store._projection.GetProjectedStateSpanTreatmentAsync(servedId, ct)
                 ?? throw ReadBackFailed(Id);
+        }
+
+        internal override async Task<TreatmentDeletion?> TakeBackAsync(CancellationToken ct)
+        {
+            var own = await UploadedAsync(ct);
+            if (own is not { UploadedKey: { } key, Served.RecordId: { } row })
+                return await DeleteAsync(findUpstreamCopies: true, ct);
+
+            var copies = await Store._projection.GetCopiesAsync([new StoredTreatmentRow(typeof(StateSpan), row)], ct);
+            var source = copies.FirstOrDefault(copy => copy.Row.Id == row)?.Source;
+            if (copies.All(copy => copy.IsOf(source)))
+                return await DeleteAsync(findUpstreamCopies: true, ct);
+
+            var sent = (await Store._sentRecords.GetSentRowsAsync([row], ct)).Contains(row);
+            List<StoredTreatmentRow> second = [.. copies.Where(copy => copy.IsOf(source) && copy.Row.Id != row).Select(copy => copy.Row)];
+            return await Store._decomposer.TakeBackAsync(key, second, WriteOrigin.Live, ct) > 0 ? new TreatmentDeletion(own.Served, sent ? [key] : []) : null;
         }
 
         internal override Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct) =>

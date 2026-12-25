@@ -177,6 +177,11 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         => _entryKeys.GetStoredFromSourceAsync(source, from, to, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _sensorGlucoseRepository.GetHeldTimesAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<int> DeleteEntriesAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
     {

@@ -20,7 +20,7 @@ public static class NotificationParameters
     /// <summary>The meal the food was logged under, for <see cref="NotificationLabel.MealMatchSuggestedSubtitle"/>.</summary>
     public const string MealName = "mealName";
 
-    /// <summary>The grams of carbs logged, for <see cref="NotificationLabel.MealMatchSuggestedSubtitle"/>.</summary>
+    /// <summary>The grams of carbs logged, for <see cref="NotificationLabel.MealMatchSuggestedSubtitle"/>. Absent when they are unknown.</summary>
     public const string FoodEntryCarbs = "foodEntryCarbs";
 
     /// <summary>The minutes from an alert's start to its end, for <see cref="NotificationLabel.AlertResolvedAfterSubtitle"/>.</summary>

@@ -71,7 +71,7 @@ public class ContextFactWritesTests
     public void TheSweepMayWaitOnlyForTheFactsEveryWriteOfWhichAnnouncesAndThatDoNotMoveWithTheClock() =>
         ContextFactWrites.Facts.Keys.Where(ContextFactWrites.SweepMayWaitFor)
             .Should().BeEquivalentTo(
-                [ContextFactWrites.Glucose, ContextFactWrites.Aps, ContextFactWrites.Uploader, ContextFactWrites.Transmitter,
+                [ContextFactWrites.Glucose, ContextFactWrites.Aps, ContextFactWrites.Transmitter,
                  ContextFactWrites.SensorState, ContextFactWrites.ApsDetermination, ContextFactWrites.DeviceAges,
                  ContextFactWrites.GlucoseSeries, ContextFactWrites.Fluid]);
 
@@ -135,6 +135,7 @@ public class ContextFactWritesTests
     [InlineData(ContextFactWrites.Carbs)]
     [InlineData(ContextFactWrites.Pump)]
     [InlineData(ContextFactWrites.Predictions)]
+    [InlineData(ContextFactWrites.Uploader)]
     [InlineData(ContextFactWrites.TimeZone)]
     [InlineData(ContextFactWrites.StateSpans)]
     [InlineData(ContextFactWrites.Trackers)]

@@ -380,7 +380,9 @@ public class EntryDecomposerTests : IDisposable
             Device = "dexcom-g6",
             App = "xDrip",
             DataSource = "dexcom-connector",
-            UtcOffset = -300
+            UtcOffset = -300,
+            Units = "mg/dl",
+            IsReadOnly = true,
         };
 
         // Act
@@ -401,6 +403,9 @@ public class EntryDecomposerTests : IDisposable
         cal.DataSource.Should().Be("dexcom-connector");
         cal.UtcOffset.Should().Be(-300);
         cal.CorrelationId.Should().Be(result.CorrelationId);
+        var served = EntryProjection.FromCalibration(cal);
+        served.Units.Should().Be("mg/dl");
+        served.IsReadOnly.Should().BeTrue();
     }
 
     #endregion

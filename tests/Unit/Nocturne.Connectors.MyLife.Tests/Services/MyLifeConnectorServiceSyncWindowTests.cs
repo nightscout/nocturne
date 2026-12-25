@@ -723,6 +723,46 @@ public class MyLifeConnectorServiceSyncWindowTests
         DeviceId = "device-1",
     };
 
+    /// <summary>The names go into an issue about where mylife says what a dual bolus gave at once, so no value may be with them.</summary>
+    [Fact]
+    public async Task SyncDataAsync_LogsOnceTheNamesOfTheFieldsOfDualBolusesItDoesNotRead()
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        MyLifeEvent Dual(DateTime time, string info)
+        {
+            var ev = BolusAt(time);
+            (ev.EventTypeId, ev.InformationFromDevice) = (MyLifeEventType.BolusDual, info);
+            return ev;
+        }
+        var normal = BolusAt(at.AddHours(1));
+        normal.InformationFromDevice = """{"AmountOfBolus":2.5,"OfANormalBolus":1}""";
+        var fixture = new Fixture(
+            Dual(at, """{"AmountOfBolus":5,"DurationInMinutes":120,"Carbs":40,"FirstPart":4711,"Jane Doe":1,"a\nb":2}"""),
+            Dual(at.AddDays(40), """{"AmountOfBolus":5,"DurationInMinutes":120,"FirstPart":4712,"Another":"4713"}"""),
+            normal);
+
+        await fixture.RunAsync(new SyncRequest { From = at.AddDays(-1), DataTypes = [SyncDataType.Boluses] });
+
+        fixture.Logger.Messages.Where(m => m.Contains("dual", StringComparison.OrdinalIgnoreCase)).Should().ContainSingle()
+            .Which.Should().EndWith(": Another, FirstPart");
+        fixture.Logger.Text.Should().NotContain(text => text.Contains("471") || text.Contains("Jane"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_LogsNoFieldsWhenEveryOneOfADualBolusIsRead()
+    {
+        var dual = BolusAt(new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc));
+        (dual.EventTypeId, dual.InformationFromDevice) =
+            (MyLifeEventType.BolusDual, """{"AmountOfBolus":5,"DurationInMinutes":120,"BolusIsCalculated":"false","CalcCarbs":0,"CalcCarb":0,"Carbs":0,"SuggestedMealBolus":0,"CalcBG":0,"CalcIOB":0}""");
+        var fixture = new Fixture(dual);
+
+        await fixture.RunAsync(new SyncRequest { From = BeforeTheDual, DataTypes = [SyncDataType.Boluses] });
+
+        fixture.Logger.Messages.Should().NotContain(m => m.Contains("dual", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly DateTime BeforeTheDual = new(2026, 3, 14, 0, 0, 0, DateTimeKind.Utc);
+
     private static MyLifeEvent BolusAt(DateTime at) => new()
     {
         EventTypeId = MyLifeEventType.BolusNormal,
