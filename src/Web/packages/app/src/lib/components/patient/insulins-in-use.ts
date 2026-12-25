@@ -5,7 +5,7 @@ const MAX_UTC_OFFSET_MINUTES = 14 * 60;
 
 /**
  * The day of an injection as the API finds it: by the offset it is sent with, else in the person's
- * time zone.
+ * time zone. The API also knows the zones the person was in before, which are not known here.
  */
 function injectionDay(mills: number, utcOffset: number | undefined): string {
   if (utcOffset == null || Math.abs(utcOffset) > MAX_UTC_OFFSET_MINUTES) {

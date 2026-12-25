@@ -88,6 +88,24 @@ describe("BasalInjectionSection", () => {
       .not.toBeInTheDocument();
   });
 
+  it.each([
+    [-420, 1],
+    [0, 0],
+  ])("finds the day by the offset of the injection, %s", async (utcOffset, offered) => {
+    insulinsCurrent = [
+      { id: "a", name: "Tresiba", role: "Basal", isCurrent: true },
+      { id: "d", name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-10" },
+    ];
+    await render(BasalInjectionSection, {
+      injection: { utcOffset },
+      mills: Date.parse("2026-03-11T03:00:00Z"),
+    });
+
+    await page.getByText("Select insulin...").click();
+    await expect.element(page.getByRole("option", { name: /Tresiba/ })).toBeVisible();
+    expect(page.getByRole("option", { name: /Lantus/ }).elements()).toHaveLength(offered);
+  });
+
   it("warns that a premix insulin needs only its basal portion logged", async () => {
     insulinsCurrent = [{ id: "b", name: "Humalog Mix", role: "Both", isCurrent: true }];
     await render(BasalInjectionSection, {
