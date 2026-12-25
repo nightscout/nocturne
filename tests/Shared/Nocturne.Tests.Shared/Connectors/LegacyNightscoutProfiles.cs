@@ -14,9 +14,11 @@ namespace Nocturne.Tests.Shared.Connectors;
 /// </summary>
 /// <param name="documents">The site's profile documents: an <c>_id</c> and a <c>startDate</c> each.</param>
 /// <param name="servesProfilesRoute">Whether the site has <c>/api/v1/profiles</c>; one that does not answers it with a 404.</param>
+/// <param name="ignoresFilter">Whether <c>/api/v1/profiles</c> serves the newest whatever the request filters by.</param>
 public sealed class LegacyNightscoutProfiles(
     IReadOnlyList<(string Id, string StartDate)> documents,
-    bool servesProfilesRoute = true)
+    bool servesProfilesRoute = true,
+    bool ignoresFilter = false)
 {
     private const int DefaultCount = 10;
 
@@ -46,7 +48,7 @@ public sealed class LegacyNightscoutProfiles(
             if (!servesProfilesRoute)
                 return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("Cannot GET " + path) };
 
-            var matching = documents.Where(d => Matches(d.StartDate, query)).ToList();
+            var matching = documents.Where(d => ignoresFilter || Matches(d.StartDate, query)).ToList();
             return Json(Newest(matching, CountOf(query) ?? int.MaxValue));
         }
 

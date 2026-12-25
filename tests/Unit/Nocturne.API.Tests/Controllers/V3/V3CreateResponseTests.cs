@@ -273,7 +273,7 @@ public class V3CreateResponseTests
     {
         var service = new Mock<IDeviceStatusService>();
         service
-            .Setup(s => s.GetDeviceStatusByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetDeviceStatusByUploadedIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
         service
             .Setup(s => s.ReplaceDeviceStatusAsync(StoredId, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))

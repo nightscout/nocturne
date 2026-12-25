@@ -42,13 +42,15 @@
     <span class="font-mono font-semibold {statusClass}">
       {displayBG}
     </span>
-    <span class="flex items-center gap-1 text-muted-foreground">
-      {#if direction !== null}
-        {@const Icon = getDirectionInfo(direction).icon}
-        <Icon class="h-3.5 w-3.5 {deltaColorClass(direction)}" />
-      {/if}
-      {displayDelta}
-    </span>
+    {#if !isStale}
+      <span class="flex items-center gap-1 text-muted-foreground">
+        {#if direction !== null}
+          {@const Icon = getDirectionInfo(direction).icon}
+          <Icon class="h-3.5 w-3.5 {deltaColorClass(direction)}" />
+        {/if}
+        {displayDelta}
+      </span>
+    {/if}
     <span class="ml-auto text-xs {isDisconnected ? 'text-destructive' : 'text-muted-foreground'}">
       {statusText}
     </span>

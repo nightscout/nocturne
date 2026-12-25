@@ -60,6 +60,8 @@
     rowLeafKind,
     rowLeafNode,
     rowWrappers,
+    waitsOnFiring,
+    suggestAlertStates,
     unwrapChild,
     wrapChild,
   } from "./ruleTree";
@@ -83,6 +85,9 @@
     purpose: RulePurpose;
     /** A group above this row is inside "for at least". */
     underSustained?: boolean;
+    /** The groups above this row put it under an odd number of NOTs. */
+    negated?: boolean;
+    alertsThroughDnd: boolean;
   }
 
   let {
@@ -92,6 +97,8 @@
     shiftHeld,
     purpose,
     underSustained = false,
+    negated = false,
+    alertsThroughDnd,
   }: Props = $props();
 
   let child = $derived(parent.composite!.conditions[index]);
@@ -151,6 +158,9 @@
   let inner = $derived(rowLeafNode(child));
   let wrappers = $derived(rowWrappers(child));
   let isSustained = $derived(wrappers.some((w) => w.type === "sustained"));
+  let isNegated = $derived(
+    wrappers.filter((w) => w.type === "not").length % 2 === 1 ? !negated : negated
+  );
   let refusesMargin = $derived(underSustained || isSustained);
   let margined = $derived(marginedPayload(inner, purpose, refusesMargin));
   let stored = $derived(marginPayload(inner));
@@ -170,6 +180,21 @@
   let isOverGroup = $derived(
     inner.type === "composite" && drag.overKey === `into:${inner._uid ?? ""}`
   );
+
+  function negate(): void {
+    wrapChild(parent, index, "not");
+    suggest();
+  }
+
+  function unwrap(): void {
+    const wasNot = child.type === "not";
+    unwrapChild(parent, index);
+    if (wasNot) suggest();
+  }
+
+  function suggest(): void {
+    if (purpose === "notify") suggestAlertStates(parent.composite!.conditions[index], negated);
+  }
 
   function startDrag(e: DragEvent): void {
     // The group around this row is draggable too, and would take the drag over.
@@ -262,14 +287,14 @@
       <Timer class="h-4 w-4 mr-2" /> Add “for at least”
     </DropdownMenu.Item>
   {/if}
-  <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
+  <DropdownMenu.Item onclick={negate}>
     <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
   </DropdownMenu.Item>
 {/snippet}
 
 {#snippet unwrapItem()}
   {#if wrappers.length > 0}
-    <DropdownMenu.Item onclick={() => unwrapChild(parent, index)}>
+    <DropdownMenu.Item onclick={unwrap}>
       {child.type === "not" ? "Remove NOT" : "Remove “for at least”"}
     </DropdownMenu.Item>
   {/if}
@@ -339,6 +364,8 @@
             {availableRules}
             {purpose}
             underSustained={refusesMargin}
+            negated={isNegated}
+            {alertsThroughDnd}
             nested
           />
         </div>
@@ -427,6 +454,12 @@
         underSustained={refusesMargin}
       />
       {@render durations()}
+      {#if purpose === "notify" && alertsThroughDnd && waitsOnFiring(child, negated)}
+        <p class="basis-full text-xs text-status-warning" data-testid="alert-waits-on-firing">
+          An alert that Do Not Disturb silences is still firing. This alert then stays quiet too. To
+          prevent this, select "Delivered".
+        </p>
+      {/if}
       <span class="flex-1"></span>
       {#if shiftHeld}
         <Button
