@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using BolusType = Nocturne.Core.Models.V4.BolusType;
 
@@ -363,7 +364,11 @@ public class TreatmentLogControllerTests
             .ReturnsAsync([]);
         DeletedTreatment By(Guid? subject, string name) => new()
         {
-            Kind = TreatmentRecordKind.Note, Id = Guid.NewGuid(), DeletedAt = To, DeletedByName = name, DeletedBySubjectId = subject,
+            Kind = TreatmentRecordKind.Note,
+            Id = Guid.NewGuid(),
+            DeletedAt = To,
+            DeletedByName = name,
+            DeletedBySubjectId = subject,
         };
         _deleted.Setup(r => r.GetLatestAsync(
                 It.IsAny<IReadOnlyCollection<TreatmentRecordKind>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

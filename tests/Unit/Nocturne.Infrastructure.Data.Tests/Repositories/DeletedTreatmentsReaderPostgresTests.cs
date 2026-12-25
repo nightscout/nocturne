@@ -198,8 +198,13 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
         foreach (var id in copies.Prepend(primary))
             db.Add(new LinkedRecordEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = group, RecordId = id,
-                RecordType = RecordTypeKeys.Key(RecordType.Bolus), SourceTimestamp = 0, DataSource = "test",
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                CanonicalId = group,
+                RecordId = id,
+                RecordType = RecordTypeKeys.Key(RecordType.Bolus),
+                SourceTimestamp = 0,
+                DataSource = "test",
             });
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync($"UPDATE boluses SET is_duplicate = (id = ANY({copies})) WHERE id = {primary} OR id = ANY({copies})");
@@ -226,7 +231,9 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
         var tenant = await SeedTenantAsync();
         var person = new TestAuditActor
         {
-            SubjectId = Guid.NewGuid(), SubjectName = "Owner", AuthType = nameof(AuthType.SessionCookie),
+            SubjectId = Guid.NewGuid(),
+            SubjectName = "Owner",
+            AuthType = nameof(AuthType.SessionCookie),
         };
         var contexts = new SuppliedContextFactory(() => TestContexts
             .Context(database.AppConnectionString, tenant, [new MutationAuditInterceptor()]).ActingAs(person));
@@ -234,8 +241,12 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
             contexts, DeduplicationModules.Linker(contexts), person, NullLogger<DeviceEventRepository>.Instance);
         var inferred = await events.CreateAsync(new DeviceEvent
         {
-            Timestamp = Day, EventType = DeviceEventType.ReservoirChange, DataSource = DataSources.CareLinkConnector,
-            SyncIdentifier = "inferred", IsInferred = true, LatestPossibleMills = Day.AddMinutes(40).ToMills(),
+            Timestamp = Day,
+            EventType = DeviceEventType.ReservoirChange,
+            DataSource = DataSources.CareLinkConnector,
+            SyncIdentifier = "inferred",
+            IsInferred = true,
+            LatestPossibleMills = Day.AddMinutes(40).ToMills(),
         }, WriteOrigin.Live);
         var entry = await events.CreateAsync(
             new DeviceEvent { Timestamp = Day.AddMinutes(20), EventType = DeviceEventType.ReservoirChange }, WriteOrigin.Live);
@@ -275,8 +286,14 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
             await using var db = Context(tenant);
             db.Add(new MutationAuditLogEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = type, Action = "bulk_delete",
-                ActorName = "Someone", ActorSubjectId = subject, AuthType = auth, CreatedAt = at,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                EntityType = type,
+                Action = "bulk_delete",
+                ActorName = "Someone",
+                ActorSubjectId = subject,
+                AuthType = auth,
+                CreatedAt = at,
             });
             await db.SaveChangesAsync();
         }
