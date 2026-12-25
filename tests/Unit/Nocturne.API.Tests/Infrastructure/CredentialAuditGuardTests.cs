@@ -12,9 +12,9 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <remarks>
 /// It sees what <see cref="EntityWrites"/> sees, and an <c>ExecuteDelete</c> over a type parameter. It does
 /// not see raw SQL, a row in the initializer of a new subject, a write in a file that names none of the sets
-/// or rows, the cascade of a deleted subject, an <c>ExecuteUpdate</c> or other edit of a stored row (a recovery
-/// code is cancelled by one), or whether the row staged is the right one: <c>CredentialAuditTests</c> covers
-/// the rows.
+/// or rows, the cascade of a deleted subject, an <c>ExecuteUpdate</c> or a property set on a loaded row (a
+/// recovery code is cancelled by one), or whether the row staged is the right one: <c>CredentialAuditTests</c>
+/// covers the rows.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
