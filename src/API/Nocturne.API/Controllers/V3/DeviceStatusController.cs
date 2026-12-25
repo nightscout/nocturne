@@ -51,7 +51,6 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [NightscoutEndpoint("/api/v3/devicestatus")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.DevicesRead)]
     [ErrorEnvelope]
@@ -79,20 +78,11 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         var mappedData = deviceStatusList.Select(ToDocument).ToList();
 
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(deviceStatusList.Cast<object>());
-
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-        {
-            return this.NotModified();
-        }
-
-        // The documents are JSON nodes the timestamp reflection can't read, and the emitted
-        // ETag must match the one the 304 check above compares against.
+        // The documents are JSON nodes, which the timestamp reflection can't read.
         var response = CreateV3CollectionResponse(
             mappedData,
             parameters,
-            lastModified
+            GetLastModified(deviceStatusList)
         );
 
         _logger.LogDebug(
@@ -316,8 +306,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
                 ?? UndatedReplaceRefusal(request)) is { } refused)
             return refused;
 
-        // Ensure ID matches
-        if (deviceStatus.Id != null && deviceStatus.Id != id)
+        if (deviceStatus.Id is { } sentId && !IsServedAs(sentId, id) && !IsServedAs(sentId, stored?.Id))
         {
             return CreateV3ErrorResponse(400, "ID mismatch");
         }
@@ -429,7 +418,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     private async Task<DeviceStatus?> FindStoredAsync(DeviceStatus status, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(status.Id))
-            return await _deviceStatuses.GetDeviceStatusByIdAsync(status.Id, ct);
+            return await _deviceStatuses.GetDeviceStatusByUploadedIdAsync(status.Id, ct);
 
         var mills = status.Date is > 0 and var date ? date : ParseCreatedAtMills(status.CreatedAt);
         if (status.IsValid == false || mills is null)
@@ -445,6 +434,10 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             .OrderByDescending(stored => AppOf(stored) == AppOf(status))
             .FirstOrDefault();
     }
+
+    /// <summary>Whether two ids of a status are served as one identifier, as a uuid and its 24-hex prefix are.</summary>
+    private static bool IsServedAs(string id, string? other) =>
+        other is not null && MongoObjectId.Coerce(id) == MongoObjectId.Coerce(other);
 
     private static string? AppOf(DeviceStatus status) =>
         status.ExtensionData?.GetValueOrDefault("app") is { ValueKind: JsonValueKind.String } app ? app.GetString() : null;

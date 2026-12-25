@@ -64,7 +64,6 @@ public class ProfileController : BaseV3Controller<Profile>
     [NightscoutEndpoint("/api/v3/profile")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.TherapyRead)]
     [ErrorEnvelope]
@@ -83,15 +82,10 @@ public class ProfileController : BaseV3Controller<Profile>
         var profilesList = profiles.ToList();
 
         // The served stamps alone can go down (deleting the newest version of a store a document joins leaves the
-        // older one's), which would answer 304 over a changed document.
+        // older one's), and the ETag sent with them is the cursor AAPS resumes its history reads from.
         var change = await _collections.ProfileChangeAsync(cancellationToken);
         DateTimeOffset? written = change.At is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null;
         var lastModified = new[] { GetLastModified(profilesList), written }.Max();
-
-        if (!change.Unreadable && lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-        {
-            return this.NotModified();
-        }
 
         _logger.LogDebug(
             "Successfully returned {Count} profiles with V3 format",

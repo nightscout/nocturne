@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Models.Authorization;
@@ -47,14 +46,10 @@ public class LoopAnalysisMaskReadTests
         return harness;
     }
 
-    private static ReportSpec Spec(string panel, string range = """{ "hours": 336 }""")
-    {
-        var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse($$"""
+    private static ReportSpec Spec(string panel, string range = """{ "hours": 336 }""") =>
+        ReportSpecs.Spec($$"""
             { "version": 1, "range": {{range}}, "panels": [ {{panel}} ] }
-            """).RootElement);
-        validation.Errors.Should().BeEmpty();
-        return validation.Spec!;
-    }
+            """);
 
     [Theory]
     [MemberData(nameof(LoopAnalysisPanels))]

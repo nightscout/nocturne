@@ -37,7 +37,7 @@ public static class UploadedFoodLabel
     /// app's edit gives them, a form of their own.
     /// </summary>
     public static bool IsTheUploads(TreatmentFood line, CarbIntake carbs) =>
-        line is { IsUnedited: true, FoodId: null, Portions: 0m, TimeOffsetMinutes: 0, Note: { } note }
+        line is { IsUnedited: true, CarbsUnknown: false, FoodId: null, Portions: 0m, TimeOffsetMinutes: 0, Note: { } note }
         && (Of(carbs) is { } made
             ? made == note
             : carbs.LegacyId is { } key && key != carbs.Id.ToString() && key != MongoObjectId.FromGuid(carbs.Id)

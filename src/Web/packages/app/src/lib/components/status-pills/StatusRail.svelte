@@ -178,6 +178,7 @@
         definitions={realtimeStore.trackerDefinitions}
         fallbacks={legacyFallbacks}
         now={realtimeStore.now}
+        sensorReadings={realtimeStore.sensorReadings}
         onComplete={onTrackerComplete}
         onCreateTracker={openConversion}
         class="contents"

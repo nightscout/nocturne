@@ -12,6 +12,7 @@
     getSuggestions,
     acceptMatch,
     dismissMatch,
+    getFoodsWithoutCarbs,
   } from "#lib/api/generated/mealMatchings.generated.remote.js";
   import { getMeals } from "#lib/api/generated/nutritions.generated.remote.js";
   import type {
@@ -44,7 +45,8 @@
   }: Props = $props();
 
   // Form state
-  let carbs = $state<number>(0);
+  /** Null while the carbs of the food are unknown and none are typed. */
+  let carbs = $state<number | null>(null);
   let selectedTime = $state<string>(""); // HH:mm format for time input
   const accept = useToastSubmission("Failed to accept meal match");
   const dismiss = useToastSubmission("Failed to dismiss meal match");
@@ -59,8 +61,10 @@
   const carbIntakeMills = $derived(
     match?.carbIntakeMills ?? (Number(notification?.metadata?.["carbIntakeMills"]) || 0)
   );
+  const notifiedCarbs = $derived(notification?.metadata?.["foodEntryCarbs"]);
+  /** Null when the source did not send the carbs. */
   const foodEntryCarbs = $derived(
-    match?.carbs ?? (Number(notification?.metadata?.["foodEntryCarbs"]) || 0)
+    match ? (match.carbs ?? null) : notifiedCarbs == null ? null : Number(notifiedCarbs) || 0
   );
   const consumedAtMills = $derived(
     match?.consumedAt
@@ -75,7 +79,7 @@
 
   // Get food name from match (immediately) or foodEntry (after load)
   const foodName = $derived(
-    foodEntry?.food?.name ?? foodEntry?.mealName ?? match?.foodName ?? match?.mealName ?? "Food"
+    foodEntry?.foodName ?? foodEntry?.mealName ?? match?.foodName ?? match?.mealName ?? "Food"
   );
 
   // Format time as HH:mm for time input
@@ -138,7 +142,7 @@
   });
 
   function resetAndClose() {
-    carbs = 0;
+    carbs = null;
     selectedTime = "";
     selectedDate = "";
     open = false;
@@ -157,7 +161,7 @@
         carbIntakeId,
         carbs,
         timeOffsetMinutes,
-      }).updates(getSuggestions, getMeals);
+      }).updates(getSuggestions, getFoodsWithoutCarbs, getMeals);
       if (onAccepted) onAccepted(carbIntakeId);
       else toast.success("Meal match accepted");
       onComplete?.();
@@ -180,11 +184,8 @@
   }
 
   // Calculate scale factor based on carbs adjustment
-  const scaleFactor = $derived.by(() => {
-    const originalCarbs = foodEntry?.carbs ?? foodEntryCarbs;
-    if (!originalCarbs || originalCarbs === 0) return 1;
-    return carbs / originalCarbs;
-  });
+  const originalCarbs = $derived(foodEntry ? (foodEntry.carbs ?? null) : foodEntryCarbs);
+  const scaleFactor = $derived(originalCarbs && carbs != null ? carbs / originalCarbs : 1);
 
   // Scaled values for display
   const scaledServings = $derived(Math.round((foodEntry?.servings ?? 1) * scaleFactor * 100) / 100);
@@ -194,7 +195,7 @@
   const scaledFat = $derived(Math.round((foodEntry?.fat ?? 0) * scaleFactor));
 
   // Check if values have been scaled
-  const isScaled = $derived(carbs !== (foodEntry?.carbs ?? foodEntryCarbs));
+  const isScaled = $derived(originalCarbs != null && carbs != null && carbs !== originalCarbs);
 </script>
 
 <Dialog.Root bind:open onOpenChange={(value) => !value && resetAndClose()}>
@@ -208,7 +209,7 @@
       {#if foodEntry}
         <div class="rounded-lg border p-3">
           <div class="font-medium">
-            {foodEntry.food?.name ?? foodEntry.mealName ?? "Food entry"}
+            {foodEntry.foodName ?? foodEntry.mealName ?? "Food entry"}
           </div>
           {#if foodEntry.servingDescription}
             <div class="text-sm text-muted-foreground">
@@ -225,7 +226,9 @@
             </div>
           {/if}
           <div class="mt-1 text-sm text-muted-foreground">
-            {#if isScaled}
+            {#if originalCarbs == null}
+              Carbs unknown
+            {:else if isScaled}
               <span class="line-through opacity-50">{foodEntry.carbs}g</span>
               <span class="font-medium text-foreground">{carbs}g</span> carbs
             {:else}
@@ -273,13 +276,19 @@
               size="sm"
               onclick={() => (carbs = carbIntakeCarbs)}
             >
-              Scale to {carbIntakeCarbs}g
+              {originalCarbs == null ? "Use" : "Scale to"}
+              {carbIntakeCarbs}g
             </Button>
           {/if}
         </div>
         <p class="text-xs text-muted-foreground">
           The logged carb entry has {carbIntakeCarbs}g total carbs
         </p>
+        {#if originalCarbs == null}
+          <p class="text-xs text-muted-foreground">
+            The carbs of this food are unknown. Leave the field empty to keep them unknown.
+          </p>
+        {/if}
       </div>
 
       <div class="space-y-2">
