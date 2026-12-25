@@ -943,6 +943,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDataExclusionService, DataExclusionService>();
         services.AddScoped<DataExclusionCacheInvalidation>();
         services.AddScoped<ISleepService, SleepService>();
+        services.AddScoped<CallerWeekStart>();
         services.AddScoped<ISleepReportService, SleepReportService>();
         services.AddScoped<IDeviceStatusService, DeviceStatusService>();
         services.AddScoped<IDeviceStatusStore, DeviceStatusProjectionService>();
@@ -1139,6 +1140,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<RangeAnalyticsReader>();
         services.AddScoped<ReviewFiguresReader>();
         services.AddScoped<PunchCardReader>();
+        services.AddScoped<TimeInRangeTrendReader>();
 
         // V4 Decomposers
         services.AddScoped<IEntryDecomposer, EntryDecomposer>();

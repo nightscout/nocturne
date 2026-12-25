@@ -2,8 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Sleep;
-using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -22,16 +21,14 @@ namespace Nocturne.API.Services.Sleep;
 /// Overnight TIR and hypo events use the clinical consensus bands, not the profile's
 /// personal target, so they agree with every other report. Glucose is the canonical stream
 /// (<see cref="GlucoseStreams.Canonical"/>), as the other reports read it, so a
-/// reading posted by two uploaders counts once. Weekly buckets start on the caller's regional
-/// first day of the week (<see cref="FirstDayOfWeek"/>), Monday for a caller with no preferences.
+/// reading posted by two uploaders counts once. Weekly buckets start on <see cref="CallerWeekStart"/>.
 /// </remarks>
 public class SleepReportService : ISleepReportService
 {
     private readonly ISleepSessionRepository _sessions;
     private readonly ISensorGlucoseRepository _glucose;
     private readonly IPatientRecordRepository _patientRecord;
-    private readonly ISubjectRepository _subjects;
-    private readonly IAuditContext _caller;
+    private readonly CallerWeekStart _weekStart;
     private readonly TimeProvider _time;
     private readonly ILogger<SleepReportService> _logger;
 
@@ -39,16 +36,14 @@ public class SleepReportService : ISleepReportService
         ISleepSessionRepository sessions,
         ISensorGlucoseRepository glucose,
         IPatientRecordRepository patientRecord,
-        ISubjectRepository subjects,
-        IAuditContext caller,
+        CallerWeekStart weekStart,
         TimeProvider timeProvider,
         ILogger<SleepReportService> logger)
     {
         _sessions = sessions;
         _glucose  = glucose;
         _patientRecord = patientRecord;
-        _subjects = subjects;
-        _caller = caller;
+        _weekStart = weekStart;
         _time = timeProvider;
         _logger   = logger;
     }
@@ -65,21 +60,6 @@ public class SleepReportService : ISleepReportService
             ? PatientAge.InYears(dob, DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime))
             : (int?)null;
         return SleepStageReferenceRangeSet.Resolve(age, record?.Sex);
-    }
-
-    private async Task<DayOfWeek> ResolveFirstDayOfWeekAsync(CancellationToken ct)
-    {
-        if (_caller.SubjectId is not { } subjectId)
-            return DayOfWeek.Monday;
-
-        var subject = await _subjects.GetAsync(subjectId, ct);
-        if (subject is null)
-            return DayOfWeek.Monday;
-
-        var preferences = UserDisplayPreferences.Deserialize(subject.Preferences);
-        return FirstDayOfWeek.Resolve(
-            preferences.RegionFormat,
-            string.IsNullOrEmpty(subject.PreferredLanguage) ? UserDisplayPreferences.DefaultLanguage : subject.PreferredLanguage);
     }
 
     /// <inheritdoc/>
@@ -231,7 +211,7 @@ public class SleepReportService : ISleepReportService
         var weeks   = localDays.Count == 0
             ? []
             : SleepReportCalculator.ComputeWeekSummaries(
-                nights, localDays[0], localDays[^1], await ResolveFirstDayOfWeekAsync(ct));
+                nights, localDays[0], localDays[^1], await _weekStart.ResolveAsync(ct));
 
         return new SleepTrendsReport
         {

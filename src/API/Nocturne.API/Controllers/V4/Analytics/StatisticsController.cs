@@ -7,6 +7,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
@@ -30,8 +31,8 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// </summary>
 /// <remarks>
 /// <c>GET /periods</c> caches for five minutes through <see cref="ITenantCache"/>;
-/// <c>GET /range-analytics</c>, <c>GET /period-comparison</c>, <c>GET /weekday-averages</c> and
-/// <c>GET /hourly-patterns</c> carry a 60-second client-only <see cref="ResponseCacheAttribute"/>. No other action caches.
+/// <c>GET /range-analytics</c>, <c>GET /period-comparison</c>, <c>GET /weekday-averages</c>,
+/// <c>GET /hourly-patterns</c> and <c>GET /time-in-range-trend</c> carry a 60-second client-only <see cref="ResponseCacheAttribute"/>. No other action caches.
 ///
 /// Repositories create their own DbContext per call from <c>INocturneDbContextFactory</c>, so
 /// independent reads within one request are issued together under <c>Task.WhenAll</c>.
@@ -65,6 +66,7 @@ public class StatisticsController : ControllerBase
     private readonly RangeAnalyticsReader _rangeAnalytics;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly PunchCardReader _punchCard;
+    private readonly TimeInRangeTrendReader _timeInRangeTrend;
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly TenantClockResolver _tenantClock;
     private readonly ITenantGlucoseUnits _glucoseUnits;
@@ -81,6 +83,7 @@ public class StatisticsController : ControllerBase
         RangeAnalyticsReader rangeAnalytics,
         InsulinDeliveryReader insulinDelivery,
         PunchCardReader punchCard,
+        TimeInRangeTrendReader timeInRangeTrend,
         IDeviceEventRepository deviceEventRepository,
         TenantClockResolver tenantClock,
         ITenantGlucoseUnits glucoseUnits,
@@ -97,6 +100,7 @@ public class StatisticsController : ControllerBase
         _rangeAnalytics = rangeAnalytics;
         _insulinDelivery = insulinDelivery;
         _punchCard = punchCard;
+        _timeInRangeTrend = timeInRangeTrend;
         _deviceEventRepository = deviceEventRepository;
         _timeProvider = timeProvider;
         _patientRecords = patientRecords;
@@ -472,6 +476,32 @@ public class StatisticsController : ControllerBase
         var patterns = _statisticsService.CalculateHourlyPatterns(entries, window.Clock.Zone);
         patterns.TimeZoneUnavailableReason = window.Clock.Reason;
         return Ok(patterns);
+    }
+
+    /// <summary>
+    /// Time in range, CV and SD for each day, week or month up to today, on the tenant's calendar. Backs the
+    /// Trends report. The first bucket is the earliest that starts within the period, so only the last can be partial.
+    /// </summary>
+    /// <param name="period">How far back from today the buckets go.</param>
+    /// <param name="bucketSize">What each bucket covers. A day only for a period of up to three months.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The buckets, oldest first, or none and why when the tenant has no timezone.</returns>
+    [HttpGet("time-in-range-trend")]
+    [RequireScope(Scope.ReportsRead)]
+    [RemoteQuery]
+    [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
+    public async Task<ActionResult<TimeInRangeTrend>> GetTimeInRangeTrend(
+        [FromQuery] TrendPeriod period = TrendPeriod.ThreeMonths,
+        [FromQuery] TrendBucketSize bucketSize = TrendBucketSize.Week,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (!Enum.IsDefined(period) || !Enum.IsDefined(bucketSize))
+            return this.BadRequestProblem("period or bucketSize is not a known value.");
+        if (!TimeInRangeTrendReader.Allows(period, bucketSize))
+            return this.BadRequestProblem("Daily buckets are available for a period of up to three months.");
+
+        return Ok(await _timeInRangeTrend.ReadAsync(period, bucketSize, cancellationToken));
     }
 
     /// <summary>
