@@ -11,11 +11,6 @@ public sealed class GlookoXtPatientLoginRequest
 
 public sealed class GlookoXtPatientLoginResponse
 {
-    [JsonPropertyName("id")]
-    [JsonConverter(typeof(GlookoXtLenientLongConverter))]
-    public long? Id { get; init; }
-
-    [JsonPropertyName("success")] public string? Success { get; init; }
     [JsonPropertyName("error")] public string? Error { get; init; }
 }
 
@@ -29,7 +24,4 @@ public sealed class GlookoXtCodeAuthRequest
 public sealed class GlookoXtCodeAuthResponse
 {
     [JsonPropertyName("token")] public string? Token { get; init; }
-    [JsonPropertyName("role")] public string? Role { get; init; }
-    [JsonPropertyName("success")] public string? Success { get; init; }
-    [JsonPropertyName("error")] public string? Error { get; init; }
 }

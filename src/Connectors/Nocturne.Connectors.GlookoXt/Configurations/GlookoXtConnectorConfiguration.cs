@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.GlookoXt.Configurations;
@@ -40,7 +41,9 @@ namespace Nocturne.Connectors.GlookoXt.Configurations;
         SyncDataType.Profiles,
         SyncDataType.Notes,
     ],
-    LegacyIdPrefix = "glookoxt"
+    LegacyIdPrefix = "glookoxt",
+    // The vendor state is only how far the account was read.
+    KeptOutPurgeClears = ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor
 )]
 public class GlookoXtConnectorConfiguration : BaseConnectorConfiguration
 {

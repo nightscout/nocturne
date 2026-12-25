@@ -45,14 +45,6 @@ public class GlookoXtRecordDeserializationTests
     }
 
     [Fact]
-    public void UnknownFields_LandInExtra()
-    {
-        var record = JsonSerializer.Deserialize<GlookoXtRecord>("""{"recorded_at":"2026-06-17T20:15:30.000Z","str_pictures":"[]","day":"2026-06-17"}""", Json)!;
-
-        record.Extra.Should().ContainKeys("str_pictures", "day");
-    }
-
-    [Fact]
     public void ParseCollectedData_AcceptsObjectArrayAndStringShapes()
     {
         const string body = """{"collected_data":[{"id":1,"recorded_at":"2026-06-17T20:15:30.000Z","carbs":10}]}""";
@@ -66,14 +58,29 @@ public class GlookoXtRecordDeserializationTests
         asString.Should().ContainSingle().Which.Carbs.Should().Be(10);
     }
 
-    [Fact]
-    public void ParseCollectedData_ThrowsOnServerError()
+    /// <summary>An answer that reads as an empty window would delete the rates stored there.</summary>
+    [Theory]
+    [InlineData("""{"error":"WRONG_INPUT"}""")]
+    [InlineData("""{"collected_data":null}""")]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("\"{}\"")]
+    [InlineData("7")]
+    public void AnswersThatHoldNoRecordsAndNoExport_Throw(string json)
     {
-        var element = JsonDocument.Parse("""{"error":"WRONG_INPUT"}""").RootElement;
+        var element = JsonDocument.Parse(json).RootElement;
 
-        var act = () => GlookoXtSocketDataClient.ParseCollectedData(element);
+        FluentActions.Invoking(() => GlookoXtSocketDataClient.ParseCollectedData(element)).Should().Throw<InvalidDataException>();
+        FluentActions.Invoking(() => GlookoXtSocketDataClient.ParseExportCsv(element)).Should().Throw<InvalidDataException>();
+    }
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*WRONG_INPUT*");
+    [Theory]
+    [InlineData("""{"export":"a;b"}""")]
+    [InlineData("\"a;b\"")]
+    [InlineData("\"{\\\"export\\\":\\\"a;b\\\"}\"")]
+    public void TheExport_IsReadFromAnObjectOrAsText(string json)
+    {
+        GlookoXtSocketDataClient.ParseExportCsv(JsonDocument.Parse(json).RootElement).Should().Be("a;b");
     }
 
     [Fact]

@@ -38,12 +38,4 @@ public class GlookoXtJwtTests
     {
         GlookoXtJwt.TryGetExpiry(token).Should().BeNull();
     }
-
-    [Fact]
-    public void LooksLikeJwt_RequiresThreeParts()
-    {
-        GlookoXtJwt.LooksLikeJwt(Token(1)).Should().BeTrue();
-        GlookoXtJwt.LooksLikeJwt("abc").Should().BeFalse();
-        GlookoXtJwt.LooksLikeJwt("a.b .c").Should().BeFalse();
-    }
 }

@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Services;
 using System.Collections.Concurrent;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.TestDoubles;
@@ -56,10 +57,14 @@ public class GlookoXtSocketClientTests
     }
 
     /// <summary>Only the server's own refusal sends the person to sign in again.</summary>
-    [Fact]
-    public async Task ConnectAsync_RefusedByTheServer_SaysThatTheSignInIsNotValid()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConnectAsync_RefusedByTheServer_SaysThatTheSignInIsNotValid(bool overTheOpenConnection)
     {
-        var site = new EngineIoSite { RefusesConnectWith = "unauthorized" };
+        var site = overTheOpenConnection
+            ? new EngineIoSite { RefusesConnectWith = "unauthorized" }
+            : new EngineIoSite(refuseWebSockets: true) { RefusesWebSocketsWith = StatusCodes.Status401Unauthorized };
         await using var app = await site.StartAsync();
         using var provider = BuildProvider([], connectorClient: true);
         var client = ActivatorUtilities.CreateInstance<GlookoXtSocketDataClient>(provider);

@@ -45,6 +45,5 @@ public class GlookoXtProvenanceTests
         w.RecommendedCorrection.Should().Be(0.5);
         w.BgInput.Should().Be(180);
         w.CarbInput.Should().Be(25);
-        w.Overridden.Should().BeTrue();
     }
 }

@@ -80,7 +80,6 @@ public class GlookoXtRecordMapperTests
         batch.Boluses.Should().OnlyContain(b => b.Kind == BolusKind.Manual && b.BolusType == Nocturne.Core.Models.V4.BolusType.Normal);
         batch.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(45);
         batch.Notes.Should().BeEmpty("a note on a record that yielded data is that record's label, not a logbook entry");
-        batch.Total.Should().Be(4);
     }
 
     [Fact]
@@ -162,7 +161,38 @@ public class GlookoXtRecordMapperTests
         spans.Should().OnlyContain(t => t.Origin == TempBasalOrigin.Algorithm, "CamAPS is a closed loop");
         spans.Should().OnlyContain(t => t.Device == "Ypsomed YpsoPump");
         batch.Notes.Should().BeEmpty("the provenance blob in memo is not a note");
-        batch.Skipped.Should().Be(0);
+    }
+
+    /// <summary>Five days with no record are a phone that was off, not one rate.</summary>
+    [Theory]
+    [InlineData(24, true)]
+    [InlineData(25, false)]
+    [InlineData(120, false)]
+    public void StreamedBasal_RunsToTheNextChange_OnlyWithinADay(int hours, bool ends)
+    {
+        var next = AtUtc.AddHours(hours);
+        var inOneRead = _mapper.Map(
+            [Record(1, r => r.BasalRate = 1), Record(2, r => { r.BasalRate = 2; r.RecordedAt = next.ToString("O"); })], GlucoseUnit.MgDl);
+        var inTwo = _mapper.Map([Record(1, r => r.BasalRate = 1)], GlucoseUnit.MgDl, nextBasalAt: next);
+
+        inOneRead.TempBasals.MinBy(t => t.StartTimestamp)!.EndTimestamp.Should().Be(ends ? next : null);
+        inTwo.TempBasals.Single().EndTimestamp.Should().Be(ends ? next : null);
+    }
+
+    [Fact]
+    public void WithNoKnownUnit_OnlyTheGlucoseIsLeftOut()
+    {
+        var batch = _mapper.Map(
+            [
+                Record(1, r => { r.Glycemia = 20; r.FastInsulin = 2; }),
+                Record(2, r => r.GlycemiaCgm = 120),
+                Record(3, r => r.Memo = """{"source":"CamAPS Sync","type":"wizard","recommended":{"net":3},"bgInput":180,"carbInput":25}"""),
+            ], unit: null);
+
+        batch.BGChecks.Should().BeEmpty();
+        batch.SensorGlucose.Should().BeEmpty();
+        batch.Boluses.Should().ContainSingle();
+        batch.BolusCalculations.Should().ContainSingle().Which.BloodGlucoseInput.Should().BeNull();
     }
 
     [Fact]
@@ -224,7 +254,6 @@ public class GlookoXtRecordMapperTests
         calc.CalculationType.Should().Be(Nocturne.Core.Models.V4.CalculationType.Suggested);
         calc.LegacyId.Should().Be("glookoxt_1_wizard");
         batch.Notes.Should().BeEmpty();
-        batch.Skipped.Should().Be(0);
     }
 
     [Fact]
@@ -245,12 +274,13 @@ public class GlookoXtRecordMapperTests
     [Fact]
     public void SyncedCgm_IsStampedWithTheCgmProduct_NotThePump()
     {
-        var batch = _mapper.Map([Record(set: r => { r.GlycemiaCgm = 85.07; r.ProductGlycemiaId = 85; r.ProductPumpId = 97; r.Memo = CamApsMemo; })],
+        var batch = _mapper.Map([Record(set: r => { r.GlycemiaCgm = 85.07; r.FastInsulin = 1; r.ProductGlycemiaId = 85; r.ProductPumpId = 97; r.Memo = CamApsMemo; })],
             GlucoseUnit.MgDl, new Dictionary<long, string> { [85] = "Abbott FreeStyle Libre", [97] = "Ypsomed YpsoPump" });
 
         var sg = batch.SensorGlucose.Should().ContainSingle().Subject;
         sg.Mgdl.Should().Be(85);
-        sg.Device.Should().Be("Ypsomed YpsoPump", "the pump that relayed the reading is the record's device; the CGM is named only when no pump is");
+sg.Device.Should().Be("Abbott FreeStyle Libre");
+        batch.Boluses.Single().Device.Should().Be("Ypsomed YpsoPump");
     }
 
     [Fact]
@@ -271,7 +301,6 @@ public class GlookoXtRecordMapperTests
         var batch = _mapper.Map([Record(set: r => { r.RatePercentage = 150; r.Duration = 30; })], GlucoseUnit.MgDl);
 
         batch.TempBasals.Should().BeEmpty();
-        batch.Skipped.Should().Be(0, "a known-but-unmappable facet is not an empty record");
     }
 
     [Fact]
@@ -307,15 +336,15 @@ public class GlookoXtRecordMapperTests
     }
 
     [Fact]
-    public void RecordsWithoutIdOrTimestamp_AreSkipped()
+    public void RecordsWithoutIdOrTimestamp_AreCounted()
     {
         var batch = _mapper.Map([
             new GlookoXtRecord { Id = null, RecordedAt = At, Carbs = 10 },
             new GlookoXtRecord { Id = 5, RecordedAt = "yesterday", Carbs = 10 },
         ], GlucoseUnit.MgDl);
 
-        batch.Total.Should().Be(0);
-        batch.Skipped.Should().Be(2);
+        batch.CarbIntakes.Should().BeEmpty();
+        batch.Unreadable.Should().Be(2);
     }
 
     [Fact]

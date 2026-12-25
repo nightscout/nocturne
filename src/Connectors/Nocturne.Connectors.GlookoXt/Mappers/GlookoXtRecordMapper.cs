@@ -37,15 +37,15 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider timeProvider)
     /// </summary>
     private const string SmbMarker = "SMB";
 
-    /// <summary>
-    ///     Maps <paramref name="records"/>. <paramref name="productNames"/> turns the catalogue ids a
-    ///     record carries into the device name stamped on the result; a record with no known
-    ///     product is stamped with its sync source, or failing that with the connector.
-    /// </summary>
+    /// <param name="records">The records of one window.</param>
+    /// <param name="unit">The unit of every glucose number, or null when it is not known, which leaves them out.</param>
+    /// <param name="productNames">The device catalogue, by the id a record carries.</param>
+    /// <param name="nextBasalAt">The first basal change after the window, when what follows it was read.</param>
     public GlookoXtMappedBatch Map(
         IEnumerable<GlookoXtRecord> records,
-        GlucoseUnit unit,
-        IReadOnlyDictionary<long, string>? productNames = null)
+        GlucoseUnit? unit,
+        IReadOnlyDictionary<long, string>? productNames = null,
+        DateTime? nextBasalAt = null)
     {
         var batch = new GlookoXtMappedBatch();
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -56,19 +56,26 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider timeProvider)
             if (!TryParseTimestamp(record.RecordedAt, out var timestamp))
             {
                 _logger.LogDebug("Skipping Glooko XT record {Id} with unreadable recorded_at {RecordedAt}", record.Id, record.RecordedAt);
-                batch.Skipped++;
+                batch.Unreadable++;
                 continue;
             }
 
             if (record.Id is null)
             {
                 _logger.LogDebug("Skipping Glooko XT record at {Timestamp:O} that carries no id", timestamp);
-                batch.Skipped++;
+                batch.Unreadable++;
                 continue;
             }
 
             var provenance = GlookoXtProvenance.TryParse(record.Memo);
-            var ctx = new Context(record.Id.Value, timestamp, unit, now, DeviceName(record, provenance, productNames), provenance);
+            var ctx = new Context(record.Id.Value, timestamp, unit, now, NameOf(record.ProductPumpId, record.ProductGlycemiaId),
+                NameOf(record.ProductGlycemiaId, record.ProductPumpId), provenance);
+
+            string NameOf(long? product, long? other) =>
+                (product is { } id ? productNames?.GetValueOrDefault(id) : null)
+                ?? (other is { } second ? productNames?.GetValueOrDefault(second) : null)
+                ?? provenance?.Source
+                ?? DataSources.GlookoXtConnector;
 
             if (IsStreamBasal(record))
                 streamBasals.Add((ctx.Id, timestamp, record, provenance, ctx.Device));
@@ -76,23 +83,12 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider timeProvider)
             MapOne(record, ctx, batch);
         }
 
-        ChainStreamBasals(streamBasals, batch, now);
+        ChainStreamBasals(streamBasals, batch, now, nextBasalAt);
 
         return batch;
     }
 
-    private sealed record Context(long Id, DateTime Timestamp, GlucoseUnit Unit, DateTime Now, string Device, GlookoXtProvenance? Provenance);
-
-    private static string DeviceName(GlookoXtRecord r, GlookoXtProvenance? provenance, IReadOnlyDictionary<long, string>? names)
-    {
-        if (names is not null)
-        {
-            if (r.ProductPumpId is { } pump && names.TryGetValue(pump, out var pumpName)) return pumpName;
-            if (r.ProductGlycemiaId is { } glyc && names.TryGetValue(glyc, out var glycName)) return glycName;
-        }
-
-        return provenance?.Source ?? DataSources.GlookoXtConnector;
-    }
+    private sealed record Context(long Id, DateTime Timestamp, GlucoseUnit? Unit, DateTime Now, string Device, string Meter, GlookoXtProvenance? Provenance);
 
     /// <summary>A basal change reported without a duration: in force until the next one.</summary>
     private static bool IsStreamBasal(GlookoXtRecord r) => r.BasalRate is >= 0 && r.Duration is null or <= 0;
@@ -103,32 +99,32 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider timeProvider)
 
         // A CGM product routes the value into glycemia_cgm and echoes it back in glycemia as well,
         // so a record with both is one sensor reading, not a sensor reading plus a fingerstick.
-        if (r.GlycemiaCgm is > 0)
+        if (r.GlycemiaCgm is > 0 && c.Unit is { } sensorUnit)
         {
             batch.SensorGlucose.Add(new SensorGlucose
             {
                 Timestamp = c.Timestamp,
                 LegacyId = Key(c.Id, "cgm"),
                 SyncIdentifier = Key(c.Id, "cgm"),
-                Device = c.Device,
+                Device = c.Meter,
                 DataSource = DataSources.GlookoXtConnector,
-                Mgdl = GlookoXtGlucoseUnits.ToMgdl(r.GlycemiaCgm.Value, c.Unit),
+                Mgdl = GlookoXtGlucoseUnits.ToMgdl(r.GlycemiaCgm.Value, sensorUnit),
                 Direction = GlucoseDirection.None,
                 CreatedAt = c.Now,
                 ModifiedAt = c.Now,
             });
             placed = true;
         }
-        else if (r.Glycemia is > 0)
+        else if (r.GlycemiaCgm is not > 0 && r.Glycemia is > 0 && c.Unit is { } meterUnit)
         {
             batch.BGChecks.Add(new BGCheck
             {
                 Timestamp = c.Timestamp,
                 LegacyId = Key(c.Id, "bg"),
                 SyncIdentifier = Key(c.Id, "bg"),
-                Device = c.Device,
+                Device = c.Meter,
                 DataSource = DataSources.GlookoXtConnector,
-                Glucose = GlookoXtGlucoseUnits.ToMgdl(r.Glycemia.Value, c.Unit),
+                Glucose = GlookoXtGlucoseUnits.ToMgdl(r.Glycemia.Value, meterUnit),
                 Units = GlucoseUnit.MgDl,
                 GlucoseType = GlucoseType.Finger,
                 CreatedAt = c.Now,
@@ -249,7 +245,7 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider timeProvider)
                 LegacyId = Key(c.Id, "wizard"),
                 Device = c.Device,
                 DataSource = DataSources.GlookoXtConnector,
-                BloodGlucoseInput = wizard.BgInput is { } bg ? GlookoXtGlucoseUnits.ToMgdl(bg, c.Unit) : null,
+                BloodGlucoseInput = wizard.BgInput is { } bg && c.Unit is { } bgUnit ? GlookoXtGlucoseUnits.ToMgdl(bg, bgUnit) : null,
                 CarbInput = wizard.CarbInput,
                 InsulinRecommendation = wizard.RecommendedNet ?? wizard.Total,
                 InsulinRecommendationForCarbs = wizard.RecommendedCarb,
@@ -281,22 +277,21 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider timeProvider)
         }
 
         if (!placed)
-        {
             _logger.LogDebug("Glooko XT record {Id} carried nothing the connector imports", c.Id);
-            batch.Skipped++;
-        }
     }
 
     /// <summary>
     ///     Turns the stream of undated basal changes into spans: each rate runs until the next
-    ///     change, the last one is left open. Two changes at the same instant are one change - a
+    ///     change. One with no change within <see cref="TempBasal.MaxDuration"/> is left open, because the phone or
+    ///     the pump did not report, and readers end an open rate themselves. Two changes at the same instant are one change - a
     ///     double upload - and the later id wins, so a zero-length span never reaches the tenant.
     ///     A zero rate is a real span (the loop withholding basal, or a suspension), not a gap.
     /// </summary>
     private static void ChainStreamBasals(
         List<(long Id, DateTime At, GlookoXtRecord Record, GlookoXtProvenance? Provenance, string Device)> stream,
         GlookoXtMappedBatch batch,
-        DateTime now)
+        DateTime now,
+        DateTime? nextAt)
     {
         if (stream.Count == 0) return;
 
@@ -309,8 +304,9 @@ public class GlookoXtRecordMapper(ILogger logger, TimeProvider timeProvider)
         for (var i = 0; i < ordered.Count; i++)
         {
             var (id, at, record, provenance, device) = ordered[i];
-            DateTime? end = i + 1 < ordered.Count ? ordered[i + 1].At : null;
-            var ctx = new Context(id, at, GlucoseUnit.MgDl, now, device, provenance);
+            var next = i + 1 < ordered.Count ? ordered[i + 1].At : nextAt;
+            var end = next - at <= TempBasal.MaxDuration ? next : null;
+            var ctx = new Context(id, at, null, now, device, device, provenance);
             batch.TempBasals.Add(NewTempBasal(ctx, record, end));
         }
     }

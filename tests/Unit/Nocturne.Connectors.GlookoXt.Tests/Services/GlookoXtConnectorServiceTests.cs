@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.GlookoXt.Configurations;
 using Nocturne.Connectors.GlookoXt.Models;
 using Nocturne.Connectors.GlookoXt.Services;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
@@ -36,7 +37,9 @@ public class GlookoXtConnectorServiceTests
         return record;
     }
 
-    private Task<SyncResult> SyncAsync(string? token = "", SyncRequest? request = null)
+    private Task<SyncResult> SyncAsync(
+        string? token = "", SyncRequest? request = null, bool stateSpans = true,
+        string email = "patient@example.com")
     {
         var resolver = new ConnectorServerResolver<GlookoXtConnectorConfiguration>(null, null, null);
         var tokens = new GlookoXtAuthTokenProvider(
@@ -47,7 +50,7 @@ public class GlookoXtConnectorServiceTests
             tokens, _source, _clock, _store);
         var config = new GlookoXtConnectorConfiguration
         {
-            Enabled = true, Email = "patient@example.com",
+            Enabled = true, Email = email, SyncStateSpans = stateSpans,
             AccessToken = token == "" ? TokenFor(TimeSpan.FromDays(300)) : token,
         };
         return service.SyncDataAsync(request ?? new SyncRequest(), config, CancellationToken.None);
@@ -117,10 +120,35 @@ public class GlookoXtConnectorServiceTests
     }
 
     [Fact]
-    public async Task TheFirstRunReadsTheHistory_LaterOnesADay_AndOneADayTwoWeeks()
+    public async Task AnAccountUnitThatTheValuesProveWrong_HoldsBackTheGlucose_AndNoDose()
+    {
+        _source.Account = new GlookoXtAccount { BloodGlucoseUnit = "mmol/l" };
+        _source.Records =
+        [
+            At(TimeSpan.FromHours(3), 1, r => r.GlycemiaCgm = 120), At(TimeSpan.FromHours(3), 2, r => r.FastInsulin = 2.5),
+        ];
+
+        var result = await SyncAsync();
+
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
+        _store.Stored.Keys.Should().Equal((nameof(Bolus), "glookoxt_2_fast"));
+    }
+
+    [Fact]
+    public async Task TheHistoryIsReadInWeeks_NewestFirst_AndEachTimeOnce()
+    {
+        (await SyncAsync()).Success.Should().BeTrue();
+
+        ReadBack().Should().BeGreaterThan(TimeSpan.FromDays(150));
+        _source.Windows.Should().OnlyContain(w => w.To - w.From <= TimeSpan.FromDays(7));
+        _source.Windows.Skip(1).Select(w => w.To).Should().Equal(_source.Windows.SkipLast(1).Select(w => w.From));
+        _source.Connections.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ALaterRunReadsADay_AndOneADayTwoWeeks()
     {
         await SyncAsync();
-        ReadBack().Should().BeGreaterThan(TimeSpan.FromDays(150));
 
         _source.Windows.Clear();
         _clock.Advance(TimeSpan.FromMinutes(15));
@@ -134,21 +162,177 @@ public class GlookoXtConnectorServiceTests
     }
 
     [Fact]
-    public async Task ARunThatFailed_LeavesItsTimeToTheNextRun()
+    public async Task ARunThatFailedAtOnce_LeavesItsTimeToTheNextRun()
     {
         await SyncAsync();
-        _source.ReadFailure = new TimeoutException("no answer");
+        _source.OnRead = (_, _) => throw new TimeoutException("no answer");
         for (var i = 0; i < 3; i++)
         {
             _clock.Advance(TimeSpan.FromDays(10));
             (await SyncAsync()).Success.Should().BeFalse();
         }
 
-        _source.ReadFailure = null;
+        _source.OnRead = null;
         _source.Windows.Clear();
         await SyncAsync();
 
         ReadBack().Should().Be(TimeSpan.FromDays(31));
+    }
+
+    [Fact]
+    public async Task ARunThatFailsInTheHistory_KeepsWhatItStored_AndTheNextGoesOnBelowIt()
+    {
+        _source.Records = [At(TimeSpan.FromHours(3), 1, r => r.Carbs = 10)];
+        _source.OnRead = (_, _) =>
+        {
+            if (_source.Windows.Count == 4) throw new TimeoutException("no answer");
+        };
+
+        (await SyncAsync()).Success.Should().BeFalse();
+        _store.Stored.Should().ContainSingle();
+        var failed = _source.Windows[3];
+
+        _source.OnRead = null;
+        _source.Windows.Clear();
+        _clock.Advance(TimeSpan.FromMinutes(15));
+        (await SyncAsync()).Success.Should().BeTrue();
+
+        _source.Windows[0].From.Should().Be(Start.UtcDateTime.AddDays(-1));
+        _source.Windows[1].To.Should().Be(failed.To, "what lies between is stored");
+    }
+
+    [Fact]
+    public async Task ARunThatHasUsedItsTime_StopsInTheHistory_AndNotInTheNewPart()
+    {
+        // Each window takes a minute, and a run has a minute and a half for the history.
+        _source.OnRead = (_, _) => _clock.Advance(TimeSpan.FromMinutes(1));
+        await SyncAsync();
+        _source.Windows.Should().HaveCount(2);
+        var stoppedAt = _source.Windows[^1].From;
+
+        _source.Windows.Clear();
+        _clock.Advance(TimeSpan.FromDays(1));
+        await SyncAsync();
+
+        ReadBack().Should().BeCloseTo(TimeSpan.FromDays(14), TimeSpan.FromMinutes(5), "the new part is read whole");
+
+        _source.Windows.Clear();
+        await SyncAsync();
+        _source.Windows[1].To.Should().Be(stoppedAt, "what the runs before stored is not read again");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherAccount_OrATypeThatWasNotRead_HasItsWholeHistoryToRead(bool otherAccount)
+    {
+        await SyncAsync(stateSpans: otherAccount);
+        _source.Windows.Clear();
+
+        await SyncAsync(email: otherAccount ? "another@example.com" : "patient@example.com");
+
+        ReadBack().Should().BeGreaterThan(TimeSpan.FromDays(150));
+    }
+
+    [Fact]
+    public async Task ARangeThatWasAskedFor_IsReadAlone_AndMovesNoPosition()
+    {
+        var to = Start.UtcDateTime.AddDays(-30);
+        await SyncAsync(request: new SyncRequest { From = to.AddDays(-10), To = to });
+
+        _source.Windows.Should().HaveCount(2);
+        _source.Windows.Max(w => w.To).Should().Be(to);
+        _source.Windows.Clear();
+        await SyncAsync();
+        ReadBack().Should().BeGreaterThan(TimeSpan.FromDays(150));
+    }
+
+    [Fact]
+    public async Task ADoseAtTheBorderOfTwoSteps_IsStoredOnce()
+    {
+        _source.Records = [At(TimeSpan.FromDays(7) - TimeSpan.FromHours(1), 1, r => r.FastInsulin = 2)];
+
+        var result = await SyncAsync();
+
+        result.ItemsSynced[SyncDataType.Boluses].Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AnExportThatFails_HoldsBackNoDose_IsNotAskedForAgain_AndTheStepIsReadAgain()
+    {
+        _source.Records = [At(TimeSpan.FromHours(3), 1, r => r.FastInsulin = 2)];
+        _source.ExportFailure = new InvalidDataException("no zone");
+
+        (await SyncAsync()).Success.Should().BeFalse();
+
+        _store.Stored.Keys.Should().Equal((nameof(Bolus), "glookoxt_1_fast"));
+        _source.ExportWindows.Should().ContainSingle();
+
+        _source.ExportFailure = null;
+        _source.Windows.Clear();
+        (await SyncAsync()).Success.Should().BeTrue();
+        ReadBack().Should().BeGreaterThan(TimeSpan.FromDays(150));
+    }
+
+    [Fact]
+    public async Task ARunThatWantsNothingFromTheExport_DoesNotAskForIt()
+    {
+        await SyncAsync(request: new SyncRequest
+        {
+            From = Start.UtcDateTime.AddDays(-1), DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses],
+        });
+
+        _source.ExportWindows.Should().BeEmpty();
+    }
+
+    /// <summary>A row that no longer covers any time must not lie over the mode that took its place.</summary>
+    [Fact]
+    public async Task AModeThatALaterBoostCovers_LosesItsTime_AndOneThatWasNeverStoredIsNotWritten()
+    {
+        var at = Start.UtcDateTime.AddHours(-5);
+        GlookoXtExportRow Row(string name, int minutes) => new() { TimestampUtc = at, DurationMs = minutes * 60_000L, Event = name };
+        _source.Export = new GlookoXtExport { Rows = [Row("pumpMode - Closed loop", 30)] };
+        await SyncAsync();
+        var automatic = _store.Stored.Values.OfType<StateSpan>().Single();
+
+        _source.Export = new GlookoXtExport
+        {
+            Rows = [.. _source.Export.Rows, Row("pumpSettingsOverride - boost", 60), Row("pumpSettingsOverride - easeOff", 10)],
+        };
+        await SyncAsync();
+
+        var stored = _store.Stored.Values.OfType<StateSpan>().ToList();
+        stored.Should().HaveCount(3);
+        stored.Single(s => s.OriginalId == automatic.OriginalId).EndTimestamp.Should().Be(at);
+    }
+
+    [Theory]
+    [InlineData("yesterday", false)]
+    [InlineData(null, true)]
+    public async Task ABasalReadWithARecordThatDoesNotRead_DeletesNoStoredRate(string? unreadableTime, bool reconciles)
+    {
+        _source.Records = [At(TimeSpan.FromHours(2), 1, r => r.BasalRate = 0.8)];
+        if (unreadableTime is not null)
+            _source.Unreadable = [new GlookoXtRecord { Id = 2, RecordedAt = unreadableTime }];
+
+        await SyncAsync(request: new SyncRequest { From = Start.UtcDateTime.AddDays(-1) });
+
+        _store.TempBasalPublishes.Should().ContainSingle().Which.Reconcile.Should().Be(reconciles);
+    }
+
+    [Fact]
+    public async Task TheLastRateOfAStep_EndsAtTheFirstOneOfTheNextStep()
+    {
+        var border = TimeSpan.FromDays(7) - GlookoXtConstants.FutureSlack;
+        _source.Records =
+        [
+            At(border + TimeSpan.FromHours(1), 1, r => r.BasalRate = 0.8), At(border - TimeSpan.FromHours(1), 2, r => r.BasalRate = 0.5),
+        ];
+
+        await SyncAsync();
+
+        _store.Stored.Values.OfType<TempBasal>().OrderBy(t => t.StartTimestamp).First().EndTimestamp
+            .Should().Be(Start.UtcDateTime - border + TimeSpan.FromHours(1));
     }
 
     /// <summary>A publish skips a stored rate, so its end arrives only by moving the stored row.</summary>

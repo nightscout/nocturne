@@ -52,17 +52,14 @@ public static class GlookoXtConstants
     /// </summary>
     public static readonly TimeSpan FutureSlack = TimeSpan.FromHours(1);
 
-    /// <summary>The stored JWT is handed out until this close to its expiry, then the tenant is sent back to sign in.</summary>
-    public const int TokenLifetimeBufferMinutes = 60;
-
     /// <summary>A token without an <c>exp</c> claim is re-read from the configuration this often.</summary>
     public static readonly TimeSpan UnknownExpiryLifetime = TimeSpan.FromHours(6);
 
     /// <summary>
-    ///     A day of a pumping patient is a few hundred records; a week keeps each Socket.IO answer
-    ///     comfortably small while a six-month backfill stays under thirty round trips.
+    ///     How much of the account is read and stored at a time. A day of a pumping patient is a few hundred records and
+    ///     some thousand lines of the export, so a week keeps each answer small and each step short.
     /// </summary>
-    public static readonly TimeSpan FetchChunk = TimeSpan.FromDays(7);
+    public static readonly TimeSpan Step = TimeSpan.FromDays(7);
 
     /// <summary>
     ///     How long one Socket.IO request, or the handshake, may wait. The handshake has been seen
@@ -71,28 +68,15 @@ public static class GlookoXtConstants
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    ///     The export is one CSV line per record and a fortnight of a pumping patient is some
-    ///     twenty thousand lines; longer and the answer grows past what one acknowledgement
-    ///     should carry.
-    /// </summary>
-    public static readonly TimeSpan ExportChunk = TimeSpan.FromDays(14);
-
-    /// <summary>The resume stamp of the last scheduled run that stored all it read.</summary>
-    public const string ReadUpToStamp = "read-up-to";
-
-    /// <summary>
-    ///     How far below <see cref="ReadUpToStamp"/> a scheduled run reads. A pump reports its basal as rate changes, each in
-    ///     force until the next, so the newest one stored gets its end only when it is read again beside its
+    ///     How far below the end of the last read a scheduled run starts. A pump reports its basal as rate changes, each
+    ///     in force until the next, so the newest one stored gets its end only when it is read again beside its
     ///     successor; and a phone that was offline sends its records after newer ones are stored.
     /// </summary>
-    public static readonly TimeSpan ResumeOverlap = TimeSpan.FromDays(1);
+    public static readonly TimeSpan ReadOverlap = TimeSpan.FromDays(1);
 
     /// <summary>
     ///     How far back one scheduled run a day reads, for records that reached Glooko XT later than
-    ///     <see cref="ResumeOverlap"/>.
+    ///     <see cref="ReadOverlap"/>.
     /// </summary>
     public static readonly TimeSpan LateRecords = TimeSpan.FromDays(14);
-
-    /// <summary>The resume stamp of the last run that read <see cref="LateRecords"/>.</summary>
-    public const string LateRecordsReadStamp = "late-records-read";
 }

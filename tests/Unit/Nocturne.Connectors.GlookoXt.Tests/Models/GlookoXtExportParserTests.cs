@@ -56,7 +56,6 @@ public class GlookoXtExportParserTests
         settings.CarbRatios["1"].Should().Equal([(0, 10.0)]);
         settings.InsulinSensitivities["1"].Should().Equal([(0, 40.0)]);
         settings.GlucoseTargets["1"].Should().Equal([(0, 90.0)]);
-        settings.GlucoseTargetLow.Should().Be(70.26);
         settings.Time.Should().Be(new DateTime(2026, 9, 19, 10, 38, 55, 895, DateTimeKind.Utc));
     }
 
@@ -87,5 +86,14 @@ public class GlookoXtExportParserTests
 
         GlookoXtExportParser.Parse(csv).Rows[0].TimestampUtc
             .Should().Be(new DateTime(2026, 3, 29, 1, 30, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public void AMinuteOfTheHourThatTheClockRepeats_IsMarked()
+    {
+        var csv = SampleCsv.Replace("06/09/2026 13:09", "25/10/2026 02:30");
+
+        GlookoXtExportParser.Parse(csv).Rows.Select(r => r.TimeIsAmbiguous).Should().Equal(
+            [true, .. Enumerable.Repeat(false, 10)]);
     }
 }

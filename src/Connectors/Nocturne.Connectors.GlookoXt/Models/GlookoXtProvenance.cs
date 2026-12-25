@@ -72,7 +72,6 @@ public sealed class GlookoXtProvenance
             RecommendedCarb = recommended is { } rc ? Num(rc, "carb") : null,
             RecommendedNet = recommended is { } rn ? Num(rn, "net") : null,
             RecommendedCorrection = recommended is { } rr ? Num(rr, "correction") : null,
-            Overridden = detail is { } od && string.Equals(Str(od, "suggestion_overridden"), "yes", StringComparison.OrdinalIgnoreCase),
         };
     }
 
@@ -100,5 +99,4 @@ public sealed class GlookoXtWizardDetail
     public double? RecommendedCarb { get; init; }
     public double? RecommendedNet { get; init; }
     public double? RecommendedCorrection { get; init; }
-    public bool Overridden { get; init; }
 }

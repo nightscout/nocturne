@@ -37,6 +37,9 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     /// <summary>Whether the site answers a client's Close frame with pings and never with its own.</summary>
     public bool IgnoresClose { get; set; }
 
+    /// <summary>The status of a WebSocket handshake that is refused.</summary>
+    public int RefusesWebSocketsWith { get; set; } = StatusCodes.Status400BadRequest;
+
     /// <summary>The message a namespace connect over a WebSocket is refused with, or null when it is accepted.</summary>
     public string? RefusesConnectWith { get; set; }
 
@@ -135,7 +138,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
             if (refuseWebSockets || _refuseHandshakes && !context.Request.Query.ContainsKey("sid"))
             {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                context.Response.StatusCode = RefusesWebSocketsWith;
                 return;
             }
 

@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -57,14 +58,26 @@ public class GlookoXtSocketDataClient(
             if (!CallerCancellation.IsNot(ex, ct) || ConnectorFaults.IsFinalRefusal(ex))
                 throw;
 
-            // Only a refusal that the server sent over an open connection has no inner exception.
-            throw ex is ConnectionException { InnerException: null }
+            var refused = RefusesTheToken(ex);
+            logger.LogWarning(
+                "Glooko XT opened no session (refused: {Refused}): {Answer}", refused,
+                FoldedText.Capped(ex.GetBaseException().Message.Replace(token, "(token)", StringComparison.Ordinal), 200));
+            throw refused
                 ? new GlookoXtSessionException(
                     ConnectorSyncReason.SignInReconnectRequired, "Glooko XT refused the session, so its token is not valid now.", ex)
                 : new GlookoXtSessionException(
                     ConnectorSyncReason.SignInUnavailable, "Glooko XT did not open a session.", ex);
         }
     }
+
+    /// <summary>
+    ///     Whether the server itself refused the session: over the open connection, which is the one failure with no
+    ///     inner exception, or with a 401 in place of it.
+    /// </summary>
+    private static bool RefusesTheToken(Exception ex) =>
+        ex is ConnectionException
+        && (ex.InnerException is null
+            || ex.GetBaseException() is WebSocketException refusal && refusal.Message.Contains("'401'", StringComparison.Ordinal));
 
     /// <summary>
     ///     A Socket.IO client whose WebSocket and any polling request go through the handlers of the
@@ -90,64 +103,52 @@ public class GlookoXtSocketDataClient(
         });
 
     /// <summary>
-    ///     The acknowledgement of <c>GET_COLLECTED_DATA</c> has arrived in three shapes across
-    ///     client versions, an object with <c>collected_data</c>, a bare array, and either of
-    ///     those serialised into a JSON string, so all three parse to the same list. A shape that
-    ///     carries an <c>error</c> throws so the sync fails rather than reads as an empty window.
+    ///     The records of a <c>GET_COLLECTED_DATA</c> answer, which has arrived as an object with
+    ///     <c>collected_data</c>, as a bare array, and as either of those in a JSON string.
     /// </summary>
+    /// <exception cref="InvalidDataException">
+    ///     Any other answer. It must not read as a window with no records: what is stored there would count as gone.
+    /// </exception>
     public static IReadOnlyList<GlookoXtRecord> ParseCollectedData(JsonElement element)
     {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.String:
-                var text = element.GetString();
-                if (string.IsNullOrWhiteSpace(text)) return [];
-                using (var nested = JsonDocument.Parse(text))
-                    return ParseCollectedData(nested.RootElement.Clone());
-
-            case JsonValueKind.Array:
-                return element.Deserialize<List<GlookoXtRecord>>(Json) ?? [];
-
-            case JsonValueKind.Object:
-                var response = element.Deserialize<GlookoXtCollectedDataResponse>(Json);
-                if (response?.Error is { Length: > 0 } error)
-                    throw new InvalidOperationException($"Glooko XT answered an error: {error}");
-                return response?.CollectedData ?? [];
-
-            case JsonValueKind.Null:
-            case JsonValueKind.Undefined:
-                return [];
-
-            default:
-                throw new InvalidOperationException(
-                    $"Glooko XT answered an unexpected {element.ValueKind} to {GlookoXtConstants.Events.GetCollectedData}.");
-        }
+        var data = Unwrapped(element, GlookoXtConstants.Events.GetCollectedData);
+        if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("collected_data", out var records))
+            data = records;
+        return data.ValueKind == JsonValueKind.Array
+            ? data.Deserialize<List<GlookoXtRecord>>(Json)!
+            : throw Unexpected(GlookoXtConstants.Events.GetCollectedData);
     }
 
-    /// <summary>The CSV text of an <c>EXPORT_RECORDS</c> answer, in the same three shapes as <see cref="ParseCollectedData"/>; empty when the answer carries none.</summary>
+    /// <summary>The CSV text of an <c>EXPORT_RECORDS</c> answer: the <c>export</c> of an object, or the text alone.</summary>
+    /// <exception cref="InvalidDataException">Any other answer.</exception>
     public static string ParseExportCsv(JsonElement element)
     {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.String:
-                var text = element.GetString();
-                if (string.IsNullOrWhiteSpace(text)) return string.Empty;
-                if (text.TrimStart().StartsWith('{'))
-                {
-                    using var nested = JsonDocument.Parse(text);
-                    return ParseExportCsv(nested.RootElement.Clone());
-                }
-                return text;
-            case JsonValueKind.Object:
-                if (element.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
-                    throw new InvalidOperationException($"Glooko XT answered an error: {error.GetString()}");
-                return element.TryGetProperty("export", out var export) && export.ValueKind == JsonValueKind.String
-                    ? export.GetString() ?? string.Empty
-                    : string.Empty;
-            default:
-                return string.Empty;
-        }
+        if (element.ValueKind == JsonValueKind.String && element.GetString()!.TrimStart() is var text && !text.StartsWith('{'))
+            return text;
+
+        var data = Unwrapped(element, GlookoXtConstants.Events.ExportRecords);
+        return data.ValueKind == JsonValueKind.Object
+               && data.TryGetProperty("export", out var export) && export.ValueKind == JsonValueKind.String
+            ? export.GetString()!
+            : throw Unexpected(GlookoXtConstants.Events.ExportRecords);
     }
+
+    private static JsonElement Unwrapped(JsonElement element, string eventName)
+    {
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            using var nested = JsonDocument.Parse(element.GetString()!);
+            element = nested.RootElement.Clone();
+        }
+
+        return element.ValueKind == JsonValueKind.Object
+               && element.TryGetProperty("error", out var error) && error.ValueKind is not JsonValueKind.Null
+            ? throw new InvalidDataException($"Glooko XT answered {eventName} with an error.")
+            : element;
+    }
+
+    private static InvalidDataException Unexpected(string eventName) =>
+        new($"Glooko XT answered {eventName} with something that does not read.");
 
     /// <summary>The catalogue entries of a <c>GET_PRODUCTS</c> answer, flattened across brands; same shapes as <see cref="ParseCollectedData"/>.</summary>
     public static IReadOnlyList<GlookoXtProduct> ParseProducts(JsonElement element)

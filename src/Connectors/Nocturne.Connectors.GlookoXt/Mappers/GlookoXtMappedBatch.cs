@@ -19,10 +19,12 @@ public sealed class GlookoXtMappedBatch
     public List<Profile> Profiles { get; } = [];
     public List<Note> Notes { get; } = [];
 
-    /// <summary>Records the mapper could not place, for the sync log.</summary>
-    public int Skipped { get; internal set; }
+    /// <summary>
+    ///     Pieces of pump modes that others cover, with no length. Only one that an earlier read stored is written, to take
+    ///     its time back.
+    /// </summary>
+    public List<StateSpan> CoveredModes { get; } = [];
 
-    public int Total => SensorGlucose.Count + BGChecks.Count + Boluses.Count + BolusCalculations.Count
-                        + BasalInjections.Count + CarbIntakes.Count + TempBasals.Count
-                        + DeviceEvents.Count + SystemEvents.Count + StateSpans.Count + Profiles.Count + Notes.Count;
+    /// <summary>How many records have no id or no time that reads, so what they hold is not known.</summary>
+    public int Unreadable { get; internal set; }
 }

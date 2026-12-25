@@ -41,7 +41,7 @@ public class GlookoXtRecord
 
     /// <summary>
     ///     Correction bolus, in units, as a client sends it. The server stores it as
-    ///     <see cref="FastInsulin"/> with <see cref="IsInjectionCorrection"/> set, so a read-back
+    ///     <see cref="FastInsulin"/>, so a read-back
     ///     never carries this field; it is kept for an acknowledgement echo.
     /// </summary>
     [JsonPropertyName("correction_insulin")]
@@ -86,9 +86,6 @@ public class GlookoXtRecord
     [JsonConverter(typeof(GlookoXtLenientDoubleConverter))]
     public double? Carbs { get; set; }
 
-    [JsonPropertyName("meal_tag")]
-    public string? MealTag { get; set; }
-
     [JsonPropertyName("meal_description")]
     public string? MealDescription { get; set; }
 
@@ -113,10 +110,6 @@ public class GlookoXtRecord
     [JsonConverter(typeof(GlookoXtLenientBoolConverter))]
     public bool? IsPrime { get; set; }
 
-    [JsonPropertyName("is_injection_correction")]
-    [JsonConverter(typeof(GlookoXtLenientBoolConverter))]
-    public bool? IsInjectionCorrection { get; set; }
-
     [JsonPropertyName("medication_name")]
     public string? MedicationName { get; set; }
 
@@ -124,35 +117,4 @@ public class GlookoXtRecord
     [JsonConverter(typeof(GlookoXtLenientDoubleConverter))]
     public double? MedicationValue { get; set; }
 
-    [JsonPropertyName("activity_step")]
-    [JsonConverter(typeof(GlookoXtLenientDoubleConverter))]
-    public double? ActivityStep { get; set; }
-
-    [JsonPropertyName("activity_minute")]
-    [JsonConverter(typeof(GlookoXtLenientDoubleConverter))]
-    public double? ActivityMinute { get; set; }
-
-    [JsonPropertyName("weight")]
-    [JsonConverter(typeof(GlookoXtLenientDoubleConverter))]
-    public double? Weight { get; set; }
-
-    [JsonPropertyName("serial_number")]
-    public string? SerialNumber { get; set; }
-
-    [JsonPropertyName("device_uuid")]
-    public string? DeviceUuid { get; set; }
-
-    /// <summary>Fields this model does not name, kept so a probe log can show what the server sent.</summary>
-    [JsonExtensionData]
-    public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
-}
-
-/// <summary>The acknowledgement body of <c>GET_COLLECTED_DATA</c>.</summary>
-public class GlookoXtCollectedDataResponse
-{
-    [JsonPropertyName("collected_data")]
-    public List<GlookoXtRecord>? CollectedData { get; set; }
-
-    [JsonPropertyName("error")]
-    public string? Error { get; set; }
 }

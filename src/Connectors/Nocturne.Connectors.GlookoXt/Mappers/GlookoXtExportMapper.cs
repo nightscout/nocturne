@@ -12,7 +12,7 @@ namespace Nocturne.Connectors.GlookoXt.Mappers;
 /// <summary>
 ///     Turns export rows into what the record stream cannot carry: pump modes, Boost and Ease-off, safety alerts,
 ///     consumable changes and the profile the pump settings describe. Rows have no server id, so every key is built
-///     from the row's minute, its event and its duration: two mode changes in one minute differ by duration.
+///     from the row's minute and its event.
 /// </summary>
 public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 {
@@ -36,10 +36,11 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 
     /// <summary>
     ///     Maps every row of every export in one pass into <paramref name="batch"/>, so a row two of them hold lands
-    ///     once. A pump mode that starts before <paramref name="from"/> is left out: one that cuts it
-    ///     (<see cref="WithoutTimeOf"/>) can lie before the rows read.
+    ///     once. Only what starts from <paramref name="from"/> to before <paramref name="to"/> is mapped. The exports
+    ///     hold a day more on each side, so that they hold each mode that cuts one of the window
+    ///     (<see cref="WithoutTimeOf"/>).
     /// </summary>
-    public void Map(IEnumerable<GlookoXtExport> exports, DateTime from, GlucoseUnit? unit, GlookoXtMappedBatch batch)
+    public void Map(IEnumerable<GlookoXtExport> exports, DateTime from, DateTime to, GlucoseUnit? unit, GlookoXtMappedBatch batch)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -48,6 +49,9 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 
         foreach (var row in exports.SelectMany(e => e.Rows))
         {
+            var inWindow = row.TimestampUtc >= from && row.TimestampUtc < to;
+            if (row.SettingsJson is not null && !inWindow)
+                continue;
             if (row.SettingsJson is not null && MapSettings(row, batch, now, seen))
                 continue;
 
@@ -59,7 +63,7 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 
             if (ev.StartsWith(ModePrefix, StringComparison.OrdinalIgnoreCase))
             {
-                AddSpan(modes, seen, row, "mode", ev[ModePrefix.Length..], ModeState(ev[ModePrefix.Length..]), now);
+                AddSpan(modes, row, "mode", ev[ModePrefix.Length..], ModeState(ev[ModePrefix.Length..]), now);
                 continue;
             }
 
@@ -67,7 +71,7 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
             {
                 var label = ev[OverridePrefix.Length..];
                 if (OverrideState(label) is { } state)
-                    AddSpan(overrides, seen, row, "override", label, state, now);
+                    AddSpan(overrides, row, "override", label, state, now);
                 else
                     _logger.LogWarning("Glooko XT reported an override that is not known: {Override}", label);
                 continue;
@@ -75,9 +79,13 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 
             if (ev.StartsWith(SafetyAlertPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                AddSafetyAlert(batch, seen, row, ev[SafetyAlertPrefix.Length..], unit, now);
+                if (inWindow)
+                    AddSafetyAlert(batch, seen, row, ev[SafetyAlertPrefix.Length..], unit, now);
                 continue;
             }
+
+            if (!inWindow)
+                continue;
 
             switch (ev)
             {
@@ -99,47 +107,54 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
         // The loop reports that it runs also while Boost or Ease-off adjusts it, and a pump is in one mode at a time.
         // Any other mode says that the loop does not run, so there is nothing to adjust.
         var running = modes.ToLookup(mode => mode.State == nameof(PumpModeState.Automatic));
-        batch.StateSpans.AddRange(running[true].SelectMany(mode => WithoutTimeOf(mode, overrides))
+        var pieces = running[true].SelectMany(mode => WithoutTimeOf(mode, overrides))
             .Concat(overrides.SelectMany(adjusted => WithoutTimeOf(adjusted, running[false])))
             .Concat(running[false])
-            .Where(span => span.StartTimestamp >= from));
+            .Where(span => span.StartTimestamp >= from && span.StartTimestamp < to)
+            .ToLookup(span => span.EndTimestamp > span.StartTimestamp);
+        batch.StateSpans.AddRange(pieces[true]);
+        batch.CoveredModes.AddRange(pieces[false]);
     }
 
     /// <summary>
-    ///     What is left of <paramref name="mode"/> outside <paramref name="others"/>. The piece at its start keeps the
-    ///     key of the row, and each later one adds its own start.
+    ///     What is left of <paramref name="mode"/> outside <paramref name="others"/>. The pieces are numbered, and
+    ///     the first has the key of the row, so what arrives later moves the stored pieces. Each number that a shorter
+    ///     cut can have used gets a piece with no length.
     /// </summary>
     private static IEnumerable<StateSpan> WithoutTimeOf(StateSpan mode, IEnumerable<StateSpan> others)
     {
+        var number = 0;
+        var mostPieces = 1;
         var start = mode.StartTimestamp;
         foreach (var cut in others.OrderBy(o => o.StartTimestamp))
         {
-            if (cut.StartTimestamp >= (mode.EndTimestamp ?? DateTime.MaxValue) || cut.EndTimestamp <= start)
+            if (cut.StartTimestamp >= mode.EndTimestamp || cut.EndTimestamp <= start)
                 continue;
+            mostPieces++;
             if (cut.StartTimestamp > start)
-                yield return PieceOf(mode, start, cut.StartTimestamp);
-            if (cut.EndTimestamp is not { } end)
-                yield break;
-            start = end;
+                yield return Piece(start, cut.StartTimestamp);
+            start = cut.EndTimestamp!.Value;
         }
 
-        if (mode.EndTimestamp is null || start < mode.EndTimestamp)
-            yield return PieceOf(mode, start, mode.EndTimestamp);
-    }
+        if (start < mode.EndTimestamp)
+            yield return Piece(start, mode.EndTimestamp.Value);
+        while (number < mostPieces)
+            yield return Piece(mode.StartTimestamp, mode.StartTimestamp);
 
-    private static StateSpan PieceOf(StateSpan mode, DateTime start, DateTime? end) => new()
-    {
-        OriginalId = start == mode.StartTimestamp
-            ? mode.OriginalId
-            : string.Create(CultureInfo.InvariantCulture, $"{mode.OriginalId}_{new DateTimeOffset(start).ToUnixTimeSeconds()}"),
-        Category = mode.Category,
-        State = mode.State,
-        StartTimestamp = start,
-        EndTimestamp = end,
-        Source = mode.Source,
-        CreatedAt = mode.CreatedAt,
-        Metadata = mode.Metadata,
-    };
+        StateSpan Piece(DateTime from, DateTime to) => new()
+        {
+            OriginalId = ++number == 1
+                ? mode.OriginalId
+                : string.Create(CultureInfo.InvariantCulture, $"{mode.OriginalId}_{number}"),
+            Category = mode.Category,
+            State = mode.State,
+            StartTimestamp = from,
+            EndTimestamp = to,
+            Source = mode.Source,
+            CreatedAt = mode.CreatedAt,
+            Metadata = mode.Metadata,
+        };
+    }
 
     /// <summary>
     ///     CamAPS names its states in the export; the loop running is automatic, the loop trying to
@@ -170,10 +185,25 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
             _ => null,
         };
 
-    private static void AddSpan(List<StateSpan> spans, HashSet<string> seen, GlookoXtExportRow row, string facet, string label, PumpModeState state, DateTime now)
+    /// <remarks>
+    ///     A row with no length says nothing about how long the mode ran, and one in the hour that the clock repeats
+    ///     does not say in which pass, so both leave the time empty.
+    /// </remarks>
+    private static void AddSpan(List<StateSpan> spans, GlookoXtExportRow row, string facet, string label, PumpModeState state, DateTime now)
     {
+        if (row.DurationMs is not > 0 || row.TimeIsAmbiguous) return;
+
+        // The key leaves the length out, which can grow while the mode runs. Of two rows with one name in one
+        // minute, as a pump reports a retry, the longer one covers the other.
         var key = Key(row, facet, label);
-        if (!seen.Add(key)) return;
+        var twin = spans.Find(span => span.OriginalId == key);
+        if (twin is not null)
+        {
+            if (twin.EndTimestamp < row.TimestampUtc.AddMilliseconds(row.DurationMs.Value))
+                spans.Remove(twin);
+            else
+                return;
+        }
 
         spans.Add(new StateSpan
         {
@@ -181,13 +211,13 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
             Category = StateSpanCategory.PumpMode,
             State = state.ToString(),
             StartTimestamp = row.TimestampUtc,
-            EndTimestamp = row.DurationMs is > 0 ? row.TimestampUtc.AddMilliseconds(row.DurationMs.Value) : null,
+            EndTimestamp = row.TimestampUtc.AddMilliseconds(row.DurationMs.Value),
             Source = DataSources.GlookoXtConnector,
             CreatedAt = now,
             Metadata = new Dictionary<string, object>
             {
                 ["label"] = label,
-                ["durationSeconds"] = (row.DurationMs ?? 0) / 1000,
+                ["durationSeconds"] = row.DurationMs.Value / 1000,
                 ["device"] = row.PumpDevice ?? string.Empty,
             },
         });
@@ -283,7 +313,8 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
 
     /// <summary>
     ///     The settings snapshot as a profile: one store entry per schedule id, the active schedule
-    ///     as default, the pump's target band on every entry, and insulin action time as DIA.
+    ///     as default, and insulin action time as DIA. The low and high limits of the snapshot are the range that reports
+    ///     count as in range, not what the loop steers to, so they are no target.
     ///     Glucose values are in the unit the snapshot names.
     /// </summary>
     private bool MapSettings(GlookoXtExportRow row, GlookoXtMappedBatch batch, DateTime now, HashSet<string> seen)
@@ -302,7 +333,7 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
             return true;
         }
 
-        var dia = settings.IobDurationSeconds is > 0 ? settings.IobDurationSeconds.Value / 3600.0 : 3.0;
+        var dia = settings.IobDurationSeconds is > 0 ? settings.IobDurationSeconds.Value / 3600.0 : (double?)null;
 
         var store = new Dictionary<string, ProfileData>();
         ProfileData Data(string name)
@@ -329,16 +360,6 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
         {
             _logger.LogDebug("Glooko XT settings snapshot at {Time:O} carried no schedules", timestamp);
             return true;
-        }
-
-        // The pump's own low/high band outranks a single-value target: it is what the loop steers within.
-        if (settings.GlucoseTargetLow is { } low && settings.GlucoseTargetHigh is { } high)
-        {
-            foreach (var d in store.Values)
-            {
-                d.TargetLow = [TimeValue(0, GlookoXtGlucoseUnits.ToMgdl(low, unit))];
-                d.TargetHigh = [TimeValue(0, GlookoXtGlucoseUnits.ToMgdl(high, unit))];
-            }
         }
 
         var defaultProfile = settings.ActiveSchedule is { } active && store.ContainsKey(active) ? active : store.Keys.First();
@@ -373,7 +394,6 @@ public class GlookoXtExportMapper(ILogger logger, TimeProvider timeProvider)
     {
         var seconds = new DateTimeOffset(row.TimestampUtc).ToUnixTimeSeconds();
         var slug = new string(label.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray()).Trim('_');
-        return LegacyIds.Of("export", facet, seconds.ToString(CultureInfo.InvariantCulture),
-            (row.DurationMs ?? 0).ToString(CultureInfo.InvariantCulture), slug);
+        return LegacyIds.Of("export", facet, seconds.ToString(CultureInfo.InvariantCulture), slug);
     }
 }

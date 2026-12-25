@@ -17,15 +17,14 @@ public static class GlookoXtGlucoseUnits
 
     /// <summary>
     ///     The unit of <paramref name="records"/>: the one the account states, else the one the values prove. Null
-    ///     when neither says, which a run of low fingersticks alone cannot.
+    ///     when neither says, which a run of low fingersticks alone cannot, and when the values prove the account wrong.
     /// </summary>
     public static GlucoseUnit? Resolve(GlucoseUnit? account, IReadOnlyCollection<GlookoXtRecord> records)
     {
-        if (account is not null)
-            return account;
-        if (records.Any(r => r.GlycemiaCgm > MmolCeiling || r.Glycemia > MmolCeiling))
-            return GlucoseUnit.MgDl;
-        return records.Any(r => r.GlycemiaCgm > 0) ? GlucoseUnit.Mmol : null;
+        GlucoseUnit? proven = records.Any(r => r.GlycemiaCgm > MmolCeiling || r.Glycemia > MmolCeiling) ? GlucoseUnit.MgDl
+            : records.Any(r => r.GlycemiaCgm > 0) ? GlucoseUnit.Mmol
+            : null;
+        return account is null || proven is null || account == proven ? account ?? proven : null;
     }
 
     /// <summary>

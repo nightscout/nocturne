@@ -50,8 +50,4 @@ public static class GlookoXtJwt
 
         return Convert.FromBase64String(s);
     }
-
-    /// <summary>Whether <paramref name="token"/> looks like the three-part JWT the code exchange returns.</summary>
-    public static bool LooksLikeJwt(string? token) =>
-        !string.IsNullOrWhiteSpace(token) && token.Count(c => c == '.') == 2 && !token.Any(char.IsWhiteSpace);
 }

@@ -12,11 +12,14 @@ public class GlookoXtGlucoseUnitsTests
     private static GlookoXtRecord Finger(double value) => new() { Glycemia = value };
 
     [Theory]
-    [InlineData(GlucoseUnit.MgDl)]
-    [InlineData(GlucoseUnit.Mmol)]
-    public void TheUnitOfTheAccount_Stands_WhateverTheValuesSay(GlucoseUnit unit)
+    [InlineData(GlucoseUnit.MgDl, 120, GlucoseUnit.MgDl)]
+    [InlineData(GlucoseUnit.Mmol, 6.7, GlucoseUnit.Mmol)]
+    [InlineData(GlucoseUnit.Mmol, 120, null)]
+    [InlineData(GlucoseUnit.MgDl, 6.7, null)]
+    public void TheUnitOfTheAccount_Stands_UnlessTheValuesProveItWrong(GlucoseUnit account, double sensor, GlucoseUnit? expected)
     {
-        GlookoXtGlucoseUnits.Resolve(unit, [Sensor(6.7), Sensor(120)]).Should().Be(unit);
+        GlookoXtGlucoseUnits.Resolve(account, [Sensor(sensor), Finger(20)]).Should().Be(expected);
+        GlookoXtGlucoseUnits.Resolve(account, [Finger(20)]).Should().Be(account);
     }
 
     [Fact]

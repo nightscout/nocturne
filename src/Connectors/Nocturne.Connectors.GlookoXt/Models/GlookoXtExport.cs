@@ -23,8 +23,13 @@ public sealed class GlookoXtExportRow
     /// <summary>The row's minute, converted to UTC from the export's zone.</summary>
     public DateTime TimestampUtc { get; init; }
 
+    /// <summary>
+    ///     Whether the minute lies in the hour that the clock repeats in autumn. <see cref="TimestampUtc"/> is then the
+    ///     second pass, and can be one hour late.
+    /// </summary>
+    public bool TimeIsAmbiguous { get; init; }
+
     public string? PumpDevice { get; init; }
-    public string? SerialNumber { get; init; }
 
     /// <summary>The <c>Event</c> column, e.g. <c>pumpMode - Closed loop</c>, <c>pumpSettingsOverride - boost</c>.</summary>
     public string? Event { get; init; }
@@ -65,7 +70,6 @@ public static class GlookoXtExportParser
         int Col(string name) => header.FindIndex(h => h.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
         var dateCol = Col("Date");
         var pumpCol = Col("Pump device");
-        var serialCol = Col("Serial number");
         var durationCol = Col("Duration (ms)");
         var eventCol = Col("Event");
         var settingsCol = Col("Settings");
@@ -94,8 +98,8 @@ public static class GlookoXtExportParser
             rows.Add(new GlookoXtExportRow
             {
                 TimestampUtc = utc,
+                TimeIsAmbiguous = zone.IsAmbiguousTime(local),
                 PumpDevice = Cell(cells, pumpCol),
-                SerialNumber = Cell(cells, serialCol),
                 Event = Cell(cells, eventCol),
                 DurationMs = long.TryParse(Cell(cells, durationCol), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms) ? ms : null,
                 SettingsJson = Cell(cells, settingsCol),
@@ -151,17 +155,13 @@ public static class GlookoXtExportParser
 public sealed class GlookoXtPumpSettings
 {
     public DateTime? Time { get; init; }
-    public string? DeviceId { get; init; }
     public string? Model { get; init; }
     public string? ActiveSchedule { get; init; }
     public string? BgUnit { get; init; }
-    public bool? AutomatedDelivery { get; init; }
 
     /// <summary>Insulin action time, in seconds.</summary>
     public int? IobDurationSeconds { get; init; }
 
-    public double? GlucoseTargetLow { get; init; }
-    public double? GlucoseTargetHigh { get; init; }
 
     /// <summary>Schedule id to segments; each segment's start is milliseconds after midnight.</summary>
     public Dictionary<string, List<(int StartMs, double Value)>> BasalSchedules { get; init; } = new();
@@ -183,15 +183,11 @@ public sealed class GlookoXtPumpSettings
             return new GlookoXtPumpSettings
             {
                 Time = DateTime.TryParse(Str("time"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : null,
-                DeviceId = Str("deviceId"),
                 Model = Str("model"),
                 ActiveSchedule = Str("activeSchedule"),
                 BgUnit = r.TryGetProperty("units", out var units) && units.ValueKind == JsonValueKind.Object
                          && units.TryGetProperty("bg", out var bg) && bg.ValueKind == JsonValueKind.String ? bg.GetString() : null,
-                AutomatedDelivery = r.TryGetProperty("automatedDelivery", out var ad) && ad.ValueKind is JsonValueKind.True or JsonValueKind.False ? ad.GetBoolean() : null,
                 IobDurationSeconds = r.TryGetProperty("iobDuration", out var iob) && iob.ValueKind == JsonValueKind.Number ? (int)iob.GetDouble() : null,
-                GlucoseTargetLow = Num(r, "glucoseTargetLow"),
-                GlucoseTargetHigh = Num(r, "glucoseTargetHigh"),
                 BasalSchedules = Schedules(r, "basalSchedules", "rate"),
                 CarbRatios = Schedules(r, "carbRatios", "amount"),
                 InsulinSensitivities = Schedules(r, "insulinSensitivities", "amount"),

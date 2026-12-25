@@ -97,12 +97,62 @@ public class GlookoXtExportMapperTests
         first.Should().Contain(Map(Rows((0, 240, Loop))).StateSpans.Single().OriginalId, "Boost can reach Glooko XT after the mode");
     }
 
-    /// <summary>A Boost that cuts it can lie before the rows that were read.</summary>
+    /// <summary>Glooko XT can send the Boost, or more of it, after the mode was stored.</summary>
     [Fact]
-    public void AModeThatStartsBeforeTheWindow_IsLeftOut()
+    public void WhatALongerBoostTakesFromTheStoredPieces_IsNamed()
     {
-        Map(Rows((0, 60, Loop), (60, 60, Loop)), Noon.AddMinutes(30)).StateSpans
-            .Should().ContainSingle().Which.StartTimestamp.Should().Be(Noon.AddMinutes(60));
+        var before = Map(Rows((0, 240, Loop), (60, 30, Boost)));
+        var after = Map(Rows((0, 240, Loop), (60, 180, Boost)));
+
+        var kept = after.StateSpans.Concat(after.CoveredModes).Select(s => s.OriginalId);
+        kept.Should().Contain(before.StateSpans.Select(s => s.OriginalId));
+        after.CoveredModes.Should().OnlyContain(s => s.EndTimestamp == s.StartTimestamp);
+    }
+
+    [Fact]
+    public void AModeThatGrows_KeepsItsKey()
+    {
+        Map(Rows((0, 60, Loop))).StateSpans.Single().OriginalId
+            .Should().Be(Map(Rows((0, 240, Loop))).StateSpans.Single().OriginalId);
+    }
+
+    [Fact]
+    public void TwoRowsOfOneModeInOneMinute_AreTheLongerOne()
+    {
+        Spans(Rows((0, 1, Loop), (0, 60, Loop), (0, 2, Loop))).Should().Equal(("Automatic", 0, 60));
+    }
+
+    /// <summary>An open mode would cover all that follows.</summary>
+    [Fact]
+    public void AModeWithNoLength_OrInTheHourThatTheClockRepeats_IsLeftOut()
+    {
+        var export = new GlookoXtExport
+        {
+            Rows =
+            [
+                new() { TimestampUtc = Noon, Event = Loop },
+                new() { TimestampUtc = Noon, DurationMs = 0, Event = Boost },
+                new() { TimestampUtc = Noon, DurationMs = 60_000, Event = Loop, TimeIsAmbiguous = true },
+                new() { TimestampUtc = Noon, Event = "ReservoirChange", TimeIsAmbiguous = true },
+            ],
+        };
+
+        var batch = Map(export);
+
+        batch.StateSpans.Should().BeEmpty();
+        batch.DeviceEvents.Should().ContainSingle();
+    }
+
+    /// <summary>The rows beside the window only cut its modes; the step they lie in stores them.</summary>
+    [Fact]
+    public void OnlyWhatStartsInTheWindow_IsMapped()
+    {
+        var export = Rows((0, 60, Loop), (30, 60, Boost), (60, 60, Loop), (180, 60, Loop), (10, 0, "ReservoirChange"), (180, 0, "ReservoirChange"));
+
+        var batch = Map(export, Noon.AddMinutes(60), Noon.AddMinutes(180));
+
+        batch.StateSpans.Should().ContainSingle().Which.StartTimestamp.Should().Be(Noon.AddMinutes(90));
+        batch.DeviceEvents.Should().BeEmpty();
     }
 
     /// <summary>Glooko XT did not say what the pump did then, so the timeline and the reports show no mode.</summary>
@@ -172,8 +222,8 @@ public class GlookoXtExportMapperTests
         data.Basal.Select(b => (b.Time, b.Value)).Should().Equal([("00:00", 0.8), ("08:00", 0.7)]);
         data.CarbRatio.Single().Value.Should().Be(10);
         data.Sens.Single().Value.Should().Be(40);
-        data.TargetLow.Single().Value.Should().Be(70, "the pump's own band outranks the single target");
-        data.TargetHigh.Single().Value.Should().Be(180);
+        data.TargetLow.Single().Value.Should().Be(90, "the low and high limits are for reports, not for the loop");
+        data.TargetHigh.Single().Value.Should().Be(90);
     }
 
     [Fact]
@@ -192,16 +242,19 @@ public class GlookoXtExportMapperTests
         var once = Map(_export);
         var doubled = Map(twice);
 
-        doubled.Total.Should().Be(once.Total);
+        doubled.StateSpans.Select(s => s.OriginalId).Should().Equal(once.StateSpans.Select(s => s.OriginalId));
+        doubled.SystemEvents.Should().HaveCount(once.SystemEvents.Count);
+        doubled.DeviceEvents.Should().HaveCount(once.DeviceEvents.Count);
+        doubled.Profiles.Should().HaveCount(once.Profiles.Count);
     }
 
     private const string Loop = "pumpMode - Closed loop";
     private const string Boost = "pumpSettingsOverride - boost";
 
-    private GlookoXtMappedBatch Map(GlookoXtExport export, DateTime from = default)
+    private GlookoXtMappedBatch Map(GlookoXtExport export, DateTime from = default, DateTime? to = null)
     {
         var batch = new GlookoXtMappedBatch();
-        _mapper.Map([export], from, GlucoseUnit.MgDl, batch);
+        _mapper.Map([export], from, to ?? DateTime.MaxValue, GlucoseUnit.MgDl, batch);
         return batch;
     }
 
