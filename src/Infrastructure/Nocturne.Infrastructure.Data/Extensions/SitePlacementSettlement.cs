@@ -35,7 +35,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <para>
 /// It runs with the history clamp lifted (<see cref="HistoryClampLiftExtensions"/>): a sensor worn for days was placed
 /// before a clamped writer's window, and the event they add still ends it. Nothing it reads or works out is answered
-    /// to them: a repository answers from a read of its own.
+/// to them: a repository answers from a read of its own.
 /// </para>
 /// </remarks>
 internal static class SitePlacementSettlement

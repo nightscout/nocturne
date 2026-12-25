@@ -20,8 +20,14 @@ public class SiteWearTests
     private static WornSite Site(DateTime at, Guid? device, SiteWearEvent? source = null, DateTime? end = null, bool byUser = false, DateTime? runEnded = null, bool hasRun = false) =>
         new()
         {
-            Id = Guid.CreateVersion7(), PlacedAt = at, PatientDeviceId = device, DeviceEventId = source?.Id,
-            RemovedAt = end, EndSetByUser = byUser, RunEndedAt = runEnded, HasRun = hasRun,
+            Id = Guid.CreateVersion7(),
+            PlacedAt = at,
+            PatientDeviceId = device,
+            DeviceEventId = source?.Id,
+            RemovedAt = end,
+            EndSetByUser = byUser,
+            RunEndedAt = runEnded,
+            HasRun = hasRun,
         };
 
     private static SiteWearEvent Event(DeviceEventType type, DateTime at, Guid? device) => new(Guid.CreateVersion7(), at, type, device);

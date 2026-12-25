@@ -218,7 +218,7 @@ public class BasalInjectionActiveDatesTests
     private BasalInjectionController Controller(string? zone)
     {
         DeviceDateClockResolver clock = zone is null ? DeviceDateClockDoubles.Utc() : DeviceDateClockDoubles.Timeline(zone);
-        return new BasalInjectionController(_injections.Object, _insulins.Object, clock)
+        return new BasalInjectionController(_injections.Object, _insulins.Object, Mock.Of<ISitePlacementRepository>(), clock)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

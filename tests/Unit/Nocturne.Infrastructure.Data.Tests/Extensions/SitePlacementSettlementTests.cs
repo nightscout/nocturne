@@ -55,7 +55,11 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         await using var db = Context();
         var row = new DeviceEventEntity
         {
-            Id = Guid.CreateVersion7(), EventType = type.ToString(), Timestamp = at, InlineSite = site, PatientDeviceId = device,
+            Id = Guid.CreateVersion7(),
+            EventType = type.ToString(),
+            Timestamp = at,
+            InlineSite = site,
+            PatientDeviceId = device,
         };
         db.DeviceEvents.Add(row);
         await db.SaveChangesAsync();
@@ -67,8 +71,13 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         await using var db = Context();
         var row = new SitePlacementEntity
         {
-            Id = Guid.CreateVersion7(), Kind = kind.ToString(), Timestamp = at, PlacedAtSetByUser = true, EditedByUser = true,
-            BodySite = nameof(BodySite.BackLeftButtock), PatientDeviceId = device,
+            Id = Guid.CreateVersion7(),
+            Kind = kind.ToString(),
+            Timestamp = at,
+            PlacedAtSetByUser = true,
+            EditedByUser = true,
+            BodySite = nameof(BodySite.BackLeftButtock),
+            PatientDeviceId = device,
         };
         db.SitePlacements.Add(row);
         await db.SaveChangesAsync();
@@ -438,7 +447,10 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         await using var db = TestContexts.Context(database.AppConnectionString, _tenant, [deadlock], o => o.EnableRetryOnFailure());
         var row = new DeviceEventEntity
         {
-            Id = Guid.CreateVersion7(), EventType = nameof(DeviceEventType.SiteChange), Timestamp = Day0, InlineSite = Belly,
+            Id = Guid.CreateVersion7(),
+            EventType = nameof(DeviceEventType.SiteChange),
+            Timestamp = Day0,
+            InlineSite = Belly,
         };
         db.DeviceEvents.Add(row);
 
@@ -667,7 +679,11 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         var definition = new TrackerDefinitionEntity { Id = Guid.CreateVersion7(), Name = "run", Category = category, CreatedBy = "test" };
         var run = new TrackerInstanceEntity
         {
-            Id = Guid.CreateVersion7(), DefinitionId = definition.Id, StartedAt = at, StartTreatmentId = startedBy.ToString(), CreatedBy = "test",
+            Id = Guid.CreateVersion7(),
+            DefinitionId = definition.Id,
+            StartedAt = at,
+            StartTreatmentId = startedBy.ToString(),
+            CreatedBy = "test",
         };
         db.TrackerDefinitions.Add(definition);
         db.TrackerInstances.Add(run);
@@ -683,8 +699,13 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         {
             db.LinkedRecords.Add(new LinkedRecordEntity
             {
-                Id = Guid.CreateVersion7(), CanonicalId = canonical, RecordId = id, RecordType = RecordTypeKeys.Key(RecordType.DeviceEvent),
-                IsPrimary = id == primaryId, DataSource = id.ToString("N")[..8], SourceTimestamp = Day0.ToMills(),
+                Id = Guid.CreateVersion7(),
+                CanonicalId = canonical,
+                RecordId = id,
+                RecordType = RecordTypeKeys.Key(RecordType.DeviceEvent),
+                IsPrimary = id == primaryId,
+                DataSource = id.ToString("N")[..8],
+                SourceTimestamp = Day0.ToMills(),
             });
         }
 
