@@ -673,7 +673,8 @@ public class TreatmentCreateBroadcastTests
         _creates.Select(e => ((Treatment)e.Doc).Id).Should().Equal(tempBasals.Select(t => t.Id.ToString()));
         _tempBasals.Invocations.Should().ContainSingle()
             .Which.Method.Name.Should().Be(nameof(ITempBasalRepository.GetByIdsBesideCopiesAsync));
-        _projection.Invocations.Should().BeEmpty();
+        _projection.Invocations.Should().ContainSingle()
+            .Which.Method.Name.Should().Be(nameof(IV4ToLegacyProjectionService.GetWithheldFromLoopsAsync));
     }
 
     private void Decomposes(params object[] records)

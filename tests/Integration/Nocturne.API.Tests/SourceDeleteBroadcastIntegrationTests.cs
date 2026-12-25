@@ -31,14 +31,14 @@ public class SourceDeleteBroadcastIntegrationTests(ApiIntegrationTestFixture fix
     {
         await UploadAsync("rig", app, 2.5, _at);
         await UploadAsync("rig", app, 4, _at.AddDays(-20));
-        await UploadAsync("other", null, 2.5, _at);
+        await UploadAsync("other", null, 2.5, _at.AddSeconds(10));
         var before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         await Task.Delay(20);
         Log.Clear();
 
         (await AuthenticatedClient.DeleteAsync("/api/v4/services/data-sources/rig")).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        Log.Served.Should().NotBeEmpty();
+        Log.Served.Select(s => (s.Action, s.Treatment.DataSource)).Should().Equal(("delete", "rig"), ("create", "other"));
         Log.Served.Should().OnlyContain(s => s.Treatment.WithheldFromLoops == withheld);
         Log.Served.Should().NotContain(s => s.Treatment.Insulin == 4, "a client reads the older doses again");
         var history = await AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v3/treatments/history/{before}");
