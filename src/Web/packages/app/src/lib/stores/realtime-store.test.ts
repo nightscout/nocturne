@@ -2515,6 +2515,7 @@ describe("RealtimeStore backfill", () => {
 
     it.each([
       ["the socket is lost", (s: TestStore) => s.websocketClient.eventHandlers.disconnect?.("")],
+      ["the relay was away", (s: TestStore) => s.websocketClient.eventHandlers.relay_returned?.()],
       [
         "the page is hidden",
         (s: TestStore, page: { visibilityState: string }) => {
@@ -2609,6 +2610,17 @@ describe("RealtimeStore backfill", () => {
       await vi.advanceTimersByTimeAsync(0);
 
       expect(careReadsFrom().boluses).toBe(2);
+      store.destroy();
+    });
+
+    it("takes the whole day on a first connect long after the starting reads", async () => {
+      const { store } = await startOnPage();
+      vi.setSystemTime(NOW + 6 * MINUTE);
+
+      connect(store);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(careReadsFrom().boluses).toBe(24 * 60);
       store.destroy();
     });
 
