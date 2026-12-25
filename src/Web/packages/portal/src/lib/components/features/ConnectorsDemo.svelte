@@ -155,7 +155,12 @@
                 "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff30' stroke-width='1.5'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3C/svg%3E";
           }}
         />
-        <span class="text-sm text-foreground font-medium truncate">{c.name}</span>
+        <span class="min-w-0">
+          <span class="block text-sm text-foreground font-medium truncate">{c.name}</span>
+          {#if c.note}
+            <span class="block text-xs text-muted-foreground truncate">{c.note}</span>
+          {/if}
+        </span>
         {#if c.comingSoon}
           <Clock class="size-3.5 text-muted-foreground shrink-0 ml-auto" />
         {:else if isMatch}
