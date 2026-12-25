@@ -36,6 +36,8 @@ public partial class FinalRefusalCatchRuleTests
             + "GetValidTokenAsync rethrows it in the mode that leaves the refusal to its caller"),
         new("CareLinkConnectorService.cs", 2,
             "the catches around the tenant time zone read and the timeline seed send no vendor request"),
+        new("ConnectorPeopleReader.cs", 1,
+            "a list a person asked for is not a run: the refusal is logged and named as the reason in the answer"),
         new("GlookoConnectorService.cs", 13,
             "every vendor request is sent by FetchFromGlookoEndpoint, which records a final refusal before it "
             + "throws; the rest of these catches send no vendor request"),

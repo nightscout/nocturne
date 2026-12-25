@@ -53,6 +53,6 @@ public class LibreLinkUpConnectorConfiguration : BaseConnectorConfiguration
     ///     The person to read, by LibreLinkUp's id. Needed when the account follows several people; empty reads
     ///     the only one it follows.
     /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.PatientId)]
+    [ConnectorProperty(ConnectorPropertyKey.PatientId, ListsPeople = true)]
     public string PatientId { get; set; } = string.Empty;
 }

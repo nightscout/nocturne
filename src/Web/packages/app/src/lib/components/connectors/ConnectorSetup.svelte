@@ -8,6 +8,7 @@
     getSchema as getConnectorSchema,
     getEffectiveConfiguration as getConnectorEffectiveConfig,
     setActive as setConnectorActive,
+    getPeople as getConnectorPeople,
   } from "#lib/api/generated/configurations.generated.remote.js";
   import {
     normalizeConnectorJsonSchema,
@@ -334,6 +335,15 @@
     message.clear();
     fieldErrors = {};
 
+    // A sync stores data without a word to this page, and the form warns whose data that is.
+    if (Object.values(schema?.properties ?? {}).some((property) => property["x-listsPeople"])) {
+      try {
+        await dataSummaryQuery?.refresh();
+      } catch {
+        // The save does not depend on the summary.
+      }
+    }
+
     try {
       await saveConfiguration({
         connectorName: connectorInfo.id,
@@ -541,6 +551,8 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
+            hasStoredData={dataSummary ? (dataSummary.total ?? 0) > 0 : undefined}
+            onListPeople={(request) => getConnectorPeople({ connectorName: activeId!, request })}
             onSave={handleSave}
           />
         {:else}

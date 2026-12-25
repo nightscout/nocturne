@@ -151,15 +151,22 @@ public sealed class ConnectorSignInHold(
     private static string NameOf(BaseConnectorConfiguration config) =>
         ConnectorRegistrationAttribute.DeclaredOn(config.GetType()).ConnectorName;
 
+    /// <summary>Whether the two configurations sign in with different values (<see cref="SignInKeys"/>).</summary>
+    internal static bool SignInDiffers(BaseConnectorConfiguration one, BaseConnectorConfiguration other) =>
+        !SignInValues(one).SequenceEqual(SignInValues(other));
+
     /// <summary>Stored encrypted only: a bare hash of a password can be guessed.</summary>
-    private static string Fingerprint(BaseConnectorConfiguration config)
+    private static string Fingerprint(BaseConnectorConfiguration config) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(SignInValues(config))));
+
+    private static SortedDictionary<string, string?> SignInValues(BaseConnectorConfiguration config)
     {
         var values = new SortedDictionary<string, string?>(StringComparer.Ordinal);
         foreach (var property in config.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
             if (property.GetCustomAttribute<ConnectorPropertyAttribute>() is { } setting && SignInKeys.Contains(setting.Key))
                 values[setting.GetKeyName()] = property.GetValue(config)?.ToString();
 
-        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(values)));
+        return values;
     }
 
     private sealed record StoredHold(

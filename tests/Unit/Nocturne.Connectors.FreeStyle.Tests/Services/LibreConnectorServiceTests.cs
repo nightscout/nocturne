@@ -735,7 +735,7 @@ public class LibreConnectorServiceTests
         {
             result.Errors.Should().ContainSingle().Which.Should().Contain(id).And.NotContain(name);
             logger.Invocations.Select(i => LoggedState.Text(i.Arguments[2]))
-                .Should().Contain(line => line.Contains(id) && line.Contains(name));
+                .Should().NotContain(line => line.Contains(name));
         }
     }
 

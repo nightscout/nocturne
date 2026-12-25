@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Eversense.Configurations;
@@ -15,4 +16,9 @@ public class EversenseConnectorInstaller()
                 ["OUS"] = EversenseConstants.Servers.OusData
             },
             GetServerRegion = config => ((EversenseConnectorConfiguration)config).Server,
-        });
+        })
+{
+    /// <inheritdoc />
+    protected override void InstallAdditional(IServiceCollection services, EversenseConnectorConfiguration config) =>
+        services.AddConnectorPeopleReader<EversensePeopleReader>();
+}

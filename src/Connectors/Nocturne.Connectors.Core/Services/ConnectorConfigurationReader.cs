@@ -96,12 +96,8 @@ internal sealed class ConnectorConfigurationReader<TConfig>(
         return config;
     }
 
-    /// <summary>
-    ///     Whether binding <paramref name="configuration"/> over <paramref name="config"/> would
-    ///     change any of its values.
-    /// </summary>
-    public static bool WouldChange(TConfig config, JsonDocument configuration) =>
-        Serialize(Seed(config, configuration)) != Serialize(config);
+    /// <summary>Whether the two hold any value that is not the same.</summary>
+    public static bool Differ(TConfig one, TConfig other) => Serialize(one) != Serialize(other);
 
     private static string Serialize(TConfig config) => JsonSerializer.Serialize(config, CloneOptions);
 }

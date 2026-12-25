@@ -8,10 +8,9 @@ using Nocturne.Core.Models.Connectors;
 namespace Nocturne.Connectors.Core.Services;
 
 /// <summary>
-///     Base class for connector credential verifiers. Binds the submitted configuration and
-///     secrets over the connector's startup defaults into a transient configuration object (never
-///     persisted), checks the required properties, then delegates the live authentication attempt
-///     to the connector.
+///     Base class for connector credential verifiers. Binds what was submitted
+///     (<see cref="SubmittedConfiguration{TConfig}"/>), then delegates the live authentication attempt to the
+///     connector.
 /// </summary>
 public abstract class ConnectorCredentialVerifier<TConfig>(
     IConnectorRegistration<TConfig> registration,
@@ -19,7 +18,7 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
     : IConnectorCredentialVerifier
     where TConfig : BaseConnectorConfiguration, new()
 {
-    private readonly ConnectorConfigurationReader<TConfig> _reader = new(registration, configService);
+    private readonly SubmittedConfiguration<TConfig> _submitted = new(registration, configService);
 
     public abstract string ConnectorId { get; }
 
@@ -29,56 +28,18 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
         IReadOnlyCollection<string> storedSecrets,
         CancellationToken ct = default)
     {
-        TConfig config;
-        if (storedSecrets.Count == 0)
+        var submission = await _submitted.BindAsync(
+            configuration, secrets, storedSecrets, ConnectorConfigurationReader<TConfig>.Differ, ct);
+
+        return submission switch
         {
-            config = ConnectorConfigurationReader<TConfig>.Seed(_reader.DefaultsWithoutSecrets, configuration);
-        }
-        else
-        {
-            var secretKeys = ConnectorConfigurationBinder.SecretKeyNames(typeof(TConfig));
-            foreach (var key in storedSecrets)
-            {
-                if (!secretKeys.Contains(key))
-                    throw new InvalidVerificationRequestException("A stored secret the request names is not a secret of this connector.");
-                if (secrets.ContainsKey(key))
-                    throw new InvalidVerificationRequestException($"'{key}' is both submitted and stored.");
-            }
-
-            try
-            {
-                // A stored secret is only ever sent where the tenant's stored configuration already
-                // sends it, so a caller cannot point it at a server of their choosing.
-                var defaults = _reader.DefaultsWithoutSecrets;
-                config = await _reader.ReadConfigurationAsync(defaults, ct)
-                         ?? ConnectorConfigurationReader<TConfig>.Seed(defaults, null);
-                if (configuration != null && ConnectorConfigurationReader<TConfig>.WouldChange(config, configuration))
-                    throw new InvalidVerificationRequestException(
-                        "Stored secrets can only be verified against the stored configuration.");
-
-                await _reader.ApplySecretsAsync(config, storedSecrets, ct);
-            }
-            catch (JsonException)
-            {
-                return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.UnreadableSettings);
-            }
-        }
-
-        ConnectorConfigurationBinder.ApplySecretsToConfig(secrets, config);
-
-        var missing = config.MissingRequiredProperties();
-        if (missing.Count > 0)
-        {
-            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.NotSetUp);
-        }
-
-        // One attempt, whatever the submitted budget says. A sync retries a provider that is
-        // briefly unwell; a caller waiting on "test these credentials" wants an answer, and
-        // ProductionRetryDelayStrategy's backoff starts at 30 seconds — at the default three
-        // attempts a retryable 503 would hold the request for a minute and a half.
-        config.MaxRetryAttempts = 0;
-
-        return await VerifyConfiguredAsync(config, ct);
+            { Config: { } config } => await VerifyConfiguredAsync(config, ct),
+            { State: BoundSubmissionState.DiffersFromStored } => throw new InvalidVerificationRequestException(
+                "Stored secrets can only be verified against the stored configuration."),
+            { State: BoundSubmissionState.StoredUnreadable } =>
+                ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.UnreadableSettings),
+            _ => ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.NotSetUp),
+        };
     }
 
     /// <summary>

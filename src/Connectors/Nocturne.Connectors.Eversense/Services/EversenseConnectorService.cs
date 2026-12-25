@@ -120,12 +120,11 @@ public class EversenseConnectorService
                 result.Reason = configured
                     ? ConnectorSyncReason.EversensePersonNotFollowed
                     : ConnectorSyncReason.EversenseFollowsSeveral;
+                // The detail is stored and logged, so it does not name the people: EversensePeopleReader does.
                 result.Errors.Add(
                     (configured
-                        ? "This Eversense account does not follow the configured patient username. It follows "
-                        : "This Eversense account follows multiple people (") +
-                    string.Join(", ", patients.Select(p => p.UserName)) +
-                    (configured ? "." : ").") +
+                        ? "This Eversense account does not follow the configured patient username."
+                        : "This Eversense account follows multiple people.") +
                     " Set the patient username to the one you want to sync, then sync again.");
                 return result;
             }
@@ -385,38 +384,15 @@ public class EversenseConnectorService
     /// <summary>
     ///     Calls the Eversense data API to retrieve the following-patient list with current glucose values.
     /// </summary>
-    private async Task<List<EversensePatientDatum>?> FetchPatientListAsync(
+    private Task<IReadOnlyList<EversensePatientDatum>?> FetchPatientListAsync(
         EversenseConnectorConfiguration config,
         TokenSession session,
-        CancellationToken cancellationToken)
-    {
-        var dataBaseUrl = EversenseConstants.DataBaseUrl(config.Server);
-        var url = $"{dataBaseUrl}{EversenseConstants.Endpoints.GetFollowingPatientList}";
-
-        var result = await ExecuteWithRetryAsync(
-            async () =>
-            {
-                var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
-                var response = await _httpClient.SendAsync(request, cancellationToken);
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new HttpRequestException(
-                        $"HTTP {(int)response.StatusCode} {response.StatusCode}",
-                        null,
-                        response.StatusCode);
-                }
-
-                var patients = await DeserializeResponseAsync<List<EversensePatientDatum>>(response, cancellationToken);
-                return ConnectorFaults.NonNullRecords(patients, _logger, ConnectorSource, "Eversense patient").ToList();
-            },
+        CancellationToken cancellationToken) =>
+        ExecuteWithRetryAsync<IReadOnlyList<EversensePatientDatum>>(
+            async () => await EversensePatientList.FetchAsync(_httpClient, config, session.Token, _logger, cancellationToken),
             reAuthenticateOnUnauthorized: session.ReauthenticateAsync,
             maxRetries: config.MaxRetryAttempts,
             operationName: "FetchEversensePatientList",
             cancellationToken: cancellationToken
         );
-
-        return result;
-    }
 }

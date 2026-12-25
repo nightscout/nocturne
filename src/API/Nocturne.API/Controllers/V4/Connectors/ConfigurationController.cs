@@ -751,19 +751,80 @@ public class ConfigurationController : ControllerBase
             return Ok(ConnectorCredentialVerificationResult.NotSupported());
         }
 
-        // The same schema gate the configuration PUT runs. Verification binds the submitted values
-        // to a live configuration and signs in with them, so a value this endpoint waves through is
-        // one the connector acts on without the bounds its schema declares.
-        if (request.Configuration is { } submitted)
+        if (await RefuseSubmittedAsync(connectorName, request, ct) is { } refused)
         {
-            var stored = new Lazy<Task<JsonDocument?>>(
-                async () => (await _configService.GetStoredAsync(connectorName, ct))?.Response.Configuration);
-            var validationErrors = await ValidateConfigurationAsync(connectorName, submitted, stored, ct);
-            if (validationErrors.Count > 0)
-                return ValidationRefusal(validationErrors);
+            return refused;
         }
 
         return Ok(await verifier.VerifyAsync(
+            request.Configuration,
+            request.Secrets ?? new Dictionary<string, string>(),
+            request.StoredSecrets ?? [],
+            ct));
+    }
+
+    /// <summary>
+    /// The same schema gate the configuration PUT runs. The submitted values are bound to a live
+    /// configuration that signs in, so a value waved through here is one the connector acts on without
+    /// the bounds its schema declares.
+    /// </summary>
+    private async Task<ActionResult?> RefuseSubmittedAsync(
+        string connectorName, VerifyConnectorCredentialsRequest request, CancellationToken ct)
+    {
+        if (request.Configuration is not { } submitted)
+        {
+            return null;
+        }
+
+        var stored = new Lazy<Task<JsonDocument?>>(
+            async () => (await _configService.GetStoredAsync(connectorName, ct))?.Response.Configuration);
+        var validationErrors = await ValidateConfigurationAsync(connectorName, submitted, stored, ct);
+        return validationErrors.Count > 0 ? ValidationRefusal(validationErrors) : null;
+    }
+
+    /// <summary>
+    /// Lists the people the connector's account follows, so that one can be chosen by name. Signs in
+    /// with the submitted configuration and secrets, or with the stored ones that <c>storedSecrets</c>
+    /// names, and stores nothing: neither the submitted values nor the names. When the submitted
+    /// configuration signs in with other values than the stored one, a stored secret is not used and
+    /// the answer is <c>signInNeeded</c>. A connector that lists nobody returns <c>supported = false</c>.
+    /// </summary>
+    /// <param name="connectorName">The connector name</param>
+    /// <param name="request">The configuration and secrets to sign in with</param>
+    /// <param name="readers">The registered per-connector people readers</param>
+    /// <param name="ct">Cancellation token</param>
+    /// <returns>The people, or why they could not be listed</returns>
+    [HttpPost("{connectorName}/people")]
+    [RemoteCommand]
+    [RequireScope(Scope.ConnectorsReadWrite)]
+    [EnableRateLimiting(ServiceRegistrationExtensions.ConnectorVerifyRateLimitPolicy)]
+    [ProducesResponseType(typeof(ConnectorPeopleResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ConnectorPeopleResult>> GetPeople(
+        string connectorName,
+        [FromBody] VerifyConnectorCredentialsRequest request,
+        [FromServices] IEnumerable<IConnectorPeopleReader> readers,
+        CancellationToken ct)
+    {
+        if (RefuseUnknownConnector(connectorName) is { } unknown)
+        {
+            return unknown;
+        }
+
+        var reader = readers.FirstOrDefault(
+            r => r.ConnectorId.Equals(connectorName, StringComparison.OrdinalIgnoreCase));
+        if (reader == null)
+        {
+            return Ok(ConnectorPeopleResult.NotSupported());
+        }
+
+        if (await RefuseSubmittedAsync(connectorName, request, ct) is { } refused)
+        {
+            return refused;
+        }
+
+        return Ok(await reader.ReadAsync(
             request.Configuration,
             request.Secrets ?? new Dictionary<string, string>(),
             request.StoredSecrets ?? [],

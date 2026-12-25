@@ -685,6 +685,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                     secretSchema["x-hidden"] = true;
                 }
 
+                if (ConnectorSignInHold.SignInKeys.Contains(connectorPropAttr.Key))
+                {
+                    secretSchema["x-signsIn"] = true;
+                }
+
                 if (!string.IsNullOrEmpty(envPrefix))
                 {
                     secretSchema["x-envVar"] = connectorPropAttr.GetFullEnvVarName(envPrefix);
@@ -895,6 +900,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         if (!string.IsNullOrEmpty(connectorAttr.NeedsSecret))
         {
             schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
+        }
+
+        if (ConnectorSignInHold.SignInKeys.Contains(connectorAttr.Key))
+        {
+            schema["x-signsIn"] = true;
+        }
+
+        if (connectorAttr.ListsPeople)
+        {
+            schema["x-listsPeople"] = true;
         }
 
         return schema;

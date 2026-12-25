@@ -780,4 +780,301 @@ describe("ConnectorConfigForm", () => {
       ).toHaveLength(0);
     });
   });
+
+  describe("the people that an account follows", () => {
+    const peopleSchema = {
+      type: "object",
+      properties: {
+        username: { type: "string", "x-signsIn": true },
+        password: { type: "string", "x-signsIn": true },
+        patientId: { type: "string", "x-listsPeople": true },
+        syncGlucose: { type: "boolean", default: true },
+      },
+      required: ["username", "password"],
+      secrets: ["password"],
+    };
+    const followed = {
+      supported: true,
+      people: [
+        { id: "patient-1", name: "Ada One" },
+        { id: "patient-2", name: "Bo Two" },
+        { id: "patient-3" },
+      ],
+    };
+
+    async function renderForm(extra: Record<string, unknown> = {}) {
+      const onListPeople = vi.fn().mockResolvedValue(followed);
+      const onSave = vi.fn().mockResolvedValue(true);
+      const screen = await render(ConnectorConfigForm, {
+        props: {
+          connectorId: "librelinkup",
+          storedConfiguration: {},
+          schema: peopleSchema,
+          configuration: { username: "me@example.com", patientId: "" },
+          onListPeople,
+          onSave,
+          ...extra,
+        },
+      });
+      return { onListPeople, onSave, rerender: screen.rerender };
+    }
+
+    const showPeople = page.getByRole("button", { name: "Show people" });
+    const otherPerson = page.getByTestId("other-person-patientId");
+    const patientField = () =>
+      page.elementLocator(
+        document.querySelector<HTMLInputElement>('[data-connector-field="patientId"] input')!
+      );
+
+    it("asks the service only after the button, and saves the person that is chosen", async () => {
+      const { onListPeople, onSave } = await renderForm();
+      expect(onListPeople).not.toHaveBeenCalled();
+
+      await showPeople.click();
+      await page.getByRole("radio", { name: "Bo Two" }).click();
+
+      await expect.element(patientField()).toHaveValue("patient-2");
+      await page.getByRole("button", { name: "Save" }).click();
+      expect(onSave).toHaveBeenCalledWith(
+        { username: "me@example.com", patientId: "patient-2" },
+        {}
+      );
+    });
+
+    it("signs in with the typed password, and not with the stored one", async () => {
+      const { onListPeople } = await renderForm({
+        secrets: { password: "typed" },
+        storedSecrets: ["Password"],
+      });
+
+      await showPeople.click();
+
+      expect(onListPeople).toHaveBeenCalledExactlyOnceWith({
+        configuration: { username: "me@example.com" },
+        secrets: { password: "typed" },
+        storedSecrets: [],
+      });
+    });
+
+    it("names the stored password when none is typed", async () => {
+      const { onListPeople } = await renderForm({ storedSecrets: ["Password"] });
+
+      await showPeople.click();
+
+      expect(onListPeople).toHaveBeenCalledExactlyOnceWith({
+        configuration: { username: "me@example.com" },
+        secrets: {},
+        storedSecrets: ["password"],
+      });
+    });
+
+    it("marks the saved person, whatever the case of the ID", async () => {
+      await renderForm({ configuration: { username: "me@example.com", patientId: "PATIENT-1 " } });
+
+      await showPeople.click();
+
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeChecked();
+      await expect.element(page.getByTestId("people-not-followed")).not.toBeInTheDocument();
+    });
+
+    it("says when the account does not follow the saved person", async () => {
+      await renderForm({ configuration: { username: "me@example.com", patientId: "gone" } });
+
+      await showPeople.click();
+
+      await expect.element(page.getByTestId("people-not-followed")).toBeVisible();
+    });
+
+    it("hides the list of an account that is no longer the one in the form", async () => {
+      await renderForm();
+      await showPeople.click();
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
+
+      await page.getByRole("textbox").first().fill("other@example.com");
+
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).not.toBeInTheDocument();
+      await expect.element(page.getByTestId("people-hidden")).toBeVisible();
+    });
+
+    it("keeps the list when a setting changes that has no part in the sign-in", async () => {
+      const { onListPeople } = await renderForm();
+      await showPeople.click();
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
+
+      await page.getByRole("switch").click();
+
+      await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
+      expect(onListPeople).toHaveBeenCalledOnce();
+    });
+
+    it("does not show an answer for sign-in details that changed while it was on its way", async () => {
+      let answer: (value: unknown) => void = () => {};
+      await renderForm({
+        onListPeople: vi.fn(() => new Promise((resolve) => (answer = resolve))),
+      });
+      await showPeople.click();
+
+      await page.getByRole("textbox").first().fill("other@example.com");
+      answer(followed);
+
+      await expect.element(page.getByTestId("people-hidden")).toBeVisible();
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).not.toBeInTheDocument();
+    });
+
+    it("says that an account follows nobody", async () => {
+      await renderForm({
+        onListPeople: vi.fn().mockResolvedValue({ supported: true, people: [] }),
+      });
+
+      await showPeople.click();
+
+      await expect.element(page.getByTestId("people-none")).toBeVisible();
+    });
+
+    it("says why there is no list, and lets the person try again", async () => {
+      const onListPeople = vi
+        .fn()
+        .mockResolvedValueOnce({ supported: true, signInNeeded: true })
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce(followed);
+      await renderForm({ onListPeople });
+
+      await showPeople.click();
+      await expect
+        .element(page.getByTestId("people-failure"))
+        .toMatchTextContent(/Enter the username and password/);
+      await showPeople.click();
+      await expect
+        .element(page.getByTestId("people-failure"))
+        .toMatchTextContent(/could not get the list/);
+      await showPeople.click();
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
+      await expect.element(page.getByTestId("people-failure")).not.toBeInTheDocument();
+    });
+
+    it("asks for the username before it asks the service", async () => {
+      const { onListPeople } = await renderForm({
+        configuration: { patientId: "" },
+        secrets: { password: "typed" },
+      });
+
+      await showPeople.click();
+
+      await expect
+        .element(page.getByTestId("people-failure"))
+        .toMatchTextContent(/Enter the username and password/);
+      expect(onListPeople).not.toHaveBeenCalled();
+    });
+
+    it("takes a username that the server sets", async () => {
+      const { onListPeople } = await renderForm({
+        configuration: { patientId: "" },
+        effectiveConfig: { username: "server@example.com" },
+        secrets: { password: "typed" },
+      });
+
+      await showPeople.click();
+
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
+      expect(onListPeople).toHaveBeenCalledOnce();
+    });
+
+    it("offers no list for a property that does not name a person", async () => {
+      await renderForm({
+        schema: {
+          ...peopleSchema,
+          properties: { ...peopleSchema.properties, patientId: { type: "string" } },
+        },
+      });
+
+      await expect.element(showPeople).not.toBeInTheDocument();
+    });
+
+    it("warns that the stored data is of the person before, also after the save", async () => {
+      await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-1" },
+        hasStoredData: true,
+      });
+      await expect.element(otherPerson).not.toBeInTheDocument();
+
+      await showPeople.click();
+      await page.getByRole("radio", { name: "Bo Two" }).click();
+
+      await expect.element(otherPerson).toMatchTextContent(/belongs to the person chosen before/);
+      await expect.element(otherPerson).toMatchTextContent(/Save this change before/);
+      await expect
+        .element(otherPerson.getByRole("link", { name: "Delete synced data" }))
+        .toHaveAttribute("href", "/settings/connectors/librelinkup#connector-danger-zone");
+
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+      await expect.element(otherPerson).toBeVisible();
+      await expect.element(otherPerson).not.toMatchTextContent(/Save this change before/);
+    });
+
+    it("does not call new data that of the person before once the old data is deleted", async () => {
+      const { rerender } = await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-1" },
+        hasStoredData: true,
+      });
+      await patientField().fill("patient-2");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(otherPerson).toBeVisible();
+
+      // The parent binds the configuration, so it hands back the one that was saved.
+      const configuration = { username: "me@example.com", patientId: "patient-2" };
+      await rerender({ configuration, hasStoredData: false });
+      await expect.element(otherPerson).not.toBeInTheDocument();
+      await rerender({ configuration, hasStoredData: true });
+
+      await expect.element(otherPerson).not.toBeInTheDocument();
+      await patientField().fill("patient-1");
+      await expect.element(otherPerson).toBeVisible();
+    });
+
+    it("does not take a save made before the data is known as the owner of that data", async () => {
+      const { rerender } = await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-1" },
+      });
+      await patientField().fill("patient-2");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+
+      await rerender({
+        configuration: { username: "me@example.com", patientId: "patient-2" },
+        hasStoredData: true,
+      });
+
+      await expect.element(otherPerson).toBeVisible();
+    });
+
+    it("does not claim to know whose the stored data is when nobody was chosen before", async () => {
+      await renderForm({ hasStoredData: true });
+
+      await patientField().fill("patient-2");
+
+      await expect.element(otherPerson).toMatchTextContent(/can belong to a different person/);
+    });
+
+    it("does not warn when there is no stored data", async () => {
+      await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-1" },
+        hasStoredData: false,
+      });
+      await patientField().fill("patient-2");
+      await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
+      await expect.element(otherPerson).not.toBeInTheDocument();
+    });
+
+    it("does not warn when the same ID is typed in another case", async () => {
+      await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-1" },
+        hasStoredData: true,
+      });
+      await patientField().fill("PATIENT-1");
+      await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
+      await expect.element(otherPerson).not.toBeInTheDocument();
+    });
+  });
 });

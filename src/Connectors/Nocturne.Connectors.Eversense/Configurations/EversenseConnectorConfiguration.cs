@@ -63,6 +63,6 @@ public class EversenseConnectorConfiguration : BaseConnectorConfiguration
     /// If omitted and only one patient is followed, that patient is auto-selected. One that is set but not
     /// followed fails the sync.
     /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.PatientUsername)]
+    [ConnectorProperty(ConnectorPropertyKey.PatientUsername, ListsPeople = true)]
     public string? PatientUsername { get; init; }
 }

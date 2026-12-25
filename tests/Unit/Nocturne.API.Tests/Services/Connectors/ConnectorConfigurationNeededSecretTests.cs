@@ -82,6 +82,20 @@ public class ConnectorConfigurationNeededSecretTests : IDisposable
     }
 
     [Fact]
+    public async Task TheLibreLinkUpSchema_OffersTheListOfPeopleOnThePatientId()
+    {
+        using var schema = await _service.GetSchemaAsync("librelinkup");
+
+        var properties = schema.RootElement.GetProperty("properties");
+        properties.GetProperty("patientId").GetProperty("x-listsPeople").GetBoolean().Should().BeTrue();
+        properties.GetProperty("username").TryGetProperty("x-listsPeople", out _).Should().BeFalse();
+        properties.EnumerateObject()
+            .Where(p => p.Value.TryGetProperty("x-signsIn", out var signsIn) && signsIn.GetBoolean())
+            .Select(p => p.Name)
+            .Should().BeEquivalentTo("username", "password", "region");
+    }
+
+    [Fact]
     public async Task TheStatus_NamesOnlyTheSecretsThatHoldAValue()
     {
         await _service.SaveRuntimeSecretsAsync(
