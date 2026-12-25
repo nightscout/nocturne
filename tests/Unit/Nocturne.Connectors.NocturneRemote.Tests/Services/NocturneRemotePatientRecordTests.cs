@@ -194,12 +194,43 @@ public class NocturneRemotePatientRecordTests
         Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
     }
 
+    /// <summary>No copy can come of it for these, so the reading is stored before the remote is asked.</summary>
+    [Theory]
+    [InlineData("devices of its own")]
+    [InlineData("no right to read them")]
+    [InlineData("a copy the person deleted")]
+    public async Task AReadingWaitsForNoDevicesWhereNoneIsCopied(string tenant)
+    {
+        if (tenant == "devices of its own")
+            _publisher.HasOwnPatientRows = true;
+        if (tenant == "no right to read them")
+            _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.Forbidden, "");
+        await SyncAsync(SyncDataType.PatientDevices);
+        if (tenant == "a copy the person deleted")
+            _publisher.CopiedDevices.Clear();
+        _remote.GlucoseDevice = Pump;
+        _remote.OnRequest = path =>
+        {
+            if (path is NocturneRemoteConstants.PatientDevices or NocturneRemoteConstants.PatientInsulins)
+                Stored<SensorGlucose>().Should().ContainSingle("a slow list must not keep a reading back");
+        };
+
+        await SyncAsync(SyncDataType.Glucose, SyncDataType.Boluses);
+
+        Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().BeNull();
+    }
+
     [Fact]
-    public async Task AReadingOfADeviceWithNoCopyHasTheDevicesCopiedFirst()
+    public async Task AReadingOfADeviceWithNoCopyHasTheDevicesCopiedFirst_AndDoesNotWaitForTheInsulins()
     {
         _remote.GlucoseDevice = Pump;
+        _remote.OnRequest = path =>
+        {
+            if (path == NocturneRemoteConstants.PatientInsulins)
+                Stored<SensorGlucose>().Should().ContainSingle();
+        };
 
-        (await SyncAsync(SyncDataType.Glucose)).Success.Should().BeTrue();
+        (await SyncAsync(SyncDataType.Glucose, SyncDataType.Boluses)).Success.Should().BeTrue();
 
         Stored<SensorGlucose>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
         _remote.Paths.Count(path => path == NocturneRemoteConstants.PatientDevices).Should().Be(1);

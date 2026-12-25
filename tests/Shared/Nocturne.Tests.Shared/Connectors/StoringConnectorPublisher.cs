@@ -485,6 +485,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<MirroredRows?> MirrorPatientInsulinsAsync(IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default) =>
         FailInsulins ? Task.FromResult<MirroredRows?>(null) : Mirror(insulins, copiedBefore, CopiedInsulins, insulin => insulin.Id);
+    public Task<bool> HasPatientDevicesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(HasOwnPatientRows || CopiedDevices.Count > 0);
     public Task<bool> HasPatientInsulinsAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(HasOwnPatientRows || CopiedInsulins.Count > 0);
 

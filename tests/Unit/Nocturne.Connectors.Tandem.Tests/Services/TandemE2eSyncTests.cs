@@ -2357,6 +2357,7 @@ public partial class TandemE2eSyncTests
             Task.FromResult<MirroredRows?>(MirroredRows.None);
         public Task<MirroredRows?> MirrorPatientInsulinsAsync(IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken ct = default) =>
             Task.FromResult<MirroredRows?>(MirroredRows.None);
+        public Task<bool> HasPatientDevicesAsync(CancellationToken ct = default) => Task.FromResult(false);
         public Task<bool> HasPatientInsulinsAsync(CancellationToken ct = default) => Task.FromResult(false);
         public Task<bool> PublishPatientDevicesAsync(IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);

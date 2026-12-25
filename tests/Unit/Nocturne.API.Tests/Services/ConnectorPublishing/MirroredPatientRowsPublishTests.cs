@@ -133,7 +133,9 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
     {
         var tenant = await SeedTenantAsync();
         var (kept, ended, unfinished) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        (await Publisher(tenant).HasPatientDevicesAsync()).Should().BeFalse();
         await MirrorAsync(Publisher(tenant), [], Device(kept), Device(ended), Device(unfinished));
+        (await Publisher(tenant).HasPatientDevicesAsync()).Should().BeTrue();
         _reattribution.Invocations.Clear();
 
         var rows = await MirrorAsync(

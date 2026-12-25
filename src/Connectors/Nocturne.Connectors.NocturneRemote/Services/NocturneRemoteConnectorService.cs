@@ -27,7 +27,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     private Dictionary<string, string>? _authHeaders;
     private bool _glucoseRefused;
 
-    /// <summary>What the records of this run refer to (<see cref="CopyPatientRecordAsync"/>).</summary>
+    /// <summary>What the records of this run refer to (<see cref="CopyInsulinsAsync"/>, <see cref="CopyDevicesAsync"/>).</summary>
     private PatientLinks _links = PatientLinks.None;
 
     public NocturneRemoteConnectorService(
@@ -261,16 +261,28 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
         var access = new ReadAccess();
         IReadOnlySet<SyncDataType> held = new HashSet<SyncDataType>();
-        var recordCopied = false;
-        _links = await KnownLinksAsync(activeTypes, cancellationToken);
+        var (devicesCopied, insulinsCopied) = (false, false);
+        await UseKnownDevicesAsync(activeTypes, cancellationToken);
 
-        async Task CopyRecordOnceAsync()
+        async Task CopyDevicesOnceAsync()
         {
-            if (recordCopied)
+            if (devicesCopied)
                 return;
 
-            (_links, held) = await CopyPatientRecordAsync(activeTypes, access, config, result, cancellationToken);
-            recordCopied = true;
+            _links = _links with { Devices = await CopyDevicesAsync(activeTypes, access, config, result, cancellationToken) };
+            devicesCopied = true;
+        }
+
+        async Task CopyPatientRecordOnceAsync()
+        {
+            if (!insulinsCopied)
+            {
+                (var insulins, held) = await CopyInsulinsAsync(activeTypes, access, config, result, cancellationToken);
+                _links = _links with { Insulins = insulins };
+                insulinsCopied = true;
+            }
+
+            await CopyDevicesOnceAsync();
         }
 
         // Glucose resolves its bound through GlucoseFromAsync, and every other type through
@@ -299,8 +311,8 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                 r => r.Timestamp,
                 async page =>
                 {
-                    if (page.Any(NamesADeviceWithNoCopy))
-                        await CopyRecordOnceAsync();
+                    if (page.Any(NamesANewDevice))
+                        await CopyDevicesOnceAsync();
 
                     return await PublishByRouteAsync(
                         ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
@@ -330,7 +342,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
             // A new reading does not wait for the insulins and devices of the remote.
             if (type != SyncDataType.Glucose)
-                await CopyRecordOnceAsync();
+                await CopyPatientRecordOnceAsync();
             if (held.Contains(type))
                 continue;
 
@@ -372,7 +384,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             }
         }
 
-        await CopyRecordOnceAsync();
+        await CopyPatientRecordOnceAsync();
 
         try
         {

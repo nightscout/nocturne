@@ -184,6 +184,10 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         }
     }
 
+    /// <inheritdoc />
+    public async Task<bool> HasPatientDevicesAsync(CancellationToken cancellationToken = default) =>
+        (await _patientDeviceRepository.GetAllAsync(cancellationToken)).Any();
+
     /// <summary>The end of a device no longer used, or now, so a device that ended long ago is not one seen today.</summary>
     private DateTimeOffset LastUsed(PatientDevice device)
     {

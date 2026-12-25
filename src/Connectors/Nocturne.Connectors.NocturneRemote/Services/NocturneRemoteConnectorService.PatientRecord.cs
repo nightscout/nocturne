@@ -17,8 +17,8 @@ public partial class NocturneRemoteConnectorService
     internal const string UnfinishedDevicesKey = "unfinishedPatientDevices";
 
     /// <summary>
-    ///     The types <see cref="CopyPatientRecordAsync"/> copies, before every other but glucose, and before glucose
-    ///     too when a reading names a device with no copy (<see cref="NamesADeviceWithNoCopy"/>).
+    ///     The types copied before every other but glucose. A reading waits only for the devices, and only when it
+    ///     names a new one (<see cref="NamesANewDevice"/>).
     /// </summary>
     private static readonly IReadOnlySet<SyncDataType> PatientRecordTypes = new HashSet<SyncDataType>
     {
@@ -45,32 +45,44 @@ public partial class NocturneRemoteConnectorService
     };
 
     /// <summary>
-    ///     The device copies of earlier syncs, which a reading refers to before this one has asked the remote for its
-    ///     devices. None when they cannot be read, which has the first reading that names a device ask for them.
+    ///     The remote's devices an earlier sync copied, or null when a reading waits for none: the tenant copies no
+    ///     devices, or this cannot be read.
     /// </summary>
-    private async Task<PatientLinks> KnownLinksAsync(IReadOnlySet<SyncDataType> activeTypes, CancellationToken ct)
-    {
-        if (!activeTypes.Contains(SyncDataType.Glucose) || Publisher is not { IsAvailable: true } publisher)
-            return PatientLinks.None;
+    private HashSet<Guid>? _knownDevices;
 
-        var copied = await ReadStateBestEffortAsync(
-            "read which devices were copied", [],
-            async () => await VendorStateAsync<List<Guid>>(CopiedDevicesKey, ct) ?? [], ct);
-        return copied.Count > 0 && await publisher.Device.MirrorPatientDevicesAsync([], copied, [], ConnectorSource, ct) is { } devices
-            ? PatientLinks.None with { Devices = devices }
-            : PatientLinks.None;
+    /// <summary>Has the readings of the run refer to the device copies of earlier syncs, from the store alone.</summary>
+    private async Task UseKnownDevicesAsync(IReadOnlySet<SyncDataType> activeTypes, CancellationToken ct)
+    {
+        _links = PatientLinks.None;
+        _knownDevices = null;
+        if (!activeTypes.Contains(SyncDataType.Glucose) || Publisher is not { IsAvailable: true } publisher)
+            return;
+
+        await ReadStateBestEffortAsync(
+            "read which devices were copied", false,
+            async () =>
+            {
+                var copied = await VendorStateAsync<List<Guid>>(CopiedDevicesKey, ct) ?? [];
+                var refused = await VendorStateAsync<List<string>>(ConnectorTypesNotPermitted.VendorStateKey, ct) ?? [];
+                if (copied.Count > 0 && await publisher.Device.MirrorPatientDevicesAsync([], copied, [], ConnectorSource, ct) is { } devices)
+                    _links = _links with { Devices = devices };
+                if (!refused.Contains(nameof(SyncDataType.PatientDevices))
+                    && (copied.Count > 0 || !await publisher.Device.HasPatientDevicesAsync(ct)))
+                    _knownDevices = [.. copied];
+                return true;
+            }, ct);
     }
 
     /// <summary>
-    ///     Whether the record names a device of the remote that has no copy yet. Stored without it, the reading could be
-    ///     given to the device it replaced.
+    ///     Whether the record names a device of the remote that is to be copied and was not yet. Stored without its
+    ///     copy, the reading could be given to the device it replaced.
     /// </summary>
-    private bool NamesADeviceWithNoCopy(IV4Record record) =>
-        record is IPatientDeviceLinked { PatientDeviceId: { } device } && _links.Devices.HeldCopyOf(device) is null;
+    private bool NamesANewDevice(IV4Record record) =>
+        record is IPatientDeviceLinked { PatientDeviceId: { } device } && _knownDevices?.Contains(device) == false;
 
     /// <summary>
-    ///     Copies the remote's patient insulins and devices, where a type of the run asks for them or refers to them,
-    ///     and answers what the records refer to with the types this run has to leave alone.
+    ///     Copies the remote's patient insulins, where a type of the run asks for them or refers to them, and answers
+    ///     what the records refer to with the types this run has to leave alone.
     /// </summary>
     /// <remarks>
     ///     A tenant copies the insulins only while it has none, and the first dose stored adds one. So when the remote
@@ -78,39 +90,41 @@ public partial class NocturneRemoteConnectorService
     ///     They wait too while this run cannot tell which insulins are copies: a dose of a person's own insulin,
     ///     which no name links to, would add it a second time. Temp basals add no insulin and do not wait.
     /// </remarks>
-    private async Task<(PatientLinks Links, IReadOnlySet<SyncDataType> Held)> CopyPatientRecordAsync(
+    private async Task<(MirroredRows Insulins, IReadOnlySet<SyncDataType> Held)> CopyInsulinsAsync(
         HashSet<SyncDataType> activeTypes, ReadAccess access, NocturneRemoteConnectorConfiguration config,
         SyncResult result, CancellationToken ct)
     {
-        IReadOnlySet<SyncDataType> held = new HashSet<SyncDataType>();
-        var insulins = MirroredRows.None;
-        if (activeTypes.Contains(SyncDataType.PatientInsulins) || activeTypes.Overlaps(ReferToInsulins))
-        {
-            var (rows, unknown) = await CopyRowsAsync<PatientInsulin>(
-                SyncDataType.PatientInsulins, NocturneRemoteConstants.PatientInsulins, CopiedInsulinsKey, row => row.Id,
-                (publisher, sent, before, _) => publisher.Treatments.MirrorPatientInsulinsAsync(sent, before, ConnectorSource, ct),
-                access, config, result, ct);
-            insulins = rows;
-            if (unknown is CopiesUnknown.Lost
-                || (unknown is CopiesUnknown.NotRead && Publisher is { IsAvailable: true } publisher
-                    && !await publisher.Treatments.HasPatientInsulinsAsync(ct)))
-            {
-                held = AddInsulins;
-                foreach (var type in AddInsulins)
-                    RecordFetchFailure(
-                        result, type, activeTypes, $"{type} wait until the insulins of the remote are known");
-            }
-        }
+        var none = new HashSet<SyncDataType>();
+        if (!activeTypes.Contains(SyncDataType.PatientInsulins) && !activeTypes.Overlaps(ReferToInsulins))
+            return (MirroredRows.None, none);
 
-        var devices = MirroredRows.None;
-        if (activeTypes.Contains(SyncDataType.PatientDevices) || activeTypes.Overlaps(ReferToDevices))
-            (devices, _) = await CopyRowsAsync<PatientDevice>(
+        var (insulins, unknown) = await CopyRowsAsync<PatientInsulin>(
+            SyncDataType.PatientInsulins, NocturneRemoteConstants.PatientInsulins, CopiedInsulinsKey, row => row.Id,
+            (publisher, sent, before, _) => publisher.Treatments.MirrorPatientInsulinsAsync(sent, before, ConnectorSource, ct),
+            access, config, result, ct);
+        if (unknown is not CopiesUnknown.Lost
+            && (unknown is not CopiesUnknown.NotRead || Publisher is not { IsAvailable: true } publisher
+                || await publisher.Treatments.HasPatientInsulinsAsync(ct)))
+            return (insulins, none);
+
+        foreach (var type in AddInsulins)
+            RecordFetchFailure(result, type, activeTypes, $"{type} wait until the insulins of the remote are known");
+        return (insulins, AddInsulins);
+    }
+
+    /// <summary>
+    ///     Copies the remote's patient devices, where a type of the run asks for them or refers to them, and answers
+    ///     what the records refer to.
+    /// </summary>
+    private async Task<MirroredRows> CopyDevicesAsync(
+        HashSet<SyncDataType> activeTypes, ReadAccess access, NocturneRemoteConnectorConfiguration config,
+        SyncResult result, CancellationToken ct) =>
+        activeTypes.Contains(SyncDataType.PatientDevices) || activeTypes.Overlaps(ReferToDevices)
+            ? (await CopyRowsAsync<PatientDevice>(
                 SyncDataType.PatientDevices, NocturneRemoteConstants.PatientDevices, CopiedDevicesKey, row => row.Id,
                 (publisher, sent, before, redo) => publisher.Device.MirrorPatientDevicesAsync(sent, before, redo, ConnectorSource, ct),
-                access, config, result, ct, unfinishedKey: UnfinishedDevicesKey);
-
-        return (new PatientLinks(devices, insulins), held);
-    }
+                access, config, result, ct, unfinishedKey: UnfinishedDevicesKey)).Rows
+            : MirroredRows.None;
 
     private enum CopiesUnknown
     {
@@ -216,7 +230,7 @@ public partial class NocturneRemoteConnectorService
     {
         public HashSet<SyncDataType> Read { get; } = [];
 
-        public List<SyncDataType> Refused { get; } = [];
+        public HashSet<SyncDataType> Refused { get; } = [];
 
         public void Refuse(SyncDataType type, TokenLacksRightException refusal, ILogger logger)
         {
