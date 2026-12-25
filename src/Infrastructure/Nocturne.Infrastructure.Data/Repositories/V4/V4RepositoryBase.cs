@@ -1580,7 +1580,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var result = await ctx.ExecuteInTransactionAsync(
+        var result = await ctx.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 var rows = which(ctx.Set<TEntity>());
@@ -1589,6 +1589,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     rows.WhereEdited(ctx, edited: false, auditedSince), AuditContext, scope,
                     DuplicateDelete.PromoteSurvivor, ct: token);
             },
+            standsWithoutCheck: deleted => deleted.Count == 0,
             ct: ct);
         await BroadcastDeleteAsync(ctx, result, origin, ct);
         return result;

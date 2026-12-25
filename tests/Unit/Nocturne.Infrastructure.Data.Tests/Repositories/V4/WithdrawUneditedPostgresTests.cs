@@ -125,4 +125,21 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
             WriteOrigin.Backfill);
         (await Injections(tenant).WithdrawUneditedAsync(Source, ["edited"], WriteOrigin.Live)).Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_delete_whose_commit_landed_without_an_answer_still_names_its_rows()
+    {
+        var tenant = await SeedAsync();
+        await Boluses(tenant).BulkCreateAsync([Bolus("a")], WriteOrigin.Backfill);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, () => Task.CompletedTask);
+        var retrying = new BolusRepository(
+            new SuppliedContextFactory(() => TestContexts.Context(
+                database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))),
+            Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<BolusRepository>.Instance);
+
+        var gone = await retrying.WithdrawUneditedAsync(Source, ["a"], WriteOrigin.Live);
+
+        fault.Fired.Should().BeTrue();
+        gone.Should().ContainSingle();
+    }
 }
