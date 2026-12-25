@@ -14,10 +14,16 @@ const FAILED_READ_VOLUME = 100;
  */
 const PROFILE_READ_DEADLINE_MS = 5000;
 
-/** Reads what an alarm of the urgency does now. Rejects when the read fails or stalls. */
-export async function readEffectiveAlarm(urgency: AlarmUrgency): Promise<EffectiveAlarm | null> {
+/**
+ * Reads what an alarm of the urgency does now, for the alert of a rule or for an in-app alarm.
+ * Rejects when the read fails or stalls.
+ */
+export async function readEffectiveAlarm(
+  urgency: AlarmUrgency,
+  ruleAlert?: true
+): Promise<EffectiveAlarm | null> {
   // The answer depends on the time of day and on settings saved since, so a cached one is stale.
-  const query = getEffectiveAlarm({ urgency });
+  const query = getEffectiveAlarm({ urgency, ruleAlert });
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     deadline = setTimeout(
@@ -94,10 +100,16 @@ export function playAnswer(
 /** Starts the sound of an alert on the alarm that tracks it; null when nothing started. */
 export type RuleAlertSound = (alarm: TrackedAlarm) => AlarmPlayback | null;
 
+/** The last answer for a warning alert in this page. */
+let lastWarning: EffectiveAlarm | null = null;
+
 /**
  * The sound of a rule's alert: the one of the alarm profile for its urgency. With the in-app alarm
  * or its sound off it is silent; the alert still shows. A viewer without an account may not read
- * the profiles, so the alert plays the urgency's default sound, as it does when the read fails.
+ * the profiles, so the alert plays the urgency's default sound.
+ *
+ * A critical alert whose read fails plays that sound too, whatever the switches said before. A
+ * warning then does as the last answer said, so a failed read does not undo a sound that is off.
  */
 export async function readRuleAlertSound(
   urgency: AlarmUrgency,
@@ -107,9 +119,13 @@ export async function readRuleAlertSound(
 
   let answer: EffectiveAlarm | null = null;
   try {
-    answer = await readEffectiveAlarm(urgency);
+    answer = await readEffectiveAlarm(urgency, true);
   } catch (error) {
     console.error("The alarm profile of an alert could not be read", error);
+  }
+  if (urgency === AlarmUrgency.Warning) {
+    if (answer?.profile) lastWarning = answer;
+    else answer = lastWarning;
   }
   const profile = answer?.profile;
   if (!answer || !profile) return (alarm) => playUnreadAlarm(alarm, urgency);

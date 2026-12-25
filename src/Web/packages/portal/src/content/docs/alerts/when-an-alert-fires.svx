@@ -45,8 +45,8 @@ Choose the sounds in **Alerts > In-app alarm**. The settings there are for all
 people who sign in to the site. If you set **Sound** or **In-app alarm** to off,
 alerts are silent in each browser. A critical alert still fills the screen.
 
-Each profile also has **Sound and vibration during Do not disturb**. When it is
-off, an alert that still reaches you then is silent in the browser.
+A critical alert also sounds during Do not disturb. A warning alert sounds then
+only if **Sound and vibration during Do not disturb** is on in its profile.
 
 You can add your own sounds. They stay in the browser that you add them in. In
 other browsers, the alert plays the default sound.
@@ -57,8 +57,9 @@ critical alert, and no sound for a warning. The settings do not change this.
 <Callout type="warning" title="The sound needs an open tab">
 
   A tab that is hidden or closed does not play the sound of a new alert. Some
-  browsers also block sound until you select something on the page. For alerts
-  that must reach you, add a channel to the rule.
+  browsers also block sound until you select something on the page. A warning
+  that starts before that stays silent. For alerts that must reach you, add a
+  channel to the rule.
 
 </Callout>
 

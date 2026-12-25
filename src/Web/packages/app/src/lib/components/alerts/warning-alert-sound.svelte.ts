@@ -58,7 +58,8 @@ export function soundWarningAlerts(): void {
     } catch (err) {
       console.warn("Warning alert sound did not play", err);
     }
-    if (run === sequence) stop();
+    // An alarm that cut the sound off left it waiting, so it comes back after that alarm.
+    if (run === sequence && !alarm.waiting) stop();
   }
 
   $effect(() => {

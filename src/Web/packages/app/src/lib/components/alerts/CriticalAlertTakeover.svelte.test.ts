@@ -163,7 +163,7 @@ describe("CriticalAlertTakeover", () => {
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
     await expect.poll(() => calls.sounds).toEqual(["siren"]);
-    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Urgent }]);
+    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Urgent, ruleAlert: true }]);
     expect(calls.options).toMatchObject([
       {
         urgency: AlarmUrgency.Urgent,

@@ -126,10 +126,20 @@ describe("soundWarningAlerts", () => {
     calls.read = () => Promise.resolve(answer());
   });
 
+  // First in the file: the page keeps the last answer.
+  it("plays the default sound when the read fails and none was answered before", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    calls.read = () => Promise.reject(new Error("offline"));
+    await mount([warning()]);
+
+    expect(calls.sounds).toEqual([null]);
+    expect(calls.options).toMatchObject([{ urgency: AlarmUrgency.Warning, volume: 100 }]);
+  });
+
   it("plays the warning profile's sound, and not until it is stopped", async () => {
     await mount([warning()]);
 
-    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Warning }]);
+    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Warning, ruleAlert: true }]);
     expect(calls.sounds).toEqual(["bell"]);
     expect(calls.options).toMatchObject([{ urgency: AlarmUrgency.Warning, volume: 40 }]);
     expect(calls.options[0].untilStopped).toBe(false);
@@ -139,7 +149,7 @@ describe("soundWarningAlerts", () => {
     activeAlerts = [warning()];
     const view = await render(AlertSurfaces);
     await settled();
-    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Warning }]);
+    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Warning, ruleAlert: true }]);
     expect(calls.sounds).toEqual(["bell"]);
     await view.unmount();
 
@@ -147,7 +157,7 @@ describe("soundWarningAlerts", () => {
     activeAlerts = [warning({ severity: AlertRuleSeverity.Critical })];
     await render(AlertSurfaces);
     await settled();
-    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Urgent }]);
+    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Urgent, ruleAlert: true }]);
   });
 
   it("plays it once for each alert: not on a poll, after a snooze, or when the page mounts again", async () => {
@@ -217,13 +227,21 @@ describe("soundWarningAlerts", () => {
     expect(alarm().up).toBe(false);
   });
 
-  it("plays the default sound when the read fails", async () => {
+  it("does as the last answer said when a read fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    const first = warning();
+    await mount([first]);
     calls.read = () => Promise.reject(new Error("offline"));
-    await mount([warning()]);
+    const second = warning();
+    await show([first, second]);
+    expect(calls.sounds).toEqual(["bell", "bell"]);
 
-    expect(calls.sounds).toEqual([null]);
-    expect(calls.options).toMatchObject([{ urgency: AlarmUrgency.Warning, volume: 100 }]);
+    calls.read = () => Promise.resolve(answer({ playSound: false, vibrate: false }));
+    const third = warning();
+    await show([first, second, third]);
+    calls.read = () => Promise.reject(new Error("offline"));
+    await show([first, second, third, warning()]);
+    expect(calls.sounds).toEqual(["bell", "bell"]);
   });
 
   it("takes its alarm down when the sound ends, so nothing plays it again", async () => {
