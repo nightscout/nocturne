@@ -1088,13 +1088,17 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         (await run.InstancesAsync()).Should().ContainSingle().Which.SuppressionReason.Should().Be("dnd:all");
     }
 
-    [Fact]
-    public async Task Do_not_disturb_does_not_silence_a_critical_rules_notice()
+    [Theory]
+    [InlineData(AlertRuleSeverity.Critical, false)]
+    [InlineData(AlertRuleSeverity.Warning, true)]
+    public async Task Do_not_disturb_does_not_silence_the_notice_of_a_rule_it_does_not_silence(
+        AlertRuleSeverity severity, bool allowThroughDnd)
     {
         var run = await SeedAsync();
         run.Dnd = new HashSet<DndScope> { DndScope.All };
+        var rule = run.Rule(Broken, severity) with { AllowThroughDnd = allowThroughDnd };
 
-        await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken, AlertRuleSeverity.Critical)), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
 
         run.VerifySent(Times.Once());
         (await run.InstancesAsync()).Should().ContainSingle().Which.SuppressionReason.Should().BeNull();
