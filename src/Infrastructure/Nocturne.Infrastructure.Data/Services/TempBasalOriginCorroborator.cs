@@ -1,6 +1,4 @@
 using System.Globalization;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -148,14 +146,24 @@ public static class TempBasalOriginCorroborator
         var nearby = read
             .Where(p => p.Proposal.Timestamp >= start - Window && p.Proposal.Timestamp <= start + Window + RepeatedEnactment)
             .ToList();
+        return OfItsLoop(device, nearby);
+    }
+
+    /// <summary>
+    /// Of the uploads near a temp basal that names <paramref name="device"/>, those of its loop, by the rule of
+    /// <see cref="ProposalsFor"/>.
+    /// </summary>
+    internal static (IReadOnlyList<T> Uploads, bool OtherDevice) OfItsLoop<T>(
+        string? device, IReadOnlyCollection<(string? Device, T Upload)> nearby)
+    {
         var own = device is null
             ? []
             : nearby.Where(p => string.Equals(p.Device, device, StringComparison.Ordinal)).ToList();
         if (own.Count > 0)
-            return (own.Select(p => p.Proposal).ToList(), false);
+            return (own.Select(p => p.Upload).ToList(), false);
 
         return nearby.Select(p => p.Device).Distinct(StringComparer.Ordinal).Count() == 1
-            ? (nearby.Select(p => p.Proposal).ToList(), true)
+            ? (nearby.Select(p => p.Upload).ToList(), true)
             : ([], false);
     }
 
@@ -271,7 +279,7 @@ public static class TempBasalOriginCorroborator
         var hours = await db.ExecuteInTransactionAsync(
             async attemptCt =>
             {
-                await using var command = Command(db, FreshSnapshotsSql);
+                await using var command = db.TenantCommand(FreshSnapshotsSql);
                 command.Parameters.AddWithValue("tenant", tenantId);
                 command.Parameters.AddWithValue("after", snapshotsWrittenAfter);
                 var read = new List<(DateTime Hour, DateTime WrittenAt)>();
@@ -285,36 +293,11 @@ public static class TempBasalOriginCorroborator
             return (0, null);
 
         var reopened = 0;
-        foreach (var (from, to) in Spans(hours.Select(h => h.Hour)))
+        // A snapshot at t judges a temp starting from t less the repeated enactment and window to t plus the window.
+        foreach (var (from, to) in HourSpans.Of(hours.Select(h => h.Hour), Window + RepeatedEnactment, Window))
             reopened += await ReopenSpanAsync(db, tenantId, from, to, pageSize, ct);
 
         return (reopened, hours.Max(h => h.WrittenAt));
-    }
-
-    /// <summary>
-    /// The start times a temp near a snapshot in each run of consecutive hours can have: a snapshot
-    /// at <c>t</c> judges a temp starting from <c>t</c> less the repeated enactment and window to
-    /// <c>t</c> plus the window.
-    /// </summary>
-    private static IEnumerable<(DateTime From, DateTime To)> Spans(IEnumerable<DateTime> orderedHours)
-    {
-        var hour = TimeSpan.FromHours(1);
-        (DateTime First, DateTime Last)? run = null;
-        foreach (var h in orderedHours)
-        {
-            if (run is { } r && h - r.Last <= hour)
-            {
-                run = (r.First, h);
-                continue;
-            }
-
-            if (run is { } done)
-                yield return (done.First - Window - RepeatedEnactment, done.Last + hour + Window);
-            run = (h, h);
-        }
-
-        if (run is { } last)
-            yield return (last.First - Window - RepeatedEnactment, last.Last + hour + Window);
     }
 
     private static async Task<int> ReopenSpanAsync(
@@ -328,7 +311,7 @@ public static class TempBasalOriginCorroborator
             var page = await db.ExecuteInTransactionAsync(
                 async attemptCt =>
                 {
-                    await using var command = Command(db, ReopenSql);
+                    await using var command = db.TenantCommand(ReopenSql);
                     command.Parameters.AddWithValue("tenant", tenantId);
                     command.Parameters.AddWithValue("from", from);
                     command.Parameters.AddWithValue("to", to);
@@ -428,7 +411,7 @@ public static class TempBasalOriginCorroborator
         int pageSize,
         CancellationToken ct)
     {
-        await using var command = Command(db, PageSql);
+        await using var command = db.TenantCommand(PageSql);
         command.Parameters.AddWithValue("tenant", tenantId);
         command.Parameters.AddWithValue("settled", settledBefore);
         command.Parameters.AddWithValue("after_at", afterAt);
@@ -460,7 +443,7 @@ public static class TempBasalOriginCorroborator
     private static async Task<List<(string? Device, Proposal Proposal)>> ReadProposalsAsync(
         NocturneDbContext db, Guid tenantId, List<Row> rows, CancellationToken ct)
     {
-        await using var command = Command(db, ProposalSql);
+        await using var command = db.TenantCommand(ProposalSql);
         command.Parameters.AddWithValue("tenant", tenantId);
         command.Parameters.Add(new NpgsqlParameter("starts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
         {
@@ -489,7 +472,7 @@ public static class TempBasalOriginCorroborator
     private static async Task<int> WriteAsync(
         NocturneDbContext db, Guid tenantId, List<(Row Row, Verdict Verdict)> verdicts, CancellationToken ct)
     {
-        await using var command = Command(db, WriteSql);
+        await using var command = db.TenantCommand(WriteSql);
         command.Parameters.AddWithValue("tenant", tenantId);
         command.Parameters.AddWithValue("ids", verdicts.Select(v => v.Row.Id).ToArray());
         command.Parameters.AddWithValue("origins", verdicts.Select(v => v.Verdict.Origin.ToString()).ToArray());
@@ -509,14 +492,6 @@ public static class TempBasalOriginCorroborator
 
         return await command.ExecuteNonQueryAsync(ct);
     }
-
-    // Plain ADO.NET on the context's connection, which carries its tenant: EF's raw SQL would read
-    // the JSON paths' braces as format placeholders.
-    private static NpgsqlCommand Command(NocturneDbContext db, string sql) =>
-        new(sql, (NpgsqlConnection)db.Database.GetDbConnection())
-        {
-            Transaction = (NpgsqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction(),
-        };
 
     private static DateTime? ParseInstant(string value) =>
         DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant)

@@ -21,6 +21,8 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
     private static readonly (string Name, JobEnrolment Enrolment)[] Jobs =
     [
         ("aaps-icfg-insulin-repair-v3", JobEnrolment.PerTenant),
+        ("aaps-scheduled-rate", JobEnrolment.PerTenant),
+        ("aaps-scheduled-rate-backfill", JobEnrolment.PerTenant),
         ("abandoned-enrolment-cleanup", JobEnrolment.Platform),
         ("alarm-reraise-into-renotify", JobEnrolment.PerTenant),
         ("alert-rule-scope-class-backfill-v3", JobEnrolment.PerTenant),

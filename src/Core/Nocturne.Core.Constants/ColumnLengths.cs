@@ -251,6 +251,7 @@ public static class ColumnLengths
         public const int PumpStatus = 64;
         public const int PumpMode = 64;
         public const int Clock = 64;
+        public const int ActiveProfileName = 256;
     }
 
     /// <summary>The string columns of a body weight sample.</summary>
