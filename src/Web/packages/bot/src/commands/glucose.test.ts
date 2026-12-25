@@ -57,6 +57,16 @@ describe.each(["/bg", "/glucose"])("%s", (command) => {
     expect(cardFields(card)).toEqual(["BG: 112 mg/dL /", "Updated: 4m ago"]);
   });
 
+  it.each([
+    [Direction.NONE, "BG: 112 mg/dL"],
+    [undefined, "BG: 112 mg/dL"],
+    [Direction.NotComputable, "BG: 112 mg/dL ?"],
+  ])("shows the trend %s as %s", async (direction, text) => {
+    const current: V4GlucoseReading = { sgv: 112, mills: Date.now(), direction };
+
+    expect(cardFields(await posted(command, async () => ({ current })))).toContain(text);
+  });
+
   it("says HIGH for a current reading past the sensor's range", async () => {
     const current: V4GlucoseReading = {
       sgv: 401,
