@@ -62,6 +62,10 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public Guid? CarbsRecordId { get; set; }
 
+    /// <summary>The uuid of the stored bolus calculation the treatment is served with. Never on the wire.</summary>
+    [JsonIgnore]
+    public Guid? CalculationRecordId { get; set; }
+
     /// <summary>
     /// Whether v3 clients are not told of the treatment: a loop app that recorded the dose keeps its own record. Never on
     /// the wire.
