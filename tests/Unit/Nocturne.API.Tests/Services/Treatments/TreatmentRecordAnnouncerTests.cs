@@ -278,6 +278,20 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sync_that_regroups_an_old_meal_sends_nothing()
+    {
+        var old = Now.AddDays(-30);
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Bolus(old, first, source: Source, key: "dose"), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(old, first), WriteOrigin.Live);
+        _sent.Clear();
+
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Bolus(old, second, source: Source, key: "dose")], WriteOrigin.Live));
+
+        _sent.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Carbs_a_basal_injection_takes_to_another_group_join_its_bolus()
     {
         Guid first = Guid.NewGuid(), second = Guid.NewGuid();
@@ -607,8 +621,11 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         await new Scope(this).Boluses.CreateAsync(Legacy(Bolus(Now, source: DataSources.MyLifeConnector), "first"), WriteOrigin.Live);
         await new Scope(this).Boluses.CreateAsync(Legacy(Bolus(Now, source: DataSources.TidepoolConnector), "second"), WriteOrigin.Live);
 
+        _sent.Clear();
+
         await new Scope(this).Boluses.DeleteFromSourceAsync(DataSources.MyLifeConnector, ["first"], WriteOrigin.Live);
 
+        _sent.Select(s => s.Id).Should().OnlyHaveUniqueItems();
         await HoldsWhatReadsServeAsync(1);
     }
 

@@ -115,6 +115,23 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
+    public async Task PublishBolusesAsync_StoresThemAsASync()
+    {
+        var telling = new TreatmentTelling();
+        var ofASync = false;
+        _mockBolusRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() => ofASync = telling.IsOfASync)
+            .ReturnsAsync(new BulkWrite<Bolus>([], 0));
+
+        await CreatePublisher(new AuditContext(), telling)
+            .PublishBolusesAsync([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], "glooko-connector", WriteOrigin.Backfill);
+
+        ofASync.Should().BeTrue();
+        telling.IsOfASync.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task PublishTreatmentsAsync_DelegatesToTreatmentService()
     {
         var treatments = new List<Treatment> { new() { Id = "1" } };
