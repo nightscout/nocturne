@@ -21,16 +21,22 @@
     percent < 0.1 ? `<${onePlacePercent(0.1)}` : onePlacePercent(percent);
 </script>
 
-{#snippet whole()}{#if ofReadings}readings{:else}time{/if}{/snippet}
-
 {#if below > 0 || above > 0}
   <p class={cn("m-0 text-xs text-muted-foreground", className)} data-testid="sensor-range-note">
-    {#if below > 0 && above > 0}
-      The sensor showed LOW for {shareText(below)} and HIGH for {shareText(above)} of the {@render whole()}.
+    {#if ofReadings}
+      {#if below > 0 && above > 0}
+        The sensor showed LOW for {shareText(below)} and HIGH for {shareText(above)} of the readings.
+      {:else if below > 0}
+        The sensor showed LOW for {shareText(below)} of the readings.
+      {:else}
+        The sensor showed HIGH for {shareText(above)} of the readings.
+      {/if}
+    {:else if below > 0 && above > 0}
+      The sensor showed LOW for {shareText(below)} and HIGH for {shareText(above)} of the time.
     {:else if below > 0}
-      The sensor showed LOW for {shareText(below)} of the {@render whole()}.
+      The sensor showed LOW for {shareText(below)} of the time.
     {:else}
-      The sensor showed HIGH for {shareText(above)} of the {@render whole()}.
+      The sensor showed HIGH for {shareText(above)} of the time.
     {/if}
     Figures from these readings, such as the average, are estimates.
   </p>

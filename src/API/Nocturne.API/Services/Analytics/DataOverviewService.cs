@@ -600,7 +600,7 @@ public class DataOverviewService : IDataOverviewService
                     .Where(e => e.Timestamp >= lookbackStartUtc && e.Timestamp < yearEndUtc)
                     .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                     .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
-                    .Select(e => new GlucoseReading { Timestamp = e.Timestamp, Mgdl = e.Mgdl }),
+                    .Select(e => new GlucoseReading { Timestamp = e.Timestamp, Mgdl = e.Mgdl, OutsideSensorRange = null }),
                 dayGrouping, tz, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))

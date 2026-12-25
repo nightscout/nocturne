@@ -114,7 +114,8 @@ public class ReportSpecValidatorTests
             "ownRangeHigh", "ownRangeVaries", "tdd", "basalPercent", "carbsPerDay",
         ];
         var onRequest = GlucoseStatisticsDataset.ComparisonFigures.Select(f => f.Key)
-            .Append(GlucoseStatisticsDataset.BasalEstimatedField.Name).Append(GlucoseStatisticsDataset.BasalScheduleMissingField.Name).ToArray();
+            .Append(GlucoseStatisticsDataset.BasalEstimatedField.Name).Append(GlucoseStatisticsDataset.BasalScheduleMissingField.Name)
+            .Append(SensorRangeShareFields.Below).Append(SensorRangeShareFields.Above).ToArray();
         var statistics = ReportCatalogueTests.Catalogue().Datasets.Single(d => d.Name == "glucose_statistics");
 
         new GlucoseStatisticsDataset().Fields.Select(f => f.Name).Should().Equal(byDefault.Concat(onRequest));

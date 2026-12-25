@@ -506,7 +506,12 @@ public partial class StatisticsControllerTests
     public async Task GetWeekdayAverages_PassesTheCanonicalReadingsAndTherapyTimezoneToTheService()
     {
         // The canonical stream is what the service must see, not the raw multi-device fetch.
-        var canonical = new List<SensorGlucose> { new() { Mgdl = 110 } };
+        var canonical = new List<SensorGlucose>
+        {
+            new() { Timestamp = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), Mgdl = 110 },
+            new() { Timestamp = new DateTime(2026, 1, 2, 0, 5, 0, DateTimeKind.Utc), Mgdl = 401, OutsideSensorRange = SensorRangeSide.Above },
+        };
+        _statsServiceMock.WithRealTimeInRange();
         SetupCanonicalGlucose(canonical);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
@@ -533,6 +538,7 @@ public partial class StatisticsControllerTests
         payload.Slots.Should().BeEquivalentTo(slots);
         payload.TimeZoneUnavailableReason.Should().BeNull();
         usedEntries.Should().BeEquivalentTo(canonical);
+        payload.OutsideSensorRange.Should().Be(new SensorRangeShare(0, 50));
         usedTz.Should().Be(TimeZoneHelper.GetTimeZoneInfoFromId("Europe/Stockholm"));
         usedTz!.BaseUtcOffset.Should().Be(TimeSpan.FromHours(1));
     }

@@ -474,27 +474,30 @@
           <div class="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-1">
             <div>
               <span class="text-3xl font-semibold tabular-nums">
-                {formatA1c(latest.a1cDisplay)}
+                {estimated(formatA1c(latest.a1cDisplay), !!latest.outsideSensorRange)}
               </span>
               <span class="ml-2 text-sm text-muted-foreground">
                 latest estimate ({formatLongDate(latest.date)})
               </span>
             </div>
             <div class="text-sm text-muted-foreground">
-              Weighted mean glucose: {bgText(latest.weightedAverageGlucoseMgdl)}
+              Weighted mean glucose: {estimated(
+                bgText(latest.weightedAverageGlucoseMgdl),
+                !!latest.outsideSensorRange
+              )}
               {bgLabel()}
             </div>
             <div class="text-sm text-muted-foreground">
               Highest:
               <span class="font-medium text-foreground">
-                {formatA1c(extremes.highest.a1cDisplay)}
+                {estimated(formatA1c(extremes.highest.a1cDisplay), !!extremes.highest.outsideSensorRange)}
               </span>
               ({formatLongDate(extremes.highest.date)})
             </div>
             <div class="text-sm text-muted-foreground">
               Lowest:
               <span class="font-medium text-foreground">
-                {formatA1c(extremes.lowest.a1cDisplay)}
+                {estimated(formatA1c(extremes.lowest.a1cDisplay), !!extremes.lowest.outsideSensorRange)}
               </span>
               ({formatLongDate(extremes.lowest.date)})
             </div>

@@ -14,8 +14,8 @@ internal static class SensorRangeShareFields
     /// <param name="of">What the share is of, as "covered time" or "readings".</param>
     public static IReadOnlyList<ReportField> Of(string of) =>
     [
-        Field(Below, "Sensor showed LOW", $"Percent of the {of} the sensor showed LOW. The mean and the figures from it are then estimates."),
-        Field(Above, "Sensor showed HIGH", $"Percent of the {of} the sensor showed HIGH. The mean and the figures from it are then estimates."),
+        Field(Below, "Sensor showed LOW", $"Percent of the {of} for which the sensor showed LOW. The mean and the figures from it are then estimates."),
+        Field(Above, "Sensor showed HIGH", $"Percent of the {of} for which the sensor showed HIGH. The mean and the figures from it are then estimates."),
     ];
 
     private static ReportField Field(string name, string label, string description) =>
@@ -24,9 +24,12 @@ internal static class SensorRangeShareFields
     /// <summary>Fills the fields of <paramref name="row"/>: 0 where the sensor showed neither, empty where there is no reading.</summary>
     public static void Put(Dictionary<string, object?> row, SensorRangeShare? share, bool anyReading = true)
     {
-        row[Below] = anyReading ? ScaledRounding.Round(share?.BelowPercent ?? 0, 2) : null;
-        row[Above] = anyReading ? ScaledRounding.Round(share?.AbovePercent ?? 0, 2) : null;
+        row[Below] = anyReading ? Rounded(share?.BelowPercent ?? 0) : null;
+        row[Above] = anyReading ? Rounded(share?.AbovePercent ?? 0) : null;
     }
+
+    private static double Rounded(double percent) =>
+        percent > 0 ? Math.Max(0.01, ScaledRounding.Round(percent, 2)) : 0;
 
     /// <summary>The sentence for <paramref name="figure"/>, as "The mean"; null when the sensor showed neither.</summary>
     public static string? Note(SensorRangeShare? share, string figure = "The mean", string of = "the time") => share is null

@@ -158,7 +158,9 @@
                 <dd class="m-0 text-2xs text-muted-foreground tabular-nums">
                   {side.window.readings} readings
                 </dd>
-                <dd class="m-0"><SensorRangeNote share={side.window.outsideSensorRange} /></dd>
+                {#if side.window.outsideSensorRange}
+                  <dd class="m-0"><SensorRangeNote share={side.window.outsideSensorRange} /></dd>
+                {/if}
               {:else}
                 <dd class="m-0 mt-1 text-sm text-muted-foreground">No readings</dd>
               {/if}
