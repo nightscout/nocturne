@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Constants;
@@ -410,6 +411,7 @@ public class DataOverviewService : IDataOverviewService
 
         // --- Collect insulin totals by day (manual bolus, algorithm bolus, basal) ---
         var insulinByDay = new Dictionary<DateOnly, double>();
+        var nowMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
         // Manual boluses
         await AccumulateDailyTotalsAsync(
             context.Boluses
@@ -417,8 +419,8 @@ public class DataOverviewService : IDataOverviewService
                 .Where(e => e.BolusKind != "Algorithm")
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
-                .Select(e => new { e.Timestamp, e.Insulin }),
-            r => r.Timestamp, r => r.Insulin, insulinByDay, tz,
+                .Select(e => new BolusRow(e.Timestamp, e.Insulin, e.BolusType, e.ImmediateInsulin, e.Duration)),
+            r => r.Timestamp, r => r.GivenBy(nowMills), insulinByDay, tz,
             "Failed to collect manual bolus totals for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.ManualBolus);
 
         // Algorithm boluses (APS SMBs)
@@ -428,8 +430,8 @@ public class DataOverviewService : IDataOverviewService
                 .Where(e => e.BolusKind == "Algorithm")
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
-                .Select(e => new { e.Timestamp, e.Insulin }),
-            r => r.Timestamp, r => r.Insulin, insulinByDay, tz,
+                .Select(e => new BolusRow(e.Timestamp, e.Insulin, e.BolusType, e.ImmediateInsulin, e.Duration)),
+            r => r.Timestamp, r => r.GivenBy(nowMills), insulinByDay, tz,
             "Failed to collect algorithm bolus totals for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.AlgorithmBolus);
 
         var basal = await TryReadYearBasalAsync(startUtc, endUtc, dataSources, reads, year, cancellationToken);
@@ -1068,6 +1070,26 @@ public class DataOverviewService : IDataOverviewService
         }
     }
 
+    /// <summary>What a day's insulin total reads of a stored bolus.</summary>
+    private sealed record BolusRow(
+        DateTime Timestamp, double Insulin, string? BolusType, double? ImmediateInsulin, double? Duration)
+    {
+        /// <summary>The units it gave by <paramref name="nowMills"/>, as <see cref="InsulinDeliveryReader.GivenSoFar"/> counts them.</summary>
+        internal double GivenBy(long nowMills) =>
+            Enum.TryParse<Core.Models.V4.BolusType>(BolusType, out var type)
+                ? BolusDelivery.GivenBy(
+                    new Bolus
+                    {
+                        Timestamp = Timestamp,
+                        Insulin = Insulin,
+                        BolusType = type,
+                        ImmediateInsulin = ImmediateInsulin,
+                        Duration = Duration,
+                    },
+                    nowMills).Insulin
+                : Insulin;
+    }
+
     /// <summary>
     /// Collects bolus insulin totals from the Boluses table (manual and algorithm boluses).
     /// </summary>
@@ -1083,6 +1105,8 @@ public class DataOverviewService : IDataOverviewService
         CancellationToken cancellationToken
     )
     {
+        var nowMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
+
         // Manual bolus records
         try
         {
@@ -1093,14 +1117,14 @@ public class DataOverviewService : IDataOverviewService
                 .Where(e => e.BolusKind != "Algorithm")
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
-                .Select(e => new { e.Timestamp, e.Insulin })
+                .Select(e => new BolusRow(e.Timestamp, e.Insulin, e.BolusType, e.ImmediateInsulin, e.Duration))
                 .ReadMetricRowsAsync(reads, YearMetricSource.ManualBolus, cancellationToken);
 
             if (bolusRecords.Count > 0)
             {
                 var grouped = bolusRecords
                     .GroupBy(r => TimestampToDate(r.Timestamp, tz))
-                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), BolusUnits = g.Sum(r => r.Insulin) });
+                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), BolusUnits = g.Sum(r => r.GivenBy(nowMills)) });
 
                 foreach (var group in grouped)
                 {
@@ -1130,14 +1154,14 @@ public class DataOverviewService : IDataOverviewService
                 .Where(e => e.BolusKind == "Algorithm")
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
-                .Select(e => new { e.Timestamp, e.Insulin })
+                .Select(e => new BolusRow(e.Timestamp, e.Insulin, e.BolusType, e.ImmediateInsulin, e.Duration))
                 .ReadMetricRowsAsync(reads, YearMetricSource.AlgorithmBolus, cancellationToken);
 
             if (algorithmBolusRecords.Count > 0)
             {
                 var grouped = algorithmBolusRecords
                     .GroupBy(r => TimestampToDate(r.Timestamp, tz))
-                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), BolusUnits = g.Sum(r => r.Insulin) });
+                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), BolusUnits = g.Sum(r => r.GivenBy(nowMills)) });
 
                 foreach (var group in grouped)
                 {

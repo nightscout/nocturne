@@ -357,6 +357,46 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
         (await StoredAsync()).Should().Be(stored);
     }
 
+    /// <summary>
+    /// An app reported one exercise under two ids and another app reported it too. A person made the app's first copy a
+    /// data exclusion, and the app takes its second one back.
+    /// </summary>
+    [Fact]
+    public async Task A_data_exclusion_stays_when_its_own_app_takes_back_the_other_copy_it_sent()
+    {
+        const Path path = Path.V1TreatmentPost;
+        await StoreMovedAsync(path);
+        string second = Guid.NewGuid().ToString("N")[..24], other = Guid.NewGuid().ToString("N")[..24];
+        foreach (var (id, day) in new[] { (second, 1), (other, 2) })
+        {
+            var copy = Sent(path);
+            (copy["_id"], copy["created_at"]) = (id, Iso(_at.AddDays(day)));
+            copy.Remove("date");
+            (await SendAsync(AuthenticatedClient, path, copy)).Status.Should().Be(HttpStatusCode.OK);
+        }
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        async Task<Guid> RowAsync(string id, string source)
+        {
+            await db.Set<StateSpanEntity>().Where(s => s.LegacyId == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.Source, source));
+            return await db.Set<StateSpanEntity>().Where(s => s.LegacyId == id).Select(s => s.Id).SingleAsync();
+        }
+
+        Guid[] copies = [await RowAsync(_id, "one-app"), await RowAsync(second, "one-app")];
+        var shown = await RowAsync(other, "other-app");
+        await db.LinkedRecords.Where(l => copies.Contains(l.RecordId) || l.RecordId == shown).ExecuteDeleteAsync();
+        await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, shown, copies);
+        var stored = await StoredAsync();
+
+        await SocketAsync(
+            "treatments", LegacySocketEvent.DbUpdate,
+            new JsonObject { ["_id"] = second, ["data"] = new JsonObject { ["isValid"] = false } }, Scope.TreatmentsReadWrite);
+
+        (await StoredAsync()).Should().Be(stored);
+        (await db.Set<StateSpanEntity>().AsNoTracking().Where(s => s.LegacyId == second || s.LegacyId == other).Select(s => s.LegacyId).ToListAsync())
+            .Should().Equal(other);
+    }
+
     [Fact]
     public async Task A_span_a_person_deleted_is_answered_as_before_and_listed_nowhere()
     {
