@@ -169,7 +169,18 @@ public class DocumentProcessingService : IDocumentProcessingService
     /// properties. Nocturne has neither limit: it sanitizes every string, as request body limits already bound
     /// the size. It refuses only a document nested deeper than 15.0.9's 1,024 levels.
     /// </remarks>
-    public void PurifyDocument(object document) => StoredStrings.Rewrite(document, SanitizeHtml);
+    public void PurifyDocument(object document)
+    {
+        RemoveCredentials(document);
+        StoredStrings.Rewrite(document, SanitizeHtml);
+    }
+
+    private static void RemoveCredentials(object document)
+    {
+        if (StoredStrings.TakeUnknown(document, UploadedCredentials.Names) is { Count: > 0 } taken
+            && document is ProcessableDocumentBase sent)
+            sent.NoteTakenCredentials(taken);
+    }
 
     /// <inheritdoc />
     public void PurifyDocuments(IEnumerable<object> documents)
@@ -179,8 +190,11 @@ public class DocumentProcessingService : IDocumentProcessingService
     }
 
     /// <inheritdoc />
-    public void SanitizeNamed(object document, IReadOnlyCollection<string> named) =>
+    public void SanitizeNamed(object document, IReadOnlyCollection<string> named)
+    {
+        RemoveCredentials(document);
         StoredStrings.RewriteNamed(document, named, SanitizeHtml);
+    }
 
     /// <inheritdoc />
     public void ProcessTimestamp(IProcessableDocument document)

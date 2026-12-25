@@ -202,6 +202,7 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     /// <summary>
     /// Catch-all JSONB column for fields not mapped to dedicated columns
     /// </summary>
+    [HoldsUploadedFields]
     [Column("additional_properties", TypeName = "jsonb")]
     public string? AdditionalPropertiesJson { get; set; }
 

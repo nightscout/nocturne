@@ -53,6 +53,7 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     /// <summary>
     /// Catch-all JSONB column for uncaptured sub-objects
     /// </summary>
+    [HoldsUploadedFields]
     [Column("extras", TypeName = "jsonb")]
     public string? ExtrasJson { get; set; }
 

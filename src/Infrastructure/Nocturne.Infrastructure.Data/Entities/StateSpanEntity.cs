@@ -85,6 +85,7 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     /// <summary>
     /// Category-specific metadata (stored as JSON)
     /// </summary>
+    [HoldsUploadedFields]
     [Column("metadata", TypeName = "jsonb")]
     public string? MetadataJson { get; set; }
 

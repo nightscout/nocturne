@@ -26,7 +26,9 @@ public static class UploadedRest
     /// <summary>The key the fields are kept under.</summary>
     public const string Key = "uploadedRest";
 
-    private const string FieldsKey = "fields";
+    /// <summary>The key, under <see cref="Key"/>, of the object that holds the fields.</summary>
+    public const string FieldsKey = "fields";
+
     private const string DoseKey = "dose";
     private const string IsSmb = "isSMB";
 
@@ -166,11 +168,11 @@ public static class UploadedRest
 
     /// <summary>
     /// The fields of <paramref name="treatment"/> Nocturne keeps that no fingerprint of a treatment reads by name:
-    /// what <see cref="Keep"/> may keep, and <c>boluscalc</c>, <c>programmed</c> and <c>unabsorbed</c>.
+    /// what <see cref="Keep"/> may keep, the credentials it was sent with, and <c>boluscalc</c>, <c>programmed</c> and <c>unabsorbed</c>.
     /// </summary>
     internal static IEnumerable<KeyValuePair<string, object?>> Unread(Treatment treatment) =>
     [
-        .. (treatment.AdditionalProperties ?? []).Where(field => IsKeepable(field.Key)).Select(field => new KeyValuePair<string, object?>(field.Key, field.Value)),
+        .. (UploadedCredentials.AsSent(treatment, treatment.AdditionalProperties) ?? []).Where(field => IsKeepable(field.Key)).Select(field => new KeyValuePair<string, object?>(field.Key, field.Value)),
         new(InsulinType, treatment.InsulinType),
         new(IsBasalInsulin, treatment.IsBasalInsulin),
         new(BolusCalculatorResult, treatment.BolusCalculatorResult),
