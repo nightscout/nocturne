@@ -128,7 +128,7 @@ public static class FindFilteredFetch
             if (newest > oldest)
             {
                 count += page.LongCount(record => mills(record) > oldest && matches(record));
-                bound = TimeBounds.Earlier(LastInstantOf(oldest), to);
+                bound = LastInstantOf(oldest);
                 limit = pageSize;
             }
             else if (page.Count < limit)

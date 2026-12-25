@@ -1062,7 +1062,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
             if (cut is not { } next)
                 return count;
-            end = TimeBounds.Earlier(FindFilteredFetch.LastInstantOf(next), to);
+            end = FindFilteredFetch.LastInstantOf(next);
             limit = CountPageSize;
         }
     }

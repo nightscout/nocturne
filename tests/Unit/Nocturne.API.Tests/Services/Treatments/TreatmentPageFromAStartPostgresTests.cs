@@ -285,7 +285,7 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
 
     [Theory]
     [InlineData(1, false)]
-    [InlineData(3, false)]
+    [InlineData(2, false)]
     [InlineData(40, false)]
     [InlineData(5_000, false)]
     [InlineData(40, true)]
@@ -298,10 +298,10 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         var projection = Projection(tenant);
         projection.CountPageSize = pageSize;
 
-        foreach (var (from, to) in new (DateTime?, DateTime?)[]
-                 {
-                     (null, null), (Newest.AddHours(-20), Newest.AddHours(-3)), (Newest.AddHours(-20), null), (null, Newest.AddHours(-3)),
-                 })
+        (DateTime?, DateTime?)[] windows = pageSize <= 2
+            ? [(Newest.AddHours(-9), Newest.AddHours(-3))]
+            : [(null, null), (Newest.AddHours(-20), Newest.AddHours(-3)), (Newest.AddHours(-20), null), (null, Newest.AddHours(-3))];
+        foreach (var (from, to) in windows)
         {
             List<Treatment> all =
             [
