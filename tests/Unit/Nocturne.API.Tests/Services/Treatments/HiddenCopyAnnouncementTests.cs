@@ -3019,6 +3019,35 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         return dose;
     }
 
+    /// <summary>A member's note in the group of a dose is a treatment of its own to a client, so a copy of the dose changes nothing of it.</summary>
+    [Fact]
+    public async Task A_copy_that_takes_the_place_of_a_dose_tells_nothing_of_the_note_a_member_entered_with_the_dose()
+    {
+        await UploadAsync(Dose("Correction Bolus", Relay));
+        var note = Guid.CreateVersion7();
+        await using (var db = await _contexts.CreateAsync())
+        {
+            db.Notes.Add(new NoteEntity
+            {
+                Id = note,
+                TenantId = TenantId,
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+                Text = "pizza",
+                CorrelationId = await db.Boluses.Select(b => b.CorrelationId).SingleAsync(),
+            });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+
+        await UploadAsync(Dose("Correction Bolus", Pump));
+
+        _sent.Should().NotBeEmpty().And.NotContain(s => s.Id == note.ToString());
+        _writeBack.Should().NotContain(w => w.Id == note.ToString());
+        await HoldsWhatReadsServeAsync();
+    }
+
     private async Task<string> UploadAsync(Treatment treatment) =>
         (await Service.CreateTreatmentsAsync([treatment])).Single().Id!;
 
