@@ -1555,7 +1555,7 @@ internal static class LegacyTreatmentTables
         else
         {
             var duration = UploadedDuration(metadata)
-                ?? (activation.RequestedDurationMs is > 0 and var requestedMs ? requestedMs / 60_000.0
+                ?? (activation.RequestedDurationMs is not null and not 0 and var requestedMs ? requestedMs / 60_000.0
                     : activation.EndTimestamp is not null ? 0 : null);
             treatment = new Treatment
             {

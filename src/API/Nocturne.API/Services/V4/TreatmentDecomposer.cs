@@ -727,7 +727,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return model;
 
         // The metadata keeps only a duration a write sent; one set in code is still the switch's length.
-        model.RequestedDurationMs ??= treatment.Duration is > 0 and var minutes ? (long)Math.Round(minutes * 60_000) : null;
+        model.RequestedDurationMs ??= treatment.Duration switch
+        {
+            > 0 and var minutes => (long)Math.Round(minutes * 60_000),
+            < 0 => ProfileActivationLegacyFields.NeverInForceMs,
+            _ => null,
+        };
         if (model.RequestedDurationMs is > 0 and var duration)
             model.EndTimestamp = start.AddMilliseconds(duration);
         return model;
