@@ -589,10 +589,17 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         var deleted = Version(2, "test");
         deleted["isValid"] = false;
 
-        await AuthenticatedClient.PostAsJsonAsync(path, new JsonArray(deleted, Version(3, Long('s', 400))));
+        // A stored dose keeps its source, so there only a length past the end of time is refused.
+        var refused = Version(3, stored ? "test" : Long('s', 400));
+        if (stored)
+            (refused["eventType"], refused["absolute"], refused["duration"]) = ("Temp Basal", 1, 1e15);
 
+        var response = await AuthenticatedClient.PostAsJsonAsync(path, new JsonArray(deleted, refused));
+
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray()[^1]!["nocturneError"].Should().NotBeNull();
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<BolusEntity>().CountAsync()).Should().Be(0);
+        (await db.Set<TempBasalEntity>().CountAsync()).Should().Be(0);
     }
 
     [Fact]

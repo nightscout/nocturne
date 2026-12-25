@@ -337,7 +337,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// <inheritdoc />
     public Task SettleServedIdsAsync(IEnumerable<Entry> entries, CancellationToken ct = default) =>
         SettleServedIdsAsync(
-            entries, e => e.Mills.ToUtcDateTime(),
+            entries, e => Math.Clamp(e.Mills, DateTimeOffset.MinValue.ToUnixTimeMilliseconds(), DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()).ToUtcDateTime(),
             [
                 _sensorGlucoseRepository.ResolveHashedLegacyIdsAsync, _meterGlucoseRepository.ResolveHashedLegacyIdsAsync,
                 _calibrationRepository.ResolveHashedLegacyIdsAsync,
