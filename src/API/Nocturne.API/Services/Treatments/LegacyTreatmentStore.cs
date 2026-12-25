@@ -434,11 +434,15 @@ internal sealed class LegacyTreatmentStore(
     /// The meals of <paramref name="named"/> whose carbs have another time than their bolus, by the row that names the
     /// treatment: a read of one instant lacks the carbs of such a meal.
     /// </summary>
+    /// <remarks>
+    /// A bolus stored by the write alone, as most uploads are, costs no read: other carbs join one only after it is stored.
+    /// </remarks>
     private async Task<IReadOnlyDictionary<Guid, Treatment>> MealsOfTwoTimesAsync(
         IReadOnlyList<StoredTreatment.Named> named, CancellationToken ct)
     {
         var records = named
-            .Where(n => n.NamedBy is { } row && (n.ServedId is null || row.Model == typeof(Bolus)))
+            .Where(n => n.NamedBy is { } row && (n.ServedId is null
+                || (row.Model == typeof(Bolus) && n.Records.Any(record => !n.InsertedRows.Contains(record.Id)))))
             .Select(n => n.Records.FirstOrDefault(record => record.Id == n.NamedBy!.Value.Id))
             .OfType<IV4Record>()
             .DistinctBy(record => record.Id)
