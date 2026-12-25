@@ -43,8 +43,8 @@ public static class TreatmentUploadedEventType
     {
         var uploaded = Of(record);
         return !bolus.Automatic
-            && (string.Equals(uploaded, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(uploaded, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase))
+            && (TreatmentTypes.Is(uploaded, TreatmentTypes.Smb)
+                || TreatmentTypes.Is(uploaded, TreatmentTypes.AutomaticBolus))
             ? null
             : uploaded;
     }
