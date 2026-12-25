@@ -59,8 +59,7 @@ public class MigrationController : ControllerBase
         [FromBody] TestMigrationConnectionRequest request,
         CancellationToken ct)
     {
-        var source = await ResolveSourceAsync(new MigrationSourceFields(
-            request.Mode, request.NightscoutUrl, request.NightscoutApiSecret, request.MongoConnectionString, request.MongoDatabaseName));
+        var source = await ResolveSourceAsync(MigrationSourceFields.Of(request));
         if (source is { Mode: MigrationMode.Api, NightscoutUrl: null })
             return NightscoutUrlRequired();
 
@@ -89,8 +88,7 @@ public class MigrationController : ControllerBase
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
 
-        var source = await ResolveSourceAsync(new MigrationSourceFields(
-            request.Mode, request.NightscoutUrl, request.NightscoutApiSecret, request.MongoConnectionString, request.MongoDatabaseName));
+        var source = await ResolveSourceAsync(MigrationSourceFields.Of(request));
         request = request with
         {
             NightscoutUrl = source.NightscoutUrl,

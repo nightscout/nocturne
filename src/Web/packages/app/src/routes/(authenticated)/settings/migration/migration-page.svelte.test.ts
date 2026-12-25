@@ -655,7 +655,7 @@ describe("settings/migration credentials the server holds", () => {
     await expect.element(databaseField()).not.toBeInTheDocument();
     await expect.element(test()).toBeEnabled();
     expect(sent("mongoConnectionString")).toEqual(["", ""]);
-    expect(sent("mongoDatabaseName")).toEqual([]);
+    expect(sent("mongoDatabaseName")).toEqual(["server-db", "server-db"]);
 
     await passTest();
     await expect.element(start()).toBeEnabled();
@@ -684,7 +684,7 @@ describe("settings/migration credentials the server holds", () => {
     await expect.element(mongoLine()).toBeVisible();
     await expect.element(databaseText()).toMatchTextContent("server-db");
     expect(sent("mongoConnectionString")).toEqual(["", ""]);
-    expect(sent("mongoDatabaseName")).toEqual([]);
+    expect(sent("mongoDatabaseName")).toEqual(["server-db", "server-db"]);
   });
 
   it("asks for a database name when the server holds a connection string and no name", async () => {
@@ -697,6 +697,11 @@ describe("settings/migration credentials the server holds", () => {
     await databaseField().fill("typed-db");
     await expect.element(test()).toBeEnabled();
     expect(sent("mongoDatabaseName")).toEqual(["typed-db", "typed-db"]);
+
+    await press("Enter another connection string");
+    await expect.element(databaseField()).toHaveValue("typed-db");
+    await mongoField().fill("mongodb://typed.example");
+    await expect.element(databaseField()).toHaveValue("");
   });
 
   it("fills the database field when the server names one and no connection string", async () => {

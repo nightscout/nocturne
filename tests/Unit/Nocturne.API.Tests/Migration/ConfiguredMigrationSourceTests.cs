@@ -326,9 +326,23 @@ public class ConfiguredMigrationSourceTests
     }
 
     [Fact]
+    public async Task The_answer_to_a_blank_mongo_start_does_not_hold_the_stored_connection_string()
+    {
+        var (controller, _, provider) = await BuildAsync(AllSettings(), standing: true);
+        await using var owned = provider;
+
+        var started = await controller.StartMigration(
+            new StartMigrationRequest { Mode = MigrationMode.MongoDb }, CancellationToken.None);
+
+        var answer = JsonSerializer.Serialize(started.Result.Should().BeOfType<AcceptedAtActionResult>().Subject.Value);
+        answer.Should().Contain(Database).And.NotContain("hunter2").And.NotContain("db.invalid");
+    }
+
+    [Fact]
     public async Task A_stored_connection_string_the_driver_cannot_parse_reaches_no_answer_and_no_log()
     {
-        const string malformed = "mongodb://owner:hunter2@db.invalid:notaport/x";
+        // The driver hides the credentials of most strings it refuses, but not beside an unescaped slash.
+        const string malformed = "mongodb://owner:hunter2/x@db.invalid/ns";
         var log = new WholeLog();
         await using var provider = MigrationJobHarness.BuildProvider(new HeaderRecorder());
         var service = new MigrationJobService(

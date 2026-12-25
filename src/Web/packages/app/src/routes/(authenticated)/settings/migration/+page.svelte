@@ -122,6 +122,16 @@
     usesConfiguredMongo ? (pendingConfig?.mongoDatabaseName ?? "") : ""
   );
 
+  /** The database to open. The API refuses the server's connection string with any other name. */
+  const databaseName = $derived(configuredDatabase || mongoDatabaseName);
+
+  function setMongoConnection(typed: string) {
+    const usedConfigured = usesConfiguredMongo;
+    mongoConnectionString = typed;
+    // A name typed for one server's database says nothing about the other's.
+    if (usedConfigured !== usesConfiguredMongo) mongoDatabaseName = "";
+  }
+
   function setChangingUrl(changing: boolean) {
     changingUrl = changing;
     nightscoutUrl = "";
@@ -133,7 +143,7 @@
   const sourceKey = $derived(
     mode === MigrationMode.Api
       ? `api\n${usesConfiguredUrl}\n${nightscoutUrl}\n${nightscoutApiSecret}`
-      : `mongo\n${usesConfiguredMongo}\n${mongoConnectionString}\n${configuredDatabase || mongoDatabaseName}`
+      : `mongo\n${usesConfiguredMongo}\n${mongoConnectionString}\n${databaseName}`
   );
   const shownTestResult = $derived(
     connectionTestResult?.source === sourceKey ? connectionTestResult : null
@@ -308,7 +318,7 @@
     (mode === MigrationMode.Api
       ? usesConfiguredUrl || nightscoutUrl.trim() !== ""
       : (usesConfiguredMongo || mongoConnectionString.trim() !== "") &&
-        (configuredDatabase !== "" || mongoDatabaseName.trim() !== "")) && isRangeValid
+        databaseName.trim() !== "") && isRangeValid
   );
 </script>
 
@@ -532,7 +542,7 @@
                             : "mongodb+srv://user:pass@cluster.mongodb.net"
                         }
                         class="min-w-0 flex-1"
-                        bind:value={mongoConnectionString}
+                        bind:value={() => mongoConnectionString, setMongoConnection}
                       />
                       {#if holdsMongoConnection}
                         <Button
@@ -540,8 +550,7 @@
                           size="sm"
                           onclick={() => {
                             changingMongoConnection = false;
-                            mongoConnectionString = "";
-                            mongoDatabaseName = "";
+                            setMongoConnection("");
                           }}
                         >
                           Keep server connection string
@@ -659,14 +668,9 @@
                       mongoConnectionString
                     )}
                   />
-                  {#if !configuredDatabase}
-                    <input
-                      {...testConnectionForm.fields.mongoDatabaseName.as(
-                        "hidden",
-                        mongoDatabaseName
-                      )}
-                    />
-                  {/if}
+                  <input
+                    {...testConnectionForm.fields.mongoDatabaseName.as("hidden", databaseName)}
+                  />
                 {/if}
                 <Button
                   type="submit"
@@ -728,14 +732,9 @@
                       mongoConnectionString
                     )}
                   />
-                  {#if !configuredDatabase}
-                    <input
-                      {...startMigrationForm.fields.mongoDatabaseName.as(
-                        "hidden",
-                        mongoDatabaseName
-                      )}
-                    />
-                  {/if}
+                  <input
+                    {...startMigrationForm.fields.mongoDatabaseName.as("hidden", databaseName)}
+                  />
                 {/if}
                 {#if rangeStart}
                   <input
