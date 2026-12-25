@@ -59,7 +59,7 @@ public class AlertSetupServiceTests : IDisposable
             .Returns(async (Guid id, CancellationToken ct) => (await tenants.GetAsync(id, ct))?.DefaultGlucoseUnits);
         var units = new TenantGlucoseUnits(SettableTenantAccessor.Resolved(TenantId), appearance.Object, setup.Object);
 
-        return new(_factory, tenants, units, new TenantMembershipRepository(_factory, AccountLinkRoutes.Off), new SubjectRepository(_factory, AccountLinkRoutes.Off, time: TimeProvider.System), new AlertRuleRepository(_factory, TimeProvider.System), Mock.Of<IRuleScopeClassifier>(), null!, null!, null!, null!, TimeProvider.System, TestRelayGate.Off);
+        return new(_factory, tenants, units, new TenantMembershipRepository(_factory, AccountLinkRoutes.Off), new SubjectRepository(_factory, AccountLinkRoutes.Off, time: TimeProvider.System), new AlertRuleRepository(_factory, TimeProvider.System), Mock.Of<IRuleScopeClassifier>(), null!, null!, null!, null!, TimeProvider.System, TestRelayGate.Off, AlertDeliveryChecks.Over(_factory));
     }
 
     private async Task MigrationRun(
@@ -269,7 +269,8 @@ public class AlertSetupServiceTests : IDisposable
 
         var status = await Service().GetAsync(CallerId, CancellationToken.None);
 
-        Rule(status, StarterAlertKind.High).Should().BeEquivalentTo(new { Threshold = 250m, IsEnabled = true });
+        Rule(status, StarterAlertKind.High).Should().BeEquivalentTo(
+            new { Threshold = 250m, IsEnabled = false }, "there is no such rule, so no high alert is sent");
     }
 
     [Fact]
