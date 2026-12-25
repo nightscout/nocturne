@@ -2,6 +2,7 @@ using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Auth.RefusedKeys;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Notifications;
@@ -315,6 +316,16 @@ public static class BuiltInNotificationTemplates
             Type = InAppNotificationType.ConnectorDeclaredZoneChanged,
             Category = NotificationCategory.Informational,
             NamesSubject = false
+        });
+
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.ConnectorSourceEnding,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "cloud-off",
+            Source = MyLifeEndingNoticeJob.Source
         });
 
         registry.Register(new NotificationTemplate
