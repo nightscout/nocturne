@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -7,7 +8,6 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Tests.Shared.Logging;
-using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -43,11 +43,7 @@ public class V4CrudEnrichmentFailureTests
     {
         var factory = new Mock<ILoggerFactory>();
         factory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(_logger);
-        var treatments = new Mock<ITreatmentService>();
-        treatments.Setup(t => t.AnnouncingRowsAsync(
-                It.IsAny<Type>(), It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<It.IsAnyType>>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .Returns(new InvocationFunc(call => ((Delegate)call.Arguments[2]!).DynamicInvoke()!));
-        var services = new ServiceCollection().AddSingleton(factory.Object).AddSingleton(treatments.Object).BuildServiceProvider();
+        var services = new ServiceCollection().AddSingleton(factory.Object).AddSingleton(AnnouncingTreatments.Service).BuildServiceProvider();
 
         _controller = new FailingEnrichmentCrudController(_repo.Object)
         {

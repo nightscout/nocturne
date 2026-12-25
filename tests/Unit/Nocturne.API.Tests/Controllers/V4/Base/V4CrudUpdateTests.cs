@@ -1,10 +1,12 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Glucose;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -70,7 +72,10 @@ public class V4CrudUpdateTests
         repo.Setup(r => r.UpdateAsync(stored.Id, It.IsAny<TModel>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, TModel model, WriteOrigin _, CancellationToken _) => model);
 
-        var result = await RegisteredValidators.On(controllerOver(repo.Object)).Update(stored.Id, request);
+        var controller = RegisteredValidators.On(controllerOver(repo.Object));
+        controller.HttpContext.RequestServices = RegisteredValidators.With(services => services.AddSingleton(AnnouncingTreatments.Service));
+
+        var result = await controller.Update(stored.Id, request);
 
         return result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TModel>().Subject;
     }
