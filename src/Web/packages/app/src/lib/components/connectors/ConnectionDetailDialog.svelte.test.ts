@@ -272,9 +272,7 @@ describe("ConnectionDetailDialog", () => {
   it("names a type the token of the connector has no right to read", async () => {
     await renderDialog({ ...dexcom, typesNotPermitted: ["PatientDevices"] }, SETTINGS);
 
-    await expect
-      .element(page.getByText(/The token has no right to read your devices/))
-      .toBeVisible();
+    await expect.element(page.getByText(/The token has no right to read devices/)).toBeVisible();
   });
 
   it("shows no time zone for a connector that records none", async () => {

@@ -28,8 +28,8 @@ function dataTypeLabels(): Record<DataTypeKey, string> {
     [SyncDataType.BodyWeight]: "Body weight",
     [SyncDataType.Sleep]: "Sleep",
     [SyncDataType.Hydration]: "Fluid intake",
-    [SyncDataType.PatientInsulins]: "Your insulins",
-    [SyncDataType.PatientDevices]: "Your devices",
+    [SyncDataType.PatientInsulins]: "Insulins",
+    [SyncDataType.PatientDevices]: "Devices",
     Entries: "Entries (Legacy)",
     Treatments: "Treatments (Legacy)",
   };
@@ -81,9 +81,9 @@ function dataTypePhrases(): Record<DataTypeKey, string> {
     // @wc-include
     [SyncDataType.Hydration]: "fluid intake records",
     // @wc-include
-    [SyncDataType.PatientInsulins]: "your insulins",
+    [SyncDataType.PatientInsulins]: "insulins",
     // @wc-include
-    [SyncDataType.PatientDevices]: "your devices",
+    [SyncDataType.PatientDevices]: "devices",
     // @wc-include
     Entries: "legacy entries",
     // @wc-include

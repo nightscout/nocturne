@@ -16,7 +16,7 @@ describe("TypesNotPermittedNote", () => {
       .toBeVisible();
     await expect
       .element(
-        page.getByText("The token has no right to read your insulins. Nocturne does not copy them.")
+        page.getByText("The token has no right to read insulins. Nocturne does not copy them.")
       )
       .toBeVisible();
   });
