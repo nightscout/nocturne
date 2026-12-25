@@ -61,6 +61,15 @@ public class UpdateRelayFallbackChannelsRequestValidatorTests
     }
 
     [Fact]
+    public void One_destination_set_twice_is_refused()
+    {
+        const string url = "https://example.test/hook";
+
+        _validator.TestValidate(With((ChannelType.Webhook, url), (ChannelType.Webhook, url + " "))).IsValid.Should().BeFalse();
+        _validator.TestValidate(With((ChannelType.Webhook, url), (ChannelType.Webhook, url + "/2"))).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
     public void A_null_list_is_refused_once()
     {
         _validator.Validate(new UpdateRelayFallbackChannelsRequest { Channels = null! })

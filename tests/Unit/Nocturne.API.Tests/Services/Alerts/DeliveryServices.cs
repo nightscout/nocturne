@@ -1,4 +1,3 @@
-using Nocturne.Core.Contracts.Auth;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,6 +7,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Abstractions;

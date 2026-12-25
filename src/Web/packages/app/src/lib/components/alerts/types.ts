@@ -1256,8 +1256,8 @@ export function currentChannelState(channel: ChannelDef): ChannelState {
 }
 
 /**
- * The signing secret to send with a channel: omitted it keeps the stored one, and empty it clears it. An
- * editor knows only whether one is stored, never what it is.
+ * The signing secret to send with a channel: omitted it keeps the stored one, and empty it clears
+ * it. An editor knows only whether one is stored, never what it is.
  */
 export function channelSecretToSave({
   secret,
@@ -1268,14 +1268,14 @@ export function channelSecretToSave({
 
 /**
  * Applies a destination edit to a channel row. A stored secret is held against the channel's type
- * and destination, so retyping the destination leaves it behind — the row must stop reporting a
- * saved secret unless the editor is carrying a replacement the user typed.
+ * and destination, so retyping the destination leaves it behind, and the row must stop reporting a
+ * saved secret. A replacement the user typed stays.
  */
 export function applyChannelDestination(
   channel: Pick<ChannelDef, "hasSecret" | "secret"> & { destination?: string },
   destination: string
 ): void {
-  if (channel.hasSecret && !channel.secret && destination !== channel.destination) {
+  if (channel.hasSecret && destination !== channel.destination) {
     channel.hasSecret = false;
   }
   channel.destination = destination;

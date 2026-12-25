@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
@@ -207,7 +208,40 @@ public class AlertDeliveryServiceRelayFallbackTests
         await Service().DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
 
         _webhook.CapturedBody.Should().NotBeNull();
-        (_webhook.Signature is not null).Should().Be(signed);
+        _webhook.Signature.Should().Be(signed ? WebhookSignature.Create("shared", _webhook.CapturedBody!, _webhook.Timestamp) : null);
+    }
+
+    [Fact]
+    public async Task A_fallback_webhook_the_sweep_sends_is_signed_too()
+    {
+        var (instance, _) = await SeedAsync();
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url, "shared")], CancellationToken.None);
+        var unsent = await AddDeliveryAsync(instance, d =>
+        {
+            d.ChannelType = ChannelType.Webhook;
+            d.Destination = WebhookTestHarness.Url;
+            d.ViaRelay = false;
+            d.FallbackForDeliveryId = Guid.CreateVersion7();
+            d.FallbackReason = "no_status";
+        });
+
+        await Service().DispatchFallbackAsync(unsent.Id, CancellationToken.None);
+
+        _webhook.CapturedBody.Should().NotBeNull();
+        _webhook.Signature.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Of_two_secrets_stored_for_one_destination_none_is_kept()
+    {
+        var settings = new TenantAlertSettingsRepository(_factory.AsNocturneFactory(), TimeProvider.System);
+        await settings.SetRelayFallbackChannelsAsync(
+            [new(ChannelType.Webhook, WebhookTestHarness.Url, "one"), new(ChannelType.Webhook, WebhookTestHarness.Url, "two")],
+            CancellationToken.None);
+
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url)], CancellationToken.None);
+
+        (await Fallback().ReadAsync(CancellationToken.None)).Single().Secret.Should().BeNull();
     }
 
     [Fact]

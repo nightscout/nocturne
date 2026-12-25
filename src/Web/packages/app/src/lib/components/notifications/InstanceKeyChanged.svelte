@@ -15,8 +15,8 @@
   }
 
   function channelName(channel: UndecryptableAlertChannel): string {
-    const rule = channel.ruleName ?? "Fallback channel";
-    return channel.destination ? `${rule} (${channel.destination})` : rule;
+    const name = channel.ruleName ?? "Fallback channel";
+    return channel.destination ? `${name} (${channel.destination})` : name;
   }
 
   const connectors = $derived(strings(metadata?.["Connectors"]));

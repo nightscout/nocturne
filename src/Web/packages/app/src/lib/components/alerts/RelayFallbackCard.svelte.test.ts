@@ -32,7 +32,7 @@ describe("RelayFallbackCard", () => {
   });
 
   it("says the owners get the alert in the app while no fallback channel is set", async () => {
-    await render(RelayFallbackCard, { canEdit: false });
+    await render(RelayFallbackCard, { canEdit: false, used: true });
 
     await expect.element(page.getByTestId("relay-fallback-default")).toBeVisible();
     expect(page.getByRole("button", { name: "Webhook" }).elements()).toHaveLength(0);
@@ -47,7 +47,7 @@ describe("RelayFallbackCard", () => {
       ],
       throughWebAppChannelTypes: [ChannelType.ResendEmail],
     };
-    await render(RelayFallbackCard, { canEdit: false });
+    await render(RelayFallbackCard, { canEdit: false, used: true });
 
     await expect
       .element(page.getByText(/The owners of this site also get it in the app/))
@@ -64,7 +64,7 @@ describe("RelayFallbackCard", () => {
         { channelType: ChannelType.InApp },
       ],
     };
-    await render(RelayFallbackCard, { canEdit: false });
+    await render(RelayFallbackCard, { canEdit: false, used: true });
 
     const rows = page.getByTestId("relay-fallback-channel");
     await expect.element(rows.nth(2)).toBeVisible();
@@ -78,7 +78,7 @@ describe("RelayFallbackCard", () => {
   });
 
   it("saves a webhook fallback only once its URL is valid", async () => {
-    await render(RelayFallbackCard, { canEdit: true });
+    await render(RelayFallbackCard, { canEdit: true, used: true });
 
     await page.getByRole("button", { name: "Webhook" }).click();
     await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -89,9 +89,26 @@ describe("RelayFallbackCard", () => {
       .poll(() => saved.mock.calls[0]?.[0])
       .toEqual({
         channels: [
-          { channelType: ChannelType.Webhook, destination: "https://example.test/hook", secret: "" },
+          {
+            channelType: ChannelType.Webhook,
+            destination: "https://example.test/hook",
+            secret: "",
+          },
         ],
       });
+  });
+
+  it("shows a stored channel that no rule uses now, and nothing when none is stored", async () => {
+    const { container, unmount } = await render(RelayFallbackCard, { canEdit: true, used: false });
+    expect(container.querySelector("[data-testid=relay-fallback-card]")).toBeNull();
+    await unmount();
+
+    fallback = {
+      ...fallback,
+      channels: [{ channelType: ChannelType.Webhook, destination: "https://example.test/hook" }],
+    };
+    await render(RelayFallbackCard, { canEdit: true, used: false });
+    await expect.element(page.getByTestId("relay-fallback-channel")).toBeVisible();
   });
 
   describe("the signing secret of a webhook", () => {
@@ -108,7 +125,7 @@ describe("RelayFallbackCard", () => {
           { channelType: ChannelType.ResendEmail, destination: "care@example.test" },
         ],
       };
-      await render(RelayFallbackCard, { canEdit: true });
+      await render(RelayFallbackCard, { canEdit: true, used: true });
     });
 
     it("is offered for a webhook only, and says that one is saved", async () => {

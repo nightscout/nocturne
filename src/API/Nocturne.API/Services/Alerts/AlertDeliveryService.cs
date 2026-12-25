@@ -812,7 +812,11 @@ internal sealed class AlertDeliveryService(
 
         var payload = JsonSerializer.Deserialize<AlertPayload>(row.Payload)
             ?? throw new InvalidOperationException($"Delivery {deliveryId} has no payload");
-        var channel = new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, row.ChannelType, row.Destination, null, 0);
+        // A channel removed since gets the alert it was already owed, with no secret to sign it.
+        var key = ChannelDestinations.Key(row.ChannelType, row.Destination);
+        var channel = (await fallbackChannels.ChannelsAsync(row.TenantId, ct))
+                      .FirstOrDefault(c => ChannelDestinations.Key(c.ChannelType, c.Destination) == key)
+                      ?? new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, row.ChannelType, row.Destination, null, 0);
         logger.LogWarning("Fallback delivery {DeliveryId} via {ChannelType} was never sent; sending it now", deliveryId, row.ChannelType);
         var states = await StatesAsync([channel], ct);
         await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);

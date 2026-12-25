@@ -12,6 +12,7 @@ import {
   nodeToApi,
   parseRule,
   applyChannelDestination,
+  channelSecretToSave,
   buildBody,
   buildCreateBody,
   currentChannelState,
@@ -689,10 +690,12 @@ describe("applyChannelDestination", () => {
     expect(channel.hasSecret).toBe(true);
   });
 
-  it("leaves the indicator alone when a replacement secret has been typed", () => {
+  it("sends a replacement typed before the edit, and no secret once that is cleared", () => {
     const channel = webhookChannel({ hasSecret: true, secret: "typed" });
     applyChannelDestination(channel, "https://elsewhere.example.com/hook");
-    expect(channel.hasSecret).toBe(true);
+    expect(channelSecretToSave(channel)).toBe("typed");
+    channel.secret = "";
+    expect(channelSecretToSave(channel)).toBe("");
   });
 
   it("sends no secret for the new destination after the URL is edited", () => {

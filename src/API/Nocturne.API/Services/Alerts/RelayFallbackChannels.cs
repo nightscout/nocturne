@@ -20,7 +20,7 @@ public interface IRelayFallbackChannels
 
     /// <summary>
     /// Replaces the channels. The secret of one is plaintext here and stored as ciphertext: null keeps the one
-    /// stored for the same type and destination, and a blank one removes it.
+    /// stored for the same type and destination, unless two were, and a blank one removes it.
     /// </summary>
     Task SaveAsync(IReadOnlyList<RelayFallbackChannel> channels, CancellationToken ct);
 
@@ -44,7 +44,9 @@ internal sealed class RelayFallbackChannels(
         var stored = (await settings.GetRelayFallbackChannelsAsync(ct))
             .Where(c => c.Secret is not null)
             .GroupBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
-            .ToDictionary(g => g.Key, g => g.First().Secret);
+            .Select(g => (g.Key, Secrets: g.Select(c => c.Secret!).Distinct(StringComparer.Ordinal).ToArray()))
+            .Where(g => g.Secrets.Length == 1)
+            .ToDictionary(g => g.Key, g => g.Secrets[0]);
         await settings.SetRelayFallbackChannelsAsync(
             [
                 .. channels.Select(c => c with

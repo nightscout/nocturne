@@ -371,6 +371,32 @@ public class TenantAlertSettingsControllerTests
         }
     }
 
+    [Fact]
+    public async Task A_save_hands_on_each_secret_as_absent_blank_or_typed()
+    {
+        var fallback = new Mock<IRelayFallbackChannels>();
+        fallback.Setup(f => f.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var controller = new TenantAlertSettingsController(
+            Mock.Of<ITenantAlertSettingsRepository>(), Mock.Of<IDoNotDisturbNow>(), fallback.Object,
+            Mock.Of<ITenantMembershipRepository>(), Mock.Of<ITenantAccessor>(), TimeProvider.System);
+        string?[] secrets = [null, "", "typed"];
+
+        await controller.UpdateRelayFallback(new UpdateRelayFallbackChannelsRequest
+        {
+            Channels =
+            [
+                .. secrets.Select((s, i) => new RelayFallbackChannelDto
+                {
+                    ChannelType = ChannelType.Webhook, Destination = $"https://example.test/{i}", Secret = s,
+                }),
+            ],
+        }, CancellationToken.None);
+
+        fallback.Verify(f => f.SaveAsync(
+            It.Is<IReadOnlyList<RelayFallbackChannel>>(c => c.Select(x => x.Secret).SequenceEqual(secrets)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static TenantAlertSettingsResponse OkValue(ActionResult<TenantAlertSettingsResponse> result)
     {
         var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
