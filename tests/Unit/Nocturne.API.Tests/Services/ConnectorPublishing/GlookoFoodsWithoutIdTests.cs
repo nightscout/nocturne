@@ -111,7 +111,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
         {
             histories = _meals.Select(meal => new { type = "meals", item = meal }),
         })),
-        _ => FakeHttpHandler.Json("{}"),
+        _ => FakeHttpHandler.Json("""{"lastPage":true}"""),
     };
 
     private static object Food(string? name, double carbs = 30, double protein = 0, string? guid = null, int hour = 12) => new

@@ -188,7 +188,7 @@
     <WrappedNotice title="Could not load your year in review">
       <p>{remoteErrorMessage(error, "The server did not send your year in review. Try again.")}</p>
       {#snippet action()}
-        <Button size="touch" onclick={() => retry(reset)}>Try again</Button>
+        <Button onclick={() => retry(reset)}>Try again</Button>
       {/snippet}
     </WrappedNotice>
   {/snippet}

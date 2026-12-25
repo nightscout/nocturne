@@ -86,7 +86,7 @@
         Fat <span class="text-2xs font-normal text-foreground/30">optional</span>
       </Label>
       <div class="flex items-center gap-2">
-        <Input type="number" id="{uid}-fat" name="fat" bind:value={draft.fat} min="0" step="0.1" />
+        <Input type="number" id="{uid}-fat" name="fat" bind:value={draft.fat} min="0" step="any" />
         <span class="shrink-0 text-xs text-muted-foreground">g</span>
       </div>
     </div>
@@ -102,7 +102,7 @@
           name="protein"
           bind:value={draft.protein}
           min="0"
-          step="0.1"
+          step="any"
         />
         <span class="shrink-0 text-xs text-muted-foreground">g</span>
       </div>
@@ -120,7 +120,7 @@
           bind:value={() => energyInput, setEnergy}
           onblur={() => (energyInput = displayedEnergy())}
           min="0"
-          step="1"
+          step="any"
         />
         <span class="shrink-0 text-xs text-muted-foreground">{energyUnit}</span>
       </div>
@@ -172,7 +172,7 @@
           required
           bind:value={draft.carbs}
           min="0"
-          step="0.1"
+          step="any"
         />
         <InputGroup.Addon align="inline-end">g</InputGroup.Addon>
       </InputGroup.Root>
@@ -192,7 +192,7 @@
           required
           bind:value={draft.portion}
           min="0"
-          step="1"
+          step="any"
         />
         <InputGroup.Addon align="inline-end">
           {draft.unit ?? "g"}

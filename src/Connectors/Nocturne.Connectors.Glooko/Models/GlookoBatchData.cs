@@ -80,8 +80,28 @@ public class GlookoFood
     public JsonElement? ManuallyEnteredText { get; set; }
 }
 
-public class GlookoBasal
+/// <summary>What the three V2 basal feeds share.</summary>
+public interface IGlookoV2Span
 {
+    /// <summary>The start on the wall clock of the pump, stamped as UTC.</summary>
+    string Timestamp { get; }
+
+    string? Guid { get; }
+
+    /// <summary>In seconds; 0 or null when the end is not known.</summary>
+    int? Duration { get; }
+
+    /// <summary>Whether Glooko deleted the record, so its insulin does not count.</summary>
+    bool? SoftDeleted { get; }
+
+    /// <summary>The offset of the pump's clock from UTC, where the feed has one.</summary>
+    string? PumpTimestampUtcOffset => null;
+}
+
+public class GlookoBasal : IGlookoV2Span
+{
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
@@ -90,12 +110,14 @@ public class GlookoBasal
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
     public double? Rate { get; set; }
 
-    [JsonPropertyName("duration")] public int Duration { get; set; }
+    [JsonPropertyName("duration")] public int? Duration { get; set; }
 
     [JsonPropertyName("startTime")] public int? StartTime { get; set; }
 
     [JsonPropertyName("pumpTimestampUtcOffset")]
     public string? PumpTimestampUtcOffset { get; set; }
+
+    [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
 public class GlookoBolus
@@ -135,28 +157,36 @@ public class GlookoCgmReading
     [JsonPropertyName("soft_deleted")] public bool? SoftDeleted { get; set; }
 }
 
-public class GlookoSuspendBasal
+public class GlookoSuspendBasal : IGlookoV2Span
 {
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("duration")] public int Duration { get; set; }
+    [JsonPropertyName("duration")] public int? Duration { get; set; }
 
     [JsonPropertyName("suspendReason")] public string? SuspendReason { get; set; }
+
+    [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
-public class GlookoTempBasal
+public class GlookoTempBasal : IGlookoV2Span
 {
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("rate")]
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
     public double? Rate { get; set; }
 
-    [JsonPropertyName("duration")] public int Duration { get; set; }
+    [JsonPropertyName("duration")] public int? Duration { get; set; }
 
     [JsonPropertyName("percent")] public int? Percent { get; set; }
 
     [JsonPropertyName("tempBasalType")] public string? TempBasalType { get; set; }
+
+    [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
 public class GlookoMeterReading

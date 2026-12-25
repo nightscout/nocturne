@@ -473,6 +473,31 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         upsert.Recorrected.Should().HaveCount(bringsItsCarbs ? 1 : 0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APurgedMatchThatWaitsAgain_IsMatchedOnlyWhenItsCarbsAreNotStoredWithIt(bool bringsItsCarbs)
+    {
+        _context.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = Source,
+            ExternalEntryId = "entry-1",
+            Carbs = 10,
+            Status = ConnectorFoodEntryStatus.Deleted,
+            MatchedCarbIntakeId = Guid.CreateVersion7(),
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        var import = Import();
+        import.BringsItsCarbs = bringsItsCarbs;
+
+        var upsert = await _repository.UpsertAsync([import]);
+
+        upsert.Entries.Should().ContainSingle().Which.Status.Should().Be(ConnectorFoodEntryStatus.Pending);
+        upsert.EntriesToMatch.Should().HaveCount(bringsItsCarbs ? 0 : 1);
+    }
+
     [Fact]
     public async Task ARowUnderASharedId_TakesTheIdOfTheMealAtItsTime()
     {

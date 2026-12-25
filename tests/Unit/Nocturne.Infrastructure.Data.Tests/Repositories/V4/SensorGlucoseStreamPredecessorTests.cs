@@ -361,4 +361,30 @@ public class SensorGlucoseStreamPredecessorTests : IDisposable
 
         (await SeriesOfAsync(newest, Start.AddMinutes(-180))).Should().Equal(edge.Id, newest.Id);
     }
+
+    /// <summary>
+    /// The registered CGM's own copy can be the one deduplication hides, and it still shows that the CGM sends. A
+    /// reading with no value, another device's, an ephemeral source's and one outside the range do not.
+    /// </summary>
+    [Fact]
+    public async Task GetLatestUsableOfDevice_ReadsTheDevicesNewestValue_AHiddenCopyIncluded()
+    {
+        var device = SeedDevice();
+        var other = SeedDevice();
+        await WriteAsync(Dexcom, Start.AddMinutes(-5), 90, device);
+        await WriteAsync(Xdrip, Start.AddSeconds(3), 84);
+        var hidden = await WriteAsync(Dexcom, Start, 84, device);
+        (await IsDuplicateAsync(hidden)).Should().BeTrue();
+        await WriteAsync(Dexcom, Start.AddMinutes(5), 0, device);
+        await WriteAsync("libre-connector", Start.AddMinutes(6), 62, other);
+        await WriteAsync(Nocturne.Core.Constants.DataSources.DemoService, Start.AddMinutes(7), 140, device);
+
+        async Task<double?> Latest(DateTime from, DateTime to, string? source = null) =>
+            (await _glucose.GetLatestUsableOfDeviceAsync(device, from, to, source))?.Mgdl;
+
+        (await _glucose.GetLatestUsableOfDeviceAsync(device, Start, Start.AddMinutes(10), null))!.Id.Should().Be(hidden.Id);
+        (await Latest(Start.AddMinutes(-6), Start.AddMinutes(-1))).Should().Be(90);
+        (await Latest(Start.AddSeconds(1), Start.AddMinutes(10))).Should().BeNull();
+        (await Latest(Start, Start.AddMinutes(10), Nocturne.Core.Constants.DataSources.DemoService)).Should().Be(140);
+    }
 }
