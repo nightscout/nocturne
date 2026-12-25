@@ -31,6 +31,7 @@ const reads = vi.hoisted(() => {
       "getHourlyPatterns",
       "getInsulinDeliveryStatistics",
       "getRangeAnalytics",
+      "getTimeInRangeTrend",
       "getWeekdayAverages"
     ),
     chart: named("getChartData"),
@@ -153,6 +154,12 @@ describe("the reads a page opens with", () => {
       },
     ],
     ["comparison", "", { getReportsToday: {} }],
+    ["trends", "", { getTimeInRangeTrend: { period: "ThreeMonths", bucketSize: "Week" } }],
+    [
+      "trends",
+      "?period=SixMonths&by=Month",
+      { getTimeInRangeTrend: { period: "SixMonths", bucketSize: "Month" } },
+    ],
     ["ehba1c", "", { getAvailableYears: {}, getLabResults: {}, getEHbA1cTimelines: {} }],
     ["data-quality", "", { getCompressionLowSuggestions: {}, getRejectedUploads: { limit: 1 } }],
     ["data-quality/compression-lows", "", { getCompressionLowSuggestions: {} }],

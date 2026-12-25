@@ -83,6 +83,8 @@ export const CHART_TEXTURES = {
 
   /** A glucose trace drawn as a plain line under another series (the actograms). */
   "glucose-trace": { color: "var(--muted-foreground)", texture: solid },
+  /** The coefficient of variation, drawn as a line over the glucose bands. */
+  variability: { color: "var(--foreground)", texture: solid },
   steps: { color: "var(--primary)", texture: solid },
   "heart-rate": { color: "var(--chart-1)", texture: solid },
 

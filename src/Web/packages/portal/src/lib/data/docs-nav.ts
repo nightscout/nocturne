@@ -104,6 +104,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
       { href: "/docs/reports/day-in-review", label: "Day in review" },
       { href: "/docs/reports/week-to-week", label: "Week to week" },
       { href: "/docs/reports/comparison", label: "Comparison" },
+      { href: "/docs/reports/trends", label: "Trends" },
       { href: "/docs/reports/year-overview", label: "Year overview" },
       { href: "/docs/reports/ehba1c", label: "Estimated HbA1c" },
       { href: "/docs/reports/treatments", label: "Treatment log" },

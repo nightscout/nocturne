@@ -56,7 +56,8 @@ The period you choose stays in place when you open another report. To go back
 to the default period of the report, open the date range and select **Reset**.
 
 Some reports have their own period controls, so they do not show the date
-range: [Comparison](/docs/reports/comparison),
+range: [Trends](/docs/reports/trends),
+[Comparison](/docs/reports/comparison),
 [Year overview](/docs/reports/year-overview),
 [Day in review](/docs/reports/day-in-review),
 [Estimated HbA1c](/docs/reports/ehba1c) and
@@ -88,6 +89,8 @@ report name and the period.
 - **[Week to week](/docs/reports/week-to-week)**: how does each day of the week
   compare?
 - **[Comparison](/docs/reports/comparison)**: what changed between two periods?
+- **[Trends](/docs/reports/trends)**: how does my time in range change from
+  week to week or from month to month?
 - **[Year overview](/docs/reports/year-overview)**: how did my whole year go?
 - **[Estimated HbA1c](/docs/reports/ehba1c)**: what would a lab HbA1c test
   read, and how has it changed?

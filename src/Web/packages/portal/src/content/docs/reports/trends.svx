@@ -1,0 +1,55 @@
+---
+title: Trends
+---
+
+# Trends
+
+The Trends report answers the question "how does my time in range change over
+time?". It draws one bar for each day, week or month, for up to 12 months.
+
+## What it shows
+
+### The bars
+
+Each bar is one day, one week or one month. The colors show how much of the
+time your glucose was very low, low, in range, high and very high. The line
+under the chart gives the target range that the report uses. All the reports
+use the same rule for time in range, so a month here has the same figures as
+the same month in the other reports.
+
+### The line
+
+The line shows the coefficient of variation (CV) of each bar. The CV tells you
+how much your glucose moves up and down, compared with your average. A lower
+CV means steadier glucose. The scale for the line is at the right side of the
+chart.
+
+Move the pointer over a bar to see its figures, with the standard deviation
+(SD). The table under the chart gives the figures of all the bars.
+
+The app shows the SD in mmol/L if you chose mmol/L.
+
+## How to use it
+
+The report opens on the last 3 months, with one bar for each week.
+
+1. Under **Period**, select **6 weeks**, **3 months**, **6 months** or **12
+   months**.
+2. Under **One bar for each**, select **Day**, **Week** or **Month**.
+
+You can use **Day** for 6 weeks and 3 months only. To see each day of a full
+year, open the [Year overview](/docs/reports/year-overview) and select **Time
+in Range** in its menu.
+
+## Good to know
+
+- Each bar is a whole day, week or month on your calendar. The report starts on
+  the first whole bar, so it can start some days or weeks after the start of
+  the period. For example, in December the last 12 months are January to
+  December.
+- The last bar has a dashed outline because it is not finished. It shows the
+  figures up to now, and they can still change.
+- A bar with thin lines over it has readings for less than 70% of its time. The
+  figures of that bar can be less exact.
+- A gap between the bars is a day, week or month without readings.
+- A week starts on the first day of the week in your region.

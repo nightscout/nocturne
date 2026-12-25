@@ -787,7 +787,7 @@ public partial class StatisticsControllerTests
         var result = await CreateController(new StatisticsService(new FakeTimeProvider(DefaultNow))).GetTimeInRangeTrend();
 
         var trend = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<TimeInRangeTrend>().Subject;
-        trend.Buckets.Should().HaveCount(14);
+        trend.Buckets.Should().HaveCount(13);
         trend.From.Should().Be(new DateOnly(2029, 10, 8));
     }
 
