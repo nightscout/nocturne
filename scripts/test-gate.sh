@@ -86,6 +86,8 @@ display_path() {
 
 # shellcheck source=lib/slots.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/slots.sh" || exit 2
+# shellcheck source=lib/test-solution.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/test-solution.sh" || exit 2
 
 mapfile -t SLOT_DIRS < <(for i in $(seq 1 "$HEAVY_SLOTS"); do echo "$SLOT_ROOT/slot-$i"; done)
 
@@ -447,11 +449,7 @@ run_guards() {
   else
     sln_dir="$LOG_DIR/guards-$$"
     mkdir -p "$sln_dir"
-    {
-      echo '<Solution>'
-      for project in "${projects[@]}"; do echo "  <Project Path=\"$(display_path "$project")\" />"; done
-      echo '</Solution>'
-    } > "$sln_dir/guards.slnx"
+    write_test_solution "$sln_dir/guards.slnx" "${projects[@]}" || { rm -rf "$sln_dir"; return 1; }
     guards_build_current "${projects[@]}" && build=no-build
     say "guards in ${#projects[@]} projects ($([ "$build" = build ] && echo "building them" || echo "no source changed since the last guards build"))"
     run_logged guards "dotnet test --filter Category=Guard (${#projects[@]} projects)" \
@@ -507,10 +505,9 @@ case "$mode" in
     # The unit and integration projects, as CI runs them: nocturne.sln also carries the benchmarks
     # and the Windows-only Desktop and Widget projects.
     sln_dir="$LOG_DIR/full-dotnet-$$"
-    rm -rf "$sln_dir"
-    (cd "$REPO_ROOT" && dotnet new sln -n full -o "$(display_path "$sln_dir")" --format slnx >/dev/null \
-      && dotnet sln "$(display_path "$sln_dir/full.slnx")" add --include-references false \
-        tests/Unit/*/*.csproj tests/Integration/*/*.csproj >/dev/null) || { say "could not assemble the test solution"; exit 1; }
+    mkdir -p "$sln_dir"
+    write_test_solution "$sln_dir/full.slnx" "$REPO_ROOT"/tests/{Unit,Integration}/*/*.csproj \
+      || { rm -rf "$sln_dir"; exit 1; }
     run_logged full-dotnet "dotnet test tests/Unit + tests/Integration (full backend suite)" \
       dotnet test "$(display_path "$sln_dir/full.slnx")" -p:GenerateNSwagClient=false "$@"
     status=$?
