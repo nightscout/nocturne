@@ -433,8 +433,7 @@ public class StorageDeleteBroadcastContractTests
         var deleted = await new HeartRateService(
             new HeartRateRepository(context.AsFactory(), TimeProvider.System),
             Mock.Of<IDocumentProcessingService>(),
-            capture.Broadcast
-        ).DeleteHeartRateAsync(RecordGuid);
+            capture.Broadcast, new NoHiddenSources()).DeleteHeartRateAsync(RecordGuid);
 
         deleted.Should().BeTrue();
         capture.Delete.GetProperty("colName").GetString().Should().Be("heartrate");
