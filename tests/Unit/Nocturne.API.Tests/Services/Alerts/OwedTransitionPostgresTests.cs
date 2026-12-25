@@ -2834,7 +2834,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             process.GetRequiredService<ITenantAccessor>(),
             process.GetRequiredService<IAlertDeliveryService>(), process.GetRequiredService<ISensorContextEnricher>(),
             process.GetRequiredService<IExcursionResolutionHandler>(), new ConditionVersionLog(), validator.Object,
-            tenant.Time, NullLogger<UnevaluableRuleNotice>.Instance);
+            Mock.Of<IStateSpanService>(), tenant.Time, NullLogger<UnevaluableRuleNotice>.Instance);
     }
 
     private static HeldRuleNotice HeldNotice(Tenant tenant, IServiceProvider process) => new(

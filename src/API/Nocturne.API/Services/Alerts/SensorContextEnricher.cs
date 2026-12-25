@@ -670,7 +670,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
-            return result.Iob?.ToDecimal();
+            var reading = new IobCobReading(result, Cob: null, inputs)
+            {
+                InsulinInWindow = IobCobReader.IsInsulinInWindow(result, inputs, now.ToMills()),
+            };
+            return reading.HasIob ? result.Iob?.ToDecimal() : null;
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -688,6 +692,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
                 now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");
+            // Zero with no carbs on record, unlike IobCobReading.HasCob: unknown would hold a rule such as
+            // "low, unless carbs are on board" through every night that nobody logged food.
             return result?.Cob.ToDecimal();
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))

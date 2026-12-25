@@ -12,7 +12,12 @@ import {
   type BotOptions,
   type RelayChatConnection,
 } from "@nocturne/bot";
-import type { BotApiClient, ChatAlertDispatch, ChatRelayNoticeDispatch } from "@nocturne/bot";
+import type {
+  BotApiClient,
+  ChatAlertDispatch,
+  ChatRelayNoticeDispatch,
+  OutcomeReport,
+} from "@nocturne/bot";
 import { createServerApiClient, getApiBaseUrl } from "#lib/server/api-client-factory.js";
 import { getHashedInstanceKey } from "#lib/server/instance-key.js";
 import { fetchDecryptedPlatformCredentials } from "./platform-credentials";
@@ -268,7 +273,7 @@ function startHeartbeat(): void {
  * flight until then, which is what `drainDeliveries` waits for when the web app stops.
  */
 export function handleBotDispatch(event: ChatAlertDispatch, api: BotApiClient): Promise<void> {
-  return dispatch(event, api, (handler) => handler.deliver(event));
+  return dispatch(event, api, (handler, onOutcome) => handler.deliver(event, onOutcome));
 }
 
 /** As {@link handleBotDispatch}, for a message about Nocturne Relay to a fallback channel. */
@@ -276,18 +281,18 @@ export function handleRelayNotice(
   event: ChatRelayNoticeDispatch,
   api: BotApiClient
 ): Promise<void> {
-  return dispatch(event, api, (handler) => handler.deliverNotice(event));
+  return dispatch(event, api, (handler, onOutcome) => handler.deliverNotice(event, onOutcome));
 }
 
 function dispatch(
   event: { deliveryId: string },
   api: BotApiClient,
-  send: (handler: AlertDeliveryHandler) => Promise<void>
+  send: (handler: AlertDeliveryHandler, onOutcome: (report: OutcomeReport) => void) => Promise<void>
 ): Promise<void> {
-  return trackDelivery(event.deliveryId, api, async () => {
+  return trackDelivery(event.deliveryId, api, async (onOutcome) => {
     try {
       const bot = await getBot();
-      await send(new AlertDeliveryHandler(bot, api));
+      await send(new AlertDeliveryHandler(bot, api), onOutcome);
     } catch (err) {
       console.error(`[bot] delivery ${event.deliveryId} failed before it was sent:`, err);
       try {

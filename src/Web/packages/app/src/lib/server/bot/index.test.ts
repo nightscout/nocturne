@@ -259,6 +259,24 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
     expect(api.alerts.markFailed).not.toHaveBeenCalled();
   });
 
+  it("leaves a sent alert whose report is still under way out of what a stop records as failed", async () => {
+    const { startBot, handleBotDispatch } = await import("./index");
+    const { drainDeliveries } = await import("./in-flight-deliveries");
+    startBot();
+    const reporting = new Promise<void>((resolve) => {
+      vi.mocked(api.alerts.markDelivered).mockImplementation(() => {
+        resolve();
+        return new Promise(() => {});
+      });
+    });
+
+    void handleBotDispatch(alert(), api);
+    await reporting;
+    await drainDeliveries(10);
+
+    expect(api.alerts.markFailed).not.toHaveBeenCalled();
+  });
+
   it("does not reject when recording the failure fails too", async () => {
     const { handleBotDispatch, BOT_WAIT_MS } = await import("./index");
     vi.spyOn(console, "error").mockImplementation(() => {});

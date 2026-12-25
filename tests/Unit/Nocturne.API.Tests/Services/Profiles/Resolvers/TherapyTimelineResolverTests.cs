@@ -99,6 +99,41 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildAsync_ReadsANamedProfileUnderTheSwitchInForceAtEachTime_AsThePointResolversDo()
+    {
+        const long hour = 3_600_000;
+        const long start = From + hour;
+        const long end = From + 3 * hour;
+        var switched = new CircadianAdjustment(150, 0);
+        var own = new ProfileActivationSnapshot { Sensitivity = Sensitivity(From, 20).Entries, CarbRatio = CarbRatio(From, 5).Entries };
+        SetupSpans(
+            new ProfileSpan("Default", From, start, null),
+            new ProfileSpan("Default", start, end, switched),
+            new ProfileSpan("Rhys", end, To, null, own));
+        _activeProfile.SetupActiveAt(t => ActiveProfileResolverMock.Active(adjustment: t is >= start and < end ? switched : null));
+        _sensitivity.Setup(r => r.GetByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Sensitivity(Middle, 75), Sensitivity(From - 24 * hour, 60)]);
+        _carbRatio.Setup(r => r.GetByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([CarbRatio(From - 24 * hour, 12)]);
+        var versions = new ProfileVersionCache(TestTenantCache.Create(_cache));
+        var sensitivityAt = new SensitivityResolver(
+            _sensitivity.Object, _settingsRepo.Object, _patientRecords.Object, _activeProfile.Object, versions,
+            Mock.Of<IProfileActivationResolver>(), TimeProvider.System, NullLogger<SensitivityResolver>.Instance);
+        var carbRatioAt = new CarbRatioResolver(
+            _carbRatio.Object, _settingsRepo.Object, _patientRecords.Object, _activeProfile.Object, versions,
+            NullLogger<CarbRatioResolver>.Instance);
+
+        var timeline = await _sut.BuildAsync(From, To, "Night");
+
+        long[] instants = [From, start - 1, start, end - 1, end, Middle - 1, Middle, To - 1];
+        var points = new List<(double?, double?)>();
+        foreach (var t in instants)
+            points.Add((await sensitivityAt.FindSensitivityAsync(t, "Night"), await carbRatioAt.GetCarbRatioAsync(t, "Night")));
+        points.Should().Equal((60, 12), (60, 12), (40, 8), (40, 8), (60, 12), (60, 12), (75, 12), (75, 12));
+        instants.Select(t => (timeline.SnapshotAt(t).FindSensitivityAt(t), timeline.SnapshotAt(t).CarbRatioAt(t))).Should().Equal(points);
+    }
+
+    [Fact]
     public async Task BuildAsync_SplitsWhereANewCarbRatioVersionTakesEffect()
     {
         SetupSpans(new ProfileSpan("Rhys", From, To, null));
