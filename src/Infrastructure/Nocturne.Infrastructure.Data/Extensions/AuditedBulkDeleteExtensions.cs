@@ -208,6 +208,10 @@ public static class AuditedBulkDeleteExtensions
     /// Receives the ids of the state spans the deleted ones had ended, which the delete opens or ends anew, for
     /// <see cref="ReopenedSpans.AnnounceAsync"/>. An attempt that was rolled back can leave some in it.
     /// </param>
+    /// <param name="holds">
+    /// Whether a system actor's delete blocks re-creation as a person's does, for rows that a later upload must not
+    /// store again. The summary row still names the system actor.
+    /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// The number of records soft-deleted that the caller's history clamp shows it. The summary row
@@ -220,8 +224,9 @@ public static class AuditedBulkDeleteExtensions
         string scope,
         DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
         ISet<Guid>? reopened = null,
+        bool holds = false,
         CancellationToken ct = default) where T : class, ISoftDeletable =>
-        (await context.SoftDeleteWithSummaryAsync(query, auditContext, scope, duplicates, reopened, ct)).Count;
+        (await context.SoftDeleteWithSummaryAsync(query, auditContext, scope, duplicates, reopened, holds, ct)).Count;
 
     /// <summary>
     /// As <see cref="AuditedSoftDeleteAsync{T}"/>, recorded as the same one summary row, but returns the ids of the
@@ -243,7 +248,7 @@ public static class AuditedBulkDeleteExtensions
                     : [];
                 var reopened = new HashSet<Guid>();
                 var result = await context.SoftDeleteWithSummaryAsync(
-                    query, auditContext, scope, DuplicateDelete.PromoteSurvivor, reopened, token);
+                    query, auditContext, scope, DuplicateDelete.PromoteSurvivor, reopened, holds: false, token);
                 return result.Entities.Count > BroadcastMaterializationCap
                     ? new AuditedSoftDeleteResult<Guid>(result.Count, [], [], [], []) { Reopened = reopened }
                     : result with { Copies = [.. copies.Intersect(result.Entities)], Reopened = reopened };
@@ -259,6 +264,7 @@ public static class AuditedBulkDeleteExtensions
         string scope,
         DuplicateDelete duplicates,
         ISet<Guid>? reopened,
+        bool holds,
         CancellationToken ct) where T : class, ISoftDeletable
     {
         return await context.ExecuteInTransactionJudgedByCommitAsync(
@@ -266,7 +272,7 @@ public static class AuditedBulkDeleteExtensions
             {
                 var deletedAt = await HistoryHorizon.StampAsync(context, token);
                 var (rows, hidden) = await ScopeAsync(context, query, duplicates, token);
-                var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened, token);
+                var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened, holds, token);
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
                 return new AuditedSoftDeleteResult<Guid>(
                     deleted.Count, deleted.Ids, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted);
@@ -345,7 +351,7 @@ public static class AuditedBulkDeleteExtensions
             }
 
             var reopened = new HashSet<Guid>();
-            var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened, token);
+            var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened, holds: false, token);
 
             if (collapsed || auditContext.IsSystemMutation())
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
@@ -388,9 +394,10 @@ public static class AuditedBulkDeleteExtensions
         DateTime deletedAt,
         DuplicateDelete duplicates,
         ISet<Guid>? reopened,
+        bool holds,
         CancellationToken ct) where T : class, ISoftDeletable
     {
-        var isUserDelete = !auditContext.IsSystemMutation();
+        var isUserDelete = holds || !auditContext.IsSystemMutation();
         var stampColumn = typeof(ISystemTimestamped).IsAssignableFrom(typeof(T))
             ? nameof(ISystemTimestamped.SysUpdatedAt)
             : typeof(IEntityTimestamped).IsAssignableFrom(typeof(T))

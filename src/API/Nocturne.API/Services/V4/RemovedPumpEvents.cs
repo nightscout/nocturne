@@ -78,7 +78,7 @@ internal sealed class RemovedPumpEvents(
         var suspensions = await opened.AsNoTracking().ToListAsync(ct);
         var reopened = new HashSet<Guid>();
         if (suspensions.Count > 0)
-            await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, reopened, ct);
+            await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, reopened, ct: ct);
         return new(resumes, [.. suspensions.Select(StateSpanMapper.ToDomainModel)], reopened);
     }
 

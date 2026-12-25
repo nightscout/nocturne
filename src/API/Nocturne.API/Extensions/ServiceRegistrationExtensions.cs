@@ -1152,6 +1152,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<SkippedTreatmentMemo>();
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
         services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
+        services.AddScheduledJob<RepairDoubledMealsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
         // Stryker disable once Statement : registration is read by the Postgres integration ScheduledJobRegistrationTests, which Stryker.NET does not run
