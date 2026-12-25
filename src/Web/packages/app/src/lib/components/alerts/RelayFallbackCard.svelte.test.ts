@@ -50,7 +50,7 @@ describe("RelayFallbackCard", () => {
     await render(RelayFallbackCard, { canEdit: false });
 
     await expect
-      .element(page.getByText(/The owners of this site also get it in the app/))
+      .element(page.getByText("The owners of this site also get it in the app"))
       .toBeVisible();
     expect(page.getByTestId("relay-fallback-web-app").elements()).toHaveLength(1);
   });
