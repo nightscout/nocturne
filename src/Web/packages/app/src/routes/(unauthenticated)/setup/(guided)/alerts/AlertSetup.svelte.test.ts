@@ -187,7 +187,7 @@ describe("alerts guided page", () => {
       .element(page.getByRole("spinbutton", { name: "Low threshold", exact: true }))
       .not.toBeInTheDocument();
 
-    await page.getByRole("button", { name: "Send a test alert" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
 
     expect(api.save).toHaveBeenCalled();
     const sent = api.save.mock.calls[0][0].rules.find(
@@ -590,7 +590,13 @@ describe("alerts guided page", () => {
     const twoChannels: AlertSetupTest = {
       ...sentTest,
       deliveries: [
-        { id: "d-here", channelType: ChannelType.InApp, status: "delivered", destination: "owner" },
+        {
+          id: "d-here",
+          channelType: ChannelType.InApp,
+          status: "delivered",
+          destination: "owner",
+          deliversWhileClosed: false,
+        },
         {
           id: "d-mail",
           channelType: ChannelType.ResendEmail,

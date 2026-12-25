@@ -19,7 +19,11 @@
   import { SetupHubItemState, type SetupHubItemKey } from "#lib/api/index.js";
   import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
-  import { alertsProblemHref, alertsProblemLabel, alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
+  import {
+    alertsProblemHref,
+    alertsProblemLabel,
+    alertsProblemText,
+  } from "#lib/setup-hub/alerts-problem.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import SetupChrome from "../SetupChrome.svelte";
 

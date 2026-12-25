@@ -53,6 +53,8 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
         /// <summary>The membership store the check reads; the hub's own reads keep the real one.</summary>
         public ITenantMembershipRepository? CheckMembers { get; set; }
 
+        public Mock<IAlertDeliveryService> Delivery { get; } = new();
+
         private SuppliedContextFactory Contexts => new(Context);
 
         public NocturneDbContext Context() => TestContexts.Context(tests.ConnectionString, tenant);
@@ -67,7 +69,7 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
             new TenantMembershipRepository(Contexts, AccountLinkRoutes.Off),
             new SubjectRepository(Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRuleRepository(Contexts, TimeProvider.System),
-            Mock.Of<IRuleScopeClassifier>(), Mock.Of<ISecretEncryptionService>(), Mock.Of<IAlertDeliveryService>(),
+            Mock.Of<IRuleScopeClassifier>(), Mock.Of<ISecretEncryptionService>(), Delivery.Object,
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System, relay, AlertDeliveryChecks.Over(Contexts, relay, CheckMembers));
@@ -401,6 +403,37 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
     }
 
     [Fact]
+    public async Task A_caregiver_is_told_that_the_channel_for_the_night_stopped_also_before_any_test()
+    {
+        var site = await CreateAsync();
+        await site.CaregiverAsync();
+        await site.StartersAsync(site.ThisDevice, Discord);
+        await site.StopAsync(Discord);
+
+        (await site.ItemAsync()).AlertsProblem.Should().Be(NotSent(AlertsProblemCause.Stopped, "UrgentLow"));
+    }
+
+    [Fact]
+    public async Task A_test_goes_once_to_every_place_an_alert_that_is_on_sends_by_the_copy_that_still_sends()
+    {
+        var site = await CreateAsync();
+        var rules = await site.StartersAsync(Discord);
+        await site.ChannelsAsync(rules[StarterAlertKind.High], Webhook, Discord);
+        await site.ChannelsAsync(rules[StarterAlertKind.NoReadings], Telegram);
+        await site.EnableAsync(false, rules[StarterAlertKind.NoReadings]);
+        await site.StopAsync(Discord, rules[StarterAlertKind.UrgentLow]);
+        IReadOnlyList<AlertRuleChannelSnapshot> sent = [];
+        site.Delivery.Setup(d => d.TestFireAsync(rules[StarterAlertKind.UrgentLow], It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(), It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, IReadOnlyList<AlertRuleChannelSnapshot> channels, AlertPayload _, CancellationToken _) => sent = channels)
+            .Returns(async () => new AlertTestFire((await site.SendTestAsync(rules[StarterAlertKind.UrgentLow])).Instance, []));
+
+        await site.Setup.SendTestAsync(Guid.NewGuid(), CancellationToken.None);
+
+        sent.Select(c => (c.ChannelType, c.Destination)).Should().BeEquivalentTo([Discord, Webhook]);
+        sent.Should().OnlyContain(c => c.StopsAt == null, "Low still sends there although the copy of Urgent low stopped");
+    }
+
+    [Fact]
     public async Task Anyone_but_a_caregiver_is_done_with_this_device_alone()
     {
         var site = await CreateAsync();
@@ -576,6 +609,9 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
             .WithMessage("This test did not reach a place where alerts now go. Send another.");
         (await FluentActions.Awaiting(() => site.ConfirmAsync(test.Instance, test.Deliveries)).Should().ThrowAsync<ConflictRefusedException>())
             .WithMessage("Nocturne did not send this test to every channel you chose. Send another.");
+        await site.EnableAsync(false, [.. rules.Values]);
+        await FluentActions.Awaiting(() => site.ConfirmAsync(test.Instance, test.Deliveries[1]))
+            .Should().ThrowAsync<ConflictRefusedException>("no alert that is on goes there");
 
         (await site.ItemAsync()).State.Should().Be(SetupHubItemState.Open);
     }
