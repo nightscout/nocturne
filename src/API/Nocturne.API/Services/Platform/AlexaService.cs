@@ -557,7 +557,13 @@ public class AlexaService : IAlexaService
         }
 
         var age = MomentRelativeTime.From(DateTimeOffset.FromUnixTimeMilliseconds(latest.Mills), request.Now);
-        var trend = Translate(latest.Direction ?? "NONE", request.Locale);
+        // Nightscout has no phrase for a triple arrow.
+        var trend = Translate((latest.DirectionEnum switch
+        {
+            Direction.TripleUp => Direction.DoubleUp,
+            Direction.TripleDown => Direction.DoubleDown,
+            var direction => direction,
+        }).ToWireString(), request.Locale);
 
         // NIGHTSCOUT-COMPAT: Nightscout speaks the stand-in number of a reading past the sensor's range, a change
         // from it, and a forecast from it, as if each were measured. Nocturne says what is known (SensorRangeSide).
