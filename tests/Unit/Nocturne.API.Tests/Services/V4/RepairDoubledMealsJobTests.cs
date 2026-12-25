@@ -42,14 +42,12 @@ public class RepairDoubledMealsJobTests
         VerifyTold(Times.Once());
     }
 
-    [Theory]
-    [InlineData(0, false)]
-    [InlineData(1, true)]
-    public async Task A_run_that_deletes_nothing_tells_the_caches_only_after_one_that_failed(int attempts, bool told)
+    [Fact]
+    public async Task A_run_that_deletes_nothing_tells_the_caches_since_one_before_it_can_have_been_killed()
     {
-        (await RunAsync(attempts)).Should().Be(JobOutcome.Done);
+        (await RunAsync()).Should().Be(JobOutcome.Done);
 
-        VerifyTold(told ? Times.Once() : Times.Never());
+        VerifyTold(Times.Once());
     }
 
     [Fact]
@@ -61,6 +59,7 @@ public class RepairDoubledMealsJobTests
         (await RunAsync()).Should().BeOfType<JobOutcome.Resumed>().Which.NextDueAt.Should().BeAfter(Lunch);
 
         _repair.VerifyNoOtherCalls();
+        VerifyTold(Times.Never());
     }
 
     private void VerifyTold(Times times)
@@ -69,12 +68,12 @@ public class RepairDoubledMealsJobTests
         _cache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, CancellationToken.None), times);
     }
 
-    private async Task<JobOutcome> RunAsync(int attempts = 0)
+    private async Task<JobOutcome> RunAsync()
     {
         await using var services = new ServiceCollection()
             .AddSingleton(_ledger.Object).AddSingleton(_repair.Object).AddSingleton(_publisher.Object).AddSingleton(_cache.Object)
             .BuildServiceProvider();
         return await new RepairDoubledMealsJob(NullLogger<RepairDoubledMealsJob>.Instance)
-            .RunAsync(new JobRun(_tenant, null, attempts, services, Lunch), CancellationToken.None);
+            .RunAsync(new JobRun(_tenant, null, 0, services, Lunch), CancellationToken.None);
     }
 }

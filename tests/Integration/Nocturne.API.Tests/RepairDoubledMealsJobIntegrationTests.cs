@@ -82,6 +82,41 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task Carbs_in_the_group_of_a_meal_under_a_key_of_their_own_are_deleted()
+    {
+        var group = Guid.CreateVersion7();
+        var dose = await InsertBolusAsync(NewId(), group, _at.AddMinutes(1));
+        var first = await InsertCarbsAsync(NewId(), group, _at.AddMinutes(1));
+        await InsertCarbsAsync(NewId(), group, _at.AddDays(2));
+
+        await RunJobAsync();
+
+        (await LiveCarbsAsync()).Should().Equal(first);
+        (await LiveBolusesAsync()).Should().Equal(dose);
+    }
+
+    [Fact]
+    public async Task A_copy_stays_when_the_first_meal_is_deleted_while_the_job_waits_for_it()
+    {
+        await StoreFirstAsync();
+        var first = (await LiveCarbsAsync()).Single();
+        await StoreCopyAsync(Meal(NewId()));
+        await using var person = await OpenPostgresAsync();
+        await using var deleting = await person.BeginTransactionAsync();
+        await person.ExecuteAsync("UPDATE carb_intakes SET deleted_at = now() WHERE id = @first", ("first", first));
+
+        var job = RunJobAsync();
+        for (var i = 0; i < 100 && !await IsWaitingForARowAsync(); i++)
+            await Task.Delay(100);
+        (await IsWaitingForARowAsync()).Should().BeTrue("the job locks the first carbs before it deletes their copy");
+        await deleting.CommitAsync();
+        await job;
+
+        (await LiveCarbsAsync()).Should().ContainSingle().Which.Should().NotBe(first);
+        (await LiveBolusesAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task A_meal_with_a_pre_bolus_is_deleted_with_its_bolus()
     {
         await StoreFirstAsync(preBolus: 15);
@@ -347,6 +382,11 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
         QueryAsync(
             $"SELECT auth_type FROM mutation_audit_log WHERE action = 'bulk_delete' AND changes ->> 'scope' LIKE '%first carbs {first}'",
             r => r.GetString(0));
+
+    private async Task<bool> IsWaitingForARowAsync() =>
+        (await QueryAsync(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%carb_intakes%FOR UPDATE%'",
+            r => r.GetInt64(0))).Single() > 0;
 
     private Task<List<Guid>> LiveCarbsAsync() => LiveAsync("carb_intakes");
 

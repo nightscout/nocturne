@@ -47,12 +47,9 @@ internal sealed class RepairDoubledMealsJob(ILogger<RepairDoubledMealsJob> logge
         }
         finally
         {
-            // A run that was killed told no one of what it had deleted.
-            if (carbIntakes > 0 || run.Attempts > 0)
-            {
-                await run.Services.GetRequiredService<IRecordChangePublisher>().PublishWrittenAsync([typeof(CarbIntake), typeof(Bolus)]);
-                await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, CancellationToken.None);
-            }
+            // Also when this run deleted nothing: the ledger does not say that a run before it was killed after a delete.
+            await run.Services.GetRequiredService<IRecordChangePublisher>().PublishWrittenAsync([typeof(CarbIntake), typeof(Bolus)]);
+            await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, CancellationToken.None);
         }
 
         if (carbIntakes > 0)
