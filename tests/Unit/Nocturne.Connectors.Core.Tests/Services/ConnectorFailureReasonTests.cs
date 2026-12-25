@@ -112,7 +112,7 @@ public class ConnectorFailureReasonTests
 
         public void SignInRefused() => TrackFailedAuthentication(ConnectorSyncReason.SignInCredentialsRefused);
         public void PublishFailed(SyncResult result) => RecordPublishOutcome(result, SyncDataType.Glucose, 1, success: false);
-        public void TypeError(SyncResult result, Exception ex) => RecordTypeSyncError(result, "Glucose", ex);
+        public void TypeError(SyncResult result, Exception ex) => RecordTypeSyncError(result, SyncDataType.Glucose, ex);
         public void RunError(SyncResult result, Exception ex) => RecordSyncError(result, ex);
         public void Named(SyncResult result, ConnectorSyncReason reason) => RecordNamedFailure(result, reason, "named");
         public void FetchWithoutARequest(SyncResult result) => RecordFetchFailure(result, SyncDataType.Glucose, Active);

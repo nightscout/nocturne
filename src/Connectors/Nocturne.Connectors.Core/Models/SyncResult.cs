@@ -13,6 +13,16 @@ public class SyncResult
     public ConnectorSyncReason? Reason { get; set; }
 
     /// <summary>
+    /// The read that failed and gave the run its <see cref="Reason"/>, or null when the reason is not about a
+    /// read or the failure named no type of data.
+    /// </summary>
+    public ConnectorFailedRead? FailedRead
+    {
+        get => ConnectorFailedRead.Explains(Reason) ? field : null;
+        set;
+    }
+
+    /// <summary>
     /// When the source last changed the oldest record a re-import read: the stored records it did not reach
     /// were last changed no later. Null when the source did not say, and for a run that ends with any
     /// <see cref="Reason"/> but <see cref="ConnectorSyncReason.ReimportCutShort"/>.

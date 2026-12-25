@@ -58,6 +58,11 @@ public class ConnectorStatusDto
     public ConnectorSyncReason? StateReason { get; set; }
 
     /// <summary>
+    /// The read that <see cref="StateReason"/> is about, when it is about one.
+    /// </summary>
+    public ConnectorFailedRead? StateRead { get; set; }
+
+    /// <summary>
     /// Why the connector sends no write-back, or null when it does. Reading from the source is not
     /// affected, so this does not change <see cref="Status"/>.
     /// </summary>

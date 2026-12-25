@@ -296,7 +296,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, type.ToString(), ex);
+                RecordTypeSyncError(result, type, ex);
             }
         }
 

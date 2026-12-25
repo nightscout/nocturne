@@ -168,7 +168,7 @@ public class BaseConnectorServiceTests
         public bool Track(Exception ex) => TrackIfRefused(ex, "A lookup");
         public SyncResult? Refused() => RefusedResult();
         public void RecordRun(SyncResult result, Exception ex) => RecordSyncError(result, ex);
-        public void RecordType(SyncResult result, Exception ex) => RecordTypeSyncError(result, "Glucose", ex);
+        public void RecordType(SyncResult result, Exception ex) => RecordTypeSyncError(result, SyncDataType.Glucose, ex);
     }
 
     private static string[] Messages(Mock<ILogger> logger) =>

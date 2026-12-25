@@ -165,6 +165,7 @@ internal sealed class ConnectorResetRun(
                     ConnectorName = name,
                     State = result.Success ? ConnectorResetConnectorState.Succeeded : ConnectorResetConnectorState.Failed,
                     Reason = result.Reason,
+                    FailedRead = result.FailedRead,
                     Result = result,
                 };
                 _record = _record with { Interruptions = 0 };

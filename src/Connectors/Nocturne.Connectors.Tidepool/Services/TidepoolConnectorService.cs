@@ -293,7 +293,7 @@ public class TidepoolConnectorService
     ///     on either side of an end are one meal, which neither read would show.
     /// </summary>
     /// <remarks>Reads three times the window, so that the foods of a wizard beyond the end come with the wizards beside them.</remarks>
-    private async Task<(TidepoolFood[]? Foods, string? Refusal, ConnectorSyncReason? Failure)> WithMealsAtTheEdgesAsync(
+    private async Task<(TidepoolFood[]? Foods, string? Refusal, FetchFailure? Failure)> WithMealsAtTheEdgesAsync(
         TypeSync sync, TidepoolFood[] foods, DateTime? from, DateTime? to, CancellationToken cancellationToken)
     {
         var window = TidepoolV4TreatmentMapper.SameMealWindow;
@@ -405,7 +405,7 @@ public class TidepoolConnectorService
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Glucose", ex);
+                RecordTypeSyncError(result, ConnectorRead.Glucose, ex);
             }
         }
 
@@ -419,7 +419,7 @@ public class TidepoolConnectorService
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Treatments", ex);
+                RecordTypeSyncError(result, ConnectorRead.Treatments, ex);
             }
         }
 
@@ -432,7 +432,7 @@ public class TidepoolConnectorService
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                RecordTypeSyncError(result, "Glucose", ex);
+                RecordTypeSyncError(result, ConnectorRead.Glucose, ex);
             }
         }
 
@@ -451,7 +451,7 @@ public class TidepoolConnectorService
     ///     the failure is why, read as soon as the fetch ends because two run at once and the base keeps only the
     ///     last.
     /// </returns>
-    private async Task<(T? Data, string? Refusal, ConnectorSyncReason? Failure)> FetchDataAsync<T>(
+    private async Task<(T? Data, string? Refusal, FetchFailure? Failure)> FetchDataAsync<T>(
         TidepoolConnectorConfiguration config, TokenSession session,
         string dataType, DateTime? startDate, DateTime? endDate, CancellationToken cancellationToken) where T : class
     {
@@ -484,7 +484,7 @@ public class TidepoolConnectorService
         }
         catch (SourceRefusedAccessException ex)
         {
-            return (null, ex.Message, ConnectorFaults.ReasonOf(ex));
+            return (null, ex.Message, FetchFailure.Of(ex));
         }
     }
 

@@ -236,6 +236,10 @@ public class Connection
     [JsonPropertyName("errorReason")]
     public ConnectorSyncReason? ErrorReason { get; set; }
 
+    /// <summary>The read that <see cref="ErrorReason"/> is about, when it is about one.</summary>
+    [JsonPropertyName("errorRead")]
+    public ConnectorFailedRead? ErrorRead { get; set; }
+
     [JsonPropertyName("lastRecordAt")]
     public DateTimeOffset? LastRecordAt { get; set; }
 

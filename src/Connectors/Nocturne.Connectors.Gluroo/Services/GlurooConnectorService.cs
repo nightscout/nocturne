@@ -23,4 +23,6 @@ public class GlurooConnectorService : NightscoutConnectorServiceBase<GlurooConne
 
     public override string ServiceName => "Gluroo Global Connect";
 
+    /// <inheritdoc />
+    protected override bool MayServeNoProfiles => true;
 }
