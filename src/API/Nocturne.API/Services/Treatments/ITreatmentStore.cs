@@ -241,6 +241,12 @@ internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string
 
     /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
     public string? LeftId { get; init; }
+
+    /// <summary>
+    /// The treatment of <see cref="LeftId"/> when reads show another source's copy in its place, or <c>null</c>: only
+    /// upstream holds its document.
+    /// </summary>
+    public Treatment? LeftHidden { get; init; }
 }
 
 /// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>

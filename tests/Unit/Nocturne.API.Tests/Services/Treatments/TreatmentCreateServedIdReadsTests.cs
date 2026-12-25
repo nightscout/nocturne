@@ -176,11 +176,11 @@ public class TreatmentCreateServedIdReadsTests
             bolusRepository.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
                     boluses.Where(b => ids.Contains(MongoObjectId.FromGuid(b.Id))).ToList());
-        bolusRepository.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Guid> ids, CancellationToken _) => meals?.OfType<Bolus>().Where(b => ids.Contains(b.CorrelationId!.Value)) ?? []);
+        bolusRepository.Setup(r => r.GetCorrelatedAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Guid> ids, CancellationToken _) => meals?.OfType<Bolus>().Where(b => ids.Contains(b.CorrelationId!.Value)).Select(b => new CorrelatedRecord<Bolus>(b, IsCopy: false)) ?? []);
         var carbRepository = Table<ICarbIntakeRepository, CarbIntake>();
-        carbRepository.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Guid> ids, CancellationToken _) => meals?.OfType<CarbIntake>().Where(c => ids.Contains(c.CorrelationId!.Value)) ?? []);
+        carbRepository.Setup(r => r.GetCorrelatedAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Guid> ids, CancellationToken _) => meals?.OfType<CarbIntake>().Where(c => ids.Contains(c.CorrelationId!.Value)).Select(c => new CorrelatedRecord<CarbIntake>(c, IsCopy: false)) ?? []);
         var service = new TreatmentReadService(
             projection.Object,
             decomposer.Object,

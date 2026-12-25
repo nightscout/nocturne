@@ -627,9 +627,9 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             _writeBack.Should().Contain(("update", bolus), "upstream holds the meal as one document");
     }
 
-    private async Task WriteCarbsByAsync(string write, string id)
+    private async Task WriteCarbsByAsync(string write, string id, long? at = null)
     {
-        var sent = Resent(Dose("Carb Correction", Relay), id, 20);
+        var sent = Resent(Dose("Carb Correction", Relay, at), id, 20);
         switch (write)
         {
             case "edit":
@@ -872,6 +872,145 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         await HoldsWhatReadsServeAsync();
         HoldsOnce(2.35, 40);
+    }
+
+    public static TheoryData<string, int, string> WritesOfCarbsWhoseBolusIsHidden
+    {
+        get
+        {
+            var data = new TheoryData<string, int, string>();
+            foreach (var write in new[] { "edit", "send again", "patch", "patch the notes", "take back", "send invalid", "delete" })
+            {
+                foreach (var minutes in new[] { 0, 15 })
+                {
+                    data.Add(write, minutes, Pump);
+                    data.Add(write, minutes, Relay);
+                }
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Two sources report the bolus and one of them its carbs. Lists serve one bolus, and the carbs apart from it, so a
+    /// write that names the carbs says nothing about insulin.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(WritesOfCarbsWhoseBolusIsHidden))]
+    public async Task A_write_of_carbs_whose_bolus_is_hidden_leaves_the_insulin(string write, int minutes, string first)
+    {
+        var (_, carbs) = await StoreMealBesideItsHiddenBolusAsync(minutes, first);
+        var before = await ServedAsync();
+        var since = Now();
+        var id = MongoObjectId.FromGuid(Guid.Parse(carbs));
+
+        if (write == "patch the notes")
+            await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { notes = "synthetic text" }));
+        else
+            await WriteCarbsByAsync(write, id, At + minutes * 60_000L);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, write switch { "patch the notes" => 24, "edit" or "send again" or "patch" => 20, _ => 0 });
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+        await using var db = await _contexts.CreateAsync();
+        (await db.Boluses.AsNoTracking().Select(b => b.Insulin).ToListAsync()).Should().Equal(2.35, 2.35);
+    }
+
+    [Theory]
+    [InlineData(0, Pump)]
+    [InlineData(15, Pump)]
+    [InlineData(0, Relay)]
+    [InlineData(15, Relay)]
+    public async Task Each_treatment_of_a_list_is_read_by_its_id_as_the_list_serves_it(int minutes, string first)
+    {
+        await StoreMealBesideItsHiddenBolusAsync(minutes, first);
+
+        await ReadsByIdServeWhatListsServeAsync();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    public async Task A_bolus_whose_carbs_are_hidden_is_read_by_its_id_without_them(int minutes)
+    {
+        await UploadAsync(Dose("Carb Correction", Pump));
+        await UploadAsync(Meal(Relay));
+        await MoveCarbsAsync(minutes);
+
+        (await ServedAsync()).Should().HaveCount(2);
+        await ReadsByIdServeWhatListsServeAsync();
+    }
+
+    /// <summary>The other way round: the carbs are the hidden half, and a write of the bolus says nothing about them.</summary>
+    [Theory]
+    [InlineData("edit", 0)]
+    [InlineData("edit", 15)]
+    [InlineData("patch", 0)]
+    [InlineData("patch", 15)]
+    [InlineData("send again", 0)]
+    [InlineData("send again", 15)]
+    [InlineData("delete", 0)]
+    [InlineData("delete", 15)]
+    public async Task A_write_of_a_bolus_whose_carbs_are_hidden_leaves_the_carbs(string write, int minutes)
+    {
+        await UploadAsync(Dose("Carb Correction", Pump));
+        await UploadAsync(Meal(Relay));
+        await MoveCarbsAsync(minutes);
+        await ReloadAsync();
+        var before = await ServedAsync();
+        var since = Now();
+        var id = MongoObjectId.FromGuid(Guid.Parse(before.Single(t => t.Insulin is not null).Id!));
+        var sent = Resent(Dose("Correction Bolus", Relay), id);
+        sent.Insulin = 3;
+
+        if (write == "edit")
+            await Service.UpdateTreatmentAsync(id, sent);
+        else if (write == "patch")
+            await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+        else if (write == "send again")
+            await UploadAsync(sent);
+        else
+            await Service.DeleteTreatmentAsync(id);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(write == "delete" ? 0 : 3, 24);
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    /// <summary>
+    /// Stores one bolus from two sources and carbs of the relay's, <paramref name="minutes"/> after it, and answers the
+    /// ids lists serve the two treatments by.
+    /// </summary>
+    private async Task<(string Bolus, string Carbs)> StoreMealBesideItsHiddenBolusAsync(int minutes, string first)
+    {
+        foreach (var source in new[] { first, first == Pump ? Relay : Pump })
+            await UploadAsync(source == Pump ? Dose("Correction Bolus", Pump) : Meal(Relay));
+        await MoveCarbsAsync(minutes);
+        await ReloadAsync();
+        var served = await ServedAsync();
+        served.Select(t => (t.Insulin, t.Carbs)).Should().BeEquivalentTo(new (double?, double?)[] { (2.35, null), (null, 24) });
+        return (served.Single(t => t.Insulin is not null).Id!, served.Single(t => t.Carbs is not null).Id!);
+    }
+
+    private async Task MoveCarbsAsync(int minutes)
+    {
+        await using var db = await _contexts.CreateAsync();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime.AddMinutes(minutes);
+        await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.Timestamp, at));
+        db.ChangeTracker.Clear();
+    }
+
+    private async Task ReadsByIdServeWhatListsServeAsync()
+    {
+        foreach (var served in await ServedAsync())
+        {
+            foreach (var id in new[] { served.Id!, MongoObjectId.FromGuid(Guid.Parse(served.Id!)) })
+            {
+                var read = await Service.GetTreatmentByIdAsync(id);
+                (read is null ? null : Wire(read)).Should().Be(Wire(served));
+            }
+        }
     }
 
     /// <summary>Clients hold the carbs under the id of the copy that was stored first.</summary>

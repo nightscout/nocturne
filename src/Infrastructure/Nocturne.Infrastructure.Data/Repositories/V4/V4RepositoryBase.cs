@@ -504,17 +504,27 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>Returns the records sharing any of <paramref name="correlationIds"/>; none for an empty set.</summary>
     public async Task<IEnumerable<TModel>> GetByCorrelationIdsAsync(
-        IEnumerable<Guid> correlationIds, CancellationToken ct = default)
+        IEnumerable<Guid> correlationIds, CancellationToken ct = default) =>
+        [.. (await ReadCorrelatedAsync(correlationIds, ct)).Select(ToDomain)];
+
+    /// <summary><see cref="GetByCorrelationIdsAsync"/>, with whether each record is a hidden copy.</summary>
+    public async Task<IEnumerable<CorrelatedRecord<TModel>>> GetCorrelatedAsync(
+        IEnumerable<Guid> correlationIds, CancellationToken ct = default) =>
+        [
+            .. (await ReadCorrelatedAsync(correlationIds, ct))
+                .Select(e => new CorrelatedRecord<TModel>(ToDomain(e), e is IDuplicateFlagged { IsDuplicate: true })),
+        ];
+
+    private async Task<IReadOnlyList<TEntity>> ReadCorrelatedAsync(IEnumerable<Guid> correlationIds, CancellationToken ct)
     {
         var ids = correlationIds.Distinct().ToList();
         if (ids.Count == 0) return [];
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entities = await ctx.Set<TEntity>()
+        return await ctx.Set<TEntity>()
             .AsNoTracking()
             .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
             .ToListAsync(ct);
-        return entities.Select(ToDomain).ToList();
     }
 
     /// <summary>

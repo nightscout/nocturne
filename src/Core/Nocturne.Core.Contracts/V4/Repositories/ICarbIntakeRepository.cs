@@ -80,6 +80,12 @@ public interface ICarbIntakeRepository
         CancellationToken ct = default
     );
 
+    /// <summary><see cref="GetByCorrelationIdsAsync"/>, with whether each record is a hidden copy.</summary>
+    Task<IEnumerable<CorrelatedRecord<CarbIntake>>> GetCorrelatedAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
+
     /// <summary>
     /// Every <see cref="CarbIntake"/> sharing one of <paramref name="correlationIds"/>, in one query, whether or
     /// not the caller's history clamp shows it. They decide only which stored carbs a re-sent meal updates or

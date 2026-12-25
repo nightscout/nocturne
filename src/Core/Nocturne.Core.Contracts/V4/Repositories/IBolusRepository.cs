@@ -96,6 +96,12 @@ public interface IBolusRepository
         CancellationToken ct = default
     );
 
+    /// <summary><see cref="GetByCorrelationIdsAsync"/>, with whether each record is a hidden copy.</summary>
+    Task<IEnumerable<CorrelatedRecord<Bolus>>> GetCorrelatedAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
+
     /// <summary>
     /// Retrieve all <see cref="Bolus"/> records sharing the same correlation identifier, which links a bolus to its
     /// wizard calculation or meal.
