@@ -2592,7 +2592,7 @@ internal class MigrationJob
     };
 
     /// <summary>
-    /// A client for <paramref name="connectionString"/>. The driver quotes a string it cannot parse,
+    /// A client for <paramref name="connectionString"/>. The driver can quote a string it refuses,
     /// password included, in its exception, so that exception is not passed on.
     /// </summary>
     internal static MongoClient OpenMongoSource(string? connectionString)
