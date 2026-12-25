@@ -156,6 +156,14 @@ public class TimeInRangeTrendReaderTests
     }
 
     [Fact]
+    public async Task Today_is_in_progress_and_yesterday_is_not()
+    {
+        var trend = await ReadAsync(TrendPeriod.SixWeeks, TrendBucketSize.Day);
+
+        trend.Buckets.Select(b => b.IsInProgress).Should().Equal([.. Enumerable.Repeat(false, 41), true]);
+    }
+
+    [Fact]
     public async Task A_bucket_states_a_low_coverage_and_one_without_readings_has_no_figures()
     {
         _readings = Series(Day(2026, 11, 1), Day(2026, 11, 15), _ => 120, minutes: 5);
@@ -178,6 +186,7 @@ public class TimeInRangeTrendReaderTests
 
         var bucket = (await ReadAsync(TrendPeriod.SixWeeks, TrendBucketSize.Day)).Buckets[^1];
 
+        bucket.CoveragePercent.Should().BeInRange(0.1, 1);
         bucket.TimeInRange!.Target.Should().Be(100);
         bucket.CoefficientOfVariation.Should().BeNull();
         bucket.StandardDeviation.Should().BeNull();

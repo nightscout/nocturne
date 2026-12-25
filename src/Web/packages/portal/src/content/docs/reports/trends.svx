@@ -13,9 +13,8 @@ time?". It draws one bar for each day, week or month, for up to 12 months.
 
 Each bar is one day, one week or one month. The colors show how much of the
 time your glucose was very low, low, in range, high and very high. The line
-under the chart gives the target range that the report uses. All the reports
-use the same rule for time in range, so a month here has the same figures as
-the same month in the other reports.
+under the chart gives the target range that the report uses. A month here has
+the same figures as the same month in the other reports.
 
 ### The line
 
