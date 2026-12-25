@@ -163,7 +163,7 @@ public class DistinctTempBasalCountTests
         var copy = Temp("copy", 31, 36);
         (copy.Rate, copy.ScheduledRate, copy.Percent) = (null, null, -100);
 
-        var info = Analysis(Temp("loop", 30, 36, 0), copy, Temp("loop", 36, 60), Temp("third", 42, 66), .. Later()).TempBasalInfo;
+        var info = Analysis([Temp("loop", 30, 36, 0), copy, Temp("loop", 36, 60), Temp("third", 42, 66), .. Later()]).TempBasalInfo;
 
         (info.ZeroTemps, info.HighTemps).Should().Be((1, 4));
     }
