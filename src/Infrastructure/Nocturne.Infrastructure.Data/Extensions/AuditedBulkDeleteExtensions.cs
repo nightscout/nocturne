@@ -101,6 +101,8 @@ public static class AuditedBulkDeleteExtensions
     /// operation as a whole is NOT atomic — a failure part-way leaves earlier pages deleted (and
     /// audited). Re-running the same call resumes, because the deleted rows no longer match.
     /// Unattributed/system deletes skip the snapshots entirely and issue a single delete statement.
+    /// A page is not planned for its ids (<see cref="ArrayFilterPlans"/>): its delete searches the primary key in a
+    /// generic plan too, on tables without statistics as well, so the setting would only cost the planning.
     /// </remarks>
     public static async Task<int> AuditedExecuteDeleteAsync<T>(
         this NocturneDbContext context,

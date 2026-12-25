@@ -19,6 +19,7 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
 {
     internal const string Previous = "20261224080000_StopMappingDiscrepancyTables";
     internal const int Many = 2_000;
+    private const string Both = "both stores";
 
     internal static readonly string[] Tables =
         ["therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules", "target_range_schedules"];
@@ -48,6 +49,7 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
         new("AChosenDefaultInThePast", [new('A'), new('A', "Sport"), new('A'), new('A')], "0,1,2,3"),
         new("NoRecordedDefault", [new('A', Default: null), new('A', Default: null), new('A', "Weekday", Default: null)], "0"),
         new("MarkedDifferently", [new('A', "Sport", null), new('A', "Weekday", null), new('A', null, null)], "0,1"),
+        new("TwoMarksInOneDocument", [new('A', Default: null), new('A', Both, null)], "0,1"),
         new("SourceNamed", [new('A', Source: "tconnectsync-connector"), new('A', "Weekday", Source: "tconnectsync-connector")], "0"),
         new("CopiedFromNightscout", [new('A', Source: "nightscout-connector"), new('A', "Weekday", Source: "nightscout-connector")], "0,1"),
         new("NotTandem", [new('A', Device: "Loop"), new('A', "Weekday", Device: "Loop")], "0,1"),
@@ -127,7 +129,7 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
                     cmd.Parameters.AddWithValue("value", (double)(doc.Content - 'A' + 4));
                     if (settings)
                     {
-                        cmd.Parameters.AddWithValue("marked", doc.Marked == store);
+                        cmd.Parameters.AddWithValue("marked", doc.Marked == store || doc.Marked == Both);
                         cmd.Parameters.AddWithValue("start", at.ToString("O"));
                         cmd.Parameters.AddWithValue("default", (object?)doc.Default ?? DBNull.Value);
                     }
