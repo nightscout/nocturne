@@ -49,9 +49,14 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
         ? new() { ["_id"] = _id, ["type"] = "running", ["created_at"] = Iso(_at), ["duration"] = minutes, ["enteredBy"] = "it-app" }
         : new()
         {
-            [path is Path.V3TreatmentPost or Path.V3TreatmentPut ? "identifier" : "_id"] = _id, ["eventType"] = "Exercise",
-            ["created_at"] = Iso(_at), ["date"] = _at.ToUnixTimeMilliseconds(), ["utcOffset"] = 0, ["app"] = "it",
-            ["duration"] = minutes, ["enteredBy"] = "it-app",
+            [path is Path.V3TreatmentPost or Path.V3TreatmentPut ? "identifier" : "_id"] = _id,
+            ["eventType"] = "Exercise",
+            ["created_at"] = Iso(_at),
+            ["date"] = _at.ToUnixTimeMilliseconds(),
+            ["utcOffset"] = 0,
+            ["app"] = "it",
+            ["duration"] = minutes,
+            ["enteredBy"] = "it-app",
         };
 
     private static string Iso(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
