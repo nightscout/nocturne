@@ -64,18 +64,20 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         relay.Mgdl.Should().NotBe(device.Mgdl);
     }
 
-    [Fact]
-    public async Task A_by_id_read_and_edit_naming_the_first_arrival_reach_the_device_reading()
+    [Theory]
+    [InlineData(RelayLegacyId)]
+    [InlineData(DeviceLegacyId)]
+    public async Task A_by_id_read_and_edit_naming_either_member_reach_the_device_reading(string id)
     {
         var (relay, device) = await SeedReadingsAsync(relayFirst: true);
 
-        var read = await InScopeAsync(s => s.GetRequiredService<IEntryService>().GetEntryByIdAsync(RelayLegacyId));
+        var read = await InScopeAsync(s => s.GetRequiredService<IEntryService>().GetEntryByIdAsync(id));
         read!.Sgv.Should().Be(device.Mgdl);
 
         var edited = await InScopeAsync(s => s.GetRequiredService<IEntryService>().UpdateEntryAsync(
-            RelayLegacyId, new Entry { Type = "sgv", Sgv = 150, Mills = AtMills, Device = "dexcom" }));
+            id, new Entry { Type = "sgv", Sgv = 150, Mills = AtMills, Device = "dexcom" }));
 
-        edited!.Id.Should().Be(RelayLegacyId);
+        edited!.Id.Should().Be(id);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var rows = await db.SensorGlucose.AsNoTracking().ToDictionaryAsync(r => r.Id);
         rows[device.Id].Mgdl.Should().Be(150, "an edit naming the group's id is written onto its primary");

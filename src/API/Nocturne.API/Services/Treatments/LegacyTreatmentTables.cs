@@ -5,8 +5,10 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Queries;
@@ -259,14 +261,15 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
         NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct);
 
     /// <summary>
-    /// <see cref="ILegacyTreatmentTable.LiveByCorrelationAsync"/>, only the records before <paramref name="before"/> and,
-    /// when it is given, not before <paramref name="from"/>.
+    /// The records <see cref="ILegacyTreatmentTable.InRangeAsync"/> reads over a window, bounds inclusive, that carry
+    /// one of <paramref name="correlationIds"/>.
     /// </summary>
-    Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     );
 }
@@ -513,25 +516,26 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    public Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     )
     {
         var ids = correlationIds.Select(id => (Guid?)id).ToList();
+        var rows = includeDeleted ? Table(context).IncludingDeleted() : Table(context);
         return context.LookUpPlannedForAsync<IReadOnlyList<FetchedRecord>>(
             ids.Count,
             async token =>
             [
-                .. (await Table(context)
+                .. (await rows
                     .AsNoTracking()
                     .ExcludeDuplicates()
-                    .InWindow(from, null)
-                    .Where(e => e.Timestamp < before
-                        && ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
+                    .InWindow(from, to)
+                    .Where(e => ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
                     .ToListAsync(token)).Select(Fetch),
             ],
             ct);
@@ -1093,11 +1097,12 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
 
     /// <inheritdoc />
     /// <remarks>An activation is never a meal's partner.</remarks>
-    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+    public Task<IReadOnlyList<FetchedRecord>> InWindowByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
         DateTime? from,
-        DateTime before,
+        DateTime? to,
+        bool includeDeleted,
         CancellationToken ct
     ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
 
@@ -1777,6 +1782,32 @@ internal static class LegacyTreatmentTables
                 .. written.OfType<BolusCalculation>()
                     .Select(c => new FetchedRecord(KeyedTableOf<BolusCalculation>(), c, c.Id, c.CreatedAt, c.ModifiedAt)),
             ]);
+    }
+
+    /// <summary>
+    /// The treatments <paramref name="stored"/> holds, each as reads would serve it with no copy beside it, without its
+    /// notes. A Note is one only when its treatment wrote nothing else.
+    /// </summary>
+    internal static List<Treatment> ProjectStored(StoredTreatmentRecords stored)
+    {
+        var treatments = new List<Treatment>();
+        foreach (var written in stored.Records.GroupBy(record => record.LegacyId ?? record.Id.ToString(), StringComparer.Ordinal))
+        {
+            var apart = written.All(record => record is Note);
+            var dosed = written.Any(record => record is Bolus or CarbIntake);
+            treatments.AddRange(Assemble(
+                Fetched(written.Where(record => record is Note ? apart : !(dosed && record is BolusCalculation))),
+                CarbFoodIndex.Empty,
+                calculations: dosed ? Fetched(written.OfType<BolusCalculation>()) : []));
+        }
+
+        foreach (var span in stored.Spans)
+        {
+            var table = StateSpanTables.Single(t => t.Category == span.Category);
+            treatments.Add(table.Project(StateSpanMapper.ToEntity(span), CarbFoodIndex.Empty));
+        }
+
+        return treatments;
     }
 
     /// <summary>

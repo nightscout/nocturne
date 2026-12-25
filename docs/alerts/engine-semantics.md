@@ -369,7 +369,7 @@ as false or true.
 | `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer; an upper-bound reading `b` (an estimate that left basal uncounted) means it holds at most `b` and at least the floor `f` the host sends (`ReservoirFloor`, zero when it sends none), so it decides only where every amount from `f` to `b` does (tables below) | null ⇒ **unknown**; a lower-bound or upper-bound reading that does not decide the comparison ⇒ **unknown** |
 | `site_age` | `operator`, `minutes` | `LastSiteChangeAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `sensor_age` | `operator`, `minutes` | `LastSensorStartAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
-| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing), unless `ActiveAlertsUnknown` ⇒ **unknown** (§4, unread facts) |
+| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `delivered`: State == "firing" **and** DeliveredAt non-null (§4). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, DeliveredAt for `delivered`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing), unless `ActiveAlertsUnknown` ⇒ **unknown** (§4, unread facts) |
 | `loop_stale` | `operator`, `minutes` | `LastApsCycleAt`, `HasEverApsCycled`, now | `Compare(now − cycle, op, minutes)` | `HasEverApsCycled` false ⇒ **unknown**; `LastApsCycleAt` null ⇒ **unknown** (no infinity convention here) |
 | `loop_enaction_stale` | `operator`, `minutes` | `LastApsEnactedAt`, now | same as `loop_stale` against the enacted timestamp | `LastApsEnactedAt` null ⇒ **unknown**; no `HasEverApsCycled` guard, since the enacted timestamp is the last enactment ever, not one within a look-back |
 | `pump_suspended` | `is_active`, `for_minutes?` | `ActivePumpSuspension`, `ActivePumpSuspensionUnknown`, `HasEverPumpSnapshot`, now | `(suspension != null) == is_active`; then if `for_minutes` set **and** `is_active` true: `now − StartedAt >= for_minutes`; `for_minutes` with `is_active:false` is a no-op (true) | `HasEverPumpSnapshot` false ⇒ **unknown** (`pump`); no suspension and `ActivePumpSuspensionUnknown` ⇒ **unknown** (`state_spans`, `absent`) |
@@ -635,7 +635,10 @@ outage once the signal is lost (Kleene `or`, §2.4), and opens.
 them when it evaluates and gives each an offset from the forecast's own start, and the context
 carries no anchor for them, so the reading's age says nothing about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
-its recency limit, and its own forecast runs from the newest readings it has.
+its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
+newest reading that measured glucose, so an error code or a reading marked invalid after it does not
+stop it. It gives none when that reading arrived more than 12 minutes ago or was measured more than
+30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
 
 Under `hold` (§6.4) a rule with a stale fact opens nothing, an excursion open when the reading
 went stale stays open and does not enter hysteresis, a `sustained` timer over a stale leaf is
@@ -865,7 +868,7 @@ starts the run later, never earlier.
 | the same kinds with `<`, `<=` or `==` | nothing: they hold before a bound, not from one |
 | `threshold` against `target_low` or `target_high`, and `predicted` against either | nothing: the target can move at a schedule boundary after the reading |
 | `threshold`, `rate_of_change`, `trend`, `glucose_bucket`, `predicted` otherwise, `glucose_change`, `glucose_count`, `glucose_extreme` | `LatestTimestamp`, the newest reading's time, read as the leaf reads its reading (§3 glucose freshness, §4 selection); nothing without one. `predicted` reports it too, although its points are not facts of the reading (§3) |
-| `alert_state`, with or without `for_minutes` | nothing: the other alert's trigger and acknowledgement are its excursion's, not a run of the facts this rule reads |
+| `alert_state`, with or without `for_minutes` | nothing: the other alert's trigger, delivery and acknowledgement are its excursion's, not a run of the facts this rule reads |
 | `iob`, `cob`, `reservoir`, `pump_battery`, `uploader_battery`, `transmitter_battery`, `sensitivity_ratio`, `eventual_glucose`, `carbs_required`, `time_of_day`, `day_of_week`, `sleep_session_active` | nothing |
 | `composite` `and` | the latest of its children's instants when every child reports one, else nothing |
 | `composite` `or` | the earliest instant among its true children that report one, else nothing. That child alone has held the `or` true since then, and a child that read false at the node's last evaluation cannot pull a start back past it: the `sustained` bound covers that evaluation |
@@ -944,8 +947,10 @@ in §3 plus:
   does not recognise, and it replaces the older state, since the sensor has moved on from what it
   said before: the engine then sees the sensor's state absent (a `sensor_state` leaf reads unknown
   and the glucose leaves are not held), never the older state and never a state name it does not
-  know. A status that states neither field (or an empty CareLink value) writes
-  none, as it says nothing new. The host reads the state only from these reports. A newest report
+  know. A status that states neither field (or an empty CareLink value) says nothing new of the
+  state: it writes a report only for a transmitter battery or a sensor life left it states, and that
+  report names no field, so the reads of the state skip it and the older state stands. The host reads
+  the state only from these reports. A newest report
   whose state this build cannot read is no state in the same way. An entry is added only from a real
   upload. CareLink's: `NO_ERROR_MESSAGE` ok, `WARM_UP` warming up, `CALIBRATION_REQUIRED`
   calibration needed, `SENSOR_ERROR` and `CHANGE_SENSOR` error, `SENSOR_END_OF_LIFE` expired.
@@ -1147,10 +1152,27 @@ in §3 plus:
   at its own end, at a cancel or at a later record leaves no temp and no flag, so its rules read
   false. An unknown temp follows the rule's `on_unknown`: under `hold` it opens nothing, and an open
   excursion is held up to the hold bound (§6.4).
-- `ActiveAlerts`: `Dictionary<Guid, {State, TriggeredAt, AcknowledgedAt, UnacknowledgedSince}>` — live state
+- `ActiveAlerts`: `Dictionary<Guid, {State, TriggeredAt, AcknowledgedAt, UnacknowledgedSince, DeliveredAt}>` — live state
   of *other* rules, for `alert_state`. State strings observed: `"firing"` (open
   excursion); `AcknowledgedAt` non-null marks acknowledged. `UnacknowledgedSince` is when a long
   gap ended the excursion's last acknowledgement (§6.5.8), absent when none did.
+  `DeliveredAt` is since when somebody knows of the alert: it reached somebody outside the app, or a
+  person acknowledged it. It is absent while neither happened.
+  An alert that Do Not Disturb muted is `firing` and not delivered, so a rule that must sound when
+  nobody heard the other alert asks for `delivered`, not `firing`. It stays delivered when it is
+  acknowledged or snoozed, or when Do Not Disturb begins, since somebody was told.
+  **Host.** The engine knows no channels. The backend sends the earlier of the acknowledgement in
+  force, unless it is the automatic one of an info rule, and the first `delivered` delivery of the
+  open excursion, of an instance not marked as muted, through a channel that reaches somebody
+  outside the app (`ChannelDestinations.ReachesOutsideApp`): a chat platform, an email, a webhook or
+  Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which is
+  recorded as delivered with no device connected. A delivery still pending, or one the platform
+  later reports as failed, does not count, so a rule may open in the seconds before the platform
+  answers. An acknowledgement that a long gap ended (§6.5.8) no longer counts, so a
+  rule that waited on it alone can open. A host that sends no `DeliveredAt` reads `delivered` as
+  false, which holds nothing back.
+  An engine from before `delivered` existed cannot evaluate a rule that names it, so the backend
+  gives Prelude `firing` in its place until the app says that it knows the state (`AlertStateWords`).
 - Timezone resolution order (where applicable): per-rule condition timezone → tenant
   timezone (`TenantTimeZoneId`, IANA id) → UTC.
 - **Which ids resolve** is itself normative, because it decides whether a rule fires at
@@ -1194,7 +1216,7 @@ still: it measures elapsed time against an anchor that a reading does not move.
 | `site_age`, `sensor_age`, `tracker_age` | site change, sensor start, tracker start or schedule |
 | `time_since_last_carb`, `time_since_last_bolus` | last treatment |
 | `time_since_last_fluid` | last fluid intake |
-| `alert_state` | the other alert's trigger or acknowledgement (`for_minutes`) |
+| `alert_state` | the other alert's trigger, delivery or acknowledgement (`for_minutes`) |
 | `pump_suspended`, `override_active`, `do_not_disturb`, `pump_state`, `state_span_active` | start of the span (`for_minutes`) |
 | `sensor_state` | the state's `since` (`for_minutes`) |
 
@@ -1926,7 +1948,7 @@ decide it. The rule editor shows the same split, from the same reading of the tr
 /api/v4/alert-rules/forecast-use`). The sweep resolves the notice once the setting is set, the missing
 setting changes (and sends the new one), the rule no longer reads `predicted`, the forecast service is
 no longer registered, or the rule is no longer enabled. Too few readings, or any refusal that is not a
-setting, sends nothing. While that notice stands, a hold whose only held fact is `predictions` is not
+setting, sends nothing. While that notice stands and owes no dispatch, a hold whose only held fact is `predictions` is not
 sent the held notice, which would name the same cause again; the hold, and the close of an open alert
 at the bound, go on as for any hold. Once the notice is taken back, a hold that goes on is sent the
 held notice as any other is. A public share is not told the setting: the therapy settings are in no
@@ -1944,9 +1966,9 @@ overrun: the state got an end, or a later one started. While it stands and owes 
 fact is `state_spans` is not sent the `held` notice, as for the forecast above, nor is one that waits for
 both causes while both notices stand. A hold that closes an open alert is always sent `held_closed`.
 
-An `open_state` notice that a Do Not Disturb scope covers stays owed: each sweep asks the gate again, and
-sends the notice once no scope covers it, if it still stands then. Any other notice about a rule that a
-scope covers is recorded and not sent later.
+A notice about a rule that a Do Not Disturb scope covers stays owed, whatever its kind: each sweep asks the
+gate again, and sends the notice on all its channels once no scope covers it. One that is taken back before
+that is never sent.
 
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
@@ -2746,9 +2768,13 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   has never had a reading: live opens a `signal_loss` rule one timeout after it was enabled,
   and replay never fires it.
 - **Active alerts.** One map for the whole call replaces each tick context's
-  `ActiveAlerts`, and a tick's `ActiveAlertsUnknown` is not read. A rule enters it as `ActiveAlertSnapshot("firing", instant, null)` when an
+  `ActiveAlerts`, and a tick's `ActiveAlertsUnknown` is not read. A rule enters it as `ActiveAlertSnapshot("firing", instant)` when an
   excursion opens and leaves it when the excursion closes, by hysteresis or auto-resolve, so a
-  parent's change is visible to rules later in the order at the same instant. The open set of
+  parent's change is visible to rules later in the order at the same instant. It is delivered at
+  that instant when its opening is `fired`, unless the host names the rule in
+  `undelivered_rule_ids`: the backend names each rule whose opening goes to no channel outside the
+  app, by the channels it has now. An opening that is `suppressed_by_dnd` or `superseded` is never
+  delivered in a replay, which reports no later send. The open set of
   §6.5.6 follows the same openings and closes, with the relation read from each rule's
   `supersedes` and its `severity`. An excursion whose opening was `suppressed_by_dnd` is muted
   until it closes, since replay reports neither a re-notification nor the end of Do Not Disturb (§7)
@@ -2802,7 +2828,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   and a repeat is delivery, not a change in what the rule found.
 - **Delivery.** Channels, retries, escalation and info auto-ack: replay reports that an excursion
   opened, not who was told or how. It knows no channel's state then, so a rule whose channels did not
-  work silences others in a replay (§6.5.6).
+  work silences others in a replay (§6.5.6) and counts as `delivered` to `alert_state`.
 - **Manual and rule-disabled closes** (§6.2). The only force-close replay makes is auto-resolve.
 - **Scheduled Do Not Disturb.** A schedule keeps no history, so only Do Not Disturb windows
   suppress, as received by the tick.
@@ -2855,6 +2881,11 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
   instant its `for_minutes` is met, with the facts of the last tick. With 24 hours, or a time that ends
   before the next tick, an open exercise or connection problem is still active there, so replay shows an
   opening that the backend, which reads the span again, never makes (§3).
+- **The server's own forecast.** At a tick it reads the readings dated by the tick, among them any
+  stored after it, and ages one stored after the tick from its own time. So where a source delivers
+  late, replay can forecast from a reading live did not have yet, or have no forecast for some
+  minutes where live had one, and through an outage that a catch-up filled later it shows
+  forecasts live did not make.
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,
   among them any stored after the reading's arrival; live derives it from those stored by then.
   This moves `rate_of_change` and `trend` only where uploads interleave out of order.

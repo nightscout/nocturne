@@ -44,7 +44,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     /// <summary>
     /// Get treatments with V3 API features including pagination, field selection, and advanced filtering.
-    /// Honors the <c>if-none-match</c> and <c>if-modified-since</c> query parameters, returning 304 when nothing changed.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -53,17 +52,14 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// </returns>
     /// <remarks>
     /// Supports the full V3 query parameter set including <see cref="V3FilterCriteria"/>-based filtering.
-    /// The if-none-match and if-modified-since query parameters return 304 when data has not changed; the headers are not read.
     /// </remarks>
     /// <response code="200">V3 collection of treatments.</response>
-    /// <response code="304">Not modified.</response>
     /// <response code="400">Invalid request parameters.</response>
     /// <response code="500">Internal server error.</response>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/treatments")]
     [ProducesResponseType(typeof(V3CollectionResponse<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
-    [ProducesResponseType(304)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.TreatmentsRead)]
     [ErrorEnvelope]
@@ -90,14 +86,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         );
 
         var treatmentsList = treatments.ToList();
-
-        // Check for conditional requests (304 Not Modified)
-        var lastModified = GetLastModified(treatmentsList);
-
-        if (ShouldReturn304(lastModified, parameters))
-        {
-            return this.NotModified();
-        }
 
         _logger.LogDebug(
             "Successfully returned {Count} treatments with V3 format",
@@ -571,21 +559,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     private ActionResult TreatmentRefused(string reason) =>
         CreateV3ErrorResponse(400, reason);
-
-    private DateTimeOffset GetLastModified(List<Treatment> treatments)
-    {
-        if (treatments.Count == 0)
-            return DateTimeOffset.UtcNow;
-
-        // Use the most recent treatment's created_at as last modified
-        var latestCreatedAt = treatments
-            .Select(t => UploaderTimestamp.ParseUtcDateTime(t.CreatedAt))
-            .OfType<DateTime>()
-            .DefaultIfEmpty(DateTime.UtcNow)
-            .Max();
-
-        return new DateTimeOffset(latestCreatedAt, TimeSpan.Zero);
-    }
 
     #endregion
 }
