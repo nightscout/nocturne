@@ -4378,13 +4378,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("button_color");
 
-                    b.Property<string>("ClaimMappingsJson")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("jsonb")
-                        .HasDefaultValue("{}")
-                        .HasColumnName("claim_mappings");
-
                     b.Property<string>("ClientId")
                         .IsRequired()
                         .HasMaxLength(255)
