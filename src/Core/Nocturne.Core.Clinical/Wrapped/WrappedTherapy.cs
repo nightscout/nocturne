@@ -6,7 +6,8 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Core.Clinical.Wrapped;
 
 /// <summary>Steps a step record counted, at its instant.</summary>
-public readonly record struct WrappedStepSample(long Mills, double Steps);
+/// <param name="IsDayTotal">Whether the instant only names the day the steps are of (<see cref="DailyStepTotals"/>).</param>
+public readonly record struct WrappedStepSample(long Mills, double Steps, bool IsDayTotal = false);
 
 /// <summary>The records the therapy and meal facts of a year in review are computed from, over <c>[From, To)</c>.</summary>
 public sealed record WrappedTherapyInputs
@@ -52,7 +53,7 @@ public sealed record WrappedTherapyInputs
     /// </summary>
     public IReadOnlyList<DeviceEvent> DeviceEvents { get; init; } = [];
 
-    /// <summary>Step records (<see cref="WrappedTherapyRecords.StepOf"/>).</summary>
+    /// <summary>Step records (<see cref="WrappedTherapyRecords.StepsOf"/>).</summary>
     public IReadOnlyList<WrappedStepSample> Steps { get; init; } = [];
 }
 
@@ -66,11 +67,16 @@ public static class WrappedTherapyRecords
     public static CarbEvent CarbOf(CarbIntake carbs) => new(carbs.Mills, carbs.Carbs, carbs.CorrelationId);
 
     /// <summary>
-    /// A step record with steps, or null for one with none or one that may be a running counter, which the steps report
-    /// leaves out (<see cref="StepCount.IsPossibleRunningTotal"/>).
+    /// The step records with steps, without those that may be a running counter, which the steps report leaves out
+    /// (<see cref="StepCount.IsPossibleRunningTotal"/>).
     /// </summary>
-    public static WrappedStepSample? StepOf(StepCount record) =>
-        record.Metric > 0 && !record.IsPossibleRunningTotal() ? new WrappedStepSample(record.Mills, record.Metric) : null;
+    public static IEnumerable<WrappedStepSample> StepsOf(IReadOnlyCollection<StepCount> records, TimeZoneInfo zone)
+    {
+        var dayTotals = DailyStepTotals.Of(records, zone);
+        return records
+            .Where(r => r.Metric > 0 && !r.IsPossibleRunningTotal())
+            .Select(r => new WrappedStepSample(r.Mills, r.Metric, dayTotals.Contains(r)));
+    }
 }
 
 /// <summary>Every therapy and meal fact of a year in review; null where the person does not qualify.</summary>

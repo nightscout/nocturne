@@ -146,6 +146,30 @@ public class WrappedDataReaderTests
     }
 
     [Fact]
+    public async Task ADayTotalOfStepsIsKeptAndSaysItHasNoTime()
+    {
+        var harness = new Harness();
+        harness.Steps
+            .Setup(s => s.GetStepCountsByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new StepCount { Timestamp = From, Metric = 9_000 },
+                new StepCount { Timestamp = From.AddDays(1), Metric = 40 },
+                new StepCount { Timestamp = From.AddDays(1).AddHours(9), Metric = 700 },
+                new StepCount { Timestamp = From.AddDays(2), Metric = 0 },
+                new StepCount
+                {
+                    Timestamp = From.AddDays(3), Metric = 9_999,
+                    Source = StepCount.PossibleRunningTotalFlag, Type = StepCount.XDripStepsTotalType,
+                },
+            ]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.StepCountRead));
+
+        sources.Steps!.Select(s => (s.Steps, s.IsDayTotal)).Should().Equal((9_000, true), (40, false), (700, false));
+    }
+
+    [Fact]
     public async Task TheKitReadAsksForTheSensorAndSiteRenewalsOnly()
     {
         var harness = new Harness();

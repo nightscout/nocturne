@@ -90,6 +90,21 @@ public class MealHabitsDatasetTests
     }
 
     [Fact]
+    public async Task Days_with_only_a_total_at_midnight_give_no_walk_answer()
+    {
+        var year = new Year();
+        var today = new DateTimeOffset(Now.UtcDateTime.Date, TimeSpan.Zero);
+        year.Harness.WithCarbs([.. Enumerable.Range(0, 3).Select(k => (today.AddDays(-k).AddMinutes(-30), 40.0))]);
+        year.Steps.Setup(s => s.GetStepCountsByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. Enumerable.Range(0, 6).Select(k => new StepCount { Timestamp = today.AddDays(-k).UtcDateTime, Metric = 9_000 })]);
+
+        var (output, _) = await year.RunAsync(Scope.TreatmentsRead, Scope.GlucoseRead, Scope.StepCountRead);
+
+        output.Rows.Single()["meals"].Should().Be(3.0);
+        output.Rows.Single()[MealHabitsDataset.WalkField].Should().BeNull();
+    }
+
+    [Fact]
     public async Task The_steady_range_in_the_summary_is_written_in_the_tenants_unit()
     {
         var scopes = new[] { Scope.TreatmentsRead, Scope.GlucoseRead, Scope.StepCountRead };

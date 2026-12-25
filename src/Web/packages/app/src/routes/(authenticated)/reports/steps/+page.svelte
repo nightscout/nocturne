@@ -20,6 +20,8 @@
   const { resource: actogramResource } = report;
 
   const dayTotals = $derived(actogramResource.current?.stepDayTotals ?? {});
+  const untimedDays = $derived(new Set(actogramResource.current?.daysWithUntimedSteps ?? []));
+  const showUntimedKey = $derived(report.days.some((day) => untimedDays.has(day.date)));
   const noZoneReason = $derived(actogramResource.current?.timeZoneUnavailableReason);
 
   // Step data as ActogramPoints
@@ -105,7 +107,10 @@
           <div class="text-right pr-2">
             <div class="text-xs text-muted-foreground">{formatActogramDay(day)}</div>
             <div class="text-xs font-medium tabular-nums" data-testid="day-total">
-              {formatNumber(dayTotals[day.date])}
+              {formatNumber(dayTotals[day.date])}{#if untimedDays.has(day.date)}<span
+                  data-testid="untimed-mark"
+                  aria-hidden="true">*</span
+                ><span class="sr-only">Day total, no times sent</span>{/if}
               <span class="text-muted-foreground font-normal @max-md/actogram:sr-only">steps</span>
             </div>
           </div>
@@ -134,6 +139,11 @@
           {/each}
         {/snippet}
       </Actogram>
+      {#if showUntimedKey}
+        <p class="mt-1 text-xs text-muted-foreground" data-testid="untimed-key">
+          <span aria-hidden="true">*</span> Day total, no times sent
+        </p>
+      {/if}
     </CardContent>
   </Card>
 </div>

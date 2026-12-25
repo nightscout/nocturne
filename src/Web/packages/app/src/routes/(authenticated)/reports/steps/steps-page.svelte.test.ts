@@ -100,6 +100,36 @@ describe("steps report", () => {
     }
   );
 
+  it("marks a day whose steps came as one total, and explains the mark", async () => {
+    const [first, second] = servedDays("2025-01-10", 2, CHATHAM_MINUTES);
+    hoisted.days = [first, second];
+    hoisted.current = {
+      range: { from: first.startMills, to: second.endMills - 1 },
+      stepCounts: [{ mills: second.startMills + 6 * 3_600_000, metric: 2000 }],
+      stepDayTotals: { [first.date]: 9000, [second.date]: 2000 },
+      daysWithUntimedSteps: [first.date],
+      glucoseData: [],
+    };
+    await render(StepsPage);
+
+    await expect
+      .element(page.getByTestId("untimed-key"))
+      .toMatchTextContent(/\*\s*Day total, no times sent/);
+    expect(rowOf(first.date).querySelector("[data-testid='day-total']")!.textContent).toMatch(
+      /9,000\*/
+    );
+    expect(rowOf(second.date).querySelector("[data-testid='untimed-mark']")).toBeNull();
+  });
+
+  it("has no mark and no key when every day has times", async () => {
+    respond();
+    await render(StepsPage);
+
+    await expect.element(page.getByTestId("day-total")).toBeInTheDocument();
+    await expect.element(page.getByTestId("untimed-mark")).not.toBeInTheDocument();
+    await expect.element(page.getByTestId("untimed-key")).not.toBeInTheDocument();
+  });
+
   describe("bar scale", () => {
     const days = servedDays("2025-01-10", 2, CHATHAM_MINUTES);
     const [first, second] = days;
