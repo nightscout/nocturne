@@ -747,6 +747,29 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     }
 
     /// <summary>
+    /// The pause a direct membership of <paramref name="subjectId"/> must start with: that of the membership it adds to
+    /// or replaces, or else the one a stop stands in for (<see cref="TeamSiteBlockEntity.PausedAt"/>), which passes to
+    /// the membership with what this unit commits. Null when they are not paused. The caller holds the site's team
+    /// access lock and the membership's lock.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository is not over a unit.</exception>
+    public async Task<MembershipPause?> TakeStandingPauseAsync(Guid tenantId, Guid subjectId, CancellationToken ct)
+    {
+        var db = (_unit ?? throw new InvalidOperationException(
+            "A pause passes to a membership in the commit that adds it, so it needs the caller's unit of work.")).Context;
+        if (await FindMemberAsync(tenantId, subjectId, ct) is { } member)
+            return member.Pause;
+
+        var stop = await db.TeamSiteBlocks.FirstOrDefaultAsync(
+            b => b.TenantId == tenantId && b.SubjectId == subjectId && b.PausedAt != null, ct);
+        if (stop is not { PausedAt: { } pausedAt })
+            return null;
+
+        stop.PausedAt = null;
+        return new MembershipPause(pausedAt, stop.CreatedBySubjectId);
+    }
+
+    /// <summary>
     /// Stages on this repository's unit that the membership is paused as <paramref name="pause"/> says, or resumed when
     /// it is null, with its audit row. The caller holds what <see cref="LockOwnerChangeAsync"/> takes, has read the
     /// member under it, and calls this only for a change: a membership that is already as asked writes no row.

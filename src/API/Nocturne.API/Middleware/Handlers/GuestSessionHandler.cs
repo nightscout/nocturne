@@ -10,7 +10,7 @@ namespace Nocturne.API.Middleware.Handlers;
 /// <summary>
 /// Authentication handler for guest session cookies. Validates an encrypted
 /// grant ID stored in the <c>nocturne-guest-session</c> cookie against
-/// <see cref="IGuestLinkService.ValidateSessionAsync"/>, via
+/// <see cref="IGuestLinkService.ReadSessionAsync"/>, via
 /// <see cref="GuestSessionCacheService"/> to avoid per-request database hits.
 /// The resolved grant's tenant must match the tenant resolved for the request.
 /// </summary>
@@ -100,11 +100,11 @@ public class GuestSessionHandler : IAuthHandler
             tenantAccessor.SetTenant(tenantCtx);
 
             var guestLinkService = scope.ServiceProvider.GetRequiredService<IGuestLinkService>();
-            session = await guestLinkService.ValidateSessionAsync(grantId);
+            (session, var paused) = await guestLinkService.ReadSessionAsync(grantId);
 
             // A code works once, so the guest could not come back after the resume without the cookie. Not cached
             // either, so the link works again at once on every instance of the API.
-            if (session is null && await guestLinkService.IsSessionPausedAsync(grantId))
+            if (paused)
                 return AuthResult.Failure(PausedSessionError);
 
             _sessionCache.Set(tenantCtx.TenantId, grantId, session);

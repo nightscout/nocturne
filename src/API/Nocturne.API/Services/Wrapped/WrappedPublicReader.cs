@@ -108,8 +108,7 @@ public sealed class WrappedPublicReader(
     private static IQueryable<WrappedLinkEntity> Open(NocturneDbContext db, DateTime now) =>
         db.WrappedLinks.AsNoTracking()
             .Where(l => l.RevokedAt == null && l.ExpiresAt > now)
-            .Where(MembershipLiveness.NotMadeByPausedMember<WrappedLinkEntity>(
-                db.TenantMembers, l => l.TenantId, l => l.CreatedBySubjectId));
+            .Where(db.NotMadeByPausedMember<WrappedLinkEntity>(l => l.TenantId, l => l.CreatedBySubjectId));
 
     private async Task<Route?> RouteAsync(string token, CancellationToken ct)
     {

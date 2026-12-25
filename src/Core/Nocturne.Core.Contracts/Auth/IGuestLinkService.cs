@@ -63,10 +63,11 @@ public interface IGuestLinkService
     Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the redeemed link <paramref name="grantId"/> reads nothing only because the access of the member who
-    /// made it is paused, so it works again when that is resumed.
+    /// <see cref="ValidateSessionAsync"/>, telling a link that is gone from one that works again when the access of the
+    /// member who made it is resumed. Both are told from one read of the pause, so a resume that commits meanwhile
+    /// cannot make a paused link look gone.
     /// </summary>
-    Task<bool> IsSessionPausedAsync(Guid grantId, CancellationToken ct = default);
+    Task<GuestSessionReading> ReadSessionAsync(Guid grantId, CancellationToken ct = default);
 
     Task<IReadOnlyList<GuestLinkInfo>> GetGuestLinksAsync(
         Guid dataOwnerSubjectId,
@@ -83,6 +84,9 @@ public interface IGuestLinkService
     /// </summary>
     Task<bool> HasRedeemableCodeAsync(CancellationToken ct = default);
 }
+
+/// <summary>What a redeemed guest link reads now, and, when that is nothing, whether only a pause stops it.</summary>
+public sealed record GuestSessionReading(GuestSessionInfo? Session, bool Paused);
 
 public record GuestLinkCreationResult(string Code, string FullUrl, GuestLinkInfo Info);
 

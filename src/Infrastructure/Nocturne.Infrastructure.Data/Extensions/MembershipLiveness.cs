@@ -81,14 +81,14 @@ public static class MembershipLiveness
     /// with no membership, or one that has ended, is not paused, so their link goes on to its own expiry.
     /// </summary>
     public static Expression<Func<T, bool>> MadeByPausedMember<T>(
-        IQueryable<TenantMemberEntity> members, Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid?>> maker) =>
-        OfMaker(PausedFor, members, tenant, maker);
+        this NocturneDbContext db, Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid?>> maker) =>
+        OfMaker(PausedFor, db.TenantMembers, tenant, maker);
 
     /// <summary>The negation of <see cref="MadeByPausedMember{T}"/>.</summary>
     public static Expression<Func<T, bool>> NotMadeByPausedMember<T>(
-        IQueryable<TenantMemberEntity> members, Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid?>> maker)
+        this NocturneDbContext db, Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid?>> maker)
     {
-        var paused = MadeByPausedMember(members, tenant, maker);
+        var paused = db.MadeByPausedMember(tenant, maker);
         return Expression.Lambda<Func<T, bool>>(Expression.Not(paused.Body), paused.Parameters);
     }
 

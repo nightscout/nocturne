@@ -238,6 +238,7 @@ public class DevAdminController : ControllerBase
                     LastUsedAt = m.LastUsedAt,
                     LastUsedIp = m.LastUsedIp,
                     LastUsedUserAgent = m.LastUsedUserAgent,
+                    PausedAt = m.PausedAt,
                 }).ToList(),
                 MemberRoles = memberRoles.Select(mr => new TenantMemberRoleEntityDto
                 {
@@ -510,6 +511,7 @@ public class DevAdminController : ControllerBase
                             LastUsedAt = m.LastUsedAt,
                             LastUsedIp = m.LastUsedIp,
                             LastUsedUserAgent = m.LastUsedUserAgent,
+                            PausedAt = m.PausedAt,
                         },
                         new MembershipGrant(
                             ts.MemberRoles.Where(mr => mr.TenantMemberId == m.Id).Select(mr => mr.TenantRoleId).ToList(),
@@ -953,6 +955,7 @@ public class DevAdminController : ControllerBase
                         LastUsedAt = m.LastUsedAt,
                         LastUsedIp = m.LastUsedIp,
                         LastUsedUserAgent = m.LastUsedUserAgent,
+                        PausedAt = m.PausedAt,
                     },
                     new MembershipGrant(
                         snapshot.MemberRoles.Where(mr => mr.TenantMemberId == m.Id).Select(mr => roleIds[mr.TenantRoleId]).ToList(),

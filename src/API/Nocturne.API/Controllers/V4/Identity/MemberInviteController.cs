@@ -24,8 +24,7 @@ namespace Nocturne.API.Controllers.V4.Identity;
 /// Invites to join the tenant, and the tenant's members. A caller can send, list and revoke
 /// invites, accept an invite, list members, change a member's roles or permissions, set a member's
 /// 24-hour history limit or the date their access ends, pause and resume a member's access, remove a member from the
-/// tenant, step
-/// themselves down to a more limited role, and list, change and stop the teams given access to the tenant.
+/// tenant, step themselves down to a more limited role, and list, change and stop the teams given access to the tenant.
 /// </summary>
 /// <seealso cref="IMemberInviteService"/>
 /// <seealso cref="ITenantService"/>

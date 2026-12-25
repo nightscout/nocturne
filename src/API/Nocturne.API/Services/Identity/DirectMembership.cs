@@ -79,7 +79,7 @@ public sealed class DirectMembership(
                 var member = await admit(writers, subject, token);
 
                 // Read before the ended membership it is on may go: a person who joins again stays paused.
-                if (await writers.Members.FindMemberAsync(tenantId, subjectId, token) is { Pause: { } pause })
+                if (await writers.Members.TakeStandingPauseAsync(tenantId, subjectId, token) is { } pause)
                     member = member with { Pause = pause };
 
                 var replaced = await ReplaceEndedAsync(writers, tenantId, subjectId, now, token)

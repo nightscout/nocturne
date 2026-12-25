@@ -75,7 +75,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// takes its staff member's row, the team's manager lock and the team access lock of every site in ascending
 /// tenant id, then syncs the member's team reasons there. The startup sync takes one subject's row, then one
 /// site's team access lock. A site's deletion takes only its team access lock, before it reads the site. A
-/// write that can change whether a subject owns a site, or whether an owner may be paused (a role change, a
+/// write that can change whether a subject owns a site, or whether a member may be paused (a role change, a
 /// step-down, a removal, an access end, a pause or resume, an invite accepted, a request or an access request approved, a member added by the platform)
 /// takes the subject's row, the owners lock and the team access lock, then syncs the subject's team
 /// reasons there. Adding a member takes the subject's row before the membership lock, and a caller

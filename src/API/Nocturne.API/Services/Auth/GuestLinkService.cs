@@ -200,20 +200,19 @@ public class GuestLinkService : IGuestLinkService
 
     /// <inheritdoc />
     public async Task<GuestSessionInfo?> ValidateSessionAsync(Guid grantId, CancellationToken ct = default) =>
-        await FindOpenSessionAsync(grantId, ct) is { } grant && !await _grants.IsMadeByPausedMemberAsync(grantId, ct)
-            ? ToSession(grant)
-            : null;
+        (await ReadSessionAsync(grantId, ct)).Session;
 
     /// <inheritdoc />
-    public async Task<bool> IsSessionPausedAsync(Guid grantId, CancellationToken ct = default) =>
-        await FindOpenSessionAsync(grantId, ct) is not null && await _grants.IsMadeByPausedMemberAsync(grantId, ct);
+    public async Task<GuestSessionReading> ReadSessionAsync(Guid grantId, CancellationToken ct = default)
+    {
+        if (await FindGuestAsync(_grants, grantId, ct) is not { IsRevoked: false, ExpiresAt: not null, ActivatedAt: not null } grant
+            || OAuthGrantState.IsExpiredAt(grant.ExpiresAt, Now()))
+            return new GuestSessionReading(null, Paused: false);
 
-    /// <summary>The guest link <paramref name="grantId"/> while it is redeemed, unrevoked and unexpired, whoever made it.</summary>
-    private async Task<OAuthGrantRecord?> FindOpenSessionAsync(Guid grantId, CancellationToken ct) =>
-        await FindGuestAsync(_grants, grantId, ct) is { IsRevoked: false, ExpiresAt: not null, ActivatedAt: not null } grant
-        && !OAuthGrantState.IsExpiredAt(grant.ExpiresAt, Now())
-            ? grant
-            : null;
+        return await _grants.IsMadeByPausedMemberAsync(grantId, ct)
+            ? new GuestSessionReading(null, Paused: true)
+            : new GuestSessionReading(ToSession(grant), Paused: false);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<GuestLinkInfo>> GetGuestLinksAsync(

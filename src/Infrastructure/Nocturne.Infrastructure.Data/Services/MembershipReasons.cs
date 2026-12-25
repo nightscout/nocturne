@@ -63,7 +63,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// <para>
 /// No change to a reason lifts a pause. A paused member whose last reason is a team's loses the row, and the pause
 /// with it, so their removal stores a stop in its place (<see cref="StopPausedStaffAsync"/>): the team that adds them
-/// again gives no access.
+/// again gives no access, and a direct membership that they join later starts paused.
 /// </para>
 /// </remarks>
 internal static class MembershipReasons
@@ -265,6 +265,7 @@ internal static class MembershipReasons
             TenantId = member.TenantId,
             SubjectId = member.SubjectId,
             CreatedBySubjectId = pausedBy,
+            PausedAt = member.PausedAt,
         });
         TeamAudit.StageStaffBlock(
             db, AuthAuditEventType.TeamStaffBlocked, member.TenantId, member.SubjectId, new MemberAccessSource(pausedBy));

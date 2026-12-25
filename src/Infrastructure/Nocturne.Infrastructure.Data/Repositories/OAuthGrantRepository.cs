@@ -339,10 +339,10 @@ public class OAuthGrantRepository : IOAuthGrantRepository
                           && g.ExpiresAt > now);
 
     private static Expression<Func<OAuthGrantEntity, bool>> MadeByPausedMember(NocturneDbContext db) =>
-        MembershipLiveness.MadeByPausedMember<OAuthGrantEntity>(db.TenantMembers, g => g.TenantId, g => g.CreatedBySubjectId);
+        db.MadeByPausedMember<OAuthGrantEntity>(g => g.TenantId, g => g.CreatedBySubjectId);
 
     private static Expression<Func<OAuthGrantEntity, bool>> NotMadeByPausedMember(NocturneDbContext db) =>
-        MembershipLiveness.NotMadeByPausedMember<OAuthGrantEntity>(db.TenantMembers, g => g.TenantId, g => g.CreatedBySubjectId);
+        db.NotMadeByPausedMember<OAuthGrantEntity>(g => g.TenantId, g => g.CreatedBySubjectId);
 
     /// <inheritdoc/>
     public virtual async Task<bool> IsGuestCodePausedAsync(string codeHash, DateTime now, CancellationToken ct)
@@ -430,7 +430,8 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     public virtual Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CredentialMaker maker, CancellationToken ct) =>
         InsertMadeAsync(
             maker, credential.ExpiresAt,
-            (db, end, token) => AdoptAsync(db, credential with { CreatedBySubjectId = maker.SubjectId, ExpiresAt = end }, token), ct);
+            (db, end, token) => AdoptAsync(db, credential with { CreatedBySubjectId = maker.SubjectId, ExpiresAt = end }, token), ct,
+            forImport: true);
 
     /// <summary>
     /// Runs <paramref name="insert"/> with the earlier of <paramref name="expiresAt"/> and the maker's end re-read
@@ -439,13 +440,13 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     /// </summary>
     private async Task<Guid> InsertMadeAsync(
         CredentialMaker maker, DateTime? expiresAt,
-        Func<NocturneDbContext, DateTime?, CancellationToken, Task<Guid>> insert, CancellationToken ct)
+        Func<NocturneDbContext, DateTime?, CancellationToken, Task<Guid>> insert, CancellationToken ct, bool forImport = false)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         async Task<Guid> Work(CancellationToken token)
         {
-            var locked = await MemberCreations.LockMakerAsync(db, maker, token);
+            var locked = await MemberCreations.LockMakerAsync(db, maker, forImport, token);
             return await insert(db, TimeBounds.Earlier(expiresAt, locked.AccessEndsAt), token);
         }
 
