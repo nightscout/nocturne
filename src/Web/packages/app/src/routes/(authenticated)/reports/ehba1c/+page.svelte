@@ -1,4 +1,7 @@
 <script lang="ts">
+  import type { SensorRangeShare } from "#lib/api/index.js";
+  import { estimated } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { onMount, tick } from "svelte";
   import { MediaQuery, SvelteMap } from "svelte/reactivity";
   import { LineChart, Tooltip } from "layerchart";
@@ -57,6 +60,7 @@
     estimatedA1cPercent: number;
     a1cDisplay?: A1cDisplayValue;
     weightedAverageGlucoseMgdl: number;
+    outsideSensorRange?: SensorRangeShare;
     readingCount: number;
     daysWithData: number;
   };
@@ -129,6 +133,7 @@
         estimatedA1cPercent: point.estimatedA1cPercent ?? 0,
         a1cDisplay: point.a1cDisplay,
         weightedAverageGlucoseMgdl: point.weightedAverageGlucoseMgdl ?? 0,
+        outsideSensorRange: point.outsideSensorRange,
         readingCount: point.readingCount ?? 0,
         daysWithData: point.daysWithData ?? 0,
       });
@@ -494,6 +499,7 @@
               ({formatLongDate(extremes.lowest.date)})
             </div>
           </div>
+          <SensorRangeNote share={latest.outsideSensorRange} ofReadings />
         {/if}
 
         <div class="h-[320px] w-full @md:h-[400px]" data-testid="ehba1c-chart">
@@ -554,7 +560,7 @@
                           <span>{a1cLabel(true)}</span>
                         </span>
                         <span class="font-mono font-medium tabular-nums">
-                          {formatA1c(eHbA1cPoint.a1cDisplay)}
+                          {estimated(formatA1c(eHbA1cPoint.a1cDisplay), !!eHbA1cPoint.outsideSensorRange)}
                         </span>
                       </div>
                     {/if}

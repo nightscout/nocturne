@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -102,6 +104,7 @@
       </Card.Root>
     {:else}
       <HourlyGlance {report} />
+      <SensorRangeNote share={report.outsideSensorRange} />
 
       <Card.Root>
         <Card.Header>
@@ -157,6 +160,7 @@
               <Table.Body>
                 {#each hours as hour (hour.hour)}
                   {@const hasData = (hour.count ?? 0) > 0}
+                  {@const sides = hour.percentiles?.outsideSensorRange}
                   <Table.Row>
                     <Table.Cell class="whitespace-nowrap">
                       <span class="tabular-nums">{hourSpan(hour.hour ?? 0)}</span>
@@ -177,10 +181,17 @@
                         {percent(hour.aboveRange, 1)}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums">
-                        {bgText(hour.median ?? 0)}
+                        {shownGlucose(hour.median ?? 0, sides?.p50)}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums whitespace-nowrap">
-                        {bgEdges(hour.percentiles?.p25 ?? 0, hour.percentiles?.p75 ?? 0)}
+                        {#if sides?.p25 || sides?.p75}
+                          {shownGlucose(hour.percentiles?.p25 ?? 0, sides.p25)}–{shownGlucose(
+                            hour.percentiles?.p75 ?? 0,
+                            sides.p75
+                          )}
+                        {:else}
+                          {bgEdges(hour.percentiles?.p25 ?? 0, hour.percentiles?.p75 ?? 0)}
+                        {/if}
                       </Table.Cell>
                     {:else}
                       <Table.Cell colspan={5} variant="muted" class="text-center">

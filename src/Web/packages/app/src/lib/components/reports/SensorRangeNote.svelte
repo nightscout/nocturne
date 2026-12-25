@@ -6,10 +6,12 @@
   interface Props {
     /** How much of the time the sensor showed LOW or HIGH, as the API gives it with the figures. */
     share: SensorRangeShare | null | undefined;
+    /** The share is one of the readings, not of the time. */
+    ofReadings?: boolean;
     class?: string;
   }
 
-  let { share, class: className }: Props = $props();
+  let { share, ofReadings = false, class: className }: Props = $props();
 
   const below = $derived(share?.belowPercent ?? 0);
   const above = $derived(share?.abovePercent ?? 0);
@@ -19,14 +21,16 @@
     percent < 0.1 ? `<${onePlacePercent(0.1)}` : onePlacePercent(percent);
 </script>
 
+{#snippet whole()}{#if ofReadings}readings{:else}time{/if}{/snippet}
+
 {#if below > 0 || above > 0}
   <p class={cn("m-0 text-xs text-muted-foreground", className)} data-testid="sensor-range-note">
     {#if below > 0 && above > 0}
-      The sensor showed LOW for {shareText(below)} and HIGH for {shareText(above)} of the time.
+      The sensor showed LOW for {shareText(below)} and HIGH for {shareText(above)} of the {@render whole()}.
     {:else if below > 0}
-      The sensor showed LOW for {shareText(below)} of the time.
+      The sensor showed LOW for {shareText(below)} of the {@render whole()}.
     {:else}
-      The sensor showed HIGH for {shareText(above)} of the time.
+      The sensor showed HIGH for {shareText(above)} of the {@render whole()}.
     {/if}
     Figures from these readings, such as the average, are estimates.
   </p>

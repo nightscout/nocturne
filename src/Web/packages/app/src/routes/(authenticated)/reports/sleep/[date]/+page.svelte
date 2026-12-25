@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { SleepScoreSource } from "#lib/api/index.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
@@ -168,6 +169,7 @@
               Mean {bgText(report.overnightTir?.meanBg ?? 0)}
               {bgLabel()}
             </p>
+            <SensorRangeNote share={report.overnightTir?.outsideSensorRange} class="text-center" />
           {:else}
             <p class="text-sm text-muted-foreground">No CGM data overlapped this session</p>
           {/if}

@@ -1,4 +1,4 @@
-import type { DailySummaryDay } from "#lib/api/index.js";
+import type { DailySummaryDay, SensorRangeShare } from "#lib/api/index.js";
 
 /** One day cell of the year-overview heatmap, as the page derives it. */
 export interface YearCalendarDatum {
@@ -7,6 +7,8 @@ export interface YearCalendarDatum {
   totalCount: number;
   filteredCount: number;
   averageGlucoseMgdl: number | null;
+  /** How much of the day the sensor showed LOW or HIGH, which makes the average an estimate. */
+  outsideSensorRange?: SensorRangeShare;
   totalBolusUnits: number | null;
   totalBasalUnits: number | null;
   basalScheduleMissingHours: number;

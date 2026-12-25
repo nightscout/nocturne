@@ -21,6 +21,7 @@
     type ComparisonFigureText,
     type ReportPanel,
     type ReportRow,
+    wordOf,
   } from "./types.js";
 
   interface Props {
@@ -94,6 +95,11 @@
     return found;
   });
 
+  function word(row: ReportRow, side: "a" | "b"): string | null {
+    const field = panel.fields.find((f) => f.name === side);
+    return field ? wordOf(row, field) : null;
+  }
+
   function rowProps(row: ReportRow) {
     const unit = text(row, "unit");
     const a = num(row, "a");
@@ -113,8 +119,8 @@
     const own = figureText?.({ metric: text(row, "metric"), unit, a, b, delta });
     return {
       label: text(row, "label"),
-      aText: a === null ? emptyText : (own?.a ?? withUnit(a, unit)),
-      bText: b === null ? emptyText : (own?.b ?? withUnit(b, unit)),
+      aText: a === null ? emptyText : (word(row, "a") ?? own?.a ?? withUnit(a, unit)),
+      bText: b === null ? emptyText : (word(row, "b") ?? own?.b ?? withUnit(b, unit)),
       deltaText: delta === null ? deltaText : (own?.delta ?? deltaText),
       verdict,
       ...comparisonBar(change ?? 0, row.direction !== "up" && row.direction !== "down"),

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { AreaChart, Tooltip } from "layerchart";
   import { curveStepAfter } from "d3-shape";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -246,31 +247,31 @@
               <Tooltip.List>
                 <Tooltip.Item
                   label="P90"
-                  value={formatValue(d.percentiles?.p90)}
+                  value={d.sides?.p90 ? shownGlucose(0, d.sides.p90) : formatValue(d.percentiles?.p90)}
                   color={BAND_OUTER}
                   valueAlign="right"
                 />
                 <Tooltip.Item
                   label="P75"
-                  value={formatValue(d.percentiles?.p75)}
+                  value={d.sides?.p75 ? shownGlucose(0, d.sides.p75) : formatValue(d.percentiles?.p75)}
                   color={BAND_INNER}
                   valueAlign="right"
                 />
                 <Tooltip.Item
                   label="Median"
-                  value={formatValue(d.median)}
+                  value={d.sides?.p50 ? shownGlucose(0, d.sides.p50) : formatValue(d.median)}
                   color={MEDIAN_COLOR}
                   valueAlign="right"
                 />
                 <Tooltip.Item
                   label="P25"
-                  value={formatValue(d.percentiles?.p25)}
+                  value={d.sides?.p25 ? shownGlucose(0, d.sides.p25) : formatValue(d.percentiles?.p25)}
                   color={BAND_INNER}
                   valueAlign="right"
                 />
                 <Tooltip.Item
                   label="P10"
-                  value={formatValue(d.percentiles?.p10)}
+                  value={d.sides?.p10 ? shownGlucose(0, d.sides.p10) : formatValue(d.percentiles?.p10)}
                   color={BAND_OUTER}
                   valueAlign="right"
                 />
