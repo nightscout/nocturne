@@ -2,7 +2,7 @@ name: Compose bundle on Podman
 
 on:
   push:
-    branches: [main, sweep/install-docs]
+    branches: [main]
     paths: &bundle-paths
       - "deploy/docker-compose/**"
       - "scripts/test-podman-compose.sh"
