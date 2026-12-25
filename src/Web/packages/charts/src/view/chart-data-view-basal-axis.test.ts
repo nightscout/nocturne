@@ -38,14 +38,17 @@ describe("the chart view's axis limits", () => {
 });
 
 describe("the chart view's settings an unknown IOB lacked", () => {
-  it.each([[[MissingTherapySetting.InsulinActionTime]], [[]]])("are the server's, %j", (iobMissingSettings) => {
-    const view = createStaticChartView({
-      data: transformChartData({ ...limits, iobMissingSettings }),
-      range,
-    });
+  it.each([[[MissingTherapySetting.InsulinActionTime]], [[]]])(
+    "are the server's, %j",
+    (iobMissingSettings) => {
+      const view = createStaticChartView({
+        data: transformChartData({ ...limits, iobMissingSettings }),
+        range,
+      });
 
-    expect(view.iobMissingSettings).toEqual(iobMissingSettings);
-  });
+      expect(view.iobMissingSettings).toEqual(iobMissingSettings);
+    }
+  );
 
   it("are not claimed before the server answers", () => {
     const view = createChartDataView({ serverChartData: null } as unknown as ChartDataViewSource);
