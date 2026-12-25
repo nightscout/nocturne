@@ -327,6 +327,6 @@ public class RelaySignInTests : IAsyncLifetime
     }
 
     private OidcProviderRecord Row(Guid id, string type) => new(
-        id, "Nocturne Relay", type, null, _rig.SignIn.Issuer, "client", null, null, null, ["openid"], "{}", [],
+        id, "Nocturne Relay", type, null, _rig.SignIn.Issuer, "client", null, null, null, ["openid"], [],
         true, 0, null, null, DateTime.UtcNow, DateTime.UtcNow);
 }
