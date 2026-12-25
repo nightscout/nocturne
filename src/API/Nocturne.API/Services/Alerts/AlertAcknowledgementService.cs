@@ -87,6 +87,35 @@ internal sealed class AlertAcknowledgementService(
         Guid tenantId, string acknowledgedBy, AcknowledgementOrigin? origin, CancellationToken ct)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
+        var written = await db.ExecuteInTransactionJudgedByCommitAsync(
+            token => WriteAcknowledgeAllAsync(db, tenantId, acknowledgedBy, origin, token),
+            standsWithoutCheck: w => w.Acknowledged.Count == 0,
+            ct: ct);
+        if (written.Answered.Count == 0)
+            return [];
+
+        if (written.Acknowledged.Count > 0)
+        {
+            await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
+            await BroadcastAcknowledgedAsync(tenantId, written.Acknowledged, acknowledgedBy, written.At);
+        }
+
+        await alarmRelay.ClearIfQuietAsync(written.Answered, ct);
+
+        logger.LogInformation(
+            "Acknowledged {ExcursionCount} excursions and {InstanceCount} instances for tenant {TenantId} by {AcknowledgedBy}",
+            written.Answered.Count, written.InstanceCount, tenantId, acknowledgedBy);
+
+        return [.. written.Answered];
+    }
+
+    private sealed record AcknowledgeAllWrite(
+        HashSet<Guid> Answered, List<AlertExcursionEntity> Acknowledged, int InstanceCount, DateTime At);
+
+    private async Task<AcknowledgeAllWrite> WriteAcknowledgeAllAsync(
+        NocturneDbContext db, Guid tenantId, string acknowledgedBy, AcknowledgementOrigin? origin, CancellationToken ct)
+    {
+        await HoldOpenExcursionsAsync(db, tenantId, excursionId: null, ct);
         var now = timeProvider.GetUtcNow().UtcDateTime;
 
         // EndedAt > now matches the active-intents snapshot filter: a device_action test fire
@@ -96,7 +125,7 @@ internal sealed class AlertAcknowledgementService(
             .Where(e => e.TenantId == tenantId)
             .NotEndedBy(e => e.EndedAt, now)
             .ToListAsync(ct);
-        var reopened = await ReopenedSinceAsync(db, [.. active.Select(e => e.Id)], origin, ct);
+        var reopened = await ReopenedSinceAsync(db, active, origin, now, ct);
         var excursions = active
             .Where(e => origin?.GivenBefore(e.StartedAt) != true && !reopened.Contains(e.Id))
             .ToList();
@@ -106,7 +135,7 @@ internal sealed class AlertAcknowledgementService(
             logger.LogDebug(
                 "No active excursions to acknowledge for tenant {TenantId}; {LaterCount} opened, or were reopened by a gap, after the acknowledgement was given",
                 tenantId, active.Count);
-            return [];
+            return new AcknowledgeAllWrite([], [], 0, now);
         }
 
         var excursionIds = excursions.Select(e => e.Id).ToHashSet();
@@ -129,20 +158,27 @@ internal sealed class AlertAcknowledgementService(
         }
 
         await db.SaveChangesAsync(ct);
+        return new AcknowledgeAllWrite(excursionIds, newlyAcknowledged, instances.Count, now);
+    }
 
-        if (newlyAcknowledged.Count > 0)
-        {
-            await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
-            await BroadcastAcknowledgedAsync(tenantId, newlyAcknowledged, acknowledgedBy, now);
-        }
-
-        await alarmRelay.ClearIfQuietAsync(excursionIds, ct);
-
-        logger.LogInformation(
-            "Acknowledged {ExcursionCount} excursions and {InstanceCount} instances for tenant {TenantId} by {AcknowledgedBy}",
-            excursions.Count, instances.Count, tenantId, acknowledgedBy);
-
-        return [.. excursionIds];
+    /// <summary>
+    /// Holds the rows of the tenant's open excursions, or of the one named, to the commit, as an UPDATE of them does. An
+    /// evaluation that ends their answers after a gap writes the same rows, so an answer is judged and written
+    /// wholly before that end or wholly after it.
+    /// </summary>
+    private async Task HoldOpenExcursionsAsync(NocturneDbContext db, Guid tenantId, Guid? excursionId, CancellationToken ct)
+    {
+        if (!db.Database.IsNpgsql())
+            return;
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM alert_excursions
+            WHERE tenant_id = {tenantId} AND ({excursionId}::uuid IS NULL OR id = {excursionId})
+              AND (ended_at IS NULL OR ended_at > {now})
+            ORDER BY id
+            FOR NO KEY UPDATE
+            """, ct);
     }
 
     /// <inheritdoc/>
@@ -156,7 +192,59 @@ internal sealed class AlertAcknowledgementService(
         AcknowledgementOrigin? origin = null)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
+        var forEveryone = await AcknowledgesForEveryoneAsync(db.TenantId, caller, ct);
+        var written = await db.ExecuteInTransactionJudgedByCommitAsync(
+            token => WriteAnswerAsync(db, tenantId, excursionId, acknowledgedBy, caller, forEveryone, origin, token),
+            standsWithoutCheck: w => !w.Saved,
+            ct: ct);
+
+        if (written is { Outcome: AlertAcknowledgementOutcome.Muted, Excursion: { } muted })
+        {
+            await AnnounceMuteAsync(muted, caller.SubjectId!.Value);
+            return AlertAcknowledgementOutcome.Muted;
+        }
+
+        if (written is not { Saved: true, Excursion: { } excursion })
+            return written.Outcome;
+
+        await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
+
+        await alarmRelay.ClearIfQuietAsync([excursionId], ct);
+
+        if (broadcast)
+        {
+            await BroadcastAcknowledgedAsync(excursion.TenantId, [excursion], acknowledgedBy, written.At);
+        }
+
+        logger.LogInformation(
+            "Acknowledged excursion {ExcursionId} ({InstanceCount} instances) by {AcknowledgedBy}",
+            excursionId, written.InstanceCount, acknowledgedBy);
+
+        return AlertAcknowledgementOutcome.Acknowledged;
+    }
+
+    /// <param name="Outcome">What the answer did.</param>
+    /// <param name="Excursion">The excursion it answered; null for one that is not open.</param>
+    /// <param name="Saved">Whether it wrote anything: not for an alert that was answered already, or needs a new answer.</param>
+    /// <param name="InstanceCount">How many instances an acknowledgement silenced.</param>
+    /// <param name="At">When it was written.</param>
+    private sealed record AnswerWrite(
+        AlertAcknowledgementOutcome Outcome, AlertExcursionEntity? Excursion, bool Saved, int InstanceCount, DateTime At);
+
+    private async Task<AnswerWrite> WriteAnswerAsync(
+        NocturneDbContext db,
+        Guid tenantId,
+        Guid excursionId,
+        string acknowledgedBy,
+        AlertAcknowledgementAuthority caller,
+        bool forEveryone,
+        AcknowledgementOrigin? origin,
+        CancellationToken ct)
+    {
+        await HoldOpenExcursionsAsync(db, tenantId, excursionId, ct);
         var now = timeProvider.GetUtcNow().UtcDateTime;
+        AnswerWrite Unchanged(AlertAcknowledgementOutcome outcome, AlertExcursionEntity? of = null) =>
+            new(outcome, of, Saved: false, InstanceCount: 0, now);
 
         // Tenant filter is implicit via db.TenantId; the explicit TenantId == tenantId clause is
         // defence-in-depth so a passed tenantId of Guid.Empty (never matches a real row) cannot
@@ -171,25 +259,32 @@ internal sealed class AlertAcknowledgementService(
         if (excursion is null)
         {
             logger.LogDebug("Excursion {ExcursionId} not found or already closed; nothing to acknowledge", excursionId);
-            return AlertAcknowledgementOutcome.Closed;
+            return Unchanged(AlertAcknowledgementOutcome.Closed);
         }
 
         if (excursion.AcknowledgedAt is not null)
         {
-            return AlertAcknowledgementOutcome.Acknowledged;
+            return Unchanged(AlertAcknowledgementOutcome.Acknowledged);
         }
 
-        if (!await AcknowledgesForEveryoneAsync(db.TenantId, caller, ct))
+        if (!forEveryone)
         {
             if (caller.SubjectId is not { } subjectId)
                 throw new InvalidOperationException(
                     "An acknowledgement without alerts.readwrite needs a subject to mute for.");
 
-            return await MuteAsync(db, excursion, subjectId, origin, now, ct);
+            if (await db.AlertExcursionMutes.AnyAsync(
+                    m => m.AlertExcursionId == excursion.Id && m.SubjectId == subjectId, ct))
+                return Unchanged(AlertAcknowledgementOutcome.Muted, excursion);
+            if ((await ReopenedSinceAsync(db, [excursion], origin, now, ct)).Count > 0)
+                return Unchanged(AlertAcknowledgementOutcome.SentAgain);
+
+            await SaveMuteAsync(db, excursion, subjectId, origin, now, ct);
+            return new AnswerWrite(AlertAcknowledgementOutcome.Muted, excursion, Saved: true, InstanceCount: 0, now);
         }
 
-        if ((await ReopenedSinceAsync(db, [excursionId], origin, ct)).Count > 0)
-            return AlertAcknowledgementOutcome.SentAgain;
+        if ((await ReopenedSinceAsync(db, [excursion], origin, now, ct)).Count > 0)
+            return Unchanged(AlertAcknowledgementOutcome.SentAgain);
 
         var instances = await db.AlertInstances
             .OfCondition(includeTest: true)
@@ -209,23 +304,10 @@ internal sealed class AlertAcknowledgementService(
         {
             // A concurrent acknowledgement won; its columns and its event stand.
             logger.LogDebug(ex, "Excursion {ExcursionId} was acknowledged by a concurrent request", excursionId);
-            return AlertAcknowledgementOutcome.Acknowledged;
+            return Unchanged(AlertAcknowledgementOutcome.Acknowledged);
         }
 
-        await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
-
-        await alarmRelay.ClearIfQuietAsync([excursionId], ct);
-
-        if (broadcast)
-        {
-            await BroadcastAcknowledgedAsync(excursion.TenantId, [excursion], acknowledgedBy, now);
-        }
-
-        logger.LogInformation(
-            "Acknowledged excursion {ExcursionId} ({InstanceCount} instances) by {AcknowledgedBy}",
-            excursionId, instances.Count, acknowledgedBy);
-
-        return AlertAcknowledgementOutcome.Acknowledged;
+        return new AnswerWrite(AlertAcknowledgementOutcome.Acknowledged, excursion, Saved: true, instances.Count, now);
     }
 
     /// <inheritdoc/>
@@ -269,56 +351,53 @@ internal sealed class AlertAcknowledgementService(
         });
 
     /// <summary>
-    /// Those of <paramref name="excursionIds"/> whose acknowledgement or mute a long gap in the data ended after
-    /// <paramref name="origin"/> was given (docs/alerts/engine-semantics.md §6.5.8).
+    /// Those of <paramref name="excursions"/> whose acknowledgement or mute a long gap in the data ended after
+    /// <paramref name="origin"/> was given (docs/alerts/engine-semantics.md §6.5.8). A time that cannot be true
+    /// (<see cref="AcknowledgementOrigin.CredibleGivenAt"/>) says nothing about that.
     /// </summary>
     private static async Task<HashSet<Guid>> ReopenedSinceAsync(
-        NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, AcknowledgementOrigin? origin, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyCollection<AlertExcursionEntity> excursions, AcknowledgementOrigin? origin,
+        DateTime now, CancellationToken ct)
     {
         if (origin?.GivenAt is not { } givenAt)
             return [];
 
+        var ids = excursions.Where(e => origin.CredibleGivenAt(e.StartedAt, now) is not null).Select(e => e.Id).ToList();
         return await db.AlertExcursionEvents
-            .Where(e => excursionIds.Contains(e.AlertExcursionId) && e.EndedAt > givenAt)
+            .Where(e => ids.Contains(e.AlertExcursionId) && e.EndedAt > givenAt)
             .Select(e => e.AlertExcursionId)
             .ToHashSetAsync(ct);
     }
 
-    private async Task<AlertAcknowledgementOutcome> MuteAsync(
+    private static async Task SaveMuteAsync(
         NocturneDbContext db, AlertExcursionEntity excursion, Guid subjectId, AcknowledgementOrigin? origin,
         DateTime now, CancellationToken ct)
     {
-        var alreadyMuted = await db.AlertExcursionMutes
-            .AnyAsync(m => m.AlertExcursionId == excursion.Id && m.SubjectId == subjectId, ct);
-
-        if (!alreadyMuted)
+        db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
         {
-            if ((await ReopenedSinceAsync(db, [excursion.Id], origin, ct)).Count > 0)
-                return AlertAcknowledgementOutcome.SentAgain;
-
-            db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
-            {
-                Id = Guid.CreateVersion7(),
-                TenantId = excursion.TenantId,
-                SubjectId = subjectId,
-                AlertExcursionId = excursion.Id,
-                CreatedAt = now,
-                App = origin?.AppName,
-                GivenAt = origin?.CredibleGivenAt(excursion.StartedAt, now),
-            });
-            AlertExcursionEventLog.Add(
-                db, excursion.TenantId, excursion.Id, AlertExcursionEventKind.Muted,
-                AlertExcursionEventLog.ActorOf(db.AuditContext, subjectId), now);
-            try
-            {
-                await db.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
-            {
-                // A concurrent mute by the same member won the insert; the mute stands either way.
-            }
+            Id = Guid.CreateVersion7(),
+            TenantId = excursion.TenantId,
+            SubjectId = subjectId,
+            AlertExcursionId = excursion.Id,
+            CreatedAt = now,
+            App = origin?.AppName,
+            GivenAt = origin?.CredibleGivenAt(excursion.StartedAt, now),
+        });
+        AlertExcursionEventLog.Add(
+            db, excursion.TenantId, excursion.Id, AlertExcursionEventKind.Muted,
+            AlertExcursionEventLog.ActorOf(db.AuditContext, subjectId), now);
+        try
+        {
+            await db.SaveChangesAsync(ct);
         }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // A concurrent mute by the same member won the insert; the mute stands either way.
+        }
+    }
 
+    private async Task AnnounceMuteAsync(AlertExcursionEntity excursion, Guid subjectId)
+    {
         // Companion devices drop the payload and reconcile against the active-intents snapshot,
         // which now reports this excursion to the subject as acknowledged.
         await broadcastService.BroadcastDeviceActionToSubjectAsync(subjectId, new DeviceActionIntent
@@ -331,7 +410,6 @@ internal sealed class AlertAcknowledgementService(
 
         logger.LogInformation(
             "Subject {SubjectId} muted excursion {ExcursionId} for themselves", subjectId, excursion.Id);
-        return AlertAcknowledgementOutcome.Muted;
     }
 
     /// <summary>

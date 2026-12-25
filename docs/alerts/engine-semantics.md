@@ -2443,7 +2443,7 @@ send the alert; otherwise the next evaluation decides again. Ending one also
 marks its event on the timeline ended, records the re-notification and holds the opening owed as a
 release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
 that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one.
-Ending deletes the mutes that are more than 30 minutes old; a later one was made inside the gap and
+Ending deletes the mutes given more than 30 minutes ago; a later one was given inside the gap and
 stands. Known limit: with a mute that stands, the next gap is measured from that mute, not from the reading
 that ended this one, so one of 30 minutes or less can send the alert to the others again. Such an alert was never acknowledged for everyone, so the
 host keeps its count and its level, and sends it at that level. The readings it sends as `arrivals` are
@@ -2454,7 +2454,11 @@ An answer can reach the backend after the person gave it, with that time as its 
 acknowledgement or a mute of the excursion after that time, sent again or not (a snooze, a silence), the
 answer is from before the gap and does not apply: an acknowledge-all leaves the excursion open, and an
 acknowledgement or mute of that one alert changes nothing and says so (`sent_again`). An interval repeat, a
-snooze lapse and a release end no answer, so they do not count.
+snooze lapse and a release end no answer, so they do not count. An answer that arrives just before the
+reading that ends the gap is as old as its `givenAt` too: a mute always, and an acknowledgement while there is a
+`watched_until` to measure the gap from. An answer is judged and written while it holds the excursion's row, so an
+end lands wholly before or after it. Known limit: when nobody had answered the alert before the gap, nothing
+measured it, so a late first answer applies.
 
 ---
 

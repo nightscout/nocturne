@@ -18,11 +18,11 @@ public class AcknowledgeRequest
 
     /// <summary>
     /// When the person gave the acknowledgement, if it is sent later, for example after a time offline. Leave
-    /// it out when you send the acknowledgement at once. A time in the future, or before the alert opened, is
-    /// not kept, and an acknowledgement of one alert still applies. An acknowledgement of all alerts leaves
-    /// alone each alert that opened after this time. If a long gap in the data ended an earlier acknowledgement
-    /// or mute of an alert after this time, the alert needs a new answer: this one does not apply, for one
-    /// alert or for all. Without a time, it applies to every open alert.
+    /// it out when you send the acknowledgement at once. If a long gap in the data ended an earlier
+    /// acknowledgement or mute of an alert after this time, this acknowledgement does not apply to that alert,
+    /// which needs a new answer. An acknowledgement of all alerts also leaves alone each alert that opened after
+    /// this time. For an acknowledgement of one alert, a time before the alert opened counts as no time, and so
+    /// does a time in the future for any acknowledgement. Without a time, it applies to every open alert.
     /// </summary>
     public DateTimeOffset? GivenAt { get; set; }
 
