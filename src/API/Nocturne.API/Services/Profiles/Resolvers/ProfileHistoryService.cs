@@ -209,7 +209,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     }
 
     /// <summary>The percentage to scale a sensitivity or carb ratio by: the inverse of the basal's.</summary>
-    private static double Inverse(double percentage) => 10_000 / percentage;
+    private static double Inverse(double percentage) => ScheduleShift.Inverse(100, percentage);
 
     private async Task<List<Piece>> PiecesAsync(long fromMs, long toMs, CancellationToken ct)
     {

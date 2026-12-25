@@ -1522,7 +1522,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         {
             var minute = isFlat
                 ? 0
-                : ScheduleEntryTime.SecondsOfDay(reading.Mills, tenantTimeZone) / 60;
+                : ScheduleShift.SecondOfDayAt(reading.Mills, tenantTimeZone, 0) / 60;
             return rangeByMinute[minute] ??= ScheduleResolution
                 .FindRangeAtTime(scheduleEntries, minute * 60)!
                 .Value;

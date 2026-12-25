@@ -598,14 +598,20 @@ public class PropertiesParityTests : ParityTestBase
             (await client.PostAsJsonAsync("/api/v1/treatments", profileSwitch)).EnsureSuccessStatusCode();
         }
 
-        var hour = DateTimeOffset.FromUnixTimeMilliseconds(
-            Nocturne.Core.Models.V4.ScheduleShift.NearestMinute(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())).Hour;
-        var expected = ((hour + 22) % 24 + 1) * 0.25 * 150 / 100;
+        static double Expected() => ((DateTimeOffset.FromUnixTimeMilliseconds(
+            Nocturne.Core.Models.V4.ScheduleShift.NearestMinute(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+            .Hour + 22) % 24 + 1) * 0.25 * 150 / 100;
         await WaitForNightscoutBodyAsync(
             "/api/v2/properties/basal",
-            body => body?["basal"]?["current"]?["basal"]?.GetValue<double>() == expected);
-        var nocturne = await NocturneClient.GetFromJsonAsync<JsonObject>("/api/v2/properties/basal");
-        nocturne!["basal"]!["current"]!["basal"]!.GetValue<double>().Should().Be(expected);
+            body => body?["basal"]?["current"]?["basal"]?.GetValue<double>() == Expected());
+        double before, basal;
+        do
+        {
+            before = Expected();
+            var nocturne = await NocturneClient.GetFromJsonAsync<JsonObject>("/api/v2/properties/basal");
+            basal = nocturne!["basal"]!["current"]!["basal"]!.GetValue<double>();
+        } while (before != Expected());
+        basal.Should().Be(before);
         await AssertGetParityAsync("/api/v2/properties/basal");
     }
 

@@ -20,7 +20,6 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// sub-divided by schedule version. A stretch with no schedule yields no segment, as
 /// <see cref="IBasalSegmentService"/> states; <see cref="BasalCalculator"/> renders no entries as nothing.
 /// The versions are read through <see cref="ProfileVersionCache"/>, as every profile resolver reads them.
-/// A named profile is read with neither percentage nor timeshift, as <see cref="ActiveSchedule"/> reads one.
 /// </remarks>
 internal sealed class BasalSegmentService : IBasalSegmentService
 {

@@ -154,7 +154,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         }
 
         (await ReadsOf(async () => (await basal.GetBasalRateAsync(T0, specProfile))
-            .Should().Be(specProfile is null ? 1.5 : 0.5))).Should().Be(1);
+            .Should().Be(specProfile is null ? 1.5 : 0.75))).Should().Be(1);
         (await ReadsOf(() => timeline.GetSnapshotAtAsync(T0, specProfile))).Should().Be(1);
 
         var named = specProfile is null ? 1 : 0;
@@ -689,14 +689,21 @@ public sealed class ProfileActivationResolverTests : IDisposable
         return activation;
     }
 
+    /// <summary>A switch that arrived as a Nightscout treatment.</summary>
+    private ProfileActivation Uploaded(ProfileActivation activation, long timeshiftMs)
+    {
+        activation.LegacyId = "65cf81bc436037528ec75fa5";
+        return Shifted(activation, timeshiftMs);
+    }
+
     /// <summary>An AAPS 3.x Profile Switch, uploaded with its profile in <c>profileJson</c>.</summary>
     private ProfileActivation AapsSwitch(int percentage, long timeshiftMs) =>
-        Shifted(Store(-24 * Hour, "Rhys", percentage: percentage, snapshot: Snapshot(9.9), enteredBy: "openaps://AndroidAPS"),
+        Uploaded(Store(-24 * Hour, "Rhys", percentage: percentage, snapshot: Snapshot(9.9), enteredBy: "openaps://AndroidAPS"),
             timeshiftMs);
 
     /// <summary>A Profile Switch uploaded without <c>profileJson</c>, as the careportal sends one.</summary>
     private ProfileActivation PlainSwitch(int percentage, long timeshiftMs) =>
-        Shifted(Store(-24 * Hour, "Rhys", percentage: percentage), timeshiftMs);
+        Uploaded(Store(-24 * Hour, "Rhys", percentage: percentage), timeshiftMs);
 
     private void ReadAsNightscout() => _convention.Reading = ScheduleReading.Nightscout;
 
@@ -803,6 +810,29 @@ public sealed class ProfileActivationResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task AsNightscoutReadsIt_ASwitchWithOnlyItsInsulinKeepsTheScheduleAsStored()
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        PlainSwitch(150, 2 * Hour).Snapshot = new ProfileActivationSnapshot { Insulin = new TreatmentInsulinContext() };
+
+        (await RateAt(Midnight + 6 * Hour)).Should().Be(1.0);
+    }
+
+    [Theory]
+    [InlineData(ProfileActivationOrigin.Uploader)]
+    [InlineData(ProfileActivationOrigin.Connector)]
+    public async Task AsNightscoutReadsIt_ASwitchThatWasNeverATreatmentIsShiftedAndScaled(ProfileActivationOrigin origin)
+    {
+        ReadAsNightscout();
+        RhysBasalChangesAtSix();
+        Shifted(Store(-24 * Hour, "Rhys", percentage: 150, origin: origin), 2 * Hour);
+
+        (await RateAt(Midnight + 8 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
+        (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
+    }
+
+    [Fact]
     public async Task AsNightscoutReadsIt_ASwitchRecordedInNocturneIsShiftedAndScaled()
     {
         ReadAsNightscout();
@@ -813,18 +843,6 @@ public sealed class ProfileActivationResolverTests : IDisposable
 
         (await RateAt(Midnight + 8 * Hour - Minute)).Should().BeApproximately(1.2, 1e-9);
         (await RateAt(Midnight + 8 * Hour)).Should().BeApproximately(1.5, 1e-9);
-    }
-
-    [Fact]
-    public async Task ANamedProfileIsReadWithoutTheActivationsAdjustment_TheActiveOneWithIt()
-    {
-        RhysBasalChangesAtSix();
-        AapsSwitch(150, 2 * Hour);
-
-        (await RateAt(Midnight + 7 * Hour, "Rhys")).Should().Be(1.0);
-        (await RateAt(Midnight + 7 * Hour)).Should().BeApproximately(1.2, 1e-9);
-        (await Segments(Resolver()).GetSegmentsAsync(Midnight + 7 * Hour, Midnight + 7 * Hour + Minute, "Rhys").ToListAsync())
-            .Single().UnitsPerHour.Should().Be(1.0);
     }
 
     [Fact]

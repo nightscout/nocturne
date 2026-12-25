@@ -336,7 +336,7 @@ public class ProfileSnapshotServiceTests
     }
 
     [Fact]
-    public async Task ANamedProfileUnderATemporaryPercentageSwitch_IsSentUnscaled_AsThePointResolverReadsIt()
+    public async Task ANamedProfileUnderATemporaryPercentageSwitch_SendsTheRateThePointResolverReads()
     {
         var switchEnd = _now + 2 * Hour;
         var activeProfile = ActiveProfileResolverMock.WithDefault();
@@ -382,8 +382,8 @@ public class ProfileSnapshotServiceTests
         var read = new List<double?>();
         foreach (var t in instants)
             read.Add(await pointResolver.GetBasalRateAsync(t, "Night"));
-        sent.Should().Equal(1.0, 1.0, 1.0, 1.0, 1.0);
-        read.Should().Equal(1.0, 1.0, 1.0, 1.0, 1.0);
+        sent.Should().Equal(1.5, 1.5, 1.0, 1.0, 1.0);
+        read.Should().Equal(1.5, 1.5, 1.0, 1.0, 1.0);
     }
 
     [Fact]

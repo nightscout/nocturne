@@ -99,22 +99,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task ANamedProfileIsReadWithoutTheActivationsAdjustment_TheActiveOneWithIt()
-    {
-        _therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var adjustment = new CircadianAdjustment(150, 7_200_000);
-        _activeProfile.SetupActive(adjustment: adjustment);
-        SetupSpans(new ProfileSpan("Default", From, To, adjustment));
-
-        (await _sut.BuildAsync(From, To, "Rhys")).SnapshotAt(Middle).CcpPercentage.Should().BeNull();
-        (await _sut.GetSnapshotAtAsync(Middle, "Rhys")).CcpPercentage.Should().BeNull();
-        var active = await _sut.GetSnapshotAtAsync(Middle);
-        active.CcpPercentage.Should().Be(150);
-        active.CcpTimeshiftMs.Should().Be(7_200_000);
-    }
-
-    [Fact]
-    public async Task BuildAsync_ReadsANamedProfileWithoutAnySwitchInTheWindow_AsThePointResolversDo()
+    public async Task BuildAsync_ReadsANamedProfileUnderTheSwitchInForceAtEachTime_AsThePointResolversDo()
     {
         const long hour = 3_600_000;
         const long start = From + hour;
@@ -144,7 +129,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         var points = new List<(double?, double?)>();
         foreach (var t in instants)
             points.Add((await sensitivityAt.FindSensitivityAsync(t, "Night"), await carbRatioAt.GetCarbRatioAsync(t, "Night")));
-        points.Should().Equal((60, 12), (60, 12), (60, 12), (60, 12), (60, 12), (60, 12), (75, 12), (75, 12));
+        points.Should().Equal((60, 12), (60, 12), (40, 8), (40, 8), (60, 12), (60, 12), (75, 12), (75, 12));
         instants.Select(t => (timeline.SnapshotAt(t).FindSensitivityAt(t), timeline.SnapshotAt(t).CarbRatioAt(t))).Should().Equal(points);
     }
 

@@ -41,8 +41,7 @@ internal static class ActiveSchedule
     /// <param name="active">Resolves the profile and activation in force.</param>
     /// <param name="timeMills">The time looked up, in Unix milliseconds.</param>
     /// <param name="specProfile">
-    /// A profile named by the caller, read from the store in place of the active one, with no percentage
-    /// or timeshift, as Nightscout reads a named profile.
+    /// A profile named by the caller, read from the store in place of the active one, under the adjustment in force.
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
     public static async Task<InForce> InForceAsync(
@@ -51,12 +50,12 @@ internal static class ActiveSchedule
         var (profileName, activation) = (await active.GetActiveAtAsync([timeMills], ct))[0];
         return specProfile is null
             ? new InForce(profileName, activation?.Schedules, activation?.Scaling)
-            : new InForce(specProfile, null, null);
+            : new InForce(specProfile, null, activation?.Scaling);
     }
 
     /// <summary>
     /// <see cref="InForceAsync"/> over a stretch of time: the spans <c>[fromMills, toMills)</c> is read in. With
-    /// <paramref name="specProfile"/> each reads that profile from the store, with no percentage or timeshift.
+    /// <paramref name="specProfile"/> each reads that profile from the store, under the adjustment in force in it.
     /// </summary>
     public static async Task<IReadOnlyList<ProfileSpan>> InForceOverAsync(
         IActiveProfileResolver active, long fromMills, long toMills, string? specProfile, CancellationToken ct)
@@ -64,14 +63,11 @@ internal static class ActiveSchedule
         var spans = await active.GetProfileSpansForRangeAsync(fromMills, toMills, ct);
         return specProfile is null
             ? spans
-            : [.. spans.Select(s => s with { ProfileName = specProfile, Adjustment = null, Schedules = null })];
+            : [.. spans.Select(s => s with { ProfileName = specProfile, Schedules = null })];
     }
 
     /// <param name="timeMills">The time to resolve the schedule at, in Unix milliseconds.</param>
-    /// <param name="specProfile">
-    /// A profile named by the caller, read from the store in place of the active one, with no percentage
-    /// or timeshift, as Nightscout reads a named profile.
-    /// </param>
+    /// <param name="specProfile">A profile named by the caller, read from the store in place of the active one.</param>
     /// <param name="active">Resolves the active profile's snapshot, name and adjustment at the time.</param>
     /// <param name="repo">The store the profile's schedule versions are read from.</param>
     /// <param name="versions">The cache the stored schedule and settings versions are read through.</param>

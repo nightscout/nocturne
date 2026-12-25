@@ -101,7 +101,7 @@ public sealed class BasalSegmentServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ANamedProfile_IsReadOverTheWholeWindow_WithoutTheActivationsAdjustment()
+    public async Task ANamedProfile_IsReadOverTheWholeWindow_UnderTheAdjustmentInForceAtEachInstant()
     {
         _activeProfile
             .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
@@ -116,7 +116,11 @@ public sealed class BasalSegmentServiceTests : IDisposable
 
         var segments = await Service().GetSegmentsAsync(From, To, "Night").ToListAsync();
 
-        segments.Should().OnlyContain(s => s.ProfileName == "Night" && s.UnitsPerHour == 0.8);
+        segments.Should().OnlyContain(s => s.ProfileName == "Night");
+        segments.Where(s => s.StartMills < From + Hour)
+            .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.4 && s.EndMills <= From + Hour);
+        segments.Where(s => s.StartMills >= From + Hour)
+            .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 1.6);
         segments[0].StartMills.Should().Be(From);
         segments[^1].EndMills.Should().Be(To);
     }
