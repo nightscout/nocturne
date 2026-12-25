@@ -210,7 +210,11 @@ public partial class TandemConnectorService
     /// The time from which on, to the end asked for, every window was answered and every type switched on was
     /// published, or <c>null</c> when there is no such time. A publish that failed is on the run's result.
     /// </param>
-    private readonly record struct EventsRead(string? Unclosed, DateTime? CompleteFrom);
+    /// <param name="TellsOfItsWindows">
+    /// Whether a window left unanswered says something of that window: not when the source limited the rate or no
+    /// request reached it.
+    /// </param>
+    private readonly record struct EventsRead(string? Unclosed, DateTime? CompleteFrom, bool TellsOfItsWindows = true);
 
     /// <param name="asked">
     /// The types the run was asked for. All types share the pump's log and its resume point, so the others
@@ -286,7 +290,7 @@ public partial class TandemConnectorService
         // straddle a window boundary, so the connector must not map each window in isolation, like
         // tconnectsync, which processes the whole requested range in one pass. The pump's clock
         // changes are read over the same set.
-        (_pumpLogAnswered, _pumpLogFaulted, _newestDayAnswered) = (false, false, null);
+        (_pumpLogAnswered, _pumpLogFaulted, _windowTold, _newestDayAnswered) = (false, false, false, null);
         var windows = Chunk(fetchFrom, fetchTo).ToList();
         FetchedEvents fetched;
         try
@@ -299,7 +303,8 @@ public partial class TandemConnectorService
             && (ex is HttpRequestException || CallerCancellation.IsTimeout(ex, cancellationToken)))
         {
             _logger.LogWarning(ex, "[{Source}] The owed pump-logs of device {Device} were not answered", ConnectorSource, device.AssignmentId);
-            return new EventsRead(null, null);
+            ReportUnanswered(result, windows.Select(day => new TandemUnansweredWindow(day.Start, day.End)), window);
+            return new EventsRead(null, null, _windowTold);
         }
 
         var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
@@ -317,7 +322,7 @@ public partial class TandemConnectorService
             _logger.LogWarning(
                 "[{Source}] The pump-logs window starting {Gap:yyyy-MM-dd} of device {Device} was not answered; run the range again to read it",
                 ConnectorSource, rangeGap.From, device.AssignmentId);
-        ReportUnanswered(result, fetched, window);
+        ReportUnanswered(result, fetched.Gaps, window);
         var clock = TandemPumpClock.Of(time, allEvents, clockChanges);
         var held = follows is null
             ? null
@@ -333,7 +338,7 @@ public partial class TandemConnectorService
             if (!readsOwed)
                 RecordFault(result, await RememberReadAsync(
                     device, position, fetched, allEvents, clock, null, window is null, result.Success, fetchFrom, end, now, cancellationToken));
-            return new EventsRead(null, completeFrom);
+            return new EventsRead(null, completeFrom, _windowTold);
         }
 
         if (readsLog && !readsOwed && start.Date > resumePoint)
@@ -381,16 +386,16 @@ public partial class TandemConnectorService
                 region, pumperId, device, pump, time, follows, answered ? fetchFrom.Date : null, activeTypes, ceiling,
                 now, result, config, session, cancellationToken);
 
-        return new EventsRead(unclosed, completeFrom);
+        return new EventsRead(unclosed, completeFrom, _windowTold);
     }
 
     /// <summary>
     /// Names in <paramref name="result"/> the pump dates of the run's own <paramref name="window"/>, or of an open-ended
-    /// run, that <paramref name="fetched"/> holds no answer for, those the run gives up among them.
+    /// run, of the <paramref name="gaps"/> it read, those the run gives up among them.
     /// </summary>
-    private static void ReportUnanswered(SyncResult result, FetchedEvents fetched, PublishWindow? window)
+    private static void ReportUnanswered(SyncResult result, IEnumerable<TandemUnansweredWindow> gaps, PublishWindow? window)
     {
-        foreach (var gap in fetched.Gaps.OrderBy(gap => gap.From))
+        foreach (var gap in gaps.OrderBy(gap => gap.From))
         {
             var from = DateOnly.FromDateTime(window is { } lower ? TimeBounds.Later(gap.From, lower.From) : gap.From);
             var through = DateOnly.FromDateTime(window is { } upper ? TimeBounds.Earlier(gap.Through, upper.Through) : gap.Through);
@@ -1011,6 +1016,9 @@ public partial class TandemConnectorService
     /// <summary>Whether a window of this run met a fault of the source.</summary>
     private bool _pumpLogFaulted;
 
+    /// <summary>Whether a request of this read reached the source and was not held off by a rate limit.</summary>
+    private bool _windowTold;
+
     /// <summary>
     /// The newest day of an open-ended run, when no window of its first round was answered and the pump log answered for
     /// that day alone. Then the source is not out, and the windows are bad.
@@ -1114,6 +1122,7 @@ public partial class TandemConnectorService
         using var limit = BackfillBudgetArmed ? new CancellationTokenSource(ScheduledWindowLimit, Clock) : new CancellationTokenSource();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         var asked = true;
+        var limited = false;
         try
         {
             NoteRequestFailure(null);
@@ -1140,9 +1149,14 @@ public partial class TandemConnectorService
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {
-            return ConnectorFaults.ReasonOf(ex) is ConnectorSyncReason.RateLimited
+            limited = ConnectorFaults.ReasonOf(ex) is ConnectorSyncReason.RateLimited;
+            return limited
                 ? new WindowAnswer(null, null, asked, ex)
                 : new WindowAnswer(null, ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.SourceUnreachable, asked);
+        }
+        finally
+        {
+            _windowTold |= asked && !limited;
         }
 
         static bool IsFault(ConnectorSyncReason reason) =>

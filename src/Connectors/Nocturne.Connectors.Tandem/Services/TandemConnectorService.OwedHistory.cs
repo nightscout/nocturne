@@ -29,7 +29,8 @@ public partial class TandemConnectorService
     /// </summary>
     /// <remarks>
     /// A piece that is not answered fails no run, which has stored the new records, and is given up as a window of the
-    /// main read is (<see cref="TandemFailedSyncs"/>), or the days below it would never be read. A piece the store does
+    /// main read is (<see cref="TandemFailedSyncs"/>), or the days below it would never be read. Its days are named in the
+    /// result either way. A piece the store does
     /// not take fails the run and stays owed. A piece asks only within the run's
     /// backfill budget, and starts only with half of it left, so that a slow main read is not counted against it.
     /// </remarks>
@@ -73,6 +74,8 @@ public partial class TandemConnectorService
                 return history;
             if (read.CompleteFrom is not null)
                 return history.Below(piece.From);
+            if (!read.TellsOfItsWindows)
+                return history;
 
             var now = Clock.GetUtcNow().UtcDateTime;
             var failed = TandemFailedSyncs.After(history.Unanswered, WindowId(piece.From), now);

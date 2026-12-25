@@ -25,6 +25,7 @@ namespace Nocturne.Connectors.Tandem.Tests.Services;
 public class TandemReadLimitsTests
 {
     private const string Assignment = "assignment";
+    private const string ConnectorSource = "tconnectsync-connector";
     private static readonly TandemPumpLogJson Logs = new(Assignment);
     private static readonly DateTimeOffset Now = new(2026, 5, 20, 15, 0, 0, TimeSpan.Zero);
 
@@ -53,7 +54,7 @@ public class TandemReadLimitsTests
 
     private IEnumerable<DateTime> Readings => _store.Stored.Values.OfType<SensorGlucose>().Select(reading => reading.Timestamp.Date).Order();
 
-    private TandemPosition Position => _store.State.VendorAsync("tconnectsync-connector", TandemPosition.StateKey(Assignment)).Result.Deserialize<TandemPosition>()!;
+    private TandemPosition Position => _store.State.VendorAsync(ConnectorSource, TandemPosition.StateKey(Assignment)).Result.Deserialize<TandemPosition>()!;
 
     [Fact]
     public async Task A_window_that_is_answered_503_does_not_open_the_circuit_for_the_ones_after_it()
@@ -112,6 +113,44 @@ public class TandemReadLimitsTests
         Readings.Should().Contain(new DateTime(2026, 5, 20));
         Position.Unanswered.Should().BeNull();
     }
+
+    /// <summary>
+    /// Days a person's range left out, which every run reads one piece of beside its own window. Null hangs.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(null, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
+    public async Task Owed_days_that_are_not_answered_are_named_by_each_run_and_given_up_unless_the_rate_was_limited(
+        HttpStatusCode? answer, bool givenUp)
+    {
+        _store.Watermark = new DateTime(2026, 5, 19, 12, 0, 0, DateTimeKind.Utc);
+        var owed = new TandemOwedHistory(
+            new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 20, 0, 0, 0, DateTimeKind.Utc));
+        await _store.State.SetVendorAsync(ConnectorSource, TandemOwedHistory.StateKey(Assignment), JsonSerializer.SerializeToNode(owed));
+        _source.Meets = (window, cancellationToken) => window.StartsWith("2026-05", StringComparison.Ordinal)
+            ? Task.FromResult(HttpStatusCode.OK)
+            : answer is { } status ? Task.FromResult(status) : HangAsync(cancellationToken);
+
+        for (var run = 1; run <= TandemFailedSyncs.Limit; run++)
+        {
+            (await OwedAsync())!.To.Should().Be(owed.To);
+            using var stopped = new CancellationTokenSource(ConnectorRunLimits.PerTenantSyncTimeout, _clock);
+
+            var result = await RunAsync(stopped.Token);
+
+            result.Success.Should().BeTrue();
+            result.UnansweredDays.Should().Equal(new UnansweredDays(new DateOnly(2026, 3, 26), new DateOnly(2026, 4, 20)));
+            result.Message.Should().Contain("The pump log was not answered for 2026-03-26 to 2026-04-20.");
+            _clock.Advance(TimeSpan.FromHours(7));
+        }
+
+        (await OwedAsync())!.To.Should().Be(givenUp ? owed.To.AddDays(-25) : owed.To);
+    }
+
+    private async Task<TandemOwedHistory?> OwedAsync() =>
+        (await _store.State.VendorAsync(ConnectorSource, TandemOwedHistory.StateKey(Assignment))).Deserialize<TandemOwedHistory>();
 
     [Fact]
     public async Task A_run_whose_every_request_hangs_ends_by_itself_and_counts_no_window()
