@@ -242,7 +242,9 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// Whether one of two records is the other written again: one source wrote both, one of them is
-    /// deleted, and <see cref="RecordInfo.IsWrittenAgainAs"/> holds. A record not in
+    /// deleted, and <see cref="RecordInfo.IsWrittenAgainAs"/> holds. Of a device event the delete is
+    /// enough: the deleted change never happened, so the other is that change entered again at another
+    /// time, where a second dose can be a real one beside the copy of a deleted dose. A record not in
     /// <paramref name="info"/> is never written again.
     /// </summary>
     private static bool IsWrittenAgain(
@@ -251,7 +253,7 @@ internal static class DuplicateMatching
         && info.TryGetValue(a.RecordId, out var first)
         && info.TryGetValue(b.RecordId, out var second)
         && (first.IsDeleted || second.IsDeleted)
-        && first.IsWrittenAgainAs(second);
+        && (first.Criteria.EventType is not null || first.IsWrittenAgainAs(second));
 
     /// <summary>
     /// True for a source and record type known to report one event twice under two ids. Tidepool
