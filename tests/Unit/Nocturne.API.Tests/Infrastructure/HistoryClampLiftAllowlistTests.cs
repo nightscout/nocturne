@@ -137,6 +137,8 @@ public class HistoryClampLiftAllowlistTests
         // The meal endpoint's recreation check agrees with the lifted sync-key match it guards; it returns a
         // bool the write's own refusal already gives.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.IsRecreationBlockedAsync",
+        // The insulin of a hidden dose sent again decides only whether the write keeps the insulin settings of the row; no answer or refusal depends on it.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.FindHiddenInsulinsAsync",
         // The stored times a sync-key upsert moves only key cache clears and never reach the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.GetUpsertTargetTimestampsAsync",
         // Each glucose stream's first arrival feeds only replay's internal classification of readings as
