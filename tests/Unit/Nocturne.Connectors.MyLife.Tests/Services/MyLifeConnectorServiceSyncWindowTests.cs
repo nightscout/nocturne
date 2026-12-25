@@ -246,19 +246,18 @@ public class MyLifeConnectorServiceSyncWindowTests
             .Should().Equal(starts[..2]);
     }
 
-    /// <summary>
-    /// The events are stored with an unknown rate, so they are not among the doses the sync says it left out. A
-    /// temp basal program named by its percentage is no fault.
-    /// </summary>
+    /// <summary>A temp basal program that gives a percentage alone is no fault.</summary>
     [Fact]
-    public async Task SyncDataAsync_LogsTheBasalEventsWithNoReadableRateOnce_AndDoesNotCountThemAsLeftOut()
+    public async Task SyncDataAsync_ReportsTheBasalEventsWithNoReadableRate_AndStoresThemWithAnUnknownOne()
     {
         var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
         var fixture = new Fixture(
             EventAt(MyLifeEventType.BasalRate, at, info: "{}"),
             EventAt(MyLifeEventType.BasalRate, at.AddHours(1), info: "{\"BasalRate\":-1}"),
             EventAt(MyLifeEventType.BasalRate, at.AddHours(2), info: "{\"BasalRate\":0}"),
-            EventAt(MyLifeEventType.TempBasal, at.AddHours(3), info: "{\"Percentage\":150,\"Minutes\":30}"));
+            EventAt(MyLifeEventType.TempBasal, at.AddHours(3), info: "{\"Percentage\":150,\"Minutes\":30}"),
+            EventAt(MyLifeEventType.TempBasal, at.AddHours(4), info: "{\"Percentage\":150,\"ValueInUperH\":\"1.234,5\",\"Minutes\":30}"),
+            EventAt(MyLifeEventType.TempBasal, at.AddHours(5), info: "{\"Minutes\":30}"));
 
         var result = await fixture.RunAsync(new SyncRequest
         {
@@ -266,10 +265,56 @@ public class MyLifeConnectorServiceSyncWindowTests
             DataTypes = [SyncDataType.StateSpans],
         });
 
-        fixture.TempBasals.Select(b => b.Rate).Should().Equal(null, null, 0.0, null);
-        fixture.Logger.Warnings.Should().ContainSingle(message => message.Contains("2 basal events", StringComparison.Ordinal));
-        result.DosesUnreadable.Should().Be(0);
+        fixture.TempBasals.Select(b => b.Rate).Should().Equal(null, null, 0.0, null, null, null);
+        fixture.Logger.Warnings.Should().ContainSingle(message => message.Contains("4 basal events", StringComparison.Ordinal));
+        result.DosesUnreadable.Should().Be(4);
         result.ItemsUnreadable.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("{\"BasalRate\":0.8}", false)]
+    [InlineData("{\"BasalRate\":0}", false)]
+    [InlineData("{}", true)]
+    public async Task SyncDataAsync_ABasalRateThatCouldNotBeReadStandsUntilItIsReadOrDeleted(string info, bool deleted)
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
+        Task<SyncResult> SyncAsync(MyLifeEvent rate, DateTime from, SyncDataType type = SyncDataType.StateSpans) =>
+            new Fixture(GlucoseWatermark, TreatmentWatermark, null, store, rate)
+                .RunAsync(new SyncRequest { From = from, DataTypes = [type] });
+        var unreadable = EventAt(MyLifeEventType.BasalRate, at, info: "{\"BasalRate\":\"1.234,5\"}");
+
+        await SyncAsync(unreadable, TreatmentWatermark);
+
+        var standing = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        (standing.Kind, standing.At).Should().Be((UnreadRecordKind.Insulin, at));
+        standing.Key.Should().NotContain("1.234");
+
+        var later = EventAt(MyLifeEventType.BasalRate, at, info: info);
+        later.Deleted = deleted;
+        await SyncAsync(later, TreatmentWatermark, SyncDataType.Boluses);
+        store.Unread.Standing.Should().ContainSingle("a sync without the basal reads none");
+        await SyncAsync(unreadable, at.AddDays(5));
+        store.Unread.Standing.Should().ContainSingle("a sync of later days does not judge it");
+
+        await SyncAsync(later, deleted ? at.AddDays(5) : TreatmentWatermark);
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ABasalRateThatCouldNotBeReadAfterTheRange_IsNotReported()
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(EventAt(MyLifeEventType.BasalRate, at.AddHours(1), info: "{}"));
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = TreatmentWatermark,
+            To = at,
+            DataTypes = [SyncDataType.StateSpans],
+        });
+
+        result.DosesUnreadable.Should().Be(0);
     }
 
     /// <summary>

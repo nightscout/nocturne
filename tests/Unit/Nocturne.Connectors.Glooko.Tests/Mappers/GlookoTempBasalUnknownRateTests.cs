@@ -136,4 +136,32 @@ public class GlookoTempBasalUnknownRateTests
         mapped.Spans.Should().HaveCount(2).And.OnlyContain(span => span.Rate == null && span.EndTimestamp == null);
         mapped.LeftOutIds.Should().BeEmpty();
     }
+
+    [Theory]
+    [MemberData(nameof(Feeds))]
+    public void A_record_counts_as_read_once_its_rate_is_known_or_another_covers_its_start(string feed, TempBasalOrigin _)
+    {
+        var unknown = Map(At(feed, 0, rate: "\"0,8\"", duration: null)).Records.Should().ContainSingle().Subject;
+        (unknown.IsUnread, unknown.At).Should().Be((true, Start));
+        unknown.Key.Should().NotContain("0,8");
+
+        Map(At(feed, 0, rate: "0", duration: null)).Records.Should().ContainSingle()
+            .Which.Should().Be(unknown with { IsUnread = false });
+        var covered = Map(At(feed, 0, rate: null, duration: null), At(IsV2(feed) ? "suspendBasals" : "suspendBasal", 0, null, 3600));
+        covered.Records.Should().HaveCount(2).And.OnlyContain(record => !record.IsUnread);
+        covered.Records.Should().Contain(record => record.Key == unknown.Key);
+    }
+
+    [Theory]
+    [InlineData("temporaryBasals")]
+    [InlineData("scheduledBasals")]
+    [InlineData("suspendBasals")]
+    public void A_record_with_no_time_that_can_be_read_is_unread(string feed)
+    {
+        var mapped = Map((feed, "{\"timestamp\":\"someday\",\"rate\":1,\"duration\":3600}"), At(feed, 0, "1", 3600));
+
+        mapped.Spans.Should().ContainSingle();
+        mapped.Records.Should().ContainSingle(record => record.IsUnread).Which.At.Should().BeNull();
+        mapped.Records.Should().ContainSingle(record => !record.IsUnread);
+    }
 }

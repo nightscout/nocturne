@@ -574,6 +574,36 @@ public partial class CareLinkConnectorServiceTests
         store.Stored.Values.OfType<Bolus>().Should().HaveCount(type == SyncDataType.Boluses ? 1 : 0);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_AnAutomaticBasalLeftOutStandsUntilASyncReadsItsAmount()
+    {
+        string Payload(string amount) => $$"""
+            {
+              "currentServerTime": 1767261600000,
+              "sMedicalDeviceTime": "2026-01-01T10:00:00",
+              "lastSG": {},
+              "markers": [{ "type": "AUTO_BASAL_DELIVERY", "dateTime": "2026-01-01T09:30:00", "id": 7{{amount}} }]
+            }
+            """;
+        var store = new StoringConnectorPublisher();
+        Task<SyncResult> SyncAsync(string payload, SyncDataType type)
+        {
+            var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = payload }, store: store);
+            return fixture.Service.SyncDataAsync(new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+        }
+
+        (await SyncAsync(Payload(""), SyncDataType.TempBasals)).DosesUnreadable.Should().Be(1);
+        var standing = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        standing.Kind.Should().Be(UnreadRecordKind.Insulin);
+        standing.At.Should().Be(new DateTime(2026, 1, 1, 9, 30, 0, DateTimeKind.Utc));
+
+        await SyncAsync(Payload(", \"bolusAmount\": 0"), SyncDataType.Boluses);
+        store.Unread.Standing.Should().ContainSingle("a sync without temp basals reads none");
+
+        await SyncAsync(Payload(", \"bolusAmount\": 0"), SyncDataType.TempBasals);
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
     /// <summary>The second payload is from another pump offset, which moves the time a marker is stored at.</summary>
     [Theory]
     [InlineData("\"id\": 1,")]
@@ -693,16 +723,16 @@ public partial class CareLinkConnectorServiceTests
 
     private static CareLinkConnectorConfiguration DeviceEventsOnlyConfiguration(
         bool syncDeviceEvents = true, bool syncBoluses = false) => new()
-    {
-        Username = "user@example.com",
-        Server = "EU",
-        SyncGlucose = false,
-        SyncDeviceStatus = false,
-        SyncBoluses = syncBoluses,
-        SyncCarbIntake = false,
-        SyncTempBasals = false,
-        SyncDeviceEvents = syncDeviceEvents,
-    };
+        {
+            Username = "user@example.com",
+            Server = "EU",
+            SyncGlucose = false,
+            SyncDeviceStatus = false,
+            SyncBoluses = syncBoluses,
+            SyncCarbIntake = false,
+            SyncTempBasals = false,
+            SyncDeviceEvents = syncDeviceEvents,
+        };
 
     private static async Task<SyncResult> SyncAsync(
         IConnectorPublisher store, double? units, long uploadedAt,

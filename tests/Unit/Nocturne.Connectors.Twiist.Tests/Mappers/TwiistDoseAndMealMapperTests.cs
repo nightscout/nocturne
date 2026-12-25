@@ -138,6 +138,36 @@ public class TwiistDoseAndMealMapperTests
         string.Join(' ', mapped.Select(meal => $"{ids.IndexOf(meal.LegacyId!) + 1}:{meal.Carbs}").Order()).Should().Be(expected);
     }
 
+    /// <summary>The last case of no amount has no end, so the bolus can still run.</summary>
+    [Theory]
+    [InlineData(true, null, -1, true)]
+    [InlineData(true, null, 0, true)]
+    [InlineData(true, null, 1, null)]
+    [InlineData(true, null, null, null)]
+    [InlineData(true, -2, null, true)]
+    [InlineData(true, 0, null, false)]
+    [InlineData(true, 2, null, false)]
+    [InlineData(false, 2, null, true)]
+    [InlineData(false, 0, null, false)]
+    [InlineData(false, null, null, true)]
+    public void BolusRecords_TellABolusThatWasReadFromOneThatWasNot(bool timed, int? value, int? endsIn, bool? isUnread)
+    {
+        var now = At.AddMinutes(10);
+        var records = new TwiistInsulinMapper(NullLogger.Instance).BolusRecords(
+            [
+                new TwiistInsulinDose
+                {
+                    Identifier = "dose-1", DoseType = "Bolus", StartDate = timed ? At : null, Value = value,
+                    EndDate = endsIn is { } minutes ? now.AddMinutes(minutes) : null,
+                },
+                new TwiistInsulinDose { DoseType = "Suspend", StartDate = At },
+            ],
+            now);
+
+        records.Select(record => (bool?)record.IsUnread).Should().Equal(isUnread is null ? [] : [isUnread]);
+        records.Should().OnlyContain(record => record.Key == "bolus:dose-1" && record.At == (timed ? At : null));
+    }
+
     private static List<Bolus> Boluses(params TwiistInsulinDose[] doses) =>
         [.. new TwiistInsulinMapper(NullLogger.Instance).MapBoluses([.. doses])];
 

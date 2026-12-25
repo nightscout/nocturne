@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -619,7 +620,12 @@ public class CareLinkTreatmentMapperTests
     {
         CareLinkMarker Marker(long id, string? time) => new()
         {
-            Type = "INSULIN", DateTime = time, Id = id, BolusType = "FAST", ProgrammedFastAmount = id, DeliveredFastAmount = id,
+            Type = "INSULIN",
+            DateTime = time,
+            Id = id,
+            BolusType = "FAST",
+            ProgrammedFastAmount = id,
+            DeliveredFastAmount = id,
         };
 
         CareLinkTreatmentMapper.MapBoluses(
@@ -639,5 +645,32 @@ public class CareLinkTreatmentMapperTests
         basals.Select(basal => basal.Rate!.Value).Should().BeEquivalentTo(
             [1.5, 1.5, 1.2],
             options => options.WithStrictOrdering().Using<double>(rate => rate.Subject.Should().BeApproximately(rate.Expectation, 1e-9)).WhenTypeIs<double>());
+    }
+
+    [Theory]
+    [InlineData("someday", 2.0, true)]
+    [InlineData(null, 2.0, true)]
+    [InlineData("someday", null, true)]
+    [InlineData("someday", 0.0, false)]
+    [InlineData("2026-06-10T11:59:25", null, true)]
+    [InlineData("2026-06-10T11:59:25", 2.0, false)]
+    [InlineData("2026-06-10T11:59:25", 0.0, false)]
+    public void AMarkerWithNoAmountOrThatGaveInsulinAtNoTime_IsUnread(string? time, double? amount, bool isUnread)
+    {
+        var data = Data(
+            new CareLinkMarker { Type = "INSULIN", DateTime = time, Id = 1, BolusType = "NORMAL", DeliveredFastAmount = amount },
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = time, Id = 2, BolusAmount = amount });
+        List<FeedRecord> boluses = [], basals = [];
+
+        var mappedBoluses = CareLinkTreatmentMapper.MapBoluses(data, NoOffset, boluses);
+        var mappedBasals = CareLinkTreatmentMapper.MapTempBasals(data, NoOffset, basals);
+
+        boluses.Should().ContainSingle().Which.IsUnread.Should().Be(isUnread);
+        basals.Should().ContainSingle().Which.IsUnread.Should().Be(isUnread);
+        if (isUnread)
+        {
+            mappedBoluses.Should().BeEmpty();
+            mappedBasals.Should().BeEmpty();
+        }
     }
 }

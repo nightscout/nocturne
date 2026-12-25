@@ -150,4 +150,24 @@ public class GlookoConnectorServiceUnknownDoseTests
 
         DoseLines.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_temp_basal_with_a_rate_that_cannot_be_read_stands_until_a_sync_reads_its_rate(bool useV3Api)
+    {
+        var result = await SyncAsync(new GlookoEndpointHandler(tempBasalRate: "\"0,8\""), useV3Api, types: [SyncDataType.TempBasals]);
+
+        result.Success.Should().BeTrue();
+        result.DosesUnreadable.Should().Be(1);
+        var standing = _store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        standing.Kind.Should().Be(UnreadRecordKind.Insulin);
+        standing.At.Should().NotBeNull();
+
+        await SyncAsync(new GlookoEndpointHandler(tempBasalRate: "0.8"), useV3Api, types: [SyncDataType.Boluses]);
+        _store.Unread.Standing.Should().ContainSingle("a sync without temp basals reads none");
+
+        await SyncAsync(new GlookoEndpointHandler(tempBasalRate: "0.8"), useV3Api, types: [SyncDataType.TempBasals]);
+        _store.Unread.Standing.Should().BeEmpty();
+    }
 }

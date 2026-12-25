@@ -293,6 +293,36 @@ public class TwiistConnectorServiceTests
         store.Stored.Values.OfType<CarbIntake>().Select(meal => meal.Carbs).Should().BeEquivalentTo([15.0, 30.0]);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_ABolusWithNoAmountStandsUntilASyncReadsIt()
+    {
+        var at = new DateTime(2026, 6, 16, 22, 35, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
+        async Task<SyncResult> SyncAsync(decimal? units, SyncDataType type)
+        {
+            var package = new TwiistPackage
+            {
+                PwdId = PwdId,
+                Status = new TwiistStatus
+                {
+                    InsulinHistory = [new() { Identifier = "dose-1", DoseType = "Bolus", StartDate = at, EndDate = at.AddMinutes(2), Value = units }],
+                },
+            };
+            var fixture = new ServiceFixture(responses: new() { ["/package"] = Json(package) }, patientId: PwdId, publisher: store);
+            return await fixture.Service.SyncDataAsync(new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+        }
+
+        (await SyncAsync(null, SyncDataType.Boluses)).DosesUnreadable.Should().Be(1);
+        var standing = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        (standing.Kind, standing.Key, standing.At).Should().Be((UnreadRecordKind.Insulin, "bolus:dose-1", at));
+
+        await SyncAsync(0, SyncDataType.CarbIntake);
+        store.Unread.Standing.Should().ContainSingle("a sync without boluses reads none");
+
+        await SyncAsync(0, SyncDataType.Boluses);
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
     /// <summary>A dose with no identifier is known by its time alone, which does not say that another amount is the same one.</summary>
     [Theory]
     [InlineData("dose-1", 2, 2.0)]

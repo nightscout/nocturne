@@ -139,18 +139,23 @@ public class MyLifePercentProgramTests
         Shapes(Map(Program("""{"Percentage": 50, "Minutes": 120}"""), Rate("0.4"), Program()))
             .Should().Equal((0.4, 0.0, 30.0));
 
-    [Fact]
-    public void OnlyTheUnreadableRateEventIsCountedWhenAProgramIsJoined()
+    [Theory]
+    [InlineData("0.4", false)]
+    [InlineData("\"nothing\"", true)]
+    public void AnUnreadableRateEventIsCountedOnlyWhenNoOtherGivesTheRateOfItsTime(string other, bool counted)
     {
         var unreadable = Rate("\"none\"");
-        MyLifeEvent[] events = [Program(), unreadable, Rate("0.4")];
+        MyLifeEvent[] events = [Program(), unreadable, Rate(other)];
         var withoutRate = new List<MyLifeEvent>();
 
         var records = MyLifeStateSpanMapper
             .MapTempBasals(events, MyLifeContext.Create(events, false), withoutRate).ToList();
 
-        Shapes(records).Should().Equal((0.4, 0.0, 30.0));
-        withoutRate.Should().ContainSingle().Which.Should().BeSameAs(unreadable);
+        if (counted)
+            withoutRate.Should().ContainSingle();
+        else
+            withoutRate.Should().BeEmpty();
+        records.Any(r => r.Rate == 0.4).Should().Be(!counted);
     }
 
     [Theory]
