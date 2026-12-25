@@ -486,7 +486,33 @@ pub fn set_tray_flash(app: &AppHandle, excursion_id: &str, on: bool) {
     }
 }
 
-/// Stops every flash at once (all actuations withdrawn — e.g. unlink/relink): clears the flashing
+/// Forgets the reading and stops every flash, for a link that ended or was replaced: `--` on the icon
+/// and `No data` in the tooltip until a poll of the next link.
+pub fn clear(app: &AppHandle) {
+    update_tray(app, None);
+    stop_all_flashes(app);
+}
+
+/// Shows `current`, a reading of a link that may have ended while it was fetched, and returns whether
+/// `still_linked` held. The second check catches a link that ended during the paint: the credential is
+/// removed before [`clear`] paints, so one of the two always paints last.
+pub fn show_while_linked(
+    current: Option<&CurrentBg>,
+    still_linked: impl Fn() -> bool,
+    mut paint: impl FnMut(Option<&CurrentBg>),
+) -> bool {
+    if !still_linked() {
+        return false;
+    }
+    paint(current);
+    if still_linked() {
+        return true;
+    }
+    paint(None);
+    false
+}
+
+/// Stops every flash at once (all actuations withdrawn): clears the flashing
 /// set, retires the pulse task, and restores the normal icon. Idempotent: the generation is bumped
 /// even when nothing is flashing, so a pulse task orphaned by any interleaving is retired rather
 /// than left pulsing forever, and the extra restore repaint of the normal tile is harmless.
@@ -724,6 +750,36 @@ mod tests {
             FlashTransition::Unchanged
         );
         assert!(s.flashing.is_empty());
+    }
+
+    /// The sgv of each paint, for a link that holds for the first `linked_checks` checks.
+    fn paints(linked_checks: usize) -> (bool, Vec<Option<f64>>) {
+        let checks = std::cell::Cell::new(0);
+        let mut painted = Vec::new();
+        let shown = show_while_linked(
+            Some(&reading(120.0)),
+            || {
+                checks.set(checks.get() + 1);
+                checks.get() <= linked_checks
+            },
+            |c| painted.push(c.map(|c| c.sgv_mgdl)),
+        );
+        (shown, painted)
+    }
+
+    #[test]
+    fn a_reading_that_arrives_after_an_unlink_is_not_painted() {
+        assert_eq!(paints(0), (false, vec![]));
+    }
+
+    #[test]
+    fn an_unlink_during_the_paint_leaves_no_data_last() {
+        assert_eq!(paints(1), (false, vec![Some(120.0), None]));
+    }
+
+    #[test]
+    fn a_linked_companion_paints_the_reading_once() {
+        assert_eq!(paints(usize::MAX), (true, vec![Some(120.0)]));
     }
 
     // ── flash generation: (set, generation) must change atomically ───────────────────────

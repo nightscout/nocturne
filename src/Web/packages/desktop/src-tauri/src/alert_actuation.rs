@@ -124,14 +124,14 @@ async fn interruptible_sleep(notify: &Notify, secs: u64) {
 }
 
 /// Called when the user unlinks: withdraws every actuation immediately (stops all flashes and
-/// repaints the tray), flags the actuation loop to reset its state and registration, and wakes it
+/// clears the tray), flags the actuation loop to reset its state and registration, and wakes it
 /// out of any backoff.
 pub fn on_unlink(app: &tauri::AppHandle) {
     reset_registration(app);
 }
 
 /// Called when a device-flow link completes — with or without a prior unlink. A relink that
-/// replaces the stored credentials in place must reset too: any active actuations and the
+/// replaces the stored credentials in place must reset too: the reading, any active actuations and the
 /// registration belong to the previous credential/server, and the loop may be sitting in a
 /// register backoff that would otherwise run out before the new credential is tried.
 pub fn on_link(app: &tauri::AppHandle) {
@@ -143,17 +143,17 @@ pub fn on_link(app: &tauri::AppHandle) {
 /// now, so a capability switched off stops immediately rather than at the next excursion. Leaves
 /// `NEEDS_RELINK` alone — a capability choice says nothing about the grant's scopes.
 pub fn on_capabilities_changed(app: &tauri::AppHandle) {
-    restart(app);
+    restart(app, tray::stop_all_flashes);
 }
 
 fn reset_registration(app: &tauri::AppHandle) {
     NEEDS_RELINK.store(false, Ordering::SeqCst);
-    restart(app);
+    restart(app, tray::clear);
 }
 
-fn restart(app: &tauri::AppHandle) {
+fn restart(app: &tauri::AppHandle, reset_tray: fn(&tauri::AppHandle)) {
     RESET_STATE.store(true, Ordering::SeqCst);
-    tray::stop_all_flashes(app);
+    reset_tray(app);
     wake().notify_one();
 }
 
@@ -654,12 +654,12 @@ fn wanted(
         .collect()
 }
 
-/// Withdraws every active actuation: clears the per-excursion state and stops all tray flashes
-/// (restoring the normal icon). For definitive credential loss (unlink/revoked) — a transient
+/// Withdraws every active actuation: clears the per-excursion state and the tray, whose reading no
+/// poll can renew. For definitive credential loss (unlink/revoked) — a transient
 /// failure must NOT come through here.
 fn withdraw_all(app: &tauri::AppHandle, state: &mut ActuationState) {
     clear_actuations(state);
-    tray::stop_all_flashes(app);
+    tray::clear(app);
 }
 
 /// Clears the per-excursion actuation sets. The notification dedup is kept — redelivery suppression
