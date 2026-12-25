@@ -69,6 +69,8 @@ export interface StorageEvent {
   recordType?: string;
   /** The removed record's id on a native record delete, which carries no `doc`. */
   id?: string;
+  /** How many records a delete too large to name each of them removed. */
+  deletedCount?: number;
 }
 
 export interface AnnouncementEvent {

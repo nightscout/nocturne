@@ -263,6 +263,10 @@ export class RealtimeStore {
   private archivedIds: string[] = [];
   private static readonly ENTRY_CREATE_BATCH_MS = 100;
 
+  /** Pending read of the whole period after a delete that names no reading. */
+  private bulkDeleteReadTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly BULK_DELETE_READ_MS = 1_000;
+
   /**
    * True once every starting read is applied, not only the current reading ({@link
    * currentReadingLoaded}).
@@ -1021,6 +1025,7 @@ export class RealtimeStore {
   }
 
   private flushPendingEntryCreates(): void {
+    if (this.entryCreateFlushTimeout !== null) clearTimeout(this.entryCreateFlushTimeout);
     this.entryCreateFlushTimeout = null;
     if (this.pendingEntryCreates.size === 0) return;
 
@@ -1056,10 +1061,26 @@ export class RealtimeStore {
     const { colName, doc } = event;
     if (colName === "treatments") this.treatmentRevision++;
 
-    if (colName === "entries" && isEntryDocument(doc)) {
+    if (colName === "entries" && event.deletedCount !== undefined) {
+      this.scheduleBulkDeleteRead();
+    } else if (colName === "entries" && isEntryDocument(doc)) {
       this.pendingEntryCreates.delete(entryIdentity(doc));
       this.lists.glucose.remove(doc);
     }
+  }
+
+  /**
+   * One delete can be announced once per glucose table, so a pending read absorbs the burst. The
+   * creates that came before the delete leave their batch first: one that landed while the read is
+   * in flight would go on top of an answer that says its reading is gone.
+   */
+  private scheduleBulkDeleteRead(): void {
+    this.flushPendingEntryCreates();
+    if (this.bulkDeleteReadTimer) return;
+    this.bulkDeleteReadTimer = setTimeout(() => {
+      this.bulkDeleteReadTimer = null;
+      void this.performBackfillIfNeeded(true, true);
+    }, RealtimeStore.BULK_DELETE_READ_MS);
   }
 
   /** Handle system announcements */
@@ -1487,6 +1508,10 @@ export class RealtimeStore {
     if (this.legacyFallbacksRefreshTimer) {
       clearTimeout(this.legacyFallbacksRefreshTimer);
       this.legacyFallbacksRefreshTimer = null;
+    }
+    if (this.bulkDeleteReadTimer) {
+      clearTimeout(this.bulkDeleteReadTimer);
+      this.bulkDeleteReadTimer = null;
     }
     this.clearGapRead();
     if (this.timeInterval) {
