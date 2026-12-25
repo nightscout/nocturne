@@ -59,8 +59,9 @@ namespace Nocturne.API.Services.V4;
 /// <para>A status that says delivering ends the suspension at its own time when the last that said suspended is no older
 /// than <see cref="Confirmed"/>. After a longer gap nobody knows when the pump resumed either, so it ends the suspension no
 /// later than an expiry would, the end counts as one, and readers end it at a delivery in it: the status withholds
-/// no basal that counted before it arrived, but for the time up to the last status that said suspended. Suspended at 0 and 20 and delivering at 44 hours gives 0 to 24. Past the end of a
-/// suspension that ended already it opens nothing.</para>
+/// no basal that counted before it arrived, but for the time up to the last status that said suspended. Suspended at 0
+/// and 20 and delivering at 44 hours gives 0 to 24. Past the end of a suspension that ended already it opens
+/// nothing.</para>
 /// <para>While the span is open the basal pill, insulin on board and <c>pump_suspended</c> read it as suspended for as long as
 /// <see cref="PumpSuspensions"/> lets an open one, which a delivery ends sooner; <c>pump_suspended</c> also needs a recent
 /// pump status, from any app. Once it expired they read the pump as delivering, and the time after its end as
@@ -82,11 +83,12 @@ internal sealed class PumpSuspensionFold
     /// How old the last status that said suspended may be for one that says delivering to tell when the pump resumed.
     /// </summary>
     /// <remarks>
-    /// A loop sends a pump status every five minutes, so this is six missed in a row: more than a slow connection, and the
-    /// age at which <see cref="PumpPreferences.WarnClock"/> calls the pump's data old. A longer one would withhold more
-    /// basal that nobody knows was not delivered, up to its length.
+    /// A loop sends a pump status every five minutes, so one can be lost and the next can come late. A longer limit would
+    /// withhold more basal that nobody knows was not delivered, up to its length. With an app that sends less often, a
+    /// suspension with a delivery in it can end too early: the direction <see cref="PumpSuspensions.Until"/> calls the
+    /// safe one.
     /// </remarks>
-    public static readonly TimeSpan Confirmed = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan Confirmed = TimeSpan.FromMinutes(15);
 
     private static readonly string Suspended = PumpModeState.Suspended.ToString();
     private static readonly IReadOnlySet<PumpTransition.Suspend> NoSuspends = new HashSet<PumpTransition.Suspend>();

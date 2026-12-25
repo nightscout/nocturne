@@ -175,10 +175,10 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
         var dayLater = Status("d", At(start + 1500), suspended: null);
         DeviceStatus[] uploads = lateSuspended
             ? [suspend, silent, dayLater, Status("e", At(start + 300), suspended: true), Status("f", At(start + 1600), suspended: false)]
-            : [suspend, Status("e", At(start + 2400), suspended: true), Status("f", At(start + 2420), suspended: false)];
+            : [suspend, Status("e", At(start + 2400), suspended: true), Status("f", At(start + 2410), suspended: false)];
         (DateTime Start, DateTime? End)[] expected = lateSuspended
             ? [(At(start), At(start + 600))]
-            : [(At(start), At(start + 1440)), (At(start + 2400), At(start + 2420))];
+            : [(At(start), At(start + 1440)), (At(start + 2400), At(start + 2410))];
         bool[] marked = lateSuspended ? [true] : [true, false];
         foreach (var status in uploads)
             await StoreStatusesAsync(tenant, status);

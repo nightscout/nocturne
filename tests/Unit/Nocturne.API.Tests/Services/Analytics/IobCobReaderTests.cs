@@ -965,11 +965,12 @@ public class IobCobReaderTests
 
     /// <summary>
     /// A delivering status after a gap says nothing of the time in it, so the basal that counted before it arrived still
-    /// counts. The delivery is at hour 2, or half an hour after the suspension starts.
+    /// counts. The delivery is at the given minute.
     /// </summary>
     [Theory]
     [InlineData("0 S0 | 20 S20 | 44 D44", null)]
     [InlineData("0 S0 | 6 D6", 120)]
+    [InlineData("0 S0 | 0:20 D0:20", 10)]
     [InlineData("0 S0 | 6 D6", null)]
     [InlineData("0 S0 | 1 U1 | 24:05 U24:05 | 24:10 D23:30", 30)]
     [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 | 26 D26", null)]

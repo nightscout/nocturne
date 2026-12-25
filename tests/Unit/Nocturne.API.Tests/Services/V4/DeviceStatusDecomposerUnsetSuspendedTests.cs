@@ -585,12 +585,12 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     }
 
     /// <summary>
-    /// A delivering status within half an hour of the last suspended one says when the pump resumed. After a longer gap it
+    /// A delivering status within a quarter of an hour of the last suspended one says when the pump resumed. After a longer gap it
     /// ends the suspension no later than an expiry would, and the end is marked as one.
     /// </summary>
     [Theory]
-    [InlineData("0 S0 | 0:30 D0:30", "0-0.5", false)]
-    [InlineData("0 S0 | 0:31 D0:31", "0-0.52", true)]
+    [InlineData("0 S0 | 0:15 D0:15", "0-0.25", false)]
+    [InlineData("0 S0 | 0:16 D0:16", "0-0.27", true)]
     [InlineData("0 S0 | 6 D6", "0-6", true)]
     [InlineData("0 S0 | 5:55 S5:55 | 6 D6", "0-6", false)]
     [InlineData("0 S0 | 20 S20 | 44 D44", "0-24", true)]
@@ -601,7 +601,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [InlineData("0 S0 | 6 D6 | 6:05 S3", "0-6", true)]
     // What a late delivering status leaves of the suspension keeps its limit when the later statuses are sent again.
     [InlineData("0 S0 | 5 S5 | 28 S28 | 50 D50 | 50:05 D4", "0-4 5-28", true)]
-    [InlineData("0 S0 | 5 S5 | 28 S28 | 59 D59 | 59:05 D0:20", "0-0.33 5-28", false)]
+    [InlineData("0 S0 | 5 S5 | 28 S28 | 59 D59 | 59:05 D0:10", "0-0.17 5-28", false)]
     // Neither opens a second suspension past the end of the expired one.
     [InlineData("0 S0 | 1 U1 | 24:05 U24:05 | 24:10 D23:30", "0-1", true)]
     [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 | 26 D26", "0-10", true)]
@@ -645,7 +645,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [Fact]
     public async Task WhatALateDeliveringStatusLeavesOfAnExpiredSuspension_IsMarkedWhereItKeepsTheEnd()
     {
-        await FoldAsync("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D0:20");
+        await FoldAsync("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D0:10");
 
         (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
             .Select(s => (s.StartTimestamp, s.EndedByExpiry())).Should().Equal((At(0), false), (At(5 * Hour), true));
