@@ -41,18 +41,26 @@
   ]);
   const value = $derived(sources.find((source) => source.isChosen)?.dataSource ?? chosen);
 
-  let saving = false;
+  /** The choice on its way to the server, shown until the read after it answers. */
+  let pending = $state<string | null>(null);
+  const shown = $derived(pending ?? value);
 
   async function choose(source: string) {
-    if (saving || source === value) return;
-    saving = true;
+    if (pending !== null || source === value) return;
+    pending = source;
     try {
       await patchDataQualitySettings({ healthSources: { [metric]: source } });
-      await query.refresh();
+      try {
+        await query.refresh();
+      } catch {
+        toast.error(
+          "Nocturne saved the source, but could not load the list again. Refresh the page."
+        );
+      }
     } catch (err) {
       toast.error(describeSubmitError(err, "Could not save. Check your connection and try again."));
     } finally {
-      saving = false;
+      pending = null;
     }
   }
 </script>
@@ -70,10 +78,10 @@
       </p>
     {:else}
       <!-- A function binding, so a refused choice leaves the select on the stored one and can be made again. -->
-      <Select type="single" bind:value={() => value, choose} disabled={!canChange}>
+      <Select type="single" bind:value={() => shown, choose} disabled={!canChange}>
         <SelectTrigger {id} class="w-full" aria-labelledby="{id}-label {id}-value">
           <span id="{id}-value">
-            {value === AUTOMATIC ? "Automatic" : healthSourceName(value)}
+            {shown === AUTOMATIC ? "Automatic" : healthSourceName(shown)}
           </span>
         </SelectTrigger>
         <SelectContent>

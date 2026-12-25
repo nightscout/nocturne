@@ -40,7 +40,7 @@
 
       {#if !canChange}
         <ReadOnlyNotice>
-          Only members who can manage this site's alerts and settings can change the source.
+          Only members who can manage this site's alerts can change the source.
         </ReadOnlyNotice>
       {/if}
 

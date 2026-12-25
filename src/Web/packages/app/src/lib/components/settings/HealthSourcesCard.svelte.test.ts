@@ -66,6 +66,22 @@ describe("HealthSourcesCard", () => {
       .toEqual([[{ healthSources: { heartRate: "glooko-connector" } }]]);
   });
 
+  it("shows the choice while it is saved", async () => {
+    let finish = () => {};
+    patch.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    await render(HealthSourcesCard);
+    await page.getByRole("button", { name: /^Steps / }).click();
+    await page.getByRole("option", { name: "Glooko Connector" }).click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Steps Glooko Connector", exact: true }))
+      .toBeEnabled();
+    finish();
+    await expect
+      .element(page.getByRole("button", { name: "Steps Automatic", exact: true }))
+      .toBeEnabled();
+  });
+
   it("goes back to automatic with an empty choice", async () => {
     lists.steps = {
       chosen: "glooko-connector",
@@ -79,15 +95,20 @@ describe("HealthSourcesCard", () => {
   });
 
   it.each([
-    ["the save", () => patch.mockRejectedValue(new Error("down"))],
-    ["the read after it", () => refresh.mockRejectedValue(new Error("down"))],
-  ])("says when %s fails, and takes the same choice again", async (_, fail) => {
+    ["the save", /^Could not save/, () => patch.mockRejectedValue(new Error("down"))],
+    [
+      "the read after it",
+      /^Nocturne saved the source/,
+      () => refresh.mockRejectedValue(new Error("down")),
+    ],
+  ])("says when %s fails, and takes the same choice again", async (_, says, fail) => {
     fail();
     await render(HealthSourcesCard);
     await page.getByRole("button", { name: /^Steps / }).click();
     await page.getByRole("option", { name: "Glooko Connector" }).click();
 
     await expect.poll(() => toastError.mock.calls.length).toBe(1);
+    expect(toastError.mock.calls[0]?.[0]).toMatch(says);
     await expect
       .element(page.getByRole("button", { name: "Steps Automatic", exact: true }))
       .toBeEnabled();
