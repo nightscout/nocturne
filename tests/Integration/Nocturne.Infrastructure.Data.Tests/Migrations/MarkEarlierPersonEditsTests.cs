@@ -143,4 +143,46 @@ public class MarkEarlierPersonEditsTests(MarkEarlierPersonEditsTests.Database da
         (await context.BasalInjections.AsNoTracking().SingleAsync()).EditedFields.Should().Equal("InsulinContext", "Units");
         (await context.BGChecks.AsNoTracking().SingleAsync()).EditedFields.Should().Equal("Glucose");
     }
+
+    [Fact]
+    public async Task What_spreads_a_dose_is_marked_and_newer_settings_of_the_same_insulin_are_not()
+    {
+        var tenant = await SeedAsync();
+        const string source = DataSources.GlookoConnector;
+        var insulin = Insulin(Guid.NewGuid());
+        await StoreAsync(tenant, new[] { "spread", "insulin", "settings", "cleared" }.Select(id => BolusMapper.ToEntity(new Bolus
+        {
+            LegacyId = id,
+            DataSource = source,
+            Timestamp = Noon,
+            Insulin = 10,
+            Programmed = 10,
+            Delivered = 10,
+            ImmediateInsulin = 2,
+            InsulinContext = insulin,
+        })).ToArray());
+        await StoreAsync(tenant, CarbIntakeMapper.ToEntity(new CarbIntake { LegacyId = "r", DataSource = source, Timestamp = Noon, Carbs = 40 }));
+        As(AuthType.SessionCookie, Guid.NewGuid());
+        await EditAsync<BolusEntity>(tenant, "spread", row =>
+            (row.BolusType, row.Programmed, row.Delivered, row.ImmediateInsulin) = ("Dual", 9, 8, 4));
+        await EditAsync<BolusEntity>(tenant, "insulin", row => row.InsulinContextJson = JsonSerializer.Serialize(Insulin(Guid.NewGuid())));
+        await EditAsync<BolusEntity>(tenant, "settings", row =>
+            (row.InsulinType, row.InsulinContextJson) = ("other spelling", JsonSerializer.Serialize(insulin with { Peak = 55 })));
+        await EditAsync<BolusEntity>(tenant, "cleared", row => row.ImmediateInsulin = null);
+        await EditAsync<CarbIntakeEntity>(tenant, "r", row => row.CarbTime = 15);
+
+        await MarkAsync();
+
+        await using var context = Context(tenant);
+        (await context.Boluses.AsNoTracking().ToListAsync())
+            .ToDictionary(row => row.LegacyId!, row => string.Join(",", row.EditedFields ?? []))
+            .Should().BeEquivalentTo(new Dictionary<string, string>
+            {
+                ["spread"] = "BolusType,Delivered,ImmediateInsulin,Programmed",
+                ["insulin"] = "InsulinType",
+                ["settings"] = "",
+                ["cleared"] = "",
+            });
+        (await context.CarbIntakes.AsNoTracking().SingleAsync()).EditedFields.Should().Equal("CarbTime");
+    }
 }

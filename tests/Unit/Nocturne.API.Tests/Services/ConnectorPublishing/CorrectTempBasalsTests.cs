@@ -89,6 +89,7 @@ public sealed class CorrectTempBasalsTests : IDisposable
         var change = _store.Changes.Changes.Where(change => change.HasRecords).Should().ContainSingle().Subject;
         change.Origin.Should().Be(WriteOrigin.Live);
         change.Updated.Should().ContainSingle().Which.Should().BeOfType<TempBasal>().Which.Id.Should().Be(id);
+        _store.SentToWriteBack.Should().ContainSingle().Which.Id.Should().Be(id);
     }
 
     [Theory]

@@ -101,6 +101,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                                 THEN (p.changes -> 'Delivered' ->> 'new')::float8 END) IS NOT DISTINCT FROM r.delivered)),
                             ('Duration', (p.changes ? 'Duration' AND (CASE WHEN jsonb_typeof(p.changes -> 'Duration' -> 'new') = 'number'
                                 THEN (p.changes -> 'Duration' ->> 'new')::float8 END) IS NOT DISTINCT FROM r.duration)),
+                            ('ImmediateInsulin', (p.changes ? 'ImmediateInsulin' AND (CASE WHEN jsonb_typeof(p.changes -> 'ImmediateInsulin' -> 'new') = 'number'
+                                THEN (p.changes -> 'ImmediateInsulin' ->> 'new')::float8 END) = r.immediate_insulin)),
                             ('InsulinType', ((p.changes ? 'InsulinType' AND p.changes -> 'InsulinType' ->> 'new' IS NOT DISTINCT FROM r.insulin_type
                                     AND r.insulin_context ->> 'PatientInsulinId' IS NULL)
                                 OR (p.changes ? 'InsulinContextJson'
