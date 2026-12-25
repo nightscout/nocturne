@@ -9,8 +9,16 @@ public sealed class HealthSourceList
     /// name no source cannot be chosen.</summary>
     public string? Chosen { get; init; }
 
-    /// <summary>Every source with stored records, in the order a day prefers them (<see cref="HealthSourceOrder"/>).</summary>
+    /// <summary>
+    /// The sources whose newest record the caller sees, in the order a day prefers them (<see cref="HealthSourceOrder"/>).
+    /// </summary>
     public required IReadOnlyList<HealthSourceItem> Sources { get; init; }
+
+    /// <summary>
+    /// Whether a source is left out of <see cref="Sources"/> because the caller sees only recent records. When false, a
+    /// chosen source that is not listed has no records.
+    /// </summary>
+    public bool LeavesOutOlder { get; init; }
 }
 
 /// <summary>A source with stored records of steps or heart rate.</summary>

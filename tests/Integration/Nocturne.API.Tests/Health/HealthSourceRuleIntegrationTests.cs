@@ -188,12 +188,20 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
         await PostStepsAsync((Google, now.AddHours(-30), 2000), (Glooko, now.AddHours(-2), 6000));
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Reader");
 
-        async Task<List<(string?, bool)>> SourcesAsync(HttpClient client) =>
-            [.. (await JsonAsync(client, "/api/v4/stepcount/sources")).GetProperty("sources").EnumerateArray()
-                .Select(s => (s.GetProperty("dataSource").GetString(), s.GetProperty("isPreferred").GetBoolean()))];
+        var (all, leavesOutOfAll) = await SourcesAsync(AuthenticatedClient);
+        all.Should().Equal((Google, true), (Glooko, false));
+        leavesOutOfAll.Should().BeFalse();
+        var (recent, leavesOutOfRecent) = await SourcesAsync(clamped);
+        recent.Should().Equal((Glooko, false));
+        leavesOutOfRecent.Should().BeTrue();
 
-        (await SourcesAsync(AuthenticatedClient)).Should().Equal((Google, true), (Glooko, false));
-        (await SourcesAsync(clamped)).Should().Equal((Glooko, false));
+        static async Task<(List<(string?, bool)> Sources, bool LeavesOut)> SourcesAsync(HttpClient client)
+        {
+            var list = await JsonAsync(client, "/api/v4/stepcount/sources");
+            return ([.. list.GetProperty("sources").EnumerateArray()
+                .Select(s => (s.GetProperty("dataSource").GetString(), s.GetProperty("isPreferred").GetBoolean()))],
+                list.GetProperty("leavesOutOlder").GetBoolean());
+        }
     }
 
     private static string ZoneWithNoonAt(DateTime now) =>
