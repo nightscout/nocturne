@@ -152,7 +152,8 @@ const ALARM_DEFINITIONS: Record<BuiltInSoundId, AlarmDefinition> = {
 
 /**
  * What a playback vibrates when no answer from the server gave it a pattern: an alarm whose profile
- * was not read and a preview. It mirrors `AlarmVibrationPatterns.Default` on the server, which `AlarmDefaultMirrorTests` holds it to.
+ * was not read and a preview. It mirrors `AlarmVibrationPatterns.Default` on the server, which
+ * `AlarmDefaultMirrorTests` holds it to.
  */
 const SERVER_DEFAULT_VIBRATION_PATTERN = [200, 100, 200];
 
@@ -254,8 +255,8 @@ function startPlayback(
 
 /**
  * An alarm a surface shows until the person acknowledges it or it goes: the in-app alarm, the
- * critical alert takeover, the sound of a warning alert and the clock. The channel keeps each one while it is up, so one rule
- * decides which alarm holds the screen and the sound across them.
+ * critical alert takeover, the sound of a warning alert and the clock. The channel keeps each one
+ * while it is up, so one rule decides which alarm holds the screen and the sound across them.
  *
  * - A less urgent alarm does not take the screen from a more urgent one that is up
  *   ({@link isOutrankedByAlarm}); its surface puts it up waiting instead.

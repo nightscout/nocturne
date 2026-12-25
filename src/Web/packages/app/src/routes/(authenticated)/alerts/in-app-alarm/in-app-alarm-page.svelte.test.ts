@@ -123,11 +123,11 @@ describe("alerts/in-app-alarm page", () => {
 
     expect(updatedBy(saveAlarmConfiguration)).toEqual([]);
     expect(updatedBy(addOrUpdateAlarmProfile)).toEqual([]);
-    await expect.element(page.getByText("Profiles")).toBeVisible();
+    await expect.element(page.getByText("Profiles", { exact: true })).toBeVisible();
     await expect
       .element(page.getByText("The default profiles did not load"))
       .not.toBeInTheDocument();
-    await expect.element(page.getByText("Urgent Low")).toBeVisible();
+    await expect.element(page.getByText("Urgent Low", { exact: true })).toBeVisible();
   });
 
   it("says the in-app alarm does not show at all when it is off", async () => {
@@ -138,12 +138,30 @@ describe("alerts/in-app-alarm page", () => {
     await expect.element(page.getByText("The in-app alarm does not show at all.")).toBeVisible();
   });
 
+  it.each([true, false])(
+    "says what Sound off does to the alerts of rules, with Sound at %s",
+    async (soundEnabled) => {
+      config = { ...baseConfig(), soundEnabled };
+
+      await render(InAppAlarmPage, {});
+
+      const note = page.getByText(/This switch is also for the alerts of your rules/);
+      await expect.element(note).toMatchTextContent(/critical alerts included/);
+      await expect.element(note).toMatchTextContent(/silent in each browser/);
+      await expect.element(note).toMatchTextContent(/A critical alert still fills the screen/);
+    }
+  );
+
   it("says vibration works with the sound off and that volume 0 is silent", async () => {
     await render(InAppAlarmPage, {});
 
     await expect.element(page.getByText("Vibration works when the sound is off.")).toBeVisible();
     await expect
-      .element(page.getByText(/0\s+makes\s+the\s+alarm\s+silent,\s+as\s+Sound\s+off\s+does\./))
+      .element(
+        page.getByText(
+          /0\s+makes\s+the\s+alarm\s+and\s+your\s+alert\s+rules\s+silent,\s+as\s+Sound\s+off\s+does\./
+        )
+      )
       .toBeVisible();
     await expect
       .element(page.getByText("Sound and vibration during Do not disturb").first())
@@ -464,7 +482,7 @@ describe("alerts/in-app-alarm page", () => {
   it("shows a row for each urgency without a stored profile and saves the served default with the change", async () => {
     await render(InAppAlarmPage, {});
 
-    await expect.element(page.getByText("Urgent Low")).toBeVisible();
+    await expect.element(page.getByText("Urgent Low", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
 
     await toggle("Sound and vibration during Do not disturb, Urgent Low").click();

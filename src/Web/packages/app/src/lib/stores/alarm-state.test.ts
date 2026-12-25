@@ -312,10 +312,7 @@ describe("alarm-state", () => {
 
     await expect(alarmState.trigger(urgentEvent)).resolves.toBeUndefined();
 
-    expect(console.error).toHaveBeenCalledWith(
-      "The alarm sound could not be played",
-      expect.any(Error)
-    );
+    expect(console.error).toHaveBeenCalledWith("The alarm could not play", expect.any(Error));
   });
 
   it("ignores an answer that arrives after the deadline", async () => {
@@ -779,7 +776,7 @@ describe("alarm-state", () => {
 
       await alarmState.trigger(urgentEvent);
 
-      expect(console.error).toHaveBeenCalledWith("The alarm could not vibrate", expect.any(Error));
+      expect(console.error).toHaveBeenCalledWith("The alarm could not play", expect.any(Error));
       expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
     });
 

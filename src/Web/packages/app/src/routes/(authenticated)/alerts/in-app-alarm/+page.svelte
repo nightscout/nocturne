@@ -169,8 +169,8 @@
         </div>
         {#if config.enabled === false}
           <p class="text-sm text-muted-foreground">
-            The alarm is off. The in-app alarm does not show at all. Alert rules make no sound and do
-            not vibrate, but a critical alert still fills the screen.
+            The alarm is off. The in-app alarm does not show at all. Alert rules make no sound and
+            do not vibrate, but a critical alert still fills the screen.
           </p>
         {/if}
         <div class="space-y-1">
@@ -189,8 +189,8 @@
             fills the screen.
           </p>
           <p class="text-xs text-muted-foreground">
-            A person who opens a share link without an account hears the default sound for a critical
-            alert, also when this switch is off.
+            A person who opens a share link without an account hears the default sound for a
+            critical alert, also when this switch is off.
           </p>
         </div>
         <div class="space-y-1">
@@ -224,8 +224,8 @@
           />
           <p class="text-xs text-muted-foreground">
             A number from {volumeMin} to {volumeMax}. Each profile plays at its own volume
-            multiplied by this number as a percentage. 0 makes the alarm and your alert rules silent,
-            as Sound off does.
+            multiplied by this number as a percentage. 0 makes the alarm and your alert rules
+            silent, as Sound off does.
           </p>
         </div>
       </CardContent>

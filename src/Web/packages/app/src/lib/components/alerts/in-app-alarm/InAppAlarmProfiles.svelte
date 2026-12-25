@@ -84,9 +84,10 @@
       A profile that Nocturne supplies is saved as your own profile when you change it.
     </CardDescription>
     <CardDescription>
-      Alert rules use these profiles too. A critical alert plays the sound of an urgent profile, such
-      as Urgent Low, also when glucose is high. A warning alert plays the sound of a warning profile,
-      such as Low, one time. During Do not disturb, an alert is silent if its profile is silent then.
+      Alert rules use these profiles too. A critical alert plays the sound of an urgent profile,
+      such as Urgent Low, also when glucose is high. A warning alert plays the sound of a warning
+      profile, such as Low, one time. During Do not disturb, an alert is silent if its profile is
+      silent then.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-6">
