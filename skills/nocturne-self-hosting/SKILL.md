@@ -36,6 +36,7 @@ chosen method before you run commands that are not on this page. The docs index 
 | Portainer | The Portainer template | `/docs/installation/portainer` |
 | No server | Free Oracle Cloud server, then the install script | `/docs/installation/oracle-cloud` |
 | A need to control each file, or data in a host directory | Docker Compose by hand | `/docs/installation/docker-compose` |
+| Podman in place of Docker | The Docker Compose files with `podman compose`, never `podman-compose` | `/docs/installation/podman` |
 | An existing PostgreSQL server | Bring your own PostgreSQL | `/docs/installation/byo-postgres` |
 | No wish to run a server | A managed provider | `/docs/managed-service` |
 

@@ -90,7 +90,7 @@ UNIT
 "${systemctl[@]}" daemon-reload
 "${systemctl[@]}" enable --now podman.socket
 "${systemctl[@]}" enable podman-restart.service
-podman compose version 2>&1 | grep -q "Docker Compose version" || fail "the provider of podman compose is not Docker Compose"
+[[ "$(podman compose version 2>&1)" == *"Docker Compose version"* ]] || fail "the provider of podman compose is not Docker Compose"
 
 # --- The bundle -----------------------------------------------------------------
 

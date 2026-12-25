@@ -1,0 +1,222 @@
+---
+title: Podman
+installSteps:
+  step-1-prepare-podman: "1"
+  step-2-download-nocturne: "2"
+  step-3-make-your-keys-and-passwords: "3"
+  step-4-start-nocturne: "4"
+  step-5-start-nocturne-with-the-server: "5"
+  next-steps: next-steps
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import EnvFileGenerator from '#lib/components/docs/EnvFileGenerator.svelte';
+</script>
+
+# Podman
+
+This guide runs the [Docker Compose](/docs/installation/docker-compose) bundle on
+Podman. The `podman compose` command gives the work to Docker's Compose tool, and
+that tool talks to Podman. You do not need Docker itself.
+
+<Callout type="warning" title="Nocturne does not support podman-compose">
+
+  The <code>podman-compose</code> tool is a different program. It does not read the
+  part of the bundle that holds the database setup, so the database has no users and
+  Nocturne cannot start. Step 1 installs the tool that works.
+
+</Callout>
+
+## Before you start
+
+You need:
+
+- A Linux server with systemd and Podman 4.9 or newer.
+- At least 2 GB of memory and 10 GB of free disk space.
+- A domain with an **A** record for `nocturne.example.com` and a wildcard **A**
+  record for `*.nocturne.example.com`. Both point at your server.
+- The files of a release that is newer than 0.4.1. Older files do not have the
+  `DOCKER_SOCKET_PATH` setting.
+
+Then decide which user runs Nocturne:
+
+| | With root | Without root |
+| --- | --- | --- |
+| What serves HTTPS | The bundled Caddy, or your own proxy | Your own proxy only |
+| Ports of the server | 80 and 443, or 8080 for your proxy | 8080 for your proxy |
+| Podman socket | `/run/podman/podman.sock` | `/run/user/<your user ID>/podman/podman.sock` |
+
+Linux lets only root open ports 80 and 443, so the bundled Caddy cannot run without
+root. In each step below, use the commands of your column. Do not change between the two
+later: each user of the server has a separate Podman, with its own containers and
+data.
+
+## Step 1: Prepare Podman
+
+Install Docker's Compose tool in a place where Podman finds it:
+
+```bash
+sudo mkdir -p /usr/local/lib/docker/cli-plugins
+sudo curl -fL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+```
+
+Turn on the Podman socket. The Compose tool and the automatic updates use it.
+
+**With root:**
+
+```bash
+sudo systemctl enable --now podman.socket
+```
+
+**Without root:** the first command lets your containers run when you are not signed
+in to the server.
+
+```bash
+sudo loginctl enable-linger "$USER"
+systemctl --user enable --now podman.socket
+```
+
+Make sure that Podman uses the correct tool:
+
+```bash
+podman compose version
+```
+
+The last line must start with `Docker Compose version`.
+
+## Step 2: Download Nocturne
+
+```bash
+mkdir nocturne && cd nocturne
+curl -fLO https://github.com/nightscout/nocturne/releases/latest/download/docker-compose.yaml
+```
+
+If you use your own proxy, also download this file:
+
+```bash
+curl -fLO https://github.com/nightscout/nocturne/releases/latest/download/docker-compose.byo-proxy.yaml
+```
+
+## Step 3: Make your keys and passwords
+
+This page makes a file in your browser, with a new random value for each key and
+password. The values do not leave your browser. Download the file and keep a copy.
+
+<EnvFileGenerator />
+
+Copy the file to `.env` in the `nocturne` folder. Then change the line
+`DOCKER_SOCKET_PATH` to the Podman socket. Watchtower uses this socket to install
+updates.
+
+**With root:**
+
+```bash
+DOCKER_SOCKET_PATH=/run/podman/podman.sock
+```
+
+**Without root:** replace `1000` with the number that `id -u` prints.
+
+```bash
+DOCKER_SOCKET_PATH=/run/user/1000/podman/podman.sock
+```
+
+If your proxy runs on the same server, also add `NOCTURNE_PROXY_BIND=127.0.0.1`.
+Port 8080 then does not answer other computers.
+
+## Step 4: Start Nocturne
+
+**With root and the bundled Caddy:** ports 80 and 443 must be open to the internet.
+
+```bash
+sudo podman compose up -d
+```
+
+**With your own proxy:** without root, run this command without `sudo`. Use both `-f`
+arguments in each later command too.
+
+```bash
+sudo podman compose -f docker-compose.yaml -f docker-compose.byo-proxy.yaml up -d
+```
+
+Then configure your proxy as in
+[Bring your own reverse proxy](/docs/installation/reverse-proxy).
+
+The first start takes some minutes. To make sure that Nocturne answers, run:
+
+```bash
+curl https://nocturne.example.com/api/v1/status.json
+```
+
+Before your first site exists, the answer contains `"setupRequired":true`. This is
+correct.
+
+## Step 5: Start Nocturne with the server
+
+Podman does not start these containers after a restart of the server, unless you tell it
+to. Podman has a service for this, but most versions of it skip the restart policy that
+Nocturne uses. Add that policy.
+
+**With root:**
+
+```bash
+sudo mkdir -p /etc/systemd/system/podman-restart.service.d
+sudo tee /etc/systemd/system/podman-restart.service.d/nocturne.conf <<'EOF'
+[Service]
+ExecStart=/usr/bin/podman start --all --filter restart-policy=unless-stopped
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable podman-restart.service
+```
+
+**Without root:**
+
+```bash
+mkdir -p ~/.config/systemd/user/podman-restart.service.d
+tee ~/.config/systemd/user/podman-restart.service.d/nocturne.conf <<'EOF'
+[Service]
+ExecStart=/usr/bin/podman start --all --filter restart-policy=unless-stopped
+EOF
+systemctl --user daemon-reload
+systemctl --user enable podman-restart.service
+```
+
+This starts every container of that user that has the policy `unless-stopped`, also one
+that you stopped by hand.
+
+## Next steps
+
+Open your domain in a browser and complete the
+[first-run setup](/docs/getting-started). It creates your first site and the owner
+account.
+
+## Updates
+
+Watchtower checks for new images each day and installs them, as it does on Docker. It
+does not update Caddy and PostgreSQL. To update everything now, run the command from
+Step 4 with `pull` in place of `up -d`, and then run it again with `up -d`.
+
+If there are no updates, read the log of Watchtower:
+
+```bash
+sudo podman compose logs watchtower
+```
+
+A message about `docker.sock` means that `DOCKER_SOCKET_PATH` is not the socket of the
+user that runs Nocturne. Correct it in `.env`, then run the command from Step 4 again.
+
+## SELinux
+
+Fedora, Red Hat Enterprise Linux and similar systems use SELinux. It normally stops a
+container that opens the Podman socket. The bundle turns this protection off for the
+Watchtower container only, because a program that can use the socket already controls
+all of the containers.
+
+If you keep the database in a [host directory](/docs/installation/docker-compose), let
+containers use that directory before the first start:
+
+```bash
+sudo chcon -Rt container_file_t /srv/nocturne/postgres-data
+```

@@ -50,6 +50,7 @@ export const VIDEO_IDS = Object.keys(videos);
 export const INSTALL_PLATFORM_IDS = [
   "install-script",
   "docker-compose",
+  "podman",
   "portainer",
   "oracle-cloud",
   "proxmox",
