@@ -114,6 +114,21 @@ describe("the reads a page opens with", () => {
     expect(opening?.answers[openingKey("getYearSummary", { year: 2026 })]).toBeInstanceOf(Promise);
   });
 
+  it("come with a pulse that ends once all of them are answered", async () => {
+    let answer!: (value: unknown) => void;
+    reads.overviews.getYearSummary.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const ended = vi.fn();
+    const opening = await open(YEAR_OVERVIEW);
+    void opening?.pulse.next.then(ended);
+    await opening?.answers[openingKey("getAvailableYears")];
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(ended).not.toHaveBeenCalled();
+
+    answer({});
+
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledExactlyOnceWith(null));
+  });
+
   it("cover the instants of the range where a report asks over them", async () => {
     const opening = await open(EXECUTIVE_SUMMARY, "days=14&from=2026-02-01&to=2026-02-14");
 

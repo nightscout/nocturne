@@ -43,6 +43,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 
 import { page as pageState } from "$app/state";
 import Harness from "./YearOverview.test-harness.svelte";
+import { openDocument, silentPulse } from "#lib/test-utils/document-pulse.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
@@ -266,8 +267,10 @@ describe("year overview page loading", () => {
       year = 2025,
       servedAt = Date.now(),
       answers = [Promise.resolve(years), Promise.resolve(summary)] as Promise<unknown>[],
+      pulse = silentPulse,
     } = {}): PageOpening => ({
       servedAt,
+      pulse,
       answers: {
         [openingKey("getAvailableYears")]: answers[0],
         [openingKey("getYearSummary", { year })]: answers[1],
@@ -313,6 +316,26 @@ describe("year overview page loading", () => {
       await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-03-03");
       expect(requests.daily).toHaveBeenCalledOnce();
       expect(requests.daily.mock.calls[0][0].year).toBe(2025);
+    });
+
+    it("waits as long as the server says that it still reads them", async () => {
+      vi.useFakeTimers({
+        toFake: ["Date", "setTimeout", "clearTimeout"],
+        now: new Date(2025, 5, 1),
+      });
+      const { pulse, outlastLimit } = openDocument();
+      const arrive: ((value: unknown) => void)[] = [];
+      const answers = [0, 1].map((i) => new Promise((resolve) => (arrive[i] = resolve)));
+      await render(Harness, { props: { opening: sent({ answers, pulse }) } });
+      await outlastLimit();
+      vi.useRealTimers();
+
+      arrive[0](years);
+      arrive[1](summary);
+
+      await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-02-02");
+      expect(requests.metadata).not.toHaveBeenCalled();
+      expect(requests.daily).not.toHaveBeenCalled();
     });
 
     it("asks itself when the document was cut off", async () => {
