@@ -579,6 +579,13 @@
                   />
                 {/if}
 
+                {#if canReviewSuggestions && (isPending || isBulkMode)}
+                  <p class="mb-4 text-sm text-muted-foreground print:hidden">
+                    If you accept a compression low, statistics do not use the readings in its
+                    period. Nocturne keeps the readings, and alerts still use them.
+                  </p>
+                {/if}
+
                 {#if isBulkMode && canReviewSuggestions}
                   <div
                     class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 print:hidden"

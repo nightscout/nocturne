@@ -60,6 +60,18 @@ describe("MiniOverviewChart line and area", () => {
     await expect.poll(() => container.querySelectorAll("circle").length).toBe(1);
   });
 
+  it("draws each reading of a run too short to see as a line", async () => {
+    const { container } = await render(MiniOverviewChart, {
+      data: [reading(0), reading(60), reading(120, true), reading(122)],
+      fullXDomain: [new Date(base), new Date(base + 24 * 60 * 60_000)],
+      yDomain: [0, 300],
+      thresholds,
+      lineColorMode: "single",
+    });
+
+    await expect.poll(() => container.querySelectorAll("circle").length).toBe(2);
+  });
+
   it("draws no point when every run has a line", async () => {
     const { container } = await draw(
       [reading(0), reading(5), reading(60, true), reading(65)],

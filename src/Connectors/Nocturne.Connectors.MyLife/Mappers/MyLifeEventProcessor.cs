@@ -59,6 +59,8 @@ public class MyLifeEventProcessor
 
             if (ev.Deleted) continue;
 
+            result.UnreadDualBolusFields.UnionWith(BolusHandler.UnreadDualFields(ev));
+
             foreach (var handler in Handlers)
             {
                 if (!handler.CanHandle(ev)) continue;
@@ -88,6 +90,9 @@ public class MyLifeResult
 
     /// <summary>Every bolus event, the deleted ones included. One whose insulin could not be read is not among <see cref="Boluses"/>.</summary>
     public List<FeedRecord> BolusEvents { get; } = [];
+
+    /// <inheritdoc cref="BolusHandler.UnreadDualFields"/>
+    public SortedSet<string> UnreadDualBolusFields { get; } = new(StringComparer.Ordinal);
 
     public List<CarbIntake> CarbIntakes { get; } = [];
     public List<BGCheck> BGChecks { get; } = [];
