@@ -29,7 +29,7 @@ public class SiteWearTests
     private static void Settle(IReadOnlyList<WornSite> sites, params SiteWearEvent[] events) =>
         SiteWear.Settle(
             sites, events.Reverse(), Day0.AddYears(-1),
-            sites.Select(s => s.DeviceEventId).OfType<Guid>().ToHashSet(),
+            sites.Select(s => s.DeviceEventId).OfType<Guid>().ToHashSet(), _ => null,
             device => device == Cgm || device == OtherCgm ? Life : null);
 
     [Theory]
@@ -185,6 +185,44 @@ public class SiteWearTests
         soaked.RemovedAt.Should().Be(open ? null : ofRun ? At(10) : again.At, "a site of a run is worn, and a late stop is about the sensor worn then");
     }
 
+    [Theory]
+    [InlineData(41, 41.0)]
+    [InlineData(40, null)]
+    [InlineData(20, null)]
+    public void The_run_a_change_started_ends_the_site_it_takes_when_it_ended_after_the_change(double endedHours, double? endHours)
+    {
+        var older = Site(At(0), Pump);
+        var site = Site(At(0, 5), Pump);
+        var change = Event(DeviceEventType.SiteChange, At(0, 40), Pump);
+
+        for (var i = 0; i < 2; i++)
+            SiteWear.Settle([older, site], [change], At(-1), new HashSet<Guid>(), id => id == change.Id ? At(0, endedHours) : null, _ => null);
+
+        (site.DeviceEventId, site.RemovedAt).Should().Be((change.Id, endHours is { } hours ? At(0, hours) : null));
+        older.RemovedAt.Should().Be(change.At);
+    }
+
+    [Fact]
+    public void Without_a_device_the_sensor_still_worn_is_taken_and_not_the_one_the_stop_ended()
+    {
+        var old = Site(At(0), null);
+        var soaked = Site(At(0, 30), null);
+        var change = Event(DeviceEventType.SensorChange, At(0, 41), null);
+
+        Settle([old, soaked], Event(DeviceEventType.SensorStop, At(0, 40), null), change);
+
+        (old.DeviceEventId, old.RemovedAt).Should().Be(((Guid?)null, At(0, 40)));
+        (soaked.DeviceEventId, soaked.RemovedAt).Should().Be((change.Id, (DateTime?)null));
+    }
+
+    [Fact]
+    public void A_sensor_of_a_run_that_was_stopped_is_not_the_next_one()
+    {
+        var failed = Site(At(0), Cgm, hasRun: true);
+        Settle([failed], Event(DeviceEventType.SensorStop, At(0, 1), Cgm), Event(DeviceEventType.SensorChange, At(0, 1.5), Cgm));
+        (failed.DeviceEventId, failed.RemovedAt).Should().Be(((Guid?)null, At(0, 1)));
+    }
+
     [Fact]
     public void A_pod_that_was_deactivated_came_out_and_the_next_one_does_not_take_its_site()
     {
@@ -255,7 +293,7 @@ public class SiteWearTests
                 var from = e.At - SiteWear.SameChange;
                 SiteWear.Settle(
                     [.. sites.Where(s => s.RemovedAt is null || s.RemovedAt >= from || s.PlacedAt >= from)],
-                    known.Where(k => k.At >= from - SiteWear.LeadIn), from, sites.Select(s => s.DeviceEventId).OfType<Guid>().ToHashSet(), _ => null);
+                    known.Where(k => k.At >= from - SiteWear.LeadIn), from, sites.Select(s => s.DeviceEventId).OfType<Guid>().ToHashSet(), _ => null, _ => null);
             }
 
             return string.Join(";", sites.Select(s => $"{s.DeviceEventId} {s.RemovedAt:O} {s.ClosedByDeviceEventId}"));
@@ -426,7 +464,7 @@ public class SiteWearTests
         var second = Event(DeviceEventType.CannulaChange, At(0, 1), Pump);
         var site = Site(At(-3), Pump);
 
-        SiteWear.Settle([site], [first, second], At(0, 0.5), new HashSet<Guid>(), _ => null);
+        SiteWear.Settle([site], [first, second], At(0, 0.5), new HashSet<Guid>(), _ => null, _ => null);
 
         site.RemovedAt.Should().BeNull();
     }

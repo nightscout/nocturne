@@ -372,7 +372,7 @@ internal static class SitePlacementSettlement
     {
         var entry = db.Entry(placement);
         changes.SettleFrom(Enum.Parse<SitePlacementKind>(placement.Kind), placement.Timestamp);
-        if ((await RunsStartedByAsync(db, [placement], ct)).ContainsValue(placement.TrackerInstanceId ?? Guid.Empty))
+        if ((await RunsStartedByAsync(db, placement.Kind, [placement.DeviceEventId!.Value], ct)).ContainsValue(placement.TrackerInstanceId ?? Guid.Empty))
             Set(entry, nameof(SitePlacementEntity.TrackerInstanceId), null);
         Set(entry, nameof(SitePlacementEntity.DeviceEventId), null);
         Set(entry, nameof(SitePlacementEntity.TakenOver), false);
@@ -543,7 +543,6 @@ internal static class SitePlacementSettlement
     {
         var name = kind.ToString();
         var written = 0;
-        var asked = from;
         from -= SiteWear.SameChange;
         var rows = await db.SitePlacements
             .Where(p => p.Kind == name && (p.RemovedAt == null || p.RemovedAt >= from || p.Timestamp >= from))
@@ -562,11 +561,12 @@ internal static class SitePlacementSettlement
             .Where(p => p.DeviceEventId != null && eventIds.Contains(p.DeviceEventId.Value))
             .Select(p => p.DeviceEventId!.Value).ToListAsync(ct)).ToHashSet();
         var lives = await SensorLivesAsync(db, kind, [.. rows.Select(r => r.PatientDeviceId), .. events.Select(e => e.PatientDeviceId)], ct);
-        await LinkRunsAsync(db, rows, ct);
-        var runOfTaker = await RunsStartedByAsync(db, [.. rows.Where(r => r.TakenOver)], ct);
+        var runOf = await RunsStartedByAsync(db, name, [.. eventIds.Union(rows.Select(r => r.DeviceEventId).OfType<Guid>())], ct);
+        LinkRuns(db, rows, runOf);
         bool HasRunOfTaker(SitePlacementEntity row) =>
-            row.TrackerInstanceId is { } run && runOfTaker.TryGetValue(row.Id, out var started) && run == started;
-        var endedRuns = await RunsEndedByHandAsync(db, rows, ct);
+            row is { TakenOver: true, TrackerInstanceId: { } run, DeviceEventId: { } taker } && runOf.TryGetValue(taker, out var started) && run == started;
+        var endedRuns = await RunsEndedByHandAsync(db, [.. runOf.Values.Union(rows.Select(r => r.TrackerInstanceId).OfType<Guid>())], ct);
+        DateTime? EndOf(Guid? run) => run is { } id && endedRuns.TryGetValue(id, out var endedAt) ? endedAt : null;
 
         var worn = rows.Select(r => new WornSite
         {
@@ -579,11 +579,11 @@ internal static class SitePlacementSettlement
             EndSetByUser = r.RemovedAtSetByUser,
             ClosedByDeviceEventId = r.ClosedByDeviceEventId,
             HasRun = r.TrackerInstanceId is not null && !HasRunOfTaker(r),
-            RunEndedAt = r.TrackerInstanceId is { } run && endedRuns.TryGetValue(run, out var endedAt) ? endedAt : null,
+            RunEndedAt = EndOf(r.TrackerInstanceId),
         }).ToList();
         SiteWear.Settle(
             worn, events.Select(e => new SiteWearEvent(e.Id, e.Timestamp, DeviceEventMapper.EventTypeOf(e.EventType), e.PatientDeviceId)),
-            from, placing, device => device is { } id && lives.TryGetValue(id, out var life) ? life : null);
+            from, placing, change => runOf.TryGetValue(change, out var run) ? EndOf(run) : null, device => device is { } id && lives.TryGetValue(id, out var life) ? life : null);
 
         List<Guid> touched = [];
         var moved = rows.Zip(worn).Where(p => p.First.DeviceEventId != p.Second.DeviceEventId).ToList();
@@ -596,7 +596,7 @@ internal static class SitePlacementSettlement
             Set(entry, nameof(SitePlacementEntity.DeviceEventId), null);
         }
 
-        // An event has one live placement at a time, so each is given up before another takes it.
+        // An event has one live placement at a time, and one save cannot order two placements that swap events.
         if (moved.Count > 0)
             written += await db.SaveChangesAsync(ct);
 
@@ -610,13 +610,9 @@ internal static class SitePlacementSettlement
         }
 
         // A change that took a placement over may have started a run, which the placement belongs to from now on.
-        var linked = await LinkRunsAsync(db, rows, ct);
+        LinkRuns(db, rows, runOf);
         written += await db.SaveChangesAsync(ct);
         await TouchAsync(db, touched, ct);
-
-        // The run can have ended by hand already, which ends the placement too.
-        if ((await RunsEndedByHandAsync(db, linked, ct)).Count > 0)
-            written += await SettleEndsAsync(db, kind, asked, ct);
         return written;
     }
 
@@ -639,25 +635,22 @@ internal static class SitePlacementSettlement
             .ToDictionary(d => d.Id, d => TimeSpan.FromDays(d.Cgm!.SensorDurationDays) + TimeSpan.FromHours(d.Cgm.GraceHours ?? 0));
     }
 
-    /// <summary>Gives each placement with no run the one <see cref="RunsStartedByAsync"/> names, and returns those it gave one.</summary>
-    private static async Task<List<SitePlacementEntity>> LinkRunsAsync(NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, CancellationToken ct)
+    /// <summary>Gives each placement with no run the one its event started, of <paramref name="runOf"/>.</summary>
+    private static void LinkRuns(NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, Dictionary<Guid, Guid> runOf)
     {
-        var unlinked = rows.Where(r => r.TrackerInstanceId is null).ToList();
-        var runs = await RunsStartedByAsync(db, unlinked, ct);
-        var linked = unlinked.Where(r => runs.ContainsKey(r.Id)).ToList();
-        foreach (var row in linked)
-            Set(db.Entry(row), nameof(SitePlacementEntity.TrackerInstanceId), runs[row.Id]);
-        return linked;
+        foreach (var row in rows)
+        {
+            if (row is { TrackerInstanceId: null, DeviceEventId: { } deviceEvent } && runOf.TryGetValue(deviceEvent, out var run))
+                Set(db.Entry(row), nameof(SitePlacementEntity.TrackerInstanceId), run);
+        }
     }
 
     /// <summary>
-    /// For each of <paramref name="rows"/>, by its id, the run of its kind that its event started, or that its event
-    /// records the start of.
+    /// The tracker run of <paramref name="kind"/> that each of <paramref name="events"/> started, or records the start of.
     /// </summary>
     private static async Task<Dictionary<Guid, Guid>> RunsStartedByAsync(
-        NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, CancellationToken ct)
+        NocturneDbContext db, string kind, Guid[] events, CancellationToken ct)
     {
-        Guid[] events = [.. rows.Select(r => r.DeviceEventId).OfType<Guid>()];
         if (events.Length == 0)
             return [];
 
@@ -667,22 +660,20 @@ internal static class SitePlacementSettlement
                 .Where(e => events.Contains(e.Id) && e.DataSource == DataSources.Tracker)
                 .Select(e => new { e.Id, e.DataSource, e.SyncIdentifier }).ToListAsync(ct))
             .Select(e => (e.Id, Run: TrackerStartEvent.RunStartedBy(e.DataSource, e.SyncIdentifier)))
-            .Where(e => e.Run is not null).ToDictionary(e => e.Id, e => e.Run!.Value);
-        Guid[] byHand = [.. recorded.Values];
+            .Where(e => e.Run is not null).ToLookup(e => e.Run!.Value, e => e.Id);
+        Guid[] byHand = [.. recorded.Select(r => r.Key)];
         var runs = await db.TrackerInstances.AsNoTracking()
             .Where(r => byHand.Contains(r.Id) || r.StartTreatmentId != null && started.Contains(r.StartTreatmentId))
             .Select(r => new { r.Id, r.StartTreatmentId, r.Definition.Category })
             .ToListAsync(ct);
+        var asked = events.ToHashSet();
         var result = new Dictionary<Guid, Guid>();
-        foreach (var row in rows.Where(r => r.DeviceEventId is not null))
+        foreach (var run in runs.Where(r => SiteEvents.KindFollowedBy(r.Category)?.ToString() == kind).OrderBy(r => r.Id))
         {
-            var id = row.DeviceEventId!.Value;
-            var run = runs
-                .Where(r => r.StartTreatmentId == id.ToString() || recorded.TryGetValue(id, out var recordedRun) && r.Id == recordedRun)
-                .Where(r => SiteEvents.KindFollowedBy(r.Category)?.ToString() == row.Kind)
-                .OrderBy(r => r.Id).FirstOrDefault();
-            if (run is not null)
-                result[row.Id] = run.Id;
+            if (Guid.TryParse(run.StartTreatmentId, out var starter) && asked.Contains(starter))
+                result.TryAdd(starter, run.Id);
+            foreach (var record in recorded[run.Id])
+                result.TryAdd(record, run.Id);
         }
 
         return result;
@@ -708,17 +699,13 @@ internal static class SitePlacementSettlement
     /// placement by itself, or leaves it when it says nothing about it.
     /// </summary>
     private static async Task<Dictionary<Guid, DateTime>> RunsEndedByHandAsync(
-        NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, CancellationToken ct)
-    {
-        Guid[] runs = [.. rows.Select(r => r.TrackerInstanceId).OfType<Guid>().Distinct()];
-        return runs.Length == 0
-            ? []
-            : (await db.TrackerInstances.AsNoTracking()
-                .Where(r => runs.Contains(r.Id) && r.CompletedAt != null)
-                .Select(r => new { r.Id, r.CompletedAt, r.CompleteTreatmentId }).ToListAsync(ct))
-                .Where(r => !Guid.TryParse(r.CompleteTreatmentId, out _))
-                .ToDictionary(r => r.Id, r => r.CompletedAt!.Value);
-    }
+        NocturneDbContext db, Guid[] runs, CancellationToken ct) => runs.Length == 0
+        ? []
+        : (await db.TrackerInstances.AsNoTracking()
+            .Where(r => runs.Contains(r.Id) && r.CompletedAt != null)
+            .Select(r => new { r.Id, r.CompletedAt, r.CompleteTreatmentId }).ToListAsync(ct))
+            .Where(r => !Guid.TryParse(r.CompleteTreatmentId, out _))
+            .ToDictionary(r => r.Id, r => r.CompletedAt!.Value);
 
     /// <summary>Moves the update stamp of <paramref name="deviceEvents"/>, so a v3 history client is sent their new site.</summary>
     private static async Task TouchAsync(NocturneDbContext db, IReadOnlyCollection<Guid> deviceEvents, CancellationToken ct)

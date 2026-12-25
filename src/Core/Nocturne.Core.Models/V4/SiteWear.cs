@@ -87,7 +87,7 @@ public sealed class WornSite
     public bool HasRun { get; init; }
 
     /// <summary>When a person ended the tracker run the placement belongs to, which takes the site out too.</summary>
-    public DateTime? RunEndedAt { get; init; }
+    public DateTime? RunEndedAt { get; set; }
 
     internal bool IsWornAt(DateTime at) => PlacedAt <= at && (RemovedAt is not { } removed || removed > at);
 }
@@ -128,22 +128,20 @@ public static class SiteWear
     /// <see cref="SameChange"/> before what was written, since a site can be recorded that long after its change.
     /// </param>
     /// <param name="placing">The events that have a live placement, one that came out before <paramref name="from"/> too.</param>
+    /// <param name="runEndOf">When a person ended the tracker run that a change started, or null when there is none or it goes on.</param>
     /// <param name="lifeOf">The rated life of a sensor of a device with its grace period, or null when it is not known.</param>
     public static void Settle(
         IReadOnlyList<WornSite> worn, IEnumerable<SiteWearEvent> events, DateTime from, IReadOnlySet<Guid> placing,
-        Func<Guid?, TimeSpan?> lifeOf)
+        Func<Guid, DateTime?> runEndOf, Func<Guid?, TimeSpan?> lifeOf)
     {
         foreach (var site in worn.Where(s => !s.EndSetByUser))
             (site.RemovedAt, site.ClosedByDeviceEventId) = (null, null);
 
         var types = new Dictionary<Guid, (DeviceEventType Type, DateTime At)>();
-        var timeline = events.Select(e => (e.At, Event: (SiteWearEvent?)e, Ended: (WornSite?)null))
-            .Concat(worn.Where(s => s.RunEndedAt >= from).Select(s => (At: s.RunEndedAt!.Value, Event: (SiteWearEvent?)null, Ended: (WornSite?)s)))
-            .OrderBy(t => t.At).ThenBy(t => t.Event is null).ThenBy(t => t.Event?.Id ?? t.Ended!.Id)
-            .ToList();
+        var timeline = events.OrderBy(e => e.At).ThenBy(e => e.Id).ToList();
         var known = new List<Change>();
         var changes = new List<SiteWearEvent>();
-        foreach (var e in timeline.Select(t => t.Event).OfType<SiteWearEvent>())
+        foreach (var e in timeline)
         {
             types[e.Id] = (e.Type, e.At);
             if (SiteEvents.Of(e.Type)?.Role is SiteEventRole.Change && !IsRepeat(known, e))
@@ -156,23 +154,20 @@ public static class SiteWear
         {
             given.Remove(site.DeviceEventId!.Value);
             (site.DeviceEventId, site.TakenOver) = (null, false);
+            if (!site.HasRun)
+                site.RunEndedAt = null;
         }
 
-        foreach (var (at, deviceEvent, ended) in timeline)
+        foreach (var deviceEvent in timeline)
         {
-            if (ended is not null)
-            {
-                if (ended.PlacedAt < at && ended.IsWornAt(at) && !ended.EndSetByUser)
-                    ended.RemovedAt = at;
-                continue;
-            }
-
-            var role = SiteEvents.Of(deviceEvent!.Type)?.Role;
+            var at = deviceEvent.At;
+            EndWithRuns(worn, from, at);
+            var role = SiteEvents.Of(deviceEvent.Type)?.Role;
             if (at < from || role is null || role is SiteEventRole.Change && !isNew.Contains(deviceEvent.Id))
                 continue;
 
             if (role is SiteEventRole.Change && !given.Contains(deviceEvent.Id))
-                TakeOver(worn, deviceEvent, changes, types);
+                TakeOver(worn, deviceEvent, changes, types, runEndOf);
 
             var others = worn.Where(s => s.DeviceEventId != deviceEvent.Id && s.PlacedAt < at && s.IsWornAt(at)
                 && !(role is SiteEventRole.Change && IsOfSameChange(s, deviceEvent, types))
@@ -187,6 +182,18 @@ public static class SiteWear
 
                 (site.RemovedAt, site.ClosedByDeviceEventId) = (at, deviceEvent.Id);
             }
+        }
+
+        EndWithRuns(worn, from, DateTime.MaxValue);
+    }
+
+    /// <summary>Takes out each site whose run a person ended before <paramref name="until"/>.</summary>
+    private static void EndWithRuns(IReadOnlyList<WornSite> worn, DateTime from, DateTime until)
+    {
+        foreach (var site in worn)
+        {
+            if (site is { RunEndedAt: { } at, EndSetByUser: false } && at >= from && at < until && site.PlacedAt < at && site.IsWornAt(at))
+                site.RemovedAt = at;
         }
     }
 
@@ -204,24 +211,30 @@ public static class SiteWear
     /// </remarks>
     private static void TakeOver(
         IReadOnlyList<WornSite> worn, SiteWearEvent change, IReadOnlyList<SiteWearEvent> changes,
-        Dictionary<Guid, (DeviceEventType Type, DateTime At)> types)
+        Dictionary<Guid, (DeviceEventType Type, DateTime At)> types, Func<Guid, DateTime?> runEndOf)
     {
         var free = worn.Where(s => s.DeviceEventId is null).ToList();
-        var before = free.Where(s => s.PlacedAt >= change.At - (s.HasRun ? SameChange : TakenOverWithin) && (s.IsWornAt(change.At) || IsStoppedFor(s))).ToList();
+        var before = free.Where(s => s.PlacedAt >= change.At - (s.HasRun ? SameChange : TakenOverWithin) && s.IsWornAt(change.At)).ToList();
         var after = free.Where(s => s.PlacedAt > change.At && s.PlacedAt <= change.At + SameChange
             && !changes.Any(c => c.At > change.At && c.At <= s.PlacedAt && MayBeOfOneDevice(c.PatientDeviceId, s.PatientDeviceId))).ToList();
         var taken = before.Where(s => IsAbout(change, s, before.Count))
             .Concat(after.Where(s => IsAbout(change, s, after.Count)))
             .MinBy(s => (s.PlacedAt - change.At).Duration());
         if (taken is null)
-            return;
+        {
+            var stopped = free.Where(s => s.PlacedAt >= change.At - TakenOverWithin && IsStoppedFor(s)).ToList();
+            taken = stopped.Where(s => IsAbout(change, s, stopped.Count)).MaxBy(s => s.PlacedAt);
+            if (taken is null)
+                return;
+            (taken.RemovedAt, taken.ClosedByDeviceEventId) = (null, null);
+        }
 
         (taken.DeviceEventId, taken.TakenOver) = (change.Id, true);
-        if (IsStoppedFor(taken))
-            (taken.RemovedAt, taken.ClosedByDeviceEventId) = (null, null);
+        if (!taken.HasRun)
+            taken.RunEndedAt = runEndOf(change.Id) is { } end && end > change.At ? end : null;
 
         bool IsStoppedFor(WornSite site) =>
-            SiteEvents.Of(change.Type)?.Kind is SitePlacementKind.Sensor && site.ClosedByDeviceEventId is { } closer
+            SiteEvents.Of(change.Type)?.Kind is SitePlacementKind.Sensor && site is { HasRun: false, ClosedByDeviceEventId: { } closer }
             && types.TryGetValue(closer, out var end) && SiteEvents.Of(end.Type)?.Role is SiteEventRole.End
             && end.At <= change.At && change.At - end.At <= SameChange;
     }

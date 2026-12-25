@@ -396,6 +396,38 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         (await OfAsync(change)).Should().Match<SitePlacementEntity>(p => p.TrackerInstanceId == run && p.RemovedAt == Day0.AddDays(2));
     }
 
+    [Fact]
+    public async Task Two_sites_each_move_to_an_earlier_change_in_one_save()
+    {
+        await StartAsync();
+        var pump = await DeviceAsync("dexcom-g7");
+        var one = await SiteAsync(Day0.AddHours(19), device: pump);
+        var middle = await EventAsync(Day0.AddHours(20), device: pump);
+        var two = await SiteAsync(Day0.AddHours(21.5), device: pump);
+        var last = await EventAsync(Day0.AddHours(40), device: pump);
+        ((await OfAsync(middle)).Id, (await OfAsync(last)).Id).Should().Be((one, two));
+
+        var first = await EventAsync(Day0.AddHours(17), device: pump);
+
+        ((await OfAsync(first)).Id, (await OfAsync(middle)).Id).Should().Be((one, two));
+        (await StoredAsync()).Select(p => p.RemovedAt).Should().Equal(Day0.AddHours(20), Day0.AddHours(40));
+    }
+
+    [Fact]
+    public async Task A_run_that_a_person_ended_before_it_started_does_not_end_the_site_of_its_change()
+    {
+        await StartAsync();
+        var change = await EventAsync(Day0.AddHours(40));
+        var run = await RunAsync(TrackerCategory.Cannula, Day0.AddHours(40), change);
+        await new Nocturne.Infrastructure.Data.Repositories.TrackerRepository(new SuppliedContextFactory(() => Context()), TimeProvider.System)
+            .CompleteInstanceAsync(run, CompletionReason.Completed, completedAt: Day0.AddHours(20));
+
+        var site = await SiteAsync(Day0.AddHours(5));
+        await SiteAsync(Day0.AddDays(5));
+
+        (await OfAsync(change)).Should().Match<SitePlacementEntity>(p => p.Id == site && p.TrackerInstanceId == run && p.RemovedAt == null);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
