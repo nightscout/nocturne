@@ -40,6 +40,7 @@ public class RelayFallbackChannelDtoValidator : AbstractValidator<RelayFallbackC
             .WithMessage("Only a webhook fallback has a signing secret.");
 
         RuleFor(c => c.Secret)
+            .MaximumLength(AlertRuleChannelWriter.SecretMaxBytes)
             .Must(s => AlertRuleChannelWriter.SecretBytes(s) <= AlertRuleChannelWriter.SecretMaxBytes)
             .WithMessage($"The signing secret must be at most {AlertRuleChannelWriter.SecretMaxBytes} bytes once UTF-8 encoded.");
 

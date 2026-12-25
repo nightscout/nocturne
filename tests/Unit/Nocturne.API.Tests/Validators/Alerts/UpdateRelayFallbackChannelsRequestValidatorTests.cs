@@ -48,6 +48,17 @@ public class UpdateRelayFallbackChannelsRequestValidatorTests
     }
 
     [Theory]
+    [InlineData(128, true)]
+    [InlineData(129, false)]
+    public void The_size_of_a_secret_is_counted_in_bytes(int length, bool valid)
+    {
+        var request = With((ChannelType.Webhook, "https://example.test/hook"));
+        request.Channels[0].Secret = new string('\u00e9', length);
+
+        _validator.TestValidate(request).IsValid.Should().Be(valid);
+    }
+
+    [Theory]
     [InlineData(ChannelType.InApp, "not-a-member")]
     [InlineData(ChannelType.Webhook, "ftp://example.test/hook")]
     [InlineData(ChannelType.ResendEmail, "not an address")]
