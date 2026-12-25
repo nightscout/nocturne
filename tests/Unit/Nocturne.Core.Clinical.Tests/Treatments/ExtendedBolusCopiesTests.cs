@@ -300,8 +300,8 @@ public class ExtendedBolusCopiesTests
         };
 
         double After(IEnumerable<TempBasal> temps) => StatisticsService
-            .ClipOverlappingTempBasals(temps, PumpSuspensions.None, StartMills + 6 * 3_600_000)
-            .Where(t => t.Id == open.Id && t.StartTimestamp >= Start.AddHours(4))
+            .DeliveredWithin(temps, PumpSuspensions.None, Start.AddHours(4), StartMills + 6 * 3_600_000)
+            .Where(t => t.Id == open.Id)
             .Sum(t => StatisticsService.GetTempBasalInsulin(t)!.Value);
 
         After([extended, open]).Should().BeApproximately(1, 1e-9);
