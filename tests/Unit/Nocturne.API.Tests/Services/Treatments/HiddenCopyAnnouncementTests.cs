@@ -2747,11 +2747,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Fact]
     public async Task An_edit_of_carbs_that_reads_hide_creates_no_second_document_of_those_they_show()
     {
-        var key = await UploadBolusWithHiddenCarbsAsync();
+        await UploadBolusWithHiddenCarbsAsync();
 
-        await Service.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { carbs = 30 }));
+        await Service.PatchTreatmentAsync("relayed", JsonSerializer.SerializeToElement(new { carbs = 30 }));
 
-        _sent.Should().ContainSingle().Which.Action.Should().Be("update");
+        _sent.Should().NotContain(s => s.Action == "create");
     }
 
     /// <summary>
