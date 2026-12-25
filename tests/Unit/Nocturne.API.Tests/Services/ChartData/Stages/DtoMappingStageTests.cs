@@ -691,6 +691,35 @@ public class DtoMappingStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_OneActivationReadingOtherSchedulesPartWay_IsOneProfileSpan()
+    {
+        var activation = new ProfileActivation { Id = Guid.CreateVersion7(), BaseProfileName = "Rhys" };
+        var other = new ProfileActivation { Id = Guid.CreateVersion7(), BaseProfileName = "Weekend" };
+        static Nocturne.Core.Contracts.Profiles.Resolvers.ResolvedProfileActivation Read(
+            ProfileActivation from, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource source) =>
+            new(from, from.BaseProfileName, source, null, null);
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await _stage.ExecuteAsync(new ChartDataContext
+        {
+            StartTime = StartTime,
+            EndTime = EndTime,
+            StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>(),
+            ProfileSegments =
+            [
+                new(StartTime, StartTime + 1_000, Read(activation, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.ProfileStore)),
+                new(StartTime + 1_000, StartTime + 2_000, Read(activation, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.BaseSnapshot)),
+                new(StartTime + 2_000, EndTime, Read(other, Nocturne.Core.Contracts.Profiles.Resolvers.ProfileScheduleSource.ProfileStore)),
+            ],
+        }, CancellationToken.None);
+
+        result.ProfileSpans.Select(s => (s.ProfileActivation!.BaseProfileName, s.StartMills, s.EndMills))
+            .Should().Equal(("Rhys", StartTime, StartTime + 2_000), ("Weekend", StartTime + 2_000, EndTime));
+    }
+
+    [Fact]
     public async Task ExecuteAsync_ActivityStateSpans_MapToStateSpanKindWithCategory()
     {
         // Arrange
@@ -729,6 +758,46 @@ public class DtoMappingStageTests
         span.Kind.Should().Be(ChartSpanKind.StateSpan);
         span.Category.Should().Be(StateSpanCategory.Exercise);
         span.State.Should().Be("Running");
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise, 23, null)]
+    [InlineData(StateSpanCategory.Exercise, 24, 24)]
+    [InlineData(StateSpanCategory.Exercise, 500, 24)]
+    [InlineData(StateSpanCategory.Illness, 500, null)]
+    [InlineData(StateSpanCategory.Travel, 500, null)]
+    [InlineData(StateSpanCategory.Override, 500, null)]
+    public async Task ExecuteAsync_ASpanWithNoEnd_IsDrawnEndedOnceItsLongestRunIsPast(
+        StateSpanCategory category, int nowHours, int? endHours)
+    {
+        const long hour = 3_600_000;
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                NowMills = StartTime + nowHours * hour,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+                {
+                    [category] =
+                    [
+                        new StateSpan
+                        {
+                            Category = category,
+                            State = "Running",
+                            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
+                        },
+                    ],
+                },
+            },
+            CancellationToken.None);
+
+        result.ActivitySpans.Concat(result.OverrideSpans).Should().ContainSingle()
+            .Which.EndMills.Should().Be(endHours is { } h ? StartTime + h * hour : null);
     }
 
     [Fact]
