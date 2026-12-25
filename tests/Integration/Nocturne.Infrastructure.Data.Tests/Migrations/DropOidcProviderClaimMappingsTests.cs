@@ -10,7 +10,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class DropOidcProviderClaimMappingsFixture : IAsyncLifetime
 {
-    private const string PriorMigration = "20261224212031_EndOpenUploadedExercises";
+    private const string PriorMigration = "20261224213546_AllowUnknownFoodNutrition";
     private const string MigrationUnderTest = "20261225061950_DropOidcProviderClaimMappings";
     private const string WithoutTheColumn = "SELECT (to_jsonb(p) - 'claim_mappings')::text FROM oidc_providers p";
 

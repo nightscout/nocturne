@@ -1734,7 +1734,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<decimal>("Carbs")
+                    b.Property<decimal?>("Carbs")
                         .HasColumnType("numeric")
                         .HasColumnName("carbs");
 
@@ -1748,7 +1748,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("consumed_at");
 
-                    b.Property<decimal>("Energy")
+                    b.Property<decimal?>("Energy")
                         .HasColumnType("numeric")
                         .HasColumnName("energy");
 
@@ -1764,7 +1764,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("external_food_id");
 
-                    b.Property<decimal>("Fat")
+                    b.Property<decimal?>("Fat")
                         .HasColumnType("numeric")
                         .HasColumnName("fat");
 
@@ -1775,6 +1775,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("FoodId")
                         .HasColumnType("uuid")
                         .HasColumnName("food_id");
+
+                    b.Property<string>("FoodName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("food_name");
 
                     b.Property<DateTimeOffset?>("LoggedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1794,7 +1799,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("nutrients");
 
-                    b.Property<decimal>("Protein")
+                    b.Property<decimal?>("Protein")
                         .HasColumnType("numeric")
                         .HasColumnName("protein");
 
@@ -5996,6 +6001,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("confirmed_record_id");
 
+                    b.Property<string>("ConfirmedRevision")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("confirmed_revision");
+
                     b.Property<string>("ItemKey")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -8751,6 +8761,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<decimal>("Carbs")
                         .HasColumnType("numeric")
                         .HasColumnName("carbs");
+
+                    b.Property<bool>("CarbsUnknown")
+                        .HasColumnType("boolean")
+                        .HasColumnName("carbs_unknown");
 
                     b.Property<Guid?>("FoodId")
                         .HasColumnType("uuid")
