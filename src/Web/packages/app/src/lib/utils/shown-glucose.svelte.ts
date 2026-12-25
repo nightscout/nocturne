@@ -29,8 +29,9 @@ export function shownGlucose(
 }
 
 /**
- * The glucose a loop dosed from, with its unit: for a reading past the range of the sensor, the word
- * and the number the loop used in its place, since the number explains the dose but was not measured.
+ * The glucose a loop dosed from, with its unit: for a reading past the range of the sensor, the
+ * word and the number the loop used in its place, since the number explains the dose but was not
+ * measured.
  */
 export function loopGlucoseText(
   mgdl: number,

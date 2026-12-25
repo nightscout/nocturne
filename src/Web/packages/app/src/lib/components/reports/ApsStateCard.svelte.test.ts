@@ -35,7 +35,9 @@ describe("ApsStateCard", () => {
       },
     });
 
-    await expect.element(page.getByText("HIGH, loop used 401 mg/dL", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("HIGH, loop used 401 mg/dL", { exact: true }))
+      .toBeVisible();
     await expect.element(page.getByText("≈250 mg/dL", { exact: true })).toBeVisible();
   });
 

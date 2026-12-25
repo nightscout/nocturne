@@ -85,7 +85,7 @@ internal static class ForecastEstimate
 
     private static long ComputedAt(ApsSnapshot snapshot) => snapshot.PredictedStartMills ?? snapshot.Mills;
 
-    /// <param name="run">In the order they were computed.</param>
+    /// <summary>Marks decisions that share one read, which are in the order they were computed.</summary>
     private static async Task MarkRunAsync(IEntryService entries, List<ApsSnapshot> run, ILogger logger, CancellationToken ct)
     {
         var window = (long)OrefGlucose.StatusWindow.TotalMilliseconds;
