@@ -94,6 +94,24 @@ public class MyLifeVendorEventTests
         calculation.BloodGlucoseInput.Should().Be(180);
         calculation.CarbInput.Should().Be(40);
         calculation.InsulinOnBoard.Should().Be(1.5);
+        calculation.InsulinRecommendationForCarbs.Should().Be(4);
+        calculation.InsulinRecommendationForCorrection.Should().BeNull();
+        calculation.InsulinRecommendation.Should().BeNull("mylife names the meal part alone, which is not the whole");
+    }
+
+    /// <summary>The same names, in the same order, as the carbs that are stored.</summary>
+    [Theory]
+    [InlineData("""{"AmountOfBolus":3,"BolusIsCalculated":true,"CalcCarbs":40}""", 40d)]
+    [InlineData("""{"AmountOfBolus":3,"BolusIsCalculated":true,"Carbs":40}""", 40d)]
+    [InlineData("""{"AmountOfBolus":3,"BolusIsCalculated":true,"CalcCarb":40}""", 40d)]
+    [InlineData("""{"AmountOfBolus":3,"BolusIsCalculated":true,"CalcCarbs":40,"Carbs":30}""", 40d)]
+    [InlineData("""{"AmountOfBolus":3,"BolusIsCalculated":true,"CalcBG":180,"CalcCarbs":"1.234,5","Carbs":30}""", null)]
+    public void ACalculationHasTheCarbsOfItsBolusUnderEachName(string info, double? grams)
+    {
+        var records = MapOne(5, info);
+
+        records.BolusCalculations.Should().ContainSingle().Which.CarbInput.Should().Be(grams);
+        records.CarbIntakes.Select(c => (double?)c.Carbs).Should().Equal(grams is null ? [] : [grams]);
     }
 
     [Fact]

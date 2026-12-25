@@ -19,7 +19,7 @@ namespace Nocturne.API.Services.Analytics;
 /// <param name="TimeInRange">The period's time in each band.</param>
 /// <param name="Gmi">The period's glucose management indicator, as <see cref="PeriodComparisonMetric.Gmi"/> states it.</param>
 /// <param name="CoefficientOfVariation">The period's coefficient of variation, as <see cref="PeriodComparisonMetric.Cv"/> states it.</param>
-/// <param name="Gri">The period's glycemia risk index, as <see cref="PeriodComparisonMetric.Gri"/> states it.</param>
+/// <param name="Gri">The period's Glycemia Risk Index, as <see cref="PeriodComparisonMetric.Gri"/> states it.</param>
 /// <param name="CgmActivePercent">The share of the period the sensor delivered readings, as <see cref="PeriodComparisonMetric.CgmActivePercent"/> states it.</param>
 /// <param name="Reliability">Whether the period holds enough days of readings.</param>
 /// <param name="HourlyStats">The period's readings by hour of the day.</param>

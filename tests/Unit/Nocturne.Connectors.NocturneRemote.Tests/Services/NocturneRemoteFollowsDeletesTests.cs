@@ -1006,9 +1006,9 @@ public class NocturneRemoteFollowsDeletesTests
                 .Returns((IEnumerable<BasalInjection> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
             treatments.Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
-                    It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(), It.IsAny<Func<string, SourcePosition?>?>()))
+                    It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(), It.IsAny<Func<string, SourcePosition?>?>(), It.IsAny<bool>()))
                 .Returns((IEnumerable<TempBasal> records, string _, WriteOrigin _, CancellationToken _, IReadOnlySet<string>? _, bool _,
-                    Func<string, SourcePosition?>? _) => StoreAsync(records));
+                    Func<string, SourcePosition?>? _, bool _) => StoreAsync(records));
             treatments.Setup(p => p.PublishBolusCalculationsAsync(It.IsAny<IEnumerable<BolusCalculation>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<BolusCalculation> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
 

@@ -115,6 +115,7 @@ public class NightscoutPullGuardTests
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestActivityTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestStateSpanTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStateSpansKeyedAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetTakenStateSpanKeysAsync)}",
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetNewestAsync)}",
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetChangedByPersonAsync)}",
         $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetHeldAsync)}",

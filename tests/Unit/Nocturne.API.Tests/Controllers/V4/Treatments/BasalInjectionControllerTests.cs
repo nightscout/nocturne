@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -19,7 +20,8 @@ public class BasalInjectionControllerTests
 
     private BasalInjectionController CreateController()
     {
-        var controller = new BasalInjectionController(_repoMock.Object, _insulinRepoMock.Object);
+        var controller = new BasalInjectionController(
+            _repoMock.Object, _insulinRepoMock.Object, DeviceDateClockDoubles.Utc());
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()
@@ -308,7 +310,9 @@ public class BasalInjectionControllerTests
 
         await CreateController().Create(new CreateBasalInjectionRequest
         {
-            Timestamp = DateTimeOffset.UtcNow, PatientInsulinId = insulin.Id, Units = 10,
+            Timestamp = DateTimeOffset.UtcNow,
+            PatientInsulinId = insulin.Id,
+            Units = 10,
         });
 
         captured!.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
@@ -323,7 +327,9 @@ public class BasalInjectionControllerTests
         _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
         CreateBasalInjectionRequest DoseOn(int day) => new()
         {
-            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero), PatientInsulinId = insulin.Id, Units = 10,
+            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero),
+            PatientInsulinId = insulin.Id,
+            Units = 10,
         };
 
         var result = await CreateController().CreateBulk([DoseOn(first), DoseOn(second)]);
