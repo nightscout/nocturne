@@ -896,8 +896,9 @@ in §3 plus:
   device already silent for a while (`StoredAfterSilence`; CareLink marks one stored more than 20
   minutes after the pump's last upload). It tells what happened, not what the glucose is, so no
   glucose leaf reads it, whatever the rule's bound: `LatestValue`, `TrendRate`, `TrendBucket` and
-  `GlucoseBucket` are absent, and `LatestTimestamp` and `LastReadingAt` are its time. The mark is set
-  when the row is stored, and neither a later sync nor an edit removes it.
+  `GlucoseBucket` are absent, and `LatestTimestamp` and `LastReadingAt` are its time. Its source still
+  gives the sensor state. The mark is set when the row is stored, and neither a later sync nor an edit
+  removes it.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with

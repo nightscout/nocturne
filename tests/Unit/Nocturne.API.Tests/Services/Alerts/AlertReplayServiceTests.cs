@@ -356,6 +356,7 @@ public class AlertReplayServiceTests
         imported.LatestReceivedAt.Should().BeNull("imported history was not received by live as it came");
         engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(2.5)).Context.LastReadingAt
             .Should().Be(windowStart.AddMinutes(2.5), "it is still the last signal");
+        engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(2.5)).Context.LatestSource.Should().NotBeNull();
         engine.Input.Ticks.Single(t => t.At == windowStart.AddMinutes(23.5)).Context.LatestReceivedAt
             .Should().Be(windowStart.AddMinutes(23.5));
     }

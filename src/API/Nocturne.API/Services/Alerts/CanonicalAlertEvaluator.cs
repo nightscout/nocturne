@@ -119,7 +119,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// The base context of every evaluation, smart snooze and send: <see cref="ContextFor"/> a reading with a value,
     /// <see cref="ContextForValueless"/> one without, and otherwise no glucose value with the time of the
     /// last signal, so a stale value is never presented as a current one. A reading marked
-    /// <see cref="StoredAfterSilence"/> is never current.
+    /// <see cref="StoredAfterSilence"/> is never current, but still names the source whose sensor state counts.
     /// </summary>
     /// <remarks>
     /// The sweep's auto-resolve pass carries no glucose facts on purpose and builds its own, and replay
@@ -138,6 +138,8 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
             { Reading: { } usable } when !StoredAfterSilence.Is(usable)
                 && (freshAt is not { } now || AlertReadings.Fresh(usable, now) is not null) =>
                 ContextFor(usable, await trendOf(usable)),
+            { Reading: { } marked } when freshAt is null =>
+                ContextFor(marked, default) with { LatestValue = null, LatestOutsideSensorRange = null },
             _ => new SensorContext
             {
                 LatestValue = null,

@@ -158,7 +158,7 @@ public class AlertSweepJobWallClockTests
         fixture.Evaluations.Should().Be(2, "it was evaluated past the boundary");
     }
 
-    /// <summary>A reading stored after its device fell silent is as old as its own time, so it is stale at once.</summary>
+    /// <summary>No glucose rule reads a reading stored after its device fell silent, whatever its bound.</summary>
     [NativeTheory]
     [InlineData(true, 1)]
     [InlineData(false, 2)]
@@ -169,6 +169,7 @@ public class AlertSweepJobWallClockTests
         var old = new SensorGlucose { Timestamp = T0.AddHours(-1), CreatedAt = T0, Mgdl = 78 };
         if (silent)
             StoredAfterSilence.Mark(old);
+        fixture.Rules[0] = fixture.Rules[0] with { GlucoseFreshnessMinutes = 1440 };
         fixture.Readings.Add(old);
         await fixture.ReadingAt(T0);
 

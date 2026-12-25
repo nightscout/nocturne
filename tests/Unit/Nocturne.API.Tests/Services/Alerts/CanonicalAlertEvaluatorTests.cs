@@ -971,6 +971,7 @@ public class CanonicalAlertEvaluatorTests
         context.LatestTimestamp.Should().Be(Reading);
         context.LastReadingAt.Should().Be(Reading);
         context.SensorState.Should().BeNull();
+        context.LatestSource.Should().Be(ReadingSource.Of(reading), "a rule over the sensor's state still reads it");
     }
 
     /// <summary>The rules still compare the stand-in, so a low or high rule fires on it.</summary>

@@ -50,8 +50,8 @@ public static class CareLinkPumpSilence
     /// reading of the payload. False when the offset was not measured from it.
     /// </summary>
     /// <remarks>
-    /// Two syncs of one upload tell it, but for a while after the pump's local time is set back during the
-    /// silence, when a clock that runs looks still. Before the second sync, the payload alone has to: by a clock that
+    /// Two syncs of one upload tell it. The exception is a local time set back during the silence: a clock that
+    /// runs then looks still for a while. Before the second sync, the payload alone has to: by a clock that
     /// ran on, the newest reading is at least as old as the last upload, and by one that stood still it is only
     /// as old as it was at that upload. That misses a clock that stood still when the newest reading was
     /// already about as old at the upload as the silence is long.

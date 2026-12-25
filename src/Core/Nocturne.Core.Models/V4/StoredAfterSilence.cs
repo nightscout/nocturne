@@ -12,13 +12,13 @@ public static class StoredAfterSilence
 {
     private const string Key = "storedAfterSilence";
 
-    public static void Mark(SensorGlucose reading) =>
-        reading.AdditionalProperties = KeptField.Add(reading.AdditionalProperties, Key, true);
+    public static void Mark(SensorGlucose reading) => reading.AdditionalProperties = AddTo(reading.AdditionalProperties);
 
-    /// <summary>Carries the mark of <paramref name="stored"/> over to what an edit writes in its place.</summary>
-    public static Dictionary<string, object?>? Kept(
-        IReadOnlyDictionary<string, object?>? stored, Dictionary<string, object?>? written) =>
-        KeptField.Bool(stored, Key) == true ? KeptField.Add(written, Key, true) : written;
+    /// <summary>A copy of <paramref name="record"/> with the mark.</summary>
+    public static Dictionary<string, object?> AddTo(IReadOnlyDictionary<string, object?>? record) =>
+        new(record ?? new Dictionary<string, object?>()) { [Key] = true };
 
-    public static bool Is(SensorGlucose reading) => KeptField.Bool(reading.AdditionalProperties, Key) == true;
+    public static bool Is(SensorGlucose reading) => IsIn(reading.AdditionalProperties);
+
+    public static bool IsIn(IReadOnlyDictionary<string, object?>? record) => KeptField.Bool(record, Key) == true;
 }
