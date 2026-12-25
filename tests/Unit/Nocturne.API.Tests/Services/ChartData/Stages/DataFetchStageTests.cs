@@ -597,7 +597,7 @@ public class DataFetchStageTests
             .ReturnsAsync([]);
         var service = new Nocturne.API.Services.Analytics.ChartDataService(
             [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(),
-            _mockTempBasalRepo.Object, _mockBolusRepo.Object,
+            _mockTempBasalRepo.Object,
             _mockStateSpanRepo.Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),

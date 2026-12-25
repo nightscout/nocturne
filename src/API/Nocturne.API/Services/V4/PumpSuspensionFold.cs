@@ -379,7 +379,7 @@ internal sealed class PumpSuspensionFold
         // With no sent time a resume folded before cannot be ordered against a span stored since, so it overtakes none.
         bool MayOvertake(StateSpan s) => transition.SentAt is null
             ? endedHere is null
-            : PumpModeSpanClock.ReachedAgain(s, at, endedHere) && _ends.OpenAt(s, at);
+            : PumpModeSpanClock.ReachedAgain(s, transition, _openerOf(s), endedHere) && _ends.OpenAt(s, at);
         DateTime? Overtaken(StateSpan s) =>
             MayOvertake(s) ? PumpModeSpanClock.OvertakenEnd(s, transition, _openerOf(s)) : null;
         var ended = End(
@@ -393,11 +393,12 @@ internal sealed class PumpSuspensionFold
         // An expiry at the status that opens the next suspension still ends one the store ends there, at its limit.
         DateTime? EndAt(StateSpan s) =>
             PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && _ends.OpenAt(s, transition.Limit(s, at))
-                && PumpModeSpanClock.ReachedAgain(s, at, endedHere)
+                && PumpModeSpanClock.ReachedAgain(s, transition, _openerOf(s), endedHere)
                 ? PumpModeSpanClock.EndAt(s, transition, _openerOf(s))
                 : null;
         var reached = EndNewestFirst(EndAt);
         ended.AddRange(reached);
+        ended.AddRange(EndSilentBeforeTheNext(transition));
         // A suspended status that arrived since says that the pump was still suspended shortly before this resume.
         if (resume.Prior is not null && transition.SuspendedAt is null)
         {
@@ -431,13 +432,27 @@ internal sealed class PumpSuspensionFold
             return new(resume, ended, Unmatched: true);
 
         // The suspend before it opened no span, as when it was stored and never folded. The suspension it reports opens
-        // here, unless one with an end holds the resume, or its span is stored.
+        // here, unless one with an end holds the resume, its span is stored, or it would start after the resume took effect.
         if (_ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
             || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _)
-            || (transition.SuspendedAt is not null && (opensAt > prior.At || EndsAt(prior.At))))
+            || (transition.SuspendedAt is not null && (opensAt > prior.At || EndsAt(prior.At)))
+            || (opensAt > prior.At && opensAt >= PumpModeSpanClock.TookEffect(transition)))
             return new(resume, ended);
         return new(resume, ended, Backfill(prior, opensAt, transition, _priorCorrected.Contains(resume)));
     }
+
+    /// <summary>
+    /// Ends each suspension of a status that expired before a suspend of another kind of record, where the store ended it,
+    /// at the limit <paramref name="resume"/> gives it: no status said between that the pump was still suspended.
+    /// </summary>
+    private List<StateSpan> EndSilentBeforeTheNext(PumpModeSpanClock.Transition resume) =>
+        resume.SuspendedAt is not { } suspended
+            ? []
+            : End(
+                [.. _pumpModes.Where(s => PumpModeLines.IsSuspension(s.State) && s.SupersededById is not null
+                    && s.StartTimestamp <= suspended && suspended < s.EndTimestamp
+                    && _openerOf(s) is { } opener && PumpModeSpanClock.SentBefore(opener, resume))],
+                s => resume.Limit(s, s.EndTimestamp!.Value) is var limit && limit < s.EndTimestamp ? limit : null);
 
     /// <summary>
     /// Whether a suspension that started before <paramref name="at"/> ended there: its end counts the suspend of that time,
@@ -476,6 +491,7 @@ internal sealed class PumpSuspensionFold
         while (_pumpModes.Where(s => newest.Any(p => ContradictedAt(s, p) is not null)).MaxBy(s => s.StartTimestamp) is { } open)
         {
             DateTime? read = null;
+            var expired = false;
             await foreach (var pair in sentSince(_openerOf(open)!.Value.SentAt!.Value))
             {
                 if (pair.Repeated.SentAt >= read)
@@ -483,14 +499,15 @@ internal sealed class PumpSuspensionFold
                 if (ContradictedAt(open, pair) is not { } at)
                     continue;
                 if (read is not null && pair.Repeated.SentAt is { } sent && sent > at)
-                    at = sent;
-                if (!(at >= read))
-                    read = at;
+                    at = pair.Repeated.Limit(open, sent);
+                if (at >= read)
+                    continue;
+                read = at;
+                expired = pair.Repeated.SuspendedAt is not null;
             }
 
             // The read gives none only when another upload changed the stored statuses after the newest were read.
             var end = read ?? newest.Select(p => ContradictedAt(open, p)).OfType<DateTime>().Min();
-            var expired = false;
             if (await replacedEnd(open) is { } replaced && replaced.End >= open.StartTimestamp && replaced.End < end)
                 (end, expired) = replaced;
             End(open, end);

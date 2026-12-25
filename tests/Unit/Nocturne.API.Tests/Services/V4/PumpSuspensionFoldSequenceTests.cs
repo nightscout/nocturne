@@ -259,7 +259,7 @@ public class PumpSuspensionFoldSequenceTests
     [Theory]
     [InlineData("S0", 60, null, "50-80")]
     [InlineData("S0", 60, "S70", "50-50 70-80")]
-    [InlineData(null, 60, null, "0-50 50-80")]
+    [InlineData(null, 60, null, "50-50 60-80")]
     public async Task ASuspendWhoseSpanWasDeleted_MovedIntoAMovedSpan_LeavesItsTime(
         string? deleted, int movedTo, string? beside, string expected)
     {
@@ -428,6 +428,19 @@ public class PumpSuspensionFoldSequenceTests
 
         Text(spans).Should().Be("10-open");
     }
+
+    /// <summary>
+    /// A treatment suspends the pump 39 hours after the last status that said so. No status says that it was suspended
+    /// from a day after the first, so the status's suspension ends there, and the treatment's runs on.
+    /// </summary>
+    [Theory]
+    [InlineData("360 s360 | 2700 S2700 | 3600 r3600", "360-1800 2700-3600")]
+    [InlineData("360 s360 | 2700 S2700 | 3000 u3000 | 3600 r3600", "360-1800 2700-3600")]
+    [InlineData("360 s360 | 2700 S2700 | 3600 r3600 | 3601 r3600", "360-1800 2700-3600")]
+    [InlineData("360 s360 | 600 S600 | 3600 r3600", "360-600 600-2040")]
+    [InlineData("360 s360 | 2700 S2700 | 2710 R2705 | 3600 r3600", "360-1800 2700-2705")]
+    public async Task ATreatmentsSuspendAfterASilence_LeavesTheSilentTimeUnsuspended(string arrivals, string expected) =>
+        Text(await SpansOfAsync(arrivals)).Should().Be(expected);
 
     private static async Task<IReadOnlyList<(int Start, int? End)>> SpansOfAsync(string arrivals)
     {
