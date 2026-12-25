@@ -795,9 +795,9 @@ public class LoopAnalysisServiceReadTests
         var span = new ProfileSpan("Default", From.ToMills(), null, new CircadianAdjustment(200, 4 * 3_600_000L),
             new ProfileActivationSnapshot { Targets = TwoTargets() });
 
-        var (daily, resolved) = await TargetBothWaysAsync(span, From.AddHours(5), StoredTargets(50, 60));
+        var (daily, resolved) = await TargetBothWaysAsync(span, From.AddHours(7), StoredTargets(50, 60));
 
-        daily.Should().Be((90.0, 130.0), "05:00 shifted by four hours is 09:00");
+        daily.Should().Be((80.0, 120.0), "the 06:00 entry shifted by four hours starts at 10:00");
         resolved.Should().Be(daily);
     }
 

@@ -69,16 +69,16 @@ public static class BasalCalculator
             // entries inside a spring-forward gap make one boundary, and midnight may have none.
             var scheduled = ScheduledRateAt(segStart, entries, tz, assignment.TimeshiftMs);
             yield return new BasalSegment(
-                segStart, boundary, scheduled * (assignment.Percentage / 100.0), scheduled, assignment.ProfileName);
+                segStart, boundary, ScheduleShift.Basal(scheduled, assignment.Percentage), scheduled, assignment.ProfileName);
             segStart = boundary;
         }
     }
 
     /// <summary>
-    /// The instants strictly inside (<paramref name="fromMills"/>, <paramref name="toMills"/>) the rate can
-    /// change, in order: each entry's start; local midnight, where the day's last entry gives way to its
-    /// earliest when none starts there; and each clock change. A start the clock repeats in autumn counts
-    /// both times, and one it skips in spring falls at the clock change.
+    /// The instants strictly inside (<paramref name="fromMills"/>, <paramref name="toMills"/>) a lookup can read
+    /// another rate from, in order: where each entry takes effect; where the schedule's day starts, as its last entry
+    /// gives way to its earliest there when none starts then; and each clock change. A start the clock repeats in
+    /// autumn counts both times, and one it skips in spring falls at the clock change.
     /// </summary>
     private static SortedSet<long> Boundaries(
         long fromMills,
@@ -88,8 +88,16 @@ public static class BasalCalculator
         long timeshiftMs)
     {
         const long day = TimeSpan.MillisecondsPerDay;
-        var starts = entries.Select(e => e.Seconds * 1000L).Append(0).Distinct().ToList();
-        var (from, to) = (fromMills + timeshiftMs, toMills + timeshiftMs);
+        const long minute = TimeSpan.MillisecondsPerMinute;
+
+        // A lookup rounds to its nearest minute, so it reads a start half a minute before the clock does: the walk
+        // runs on the clock, half a minute ahead of the instants it is given and gives.
+        const long ahead = minute / 2;
+        var starts = entries.Select(e => e.Seconds).Append(0)
+            .Select(s => ScheduleShift.TakesEffectAtSecond(s, timeshiftMs) * 1000L)
+            .Select(s => (s + minute - 1) / minute * minute)
+            .Distinct().ToList();
+        var (from, to) = (fromMills + ahead, toMills + ahead);
 
         var boundaries = new SortedSet<long>();
         for (var cursor = from; cursor < to;)
@@ -97,7 +105,7 @@ public static class BasalCalculator
             var offset = TimeZoneHelper.OffsetMills(tz, cursor);
             var offsetEnds = TimeZoneHelper.OffsetHoldsUntil(tz, cursor, to);
             if (cursor > from)
-                boundaries.Add(cursor - timeshiftMs);
+                boundaries.Add(cursor - ahead);
 
             var local = cursor + offset;
             for (var midnight = local - (local % day + day) % day - offset; midnight < offsetEnds; midnight += day)
@@ -106,7 +114,7 @@ public static class BasalCalculator
                 {
                     var boundary = midnight + start;
                     if (boundary > cursor && boundary < offsetEnds)
-                        boundaries.Add(boundary - timeshiftMs);
+                        boundaries.Add(boundary - ahead);
                 }
             }
             cursor = offsetEnds;
@@ -118,7 +126,7 @@ public static class BasalCalculator
         long atMills, List<(int Seconds, double Value)> entries, TimeZoneInfo tz, long timeshiftMs)
     {
         ScheduleEntryTime.TryEntryAt(
-            entries, ScheduleEntryTime.SecondsOfDay(atMills + timeshiftMs, tz), e => e.Seconds, out var entry);
+            entries, ScheduleShift.SecondOfDayAt(atMills, tz, timeshiftMs), e => e.Seconds, out var entry);
         return entry.Value;
     }
 

@@ -91,11 +91,10 @@ internal sealed class TargetRangeResolver : ITargetRangeResolver
         if (ActiveSchedule.EntriesOf(span.Schedules, stored, s => s.Entries, s => s.Targets) is not { Count: > 1 } entries)
             return until.ToUtcDateTime();
 
-        var shift = ActiveSchedule.ShiftedMills(0, span.Adjustment);
         var timezone = ActiveSchedule.TimezoneAt(
             await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct), span.Schedules?.Timezone, settings, from);
-        return (ScheduleResolution.RangeEntryHoldsUntil(
-            entries, from + shift, until + shift, TimeZoneHelper.GetTimeZoneInfoFromId(timezone)) - shift).ToUtcDateTime();
+        return ScheduleResolution.RangeEntryHoldsUntil(
+            entries, from, until, TimeZoneHelper.GetTimeZoneInfoFromId(timezone), span.Adjustment?.TimeshiftMs ?? 0).ToUtcDateTime();
     }
 
     private const long MaxHoldMills = TimeSpan.MillisecondsPerDay;

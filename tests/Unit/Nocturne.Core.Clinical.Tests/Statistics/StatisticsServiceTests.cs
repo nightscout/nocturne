@@ -976,6 +976,23 @@ public class StatisticsServiceTests
         result.InRangePercent.Should().BeApproximately(50, 0.001);
     }
 
+    [Theory]
+    [InlineData(29, 100)]
+    [InlineData(30, 0)]
+    public void CalculatePersonalRangeTime_ReadsTheScheduleAtTheNearestMinute(int second, double abovePercent)
+    {
+        var schedule = new List<TargetRangeEntry>
+        {
+            new() { Time = "00:00", TimeAsSeconds = 0, Low = 80, High = 120 },
+            new() { Time = "06:00", TimeAsSeconds = 6 * 3600, Low = 100, High = 140 },
+        };
+        var reading = new SensorGlucose { Mgdl = 130, Timestamp = new DateTime(2026, 1, 1, 5, 59, second, DateTimeKind.Utc) };
+
+        var result = _statisticsService.CalculatePersonalRangeTime([reading], schedule, TimeZoneInfo.Utc);
+
+        result!.AboveRangePercent.Should().Be(abovePercent);
+    }
+
     [Fact]
     public void CalculatePersonalRangeTime_WeighsTimeNotReadingsAcrossCadences()
     {

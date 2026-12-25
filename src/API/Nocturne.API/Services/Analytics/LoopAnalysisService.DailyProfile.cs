@@ -149,10 +149,9 @@ internal sealed partial class LoopAnalysisService
                 snapshot => snapshot.Targets);
             if (entries is null)
                 return null;
-            var shifted = ActiveSchedule.ShiftedMills(mills, span.Adjustment);
             var timezone = ActiveSchedule.TimezoneAt(patientTimezone, span.Schedules?.Timezone, settings[span.ProfileName], mills);
             return ScheduleResolution.FindRangeAtTime(
-                entries, ScheduleEntryTime.SecondsOfDay(shifted, zones.Of(timezone)));
+                entries, ScheduleShift.SecondOfDayAt(mills, zones.Of(timezone), span.Adjustment?.TimeshiftMs ?? 0));
         };
     }
 

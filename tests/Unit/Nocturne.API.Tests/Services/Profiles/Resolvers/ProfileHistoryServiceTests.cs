@@ -18,6 +18,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 {
     private const long Minute = 60_000;
     private const long Hour = 60 * Minute;
+    private const long HalfMinute = Minute / 2;
 
     /// <summary>2024-01-15T00:00:00Z, so times of day read in UTC are hours from here.</summary>
     private const long From = 1_705_276_800_000;
@@ -359,7 +360,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ATimeshift_MovesEachEntryToTheLocalTimeItTakesEffect()
+    public async Task ATimeshift_StartsEachEntryThatManyHoursLater()
     {
         Spans(new ProfileSpan("Default", From, To, new CircadianAdjustment(100, 2 * Hour)));
         BasalVersions("Default", Basal("Default", From - 24 * Hour, (0, 0.8), (6, 1.0)));
@@ -367,7 +368,18 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         var version = (await Service().GetHistoryAsync(From, To)).Versions.Single();
 
         version.TimeshiftHours.Should().Be(2);
-        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 0.8), (4 * 3600, 1.0), (22 * 3600, 0.8));
+        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 1.0), (2 * 3600, 0.8), (8 * 3600, 1.0));
+    }
+
+    [Fact]
+    public async Task AShiftAlone_KeepsEachValueAsStored()
+    {
+        Spans(new ProfileSpan("Default", From, To, new CircadianAdjustment(100, 2 * Hour)));
+        BasalVersions("Default", Basal("Default", From - 24 * Hour, (0, 0.123456)));
+
+        var version = (await Service().GetHistoryAsync(From, To)).Versions.Single();
+
+        version.Basal.Select(e => e.Value).Should().AllBeEquivalentTo(0.123456);
     }
 
     [Fact]
@@ -397,9 +409,12 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
         version.Percentage.Should().Be(100);
         version.TimeshiftHours.Should().Be(2);
-        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 0.8), (4 * 3600, 1.0), (22 * 3600, 0.8));
+        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 1.0), (2 * 3600, 0.8), (8 * 3600, 1.0));
         lanes.Basal.Select(s => (s.StartMills, s.EndMills, s.Value))
-            .Should().Equal((From, From + 4 * Hour, 0.8), (From + 4 * Hour, From + 22 * Hour, 1.0), (From + 22 * Hour, To, 0.8));
+            .Should().Equal(
+                (From, From + 2 * Hour - HalfMinute, 1.0),
+                (From + 2 * Hour - HalfMinute, From + 8 * Hour - HalfMinute, 0.8),
+                (From + 8 * Hour - HalfMinute, To, 1.0));
     }
 
     [Theory]
@@ -443,7 +458,10 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
 
         lanes.Basal.Select(s => (s.StartMills, s.EndMills, s.Value))
-            .Should().Equal((From, From + 6 * Hour, 0.8), (From + 6 * Hour, To, 1.0));
+            .Should().Equal(
+                (From, From + 6 * Hour - HalfMinute, 0.8),
+                (From + 6 * Hour - HalfMinute, To - HalfMinute, 1.0),
+                (To - HalfMinute, To, 0.8));
         lanes.Sensitivity.Should().BeEmpty();
     }
 
@@ -460,8 +478,11 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         var history = await Service().GetHistoryAsync(From, To);
         var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
 
-        lanes.Basal.Select(s => ((s.StartMills - From) / Hour, (s.EndMills - From) / Hour, s.Value))
-            .Should().Equal((0, 6, 1.0), (6, 22, 1.2), (22, 24, 0.5));
+        lanes.Basal.Select(s => (s.StartMills, s.EndMills, s.Value)).Should().Equal(
+            (From, From + 6 * Hour - HalfMinute, 1.0),
+            (From + 6 * Hour - HalfMinute, From + 22 * Hour - HalfMinute, 1.2),
+            (From + 22 * Hour - HalfMinute, To - HalfMinute, 0.5),
+            (To - HalfMinute, To, 1.0));
         history.Versions.Single().Basal.Select(e => (e.TimeAsSeconds / 3600, e.Value))
             .Should().Equal((0, 1.0), (6, 1.2), (22, 0.5));
     }
@@ -667,6 +688,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         var lanes = await Service().GetLanesAsync(From, To, loop: false, temporaryTargets: false);
 
         lanes.Targets.Select(t => (t.StartMills, t.EndMills, t.Value, t.High)).Should().Equal(
-            (From, From + 12 * Hour, 90, 110), (From + 12 * Hour, To, 90, 140));
+            (From, From + 12 * Hour - HalfMinute, 90, 110), (From + 12 * Hour - HalfMinute, To - HalfMinute, 90, 140),
+            (To - HalfMinute, To, 90, 110));
     }
 }

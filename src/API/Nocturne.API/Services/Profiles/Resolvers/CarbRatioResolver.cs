@@ -2,12 +2,13 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// Resolves the insulin-to-carb ratio at a given time by loading the active
-/// <see cref="Core.Models.V4.CarbRatioSchedule"/> and applying inverse CCP percentage scaling.
+/// <see cref="Core.Models.V4.CarbRatioSchedule"/> and applying the active activation's percentage and timeshift (<see cref="ScheduleShift"/>).
 /// </summary>
 internal sealed class CarbRatioResolver : ICarbRatioResolver
 {
@@ -45,7 +46,7 @@ internal sealed class CarbRatioResolver : ICarbRatioResolver
             return null;
 
         return schedule.Adjustment is { } adjustment
-            ? value * 100.0 / adjustment.Percentage
+            ? ScheduleShift.Inverse(value, adjustment.Percentage)
             : value;
     }
 }

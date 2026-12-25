@@ -18,6 +18,7 @@
   import { describeSubmitError } from "#lib/forms/index.js";
   import { CreateProfileActivationRequestSchema } from "@nocturne/api-client/schemas";
   import type { ZodNumber } from "zod";
+  import TimeshiftHint from "./TimeshiftHint.svelte";
 
   interface Props {
     open: boolean;
@@ -156,11 +157,16 @@
           step={1}
           bind:value={timeshiftHours}
           aria-invalid={!timeshiftValid}
+          aria-describedby={
+            timeshiftValid && timeshiftHours !== 0 ? "profile-switch-timeshift-hint" : undefined
+          }
         />
         {#if !timeshiftValid}
           <p class="text-xs text-destructive">
             Enter a whole number from {timeshiftRange.min} to {timeshiftRange.max}.
           </p>
+        {:else}
+          <TimeshiftHint id="profile-switch-timeshift-hint" hours={timeshiftHours} />
         {/if}
       </div>
 

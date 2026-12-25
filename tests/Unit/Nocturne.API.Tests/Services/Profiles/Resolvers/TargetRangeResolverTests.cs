@@ -276,8 +276,8 @@ public class TargetRangeResolverTests : IDisposable
 
         var entry = await _sut.FindBGTargetEntryAsync(NoonMills);
 
-        entry!.Low.Should().Be(90.0, "12:00 shifted by eight hours is 20:00");
-        entry.High.Should().Be(130.0);
+        entry!.Low.Should().Be(80.0, "a shift of eight hours starts each entry eight hours later, so 12:00 reads 04:00");
+        entry.High.Should().Be(120.0);
     }
 
     [Fact]
@@ -344,16 +344,17 @@ public class TargetRangeResolverTests : IDisposable
 
     /// <summary>
     /// Sydney skips 02:00 to 03:00 at 2026-10-03T16:00Z and repeats 02:00 to 03:00 before
-    /// 2026-04-04T16:00Z. The schedule there has a boundary at 02:30.
+    /// 2026-04-04T16:00Z. The schedule there has a boundary at 02:30. A lookup rounds to its nearest
+    /// minute, so it reads each boundary half a minute early.
     /// </summary>
     [Theory]
-    [InlineData("2026-06-10T10:00Z", "2026-06-10T14:00Z", "local midnight")]
-    [InlineData("2026-06-10T14:00Z", "2026-06-10T16:30Z", "an ordinary day")]
-    [InlineData("2026-06-10T16:30Z", "2026-06-10T21:00Z", "the boundary itself is past")]
-    [InlineData("2026-10-03T15:00Z", "2026-10-03T16:00Z", "the gap swallows 02:30, so it falls where the gap ends")]
-    [InlineData("2026-04-04T15:00Z", "2026-04-04T15:30Z", "the first 02:30 of the fold")]
-    [InlineData("2026-04-04T15:40Z", "2026-04-04T16:00Z", "the clock steps back over 02:30 at the fold")]
-    [InlineData("2026-04-04T16:00Z", "2026-04-04T16:30Z", "the second 02:30 of the fold")]
+    [InlineData("2026-06-10T10:00Z", "2026-06-10T13:59:30Z", "local midnight")]
+    [InlineData("2026-06-10T14:00Z", "2026-06-10T16:29:30Z", "an ordinary day")]
+    [InlineData("2026-06-10T16:30Z", "2026-06-10T20:59:30Z", "the boundary itself is past")]
+    [InlineData("2026-10-03T15:00Z", "2026-10-03T15:59:30Z", "the gap swallows 02:30, so it falls where the gap ends")]
+    [InlineData("2026-04-04T15:00Z", "2026-04-04T15:29:30Z", "the first 02:30 of the fold")]
+    [InlineData("2026-04-04T15:40Z", "2026-04-04T15:59:30Z", "the clock steps back over 02:30 at the fold")]
+    [InlineData("2026-04-04T16:00Z", "2026-04-04T16:29:30Z", "the second 02:30 of the fold")]
     public async Task TheRangeHoldsUntilTheNextScheduleBoundaryByTheLocalClock(string at, string until, string because)
     {
         StoredSchedule(MakeSchedule((0, 70.0, 180.0), (2 * 3600 + 1800, 80.0, 180.0), (7 * 3600, 90.0, 180.0)));
@@ -369,7 +370,7 @@ public class TargetRangeResolverTests : IDisposable
         var targets = MakeSchedule((0, 70.0, 180.0), (7 * 3600, 90.0, 180.0)).Entries;
         Spans(new ProfileSpan("Default", 0, null, null, new ProfileActivationSnapshot { Targets = targets, Timezone = Sydney }));
 
-        (await _sut.BGTargetHoldsUntilAsync(Utc("2026-06-10T18:00Z"))).Should().Be(Utc("2026-06-10T21:00Z"), "07:00 in Sydney");
+        (await _sut.BGTargetHoldsUntilAsync(Utc("2026-06-10T18:00Z"))).Should().Be(Utc("2026-06-10T20:59:30Z"), "07:00 in Sydney");
     }
 
     /// <summary>

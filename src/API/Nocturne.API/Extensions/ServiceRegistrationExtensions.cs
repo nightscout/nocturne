@@ -961,6 +961,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ProfileOrigins>();
         services.AddScoped<IProfileOrigins>(sp => sp.GetRequiredService<ProfileOrigins>());
         services.AddScoped<IHandEnteredProfiles, HandEnteredProfiles>();
+        services.AddScoped<Services.ProfileActivations.ScheduleConvention>();
         services.AddScoped<IProfileActivationResolver, Services.ProfileActivations.ProfileActivationResolver>();
         services.AddScoped<Services.ProfileActivations.ProfileActivationWriter>();
         services.AddScoped<Services.ProfileActivations.NativeProfileSwitches>();

@@ -209,7 +209,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     }
 
     /// <summary>The percentage to scale a sensitivity or carb ratio by: the inverse of the basal's.</summary>
-    private static double Inverse(double percentage) => 10_000 / percentage;
+    private static double Inverse(double percentage) => ScheduleShift.Inverse(100, percentage);
 
     private async Task<List<Piece>> PiecesAsync(long fromMs, long toMs, CancellationToken ct)
     {
@@ -303,10 +303,10 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             Percentage = piece.Reported?.Percentage,
             TimeshiftHours = piece.Reported?.TimeshiftMs / (double)TimeSpan.MillisecondsPerHour,
             Timezone = piece.Timezone,
-            Basal = AsInForce(piece.Basal, percentage / 100, piece.Pending),
-            Sensitivity = AsInForce(piece.Sensitivity, 100 / percentage, piece.Pending),
-            CarbRatio = AsInForce(piece.CarbRatio, 100 / percentage, piece.Pending),
-            Targets = AsInForce(piece.Targets, 1, piece.Pending),
+            Basal = AsInForce(piece.Basal, v => ScheduleShift.Basal(v, percentage), percentage, piece.Pending),
+            Sensitivity = AsInForce(piece.Sensitivity, v => ScheduleShift.Inverse(v, percentage), percentage, piece.Pending),
+            CarbRatio = AsInForce(piece.CarbRatio, v => ScheduleShift.Inverse(v, percentage), percentage, piece.Pending),
+            Targets = AsInForce(piece.Targets, v => v, 100, piece.Pending),
         };
     }
 
@@ -315,9 +315,11 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// entry at the local time it takes effect.
     /// </summary>
     /// <param name="entries">The schedule's entries as <see cref="Ordered"/> gives them.</param>
-    /// <param name="factor">The multiplier each entry's value takes.</param>
+    /// <param name="scale">Scales a value by the activation's percentage.</param>
+    /// <param name="percentage">The activation's percentage; at 100 the values are kept as stored.</param>
     /// <param name="adjustment">The adjustment whose timeshift moves them.</param>
-    private static List<ProfileHistoryEntry> AsInForce(List<Timed> entries, double factor, CircadianAdjustment? adjustment)
+    private static List<ProfileHistoryEntry> AsInForce(
+        List<Timed> entries, Func<double, double> scale, double percentage, CircadianAdjustment? adjustment)
     {
         if (entries.Count == 0)
             return [];
@@ -329,14 +331,11 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             .. shifted.Select(e => new ProfileHistoryEntry
             {
                 TimeAsSeconds = e.Seconds,
-                Value = Scaled(e.Value, factor),
+                Value = percentage == 100 ? e.Value : ScaledRounding.Round(scale(e.Value), ValueDigits),
                 High = e.High,
             }),
         ];
     }
-
-    private static double Scaled(double value, double factor) =>
-        factor == 1 ? value : ScaledRounding.Round(value * factor, ValueDigits);
 
     private static string KeyOf(ProfileVersion version)
     {
@@ -435,7 +434,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                     piece.ProfileName,
                     new ZoneSlice(piece.StartMills, piece.EndMills, piece.Timezone),
                     [.. entries.Select(e => new ScheduleEntry { TimeAsSeconds = e.Seconds, Value = e.Value })],
-                    new CircadianAdjustment(percentage, ActiveSchedule.ShiftedMills(0, piece.Pending))),
+                    new CircadianAdjustment(percentage, piece.Pending?.TimeshiftMs ?? 0)),
             ]),
     ];
 }

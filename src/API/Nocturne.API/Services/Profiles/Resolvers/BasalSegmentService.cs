@@ -8,7 +8,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// Builds the per-tenant <see cref="ScheduleAssignment"/> timeline for a query window by combining
-/// the profile activations, schedule-version history, CCP adjustment, and timezone, then delegates the
+/// the profile activations, schedule-version history, percentage and timeshift, and timezone, then delegates the
 /// segment math to the pure <see cref="BasalCalculator"/>.
 /// </summary>
 /// <remarks>

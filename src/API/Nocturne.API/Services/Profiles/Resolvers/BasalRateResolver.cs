@@ -9,7 +9,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// Resolves the scheduled basal rate at a given time by loading the active <see cref="Core.Models.V4.BasalSchedule"/>
-/// and applying CCP percentage scaling. Where no schedule is in force there is no rate.
+/// and applying the active activation's percentage and timeshift (<see cref="ScheduleShift"/>). Where no schedule is in force there is no rate.
 /// </summary>
 internal sealed class BasalRateResolver : IBasalRateResolver
 {
@@ -67,7 +67,7 @@ internal sealed class BasalRateResolver : IBasalRateResolver
             return null;
 
         return schedule.Adjustment is { } adjustment
-            ? value * adjustment.Percentage / 100.0
+            ? ScheduleShift.Basal(value, adjustment.Percentage)
             : value;
     }
 
@@ -94,7 +94,6 @@ internal sealed class BasalRateResolver : IBasalRateResolver
 
             var at = timeMills.ToUtcDateTime();
             var adjustment = span.Adjustment;
-            var shiftedMills = ActiveSchedule.ShiftedMills(timeMills, adjustment);
 
             // null when unset/unresolvable so the stamp is read as UTC.
             var tzId = ActiveSchedule.TimezoneAt(patientTimezone, span.Schedules?.Timezone, settings[span.ProfileName], timeMills);
@@ -106,11 +105,12 @@ internal sealed class BasalRateResolver : IBasalRateResolver
                 snapshot => snapshot.Basal);
 
             if (entries is null
-                || ScheduleResolution.FindValueAtTime(entries, ScheduleEntryTime.SecondsOfDay(shiftedMills, tz)) is not { } value)
+                || ScheduleResolution.FindValueAtTime(
+                    entries, ScheduleShift.SecondOfDayAt(timeMills, tz, adjustment?.TimeshiftMs ?? 0)) is not { } value)
                 return null;
 
             return adjustment is not null
-                ? value * adjustment.Percentage / 100.0
+                ? ScheduleShift.Basal(value, adjustment.Percentage)
                 : value;
         };
     }

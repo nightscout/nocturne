@@ -16,9 +16,9 @@ internal readonly record struct ZoneSlice(long StartMills, long EndMills, string
 /// <summary>
 /// The schedule a point resolver reads at a time: the active activation's snapshot when it carries
 /// one (<see cref="ResolvedProfileActivation.Schedules"/>), else the stored profile's
-/// version at that time, with the local time of day the entries are looked up at. Every reader of a
-/// stretch of time takes the same rules from <see cref="EntriesOver{TRecord, TEntry}"/>,
-/// <see cref="TimezonesOver"/> and <see cref="ShiftedMills"/>.
+/// version at that time, with the schedule second the entries are looked up at
+/// (<see cref="ScheduleShift.SecondOfDayAt"/>). Every reader of a stretch of time takes the same rules from
+/// <see cref="EntriesOver{TRecord, TEntry}"/> and <see cref="TimezonesOver"/>.
 /// </summary>
 internal static class ActiveSchedule
 {
@@ -131,13 +131,12 @@ internal static class ActiveSchedule
         if (entries is null)
             return null;
 
-        var shiftedMills = ShiftedMills(timeMills, adjustment);
         var timezone = ScheduleTimeHelper.TimezoneOf(
             patientTimezone,
             snapshot?.Timezone,
             (await versions.GetActiveAtAsync(therapyRepo, profileName, timestamp, ct))?.Timezone);
-        var secondsFromMidnight = ScheduleEntryTime.SecondsOfDay(
-            shiftedMills, TimeZoneHelper.GetTimeZoneInfoFromId(timezone));
+        var secondsFromMidnight = ScheduleShift.SecondOfDayAt(
+            timeMills, TimeZoneHelper.GetTimeZoneInfoFromId(timezone), adjustment?.TimeshiftMs ?? 0);
 
         return new At<TEntry>(entries, secondsFromMidnight, adjustment);
     }
@@ -236,12 +235,12 @@ internal static class ActiveSchedule
     public static ScheduleAssignment AssignmentOf(
         string profileName, ZoneSlice zone, IReadOnlyList<ScheduleEntry> entries, CircadianAdjustment? adjustment) =>
         new(zone.StartMills, zone.EndMills, profileName, entries, adjustment?.Percentage ?? 100,
-            ShiftedMills(0, adjustment), zone.TimeZoneId);
+            adjustment?.TimeshiftMs ?? 0, zone.TimeZoneId);
 
     /// <summary>
-    /// <paramref name="entries"/> as a schedule in local time: the entries a lookup reads at the time of day plus
-    /// the <paramref name="adjustment"/>'s timeshift, as <c>ResolveAsync</c> looks them up, starting at midnight and
-    /// wherever the shifted schedule changes, including where the shifted time of day wraps past midnight.
+    /// <paramref name="entries"/> as a schedule in local time: the entries a lookup reads at each time of day under
+    /// the <paramref name="adjustment"/>'s timeshift (<see cref="ScheduleShift.SecondOfDayAt"/>), starting at midnight
+    /// and wherever the shifted schedule changes, including where the shifted time of day wraps past midnight.
     /// </summary>
     /// <param name="entries">The schedule's entries as written.</param>
     /// <param name="adjustment">The activation's percentage, which is not applied, and timeshift.</param>
@@ -250,18 +249,18 @@ internal static class ActiveSchedule
     public static List<TEntry> Shifted<TEntry>(
         List<TEntry> entries, CircadianAdjustment? adjustment, Func<TEntry, int> startOf, Func<TEntry, int, TEntry> startingAt)
     {
-        var shiftSeconds = ScheduleEntryTime.SecondsOfDay(ShiftedMills(0, adjustment), null);
-        if (shiftSeconds == 0)
+        var timeshiftMs = adjustment?.TimeshiftMs ?? 0;
+        if (ScheduleShift.WholeHours(timeshiftMs) == 0)
             return entries;
 
-        var starts = entries.Select(e => (startOf(e) - shiftSeconds + SecondsPerDay) % SecondsPerDay).ToHashSet();
+        var starts = entries.Select(e => ScheduleShift.TakesEffectAtSecond(startOf(e), timeshiftMs)).ToHashSet();
         starts.Add(0);
-        starts.Add((SecondsPerDay - shiftSeconds) % SecondsPerDay);
+        starts.Add(ScheduleShift.TakesEffectAtSecond(0, timeshiftMs));
         return [.. starts
             .Order()
             .Select(start =>
             {
-                ScheduleEntryTime.TryEntryAt(entries, (start + shiftSeconds) % SecondsPerDay, startOf, out var inForce);
+                ScheduleEntryTime.TryEntryAt(entries, ScheduleShift.TakesEffectAtSecond(start, -timeshiftMs), startOf, out var inForce);
                 return startingAt(inForce, start);
             })];
     }
@@ -298,9 +297,4 @@ internal static class ActiveSchedule
             patientTimezone,
             switchTimezone,
             ProfileVersionCache.ActiveAt(settingsNewestFirst, mills.ToUtcDateTime())?.Timezone);
-
-    /// <summary>The instant a schedule is looked up at for <paramref name="mills"/>: moved by the adjustment's timeshift.</summary>
-    public static long ShiftedMills(long mills, CircadianAdjustment? adjustment) => mills + (adjustment?.TimeshiftMs ?? 0);
-
-    private const int SecondsPerDay = 86_400;
 }

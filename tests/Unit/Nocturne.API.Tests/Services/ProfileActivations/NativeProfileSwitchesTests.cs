@@ -78,7 +78,7 @@ public sealed class NativeProfileSwitchesTests : IDisposable
             });
 
         var stores = new ProfileStoreTimelineSource(_therapy.Object);
-        _resolver = new ProfileActivationResolver(_repository, stores, cache);
+        _resolver = new ProfileActivationResolver(_repository, stores, cache, new ScheduleConvention());
         _native = new NativeProfileSwitches(
             _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), _resolver,
             new ActiveProfileResolver(_resolver, _repository, stores), _therapy.Object, basal.Object,

@@ -70,7 +70,7 @@ public class TherapySetupServiceTests : IDisposable
         return new TherapySetupService(
             _factory,
             new ActiveProfileResolver(
-                new ProfileActivationResolver(activations, stores, TestTenantCache.Create(partition: null)),
+                new ProfileActivationResolver(activations, stores, TestTenantCache.Create(partition: null), new ScheduleConvention()),
                 activations, stores),
             SettingsRepo,
             new BasalScheduleRepository(_factory, _audit, NullLogger<BasalScheduleRepository>.Instance),

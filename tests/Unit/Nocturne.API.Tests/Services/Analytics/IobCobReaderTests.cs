@@ -1,10 +1,13 @@
 using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
@@ -86,10 +89,14 @@ public class IobCobReaderTests
             .ReturnsAsync([]);
     }
 
-    private IobCobReader NewReader(string? partition = "full", ICobCalculator? cobCalculator = null) =>
-        NewReader(out _, partition, cobCalculator);
+    private IobCobReader NewReader(
+        string? partition = "full", ICobCalculator? cobCalculator = null,
+        IMemoryCache? local = null, ScheduleReading reading = ScheduleReading.Aaps) =>
+        NewReader(out _, partition, cobCalculator, local, reading);
 
-    private IobCobReader NewReader(out IobCalculator iob, string? partition = "full", ICobCalculator? cobCalculator = null)
+    private IobCobReader NewReader(
+        out IobCalculator iob, string? partition = "full", ICobCalculator? cobCalculator = null,
+        IMemoryCache? local = null, ScheduleReading reading = ScheduleReading.Aaps)
     {
         var aps = new Mock<IApsSnapshotRepository>();
         aps.Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -120,7 +127,8 @@ public class IobCobReaderTests
         return new IobCobReader(
             iob, cobCalculator ?? cob, _boluses.Object, _tempBasals.Object, _carbs.Object,
             _timelines.Object, MockBasalSegments.Flat(1.0).Object, _stateSpans.Object, _seriesAps.Object, _seriesPump.Object,
-            TestTenantCache.Create(partition: partition), NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(local, partition: partition), new ScheduleConvention { Reading = reading },
+            NullLogger<IobCobReader>.Instance);
     }
 
     private void Snapshot(AidAlgorithm algorithm, int minutesAgo, double? iob, double? cob) =>
@@ -413,6 +421,18 @@ public class IobCobReaderTests
         await Live(reader);
 
         VerifyBolusReads(Times.Once());
+    }
+
+    [Fact]
+    public async Task ALiveReadAsNightscoutReadsIt_IsNeverServedToAReadAsAapsReadsIt()
+    {
+        using var local = new MemoryCache(new MemoryCacheOptions());
+
+        await Live(NewReader(local: local, reading: ScheduleReading.Nightscout));
+        await Live(NewReader(local: local, reading: ScheduleReading.Aaps));
+        await Live(NewReader(local: local, reading: ScheduleReading.Nightscout));
+
+        VerifyBolusReads(Times.Exactly(2));
     }
 
     [Fact]
