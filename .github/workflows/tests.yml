@@ -23,6 +23,10 @@ env:
   # The app's coverage (web-app-unit, web-app-browser) is collected for main's trend only. The report
   # of a pull request or a merge group leaves the app out rather than show it without the browser suite.
   APP_COVERAGE: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+  # On every `dotnet test`: a test process in which no test starts or ends for this long is stopped, and
+  # the log names the tests that were running; it names none when a fixture hung before its first test.
+  # Without it a hang runs to the job's limit and says nothing.
+  DOTNET_TEST_HANG: --blame-hang-timeout 5m --blame-hang-dump-type none
 
 # A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
 # codeql.yml do the same.
@@ -418,7 +422,7 @@ jobs:
             done
             dotnet sln "$target" add --include-references false "${projects[@]}"
           fi
-          dotnet test "$target" --no-build \
+          dotnet test "$target" $DOTNET_TEST_HANG --no-build \
             --filter "Category!=Integration" \
             --logger "trx;LogFileName=unit.trx" \
             --settings tests/coverage.runsettings \
@@ -465,7 +469,7 @@ jobs:
           sln="$RUNNER_TEMP/guards/guards.slnx"
           dotnet new sln -n guards -o "$RUNNER_TEMP/guards" --format slnx
           dotnet sln "$sln" add --include-references false "${projects[@]}"
-          dotnet test "$sln" --no-build --filter "Category=Guard" \
+          dotnet test "$sln" $DOTNET_TEST_HANG --no-build --filter "Category=Guard" \
             -- RunConfiguration.TreatNoTestsAsError=true
 
   # Rust alert engine: tests, lints and formats the crates workspace, including the golden corpus
@@ -821,7 +825,7 @@ jobs:
           dotnet sln "$sln" add --include-references false \
             tests/Integration/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj \
             tests/Integration/Nocturne.Connectors.Tests/Nocturne.Connectors.Tests.csproj
-          dotnet test "$sln" --no-build \
+          dotnet test "$sln" $DOTNET_TEST_HANG --no-build \
             --logger "trx;LogFileName=integration-db.trx" \
             -p:GenerateNSwagClient=false \
             --settings tests/coverage.runsettings \
@@ -832,7 +836,7 @@ jobs:
       - name: API unit project, real Postgres
         if: matrix.part == 'unit-projects'
         run: |
-          dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj \
+          dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG \
             --no-build \
             --filter "Category=Integration" \
             --logger "trx;LogFileName=integration-api.trx" \
@@ -844,7 +848,7 @@ jobs:
       - name: Infrastructure.Data unit project, real Postgres
         if: ${{ !cancelled() && matrix.part == 'unit-projects' }}
         run: |
-          dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj \
+          dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj $DOTNET_TEST_HANG \
             --no-build \
             --filter "Category=Integration" \
             --logger "trx;LogFileName=integration-data-unit.trx" \
@@ -976,7 +980,7 @@ jobs:
           filter="CiRunner=$RUNNER_INDEX"
           quarantined=$(tests/quarantine.sh exclude)
           [ -z "$quarantined" ] || filter+="&$quarantined"
-          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build \
+          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
             --filter "$filter" \
             --logger "trx;LogFileName=integration-api.trx" \
             --settings tests/coverage.runsettings \
@@ -1022,7 +1026,7 @@ jobs:
             echo "No test is quarantined."
             exit 0
           fi
-          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build \
+          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj $DOTNET_TEST_HANG --no-build \
             --filter "$filter" \
             --logger "trx;LogFileName=integration-api-quarantine.trx" \
             --results-directory TestResults/integration-api-quarantine
