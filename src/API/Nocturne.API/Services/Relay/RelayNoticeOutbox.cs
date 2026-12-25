@@ -24,7 +24,7 @@ namespace Nocturne.API.Services.Relay;
 /// first.
 /// </summary>
 /// <remarks>
-/// A message that its channel does not take is tried again up to <see cref="MaxAttempts"/> times. Then the
+/// A message that its channel does not take is tried again up to <see cref="RelayNoticeOutbox.MaxAttempts"/> times. Then the
 /// owners are told in the app which fallback channel does not work, before an alert needs it. A chat message
 /// that may have arrived is not sent twice, so its tries end there. The in-app channels are not among them:
 /// <see cref="RelayOutageNoticeJob"/> tells their members itself.
