@@ -30,7 +30,9 @@ use serde_json::Value;
 use crate::enums::{
     CmpOp, CompositeOp, GlucoseBucket, LimitFact, TrendBucket, WindowExtreme, WireEnum,
 };
-use crate::model::{ConditionKind, Container, Limit, Node, Payload, Tally, parse_payload};
+use crate::model::{
+    ConditionKind, Container, CurveSelection, Limit, Node, Payload, Tally, parse_payload,
+};
 
 /// A rule's low/high classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,9 +181,9 @@ struct Acc {
 
 /// What a leaf compares, where two leaves over the same one can rule out each other's side.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Quantity {
+enum Quantity<'a> {
     Glucose,
-    Forecast,
+    Forecast(CurveSelection<'a>),
     Rate,
     Change(i32),
 }
@@ -225,11 +227,40 @@ impl<'a> Part<'a> {
     }
 
     fn ruled_out_by(self, beside: &[Self]) -> AlertsOn {
-        self.quantity().map_or_else(AlertsOn::default, |quantity| {
-            beside.iter().fold(AlertsOn::default(), |out, part| {
-                out.or(part.rules_out(quantity))
+        beside
+            .iter()
+            .fold(self.outside_the_buckets(beside), |out, part| {
+                out.or(part.rules_out(self))
             })
-        })
+    }
+
+    /// The levels that no bucket is on which every bucket leaf that must hold here holds in. "Not very low"
+    /// alone leaves room for a low, and beside "not low" it does not.
+    fn outside_the_buckets(self, beside: &[Self]) -> AlertsOn {
+        if self.quantity() != Some(Quantity::Glucose) {
+            return AlertsOn::default();
+        }
+        let leaves: Vec<_> = beside
+            .iter()
+            .chain([&self])
+            .filter_map(|part| match part.node.payload() {
+                Payload::GlucoseBucket(p) => Some((*part, &p.buckets)),
+                _ => None,
+            })
+            .collect();
+        let has = |side| {
+            GlucoseBucket::ALL.iter().any(|&bucket| {
+                bucket_side(bucket) == Some(side)
+                    && leaves
+                        .iter()
+                        .all(|(part, named)| part.buckets(named).any(|held| held == bucket))
+            })
+        };
+        AlertsOn {
+            low: !has(Side::Low),
+            high: !has(Side::High),
+            ..AlertsOn::default()
+        }
     }
 
     /// The parts that must all hold for this one to hold. "Not (a or b)" is "not a and not b".
@@ -257,18 +288,21 @@ impl<'a> Part<'a> {
         )
     }
 
-    fn quantity(self) -> Option<Quantity> {
+    fn quantity(self) -> Option<Quantity<'a>> {
         match self.node.payload() {
             Payload::Threshold(_) | Payload::GlucoseBucket(_) => Some(Quantity::Glucose),
-            Payload::Predicted(_) if !is_relative(self.node) => Some(Quantity::Forecast),
+            Payload::Predicted(p) if !is_relative(self.node) => {
+                Some(Quantity::Forecast(p.selection()))
+            }
             Payload::RateOfChange(_) | Payload::Trend(_) => Some(Quantity::Rate),
             Payload::GlucoseChange(p) => Some(Quantity::Change(p.window_minutes.get())),
             _ => None,
         }
     }
 
-    /// The sides `quantity` cannot be on while this part holds.
-    fn rules_out(self, quantity: Quantity) -> AlertsOn {
+    /// The sides that the quantity of `leaf` cannot be on while this part holds.
+    fn rules_out(self, leaf: Self) -> AlertsOn {
+        let quantity = leaf.quantity();
         match self.node.payload() {
             // "Not above 70 for 15 minutes" holds during the first 15 minutes above 70.
             Payload::Sustained(_) => AlertsOn::default(),
@@ -280,13 +314,13 @@ impl<'a> Part<'a> {
                     part.conjuncts()
                         .into_iter()
                         .fold(AlertsOn::default(), |out, part| {
-                            out.or(part.rules_out(quantity))
+                            out.or(part.rules_out(leaf))
                         })
                 })
                 .reduce(AlertsOn::and)
                 .unwrap_or_default(),
             // The current reading is in the window, so the window's lowest bounds it from below.
-            Payload::GlucoseExtreme(p) if quantity == Quantity::Glucose => {
+            Payload::GlucoseExtreme(p) if quantity == Some(Quantity::Glucose) => {
                 let bounds = self.level_past(p.operator, &Limit::Literal(p.value));
                 match p.of {
                     WindowExtreme::Min => AlertsOn {
@@ -299,9 +333,23 @@ impl<'a> Part<'a> {
                     },
                 }
             }
-            _ if self.quantity() != Some(quantity) => AlertsOn::default(),
+            // "None below 70" bounds every reading of the window, the current one with them.
+            Payload::GlucoseCount(p)
+                if quantity == Some(Quantity::Glucose)
+                    && holds_at_none(&p.count) != self.negated
+                    && holds_at_one(&p.count) == self.negated =>
+            {
+                Self {
+                    negated: true,
+                    ..self
+                }
+                .level_past(p.reading.operator, &Limit::Literal(p.reading.value))
+            }
+            _ if quantity.is_none() || self.quantity() != quantity => AlertsOn::default(),
             Payload::Threshold(p) => self.level_past(p.operator, &p.value),
-            Payload::Predicted(p) => self.level_past(p.operator, &p.value),
+            Payload::Predicted(p) if self.reaches_as_far_as(leaf) => {
+                self.level_past(p.operator, &p.value)
+            }
             Payload::GlucoseBucket(_) => {
                 let held = self.sides();
                 AlertsOn {
@@ -321,6 +369,19 @@ impl<'a> Part<'a> {
                 }
             }
             _ => AlertsOn::default(),
+        }
+    }
+
+    /// Whether this forecast condition says something of each point that `leaf` reads. Under a `not` it
+    /// holds for every point up to its horizon. Else one point is enough, which with one horizon still
+    /// tells a high from a low: "above 180 within 30 minutes and not above 250 within 30 minutes".
+    fn reaches_as_far_as(self, leaf: Self) -> bool {
+        match (self.node.payload(), leaf.node.payload()) {
+            (Payload::Predicted(own), Payload::Predicted(other)) => {
+                let (own, other) = (own.within_minutes.get(), other.within_minutes.get());
+                own == other || (self.negated && own > other)
+            }
+            _ => false,
         }
     }
 
@@ -464,6 +525,15 @@ fn walk(node: &Node, under_not: bool, acc: &mut Acc) {
 fn holds_at_none(tally: &Tally) -> bool {
     let (Tally::Count(tally) | Tally::Percent(tally)) = tally;
     tally.operator.apply(Decimal::ZERO, tally.value)
+}
+
+/// Whether the tally holds with the fewest such readings above none.
+fn holds_at_one(tally: &Tally) -> bool {
+    match tally {
+        Tally::Count(tally) => tally.operator.apply(Decimal::ONE, tally.value),
+        // One reading of the longest window is more than a hundredth of a percent of it.
+        Tally::Percent(tally) => tally.operator.apply(Decimal::new(1, 2), tally.value),
+    }
 }
 
 fn is_relative(node: &Node) -> bool {
@@ -821,6 +891,8 @@ mod tests {
         let extreme = |of: &str, operator: &str, value: i64| json!({ "type": "glucose_extreme", "glucose_extreme": { "of": of, "operator": operator, "value": value, "window_minutes": 60 } });
         let rate = |operator: &str, value: i64| json!({ "type": "rate_of_change", "rate_of_change": { "operator": operator, "value": value } });
         let change = |operator: &str, value: i64, window: i64| json!({ "type": "glucose_change", "glucose_change": { "operator": operator, "value": value, "window_minutes": window } });
+        let forecast_within = |operator: &str, value: i64, minutes: i64| json!({ "type": "predicted", "predicted": { "operator": operator, "value": value, "within_minutes": minutes } });
+        let tally = |kind: &str, operator: &str, value: i64| json!({ "type": "glucose_count", "glucose_count": { "reading": { "operator": "<", "value": 70 }, "window_minutes": 120, kind: { "operator": operator, "value": value } } });
         let and = |a: &Value, b: Value| group("and", vec![a.clone(), b]);
         let (high, not_high, low, not_low) = (
             glucose(">", 180),
@@ -906,6 +978,33 @@ mod tests {
                 ),
                 &[],
             ),
+            (
+                group(
+                    "and",
+                    vec![
+                        not(bucket("low")),
+                        not(bucket("very_low")),
+                        not(glucose(">", 180)),
+                    ],
+                ),
+                &[],
+            ),
+            (
+                not(group(
+                    "or",
+                    ["very_low", "low", "high", "very_high"]
+                        .map(bucket)
+                        .to_vec(),
+                )),
+                &[],
+            ),
+            (and(&not(glucose(">", 140)), tally("count", "==", 0)), &[]),
+            (and(&not(glucose(">", 140)), tally("percent", "<=", 0)), &[]),
+            (
+                and(&not(glucose(">", 140)), not(tally("count", ">=", 1))),
+                &[],
+            ),
+            (and(&not(forecast(">", 180)), not(forecast("<", 70))), &[]),
             // The other condition leaves room: its limit is low itself, or it is on another quantity.
             (and(&not_above_70, glucose(">", 54)), &["low", "high"]),
             (and(&not_above_70, not(glucose("<", 54))), &["low"]),
@@ -921,6 +1020,29 @@ mod tests {
             (and(&not_above_70, forecast(">", 180)), &["low", "high"]),
             (and(&not(forecast(">", 70)), high.clone()), &["low", "high"]),
             (and(&not(forecast(">", 250)), forecast(">", 180)), &["high"]),
+            (
+                and(
+                    &not(forecast_within(">", 70, 15)),
+                    forecast_within(">", 100, 60),
+                ),
+                &["low", "high"],
+            ),
+            (
+                and(
+                    &not(forecast_within(">", 180, 60)),
+                    not(forecast_within("<", 70, 15)),
+                ),
+                &["low"],
+            ),
+            (
+                and(&not(bucket("very_low")), not(glucose(">", 180))),
+                &["low"],
+            ),
+            (
+                and(&not(glucose(">", 140)), tally("count", "<=", 1)),
+                &["low"],
+            ),
+            (and(&not_above_70, not(tally("count", "<", 3))), &["low"]),
             (and(&not(rate("<", -5)), rate("<", -2)), &["fall"]),
             (and(&not(rate("<", -5)), trend("falling_fast")), &["fall"]),
             (and(&not(rate(">", 5)), trend("flat")), &[]),
