@@ -241,9 +241,11 @@
   function noteDeleted(rows: LogRecord[]) {
     realtimeStore?.noteTreatmentWrite();
     refreshData();
-    const taken = rows.map(
-      (row): LoggedRecord => ({ kind: row.kind, id: row.data.id ?? "", amount: amountOf(row) })
-    );
+    const taken = rows.map((row): LoggedRecord => ({
+      kind: row.kind,
+      id: row.data.id ?? "",
+      amount: amountOf(row),
+    }));
     if (taken.length > 0) offerUndo(taken, realtimeStore);
   }
 
@@ -520,8 +522,8 @@
         <Card.Header>
           <Card.Title>Delete record</Card.Title>
           <Card.Description>
-            Are you sure you want to delete this record? You can restore it with Undo in the message that
-            follows.
+            Are you sure you want to delete this record? You can restore it with Undo in the message
+            that follows.
           </Card.Description>
         </Card.Header>
 

@@ -48,14 +48,14 @@ async function mount(
 ) {
   let store!: RealtimeStore;
   const onSave = vi.fn();
-  await render(Wrapper, {
+  const { rerender } = await render(Wrapper, {
     props: {
       meal: { boluses: [{ id: "b1", mills: Date.now(), insulin: 4 }], ...meal },
       onstore: (s: RealtimeStore) => (store = s),
       onSave,
     },
   });
-  return { store, onSave };
+  return { store, onSave, rerender };
 }
 
 async function deleteBolus() {
@@ -113,6 +113,23 @@ describe("MealBolusDialog", () => {
     await action.onClick();
     expect(bulkRestore.mock.calls).toEqual([[["b1"]]]);
     expect(store.treatmentRevision).toBe(before + 1);
+  });
+
+  it("offers an Undo once, however often it is opened again", async () => {
+    removeBolus.mockResolvedValue(undefined);
+    const { onSave, rerender } = await mount();
+    const close = page.getByRole("button", { name: "Close" });
+
+    await deleteBolus();
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+    await close.click();
+    await vi.waitFor(() => expect(toastSaid).toHaveBeenCalledOnce());
+    await rerender({ open: false });
+    await rerender({ open: true });
+    await close.click();
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(toastSaid).toHaveBeenCalledOnce();
   });
 
   it("offers the Undo of a delete that ends after the dialog is closed", async () => {

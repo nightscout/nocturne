@@ -38,7 +38,6 @@ vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
 import { offerUndo, type LoggedRecord } from "./entry-deletion.svelte";
 
 const noteTreatmentWrite = vi.fn();
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the one method an Undo calls
 const store = { noteTreatmentWrite } as unknown as RealtimeStore;
 
 function offer(records: LoggedRecord[]) {

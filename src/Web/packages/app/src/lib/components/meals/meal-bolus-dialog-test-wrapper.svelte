@@ -9,10 +9,12 @@
     meal,
     onstore,
     onSave,
+    open = true,
   }: {
     meal: MealEvent;
     onstore: (store: RealtimeStore) => void;
     onSave: () => void;
+    open?: boolean;
   } = $props();
 
   // Read once, deliberately: the test hands the callback in at mount.
@@ -20,4 +22,4 @@
   onstore(createTestRealtimeStore());
 </script>
 
-<MealBolusDialog open={true} onOpenChange={() => {}} {meal} {onSave} />
+<MealBolusDialog {open} onOpenChange={() => {}} {meal} {onSave} />

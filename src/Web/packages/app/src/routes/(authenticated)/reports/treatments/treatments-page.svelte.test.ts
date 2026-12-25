@@ -54,6 +54,11 @@ vi.mock("#lib/components/treatments/index.js", async () => ({
   TreatmentEditDialog: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
   TreatmentStatsCard: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));
+const noteTreatmentWrite = vi.hoisted(() => vi.fn());
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/stores/realtime-store.svelte.js")>()),
+  tryGetRealtimeStore: () => ({ noteTreatmentWrite }),
+}));
 vi.mock("#lib/reports/document-answers.svelte.js", () => ({
   documentAnswers: () => ({ over: () => vi.fn() }),
 }));
@@ -108,10 +113,12 @@ describe("Treatment Log page", () => {
     });
     await expect.element(dialog).not.toBeInTheDocument();
     expect(remote.refresh).toHaveBeenCalled();
+    expect(noteTreatmentWrite).toHaveBeenCalledOnce();
     const [message, { action }] = toasts.said.mock.calls[0];
     expect([message, action.label]).toEqual(["Deleted an override", "Undo"]);
     await action.onClick();
     expect(restored.mock.calls).toEqual([["stateSpan", ["override-1"]]]);
+    expect(noteTreatmentWrite).toHaveBeenCalledTimes(2);
   });
 
   it("says that a refused delete failed, and keeps the dialog", async () => {

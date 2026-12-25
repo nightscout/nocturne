@@ -1,11 +1,7 @@
 import { refreshAll } from "$app/navigation";
 import { toast } from "svelte-sonner";
 import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
-import type {
-  EntryCategoryId,
-  LogCategoryId,
-  LogRecord,
-} from "#lib/constants/entry-categories.js";
+import type { EntryCategoryId, LogCategoryId, LogRecord } from "#lib/constants/entry-categories.js";
 import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { formatList, formatNumber } from "#lib/utils/formatting.js";
