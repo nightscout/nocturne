@@ -26,6 +26,7 @@ const handlers = vi.hoisted(() => {
     id: string;
     correlationId?: string;
     duration?: number;
+    immediateInsulin?: number;
     insulin?: number;
     insulinType?: string;
   };
@@ -1453,6 +1454,92 @@ describe("EntryEditDialog saves", () => {
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
       expect(received("bolus.update")).not.toHaveProperty("request.duration");
+    });
+  });
+
+  describe("the parts of an extended bolus", () => {
+    const atOnce = page.getByLabelText("Given at once (U)");
+    const duration = page.getByLabelText("Duration (min)");
+
+    it("hold the save of a new one until they are entered, and are sent", async () => {
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await page.getByLabelText("Insulin (U)").fill("5");
+      await chooseBolusType("Dual wave");
+      await duration.fill("120");
+      await userEvent.tab();
+      await expect.element(page.getByText(/Enter the insulin given at once/)).toBeVisible();
+      await expect.element(saveButton()).toBeDisabled();
+      await atOnce.fill("2");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.create")).toMatchObject({
+        insulin: 5,
+        bolusType: "Dual",
+        duration: 120,
+        immediateInsulin: 2,
+      });
+    });
+
+    it.each(["Square wave", "Normal"])("send no split with a %s bolus", async (type) => {
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await chooseBolusType("Dual wave");
+      await atOnce.fill("1");
+      await duration.fill("60");
+      await chooseBolusType(type);
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.create")).not.toHaveProperty("immediateInsulin");
+    });
+
+    it("can be filled in on a stored one that lacks them", async () => {
+      const onClose = vi.fn();
+      const entry: EntryRecord = {
+        kind: "bolus",
+        data: { id: id(1), mills: at, insulin: 5, bolusType: BolusType.Dual, duration: 60 },
+      };
+      await render(EntryEditDialog, { open: true, entry, onClose });
+      const save = page.getByRole("button", { name: "Save changes" });
+
+      await expect.element(save).toBeEnabled();
+      await atOnce.fill("6");
+      await expect.element(save).toBeDisabled();
+      await atOnce.fill("2");
+      await save.click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.update")).toMatchObject({
+        request: { insulin: 5, duration: 60, immediateInsulin: 2 },
+      });
+    });
+
+    it("cannot be taken from a bolus saved a moment ago", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({
+        id: id(1),
+        duration: 60,
+        immediateInsulin: 1,
+      });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await enterMeal();
+      await chooseBolusType("Dual wave");
+      await atOnce.fill("1");
+      await duration.fill("60");
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await atOnce.clear();
+      await userEvent.tab();
+
+      await expect.element(page.getByText(/You cannot remove it from this bolus/)).toBeVisible();
+      await expect.element(saveButton()).toBeDisabled();
     });
   });
 
