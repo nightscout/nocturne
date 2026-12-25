@@ -72,6 +72,18 @@ describe("parseStorageEvent", () => {
     });
   });
 
+  it("carries the count of a delete that names no record", () => {
+    const sent = { colName: "entries", deletedCount: 900 };
+
+    expect(parseStorageEvent({ ...sent, doc: sent }).deletedCount).toBe(900);
+    expect(parseStorageEvent({ colName: "entries", doc: { _id: "e1" } }).deletedCount).toBe(
+      undefined
+    );
+    expect(parseStorageEvent({ colName: "entries", deletedCount: "x" }).deletedCount).toBe(
+      undefined
+    );
+  });
+
   it("names no record type on a legacy collection event", () => {
     expect(
       parseStorageEvent({ colName: "treatments", doc: { _id: "t1" } }).recordType

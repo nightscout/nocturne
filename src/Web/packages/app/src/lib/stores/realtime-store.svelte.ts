@@ -263,7 +263,7 @@ export class RealtimeStore {
   private archivedIds: string[] = [];
   private static readonly ENTRY_CREATE_BATCH_MS = 100;
 
-  /** Pending read of the whole period after a delete that names no reading. */
+  /** Pending read of the readings after a delete that names none of them. */
   private bulkDeleteReadTimer: ReturnType<typeof setTimeout> | null = null;
   private static readonly BULK_DELETE_READ_MS = 1_000;
 
@@ -1076,10 +1076,11 @@ export class RealtimeStore {
    */
   private scheduleBulkDeleteRead(): void {
     this.flushPendingEntryCreates();
+    this.lists.glucose.startOver();
     if (this.bulkDeleteReadTimer) return;
     this.bulkDeleteReadTimer = setTimeout(() => {
       this.bulkDeleteReadTimer = null;
-      void this.performBackfillIfNeeded(true, true);
+      void this.performBackfillIfNeeded(true);
     }, RealtimeStore.BULK_DELETE_READ_MS);
   }
 

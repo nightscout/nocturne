@@ -58,6 +58,76 @@ describe("RecordList", () => {
     return { list, read, readAt, ask, lastFrom };
   }
 
+  describe("told to start over", () => {
+    /** A list whose reads cover the last half hour, and that holds a row from two days ago. */
+    async function holdingOlder() {
+      const made = makeList();
+      await made.readAt(NOW - 25 * HOUR, [row("older", NOW - 48 * HOUR)]);
+      await made.readAt(NOW, [row("a", NOW), row("older", NOW - 48 * HOUR)]);
+      expect(ids(made.list)).toEqual(["a", "older"]);
+      return made;
+    }
+
+    it("keeps the rows until a read answers, then only what the last day's read brings", async () => {
+      const { list, readAt, lastFrom } = await holdingOlder();
+
+      list.startOver();
+      expect(ids(list)).toEqual(["a", "older"]);
+      const missed = await readAt(NOW + MINUTE, [row("b", NOW - HOUR)]);
+
+      expect(lastFrom()).toBe(NOW + MINUTE - 24 * HOUR);
+      expect(ids(list)).toEqual(["b"]);
+      expect(missed).toBe(0);
+    });
+
+    it("does so once", async () => {
+      const { list, readAt, lastFrom } = await holdingOlder();
+      list.startOver();
+      await readAt(NOW + MINUTE, [row("a", NOW)]);
+
+      const missed = await readAt(NOW + 2 * MINUTE, [row("a", NOW), row("b", NOW + MINUTE)]);
+
+      expect(lastFrom()).toBe(NOW - 2 * MINUTE);
+      expect(missed).toBe(1);
+    });
+
+    it("still owes it after a read that failed, and keeps the rows", async () => {
+      const { list, readAt } = await holdingOlder();
+      list.startOver();
+
+      await readAt(NOW + MINUTE, offline());
+      expect(ids(list)).toEqual(["a", "older"]);
+      expect(list.failed).toBe(true);
+      await readAt(NOW + 2 * MINUTE, []);
+
+      expect(ids(list)).toEqual([]);
+      expect(list.failed).toBe(false);
+    });
+
+    it("still owes it after a read asked for before", async () => {
+      const { list, readAt, ask } = await holdingOlder();
+      const early = ask();
+      list.startOver();
+
+      await early([row("a", NOW)]);
+      expect(ids(list)).toEqual(["a", "older"]);
+      await readAt(NOW + MINUTE, []);
+
+      expect(ids(list)).toEqual([]);
+    });
+
+    it("keeps a row that arrives while the read is in flight", async () => {
+      const { list, ask } = await holdingOlder();
+      list.startOver();
+      const answer = ask();
+      list.apply("create", { doc: row("live", NOW) });
+
+      await answer([]);
+
+      expect(ids(list)).toEqual(["live"]);
+    });
+  });
+
   describe("what a read asks for", () => {
     it("is the last day at first, up to the cap", async () => {
       const { read, readAt } = makeList(5);

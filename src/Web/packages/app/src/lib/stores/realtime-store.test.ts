@@ -2657,6 +2657,125 @@ describe("RealtimeStore backfill", () => {
     store.destroy();
   });
 
+  describe("a delete of too many readings to name", () => {
+    const old = { id: "old", legacyApiId: "old", mgdl: 90, mills: NOW - 20 * 60 * MINUTE };
+    const kept = { id: "kept", legacyApiId: "kept", mgdl: 110, mills: NOW - 10 * MINUTE };
+    const current = { id: "wrong", legacyApiId: "wrong", mgdl: 300, mills: NOW };
+
+    /** Serves the readings `served` holds at the time, within the period asked for. */
+    function serve() {
+      const served = { rows: [current, kept, old] };
+      api.emptyPage.mockImplementation(async (from: unknown, _to: unknown, limit: number) => ({
+        data:
+          limit === 1000
+            ? served.rows.filter(({ mills }) => mills >= Date.parse(String(from)))
+            : [],
+      }));
+      return served;
+    }
+
+    /** The event as the bridge sends it on, which puts the payload in `doc`. */
+    const bulkDelete = (colName = "entries"): StorageEvent => ({
+      colName,
+      deletedCount: 900,
+      doc: { colName, deletedCount: 900 },
+    });
+
+    const glucoseReads = () =>
+      api.emptyPage.mock.calls.filter(([, , limit]) => limit === 1000).length;
+
+    async function startHolding() {
+      const served = serve();
+      const store = await start();
+      store.handleCreate({ colName: "entries", doc: { _id: "old", type: "sgv", ...sgvOf(old) } });
+      await vi.advanceTimersByTimeAsync(100);
+      return { served, store };
+    }
+
+    const sgvOf = ({ mgdl, mills }: { mgdl: number; mills: number }) => ({ sgv: mgdl, mills });
+
+    it("reads the whole period again, once for a burst", async () => {
+      const { served, store } = await startHolding();
+      expect(store.currentEntry?.sgv).toBe(300);
+      expect(store.entries.map((entry) => entry._id)).toContain("old");
+      const reads = glucoseReads();
+
+      served.rows = [kept];
+      store.handleDelete(bulkDelete());
+      await vi.advanceTimersByTimeAsync(500);
+      store.handleDelete(bulkDelete());
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(store.entries.map((entry) => entry._id)).toEqual(["kept"]);
+      expect(store.currentEntry?.sgv).toBe(110);
+      expect(glucoseReads()).toBe(reads + 1);
+      store.destroy();
+    });
+
+    it("shows the newest reading left, however old, when the current one is gone", async () => {
+      const { served, store } = await startHolding();
+      const older = { ...kept, id: "older", legacyApiId: "older", mills: NOW - 72 * 60 * MINUTE };
+      api.emptyPage.mockImplementation(async (from: unknown, _to: unknown, limit: number) => ({
+        data:
+          limit === 500
+            ? []
+            : served.rows.filter(({ mills }) => !from || mills >= Date.parse(String(from))),
+      }));
+
+      served.rows = [older];
+      store.handleDelete(bulkDelete());
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(store.entries.map((entry) => entry._id)).toEqual(["older"]);
+      expect(toast.success).not.toHaveBeenCalled();
+      store.destroy();
+    });
+
+    it("reads again for one that comes after the first was read", async () => {
+      const { served, store } = await startHolding();
+      store.handleDelete(bulkDelete());
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      served.rows = [kept];
+      store.handleDelete(bulkDelete());
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(store.entries.map((entry) => entry._id)).toEqual(["kept"]);
+      store.destroy();
+    });
+
+    it("takes a reading that still waited in a running burst of creates", async () => {
+      const { served, store } = await startHolding();
+      const wrong = { _id: "late", type: "sgv", sgv: 310, mills: NOW - MINUTE };
+      store.handleCreate({ colName: "entries", doc: wrong });
+      served.rows = [kept];
+      store.handleDelete(bulkDelete());
+
+      // Each create puts off the flush of the batch, past the start of the read.
+      for (let sent = 0; sent < 30; sent++) {
+        await vi.advanceTimersByTimeAsync(50);
+        store.handleCreate({ colName: "entries", doc: { ...kept, _id: "kept", ...sgvOf(kept) } });
+      }
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(store.entries.map((entry) => entry._id)).toEqual(["kept"]);
+      store.destroy();
+    });
+
+    it("starts no read for another collection, or once the store has stopped", async () => {
+      const { store } = await startHolding();
+      const reads = glucoseReads();
+
+      store.handleDelete(bulkDelete("food"));
+      await vi.advanceTimersByTimeAsync(10_000);
+      store.handleDelete(bulkDelete());
+      store.destroy();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(glucoseReads()).toBe(reads);
+    });
+  });
+
   it("lands the other lists when one answer cannot be merged", async () => {
     const store = await start();
     let careReads = 0;
