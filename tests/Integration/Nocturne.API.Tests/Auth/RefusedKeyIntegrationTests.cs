@@ -143,11 +143,23 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         return notice;
     }
 
-    /// <summary>Asserts that nothing refused so far counted.</summary>
+    /// <summary>
+    /// Asserts that nothing refused so far counted: the refusals sent last are named and are the whole notice.
+    /// </summary>
     private async Task NothingCountedAsync()
     {
-        await RefuseAsync();
-        await NoticeAsync(RefusedKeyLog.OpensAt);
+        const string last = "The last to be refused";
+        await SeedKeyAsync("noc_sent-last", KeyState.Revoked, last);
+        await RefuseAsync(token: "noc_sent-last");
+
+        var log = Fixture.Services.GetRequiredService<RefusedKeyLog>();
+        bool LastIsCounted() =>
+            log.GetOpen(_tenant)?.Lines.Any(l => l.Source.Label == last && l.Count == RefusedKeyLog.OpensAt) == true;
+        for (var i = 0; i < 500 && !LastIsCounted(); i++)
+            await Task.Delay(20);
+
+        LastIsCounted().Should().BeTrue();
+        log.GetOpen(_tenant)!.Count.Should().Be(RefusedKeyLog.OpensAt);
     }
 
     public static TheoryData<string> Transports => ["api-secret", "api_secret", "?secret=", "?token=", "bearer", "exchange"];
@@ -260,6 +272,23 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             (RefusedKeyKind.RevokedKey, "Tablet"),
             (RefusedKeyKind.ExpiredAppConnection, "My loop"),
             (RefusedKeyKind.RevokedAppConnection, "Trio"));
+    }
+
+    [Fact]
+    public async Task A_signed_token_that_ran_out_counts_when_what_it_came_from_ended_too()
+    {
+        var ended = Jwt(await SeedAppConnectionAsync(revoked: false, label: "Ended"));
+        var revoked = Jwt(await SeedAppConnectionAsync(revoked: true, label: "Revoked"));
+
+        using (Fixture.JwtClock.Shift(TimeSpan.FromHours(3)))
+        {
+            await RefuseAsync(1, "bearer", ended);
+            await RefuseAsync(2, "bearer", revoked);
+        }
+
+        (await NoticeAsync(3)).Lines.Select(l => (l.Source.Kind, l.Source.Label, l.Count)).Should().Equal(
+            (RefusedKeyKind.RevokedAppConnection, "Revoked", 2),
+            (RefusedKeyKind.ExpiredAppConnection, "Ended", 1));
     }
 
     [Fact]

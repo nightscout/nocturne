@@ -8,16 +8,23 @@ namespace Nocturne.API.Services.Auth.RefusedKeys;
 /// </summary>
 internal sealed class PresentedKey
 {
-    private PresentedKey(IReadOnlyList<DirectGrantLookup> lookups, Guid? grantId)
+    private PresentedKey(IReadOnlyList<DirectGrantLookup> lookups, Guid? grantId, bool countsOnlyIfGrantEnded = false)
     {
         Lookups = lookups;
         GrantId = grantId;
+        CountsOnlyIfGrantEnded = countsOnlyIfGrantEnded;
     }
 
     internal IReadOnlyList<DirectGrantLookup> Lookups { get; }
 
     /// <summary>The grant the key belongs to, when the sign-in already knew it.</summary>
     internal Guid? GrantId { get; }
+
+    /// <summary>
+    /// Whether the key is a refused one only when its grant is revoked or expired. An app renews a
+    /// signed token that merely ran out.
+    /// </summary>
+    internal bool CountsOnlyIfGrantEnded { get; }
 
     /// <summary>A key that no live grant matched.</summary>
     internal static PresentedKey Unmatched(IReadOnlyList<DirectGrantLookup> lookups) => new(lookups, null);
@@ -27,6 +34,9 @@ internal sealed class PresentedKey
     /// have no access.
     /// </summary>
     internal static PresentedKey Of(Guid grantId) => new([], grantId);
+
+    /// <summary>A signed token that ran out, of a grant nobody has read yet.</summary>
+    internal static PresentedKey OfExpiredToken(Guid grantId) => new([], grantId, countsOnlyIfGrantEnded: true);
 }
 
 /// <summary>The keys a request sent, collected where each is judged and read once the request is over.</summary>

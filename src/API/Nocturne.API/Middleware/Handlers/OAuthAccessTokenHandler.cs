@@ -90,6 +90,8 @@ public class OAuthAccessTokenHandler : IAuthHandler
         {
             if (validationResult.RefusedGrantId is { } refusedGrantId)
                 context.PresentKey(PresentedKey.Of(refusedGrantId));
+            else if (validationResult.ExpiredTokenGrantId is { } expiredTokenGrantId)
+                context.PresentKey(PresentedKey.OfExpiredToken(expiredTokenGrantId));
 
             _logger.LogDebug(
                 "OAuth access token refused ({Rejection}): {Error}",

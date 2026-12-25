@@ -49,6 +49,7 @@ public class NotificationTypeGuardTests
         "alerts.channelNotSending",
         "alerts.deviceClockAhead",
         "api-key-rotation",
+        "api-key-refused",
         "connector.declaredZoneChanged",
         "connector.deviceClockDeviation",
         "data.rejected_uploads",

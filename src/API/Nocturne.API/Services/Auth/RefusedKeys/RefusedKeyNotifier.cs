@@ -19,7 +19,8 @@ public class RefusedKeyNotifier(
 {
     internal const string Source = "refused-keys";
 
-    public virtual async Task NotifyAsync(Guid tenantId, RefusedKeyNotice notice, CancellationToken ct)
+    /// <returns>Whether every owner's notice is up to date.</returns>
+    public virtual async Task<bool> NotifyAsync(Guid tenantId, RefusedKeyNotice notice, CancellationToken ct)
     {
         var metadata = new Dictionary<string, object>
         {
@@ -35,6 +36,7 @@ public class RefusedKeyNotifier(
         };
         var closesAt = (notice.LastRefusedAt + RefusedKeyLog.Lifetime).UtcDateTime;
 
+        var allTold = true;
         foreach (var owner in await owners.GetOwnerSubjectIdsAsync(tenantId, ct))
         {
             try
@@ -44,8 +46,11 @@ public class RefusedKeyNotifier(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Could not tell an owner of tenant {TenantId} about refused keys", tenantId);
+                allTold = false;
             }
         }
+
+        return allTold;
     }
 
     private async Task NotifyOwnerAsync(

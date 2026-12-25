@@ -53,11 +53,13 @@ public class RefusedKeyReporterTests
             }
         }
 
-        public override Task NotifyAsync(Guid tenantId, RefusedKeyNotice notice, CancellationToken ct)
+        internal bool Fails { get; set; }
+
+        public override Task<bool> NotifyAsync(Guid tenantId, RefusedKeyNotice notice, CancellationToken ct)
         {
             lock (_counts)
                 _counts.Add(notice.Count);
-            return Task.CompletedTask;
+            return Task.FromResult(!Fails);
         }
     }
 
@@ -177,6 +179,26 @@ public class RefusedKeyReporterTests
 
         await Eventually(() => _notifier.Counts.Length == 2, "the update follows after a minute");
         _notifier.Counts[1].Should().Be(8);
+    }
+
+    [Fact]
+    public async Task A_notice_that_could_not_be_stored_is_sent_again_without_another_refusal()
+    {
+        _notifier.Fails = true;
+        var reporter = Reporter();
+        for (var i = 0; i < 3; i++)
+            reporter.Observe(Request());
+        await Eventually(() => _notifier.Counts.Length == 1, "the notice is tried at once");
+        await Task.Delay(50);
+        _notifier.Fails = false;
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await Eventually(() => _notifier.Counts.Length == 2, "it is tried again after a minute");
+
+        await Task.Delay(50);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await Task.Delay(100);
+        _notifier.Counts.Should().HaveCount(2, "one that was stored is not sent again");
     }
 
     [Fact]

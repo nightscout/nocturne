@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -16,7 +17,7 @@ namespace Nocturne.API.Services.Auth.RefusedKeys;
 /// The request only queues what the report needs, so the answer never waits for the naming, which
 /// reads the database. A site names one refusal at a time and queues at most <see cref="MaxQueued"/>;
 /// a flood past that is counted without a line. The notices follow at most once per
-/// <see cref="NoticeInterval"/>, the last refusal included.
+/// <see cref="NoticeInterval"/>, the last refusal included, and one that fails is sent again after it.
 /// </remarks>
 public sealed class RefusedKeyReporter(
     IServiceScopeFactory scopes,
@@ -67,7 +68,8 @@ public sealed class RefusedKeyReporter(
 
     /// <remarks>
     /// A share host and a socket evaluate no key here: the one ignores every credential, and the hubs
-    /// answer for their own.
+    /// answer for their own. A dead session cookie ends the sign-in before any key beside it is judged,
+    /// so such a request presents none.
     /// </remarks>
     private static bool WasRefused(HttpContext context) =>
         context.GetAuthContext() is not { IsAuthenticated: true }
@@ -96,12 +98,7 @@ public sealed class RefusedKeyReporter(
         Detach(() => DrainAsync(tenant, site));
     }
 
-    /// <summary>Starts work that outlives the request and carries nothing of it, its <see cref="HttpContext"/> included.</summary>
-    private static void Detach(Func<Task> work)
-    {
-        using (ExecutionContext.SuppressFlow())
-            _ = Task.Run(work);
-    }
+    private static void Detach(Func<Task> work) => _ = ExecutionFlow.WithoutFlow(() => Task.Run(work));
 
     private async Task DrainAsync(TenantContext tenant, Site site)
     {
@@ -121,6 +118,8 @@ public sealed class RefusedKeyReporter(
             try
             {
                 source = await NameAsync(tenant, refusal);
+                if (source is null)
+                    continue;
             }
             catch (Exception ex)
             {
@@ -132,21 +131,25 @@ public sealed class RefusedKeyReporter(
         }
     }
 
-    private async Task<RefusedKeySource> NameAsync(TenantContext tenant, Refusal refusal)
+    /// <returns>Null when no key of the request turns out to be a refused one.</returns>
+    private async Task<RefusedKeySource?> NameAsync(TenantContext tenant, Refusal refusal)
     {
         await using var scope = TenantJobScope.Open(scopes, tenant, Actor);
         var grants = scope.ServiceProvider.GetRequiredService<IOAuthGrantRepository>();
 
         foreach (var key in refusal.Keys)
         {
-            if (await FindAsync(grants, key) is { } grant)
+            if (await FindAsync(grants, key) is { } grant
+                && (!key.CountsOnlyIfGrantEnded || grant.IsRevoked || grant.ExpiresAt <= refusal.At.UtcDateTime))
                 return new RefusedKeySource(
                     refusal.Address, refusal.App, KindOf(grant, refusal.At.UtcDateTime), grant.Id,
                     RefusedKeyText.Plain(grant.Label)
                     ?? (grant.GrantType == OAuthGrantTypes.Direct ? null : RefusedKeyText.Plain(grant.Client?.DisplayName)));
         }
 
-        return new RefusedKeySource(refusal.Address, refusal.App, RefusedKeyKind.UnknownKey, null, null);
+        return refusal.Keys.All(key => key.CountsOnlyIfGrantEnded)
+            ? null
+            : new RefusedKeySource(refusal.Address, refusal.App, RefusedKeyKind.UnknownKey, null, null);
     }
 
     private static async Task<OAuthGrantRecord?> FindAsync(IOAuthGrantRepository grants, PresentedKey key)
@@ -209,8 +212,9 @@ public sealed class RefusedKeyReporter(
                 return;
 
             await using var scope = TenantJobScope.Open(scopes, tenant, Actor);
-            await scope.ServiceProvider.GetRequiredService<RefusedKeyNotifier>()
-                .NotifyAsync(tenant.TenantId, notice, lifetime.ApplicationStopping);
+            if (!await scope.ServiceProvider.GetRequiredService<RefusedKeyNotifier>()
+                    .NotifyAsync(tenant.TenantId, notice, lifetime.ApplicationStopping))
+                ScheduleNotice(tenant, site);
         }
         catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
         {
@@ -218,6 +222,7 @@ public sealed class RefusedKeyReporter(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Could not tell the owners of tenant {TenantId} about refused keys", tenant.TenantId);
+            ScheduleNotice(tenant, site);
         }
     }
 

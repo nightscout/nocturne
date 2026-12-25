@@ -75,6 +75,12 @@ public interface IJwtService
     string GenerateRefreshToken();
 
     /// <summary>
+    /// The grant an access token was minted from, for a token whose only fault is that it ran out: its
+    /// signature, issuer and audience hold. Null for any other token. It signs nothing in.
+    /// </summary>
+    Guid? GetGrantOfExpiredToken(string token);
+
+    /// <summary>
     /// Compute SHA256 hash of a refresh token for storage
     /// </summary>
     /// <param name="refreshToken">Plain refresh token</param>
