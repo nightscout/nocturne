@@ -158,6 +158,7 @@ public class NotificationActionAccessTests
     [InlineData("system.update_available", "release_notes", NotificationDestination.ReleaseNotes)]
     [InlineData("system.release_installed", "release_notes", NotificationDestination.ReleaseNotes)]
     [InlineData("system.instance_key_changed", "open_connectors", NotificationDestination.Connectors)]
+    [InlineData("connector.sign_in_needed", "open_connectors", NotificationDestination.Connectors)]
     [InlineData("system.instance_key_changed", "open_alerts", NotificationDestination.Alerts)]
     [InlineData("system.instance_key_changed_platform", "open_platform_settings", NotificationDestination.PlatformSettings)]
     [InlineData("api-key-rotation", "manage-keys", NotificationDestination.ApiKeys)]

@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
@@ -296,6 +297,26 @@ public static class BuiltInNotificationTemplates
             Type = InAppNotificationType.ConnectorDeclaredZoneChanged,
             Category = NotificationCategory.Informational,
             NamesSubject = false
+        });
+
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.ConnectorSignInNeeded,
+            Category = NotificationCategory.ActionRequired,
+            DefaultUrgency = NotificationUrgency.Warn,
+            NamesSubject = false,
+            Icon = "plug",
+            Source = ConnectorSignInNotices.Source,
+            DefaultActions =
+            [
+                new NotificationActionDto
+                {
+                    ActionId = NotificationActionId.OpenConnectors.ToWireString(),
+                    Label = NotificationLabel.OpenConnectors.ToWireString(),
+                    Icon = "plug",
+                    Variant = "default"
+                }
+            ]
         });
 
         registry.Register(new NotificationTemplate

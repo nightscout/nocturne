@@ -96,7 +96,10 @@ public sealed class ConnectorSignInHold(
         if (stored is null || !Refuses(stored.Reason) || !IsOf(stored, config))
             return null;
 
-        return new SignInHold(stored.Reason, stored.Until is not { } until || timeProvider.GetUtcNow() < until);
+        return new SignInHold(
+            stored.Reason,
+            stored.Until is not { } until || timeProvider.GetUtcNow() < until,
+            AwaitsPerson: stored.Until is null);
     }
 
     /// <summary>
@@ -171,4 +174,5 @@ public sealed class ConnectorSignInHold(
 /// <summary>A stored hold on a connector's scheduled sign-in; see <see cref="ConnectorSignInHold"/>.</summary>
 /// <param name="Reason">Why the source refused the sign-in.</param>
 /// <param name="InForce">Whether it still stops a scheduled sign-in.</param>
-public sealed record SignInHold(ConnectorSyncReason Reason, bool InForce);
+/// <param name="AwaitsPerson">Whether only a person ends it, not <see cref="ConnectorSignInHold.Wait"/>.</param>
+public sealed record SignInHold(ConnectorSyncReason Reason, bool InForce, bool AwaitsPerson);

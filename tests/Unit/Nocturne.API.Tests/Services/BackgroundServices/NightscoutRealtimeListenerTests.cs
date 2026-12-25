@@ -20,6 +20,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
@@ -2003,6 +2004,7 @@ public class NightscoutRealtimeListenerTests
 
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
         services.AddScoped(_ => (holds ?? new StoredSignInHolds()).Open());
+        services.AddSingleton<IConnectorSignInNotices>(new RecordingSignInNotices());
 
         // After the installer, whose own loader reads the tenant's stored configuration.
         if (stored != null)

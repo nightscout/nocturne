@@ -15,4 +15,7 @@ public static class ConnectorVendorStateKeys
     /// Clearing the vendor state ends it.
     /// </summary>
     public const string SignInHold = "sign-in-hold";
+
+    /// <summary>Since when the connector's owners are told that its sign-in needs a person (<c>ConnectorSignInNotices</c>).</summary>
+    public const string SignInNotice = "sign-in-notice";
 }

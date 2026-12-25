@@ -25,4 +25,7 @@ public static class NotificationParameters
 
     /// <summary>The minutes from an alert's start to its end, for <see cref="NotificationLabel.AlertResolvedAfterSubtitle"/>.</summary>
     public const string ResolvedAfterMinutes = "resolvedAfterMinutes";
+
+    /// <summary>The brand name of the connector, for <see cref="NotificationLabel.ConnectorSignInNeeded"/>.</summary>
+    public const string ConnectorName = "connectorName";
 }

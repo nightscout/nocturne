@@ -160,6 +160,12 @@ public enum NotificationLabel
     [EnumMember(Value = "rejected_uploads_subtitle"), JsonStringEnumMemberName("rejected_uploads_subtitle")]
     RejectedUploadsSubtitle,
 
+    [EnumMember(Value = "connector_sign_in_needed"), JsonStringEnumMemberName("connector_sign_in_needed")]
+    ConnectorSignInNeeded,
+
+    [EnumMember(Value = "connector_sign_in_needed_subtitle"), JsonStringEnumMemberName("connector_sign_in_needed_subtitle")]
+    ConnectorSignInNeededSubtitle,
+
     [EnumMember(Value = "raw_mmol_profile_values"), JsonStringEnumMemberName("raw_mmol_profile_values")]
     RawMmolProfileValues,
 

@@ -533,6 +533,7 @@ public static class ServiceRegistrationExtensions
 
         services.AddSingleton<IOwnerNoticeLedger, OwnerNoticeLedger>();
         services.AddSingleton<OwnerNotices>();
+        services.AddSingleton<IConnectorSignInNotices, ConnectorSignInNotices>();
 
         // Notices from the operator and connected apps for members' notification trays
         services.AddSingleton<IExternalNotificationLedger, ExternalNotificationLedger>();
