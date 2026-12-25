@@ -67,6 +67,14 @@ describe("oldestFirst", () => {
   });
 });
 
+describe("oldestFirst, for each kind of entry", () => {
+  it.each(["sgvs", "mbgs", "cals"])("orders %s oldest first", (key) => {
+    expect(oldestFirst({ [key]: [{ mills: 2 }, { mills: 1 }] })).toEqual({
+      [key]: [{ mills: 1 }, { mills: 2 }],
+    });
+  });
+});
+
 describe("oldestFirst, for records of one time", () => {
   it("keeps the one the API serves first as the last", () => {
     const { sgvs } = oldestFirst({
@@ -105,6 +113,15 @@ describe("deltaEntry", () => {
       created_at: "2026-11-14T00:00:00Z",
       mills: Date.UTC(2026, 10, 14),
     });
+  });
+
+  it("dates a reading from dateString when it carries no other time", () => {
+    const entry = deltaEntry("create", {
+      colName: "entries",
+      doc: { _id: "e1", sgv: 120, dateString: "2026-11-14T00:00:00Z" },
+    });
+
+    expect(entry?.doc).toMatchObject({ _id: "e1", mills: Date.UTC(2026, 10, 14) });
   });
 
   it("reports a deleted treatment as a removal", () => {
@@ -161,6 +178,7 @@ describe("deltaEntry", () => {
   it.each([
     ["glucose", "sensorGlucose", "entries", "sgvs"],
     ["glucose", "meterGlucose", "entries", "mbgs"],
+    ["glucose", "calibration", "entries", "cals"],
     ["glucose", "bgCheck", "entries", "treatments"],
     ["device", "deviceEvent", "devicestatus", "treatments"],
     ["device", "pumpSnapshot", "devicestatus", "devicestatus"],

@@ -53,6 +53,19 @@ internal static class ActiveSchedule
             : new InForce(specProfile, null, activation?.Scaling);
     }
 
+    /// <summary>
+    /// <see cref="InForceAsync"/> over a stretch of time: the spans <c>[fromMills, toMills)</c> is read in. With
+    /// <paramref name="specProfile"/> each reads that profile from the store, under the adjustment in force in it.
+    /// </summary>
+    public static async Task<IReadOnlyList<ProfileSpan>> InForceOverAsync(
+        IActiveProfileResolver active, long fromMills, long toMills, string? specProfile, CancellationToken ct)
+    {
+        var spans = await active.GetProfileSpansForRangeAsync(fromMills, toMills, ct);
+        return specProfile is null
+            ? spans
+            : [.. spans.Select(s => s with { ProfileName = specProfile, Schedules = null })];
+    }
+
     /// <param name="timeMills">The time to resolve the schedule at, in Unix milliseconds.</param>
     /// <param name="specProfile">A profile named by the caller, read from the store in place of the active one.</param>
     /// <param name="active">Resolves the active profile's snapshot, name and adjustment at the time.</param>

@@ -9,6 +9,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -499,6 +500,30 @@ public class SignalRBroadcastServiceTests
             x => x.SendCoreAsync("trackerUpdate", It.Is<object[]>(args => args.Length == 1), default),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task BroadcastSyncProgressAsync_ReachesTheSubscribersOfEveryConnector()
+    {
+        var progress = new SyncProgressEvent { ConnectorId = "dexcom", ConnectorName = "Dexcom", Phase = SyncPhase.Syncing, Timestamp = DateTimeOffset.UnixEpoch };
+
+        await _service.BroadcastSyncProgressAsync(progress);
+
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:all"), Times.Once);
+        _mockConfigGroupProxy.Verify(
+            x => x.SendCoreAsync("syncProgress", It.Is<object[]>(args => args[0] == progress), default), Times.Once);
+    }
+
+    /// <summary><see cref="ConfigHub.Subscribe"/> names a connector's group in lower case.</summary>
+    [Fact]
+    public async Task BroadcastConfigChangeAsync_ReachesTheSubscribersOfTheConnectorWhateverItsCase()
+    {
+        await _service.BroadcastConfigChangeAsync(new ConfigurationChangeEvent { ConnectorName = "Dexcom" });
+
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:dexcom"), Times.Once);
+        _mockConfigClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:config:all"), Times.Once);
+        _mockConfigGroupProxy.Verify(
+            x => x.SendCoreAsync("configChanged", It.IsAny<object[]>(), default), Times.Exactly(2));
     }
 
     [Fact]

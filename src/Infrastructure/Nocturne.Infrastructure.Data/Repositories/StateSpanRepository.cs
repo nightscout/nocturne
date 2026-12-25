@@ -2514,6 +2514,27 @@ public class StateSpanRepository : IStateSpanRepository
                 cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetOpenAtAsync(
+        StateSpanCategory category,
+        DateTime at,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var categoryString = category.ToString();
+        var oldestOpen = StateSpanLongestRun.Of(category) is { } longest ? at - longest : DateTime.MinValue.ToUniversalTime();
+        var started = Readable(db)
+            .Where(s => s.Category == categoryString && s.StartTimestamp <= at)
+            .ExcludeDuplicates();
+        var open = await started
+            .Where(s => s.EndTimestamp == null
+                && (s.StartTimestamp >= oldestOpen
+                    || s.StartTimestamp == started.Max(n => (DateTime?)n.StartTimestamp)))
+            .OrderByDescending(s => s.StartTimestamp)
+            .ToListAsync(cancellationToken);
+        return [.. open.Select(row => Served(db, row))];
+    }
+
     /// <summary>
     /// The target running at <paramref name="at"/> by <see cref="TemporaryTargetRuns"/>. Only the spans at the
     /// newest start are read: every earlier target was ended there.

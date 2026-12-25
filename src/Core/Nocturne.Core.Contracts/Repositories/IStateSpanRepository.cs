@@ -538,6 +538,16 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The spans of <paramref name="category"/> with no end that decide what <see cref="GetActiveAtAsync"/> and
+    /// <see cref="IsOverrunAtAsync"/> answer at <paramref name="at"/>, newest first: each within its
+    /// <see cref="StateSpanLongestRun"/>, and an older one only when no span of the category started after it.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetOpenAtAsync(
+        StateSpanCategory category,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The pump suspension that started last at or before <paramref name="to"/>, open or ended, however long ago.
     /// One that ends at its own start is none. Null when there is none.
     /// </summary>
