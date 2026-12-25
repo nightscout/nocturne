@@ -582,7 +582,7 @@ describe("authenticated layout", () => {
       }
     );
 
-    it("gives a reading its age once it is stale", async () => {
+    it("gives a reading its age, and no arrow, once it is stale", async () => {
       const store = await mountStore();
       show(store, 110, GlucoseStatus.InRange);
       expect(document.title).toBe("Nocturne - 110 →");
@@ -590,7 +590,7 @@ describe("authenticated layout", () => {
       store.now = BASE + 13 * 60_000;
       flushSync();
 
-      expect(document.title).toBe("Nocturne - 110 → - (13m ago)");
+      expect(document.title).toBe("Nocturne - 110 - (13m ago)");
     });
 
     it("keeps the title of the page when there is no reading", async () => {
@@ -611,7 +611,7 @@ describe("authenticated layout", () => {
       store.now = BASE + 13 * 60_000;
       show(store, 45, GlucoseStatus.Stale);
 
-      expect(document.title).toBe("Nocturne - 45 → - (13m ago)");
+      expect(document.title).toBe("Nocturne - 45 - (13m ago)");
     });
   });
 

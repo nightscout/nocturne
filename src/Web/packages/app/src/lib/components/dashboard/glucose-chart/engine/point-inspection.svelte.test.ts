@@ -587,11 +587,7 @@ describe("createPointInspection beside a loop's basal and a meal", () => {
     let inspection!: PointInspection;
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(
-          { ...no_context_finders, ...finders },
-          () => [],
-          series_data
-        );
+        inspection = createPointInspection({ ...no_context_finders, ...finders }, series_data);
       })
     );
     inspection.inspect(at, { sgv: 120, color: "green" });

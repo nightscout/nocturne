@@ -15,8 +15,8 @@ import { pillsOf, statusPills } from "./status-pills.svelte";
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({ getSummary: vi.fn() }));
 
 const server = vi.hoisted(() => ({ aheadMs: 0 }));
-vi.mock("./current-glucose-status.svelte", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./current-glucose-status.svelte")>()),
+vi.mock("./server-clock.svelte", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./server-clock.svelte")>()),
   serverTime: (now: number) => now + server.aheadMs,
 }));
 

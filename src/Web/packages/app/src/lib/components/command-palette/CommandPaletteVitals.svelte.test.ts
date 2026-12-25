@@ -91,6 +91,7 @@ describe("CommandPaletteVitals", () => {
     expect(getComputedStyle(value.element().parentElement!).opacity).toBe(opacity);
   });
 
+  it.each([
     ["current", 0, 1],
     ["stale", 13, 0],
   ])(

@@ -3,8 +3,8 @@ import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 
 const server = vi.hoisted(() => ({ aheadMs: 0 }));
-vi.mock("#lib/stores/current-glucose-status.svelte.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#lib/stores/current-glucose-status.svelte.js")>()),
+vi.mock("#lib/stores/server-clock.svelte.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/stores/server-clock.svelte.js")>()),
   serverTime: (now: number) => now + server.aheadMs,
 }));
 
