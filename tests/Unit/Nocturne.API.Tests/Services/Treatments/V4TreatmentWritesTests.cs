@@ -399,7 +399,8 @@ public class V4TreatmentWritesTests
         };
         changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;
 
-        await SendAsync(changes, sentAgain ? [again] : []);
+        IV4Record[] stored = sentAgain ? [_bolus, Carbs("phone"), again] : [_bolus, Carbs("phone")];
+        await SendAsync(changes, stored);
 
         _upstream.Verify(
             u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Single() == "app-1"), It.IsAny<CancellationToken>()),
