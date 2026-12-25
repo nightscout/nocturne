@@ -223,8 +223,7 @@ internal sealed partial class LoopAnalysisService(
         var to = window.To;
         var tickStart = window.Series.FirstTick;
         var actingFrom = window.Series.TherapyStart;
-        // To the window's end, past the series' last tick: the settings evidence reads it over the whole window.
-        var timeline = await therapyTimelineResolver.BuildAsync(actingFrom, to + 1, ct: ct);
+        var timeline = await therapyTimelineResolver.BuildAsync(actingFrom, window.Series.TimelineEnd, ct: ct);
 
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(common.TempBasals, common.Suspensions, Math.Min(to, now));
         var scheduled = new ScheduledBasal(await ScheduleAsync(actingFrom, to, ct), common.Overrides);
