@@ -1320,6 +1320,35 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<(IReadOnlyList<AlertHoldBackPeriod> Items, int TotalCount)> GetHoldBackPeriodsAsync(
+        Guid? ruleId, int skip, int take, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        var periods = context.AlertHoldBacks.AsNoTracking();
+        if (ruleId is { } rule)
+            periods = periods.Where(h => h.AlertRuleId == rule);
+
+        var totalCount = await periods.CountAsync(ct);
+        var items = await periods
+            .OrderByDescending(h => h.StartedAt)
+            .ThenByDescending(h => h.Id)
+            .Skip(skip)
+            .Take(take)
+            .Select(h => new AlertHoldBackPeriod(
+                h.Id,
+                h.AlertRuleId,
+                h.AlertRule!.Name,
+                h.HeldBackById,
+                context.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
+                    ?? h.HeldBackByName,
+                h.StartedAt,
+                h.EndedAt))
+            .ToListAsync(ct);
+        return (items, totalCount);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task EndHoldBacksAsync(IReadOnlyCollection<Guid> ruleIds, DateTime at, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);

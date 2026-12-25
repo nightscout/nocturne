@@ -305,6 +305,7 @@ public class AlertsController : ControllerBase
     [RemoteQuery]
     [ProducesResponseType(typeof(AlertHoldBackHistoryResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<AlertHoldBackHistoryResponse>> GetHoldBacks(
+        [FromServices] IAlertRepository alerts,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         [FromQuery] Guid? alertRuleId = null,
@@ -313,30 +314,7 @@ public class AlertsController : ControllerBase
         pageSize = V4ReadLimits.ClampPageSize(pageSize);
         page = V4ReadLimits.ClampPageNumber(page, pageSize);
 
-        await using var db = await _contextFactory.CreateAsync(ct);
-
-        var periods = db.AlertHoldBacks.AsNoTracking();
-        if (alertRuleId is { } rule)
-            periods = periods.Where(h => h.AlertRuleId == rule);
-
-        var totalCount = await periods.CountAsync(ct);
-        var items = await periods
-            .OrderByDescending(h => h.StartedAt)
-            .ThenByDescending(h => h.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(h => new AlertHoldBackResponse
-            {
-                Id = h.Id,
-                AlertRuleId = h.AlertRuleId,
-                RuleName = h.AlertRule!.Name,
-                HeldBackById = h.HeldBackById,
-                HeldBackByName = db.AlertRules.Where(r => r.Id == h.HeldBackById).Select(r => r.Name).FirstOrDefault()
-                    ?? h.HeldBackByName,
-                StartedAt = h.StartedAt,
-                EndedAt = h.EndedAt,
-            })
-            .ToListAsync(ct);
+        var (items, totalCount) = await alerts.GetHoldBackPeriodsAsync(alertRuleId, (page - 1) * pageSize, pageSize, ct);
 
         return Ok(new AlertHoldBackHistoryResponse
         {
@@ -344,7 +322,16 @@ public class AlertsController : ControllerBase
             PageSize = pageSize,
             TotalCount = totalCount,
             TotalPages = (int)Math.Ceiling((double)totalCount / pageSize),
-            Items = items,
+            Items = items.Select(h => new AlertHoldBackResponse
+            {
+                Id = h.Id,
+                AlertRuleId = h.AlertRuleId,
+                RuleName = h.RuleName,
+                HeldBackById = h.HeldBackById,
+                HeldBackByName = h.HeldBackByName,
+                StartedAt = h.StartedAt,
+                EndedAt = h.EndedAt,
+            }).ToList(),
         });
     }
 

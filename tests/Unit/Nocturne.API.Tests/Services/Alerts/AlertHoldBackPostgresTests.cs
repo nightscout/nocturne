@@ -235,7 +235,7 @@ public class AlertHoldBackPostgresTests(AlertHoldBackPostgresTests.Database data
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
-        var result = await controller.GetHoldBacks(page, pageSize: 1, rule, CancellationToken.None);
+        var result = await controller.GetHoldBacks(Repository(setup.Tenant), page, pageSize: 1, rule, CancellationToken.None);
         return result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<AlertHoldBackHistoryResponse>().Subject;
     }
 }

@@ -144,6 +144,7 @@ public class DisabledRuleSweepPostgresTests(DisabledRuleSweepPostgresTests.Datab
                 .AddSingleton(Mock.Of<IEngineAlarmRelay>())
                 .AddSingleton(Mock.Of<IInAppNotificationService>())
                 .AddSingleton(Mock.Of<IExcursionOpenedHandler>())
+                .AddSingleton(Mock.Of<IAlertOrchestrator>())
                 .AddSingleton(Mock.Of<IAlertAcknowledgementService>())
                 .AddSingleton(canonical.Object)
                 .AddSingleton(enricher.Object)
