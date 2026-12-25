@@ -1,12 +1,14 @@
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 
 let revokeImpl: () => Promise<unknown>;
+let unread: unknown;
 
 vi.mock("#lib/api/generated/sessions.generated.remote.js", () => ({
   list: () =>
+    unread ??
     remoteQuery(
       () => [
         {
@@ -91,5 +93,27 @@ describe("ActiveSessions", () => {
       .element(page.getByText("Failed to sign out the session. Try again."))
       .toBeInTheDocument();
     await expect.element(page.getByText("npgsql: connection reset")).not.toBeInTheDocument();
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(ActiveSessions);
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No active sessions found").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(ActiveSessions);
+
+    await expect.element(page.getByText("Could not load the sessions. Reload the page to try again.")).toBeVisible();
+    expect(page.getByText("No active sessions found").elements()).toHaveLength(0);
   });
 });

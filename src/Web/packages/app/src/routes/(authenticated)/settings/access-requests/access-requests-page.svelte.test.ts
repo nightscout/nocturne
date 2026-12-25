@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { error } from "@sveltejs/kit";
 import type { TenantRoleDto } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn() }));
+let unread: unknown;
 
 const viewer: TenantRoleDto = {
   id: "22222222-2222-2222-2222-222222222222",
@@ -30,7 +31,7 @@ const requests = [
 ];
 
 vi.mock("#lib/api/generated/accessRequests.generated.remote.js", () => ({
-  getPendingRequests: () => remoteQuery(() => requests),
+  getPendingRequests: () => unread ?? remoteQuery(() => requests),
   approve: mocks.approve,
   deny: () => Promise.resolve(),
 }));
@@ -86,5 +87,27 @@ describe("access requests approval", () => {
     expect(follows(page.getByText("Sam", { exact: true }).element(), alert)).toBe(true);
     expect(follows(alert, page.getByText("Jo", { exact: true }).element())).toBe(true);
     expect(page.getByText("Access request approved.").elements()).toHaveLength(0);
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No pending access requests").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText("Could not load the access requests. Reload the page to try again.")).toBeVisible();
+    expect(page.getByText("No pending access requests").elements()).toHaveLength(0);
   });
 });

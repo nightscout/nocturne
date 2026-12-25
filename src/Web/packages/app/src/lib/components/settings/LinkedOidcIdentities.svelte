@@ -11,7 +11,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Clock from "@lucide/svelte/icons/clock";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import {
@@ -41,7 +41,6 @@
 
   const identities = $derived(linkedQuery.current?.identities ?? []);
   const relayNeedsPasskey = $derived(linkedQuery.current?.relayNeedsPasskey ?? false);
-  const isLoading = $derived(linkedQuery.loading);
 
   let showRemoveDialog = $state(false);
   let removeTarget = $state<{
@@ -179,10 +178,13 @@
   <Card.Content class="space-y-3">
     <MessageBanner message={message.current} />
 
-    {#if isLoading}
-      <div class="flex items-center justify-center py-8">
-        <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+    {#if linkedQuery.current === undefined && linkedQuery.error}
+      <ReadFailed
+        compact
+        message="Could not load the linked sign-in methods. Reload the page to try again."
+      />
+    {:else if linkedQuery.current === undefined}
+      <ReadPending />
     {:else if identities.length === 0}
       <EmptyState
         art={fingerprintArtwork}

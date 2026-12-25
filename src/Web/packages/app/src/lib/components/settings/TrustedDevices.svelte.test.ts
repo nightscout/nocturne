@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { pendingQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 interface StubDevice {
   id: string;
@@ -11,13 +12,14 @@ interface StubDevice {
 }
 
 let devices: StubDevice[] = [];
+let unread: unknown;
 let revokeImpl: (id: string) => Promise<unknown>;
 const revokeAll = vi.fn(() => Promise.resolve({}));
 
 vi.mock("#lib/api/generated/trustedDevices.generated.remote.js", async () => {
   const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    list: () => remoteQuery(() => devices, { refresh: () => Promise.resolve() }),
+    list: () => unread ?? remoteQuery(() => devices, { refresh: () => Promise.resolve() }),
     revoke: remoteCommand((id) => revokeImpl(id as string)),
     revokeAll: remoteCommand(() => revokeAll()),
   };
@@ -112,5 +114,27 @@ describe("TrustedDevices", () => {
     await expect.element(banner).toMatchTextContent("All trusted devices removed.");
     expect(banner.element().querySelector("canvas")).toBeNull();
     expect(revokeAll).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(TrustedDevices);
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No trusted devices").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(TrustedDevices);
+
+    await expect.element(page.getByText("Could not load the trusted devices. Reload the page to try again.")).toBeVisible();
+    expect(page.getByText("No trusted devices").elements()).toHaveLength(0);
   });
 });

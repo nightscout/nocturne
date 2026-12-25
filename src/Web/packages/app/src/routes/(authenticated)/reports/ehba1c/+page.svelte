@@ -7,7 +7,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import * as Card from "#lib/components/ui/card/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { labResultArtwork } from "#lib/watercolour-icons.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -96,7 +96,10 @@
   let references = $state<A1cDisplayReferences>();
   let timeZoneReason = $state<TimeZoneUnavailableReason>();
 
-  let labResults = $state<LabHbA1cResult[]>([]);
+  /** Undefined until the list is read. */
+  let readLabs = $state<LabHbA1cResult[]>();
+  let labReadFailed = $state(false);
+  const labResults = $derived(readLabs ?? []);
   let newLabDate = $state("");
   let newLabValue = $state("");
   let newLabNote = $state("");
@@ -224,16 +227,22 @@
   let labResultsReread = false;
 
   async function readLabResults() {
-    const results =
-      (await sent.take<LabHbA1cResult[]>("getLabResults")) ?? (await fresh(labResultsApi.getAll()));
-    // The form works while the page loads, and this list can be older than what it saved.
-    if (!labResultsReread) labResults = results ?? [];
+    try {
+      const results =
+        (await sent.take<LabHbA1cResult[]>("getLabResults")) ??
+        (await fresh(labResultsApi.getAll()));
+      // The form works while the page loads, and this list can be older than what it saved.
+      if (!labResultsReread) readLabs = results ?? [];
+    } catch (err) {
+      labReadFailed = true;
+      console.error("Failed to load lab results:", err);
+    }
   }
 
   async function rereadLabResults() {
     const results = await fresh(labResultsApi.getAll());
     labResultsReread = true;
-    labResults = results ?? [];
+    readLabs = results ?? [];
   }
 
   function readTimelines(years: number[] | undefined): Promise<EHbA1cTimelineResponse[]> {
@@ -605,7 +614,7 @@
     </Card.Content>
   </Card.Root>
 
-  <Card.Root class={labResults.length === 0 ? "print:hidden" : undefined}>
+  <Card.Root class={readLabs?.length || labReadFailed ? undefined : "print:hidden"}>
     <Card.Header>
       <Card.Title>Lab results</Card.Title>
       <p class="hidden text-sm text-muted-foreground print:block">
@@ -620,7 +629,11 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
-      {#if labResults.length === 0}
+      {#if readLabs === undefined && labReadFailed}
+        <ReadFailed compact message="Could not load the lab results. Reload the page to try again." />
+      {:else if readLabs === undefined}
+        <ReadPending />
+      {:else if labResults.length === 0}
         <EmptyState art={labResultArtwork} size="compact" title="No lab results added yet" />
       {:else}
         <ul class="divide-border divide-y">

@@ -14,7 +14,7 @@ import {
   type TenantTeamStaffBlock,
   type UpdateMemberRequest,
 } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { accessEndInstant } from "#lib/components/members/access-end.js";
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 let members: TenantMemberDto[];
+let unread: unknown;
 let lockedOut: LockedOutMember[] = [];
 let pendingRequests: MembershipRequestDto[] = [];
 let teamAccess: TenantTeamAccess[] = [];
@@ -62,7 +63,7 @@ let roles: TenantRoleDto[] = [viewer];
 vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
   getMembers: () => {
     mocks.getMembers();
-    return remoteQuery(() => members);
+    return unread ?? remoteQuery(() => members);
   },
   listInvites: () => remoteQuery(() => []),
   getTeamAccess: () => {
@@ -88,7 +89,7 @@ vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
   },
 }));
 vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
-  getShareLink: () => remoteQuery(() => null),
+  getShareLink: () => unread ?? remoteQuery(() => null),
 }));
 vi.mock("#lib/api/generated/membershipRequests.generated.remote.js", () => ({
   getPendingRequests: () => {
@@ -1184,5 +1185,30 @@ describe("members page deciding about a team and its staff", () => {
 
     await expect.element(browserPage.getByText("Staff member approved.")).toBeVisible();
     expect(mocks.approveTeamStaff).toHaveBeenCalledWith({ teamId: clinicId, subjectId: wrenId });
+  });
+});
+
+describe("a list that is not read", () => {
+  beforeEach(() => {
+    page.data = { effectivePermissions: ["*"] };
+  });
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(MembersPage);
+
+    await expect.element(browserPage.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(browserPage.getByText(/^No members$|^0 members$|^Members only$/).elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(MembersPage);
+
+    await expect.element(browserPage.getByText("Could not load the members. Reload the page to try again.")).toBeVisible();
+    expect(browserPage.getByText(/^No members$|^0 members$|^Members only$/).elements()).toHaveLength(0);
   });
 });

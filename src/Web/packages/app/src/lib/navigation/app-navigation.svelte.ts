@@ -33,6 +33,7 @@ import Target from "@lucide/svelte/icons/target";
 import Sparkles from "@lucide/svelte/icons/sparkles";
 import PlayCircle from "@lucide/svelte/icons/circle-play";
 import HistoryIcon from "@lucide/svelte/icons/history";
+import { demoSubjectAccess, type DemoSubjectGrant } from "#lib/authorization/demo-subject.js";
 import { satisfiesAllScopes, satisfiesScope } from "#lib/authorization/scopes.js";
 import { getSidebarReportItems } from "#lib/navigation/report-navigation.svelte.js";
 import { SECTION_ACCESS } from "#lib/navigation/section-access.js";
@@ -122,6 +123,20 @@ export interface NavViewer {
   tenantless: boolean;
   /** Whether the viewer's year in review is open now. Absent reads as it is not. */
   wrappedAvailable?: boolean;
+}
+
+/** What of a viewer decides the pages they are offered, read from `page.data` in one place. */
+export function navViewer(
+  session: Pick<NavViewer, "user" | "isGuestSession" | "isPlatformAdmin">,
+  data: DemoSubjectGrant & { effectivePermissions?: readonly string[] | null }
+): Omit<NavViewer, "tenantCount" | "tenantless" | "wrappedAvailable"> {
+  return {
+    user: session.user,
+    isGuestSession: session.isGuestSession,
+    isPlatformAdmin: session.isPlatformAdmin,
+    canReadTeams: demoSubjectAccess(data).canReadTeams,
+    grantedScopes: data.effectivePermissions ?? [],
+  };
 }
 
 /** Entries a guest link session keeps. */
@@ -331,4 +346,18 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
   }
 
   return visible;
+}
+
+/**
+ * The pages the sidebar of a read-only viewer links to, or `null` for a member. Any other list of
+ * pages holds itself to these, so it offers such a viewer nothing the menu withholds.
+ */
+export function readOnlyHrefs(viewer: ReturnType<typeof navViewer>): ReadonlySet<string> | null {
+  if (viewer.user && !viewer.isGuestSession) return null;
+
+  return new Set(
+    buildAppNavigation({ ...viewer, tenantCount: 0, tenantless: false })
+      .flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)])
+      .filter((href) => href !== undefined)
+  );
 }
