@@ -317,7 +317,11 @@ describe("a list that is not read", () => {
     state.unread = remoteQueryError(new Error("no answer"));
     await render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 1 } });
 
-    await expect.element(page.getByText("Could not load the linked sign-in methods. Reload the page to try again.")).toBeVisible();
+    await expect
+      .element(
+        page.getByText("Could not load the linked sign-in methods. Reload the page to try again.")
+      )
+      .toBeVisible();
     expect(page.getByText("No linked sign-in methods").elements()).toHaveLength(0);
   });
 });

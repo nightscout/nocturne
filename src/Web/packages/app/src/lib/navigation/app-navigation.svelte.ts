@@ -349,15 +349,21 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
 }
 
 /**
- * The pages the sidebar of a read-only viewer links to, or `null` for a member. Any other list of
- * pages holds itself to these, so it offers such a viewer nothing the menu withholds.
+ * Whether the sidebar of a read-only viewer leads to an address, or `null` for a member. Any other
+ * list of pages holds itself to it, so it offers such a viewer nothing the menu withholds. An entry
+ * leads to the pages below its own too, unless it is `strict`.
  */
-export function readOnlyHrefs(viewer: ReturnType<typeof navViewer>): ReadonlySet<string> | null {
+export function readOnlyMenu(
+  viewer: ReturnType<typeof navViewer>
+): ((href: string) => boolean) | null {
   if (viewer.user && !viewer.isGuestSession) return null;
 
-  return new Set(
-    buildAppNavigation({ ...viewer, tenantCount: 0, tenantless: false })
-      .flatMap((item) => [item.href, ...(item.children ?? []).map((child) => child.href)])
-      .filter((href) => href !== undefined)
+  const links = buildAppNavigation({ ...viewer, tenantCount: 0, tenantless: false }).flatMap(
+    (item): Pick<NavItem, "href" | "strict">[] => [item, ...(item.children ?? [])]
   );
+  return (href) =>
+    links.some(
+      (link) =>
+        link.href === href || (!!link.href && !link.strict && href.startsWith(`${link.href}/`))
+    );
 }

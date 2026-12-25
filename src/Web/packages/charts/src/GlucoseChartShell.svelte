@@ -142,7 +142,9 @@
 
   function tickLabel(v: unknown): string {
     if (!(v instanceof Date)) return String(v);
-    return multiDay && startsDay(v, format.timeZone) ? formatWeekdayDate(v, format) : formatHourLabel(v, format);
+    return multiDay && startsDay(v, format.timeZone)
+      ? formatWeekdayDate(v, format)
+      : formatHourLabel(v, format);
   }
 
   const ctx: GlucoseChartContext = {

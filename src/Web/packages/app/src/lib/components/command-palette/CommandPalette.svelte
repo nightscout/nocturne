@@ -7,7 +7,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
-  import { navViewer, readOnlyHrefs } from "#lib/navigation/app-navigation.svelte.js";
+  import { navViewer, readOnlyMenu } from "#lib/navigation/app-navigation.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
     glucoseChartLookback,
@@ -69,8 +69,8 @@
 
   const realtimeStore = getRealtimeStore();
 
-  const readOnlyPages = $derived(
-    readOnlyHrefs(
+  const inReadOnlyMenu = $derived(
+    readOnlyMenu(
       navViewer(
         {
           user: page.data.user ?? null,
@@ -96,7 +96,7 @@
         (!item.scope || satisfiesScope(page.data.effectivePermissions ?? [], item.scope)) &&
         (!item.platformAdmin || page.data.isPlatformAdmin) &&
         !(item.needsTeamReads && !demoSubjectAccess(page.data).canReadTeams) &&
-        (!readOnlyPages || offeredReadOnly(item, readOnlyPages))
+        (!inReadOnlyMenu || offeredReadOnly(item, inReadOnlyMenu))
     )
   );
 

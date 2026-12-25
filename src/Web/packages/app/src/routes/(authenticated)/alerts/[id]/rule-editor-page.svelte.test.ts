@@ -1029,7 +1029,9 @@ describe("past alerts that are not read", () => {
     unreadHistory = remoteQueryError(new Error("no answer"));
     await render(RuleEditorPage, {});
 
-    await expect.element(page.getByText("Could not load the past alerts. Reload the page to try again.")).toBeVisible();
+    await expect
+      .element(page.getByText("Could not load the past alerts. Reload the page to try again."))
+      .toBeVisible();
     expect(page.getByText("This alert has not started yet").elements()).toHaveLength(0);
   });
 });

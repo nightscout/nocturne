@@ -1200,15 +1200,23 @@ describe("a list that is not read", () => {
     unread = pendingQuery();
     await render(MembersPage);
 
-    await expect.element(browserPage.getByRole("status", { name: "Loading" }).first()).toBeVisible();
-    expect(browserPage.getByText(/^No members$|^0 members$|^Members only$/).elements()).toHaveLength(0);
+    await expect
+      .element(browserPage.getByRole("status", { name: "Loading" }).first())
+      .toBeVisible();
+    expect(
+      browserPage.getByText(/^No members$|^0 members$|^Members only$/).elements()
+    ).toHaveLength(0);
   });
 
   it("says that it could not be read after a failure", async () => {
     unread = remoteQueryError(new Error("no answer"));
     await render(MembersPage);
 
-    await expect.element(browserPage.getByText("Could not load the members. Reload the page to try again.")).toBeVisible();
-    expect(browserPage.getByText(/^No members$|^0 members$|^Members only$/).elements()).toHaveLength(0);
+    await expect
+      .element(browserPage.getByText("Could not load the members. Reload the page to try again."))
+      .toBeVisible();
+    expect(
+      browserPage.getByText(/^No members$|^0 members$|^Members only$/).elements()
+    ).toHaveLength(0);
   });
 });

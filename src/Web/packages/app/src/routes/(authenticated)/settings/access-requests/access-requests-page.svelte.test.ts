@@ -107,7 +107,9 @@ describe("a list that is not read", () => {
     unread = remoteQueryError(new Error("no answer"));
     await render(AccessRequestsPage);
 
-    await expect.element(page.getByText("Could not load the access requests. Reload the page to try again.")).toBeVisible();
+    await expect
+      .element(page.getByText("Could not load the access requests. Reload the page to try again."))
+      .toBeVisible();
     expect(page.getByText("No pending access requests").elements()).toHaveLength(0);
   });
 });

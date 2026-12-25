@@ -630,7 +630,10 @@
     </Card.Header>
     <Card.Content class="space-y-4">
       {#if readLabs === undefined && labReadFailed}
-        <ReadFailed compact message="Could not load the lab results. Reload the page to try again." />
+        <ReadFailed
+          compact
+          message="Could not load the lab results. Reload the page to try again."
+        />
       {:else if readLabs === undefined}
         <ReadPending />
       {:else if labResults.length === 0}

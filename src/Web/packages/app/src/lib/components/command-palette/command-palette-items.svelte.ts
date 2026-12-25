@@ -734,11 +734,14 @@ export function paletteItemsFor(
 }
 
 /**
- * Whether a viewer who may only read is offered an entry: one that leads to a page of their menu
- * (`readOnlyHrefs`), or a setting of their own device. Every action writes.
+ * Whether a viewer who may only read is offered an entry: one that their menu leads to
+ * (`readOnlyMenu`), or a setting of their own device. Every action writes.
  */
-export function offeredReadOnly(item: CommandPaletteItem, pages: ReadonlySet<string>): boolean {
+export function offeredReadOnly(
+  item: CommandPaletteItem,
+  inMenu: (href: string) => boolean
+): boolean {
   if (item.group === "actions") return false;
   const destination = item.href ?? item.linkedHref;
-  return destination === undefined || pages.has(destination);
+  return destination === undefined || inMenu(destination);
 }

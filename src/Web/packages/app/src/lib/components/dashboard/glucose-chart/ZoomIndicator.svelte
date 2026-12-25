@@ -22,7 +22,8 @@
       <span class="font-medium">Zoomed view</span>
       {#if brushXDomain}
         <span class="text-xs text-muted-foreground">
-          {time(brushXDomain[0], { timeZone: zone.current })} - {time(brushXDomain[1], {
+          {time(brushXDomain[0], { timeZone: zone.current })} -
+          {time(brushXDomain[1], {
             timeZone: zone.current,
           })}
         </span>

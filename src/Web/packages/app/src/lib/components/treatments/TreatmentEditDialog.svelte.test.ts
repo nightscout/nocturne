@@ -1,3 +1,4 @@
+import type { Component } from "svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
@@ -20,6 +21,7 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
     remoteQuery(() => ({ formulation: nameMatches[params.name] })),
 }));
 
+import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import { BolusType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
@@ -47,7 +49,13 @@ describe("TreatmentEditDialog", () => {
   it("titles an existing record as an edit and shows its carbs fields", async () => {
     await openWith({
       kind: "carbs",
-      data: { id: "c1", mills, carbs: 45, absorptionTime: 180, dataSource: "manual" },
+      data: {
+        id: "c1",
+        mills,
+        carbs: 45,
+        absorptionTime: 180,
+        dataSource: "manual",
+      },
     });
 
     await expect.element(page.getByText("Edit record")).toBeVisible();
@@ -67,7 +75,10 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("saves the edited carbs fields", async () => {
-    const onSave = await openWith({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
+    const onSave = await openWith({
+      kind: "carbs",
+      data: { id: "c1", mills, carbs: 45 },
+    });
 
     await page.getByLabelText("Absorption time (min)").fill("120");
     await page.getByRole("button", { name: "Save changes" }).click();
@@ -75,7 +86,11 @@ describe("TreatmentEditDialog", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     const saved = onSave.mock.calls[0][0] as EntryRecord;
     expect(saved.kind).toBe("carbs");
-    expect(saved.data).toMatchObject({ id: "c1", carbs: 45, absorptionTime: 120 });
+    expect(saved.data).toMatchObject({
+      id: "c1",
+      carbs: 45,
+      absorptionTime: 120,
+    });
   });
 
   const fiasp = {
@@ -132,7 +147,10 @@ describe("TreatmentEditDialog", () => {
         mills,
         insulin: 2,
         insulinType: "Fiasp (Faster Aspart)",
-        insulinContext: { patientInsulinId: "ins-fiasp", insulinName: "Fiasp (Faster Aspart)" },
+        insulinContext: {
+          patientInsulinId: "ins-fiasp",
+          insulinName: "Fiasp (Faster Aspart)",
+        },
       },
     });
 
@@ -141,7 +159,9 @@ describe("TreatmentEditDialog", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
 
     const saved = onSave.mock.calls[0][0] as EntryRecord;
-    expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-humalog" });
+    expect(toUpdateEntryInput(saved).data).toMatchObject({
+      patientInsulinId: "ins-humalog",
+    });
   });
 
   it("shows the type of a stored bolus, and lets only a new one take another", async () => {
@@ -149,7 +169,10 @@ describe("TreatmentEditDialog", () => {
     const { rerender } = await renderDialog(TreatmentEditDialog, {
       props: {
         open: true,
-        record: { kind: "bolus", data: { id: "b1", mills, insulin: 2, bolusType: BolusType.Dual } },
+        record: {
+          kind: "bolus",
+          data: { id: "b1", mills, insulin: 2, bolusType: BolusType.Dual },
+        },
         onClose: vi.fn(),
         onSave: vi.fn(),
       },
@@ -162,14 +185,20 @@ describe("TreatmentEditDialog", () => {
     await expect.element(reason).toBeVisible();
 
     await rerender({
-      record: { kind: "bolus", data: { mills, insulin: 2, bolusType: BolusType.Dual } },
+      record: {
+        kind: "bolus",
+        data: { mills, insulin: 2, bolusType: BolusType.Dual },
+      },
     });
     await expect.element(type).toBeEnabled();
     await expect.element(reason).not.toBeInTheDocument();
   });
 
   it("holds a new dual bolus until its parts are entered, and sends them", async () => {
-    const onSave = await openWith({ kind: "bolus", data: { mills, insulin: 5 } });
+    const onSave = await openWith({
+      kind: "bolus",
+      data: { mills, insulin: 5 },
+    });
     const save = page.getByRole("button", { name: "Create record" });
 
     await expect.element(page.getByLabelText("Given at once (U)")).not.toBeInTheDocument();
@@ -194,14 +223,23 @@ describe("TreatmentEditDialog", () => {
   it("fills in the part given at once of a stored dual bolus", async () => {
     const onSave = await openWith({
       kind: "bolus",
-      data: { id: "b1", mills, insulin: 5, bolusType: BolusType.Dual, duration: 60 },
+      data: {
+        id: "b1",
+        mills,
+        insulin: 5,
+        bolusType: BolusType.Dual,
+        duration: 60,
+      },
     });
 
     await page.getByLabelText("Given at once (U)").fill("2");
     await page.getByRole("button", { name: "Save changes" }).click();
 
     const saved = onSave.mock.calls[0][0] as EntryRecord;
-    expect(toUpdateEntryInput(saved).data).toMatchObject({ duration: 60, immediateInsulin: 2 });
+    expect(toUpdateEntryInput(saved).data).toMatchObject({
+      duration: 60,
+      immediateInsulin: 2,
+    });
   });
 
   it("says no record is selected when given none", async () => {
@@ -298,7 +336,11 @@ describe("TreatmentEditDialog", () => {
 
       await page.getByLabelText("Brand / name").fill("Custom insulin");
       await expect
-        .element(page.getByRole("checkbox", { name: "This is my own insulin, not a catalog one" }))
+        .element(
+          page.getByRole("checkbox", {
+            name: "This is my own insulin, not a catalog one",
+          })
+        )
         .toBeChecked();
       await page.getByRole("button", { name: "Add insulin" }).click();
 
@@ -378,5 +420,28 @@ describe("TreatmentEditDialog", () => {
       await page.getByText("Premix 30", { exact: true }).click();
       await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
     });
+  });
+});
+
+describe("the time of a record on a page that names its zone", () => {
+  it("is shown and saved on the clock of that zone", async () => {
+    const onSave = vi.fn();
+    await renderDialog(RecordZone, {
+      component: TreatmentEditDialog as Component<Record<string, unknown>>,
+      given: {
+        open: true,
+        record: { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },
+        onClose: vi.fn(),
+        onSave,
+      },
+      zone: "Asia/Kathmandu",
+    });
+
+    const time = page.getByLabelText("Date & time");
+    await expect.element(time).toHaveValue("2026-03-01T14:15");
+    await time.fill("2026-03-01T15:15");
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave.mock.calls[0][0].data.mills).toBe(mills + 3_600_000);
   });
 });

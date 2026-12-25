@@ -173,7 +173,9 @@ describe("a list that is not read", () => {
     unread = remoteQueryError(new Error("no answer"));
     await render(ClientDevices);
 
-    await expect.element(page.getByText("Could not load the devices. Reload the page to try again.")).toBeVisible();
+    await expect
+      .element(page.getByText("Could not load the devices. Reload the page to try again."))
+      .toBeVisible();
     expect(page.getByText(/No registered devices/).elements()).toHaveLength(0);
   });
 });

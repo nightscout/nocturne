@@ -167,7 +167,10 @@
               entryIcons[entry.kind],
               category.colorClass,
               entrySummary(entry) || entryCategoryName(entry.kind),
-              [entryCategoryName(entry.kind), entry.data.mills ? time(entry.data.mills, { timeZone: zone.current }) : ""]
+              [
+                entryCategoryName(entry.kind),
+                entry.data.mills ? time(entry.data.mills, { timeZone: zone.current }) : "",
+              ]
                 .filter(Boolean)
                 .join(" · "),
               () => onEdit(entry)

@@ -478,7 +478,9 @@ describe("a list that is not read", () => {
     await render(EHbA1cPage, {});
 
     await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
-    await expect.element(page.getByText("Could not load the lab results. Reload the page to try again.")).toBeVisible();
+    await expect
+      .element(page.getByText("Could not load the lab results. Reload the page to try again."))
+      .toBeVisible();
     expect(page.getByText("No lab results added yet").elements()).toHaveLength(0);
   });
 });

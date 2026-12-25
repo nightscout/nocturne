@@ -10,7 +10,7 @@ import {
 } from "./command-palette-items.svelte.js";
 import {
   buildAppNavigation,
-  readOnlyHrefs,
+  readOnlyMenu,
   type NavViewer,
 } from "#lib/navigation/app-navigation.svelte.js";
 import { isTenantlessRoute } from "#lib/navigation/tenantless-navigation.js";
@@ -303,11 +303,11 @@ describe("a viewer who may only read", () => {
   });
 
   function offered(viewer: NavViewer) {
-    const pages = readOnlyHrefs(viewer);
+    const inMenu = readOnlyMenu(viewer);
     return paletteItemsFor(false, {
       grantedScopes: viewer.grantedScopes,
       anonymous: !viewer.user,
-    }).filter((item) => !pages || offeredReadOnly(item, pages));
+    }).filter((item) => !inMenu || offeredReadOnly(item, inMenu));
   }
   const hrefs = (viewer: NavViewer) =>
     offered(viewer)
@@ -328,11 +328,16 @@ describe("a viewer who may only read", () => {
       { ...MEMBER, isGuestSession: true, grantedScopes: ["glucose.read"] },
     ],
   ])("offers %s the pages of its menu and no other", (_, viewer) => {
-    // The palette has no entry for the page that lists the reports.
-    const pages = menu(viewer).filter((href) => href !== "/reports");
+    const pages = menu(viewer);
+    // The menu has one entry for a report of several pages, and the palette one for each page.
+    const reportOf = (href: string) =>
+      pages.find((page) => page !== "/reports" && href.startsWith(`${page}/`)) ?? href;
 
     expect(pages).toContain("/");
-    expect(hrefs(viewer)).toEqual(pages.sort());
+    // The palette has no entry for the page that lists the reports.
+    expect(new Set(hrefs(viewer).map(reportOf))).toEqual(
+      new Set(pages.filter((href) => href !== "/reports"))
+    );
   });
 
   it("offers no action, and no figure that leads to a withheld report", () => {
@@ -355,7 +360,7 @@ describe("a viewer who may only read", () => {
   });
 
   it("leaves a member every entry", () => {
-    expect(readOnlyHrefs(MEMBER)).toBeNull();
+    expect(readOnlyMenu(MEMBER)).toBeNull();
     expect(offered(MEMBER)).toHaveLength(
       paletteItemsFor(false, { grantedScopes: ["*"], anonymous: false }).length
     );

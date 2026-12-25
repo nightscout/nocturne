@@ -134,7 +134,9 @@ describe("a list that is not read", () => {
     unread = remoteQueryError(new Error("no answer"));
     await render(TrustedDevices);
 
-    await expect.element(page.getByText("Could not load the trusted devices. Reload the page to try again.")).toBeVisible();
+    await expect
+      .element(page.getByText("Could not load the trusted devices. Reload the page to try again."))
+      .toBeVisible();
     expect(page.getByText("No trusted devices").elements()).toHaveLength(0);
   });
 });
