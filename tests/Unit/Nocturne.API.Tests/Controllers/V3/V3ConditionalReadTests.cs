@@ -142,8 +142,8 @@ public class V3ConditionalReadTests
     {
         var cases = new TheoryData<string, string>();
         foreach (var collection in new[] { "entries", "treatments", "devicestatus", "food", "settings", "profile" })
-        foreach (var query in new[] { "?if-modified-since=2100-01-01T00:00:00Z", $"?if-none-match=W/\"{Changed}\"", $"?If-None-Match={Changed}" })
-            cases.Add(collection, query);
+            foreach (var query in new[] { "?if-modified-since=2100-01-01T00:00:00Z", $"?if-none-match=W/\"{Changed}\"", $"?If-None-Match={Changed}" })
+                cases.Add(collection, query);
         return cases;
     }
 
