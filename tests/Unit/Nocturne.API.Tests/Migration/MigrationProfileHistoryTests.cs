@@ -52,12 +52,27 @@ public class MigrationProfileHistoryTests
         site.Requests.Should().Contain("/" + NightscoutProfileHistory.UnpagedPath);
     }
 
+    [Fact]
+    public async Task An_import_that_cannot_read_a_history_to_its_end_keeps_what_it_read_and_says_so()
+    {
+        var history = LegacyNightscoutProfiles.History(150, HistoryStart);
+        var site = new LegacyNightscoutProfiles([.. history.Select(d => (d.Id, history[0].StartDate))]);
+
+        var (status, imported, _) = await ImportAsync(site, fails: NightscoutProfileHistory.UnpagedPath);
+
+        imported.Should().HaveCount(NightscoutProfileHistory.PageSize);
+        status.CollectionProgress["profile"].DocumentsMigrated.Should().Be(NightscoutProfileHistory.PageSize);
+        status.CollectionProgress["profile"].FailureCause.Should().NotBeNull();
+    }
+
     private static async Task<(MigrationJobStatus Status, List<Profile> Imported, LegacyNightscoutProfiles Site)> ImportAsync(
-        LegacyNightscoutProfiles site)
+        LegacyNightscoutProfiles site, string? fails = null)
     {
         var imported = new List<Profile>();
         await using var provider = MigrationJobHarness.BuildProvider(
-            new MigrationJobHarness.RoutedNightscoutWithQuery(site.Answer),
+            new MigrationJobHarness.RoutedNightscoutWithQuery(uri => uri.PathAndQuery == "/" + fails
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.GatewayTimeout)
+                : site.Answer(uri)),
             profileOutcome: profile =>
             {
                 imported.Add(profile);

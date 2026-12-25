@@ -963,9 +963,20 @@ public class DeviceStatusProjectionServiceTests
 
         (await _service.GetMatchingAsync(parsed, 1, 0, CancellationToken.None)).Should().BeEmpty();
         read.Should().Be(300);
-        read = 0;
-        (await _service.CountMatchingAsync(parsed, CancellationToken.None)).Should().Be(0);
-        read.Should().Be(300);
+    }
+
+    [Fact]
+    public async Task CountMatchingAsync_AFieldCondition_CountsPastTheBudgetOfAList()
+    {
+        ReturnGroupsIncludingDeleted(
+            [.. Enumerable.Range(0, 50).Select(i => StoredStatus($"5f8d0c1e8a7b4c3d9e{i:x6}", i, deleted: i % 5 == 0))]);
+        _service.MaxFilterFetch = 8;
+        _service.CountPageSize = 4;
+
+        var count = await _service.CountMatchingAsync(
+            FindQuery.ParseDeviceStatus("find[isValid]=false"), CancellationToken.None);
+
+        count.Should().Be(10);
     }
 
     [Fact]
@@ -1023,8 +1034,8 @@ public class DeviceStatusProjectionServiceTests
             .Setup(r => r.GetIncludingDeletedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? _, DateTime? _, string? _, int limit, int offset, bool _, CancellationToken _) =>
-                rows.Skip(offset).Take(limit).ToArray());
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int limit, int offset, bool _, CancellationToken _) =>
+                rows.Where(row => StartsBy(row.Record, to)).Skip(offset).Take(limit).ToArray());
 
     private static HistoryRecord<DeviceStatusGroup> StoredStatus(string legacyId, int minutesAgo, bool deleted)
     {
@@ -1185,6 +1196,21 @@ public class DeviceStatusProjectionServiceTests
 
     #region GetByIdAsync — LegacyId
 
+    /// <summary>The id of an upload mostly names no status, and the hash lookup reads every stored id.</summary>
+    [Fact]
+    public async Task GetByUploadedIdAsync_NeverHashesTheStoredIds()
+    {
+        const string served = "5e00000000000000000000a1";
+        var aps = CreateApsSnapshot(AidAlgorithm.AndroidAps);
+        (aps.LegacyId, aps.CorrelationId) = ("status-1", null);
+        _apsRepo.Setup(r => r.GetByLegacyIdHashAsync(served, It.IsAny<CancellationToken>())).ReturnsAsync(aps);
+
+        (await _service.GetByUploadedIdAsync(served, CancellationToken.None)).Should().BeNull();
+        _apsRepo.Verify(r => r.GetByLegacyIdHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        (await _service.GetByIdAsync(served, CancellationToken.None))!.Id.Should().Be("status-1");
+    }
+
     [Fact]
     public async Task GetByIdAsync_WithLegacyId_QueriesByLegacyId()
     {
@@ -1221,7 +1247,11 @@ public class DeviceStatusProjectionServiceTests
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(groups);
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, int _, int _, bool _, CancellationToken _) =>
+                [.. groups.Where(group => StartsBy(group, to))]);
+
+    private static bool StartsBy(DeviceStatusGroup group, DateTime? to) =>
+        to is null || ((IV4Record?)group.Aps ?? (IV4Record?)group.Pump ?? group.Uploader)!.Timestamp <= to;
 
     private void ReturnOverrides(params StateSpan[] spans) =>
         _stateSpanRepo

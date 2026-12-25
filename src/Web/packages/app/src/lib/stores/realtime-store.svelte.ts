@@ -264,6 +264,17 @@ export class RealtimeStore {
   private archivedIds: string[] = [];
   private static readonly ENTRY_CREATE_BATCH_MS = 100;
 
+  /** Pending read of the readings after a delete that names none of them. */
+  private bulkDeleteReadTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly BULK_DELETE_READ_MS = 1_000;
+
+  /**
+   * Pending read after the bridge has the API back. Every open page is told at once, just after the
+   * API started, so each waits a random part of the spread.
+   */
+  private relayReadTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly RELAY_READ_SPREAD_MS = 3_000;
+
   /**
    * True once every starting read is applied, not only the current reading ({@link
    * currentReadingLoaded}).
@@ -499,13 +510,14 @@ export class RealtimeStore {
   /**
    * Bumped on every legacy treatments event, which the store does not otherwise apply, and on every
    * native record event or backfill that changes a record, whose in-place update leaves the record
-   * arrays' length and ends unchanged. A loop snapshot event and a reconnection bump it too.
+   * arrays' length and ends unchanged. A loop snapshot event, a reconnection, a relay that came
+   * back and a delete of too many readings to name bump it too.
    */
   treatmentRevision = $state(0);
 
   /**
    * Bumped when a record behind the summary's IOB, COB, basal or loop status changed, or may have
-   * while the socket was down.
+   * while the socket was down or the bridge had no API.
    */
   statusRevision = $state(0);
 
@@ -873,13 +885,8 @@ export class RealtimeStore {
       // Always force backfill on reconnection — any disconnection may have
       // caused missed data, even if the gap was under 5 minutes. A first connect that came
       // long after the starting reads missed as much as a reconnection.
-      const mayHaveMissed = this.connectedBefore || this.isDataStale();
-      if (mayHaveMissed) {
-        this.loseFeed();
-        this.statusRevision++;
-        this.treatmentRevision++;
-      }
-      this.performBackfillIfNeeded(true, mayHaveMissed);
+      if (this.connectedBefore || this.isDataStale()) this.readMissed();
+      else this.performBackfillIfNeeded(true);
       // The first connect follows the starting reads; a later one may have missed tracker events.
       if (this.connectedBefore) void this.refreshTrackers();
       this.connectedBefore = true;
@@ -888,6 +895,17 @@ export class RealtimeStore {
     this.websocketClient.on("disconnect", () => {
       this.loseFeed();
       this.scheduleDisconnectNotice();
+    });
+
+    this.websocketClient.on("relay_returned", () => {
+      this.loseFeed();
+      this.relayReadTimer ??= setTimeout(() => {
+        this.relayReadTimer = null;
+        this.readMissed();
+        void this.refreshTrackers();
+        void this.rereadFailedNotifications();
+        this.rereadMissingActions();
+      }, Math.random() * RealtimeStore.RELAY_READ_SPREAD_MS);
     });
 
     this.websocketClient.on("connect_error", () => {
@@ -1022,6 +1040,7 @@ export class RealtimeStore {
   }
 
   private flushPendingEntryCreates(): void {
+    if (this.entryCreateFlushTimeout !== null) clearTimeout(this.entryCreateFlushTimeout);
     this.entryCreateFlushTimeout = null;
     if (this.pendingEntryCreates.size === 0) return;
 
@@ -1057,10 +1076,29 @@ export class RealtimeStore {
     const { colName, doc } = event;
     if (colName === "treatments") this.treatmentRevision++;
 
-    if (colName === "entries" && isEntryDocument(doc)) {
+    if (colName === "entries" && event.deletedCount !== undefined) {
+      this.scheduleBulkDeleteRead();
+    } else if (colName === "entries" && isEntryDocument(doc)) {
       this.pendingEntryCreates.delete(entryIdentity(doc));
       this.lists.glucose.remove(doc);
     }
+  }
+
+  /**
+   * One delete can be announced once per glucose table, so a pending read absorbs the burst. The
+   * creates that came before the delete leave their batch first: one that landed while the read is
+   * in flight would go on top of an answer that says its reading is gone.
+   */
+  private scheduleBulkDeleteRead(): void {
+    this.flushPendingEntryCreates();
+    this.lists.glucose.startOver();
+    if (this.bulkDeleteReadTimer) return;
+    this.bulkDeleteReadTimer = setTimeout(() => {
+      this.bulkDeleteReadTimer = null;
+      // The chart draws the server's readings under the store's, and reads them again on this.
+      this.treatmentRevision++;
+      void this.performBackfillIfNeeded(true);
+    }, RealtimeStore.BULK_DELETE_READ_MS);
   }
 
   /** Handle system announcements */
@@ -1489,6 +1527,14 @@ export class RealtimeStore {
       clearTimeout(this.legacyFallbacksRefreshTimer);
       this.legacyFallbacksRefreshTimer = null;
     }
+    if (this.relayReadTimer) {
+      clearTimeout(this.relayReadTimer);
+      this.relayReadTimer = null;
+    }
+    if (this.bulkDeleteReadTimer) {
+      clearTimeout(this.bulkDeleteReadTimer);
+      this.bulkDeleteReadTimer = null;
+    }
     this.clearGapRead();
     if (this.timeInterval) {
       clearInterval(this.timeInterval);
@@ -1712,6 +1758,14 @@ export class RealtimeStore {
     const now = Date.now();
     if (Math.abs(now - this.tickedAt) > RealtimeStore.SLEEP_JUMP_MS) this.loseFeed();
     this.tickedAt = now;
+  }
+
+  /** Reads what the live feed may have missed, the edit or the delete of any row included. */
+  private readMissed(): void {
+    this.loseFeed();
+    this.statusRevision++;
+    this.treatmentRevision++;
+    void this.performBackfillIfNeeded(true, true);
   }
 
   private loseFeed(): void {
