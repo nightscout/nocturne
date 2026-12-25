@@ -114,6 +114,56 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     private WrappedPublicReader Reader() => new(
         _db.CreateContext(Guid.Empty).AsFactory(), new TenantRepository(_db.CreateContext(Guid.Empty).AsFactory()), _cache, _time);
 
+    private async Task PauseAsync(Guid subject, DateTime? pausedAt)
+    {
+        await using var db = _db.CreateContext();
+        var member = await db.TenantMembers.FirstOrDefaultAsync(m => m.SubjectId == subject);
+        if (member is null)
+        {
+            member = new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = Tenant, SubjectId = subject };
+            db.TenantMembers.Add(member);
+        }
+
+        member.PausedAt = pausedAt;
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_link_serves_neither_its_snapshot_nor_its_images_while_its_maker_is_paused_and_serves_them_again_after()
+    {
+        var token = TokenOf((await CreateStoryAsync()).Link!);
+        await PauseAsync(_subject, pausedAt: null);
+        (await Reader().ReadAsync(token, CancellationToken.None)).Should().NotBeNull("a member who is not paused stops nothing");
+        var image = (await Reader().ReadImageAsync(token, WrappedCardFormat.Card, [], CancellationToken.None))!;
+
+        await PauseAsync(_subject, _time.GetUtcNow().UtcDateTime);
+
+        (await Reader().ReadAsync(token, CancellationToken.None)).Should().BeNull();
+        (await Reader().ReadImageAsync(token, WrappedCardFormat.Card, [], CancellationToken.None)).Should().BeNull();
+        (await Reader().ReadImageAsync(token, WrappedCardFormat.Card, [image.Sha256], CancellationToken.None)).Should().BeNull();
+
+        await PauseAsync(_subject, pausedAt: null);
+
+        (await Reader().ReadAsync(token, CancellationToken.None)).Should().NotBeNull();
+        (await Reader().ReadImageAsync(token, WrappedCardFormat.Card, [], CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_link_goes_on_while_another_member_is_paused_or_its_maker_is_no_member()
+    {
+        var token = TokenOf((await CreateStoryAsync()).Link!);
+        var other = Guid.CreateVersion7();
+        await using (var db = _db.CreateContext())
+        {
+            db.Subjects.Add(new SubjectEntity { Id = other, Name = "Sam" });
+            await db.SaveChangesAsync();
+        }
+
+        await PauseAsync(other, _time.GetUtcNow().UtcDateTime);
+
+        (await Reader().ReadAsync(token, CancellationToken.None)).Should().NotBeNull();
+    }
+
     /// <summary>The public controller over <see cref="Reader"/>, on the wrapped host unless <paramref name="wrappedHost"/> is false.</summary>
     private WrappedPublicController Public(bool wrappedHost = true, string? ifNoneMatch = null)
     {
