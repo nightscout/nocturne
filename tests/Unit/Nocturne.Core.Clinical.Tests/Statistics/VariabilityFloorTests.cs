@@ -55,7 +55,7 @@ public class VariabilityFloorTests
     public void TimeInFluctuation_OfOneDayWithCloseReadings_StandsForThePeriod()
     {
         var closeDay = Every(5, count: 288).ToList();
-        var otherDays = Every(15, count: 96 * 13).Select(r => (r.Minute + 1440, r.Mgdl));
+        var otherDays = Every(15, count: 96 * 13).Select(r => (r.Minute + 1450, r.Mgdl));
 
         // Every other step of the close day goes up or down by 20, and the rest are flat.
         Variability(closeDay).TimeInFluctuation.Should().Be(50.2);

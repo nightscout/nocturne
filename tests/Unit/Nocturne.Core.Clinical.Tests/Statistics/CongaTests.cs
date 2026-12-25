@@ -50,11 +50,11 @@ public class CongaTests
 
     /// <summary>The first pair differs by 10. The second, by 30, counts only when its lag is within 2.5 minutes of two hours.</summary>
     [Theory]
-    [InlineData(117.4, 0)]
+    [InlineData(117.4, null)]
     [InlineData(117.5, 14.1)]
     [InlineData(122.5, 14.1)]
-    [InlineData(122.6, 0)]
-    public void ALagNearTwoHours_CountsWithinHalfASensorInterval(double lag, double expected)
+    [InlineData(122.6, null)]
+    public void ALagNearTwoHours_CountsWithinHalfASensorInterval(double lag, double? expected)
     {
         Conga([(0, 100), (30, 100), (120, 110), (30 + lag, 130)]).Should().Be(expected);
     }
