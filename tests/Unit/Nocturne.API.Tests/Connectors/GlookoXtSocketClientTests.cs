@@ -9,6 +9,7 @@ using Nocturne.Connectors.GlookoXt;
 using Nocturne.Connectors.GlookoXt.Configurations;
 using Nocturne.Connectors.GlookoXt.Services;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -89,11 +90,25 @@ public class GlookoXtSocketClientTests
             .Which.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
+    /// <summary>An address that Nocturne does not connect to says nothing about the sign-in or about Glooko XT.</summary>
+    [Fact]
+    public async Task ConnectAsync_ToAnAddressThatIsRefusedHere_ThrowsThatRefusalItself()
+    {
+        var site = new EngineIoSite();
+        await using var app = await site.StartAsync();
+        using var provider = BuildProvider([], connectorClient: true, new OutboundRefusedException("refused here", isFinal: true));
+        var client = ActivatorUtilities.CreateInstance<GlookoXtSocketDataClient>(provider);
+
+        var connect = () => client.ConnectAsync(app.Urls.Single(), "token", CancellationToken.None);
+
+        await connect.Should().ThrowAsync<OutboundRefusedException>();
+    }
+
     /// <param name="connectorClient">
     /// False leaves the installer out, so no connector client is registered under the realtime name,
     /// and records to <paramref name="sent"/> from a default every client name gets.
     /// </param>
-    private static ServiceProvider BuildProvider(ConcurrentQueue<string> sent, bool connectorClient)
+    private static ServiceProvider BuildProvider(ConcurrentQueue<string> sent, bool connectorClient, Exception? refusal = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -110,17 +125,17 @@ public class GlookoXtSocketClientTests
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["Connectors:GlookoXt:Enabled"] = "true" })
                 .Build());
         services.AddHttpClient(GlookoXtConstants.RealtimeHttpClientName)
-            .AddHttpMessageHandler(() => new RecordingHandler(sent));
+            .AddHttpMessageHandler(() => new RecordingHandler(sent, refusal));
         return services.BuildServiceProvider();
     }
 
-    private sealed class RecordingHandler(ConcurrentQueue<string> sent) : DelegatingHandler
+    private sealed class RecordingHandler(ConcurrentQueue<string> sent, Exception? refusal = null) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             sent.Enqueue($"{request.Method.Method.ToUpperInvariant()} {request.RequestUri!.PathAndQuery}");
-            return base.SendAsync(request, cancellationToken);
+            return refusal is not null ? throw refusal : base.SendAsync(request, cancellationToken);
         }
     }
 }

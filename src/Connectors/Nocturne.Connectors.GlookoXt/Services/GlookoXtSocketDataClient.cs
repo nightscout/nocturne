@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.Net.WebSockets;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -55,8 +56,12 @@ public class GlookoXtSocketDataClient(
         catch (Exception ex)
         {
             socket.Dispose();
-            if (!CallerCancellation.IsNot(ex, ct) || ConnectorFaults.IsFinalRefusal(ex))
+            if (!CallerCancellation.IsNot(ex, ct))
                 throw;
+
+            // The socket and its client each wrap it, and those who record it know it only by its own type.
+            if (ex.GetBaseException() is var origin && ConnectorFaults.IsFinalRefusal(origin))
+                ExceptionDispatchInfo.Throw(origin);
 
             var refused = RefusesTheToken(ex);
             logger.LogWarning(
