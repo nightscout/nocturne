@@ -1029,16 +1029,33 @@ class Program
                     "Seconds between Watchtower's checks for new images. The API uses it to tell owners when an update installs.",
                     defaultValue: "86400");
 
+            const string dockerSocket = "/var/run/docker.sock";
+            var dockerSocketPath = builder
+                .AddParameter("docker-socket-path", dockerSocket)
+                .WithPublishMetadata(
+                    "Docker socket path",
+                    "The socket on the host that Watchtower uses to update the containers. For Podman as root: /run/podman/podman.sock. For Podman without root: /run/user/<your user ID>/podman/podman.sock.",
+                    defaultValue: dockerSocket);
+
             builder
                 .AddContainer("watchtower", "ghcr.io/nicholas-fedor/watchtower", "latest")
-                .WithBindMount("/var/run/docker.sock", "/var/run/docker.sock")
+                .WithBindMount(dockerSocket, dockerSocket)
                 .WithEnvironment("WATCHTOWER_CLEANUP", "true")
                 .WithEnvironment("WATCHTOWER_POLL_INTERVAL", watchtowerPollInterval)
                 .WithEnvironment("WATCHTOWER_INCLUDE_STOPPED", "false")
                 .WithEnvironment("WATCHTOWER_REVIVE_STOPPED", "false")
                 .WithEnvironment("WATCHTOWER_HTTP_API_ENDPOINTS", "history,config")
                 .WithEnvironment("WATCHTOWER_HTTP_API_TOKEN", watchtowerApiToken)
-                .PublishAsDockerComposeService((_, _) => { });
+                .PublishAsDockerComposeService((resource, service) =>
+                {
+                    // The default keeps an .env from before this variable working.
+                    var placeholder = dockerSocketPath.Resource.AsEnvironmentPlaceholder(resource);
+                    service.Volumes.Single(volume => volume.Target == dockerSocket).Source =
+                        placeholder.Replace("}", $":-{dockerSocket}}}");
+                    // SELinux keeps a confined container off the socket. The socket already gives
+                    // control of the host, so the confinement protects nothing here.
+                    service.SecurityOpt.Add("label=disable");
+                });
 
             apiEnvironment
                 .WithEnvironment("ReleaseCheck__Watchtower__Token", watchtowerApiToken)

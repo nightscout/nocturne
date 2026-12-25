@@ -279,7 +279,7 @@ services:
     volumes:
     - type: "bind"
       target: "/var/run/docker.sock"
-      source: "/var/run/docker.sock"
+      source: "${DOCKER_SOCKET_PATH:-/var/run/docker.sock}"
       read_only: false
     networks:
     - "aspire"
@@ -289,6 +289,8 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    security_opt:
+    - "label=disable"
     labels:
       com.centurylinklabs.watchtower.enable: "true"
 networks:

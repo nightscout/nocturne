@@ -1,0 +1,43 @@
+name: Compose bundle on Podman
+
+on:
+  push:
+    branches: [main, sweep/install-docs]
+    paths: &bundle-paths
+      - "deploy/docker-compose/**"
+      - "scripts/test-podman-compose.sh"
+      - ".github/workflows/podman-bundle.yml"
+  pull_request:
+    paths: *bundle-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: podman-bundle-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  start:
+    name: podman-bundle (${{ matrix.user }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - user: root
+            as: sudo
+          - user: rootless
+            as: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # Podman and Docker Compose are part of the runner image.
+      - name: Let the user's services run without a login session
+        run: sudo loginctl enable-linger "$USER"
+
+      - name: Start the bundle, update it and restart it
+        run: ${{ matrix.as }} bash scripts/test-podman-compose.sh

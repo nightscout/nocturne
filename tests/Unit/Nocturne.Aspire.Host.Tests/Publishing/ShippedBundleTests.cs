@@ -72,6 +72,18 @@ public class ShippedBundleTests
         hsts.Should().ContainSingle().Which.Should().Be("Strict-Transport-Security \"max-age=31536000\"");
     }
 
+    [Theory]
+    [MemberData(nameof(Bundles))]
+    public void WatchtowerReachesTheSocketThatTheEnvFileNames(string bundle)
+    {
+        var watchtower = ShippedService(bundle, "watchtower");
+
+        var mount = (YamlMappingNode)((YamlSequenceNode)watchtower["volumes"]).Children.Should().ContainSingle().Which;
+        Text(mount["source"]).Should().Be("${DOCKER_SOCKET_PATH:-/var/run/docker.sock}");
+        Text(mount["target"]).Should().Be("/var/run/docker.sock");
+        ((YamlSequenceNode)watchtower["security_opt"]).Select(Text).Should().Equal("label=disable");
+    }
+
     /// <summary>The reason is on <c>GatewayHost</c> in <c>src/Gateway</c>.</summary>
     [Fact]
     public void NoBundleGivesTheGatewayATraceExporter()
