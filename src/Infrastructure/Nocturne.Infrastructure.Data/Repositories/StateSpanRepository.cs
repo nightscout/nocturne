@@ -184,7 +184,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="from">Optional start date filter (includes spans ending after this date).</param>
     /// <param name="to">Optional end date filter (includes spans starting before this date).</param>
     /// <param name="source">Optional source filter.</param>
-    /// <param name="active">Optional filter for active (open-ended) vs completed spans.</param>
+    /// <param name="active">Optional filter, as <see cref="IStateSpanRepository.GetStateSpansAsync"/> reads it.</param>
     /// <param name="count">The maximum number of spans to return.</param>
     /// <param name="skip">The number of spans to skip.</param>
     /// <param name="descending">Whether to sort by start timestamp descending.</param>
@@ -345,13 +345,13 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         query = query.OverlapsWindow(s => s.StartTimestamp, s => s.EndTimestamp, from, to);
+        if (from is { } windowStart)
+            query = query.WhereCanRunAt(windowStart);
 
         if (active.HasValue)
         {
-            if (active.Value)
-                query = query.Where(s => s.EndTimestamp == null);
-            else
-                query = query.Where(s => s.EndTimestamp != null);
+            var running = query.Where(s => s.EndTimestamp == null).WhereCanRunAt(db.Clock.GetUtcNow().UtcDateTime);
+            query = active.Value ? running : query.Where(s => !running.Any(r => r.Id == s.Id));
         }
 
         query = query.ExcludeDuplicates();
@@ -2478,13 +2478,8 @@ public class StateSpanRepository : IStateSpanRepository
         var categoryString = category.ToString();
         var active = Readable(db)
             .Where(s => s.Category == categoryString && (state == null || s.State == state))
-            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at);
-        if (StateSpanLongestRun.Of(category) is { } longest)
-        {
-            var oldestOpen = at - longest;
-            active = active.Where(s => s.EndTimestamp != null || s.StartTimestamp >= oldestOpen);
-        }
-
+            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at)
+            .WhereCanRunAt(at);
         var entity = await active
             .ExcludeDuplicates()
             .OrderByDescending(s => s.StartTimestamp)
@@ -2635,7 +2630,7 @@ public class StateSpanRepository : IStateSpanRepository
             // the window.
             foreach (var category in categoryStrings)
             {
-                var before = query.Where(s => s.Category == category && s.StartTimestamp < from.Value);
+                var before = query.Where(s => s.Category == category && s.StartTimestamp < from.Value).WhereCanRunAt(from.Value);
 
                 // An exclusive span older than a newer closed one is not in effect, even if open.
                 if (CarryInPartitions.TryGetValue(category, out var partition))

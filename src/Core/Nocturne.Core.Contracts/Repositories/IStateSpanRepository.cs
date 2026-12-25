@@ -24,8 +24,9 @@ public interface IStateSpanRepository
 {
     /// <summary>
     /// The state spans that overlap [<paramref name="from"/>, <paramref name="to"/>] (both bounds inclusive, a
-    /// <c>null</c> bound being none), filtered by each non-null filter. <paramref name="active"/> <c>true</c>
-    /// keeps open spans and <c>false</c> ended ones. Newest start first unless <paramref name="descending"/> is
+    /// <c>null</c> bound being none), filtered by each non-null filter. A span with no end reaches as far as its
+    /// <see cref="StateSpanLongestRun"/>. <paramref name="active"/> <c>true</c> keeps the spans with no end that are not
+    /// past that run now, and <c>false</c> all others, so one of those can have no end. Newest start first unless <paramref name="descending"/> is
     /// <c>false</c>, paged by <paramref name="count"/> and <paramref name="skip"/>.
     /// </summary>
     Task<IEnumerable<StateSpan>> GetStateSpansAsync(
@@ -587,7 +588,8 @@ public interface IStateSpanRepository
     /// [<paramref name="from"/>, <paramref name="to"/>], either bound optional.
     /// Open spans that started before <paramref name="from"/> are limited per category. An exclusive
     /// category returns its newest span from before <paramref name="from"/> only if that span is open,
-    /// per state for PumpMode. Other categories return at most 10. A temporary target that a later target or
+    /// per state for PumpMode. Other categories return at most 10, none whose <see cref="StateSpanLongestRun"/> ended
+    /// before <paramref name="from"/>. A temporary target that a later target or
     /// cancel ended before <paramref name="from"/> is left out, whatever its planned end.
     /// </summary>
     /// <returns>A dictionary mapping each category to its matching <see cref="StateSpan"/> records.</returns>

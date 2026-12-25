@@ -103,6 +103,23 @@ describe("therapy timeline reads", () => {
     ]);
   });
 
+  it("ends an activity where the server says it can have run to", async () => {
+    apiClient.stateSpans.getActivities.mockResolvedValueOnce({
+      data: [
+        { id: "over", startMills: from - 30 * hour, latestEndMills: from - 6 * hour },
+        { id: "cut", startMills: from - 20 * hour, latestEndMills: from + 4 * hour },
+        { id: "open", startMills: from - 500 * hour },
+      ],
+    } as never);
+
+    const data = await stage({ from, to });
+
+    expect(data.activities).toEqual([
+      expect.objectContaining({ id: "cut", startMills: from, endMills: from + 4 * hour }),
+      expect.objectContaining({ id: "open", startMills: from, endMills: to }),
+    ]);
+  });
+
   it("names an override by the name it was given", async () => {
     const data = await stage({ from, to });
 

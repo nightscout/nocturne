@@ -68,7 +68,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
         var activitySpans = StateSpanCategories.DrawnActivities
             .Where(context.StateSpans.ContainsKey)
-            .SelectMany(category => MapStateSpans(context.StateSpans[category], category))
+            .SelectMany(category => MapStateSpans(context.StateSpans[category], category, span => span.EndMillsAt(context.NowMills)))
             .ToList();
 
         // Project sleep sessions into activity spans

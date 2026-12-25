@@ -56,7 +56,7 @@ internal sealed class ExerciseTimeReader(
     /// <summary>
     /// The Exercise spans and the adjustments that count as exercise
     /// (<see cref="ExerciseAdjustments.CountsAsExercise"/>) as <see cref="ExerciseAdjustments.Exercise"/> joins
-    /// them. A span still open ends at <paramref name="openEnd"/>.
+    /// them. A span with no end ends as <see cref="StateSpanIntervals.Of"/> says.
     /// </summary>
     internal static IReadOnlyList<MillsInterval> Intervals(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, ExerciseMarks marks, long openEnd) =>

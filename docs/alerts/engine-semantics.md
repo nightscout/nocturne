@@ -440,6 +440,8 @@ before. A rule that joins the span with a condition that is often false, such as
 to be false in between, which ends each hold: under `hold` it opens no alert and never reaches the bound.
 So the backend does not wait for the bound to tell the person (§6.4, a state past its longest run).
 
+The chart, Loop Analysis and the reports end an open span at the same longest run.
+
 **Forecast curves.** The context carries forecast series by name (`ForecastCurve`, §1.1):
 `default` and the oref curves `iob`, `cob`, `uam` and `zt`. `default` is whatever series the host
 has always sent as `Predictions[]`; it is not a curve of its own, and for an oref uploader it is

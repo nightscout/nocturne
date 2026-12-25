@@ -243,7 +243,8 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
         };
     }
 
-    /// <summary>The redacted payload's spans of <paramref name="kinds"/>, each cut to the range; one still running ends at the range's end.</summary>
+    /// <summary>The redacted payload's spans of <paramref name="kinds"/>, each cut to the range; one still running ends at the range's end
+    /// or after its <see cref="StateSpanLongestRun"/>, whichever is first.</summary>
     internal static List<Span> Spans(DashboardChartData data, IReadOnlyCollection<ReportSpanKind> kinds, long from, long to)
     {
         var spans = new List<Span>();
@@ -254,7 +255,10 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
             foreach (var s in source)
             {
                 var start = Math.Max(s.StartMills, from);
-                var end = Math.Min(s.EndMills ?? to, to);
+                var ended = s.Category is { } category
+                    ? StateSpanLongestRun.LatestEndMills(category, s.StartMills, s.EndMills)
+                    : s.EndMills;
+                var end = Math.Min(ended ?? to, to);
                 if (end > start)
                     spans.Add(new Span(kind, string.IsNullOrWhiteSpace(s.State) ? Words(kind) : s.State, start, end, s.Color, s.Kind == ChartSpanKind.Sleep));
             }
@@ -269,7 +273,8 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
 
     /// <summary>
     /// The stored spans of <paramref name="kinds"/> (kinds the chart does not draw), each cut to the range as
-    /// <see cref="Spans"/> cuts them. A temporary target ends as <see cref="TemporaryTargetRuns"/> says.
+    /// <see cref="Spans"/> cuts them. A temporary target ends as <see cref="TemporaryTargetRuns"/> says, and one
+    /// with no end after its <see cref="StateSpanLongestRun"/>.
     /// </summary>
     internal static IEnumerable<Span> Stored(IEnumerable<StateSpan> read, IReadOnlyCollection<ReportSpanKind> kinds, long from, long to)
     {
@@ -283,7 +288,7 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
             if (matched.Count == 0)
                 continue;
             var kind = matched[0];
-            var ended = s.EndMills;
+            var ended = s.LatestEndMills;
             if (kind == ReportSpanKind.TemporaryTarget && !targetEnds.TryGetValue(s, out ended))
                 continue;
             var start = Math.Max(s.StartMills, from);
