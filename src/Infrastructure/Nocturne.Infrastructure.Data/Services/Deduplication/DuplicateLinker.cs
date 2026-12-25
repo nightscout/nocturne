@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -67,6 +68,97 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         };
     }
 
+    /// <inheritdoc />
+    public async Task<DeduplicationBatchResult> RelinkAsync(
+        RecordType recordType,
+        IReadOnlyList<DeduplicationInput> records,
+        CancellationToken ct = default)
+    {
+        if (records.Count == 0)
+            return new DeduplicationBatchResult(0, 0, 0, 0);
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
+        {
+            await db.PlanForEachArrayAsync(records.Count, token);
+            return await RelinkLockedAsync(db, recordType, records, token);
+        }, ct);
+    }
+
+    /// <summary>The body of <see cref="RelinkAsync"/>, run under its write lock.</summary>
+    private async Task<DeduplicationBatchResult> RelinkLockedAsync(
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct)
+    {
+        var staying = await MatchingTheirGroupAsync(db, recordType, records, ct);
+        var leaving = records.Where(r => !staying.Contains(r.RecordId)).ToList();
+        Guid[] leavingIds = [.. leaving.Select(r => r.RecordId)];
+
+        var moved = new HashSet<Guid>(leavingIds);
+        moved.UnionWith(await DuplicateGroupPrimaries.LeaveGroupsAsync(db, recordType, leavingIds, ct));
+
+        var started = new HashSet<Guid>();
+        var groupsCreated = 0;
+        var recordsLinked = 0;
+        var duplicateGroups = 0;
+        var joined = new List<Guid>();
+        foreach (var chunk in TimeOrderedChunks(leaving, r => r.Mills))
+        {
+            var linked = await LinkChunkAsync(db, recordType, chunk, started, ct);
+            groupsCreated += linked.GroupsCreated;
+            recordsLinked += linked.RecordsLinked;
+            duplicateGroups += linked.DuplicateGroups;
+            joined.AddRange(linked.Joined);
+            moved.UnionWith(linked.Hidden);
+            moved.UnionWith(linked.Promoted);
+        }
+
+        // Linking flags only the new copies, and a record that left a group as a copy still holds its flag.
+        await DuplicateGroupPrimaries.RepairFlagsAsync(db, recordType, leavingIds, ct);
+
+        var recordTypeStr = RecordTypeKeys.Key(recordType);
+        var hidden = (await db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == recordTypeStr && !lr.IsPrimary && moved.Contains(lr.RecordId))
+                .Select(lr => lr.RecordId)
+                .ToListAsync(ct))
+            .ToHashSet();
+        return new DeduplicationBatchResult(records.Count, groupsCreated, recordsLinked, duplicateGroups)
+        {
+            Hidden = [.. hidden],
+            Promoted = [.. moved.Except(hidden)],
+            Joined = joined,
+        };
+    }
+
+    /// <summary>The ids of <paramref name="records"/> that match another live record of the group they are linked into.</summary>
+    private static async Task<HashSet<Guid>> MatchingTheirGroupAsync(
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct)
+    {
+        var recordTypeStr = RecordTypeKeys.Key(recordType);
+        Guid[] ids = [.. records.Select(r => r.RecordId)];
+        var groupOf = (await db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == recordTypeStr && ids.Contains(lr.RecordId))
+                .Select(lr => new { lr.RecordId, lr.CanonicalId })
+                .ToListAsync(ct))
+            .ToLookup(link => link.RecordId, link => link.CanonicalId);
+        var members = await LinkedRecordTypes.LoadGroupMembersAsync(
+            db, recordTypeStr, [.. groupOf.SelectMany(groups => groups).Distinct()],
+            new Dictionary<Guid, LinkedRecordEntity>(), ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(
+            db, recordType, [.. members.Values.SelectMany(group => group).Select(m => m.RecordId)], ct);
+
+        return
+        [
+            .. records
+                .Where(record => groupOf[record.RecordId]
+                    .SelectMany(canonical => members.GetValueOrDefault(canonical, []))
+                    .Any(member => member.RecordId != record.RecordId
+                        && info.TryGetValue(member.RecordId, out var other)
+                        && !other.IsDeleted
+                        && CriteriaMatch(recordType, other.Criteria, record.Criteria)))
+                .Select(record => record.RecordId),
+        ];
+    }
+
     /// <summary>
     /// Links a single bounded chunk of records to canonical groups in one matching-window query.
     /// Callers must keep <paramref name="records"/> within <see cref="DuplicateMatching.DedupChunkSize"/> and time
@@ -98,12 +190,40 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         return result;
     }
 
-    /// <summary>The body of <see cref="DeduplicateChunkAsync"/>, run under its write lock.</summary>
-    private async Task<DeduplicationBatchResult> LinkChunkAsync(
+    /// <summary>The links a chunk of records would get, before any is stored.</summary>
+    /// <param name="NewLinks">The records' links, and those of the pruned singletons they join.</param>
+    /// <param name="Repick">The groups whose primary is picked again once the links are stored; the others keep theirs.</param>
+    /// <param name="AlreadyLinked">Whether each record linked before is its group's primary.</param>
+    /// <param name="Joined">As <see cref="DeduplicationBatchResult.Joined"/>.</param>
+    /// <param name="Untold">The groups the write under way is to tell of (<see cref="UntoldGroups.Claim"/>).</param>
+    /// <param name="RestoredLinks">How many of <paramref name="NewLinks"/> are the pruned singletons'.</param>
+    /// <param name="GroupsCreated">As <see cref="DeduplicationBatchResult.GroupsCreated"/>.</param>
+    /// <param name="DuplicateGroups">As <see cref="DeduplicationBatchResult.DuplicateGroups"/>.</param>
+    private sealed record LinkPlan(
+        List<LinkedRecordEntity> NewLinks, HashSet<Guid> Repick, Dictionary<Guid, bool> AlreadyLinked,
+        List<Guid> Joined, HashSet<Guid> Untold, int RestoredLinks, int GroupsCreated, int DuplicateGroups);
+
+    /// <summary>The records of the group <paramref name="unstored"/> would join if it were stored and linked now.</summary>
+    /// <remarks>Not for use inside a write, whose <see cref="UntoldGroups"/> planning a link notes.</remarks>
+    internal static async Task<IReadOnlyList<Guid>> CopiesOfUnstoredAsync(
+        NocturneDbContext db, RecordType recordType, DeduplicationInput unstored, CancellationToken ct)
+    {
+        var links = (await PlanLinksAsync(db, recordType, [unstored], [], NullLogger.Instance, ct)).NewLinks;
+        var group = links.Single(l => l.RecordId == unstored.RecordId);
+        var stored = await db.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == group.RecordType && lr.CanonicalId == group.CanonicalId)
+            .Select(lr => lr.RecordId)
+            .ToListAsync(ct);
+        return [.. stored, .. links.Where(l => l != group).Select(l => l.RecordId)];
+    }
+
+    /// <summary>Which group each of <paramref name="records"/> joins or starts. It writes nothing to the store.</summary>
+    private static async Task<LinkPlan> PlanLinksAsync(
         NocturneDbContext db,
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
         HashSet<Guid> started,
+        ILogger logger,
         CancellationToken ct)
     {
         var joined = new List<Guid>();
@@ -452,6 +572,22 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             }
         }
 
+        return new LinkPlan(
+            newLinks, repickCanonicals, alreadyLinked, joined, untold, restoredLinks, groupsCreated, duplicateGroups);
+    }
+
+    /// <summary>The body of <see cref="DeduplicateChunkAsync"/>, run under its write lock.</summary>
+    private async Task<DeduplicationBatchResult> LinkChunkAsync(
+        NocturneDbContext db,
+        RecordType recordType,
+        IReadOnlyList<DeduplicationInput> records,
+        HashSet<Guid> started,
+        CancellationToken ct)
+    {
+        var (newLinks, repickCanonicals, alreadyLinked, joined, untold, restoredLinks, groupsCreated, duplicateGroups) =
+            await PlanLinksAsync(db, recordType, records, started, logger, ct);
+        var recordTypeStr = RecordTypeKeys.Key(recordType);
+
         // 6. Bulk insert
         if (newLinks.Count > 0)
         {
@@ -499,7 +635,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                     .Union(alreadyLinked.Where(l => !l.Value).Select(l => l.Key))
                     .Union(repicked.Demoted).Except(repicked.Live),
             ],
-            Promoted = [.. repicked.Live.Union(tells).Except(inputIds)],
+            Promoted = [.. repicked.Live.Union(tells).Except(records.Select(r => r.RecordId))],
             Joined = joined,
         };
     }

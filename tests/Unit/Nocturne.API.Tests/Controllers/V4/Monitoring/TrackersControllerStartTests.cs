@@ -132,12 +132,13 @@ public class TrackersControllerStartTests
             .Setup(r => r.StartInstanceAsync(
                 definition.Id, It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, string userId, string? _, string? _, DateTime? startedAt, DateTime? scheduledAt, CancellationToken _) =>
+            .ReturnsAsync((Guid _, string userId, string? startNotes, string? _, DateTime? startedAt, DateTime? scheduledAt, CancellationToken _) =>
                 new TrackerInstance
                 {
                     Id = Guid.NewGuid(),
                     Definition = definition,
                     CreatedBy = userId,
+                    StartNotes = startNotes,
                     StartedAt = startedAt ?? Now,
                     RecordedAt = Now,
                     ScheduledAt = scheduledAt,
