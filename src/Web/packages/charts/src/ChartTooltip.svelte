@@ -178,6 +178,11 @@
           format="decimal"
           color="var(--iob-basal)"
         />
+        {#if activeIob.extendedBolusCountedWhole}
+          <div class="col-span-full max-w-56 whitespace-normal text-muted-foreground">
+            {labels.extendedBolus}: {labels.extendedBolusCountedWhole}
+          </div>
+        {/if}
       {/if}
       {#if showCob && activeCob?.value != null && activeCob.value > 0}
         <Tooltip.Item

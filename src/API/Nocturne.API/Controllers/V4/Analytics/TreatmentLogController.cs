@@ -36,6 +36,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class TreatmentLogController(
     TreatmentRecordsReader reader,
     IStatisticsService statisticsService,
+    InsulinDeliveryReader insulinDelivery,
     IDeletedTreatmentsReader deletedTreatments,
     ITenantAccessor tenantAccessor,
     ITenantMembershipRepository members,
@@ -108,7 +109,7 @@ public class TreatmentLogController(
         {
             Counts = TreatmentLogFilter.Count(records),
             TreatmentSummary = records.Boluses.Count > 0 || records.CarbIntakes.Count > 0
-                ? statisticsService.CalculateTreatmentSummary(records.Boluses, records.CarbIntakes, dayCount: dayCount)
+                ? statisticsService.CalculateTreatmentSummary(insulinDelivery.GivenSoFar(records.Boluses), records.CarbIntakes, dayCount: dayCount)
                 : null,
         });
     }

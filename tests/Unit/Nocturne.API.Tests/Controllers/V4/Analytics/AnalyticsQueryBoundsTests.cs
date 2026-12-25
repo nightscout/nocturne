@@ -124,6 +124,7 @@ public class AnalyticsQueryBoundsTests
                 .AddSingleton(StateSpans(repositories))
                 .BuildServiceProvider()),
             new StatisticsService(TimeProvider.System),
+            InsulinDeliveryReaders.Over(),
             new Mock<IDeletedTreatmentsReader>(repositories).Object,
             Mock.Of<ITenantAccessor>(), Mock.Of<ITenantMembershipRepository>(), Mock.Of<ISubjectRepository>());
 
