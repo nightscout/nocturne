@@ -50,7 +50,10 @@ public class SourceDeleteBroadcastIntegrationTests(ApiIntegrationTestFixture fix
     {
         var body = new Dictionary<string, object?>
         {
-            ["eventType"] = TreatmentTypes.CorrectionBolus, ["insulin"] = insulin, ["created_at"] = at.ToString("O"), ["data_source"] = source,
+            ["eventType"] = TreatmentTypes.CorrectionBolus,
+            ["insulin"] = insulin,
+            ["created_at"] = at.ToString("O"),
+            ["data_source"] = source,
         };
         if (app is not null)
             body["app"] = app;

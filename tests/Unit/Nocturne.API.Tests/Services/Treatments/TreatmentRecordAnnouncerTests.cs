@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -40,6 +41,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
+    private readonly List<(string Action, string Id)> _v3Heard = [];
     private readonly List<long> _counts = [];
     private readonly Mock<IDataEventSink<Treatment>> _writeBack = new(MockBehavior.Strict);
     private readonly IDataEventSink<Treatment> _events;
@@ -80,8 +82,10 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
                 var id = delete.Identifier!;
                 _sent.Add(("delete", id));
                 _v1.RemoveAll(d => d.Id == id);
-                if (!delete.WithheldFromV3)
-                    _v3.Remove(id);
+                if (delete.WithheldFromV3)
+                    return;
+                _v3.Remove(id);
+                _v3Heard.Add(("delete", id));
             }).Returns(Task.CompletedTask);
         _writeBack.Setup(s => s.OnServedChangedAsync(
                 It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(),
@@ -731,6 +735,167 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
 
         JsonSerializer.Deserialize<Treatment>(_v1.Single().Json)!.Insulin.Should().Be(2.5);
         _v3.Should().BeEquivalentTo(held);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(200)]
+    public async Task A_copy_that_arrives_after_the_purge_of_a_loops_dose_is_held_back_from_it(int secondsLater)
+    {
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1), insulin: 2.35), "loop dose"), WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+        var held = _v3.ToDictionary();
+        var since = await AfterNowAsync();
+
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync(
+            [Legacy(Bolus(Now.AddHours(-1).AddSeconds(secondsLater), source: DataSources.TidepoolConnector, insulin: 2.35), "late")], WriteOrigin.Live));
+
+        _v1.Should().ContainSingle();
+        _v3.Should().BeEquivalentTo(held);
+        (await new Scope(this).Service.GetTreatmentsModifiedSinceAsync(since)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(2.0, 20)]
+    [InlineData(2.6, 0)]
+    public async Task Another_dose_beside_a_purged_one_is_told_to_the_loop(double insulin, int secondsLater)
+    {
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+        await new Scope(this).Boluses.CreateAsync(
+            Legacy(Bolus(Now.AddHours(-1), source: DataSources.TidepoolConnector), "copy"), WriteOrigin.Live);
+        var held = _v3.Count;
+
+        await new Scope(this).Boluses.CreateAsync(
+            Legacy(Bolus(Now.AddHours(-1).AddSeconds(secondsLater), source: DataSources.TidepoolConnector, insulin: insulin), "other"), WriteOrigin.Live);
+
+        _v3.Should().HaveCount(held + 1);
+    }
+
+    [Fact]
+    public async Task A_copy_of_a_copy_stays_held_back_when_the_first_is_purged()
+    {
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        await new Scope(this).Boluses.CreateAsync(Legacy(Bolus(Now.AddHours(-1), source: DataSources.MyLifeConnector), "first"), WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+        await new Scope(this).Boluses.CreateAsync(Legacy(Bolus(Now.AddHours(-1), source: DataSources.TidepoolConnector), "second"), WriteOrigin.Live);
+        var held = _v3.ToDictionary();
+
+        await PurgeAsync(DataSources.MyLifeConnector);
+
+        _v1.Should().ContainSingle();
+        _v3.Should().BeEquivalentTo(held);
+    }
+
+    /// <summary>After a move from Nightscout, the site can hold a dose twice: pulled from there, and sent by AAPS itself.</summary>
+    [Fact]
+    public async Task A_loops_own_dose_that_stays_after_a_purge_of_its_copy_is_told_to_it()
+    {
+        var pulled = Own(Bolus(Now.AddHours(-1)), "pulled");
+        pulled.DataSource = DataSources.NightscoutConnector;
+        await new Scope(this).Boluses.CreateAsync(pulled, WriteOrigin.Live);
+        var sent = await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "sent"), WriteOrigin.Live);
+        await PurgeAsync(DataSources.NightscoutConnector);
+        _sent.Clear();
+
+        await new Scope(this).Boluses.DeleteAsync(sent.Id, WriteOrigin.Live);
+
+        _v3.Keys.Should().NotContain(sent.Id.ToString());
+        _v3Heard.Should().Contain(("delete", sent.Id.ToString()));
+    }
+
+    /// <summary>AAPS holds the carbs, and would lose them to a meal it is not told of.</summary>
+    [Fact]
+    public async Task Carbs_that_fold_into_a_meal_held_back_from_a_loop_stay_with_it()
+    {
+        var meal = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        await new Scope(this).Boluses.CreateAsync(
+            Legacy(Bolus(Now.AddHours(-1), meal, source: DataSources.MyLifeConnector), "copy"), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now.AddHours(-1), meal), WriteOrigin.Live);
+        var held = _v3.ToDictionary();
+        held.Should().HaveCount(2);
+
+        await PurgeAsync(DataSources.AndroidAps);
+
+        _v1.Should().ContainSingle();
+        _v3.Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
+    public async Task A_copy_held_back_from_a_loop_stays_so_when_it_is_deleted_and_restored()
+    {
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        var copy = await new Scope(this).Boluses.CreateAsync(
+            Legacy(Bolus(Now.AddHours(-1), source: DataSources.MyLifeConnector), "copy"), WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+        var held = _v3.ToDictionary();
+
+        await new Scope(this).Boluses.DeleteAsync(copy.Id, WriteOrigin.Live);
+        await new Scope(this).Boluses.RestoreAsync(copy.Id, WriteOrigin.Live);
+
+        _v3.Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
+    public async Task A_restored_dose_of_a_loop_frees_its_copy()
+    {
+        var dose = await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        var copy = await new Scope(this).Boluses.CreateAsync(
+            Legacy(Bolus(Now.AddHours(-1), source: DataSources.MyLifeConnector), "copy"), WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+
+        await new Scope(this).Boluses.RestoreAsync(dose.Id, WriteOrigin.Live);
+
+        await using var db = await _contexts.CreateAsync(CancellationToken.None);
+        (await LoopRecords.WithheldAsync(db, [dose.Id, copy.Id], CancellationToken.None)).Should().BeEmpty();
+    }
+
+    /// <summary>AAPS names itself by <c>app</c> on v3, by <c>enteredBy</c> on v1, and a span keeps either in its metadata.</summary>
+    [Theory]
+    [InlineData("bolus")]
+    [InlineData("span")]
+    public async Task A_loop_is_known_by_the_name_it_uploads_under(string kind)
+    {
+        var name = "openaps://AndroidAPS::Phone";
+        if (kind == "bolus")
+        {
+            var dose = Bolus(Now.AddHours(-1), source: Source);
+            dose.Device = name;
+            await new Scope(this).Boluses.CreateAsync(Legacy(dose, "loop dose"), WriteOrigin.Live);
+        }
+        else
+        {
+            await new Scope(this).Spans.UpsertStateSpanAsync(new StateSpan
+            {
+                Category = StateSpanCategory.TemporaryTarget,
+                State = "Active",
+                OriginalId = "target",
+                Source = Source,
+                StartTimestamp = Now.AddHours(-1),
+                EndTimestamp = Now.AddHours(1),
+                Metadata = new Dictionary<string, object> { [StateSpanMetadataExtensions.UtcOffsetKey] = 0, ["enteredBy"] = name },
+            }, WriteOrigin.Live);
+        }
+
+        var held = _v3.ToDictionary();
+        held.Should().ContainSingle();
+
+        await PurgeAsync(Source);
+
+        _v1.Should().BeEmpty();
+        _v3.Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
+    public async Task A_purge_that_fails_part_way_still_makes_a_client_read_again()
+    {
+        Func<Task> purge = () => new Scope(this).Service.AnnouncingPurgeAsync<long>(
+            (_, _) => Task.FromResult(Array.Empty<Guid>().ToLookup(_ => typeof(Bolus))), () => throw new InvalidOperationException("lost"), count => count);
+
+        await purge.Should().ThrowAsync<InvalidOperationException>();
+
+        _counts.Should().ContainSingle();
     }
 
     [Fact]

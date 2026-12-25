@@ -25,7 +25,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// Four steps, counted apart: the bolus link, the profile switch link, the temp basal link and the curve clear. A link step never
 /// creates an insulin: a label that names none the person has leaves the record unlinked. A stored record
 /// keeps no <c>icfg</c>, only the context built from it, so an AAPS record
-/// (<see cref="ProfileActivations.ProfileActivationSource.IsAaps"/>: <c>app</c> or an
+/// (<see cref="UploadedAppFields.IsAaps"/>: <c>app</c> or an
 /// <c>openaps://AndroidAPS</c> uploader) whose context is unlinked and holds a DIA and a peak is the
 /// <c>icfg</c>'s. The curve step clears <see cref="InventedCurve"/> only from such a context, so a curve the
 /// person's insulin or another source supplied stays.

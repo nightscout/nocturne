@@ -479,6 +479,8 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             ? await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, repickCanonicals.ToArray(), ct)
             : Repicked.None;
 
+        await LoopRecords.WithholdLinkedAsync(db, recordType, [.. records.Where(r => !alreadyLinked.ContainsKey(r.RecordId))], ct);
+
         var tells = untold.Count == 0
             ? []
             : await db.LinkedRecords.AsNoTracking()

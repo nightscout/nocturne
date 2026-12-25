@@ -185,7 +185,8 @@ internal sealed class ServedTreatmentEvents(
 
     /// <remarks>
     /// When the marks cannot be read, no v3 client is told: one that misses a dose finds it in its change list, and a loop
-    /// that dropped its own could deliver it again.
+    /// that dropped its own could deliver it again. A treatment that shares a half with one that is withheld is withheld
+    /// too: carbs that moved into or out of a meal a v3 client is not told of stay where it holds them.
     /// </remarks>
     private async Task WithholdAsync(IReadOnlyList<Treatment> treatments)
     {
@@ -202,8 +203,9 @@ internal sealed class ServedTreatmentEvents(
             logger?.LogWarning(ex, "Which treatments a loop keeps could not be read, so v3 clients are not told of {Count}", treatments.Count);
         }
 
+        var held = rows is null ? [] : treatments.Where(treatment => RowsOf(treatment).Any(rows.Contains)).SelectMany(RowsOf).ToHashSet();
         foreach (var treatment in treatments)
-            treatment.WithheldFromLoops = rows is null || RowsOf(treatment).Any(rows.Contains);
+            treatment.WithheldFromLoops = rows is null || RowsOf(treatment).Any(held.Contains);
     }
 
     /// <summary>Uncancellable, since the write has committed.</summary>

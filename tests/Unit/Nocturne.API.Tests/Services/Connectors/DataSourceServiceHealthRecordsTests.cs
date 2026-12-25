@@ -89,7 +89,11 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         using var db = NewContext();
         db.HeartRates.Add(new HeartRateEntity
         {
-            Id = Guid.NewGuid(), TenantId = TenantId, Timestamp = at, Bpm = 60, DataSource = dataSource,
+            Id = Guid.NewGuid(),
+            TenantId = TenantId,
+            Timestamp = at,
+            Bpm = 60,
+            DataSource = dataSource,
             SyncIdentifier = Guid.NewGuid().ToString(),
         });
         db.SaveChanges();
@@ -100,7 +104,11 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         using var db = NewContext();
         db.StepCounts.Add(new StepCountEntity
         {
-            Id = Guid.NewGuid(), TenantId = TenantId, Timestamp = at, Metric = 42, DataSource = dataSource,
+            Id = Guid.NewGuid(),
+            TenantId = TenantId,
+            Timestamp = at,
+            Metric = 42,
+            DataSource = dataSource,
             SyncIdentifier = Guid.NewGuid().ToString(),
         });
         db.SaveChanges();
@@ -111,8 +119,12 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         using var db = NewContext();
         db.BodyWeights.Add(new BodyWeightEntity
         {
-            Id = Guid.NewGuid(), TenantId = TenantId, Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
-            WeightKg = 70, DataSource = dataSource, SyncIdentifier = Guid.NewGuid().ToString(),
+            Id = Guid.NewGuid(),
+            TenantId = TenantId,
+            Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
+            WeightKg = 70,
+            DataSource = dataSource,
+            SyncIdentifier = Guid.NewGuid().ToString(),
         });
         db.SaveChanges();
     }
@@ -216,7 +228,9 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
 
         summary.RecordCounts.Should().BeEquivalentTo(new Dictionary<string, long>
         {
-            ["HeartRate"] = 2, ["Steps"] = 1, ["BodyWeight"] = 1,
+            ["HeartRate"] = 2,
+            ["Steps"] = 1,
+            ["BodyWeight"] = 1,
         });
     }
 
@@ -242,7 +256,11 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         {
             db.TempBasals.Add(new Nocturne.Infrastructure.Data.Entities.V4.TempBasalEntity
             {
-                Id = Guid.NewGuid(), TenantId = TenantId, Timestamp = DateTime.UtcNow, Rate = 1.2, Origin = "Pump",
+                Id = Guid.NewGuid(),
+                TenantId = TenantId,
+                Timestamp = DateTime.UtcNow,
+                Rate = 1.2,
+                Origin = "Pump",
                 DataSource = GlookoDataSourceId,
             });
             await db.SaveChangesAsync();
@@ -260,8 +278,11 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         foreach (var at in consumed)
             db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
             {
-                Id = Guid.NewGuid(), TenantId = TenantId, ConnectorSource = dataSource,
-                ExternalEntryId = Guid.NewGuid().ToString(), ConsumedAt = at,
+                Id = Guid.NewGuid(),
+                TenantId = TenantId,
+                ConnectorSource = dataSource,
+                ExternalEntryId = Guid.NewGuid().ToString(),
+                ConsumedAt = at,
             });
         db.SaveChanges();
     }

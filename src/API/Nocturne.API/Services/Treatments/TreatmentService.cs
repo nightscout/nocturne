@@ -350,10 +350,21 @@ internal class TreatmentService : ITreatmentService
         Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
         CancellationToken cancellationToken = default)
     {
-        var result = await AnnouncingAsync(async () => await PurgedRowsAsync(), purge, cancellationToken);
-        if (deleted(result) is > 0 and var count)
-            await _events.OnBulkDeletedAsync(count, CancellationToken.None);
-        return result;
+        // A purge that fails has deleted what its earlier tables held, however many that was.
+        long count = 0;
+        var failed = true;
+        try
+        {
+            var result = await AnnouncingAsync(async () => await PurgedRowsAsync(), purge, cancellationToken);
+            count = deleted(result);
+            failed = false;
+            return result;
+        }
+        finally
+        {
+            if (failed || count > 0)
+                await _events.OnBulkDeletedAsync(count, CancellationToken.None);
+        }
 
         async Task<IReadOnlyList<StoredTreatmentRow>> PurgedRowsAsync()
         {

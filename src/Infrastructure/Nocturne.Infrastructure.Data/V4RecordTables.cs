@@ -903,10 +903,9 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return await db.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
-                var recorded = await LoopRecords.RecordedByAapsAsync(rows, token);
-                var deleted = await db.AuditedSoftDeleteAsync(rows, audit, scope, reopened: reopened, ct: token);
-                await LoopRecords.WithholdAsync<T>(db, recorded, token);
-                return deleted;
+                var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, token);
+                await LoopRecords.WithholdAsync<T>(db, deleted.Entities, token);
+                return deleted.Count;
             },
             standsWithoutCheck: _ => false,
             ct: ct);
@@ -919,6 +918,13 @@ internal sealed class V4RecordTable<T> : V4RecordTable
             return spans.Where(s => s.StartTimestamp >= since || s.EndTimestamp == null || s.EndTimestamp > now).Select(s => s.Id).ToListAsync(ct);
         if (rows is IQueryable<TempBasalEntity> temps)
             return temps.Where(t => t.Timestamp >= since || t.EndTimestamp > now).Select(t => t.Id).ToListAsync(ct);
+        if (rows is IQueryable<ProfileActivationEntity> switches)
+        {
+            return switches.Where(a => a.Timestamp >= since
+                    || (a.RequestedDurationMs != null && a.Timestamp.AddMilliseconds((double)a.RequestedDurationMs) > now))
+                .Select(a => a.Id).ToListAsync(ct);
+        }
+
         return Since(rows, since).Select(e => EF.Property<Guid>(e, "Id")).ToListAsync(ct);
     }
 
@@ -1014,6 +1020,8 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 {
     public RecordType RecordType { get; } = recordType;
 
+    public abstract Type Entity { get; }
+
     /// <summary>Stamps promoted copies with the given instant.</summary>
     public abstract Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> Touch { get; }
 
@@ -1068,6 +1076,8 @@ internal sealed class DeduplicatedTable<T>(
     where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
 {
     private V4RecordTable<T> Table => timed.Table;
+
+    public override Type Entity => typeof(T);
 
     public override Func<NocturneDbContext, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> Touch { get; } =
         (ctx, ids, touchAt, ct) => touch(timed.Table.Set(ctx), ids, touchAt, ct);

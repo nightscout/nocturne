@@ -16,9 +16,7 @@ namespace Nocturne.API.Services.ProfileActivations;
 /// </remarks>
 internal static class ProfileActivationSource
 {
-    internal const string Aaps = "AAPS";
-
-    private const string AapsEnteredBy = "openaps://AndroidAPS";
+    internal const string Aaps = UploadedAppFields.AapsApp;
 
     private static readonly string[] UploaderEnteredByPrefixes =
         ["openaps://", "loop://", "trio", "iaps", "freeaps"];
@@ -28,13 +26,9 @@ internal static class ProfileActivationSource
 
     public static string KeyOf(string? dataSource, string? app, string? enteredBy) =>
         !string.IsNullOrEmpty(dataSource) ? dataSource
-        : IsAaps(app, enteredBy) ? Aaps
+        : UploadedAppFields.IsAaps(app, enteredBy) ? Aaps
         : !string.IsNullOrEmpty(app) ? ColumnText.DeviceOrApp(app)
         : ColumnText.Fit(enteredBy ?? string.Empty, ColumnLengths.ProfileActivation.EnteredBy);
-
-    public static bool IsAaps(string? app, string? enteredBy) =>
-        string.Equals(app, Aaps, StringComparison.OrdinalIgnoreCase)
-        || enteredBy?.StartsWith(AapsEnteredBy, StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
     /// Whether a person recorded <paramref name="activation"/> through Nocturne
@@ -48,7 +42,7 @@ internal static class ProfileActivationSource
     /// <see cref="ProfileActivationOrigin.User"/>: a careportal switch names the person in <c>enteredBy</c>.
     /// </summary>
     public static ProfileActivationOrigin OriginOf(string? app, string? enteredBy, string? originalProfileName) =>
-        IsAaps(app, enteredBy)
+        UploadedAppFields.IsAaps(app, enteredBy)
         || !string.IsNullOrEmpty(originalProfileName)
         || UploaderEnteredByPrefixes.Any(p => enteredBy?.StartsWith(p, StringComparison.OrdinalIgnoreCase) == true)
             ? ProfileActivationOrigin.Uploader

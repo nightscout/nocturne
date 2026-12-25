@@ -99,29 +99,45 @@ public class DataSourceServiceDiscoveryTests : IDisposable
     private void SeedSnapshot(string? dataSource, string? device, DateTime timestamp, string aidAlgorithm = "Loop") =>
         Seed(db => db.ApsSnapshots.Add(new ApsSnapshotEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId,
-            DataSource = dataSource, Device = device, Timestamp = timestamp, AidAlgorithm = aidAlgorithm,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            DataSource = dataSource,
+            Device = device,
+            Timestamp = timestamp,
+            AidAlgorithm = aidAlgorithm,
         }));
 
     private void SeedSensorGlucose(string? dataSource, string? device, DateTime timestamp) =>
         Seed(db => db.SensorGlucose.Add(new SensorGlucoseEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId,
-            DataSource = dataSource, Device = device, Timestamp = timestamp, Mgdl = 120,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            DataSource = dataSource,
+            Device = device,
+            Timestamp = timestamp,
+            Mgdl = 120,
         }));
 
     private void SeedStateSpan(string source, DateTime startTimestamp) =>
         Seed(db => db.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Source = source,
-            Category = "PumpMode", State = "Automatic", StartTimestamp = startTimestamp,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Source = source,
+            Category = "PumpMode",
+            State = "Automatic",
+            StartTimestamp = startTimestamp,
         }));
 
     private void SeedBolus(string? dataSource, string? device, DateTime timestamp) =>
         Seed(db => db.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId,
-            DataSource = dataSource, Device = device, Timestamp = timestamp, Insulin = 1.5,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            DataSource = dataSource,
+            Device = device,
+            Timestamp = timestamp,
+            Insulin = 1.5,
         }));
 
     [Fact]
@@ -166,8 +182,12 @@ public class DataSourceServiceDiscoveryTests : IDisposable
     {
         Seed(db => db.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId,
-            DataSource = RigA, Timestamp = DateTime.UtcNow, Rate = 0.5, Origin = "pump",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            DataSource = RigA,
+            Timestamp = DateTime.UtcNow,
+            Rate = 0.5,
+            Origin = "pump",
         }));
 
         var sources = await DiscoverAsync();
@@ -181,8 +201,10 @@ public class DataSourceServiceDiscoveryTests : IDisposable
     {
         Seed(db => db.BolusCalculations.Add(new BolusCalculationEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId,
-            DataSource = RigA, Timestamp = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            DataSource = RigA,
+            Timestamp = DateTime.UtcNow,
         }));
 
         var sources = await DiscoverAsync();
@@ -262,8 +284,11 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         // span alongside a device-attributed treatment says nothing about which handle the key is.
         Seed(db => db.DeviceEvents.Add(new DeviceEventEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId,
-            Device = RigA, Timestamp = DateTime.UtcNow, EventType = "SiteChange",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Device = RigA,
+            Timestamp = DateTime.UtcNow,
+            EventType = "SiteChange",
         }));
         SeedStateSpan(RigA, DateTime.UtcNow);
 
@@ -280,13 +305,19 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         // handle must still resolve to the DataSource a later table proves.
         Seed(db => db.MeterGlucose.Add(new MeterGlucoseEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId,
-            Device = RigA, Timestamp = DateTime.UtcNow, Mgdl = 100,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Device = RigA,
+            Timestamp = DateTime.UtcNow,
+            Mgdl = 100,
         }));
         Seed(db => db.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId,
-            DataSource = RigA, Timestamp = DateTime.UtcNow, Insulin = 1.0,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            DataSource = RigA,
+            Timestamp = DateTime.UtcNow,
+            Insulin = 1.0,
         }));
 
         var sources = await DiscoverAsync();

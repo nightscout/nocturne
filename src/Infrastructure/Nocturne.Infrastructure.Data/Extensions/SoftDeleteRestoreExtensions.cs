@@ -206,15 +206,14 @@ public static class SoftDeleteRestoreExtensions
             using var wide = typeof(TEntity) == typeof(SensorGlucoseEntity)
                 ? await GlucoseStreamFlags.DeferIfWideAsync(ctx, restoring.Count + copies.Count + hidden.Count, token)
                 : null;
+            var released = new List<Guid>();
             foreach (var entity in restoring.Concat(copies))
-            {
-                entity.DeletedAt = null;
-                LoopRecords.Release(ctx, entity);
-            }
+                Restore(entity);
 
             await ctx.SaveRestoreAsync(recordType, token);
             List<Guid> restoredIds = [.. restoring.Concat(copies).Concat(hidden).Select(ctx.IdOf)];
-            await ctx.RestoreHiddenAsync(hidden, recordType, token);
+            await ctx.RestoreHiddenAsync(hidden, Restore, recordType, token);
+            await LoopRecords.ReleaseCopiesAsync<TEntity>(ctx, released, token);
             await ctx.ReleaseFoodLogKeysAsync(
                 [
                     .. restoring.Concat(copies).Concat(hidden).OfType<CarbIntakeEntity>()
@@ -242,6 +241,13 @@ public static class SoftDeleteRestoreExtensions
             return new GroupRestore<TEntity>(
                 restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, [.. repoint.StreamPromoted.Union(streamPromoted)],
                 repoint.Demoted, settled);
+
+            void Restore(TEntity entity)
+            {
+                entity.DeletedAt = null;
+                if (LoopRecords.Release(ctx, entity))
+                    released.Add(ctx.IdOf(entity));
+            }
         }, ct: ct);
 
     /// <summary>
@@ -297,10 +303,10 @@ public static class SoftDeleteRestoreExtensions
     /// with the clamp lifted (<see cref="DuplicateGroupPrimaries.SaveHiddenAsync{TEntity}"/>).
     /// </summary>
     private static Task RestoreHiddenAsync<TEntity>(
-        this NocturneDbContext ctx, IReadOnlyList<TEntity> hidden, string recordType, CancellationToken ct)
+        this NocturneDbContext ctx, IReadOnlyList<TEntity> hidden, Action<TEntity> restore, string recordType, CancellationToken ct)
         where TEntity : class, ISoftDeletable
         => RefuseKeyClashAsync(
-            () => DuplicateGroupPrimaries.SaveHiddenAsync(ctx, hidden, e => e.DeletedAt = null, ct), recordType);
+            () => DuplicateGroupPrimaries.SaveHiddenAsync(ctx, hidden, restore, ct), recordType);
 
     private static Guid IdOf(this NocturneDbContext ctx, object entity)
         => (Guid)ctx.Entry(entity).Property(IdProperty).CurrentValue!;

@@ -281,13 +281,25 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             seed.ProfileActivations.AddRange(
                 new ProfileActivationEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "ps-1", DataSource = _deviceId,
-                    Timestamp = DateTime.UtcNow, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Weekend",
+                    Id = Guid.CreateVersion7(),
+                    TenantId = TenantId,
+                    LegacyId = "ps-1",
+                    DataSource = _deviceId,
+                    Timestamp = DateTime.UtcNow,
+                    Phase = "Requested",
+                    Origin = "Uploader",
+                    BaseProfileName = "Weekend",
                 },
                 new ProfileActivationEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "ps-2", DataSource = "loop",
-                    Timestamp = DateTime.UtcNow, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Weekend",
+                    Id = Guid.CreateVersion7(),
+                    TenantId = TenantId,
+                    LegacyId = "ps-2",
+                    DataSource = "loop",
+                    Timestamp = DateTime.UtcNow,
+                    Phase = "Requested",
+                    Origin = "Uploader",
+                    BaseProfileName = "Weekend",
                 });
             await seed.SaveChangesAsync();
         }
@@ -309,8 +321,11 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         var deletedAt = userDeleted ? DateTime.UtcNow : (DateTime?)null;
         T Row<T>() where T : V4TimeSeriesEntityBase, new() => new()
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = source,
-            Timestamp = DateTime.UtcNow, DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            DataSource = source,
+            Timestamp = DateTime.UtcNow,
+            DeletedAt = deletedAt,
         };
 
         var therapy = Row<TherapySettingsEntity>(); therapy.ProfileName = profileName;
@@ -521,13 +536,23 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             seed.Boluses.AddRange(
                 new BolusEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "earlier", DataSource = _deviceId,
-                    Timestamp = DateTime.UtcNow, Insulin = 1, DeletedAt = DateTime.UtcNow,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = TenantId,
+                    LegacyId = "earlier",
+                    DataSource = _deviceId,
+                    Timestamp = DateTime.UtcNow,
+                    Insulin = 1,
+                    DeletedAt = DateTime.UtcNow,
                 },
                 new BolusEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "other-source", DataSource = "loop",
-                    Timestamp = DateTime.UtcNow, Insulin = 1, DeletedAt = DateTime.UtcNow,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = TenantId,
+                    LegacyId = "other-source",
+                    DataSource = "loop",
+                    Timestamp = DateTime.UtcNow,
+                    Insulin = 1,
+                    DeletedAt = DateTime.UtcNow,
                 });
             await seed.SaveChangesAsync();
             await seed.Boluses.IgnoreQueryFilters()
@@ -635,8 +660,12 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         {
             seed.GoogleHealthWork.Add(new GoogleHealthWorkEntity
             {
-                TenantId = TenantId, ProgressPhase = "queued", ProgressTotalDataTypes = 2, ProgressWorkerOwned = true,
-                DisconnectRequestId = request, DisconnectSubjectId = Guid.CreateVersion7()
+                TenantId = TenantId,
+                ProgressPhase = "queued",
+                ProgressTotalDataTypes = 2,
+                ProgressWorkerOwned = true,
+                DisconnectRequestId = request,
+                DisconnectSubjectId = Guid.CreateVersion7()
             });
             await seed.SaveChangesAsync();
         }
@@ -1051,8 +1080,13 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         {
             seed.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = $"bolus-{writer:N}", Device = "Unknown",
-                Timestamp = DateTime.UtcNow, Insulin = 1, WriterGrantId = writer,
+                Id = Guid.CreateVersion7(),
+                TenantId = TenantId,
+                LegacyId = $"bolus-{writer:N}",
+                Device = "Unknown",
+                Timestamp = DateTime.UtcNow,
+                Insulin = 1,
+                WriterGrantId = writer,
                 DeletedAt = writer == Sharer && sharerDeletedByUser ? DateTime.UtcNow : null,
             });
         }
@@ -1138,8 +1172,12 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         {
             db.RemoteControlRegistrations.Add(new RemoteControlRegistrationEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = dataSource,
-                DeviceToken = "fake-token", BundleIdentifier = "org.example.Trio", WriterGrantId = writer,
+                Id = Guid.CreateVersion7(),
+                TenantId = TenantId,
+                DataSource = dataSource,
+                DeviceToken = "fake-token",
+                BundleIdentifier = "org.example.Trio",
+                WriterGrantId = writer,
             });
         }
 
@@ -1247,7 +1285,9 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
 
     private static Nocturne.Core.Models.V4.RemoteControlRegistration Registered(string dataSource) => new()
     {
-        DataSource = dataSource, DeviceToken = $"fake-token-{dataSource}", BundleIdentifier = "org.example.Trio",
+        DataSource = dataSource,
+        DeviceToken = $"fake-token-{dataSource}",
+        BundleIdentifier = "org.example.Trio",
         IsAPNSProduction = false,
     };
 

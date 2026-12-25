@@ -251,8 +251,11 @@ public static class AuditedBulkDeleteExtensions
             standsWithoutCheck: _ => false,
             ct: ct);
 
-    /// <remarks>Names the deleted rows only for a type whose rows are stamped or linked; any other is deleted unread.</remarks>
-    private static async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteWithSummaryAsync<T>(
+    /// <remarks>
+    /// Names every deleted row the caller's history clamp shows it, of a type whose rows are stamped or linked; any other
+    /// is deleted unread.
+    /// </remarks>
+    internal static async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteWithSummaryAsync<T>(
         this NocturneDbContext context,
         IQueryable<T> query,
         IAuditContext? auditContext,
