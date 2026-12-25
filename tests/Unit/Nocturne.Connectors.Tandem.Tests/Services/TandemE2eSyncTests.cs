@@ -951,7 +951,7 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_run_whose_publish_failed_keeps_no_position()
+    public async Task A_run_whose_publish_failed_holds_its_start_and_no_event()
     {
         var fixture = new Fixture(PumperWithSettings(basalRate: 1000));
         fixture.Publisher.FailProfiles = true;
@@ -959,7 +959,7 @@ public partial class TandemE2eSyncTests
         (await fixture.RunAsync()).Success.Should().BeFalse();
 
         fixture.Publisher.TempBasals.Should().NotBeEmpty();
-        fixture.State.Vendor.Should().NotContainKey(PositionKey);
+        PositionOf(fixture).Should().Be(new TandemPosition(0, 0, Utc(2026, 5, 14, 4, 1, 0)));
     }
 
     /// <summary>
@@ -1509,7 +1509,7 @@ public partial class TandemE2eSyncTests
         await fixture.RunAsync();
 
         fixture.State.Vendor.Should().NotContainKey(PositionKey);
-        VerifyLogged(logger, LogLevel.Warning, "Could not record the pump position");
+        VerifyLogged(logger, LogLevel.Warning, "Could not record the pump position", Times.AtLeastOnce());
     }
 
     [Fact]
@@ -2178,8 +2178,12 @@ public partial class TandemE2eSyncTests
 
         public Task<bool> PublishTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
-            Record(Boluses, records);
+        public Action? BeforeBoluses { get; set; }
+        public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken ct = default)
+        {
+            BeforeBoluses?.Invoke();
+            return Record(Boluses, records);
+        }
         public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(CarbIntakes, records);
         public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken ct = default) =>

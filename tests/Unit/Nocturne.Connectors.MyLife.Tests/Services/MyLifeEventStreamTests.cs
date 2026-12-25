@@ -35,11 +35,13 @@ public class MyLifeEventStreamTests
         batches.SelectMany(b => b.Events.Select(e => e.EventId)).Should().Equal(months.SelectMany(m => new[] { $"{m}-a", $"{m}-b" }));
     }
 
-    [Fact]
-    public async Task AMonthWhoseAnswerIsNoArchive_IsNamedAsUnreadable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMonthWhoseAnswerIsNoArchive_IsNamedAsUnreadable(bool withoutResult)
     {
         var sync = new MyLifeSyncService(
-            new MyLifeSoapClient(new HttpClient(new MonthService { NoArchive = "202602" }), NullLogger<MyLifeSoapClient>.Instance),
+            new MyLifeSoapClient(new HttpClient(new MonthService { NoArchive = "202602", WithoutResult = withoutResult }), NullLogger<MyLifeSoapClient>.Instance),
             NullLogger<MyLifeSyncService>.Instance);
 
         var batches = new List<MyLifeMonthBatch>();
@@ -63,6 +65,9 @@ public class MyLifeEventStreamTests
         /// <summary>The month answered with something that is no archive, or null.</summary>
         public string? NoArchive { get; init; }
 
+        /// <summary>Whether that answer holds no result at all, as a fault does.</summary>
+        public bool WithoutResult { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = XDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
@@ -72,7 +77,9 @@ public class MyLifeEventStreamTests
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    $"<Envelope><Body><SyncEventsResult>{archive}</SyncEventsResult></Body></Envelope>", Encoding.UTF8, "text/xml"),
+                    month == NoArchive && WithoutResult
+                        ? "<Envelope><Body><Fault/></Body></Envelope>"
+                        : $"<Envelope><Body><SyncEventsResult>{archive}</SyncEventsResult></Body></Envelope>", Encoding.UTF8, "text/xml"),
             };
         }
     }

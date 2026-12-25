@@ -10,8 +10,9 @@ namespace Nocturne.Connectors.Tandem.Services;
 
 /// <remarks>
 /// A range that starts above the resume point leaves out what lies between, and one with a window that was not
-/// answered leaves out that window (<see cref="TandemOwedHistory"/>). Both are recorded before the range publishes anything, and a store that does not take the record fails the run
-/// there, since what the range stores moves the resume point past the stretch.
+/// answered leaves out that window (<see cref="TandemOwedHistory"/>). Both are recorded before the range publishes
+/// anything, and a store that does not take the record fails the run there, since what the range stores moves the
+/// resume point past the stretch.
 /// </remarks>
 public partial class TandemConnectorService
 {

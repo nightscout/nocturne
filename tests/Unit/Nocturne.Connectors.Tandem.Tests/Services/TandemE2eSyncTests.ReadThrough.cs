@@ -1,4 +1,6 @@
+using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tandem.Models;
 using Xunit;
@@ -59,11 +61,6 @@ public partial class TandemE2eSyncTests
         await fixture.RunScheduledAsync();
 
         fixture.Publisher.SensorGlucoses.Should().ContainSingle();
-        fixture.State.Vendor.Should().ContainKey("empty-reads:e2e-device-assignment-id");
-
-        await fixture.RunScheduledAsync();
-
-        fixture.State.Vendor.Should().NotContainKey("empty-reads:e2e-device-assignment-id", "a stored reading is the point now");
     }
 
     [Fact]
@@ -157,7 +154,7 @@ public partial class TandemE2eSyncTests
     {
         var fixture = ThreeWindowFixture("startDate=2026-03", Utc(2026, 5, 19, 0, 0, 0));
         if (positionStored)
-            fixture.State.Vendor[PositionKey] = System.Text.Json.JsonSerializer.SerializeToNode(
+            fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(
                 new TandemPosition(0, 90000, Utc(2026, 5, 19, 12, 0, 0)))!;
 
         var result = await fixture.RunAsync(new SyncRequest
@@ -218,5 +215,170 @@ public partial class TandemE2eSyncTests
         await again.RunAsync(range);
 
         Owed(again).Should().BeNull();
+    }
+
+    /// <summary>A type of a family without records that is switched on later was not read with the others.</summary>
+    [Fact]
+    public async Task A_type_switched_on_later_in_a_family_without_records_is_read_from_the_start_once()
+    {
+        var fixture = FromNothing([.. ReadingLog, BolusOf(1, 900, "2026-03-04T08:00:00")], [SyncDataType.Glucose, SyncDataType.StateSpans]);
+        await fixture.RunScheduledAsync();
+        (await StartDatesOfNextSyncAsync(fixture)).Should().NotContain("2026-03-01");
+
+        fixture.SwitchOn(SyncDataType.Glucose, SyncDataType.StateSpans, SyncDataType.Boluses);
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-03-01");
+        fixture.Publisher.Boluses.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_read_that_was_not_stored_is_not_taken_as_read_with_a_position_stored()
+    {
+        var fixture = FromNothing(ReadingLog);
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(0, 1200, Utc(2026, 5, 19, 12, 0, 0)))!;
+        fixture.Publisher.FailGlucoseBefore = DateTime.MaxValue;
+        (await fixture.RunScheduledAsync()).Success.Should().BeFalse();
+        fixture.Publisher.FailGlucoseBefore = null;
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-03-01");
+    }
+
+    /// <summary>The position leads the scheduled syncs back to the window, and an owed read would only repeat it.</summary>
+    [Fact]
+    public async Task An_unanswered_window_of_a_scheduled_sync_is_not_owed()
+    {
+        var fixture = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0));
+
+        await fixture.RunScheduledAsync();
+
+        fixture.State.Vendor.Should().ContainKey(PositionKey);
+        Owed(fixture).Should().BeNull();
+    }
+
+    /// <summary>An owed read moves no stored record, so it cannot finish a re-correction.</summary>
+    [Fact]
+    public async Task An_unanswered_window_of_a_re_correction_is_not_owed()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 5, 19, 0, 0, 0), logger.Object);
+
+        await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 3, 2, 0, 0, 0), SyncedAt));
+
+        Owed(fixture).Should().BeNull();
+        VerifyLogged(logger, LogLevel.Warning, "run the range again to read it");
+    }
+
+    [Fact]
+    public async Task A_range_that_is_answered_with_no_event_owes_nothing()
+    {
+        var fixture = ThreeWindowFixture(null, Utc(2026, 4, 10, 0, 0, 0));
+
+        await fixture.RunAsync(new SyncRequest { From = Utc(2026, 5, 15, 0, 0, 0), To = Utc(2026, 5, 17, 0, 0, 0) });
+
+        Owed(fixture).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_unanswered_window_of_one_day_is_read_by_the_next_scheduled_sync()
+    {
+        var fixture = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 5, 19, 0, 0, 0));
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(0, 90000, Utc(2026, 5, 19, 12, 0, 0)))!;
+        await fixture.RunAsync(new SyncRequest { From = Utc(2026, 3, 1, 0, 0, 0), To = Utc(2026, 3, 28, 0, 0, 0) });
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().Contain("2026-03-27", "the owed day is read with the day before it");
+        Owed(fixture).Should().BeNull();
+    }
+
+    /// <summary>A sensor that stopped leaves records, and its last one stays the newest for good.</summary>
+    [Fact]
+    public async Task A_family_whose_records_ended_months_ago_does_not_lead_a_sync_back_after_a_full_read()
+    {
+        var fixture = FromNothing([Logs.Cgm(900, "2026-03-04T08:00:00", "2026-03-04T08:00:00", 120), .. BolusLog]);
+        await fixture.RunScheduledAsync();
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().OnlyContain(day => day.CompareTo("2026-05-18") >= 0);
+        fixture.Publisher.SensorGlucoses.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_type_of_the_same_family_that_was_off_for_a_while_resumes_where_it_was_left()
+    {
+        var fixture = FromNothing(ReadingLog[..2], [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.StateSpans]);
+        await fixture.RunScheduledAsync();
+        fixture.SwitchOn(SyncDataType.Glucose, SyncDataType.StateSpans);
+        fixture.ServePumpLogs(PumpLogsOf([.. ReadingLog, BolusOf(1, 1150, "2026-04-20T08:00:00")]));
+        await fixture.RunScheduledAsync();
+
+        fixture.SwitchOn(SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.StateSpans);
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-04-05");
+        fixture.Publisher.Boluses.Should().ContainSingle();
+    }
+
+    /// <summary>The newest basal runs on, so its event is read again until another ends it.</summary>
+    [Fact]
+    public async Task A_sync_reads_the_newest_basal_again_while_no_other_follows_it()
+    {
+        var fixture = FromNothing([.. BolusLog[..2], Logs.Basal(1150, "2026-05-10T08:00:00"), BolusLog[2]],
+            [SyncDataType.Glucose, SyncDataType.TempBasals]);
+        await fixture.RunScheduledAsync();
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-10");
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-10");
+    }
+
+    /// <summary>The types of a family share its newest record, so what one of them stored must not hide that another failed.</summary>
+    [Fact]
+    public async Task A_first_sync_that_stored_some_types_alone_is_read_from_its_start_again()
+    {
+        var fixture = FromNothing([StartExercise(990, "2026-03-04T08:00:00"), StopExercise(991, "2026-03-04T09:00:00"), .. BolusLog],
+            [SyncDataType.Boluses, SyncDataType.StateSpans]);
+        fixture.Publisher.FailStateSpans = true;
+        (await fixture.RunScheduledAsync()).Success.Should().BeFalse();
+        fixture.Publisher.Boluses.Should().NotBeEmpty();
+        fixture.Publisher.FailStateSpans = false;
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-03-01");
+        fixture.Publisher.StateSpans.Should().NotBeEmpty();
+    }
+
+    /// <summary>A sync that stops between two publishes leaves the same behind as one whose publish failed.</summary>
+    [Fact]
+    public async Task A_first_sync_holds_its_start_before_it_stores_anything()
+    {
+        var fixture = FromNothing(BolusLog);
+        TandemPosition? held = null;
+        fixture.Publisher.BeforeBoluses = () => held = fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>();
+
+        await fixture.RunScheduledAsync();
+
+        held!.At.Date.Should().Be(new DateTime(2026, 3, 1));
+    }
+
+    /// <summary>The position lies past a window that only a type switched on later leads the sync back to.</summary>
+    [Fact]
+    public async Task An_unanswered_window_before_the_position_of_a_scheduled_sync_is_owed()
+    {
+        var fixture = FromNothing(ReadingLog, leavesUnanswered: "startDate=2026-03-29");
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(0, 1200, Utc(2026, 5, 19, 12, 0, 0)))!;
+
+        await fixture.RunScheduledAsync();
+
+        Owed(fixture)!.From.Should().Be(Utc(2026, 3, 29, 0, 0, 0));
+    }
+
+    /// <summary>The day after a window given up bounds the start only until every type was read past it.</summary>
+    [Fact]
+    public async Task A_window_given_up_does_not_hide_the_history_of_a_type_switched_on_later()
+    {
+        var fixture = FromNothing([Logs.Cgm(900, "2026-03-04T08:00:00", "2026-03-04T08:00:00", 120), .. BolusLog], [SyncDataType.Boluses]);
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(
+            new TandemPosition(0, 1100, Utc(2026, 4, 5, 12, 0, 0), NotBefore: Utc(2026, 4, 1, 0, 0, 0)))!;
+        await fixture.RunScheduledAsync();
+
+        fixture.SwitchOn(GlucoseAndBoluses);
+        await fixture.RunScheduledAsync();
+
+        fixture.Publisher.SensorGlucoses.Should().ContainSingle();
     }
 }

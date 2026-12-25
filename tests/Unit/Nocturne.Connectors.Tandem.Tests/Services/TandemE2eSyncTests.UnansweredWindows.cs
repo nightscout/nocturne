@@ -140,7 +140,7 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_run_with_no_position_and_a_failed_publish_still_holds_the_start_at_the_unanswered_window()
+    public async Task A_run_with_no_position_and_a_failed_publish_holds_the_start_at_its_own()
     {
         string[] exercise = [StartExercise(1250, "2026-05-10T09:00:00"), StopExercise(1260, "2026-05-10T09:30:00")];
         var first = new Fixture(
@@ -156,14 +156,14 @@ public partial class TandemE2eSyncTests
 
         var held = first.State.Vendor[PositionKey].Deserialize<TandemPosition>()!;
         (held.SequenceGroup, held.SequenceNumber).Should().Be((0, 0u));
-        held.At.Date.Should().Be(new DateTime(2026, 3, 29));
+        held.At.Date.Should().Be(new DateTime(2026, 3, 1));
 
         var second = ThreeWindowFixture(null, Utc(2026, 5, 10, 12, 0, 0));
         second.State.Vendor[PositionKey] = first.State.Vendor[PositionKey];
 
         await second.RunAsync();
 
-        StartDates(second).Should().StartWith("2026-03-29");
+        StartDates(second).Should().StartWith("2026-03-01");
     }
 
     [Theory]
@@ -528,7 +528,7 @@ public partial class TandemE2eSyncTests
         (await next.RunAsync()).Success.Should().BeTrue();
 
         StartDates(next).Should().Equal("2026-04-26");
-        PositionOf(next).Should().Be(past);
+        PositionOf(next).Should().Be(past with { NotBefore = null }, "every type was read past the window by then");
         VerifyLogged(logger, LogLevel.Warning, GaveUpWindow);
         VerifyLogged(logger, LogLevel.Warning, "the next sync reads it again", Times.Exactly(TandemFailedSyncs.Limit));
 

@@ -18,8 +18,8 @@ using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Services;
 
-/// <summary>Where the syncs of an account start when mylife holds nothing of one family of records.</summary>
-public class MyLifeEmptyFamilyTests
+/// <summary>Where the syncs of an account start when mylife holds nothing new of one family of records.</summary>
+public class MyLifeReadThroughTests
 {
     private static readonly DateTime Now = new(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
 
@@ -40,7 +40,7 @@ public class MyLifeEmptyFamilyTests
     private MonthsAsked _source = null!;
     private bool _stores = true;
 
-    public MyLifeEmptyFamilyTests()
+    public MyLifeReadThroughTests()
     {
         var treatments = new Mock<ITreatmentPublisher>();
         treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -147,7 +147,7 @@ public class MyLifeEmptyFamilyTests
         await _service.SyncDataAsync(
             new SyncRequest { From = Now.AddDays(-5), To = Now.AddDays(-4) }, _config, CancellationToken.None);
 
-        _state.Vendor.Keys.Should().NotContain(key => key.StartsWith("empty-reads", StringComparison.Ordinal));
+        _state.Vendor.Keys.Should().NotContain(key => key.StartsWith("read-through", StringComparison.Ordinal));
     }
 
     /// <summary>An event dated ahead of now says nothing about how far the source was read.</summary>
@@ -156,10 +156,22 @@ public class MyLifeEmptyFamilyTests
     {
         _events.Add(BolusAt(Now.AddMonths(2)));
         _source.AnswersAhead = true;
+
         await _service.SyncDataAsync(_config, CancellationToken.None);
-        _boluses.RemoveAll(bolus => bolus.Timestamp > Now);
+
+        _state.Vendor["read-through:patient-1"].ToJsonString().Should().Contain("2026-06-01").And.NotContain("2026-08");
+    }
+
+    /// <summary>A sensor that stopped leaves records, and its last one stays the newest for good.</summary>
+    [Fact]
+    public async Task An_account_whose_glucose_ended_months_ago_is_read_in_full_once()
+    {
+        _events.Add(ReadingAt(Now.AddMonths(-4)));
+
+        (await FirstMonthAskedAsync()).Should().Be("202512");
 
         (await FirstMonthAskedAsync()).Should().Be("202606");
+        _readings.Should().ContainSingle();
     }
 
     private async Task<string> FirstMonthAskedAsync()

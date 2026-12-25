@@ -56,6 +56,12 @@ public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncSe
                 cancellationToken
             );
 
+            if (encrypted is null)
+            {
+                yield return new MyLifeMonthBatch(month, [], new InvalidDataException("The answer holds no result"));
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(encrypted))
             {
                 logger.LogDebug("MyLife month {Month} returned empty", month);

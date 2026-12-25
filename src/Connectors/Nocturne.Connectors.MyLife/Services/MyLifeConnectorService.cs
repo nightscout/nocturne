@@ -153,8 +153,8 @@ public class MyLifeConnectorService(
             }
 
             var families = Families(activeTypes, config);
-            var emptyReads = await EmptyReadsAsync(session.PatientId, cancellationToken);
-            ResumeAfterEmptyReads(request, families, emptyReads);
+            var readThrough = await ReadThroughAsync(session.PatientId, cancellationToken);
+            ResumeFromReadThrough(request, families, readThrough);
 
             // Determine which categories are needed
             var needGlucose = activeTypes.Contains(SyncDataType.Glucose);
@@ -219,12 +219,12 @@ public class MyLifeConnectorService(
                     await PublishTreatmentsAsync(types, since, batch, earlier, later, laterFailed);
             }
 
-            // The source answers in months, so the whole month of the newest event costs no request more, and the first
-            // record of a family can be older than that event.
+            // The first record of a family can be older than the newest event, and the source answers in months, so
+            // the family resumes with the whole month of that event.
+            var newestMonth = MonthOf(MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime);
             if (request.To is null && result.Success && everyMonthRead && newestTicks > 0)
-                await RememberEmptyReadsAsync(
-                    session.PatientId, request, families,
-                    MonthOf(MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime), emptyReads, cancellationToken);
+                await RememberReadThroughAsync(
+                    session.PatientId, families, _ => newestMonth, readThrough, cancellationToken);
 
             if (unreadDualFields.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
                 _logger.LogInformation(
