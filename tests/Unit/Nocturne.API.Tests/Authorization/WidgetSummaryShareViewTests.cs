@@ -33,6 +33,8 @@ public class WidgetSummaryShareViewTests
     private static readonly IReadOnlyDictionary<string, string[]?> Needs = new Dictionary<string, string[]?>(StringComparer.Ordinal)
     {
         ["V4SummaryResponse.Current"] = Glucose,
+        ["V4SummaryResponse.CurrentHoldsUntilMills"] = Glucose,
+        ["V4SummaryResponse.PrimaryCgm"] = Never,
         ["V4SummaryResponse.History"] = Glucose,
         ["V4SummaryResponse.Thresholds"] = Glucose,
         ["V4SummaryResponse.Iob"] = OnBoard,
