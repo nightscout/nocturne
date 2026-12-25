@@ -3,7 +3,12 @@ import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
-import type { AlertRuleResponse, TenantAlertSettingsResponse } from "@nocturne/api-client";
+import {
+  ChannelType,
+  type AlertRuleResponse,
+  type ChannelStatusEntry,
+  type TenantAlertSettingsResponse,
+} from "@nocturne/api-client";
 import { ALERT_SETTING_OPTIONS } from "#lib/test-stubs/alert-setting-options.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -55,6 +60,7 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
 }));
 
 let dndSettings: TenantAlertSettingsResponse | null = null;
+let channelStatuses: ChannelStatusEntry[] = [];
 
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
   get: () => remoteQuery(() => dndSettings),
@@ -64,7 +70,7 @@ vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
-  getChannelStatuses: () => remoteQuery(() => ({ channels: [] })),
+  getChannelStatuses: () => remoteQuery(() => ({ channels: channelStatuses })),
 }));
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError } }));
 
@@ -85,11 +91,28 @@ describe("alerts page", () => {
     testFireImpl = () => Promise.resolve({ notSent: [] });
     rules = [lowRule];
     dndSettings = null;
+    channelStatuses = [];
     activeAlerts = [];
     alertHistory = { items: [], totalCount: 0, startedCount: 0 };
     historyAsked = [];
     toastError.mockClear();
     pageState.data = {};
+  });
+
+  it.each([
+    ["a rule sends to a chat", ChannelType.TelegramGroup, true],
+    ["no rule sends to a chat", ChannelType.Webhook, false],
+  ])("offers the fallback channels only when %s", async (_when, channelType, offered) => {
+    rules = [{ ...lowRule, channels: [{ channelType, destination: "x" }] }];
+    channelStatuses = [
+      { channelType: ChannelType.TelegramGroup, fallsBack: true, viaRelay: false },
+      { channelType: ChannelType.Webhook, fallsBack: false, viaRelay: false },
+    ];
+
+    await render(AlertsPage, {});
+
+    await expect.element(ruleName()).toBeVisible();
+    expect(page.getByTestId("relay-fallback-card").elements()).toHaveLength(offered ? 1 : 0);
   });
 
   it("shows the server's count of the last 7 days, however few rows came with it", async () => {

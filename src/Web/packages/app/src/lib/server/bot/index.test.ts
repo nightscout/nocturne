@@ -203,6 +203,7 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
     expect(sent).toEqual([]);
     expect(api.alerts.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "The bot is still starting",
+      failure: "not_sent",
     });
   });
 
@@ -223,6 +224,7 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 
     expect(api.alerts.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "The bot is still starting",
+      failure: "not_sent",
     });
     expect(error).toHaveBeenCalled();
     expect(api.alerts.markDelivered).not.toHaveBeenCalled();

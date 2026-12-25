@@ -288,7 +288,7 @@ public enum RelayHold
     TransportFailing,
 }
 
-/// <summary>Why an alert went to the fallback channels instead of a channel on Nocturne Relay.</summary>
+/// <summary>Why an alert went to the fallback channels. Only a send through Nocturne Relay falls back for a hold of the relay.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RelayFallbackReason>))]
 public enum RelayFallbackReason
 {
@@ -313,7 +313,7 @@ public enum RelayFallbackReason
     [EnumMember(Value = "transport_failing"), JsonStringEnumMemberName("transport_failing")]
     TransportFailing,
 
-    /// <summary>The relay sent no status for the send in <c>RelayDeliveryWatch.Bound</c>.</summary>
+    /// <summary>No status came back for the send in <c>RelayDeliveryWatch.Bound</c>.</summary>
     [EnumMember(Value = "no_status"), JsonStringEnumMemberName("no_status")]
     NoStatus,
 
@@ -321,7 +321,7 @@ public enum RelayFallbackReason
     [EnumMember(Value = "no_report"), JsonStringEnumMemberName("no_report")]
     NoReport,
 
-    /// <summary>The send through the relay failed.</summary>
+    /// <summary>The send failed.</summary>
     [EnumMember(Value = "send_failed"), JsonStringEnumMemberName("send_failed")]
     SendFailed,
 }

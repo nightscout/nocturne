@@ -6,6 +6,7 @@ import {
 } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { MissingTherapySetting } from "@nocturne/api-client";
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({
   getChartData: vi.fn(() => remoteQuery(() => served)),
@@ -784,7 +785,7 @@ describe("chart data engine: refresh of a live window", () => {
         maxBasalRate: 5,
         maxCob: 90,
         maxIob: 12,
-        noInsulinActionTime: true,
+        iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
         cobMissingSettings: ["carb_ratio"],
       });
       const { engine, store } = await mount(initial);
@@ -800,7 +801,7 @@ describe("chart data engine: refresh of a live window", () => {
         maxBasalRate: 1,
         maxCob: 20,
         maxIob: 2,
-        noInsulinActionTime: false,
+        iobMissingSettings: [],
         cobMissingSettings: [],
       });
     });

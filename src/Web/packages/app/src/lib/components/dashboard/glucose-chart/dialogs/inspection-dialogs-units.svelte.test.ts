@@ -383,7 +383,7 @@ describe("inspection dialogs' reason for an unknown COB", () => {
 });
 
 describe("inspection dialogs' reason for an unknown IOB", () => {
-  type Extra = { iob?: number; noInsulinActionTime?: boolean };
+  type Extra = { iob?: number; iobMissingSettings?: MissingTherapySetting[] };
 
   const dialogs = [
     [
@@ -437,7 +437,7 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
   ])("for %s", (_reader, effectivePermissions) => {
     it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {
       pageState.data = { effectivePermissions };
-      show({ noInsulinActionTime: true });
+      show({ iobMissingSettings: [MissingTherapySetting.InsulinActionTime] });
 
       const dialog = page.getByRole("dialog");
       await expect.element(dialog.getByText("IOB", { exact: true })).toBeVisible();
@@ -460,7 +460,7 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
   );
 
   it.each(dialogs)("the %s dialog shows the IOB it has, not the reason", async (_name, show) => {
-    show({ iob: 1.5, noInsulinActionTime: true });
+    show({ iob: 1.5, iobMissingSettings: [MissingTherapySetting.InsulinActionTime] });
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText(/1\.5/)).toBeVisible();

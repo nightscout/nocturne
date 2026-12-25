@@ -4,13 +4,14 @@ import type {
   AlertPayload as GeneratedAlertPayload,
   ChatAlertDispatch as GeneratedChatAlertDispatch,
   ChatAlertRecipient,
+  ChatRelayNoticeDispatch as GeneratedChatRelayNoticeDispatch,
+  RelayNoticeKind,
   ChatAcknowledgeRequest,
   DirectoryCandidate as GeneratedDirectoryCandidate,
   HeartbeatRequest,
   MarkDeliveredRequest,
   MarkFailedRequest,
   PaginatedResponseOfSensorGlucose,
-  PendingDeliveryResponse,
   PendingLinkResponse,
   ActiveExcursionResponse,
 } from "@nocturne/api-client";
@@ -51,10 +52,6 @@ export interface BotApiClient {
       signal?: AbortSignal
     ): Promise<void>;
     markFailed(deliveryId: string, request: MarkFailedRequest, signal?: AbortSignal): Promise<void>;
-    getPendingDeliveries(
-      channelType?: string[],
-      signal?: AbortSignal
-    ): Promise<PendingDeliveryResponse[]>;
     /** The payload a delivery was dispatched with, read again to send it in another form. */
     getDeliveryPayload(deliveryId: string, signal?: AbortSignal): Promise<GeneratedAlertPayload>;
   };
@@ -153,6 +150,15 @@ export type AlertRecipient = Required<Omit<ChatAlertRecipient, "profileSource" |
   /** Where the therapy profile in use comes from, a plain string as the payload's enum fields are. */
   profileSource?: string;
   profileApp?: string;
+};
+
+/** A message about Nocturne Relay for a fallback channel, as the API posts it. */
+export type ChatRelayNoticeDispatch = Required<
+  Omit<GeneratedChatRelayNoticeDispatch, "channelType" | "kind" | "timeZone">
+> & {
+  channelType: string;
+  kind: RelayNoticeKind;
+  timeZone?: string;
 };
 
 /**

@@ -48,6 +48,9 @@ public enum NotificationLabel
     [EnumMember(Value = "relay_restored"), JsonStringEnumMemberName("relay_restored")]
     RelayRestored,
 
+    [EnumMember(Value = "fallback_failed"), JsonStringEnumMemberName("fallback_failed")]
+    FallbackFailed,
+
     [EnumMember(Value = "relay_discord_not_linked"), JsonStringEnumMemberName("relay_discord_not_linked")]
     RelayDiscordNotLinked,
 

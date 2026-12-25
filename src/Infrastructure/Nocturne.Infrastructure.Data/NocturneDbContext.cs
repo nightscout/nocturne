@@ -557,6 +557,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public DbSet<TenantAlertSettingsEntity> TenantAlertSettings { get; set; }
 
+    /// <summary>The messages of a Nocturne Relay outage to the fallback channels.</summary>
+    public DbSet<RelayNoticeDeliveryEntity> RelayNoticeDeliveries { get; set; }
+
     /// <summary>
     /// Scoped Do Not Disturb windows (ADR 0004): independent per-scope mutes with client-supplied ids.
     /// </summary>

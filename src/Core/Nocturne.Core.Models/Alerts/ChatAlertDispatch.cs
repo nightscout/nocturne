@@ -57,3 +57,32 @@ public record ChatAlertRecipient
     /// <summary>The app that sent the profile <see cref="ProfileSource"/> is about, when it says.</summary>
     public string? ProfileApp { get; init; }
 }
+
+/// <summary>
+/// The body of a relay notice (<see cref="RelayNoticeMessage"/>) as the bot takes it. It carries no cause:
+/// the bot words it for people who may not know the server, and sends them to the app for it.
+/// </summary>
+public record ChatRelayNoticeDispatch
+{
+    /// <summary>The <c>relay_notice_deliveries</c> row the bot records the outcome on, as an alert's.</summary>
+    public required Guid DeliveryId { get; init; }
+
+    public required ChannelType ChannelType { get; init; }
+
+    /// <inheritdoc cref="ChatAlertDispatch.Destination"/>
+    public required string Destination { get; init; }
+
+    /// <inheritdoc cref="ChatAlertDispatch.TenantSlug"/>
+    public required string TenantSlug { get; init; }
+
+    public required RelayNoticeKind Kind { get; init; }
+
+    /// <summary>The name of the site.</summary>
+    public required string Site { get; init; }
+
+    /// <summary>When the relay stopped.</summary>
+    public required DateTime Since { get; init; }
+
+    /// <summary>The site's IANA time zone, for <see cref="Since"/>; null when it has none.</summary>
+    public string? TimeZone { get; init; }
+}

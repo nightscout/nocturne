@@ -28,6 +28,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
+  import CompressionLowRunResult from "#lib/components/reports/CompressionLowRunResult.svelte";
   import Check from "@lucide/svelte/icons/check";
   import X from "@lucide/svelte/icons/x";
   import Clock from "@lucide/svelte/icons/clock";
@@ -41,6 +42,7 @@
     CompressionLowConfidenceBand,
     CompressionLowStatus,
     type CompressionLowSuggestion,
+    type DetectionResult,
   } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -102,10 +104,7 @@
   let isLoading = $state(false);
   let testStartDate = $state("");
   let testEndDate = $state("");
-  let detectionResult = $state<{
-    totalSuggestionsCreated?: number;
-    nightsProcessed?: number;
-  } | null>(null);
+  let detectionResult = $state<DetectionResult | null>(null);
 
   const filteredSuggestions = $derived.by(() => {
     if (statusFilter === "all") return suggestions;
@@ -408,11 +407,7 @@
             </Button>
           </div>
           {#if detectionResult}
-            <p class="text-sm text-muted-foreground">
-              Found {detectionResult.totalSuggestionsCreated} compression low(s) across
-              {detectionResult.nightsProcessed}
-              night(s)
-            </p>
+            <CompressionLowRunResult result={detectionResult} />
           {/if}
         </div>
       {/snippet}

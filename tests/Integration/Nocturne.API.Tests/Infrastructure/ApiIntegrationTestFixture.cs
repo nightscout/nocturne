@@ -425,6 +425,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "alert_rules",
         "dnd_windows",
         "tenant_alert_settings",
+        "relay_notice_deliveries",
         "tracker_instances",
         "tracker_presets",
         "tracker_definitions",

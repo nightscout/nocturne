@@ -176,7 +176,7 @@ export interface DashboardChartDataDto {
   minIob: number;
   maxIob: number;
   maxCob: number;
-  noInsulinActionTime?: boolean;
+  iobMissingSettings?: MissingTherapySetting[];
   cobMissingSettings?: MissingTherapySetting[];
   glucoseData?: GlucosePointDto[];
   glucoseGapLimitMinutes?: number;

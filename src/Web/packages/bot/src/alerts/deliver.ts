@@ -1,5 +1,7 @@
 import type { Chat } from "chat";
-import type { BotApiClient, ChatAlertDispatch } from "../types.js";
+import { ChatSendFailure } from "@nocturne/api-client";
+import type { BotApiClient, ChatAlertDispatch, ChatRelayNoticeDispatch } from "../types.js";
+import { relayNoticeText } from "./relay-notice.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
 import { withAlertSend } from "../lib/alert-send.js";
@@ -7,6 +9,7 @@ import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { createLogger } from "../lib/logger.js";
 import { reportOutcome, type OutcomeReport } from "../lib/alert-report.js";
 import { errorMessage, fitFailureError } from "../lib/error-message.js";
+import { sendFailureOf, unsentFailureOf } from "../lib/send-failure.js";
 import {
   WINDOW_CLOSED_REASON,
   WhatsAppWindow,
@@ -62,6 +65,7 @@ export class AlertDeliveryHandler {
     let threadId: string | undefined;
     let sentAt: number;
     let sentId: string | undefined;
+    let posting = false;
 
     try {
       const target = await this.target(channelType, destination);
@@ -74,6 +78,7 @@ export class AlertDeliveryHandler {
 
       sentAt = Date.now();
       const card = AlertCard({ payload, recipient });
+      posting = true;
       const sent = await withAlertSend(() =>
         withAlertAccent(payload.severity, () => target.post(card))
       );
@@ -90,6 +95,7 @@ export class AlertDeliveryHandler {
       await this.fail(
         deliveryId,
         errorMessage(err),
+        posting ? sendFailureOf(err) : unsentFailureOf(err),
         undefined,
         onOutcome,
         err instanceof RelayDiscordError ? err : undefined
@@ -111,7 +117,7 @@ export class AlertDeliveryHandler {
           .forgetSent(sentId)
           .catch((e: unknown) => logger.error("Failed to forget a WhatsApp alert:", e));
         if (!early.windowClosed) {
-          await this.fail(deliveryId, early.reason, sentId, onOutcome);
+          await this.fail(deliveryId, early.reason, early.failure, sentId, onOutcome);
           return;
         }
         await window
@@ -170,6 +176,26 @@ export class AlertDeliveryHandler {
   }
 
   /**
+   * Posts a relay notice as plain text, with no card and no action, and records its outcome on the
+   * delivery it names.
+   */
+  async deliverNotice(event: ChatRelayNoticeDispatch, onOutcome?: OnOutcome): Promise<void> {
+    let posting = false;
+    let sentId: string | undefined;
+    try {
+      const target = await this.target(event.channelType, event.destination);
+      posting = true;
+      sentId = (await target.post(relayNoticeText(event)))?.id;
+    } catch (err) {
+      logger.error(`Relay notice ${event.deliveryId} failed:`, err);
+      const failure = posting ? sendFailureOf(err) : unsentFailureOf(err);
+      await this.fail(event.deliveryId, errorMessage(err), failure, undefined, onOutcome);
+      return;
+    }
+    await this.recordDelivered(event.deliveryId, sentId, onOutcome);
+  }
+
+  /**
    * Whether the window is known to be closed. A state that cannot be read leaves the window
    * unknown, and the alert is sent.
    */
@@ -207,7 +233,13 @@ export class AlertDeliveryHandler {
       ? alertTemplateMessage(adapter.alertTemplate, event.payload)
       : null;
     if (!adapter || !message) {
-      await this.fail(event.deliveryId, WINDOW_CLOSED_REASON, failedCardId, onOutcome);
+      await this.fail(
+        event.deliveryId,
+        WINDOW_CLOSED_REASON,
+        ChatSendFailure.Refused,
+        failedCardId,
+        onOutcome
+      );
       return;
     }
     if (failedCardId !== undefined) {
@@ -217,7 +249,13 @@ export class AlertDeliveryHandler {
       });
       if (claimed === false) return;
       if (claimed === null) {
-        await this.fail(event.deliveryId, WINDOW_CLOSED_REASON, failedCardId, onOutcome);
+        await this.fail(
+          event.deliveryId,
+          WINDOW_CLOSED_REASON,
+          ChatSendFailure.Refused,
+          failedCardId,
+          onOutcome
+        );
         return;
       }
     }
@@ -228,7 +266,13 @@ export class AlertDeliveryHandler {
       sentId = (await adapter.sendTemplate(threadId, message)).id;
     } catch (err) {
       logger.error(`The alert template failed for ${event.deliveryId}:`, err);
-      await this.fail(event.deliveryId, errorMessage(err), failedCardId, onOutcome);
+      await this.fail(
+        event.deliveryId,
+        errorMessage(err),
+        sendFailureOf(err),
+        failedCardId,
+        onOutcome
+      );
       return;
     }
     const early = await this.rememberSent(window, sentId, {
@@ -238,7 +282,7 @@ export class AlertDeliveryHandler {
       sentAt,
     });
     if (early) {
-      await this.fail(event.deliveryId, early.reason, sentId, onOutcome);
+      await this.fail(event.deliveryId, early.reason, early.failure, sentId, onOutcome);
       return;
     }
     logger.info(`Alert delivered via whatsapp_dm as the template ${message.name}`);
@@ -246,12 +290,14 @@ export class AlertDeliveryHandler {
   }
 
   /**
+   * `failure` says whether the API may send the alert again; an absent one is unknown to it.
    * `relay`: Nocturne Relay refused the send. Its code goes to the API, and a refusal that is the
    * relay's fault, not its destination's, makes the alert fall back.
    */
   private async fail(
     deliveryId: string,
     error: string,
+    failure: ChatSendFailure | undefined,
     platformMessageId?: string,
     onOutcome?: OnOutcome,
     relay?: RelayDiscordError
@@ -259,6 +305,7 @@ export class AlertDeliveryHandler {
     const report: OutcomeReport = () =>
       this.api.alerts.markFailed(deliveryId, {
         error: fitFailureError(error),
+        failure,
         platformMessageId,
         ...(relay ? { relayError: relay.code } : {}),
         ...(relay?.relayFault ? { relayFault: true } : {}),

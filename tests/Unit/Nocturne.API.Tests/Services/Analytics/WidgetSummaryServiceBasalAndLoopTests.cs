@@ -470,7 +470,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
 
         summary.IobKnown.Should().BeFalse();
         summary.IobDetail.Should().BeNull();
-        summary.NoInsulinActionTime.Should().BeFalse();
+        summary.IobMissingSettings.Should().BeNull();
         summary.CobKnown.Should().BeFalse();
         summary.CobDetail.Should().BeNull();
         summary.CobMissingSettings.Should().BeNull();
