@@ -27,6 +27,8 @@ public static class SitePlacementMapper
         PatientDeviceId = entity.PatientDeviceId,
         PlacedAtSetByUser = entity.PlacedAtSetByUser,
         RemovedAtSetByUser = entity.RemovedAtSetByUser,
+        EditedByUser = entity.EditedByUser,
+        Notes = entity.Notes,
         ClosedByDeviceEventId = entity.ClosedByDeviceEventId,
     }.WithHeaderFrom(entity);
 
@@ -46,6 +48,8 @@ public static class SitePlacementMapper
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.PlacedAtSetByUser = model.PlacedAtSetByUser;
         entity.RemovedAtSetByUser = model.RemovedAtSetByUser;
+        entity.EditedByUser = model.EditedByUser;
+        entity.Notes = model.Notes;
         entity.ClosedByDeviceEventId = model.ClosedByDeviceEventId;
     }
 }

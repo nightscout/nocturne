@@ -447,7 +447,11 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
                         token
                     );
 
-                return updated == 0 ? null : await InstanceByIdAsync(db, instanceId, token);
+                if (updated == 0)
+                    return null;
+
+                await SitePlacementSettlement.AfterRunEndedAsync(db, instanceId, token);
+                return await InstanceByIdAsync(db, instanceId, token);
             },
             cancellationToken);
         if (completed is not null)

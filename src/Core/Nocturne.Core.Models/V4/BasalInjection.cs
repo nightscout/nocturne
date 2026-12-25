@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -12,8 +13,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="TreatmentInsulinContext"/>
 /// <seealso cref="IV4Record"/>
 [JsonSchemaFlatten]
-public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHolder
+public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISiteSource
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public InlineSite? InlineSite { get; set; }
+
     public string? SyncIdentifier { get; set; }
 
     /// <summary>

@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -11,8 +12,12 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.Bolus
 /// </summary>
 [Table("boluses")]
-public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IPersonEditedEntity
+public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IPersonEditedEntity, ISiteSource
 {
+    /// <inheritdoc />
+    [NotMapped]
+    public InlineSite? InlineSite { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [ConcurrencyCheck]

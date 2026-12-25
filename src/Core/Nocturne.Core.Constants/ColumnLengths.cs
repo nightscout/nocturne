@@ -239,6 +239,7 @@ public static class ColumnLengths
         public const int Kind = 32;
         public const int BodySite = 64;
         public const int Orientation = 32;
+        public const int Notes = 1000;
         public const int RawText = 256;
     }
 

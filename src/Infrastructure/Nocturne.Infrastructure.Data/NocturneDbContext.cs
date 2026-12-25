@@ -1070,9 +1070,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             }
 
             UpdateTimestamps();
-            return HistoryClamped && InsertsOnly()
-                ? await this.WriteWithHistoryClampLiftedAsync(token => base.SaveChangesAsync(token), cancellationToken)
-                : await base.SaveChangesAsync(cancellationToken);
+            var sites = _settlingSites ? null : SitePlacementSettlement.Read(ChangeTracker.Entries());
+            return sites is not null && await SitePlacementSettlement.IsNeededAsync(this, sites, cancellationToken)
+                ? await this.ExecuteInTransactionAsync(async token =>
+                {
+                    var saved = await SaveStampedAsync(token);
+                    await SitePlacementSettlement.SettleAsync(this, sites, token);
+                    return saved;
+                }, ct: cancellationToken)
+                : await SaveStampedAsync(cancellationToken);
         }
         catch
         {
@@ -1084,6 +1090,27 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             ChangeTracker.AutoDetectChangesEnabled = autoDetectChanges;
             if (opened)
                 await Database.CloseConnectionAsync();
+        }
+    }
+
+    private Task<int> SaveStampedAsync(CancellationToken ct) => HistoryClamped && InsertsOnly()
+        ? this.WriteWithHistoryClampLiftedAsync(token => base.SaveChangesAsync(token), ct)
+        : base.SaveChangesAsync(ct);
+
+    private bool _settlingSites;
+
+    /// <summary>Runs <paramref name="work"/>, whose own saves are the settlement of the placements and start no other.</summary>
+    internal async Task<T> WithoutSiteSettlementAsync<T>(Func<Task<T>> work)
+    {
+        var settling = _settlingSites;
+        _settlingSites = true;
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            _settlingSites = settling;
         }
     }
 

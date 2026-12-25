@@ -45,6 +45,12 @@ public class SitePlacement : V4RecordBase
 
     public bool RemovedAtSetByUser { get; set; }
 
+    /// <summary>Whether a person set the site or edited it, which keeps it over the one of a duplicate of its event.</summary>
+    public bool EditedByUser { get; set; }
+
+    /// <summary>What a person wrote about the site. It stays in Nocturne: no other app is sent it.</summary>
+    public string? Notes { get; set; }
+
     /// <summary>The change or end event that closed the placement, when one did.</summary>
     public Guid? ClosedByDeviceEventId { get; set; }
 }

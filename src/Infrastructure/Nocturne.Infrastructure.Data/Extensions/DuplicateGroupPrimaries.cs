@@ -823,6 +823,8 @@ internal static class DuplicateGroupPrimaries
         NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct)
     {
         var derived = await DeriveFlagsAsync(ctx, recordType, ids, ct);
+        if (derived > 0)
+            await SitePlacementSettlement.AfterRowsChangedAsync(ctx, V4RecordTables.EntityOf(recordType), ids, ct);
         return (derived, derived > 0 && recordType == RecordType.SensorGlucose
             ? await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, ids, ct)
             : []);
