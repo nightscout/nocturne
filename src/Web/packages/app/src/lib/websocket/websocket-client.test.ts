@@ -581,6 +581,69 @@ describe("WebSocketClient.prefetchTicket", () => {
   });
 });
 
+describe("WebSocketClient refused by the bridge for a passing fault", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("tries again after a growing, capped delay, and tells of the fault once until it connects", async () => {
+    vi.useFakeTimers();
+    stubTicketEndpoint({ token: "a-verifiable-ticket" });
+    const client = new WebSocketClient({ ...config, reconnectDelay: 100, maxReconnectDelay: 300 });
+    const told = vi.fn();
+    client.on("connect_error", told);
+    client.connect();
+    const socket = lastSocket!;
+    const reconnect = vi.spyOn(socket, "connect").mockReturnValue(socket);
+
+    for (const [attempts, delay] of [100, 200, 300, 300].entries()) {
+      await socket.rejectHandshake("authorization_error");
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(reconnect).toHaveBeenCalledTimes(attempts);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reconnect).toHaveBeenCalledTimes(attempts + 1);
+    }
+    expect(told).toHaveBeenCalledOnce();
+
+    await socket.handshake();
+    await socket.rejectHandshake("authorization_error");
+    expect(told).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(reconnect).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe("WebSocketClient without a network", () => {
+  it("shows an unreachable bridge as a fault and not as a denial, at load and after a drop", async () => {
+    stubTicketEndpoint({ token: "a-verifiable-ticket" });
+    const client = new WebSocketClient(config);
+    const told = vi.fn();
+    client.on("connect_error", told);
+    client.connect();
+
+    lastSocket!.handlers.get("connect_error")?.(new Error("websocket error"));
+    expect(client.connectionStatus).toBe("error");
+    expect(told).toHaveBeenCalledOnce();
+
+    await lastSocket!.handshake();
+    expect(client.connectionStatus).toBe("connected");
+    lastSocket!.handlers.get("disconnect")?.("transport close");
+    expect(client.connectionStatus).toBe("disconnected");
+    lastSocket!.handlers.get("connect_error")?.(new Error("websocket error"));
+    expect(client.connectionStatus).toBe("error");
+  });
+
+  it("tries again when its ticket request fails", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")));
+    const client = new WebSocketClient(config);
+    client.connect();
+    await lastSocket!.handshake();
+    expect(client.connectionStatus).toBe("connecting");
+
+    stubTicketEndpoint({ token: "a-verifiable-ticket" });
+
+    await vi.waitFor(() => expect(client.connectionStatus).toBe("connected"));
+  });
+});
+
 describe("WebSocketClient tracker updates", () => {
   /** A client past the handshake, so its event listeners are live. */
   async function connectedClient(): Promise<InstanceType<typeof WebSocketClient>> {

@@ -76,6 +76,17 @@ public sealed class AnnouncementRecordChangeSubscriberTests : IDisposable
     }
 
     [Fact]
+    public async Task An_announcement_of_another_event_type_is_titled_by_it()
+    {
+        var note = Announcement();
+        note.EventType = "Caregiver Message";
+
+        await _notes.CreateAsync(note, WriteOrigin.Live);
+
+        _sent.Should().ContainSingle().Which.Title.Should().Be("Caregiver Message");
+    }
+
+    [Fact]
     public async Task Each_announcement_of_a_bulk_write_is_sent_oldest_first()
     {
         await _notes.BulkCreateAsync(
@@ -87,7 +98,7 @@ public sealed class AnnouncementRecordChangeSubscriberTests : IDisposable
     [Theory]
     [InlineData(9.9, true)]
     [InlineData(10, false)]
-    [InlineData(-4.9, true)]
+    [InlineData(-5, true)]
     [InlineData(-5.1, false)]
     public async Task Only_a_recent_announcement_is_sent(double minutesAgo, bool sent)
     {
@@ -153,6 +164,30 @@ public sealed class AnnouncementRecordChangeSubscriberTests : IDisposable
             await _notes.CreateAsync(copy, WriteOrigin.Live);
 
         _sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_copy_shown_in_place_of_the_one_sent_sends_nothing()
+    {
+        await _notes.CreateAsync(Announcement(source: DataSources.TidepoolConnector), WriteOrigin.Live);
+        _sent.Should().ContainSingle();
+
+        await _notes.CreateAsync(Announcement(legacyId: "b1", source: DataSources.MyLifeConnector), WriteOrigin.Live);
+
+        _sent.Should().ContainSingle("the relay's copy was announced already");
+    }
+
+    [Fact]
+    public async Task An_announcement_two_sources_report_in_one_write_is_sent_once()
+    {
+        await _notes.BulkCreateAsync(
+            [
+                Announcement(source: DataSources.MyLifeConnector),
+                Announcement(legacyId: "b1", source: DataSources.TidepoolConnector),
+            ],
+            WriteOrigin.Live);
+
+        _sent.Should().ContainSingle();
     }
 
     [Fact]
