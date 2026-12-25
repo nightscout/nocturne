@@ -340,6 +340,19 @@ public class HandEnteredProfilesTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEditOfAStoredBlock_ReplacesItsValue_AndKeepsWhatTheFormDoesNotShow()
+    {
+        var stored = await StoreAsync(isf: 50);
+
+        await Service().EditAsync("Default", Edit(stored, sensitivity: One(40), targets: [new("00:00", 90, 110)]), default);
+
+        SensitivityScheduleMapper.ToDomainModel((await RowsAsync<SensitivityScheduleEntity>())[^1]).Entries.Single().Value.Should().Be(40);
+        CarbRatioScheduleMapper.ToDomainModel((await RowsAsync<CarbRatioScheduleEntity>())[^1]).Entries.Single().Value.Should().Be(10);
+        var target = TargetRangeScheduleMapper.ToDomainModel((await RowsAsync<TargetRangeScheduleEntity>())[^1]).Entries.Single();
+        (target.Low, target.High, target.VeryHigh).Should().Be((90, 110, 300));
+    }
+
+    [Fact]
     public async Task AnEdit_OfANameNoProfileHas_IsNotFound() =>
         (await Service().EditAsync("Nobody", new ProfileEdit(Guid.NewGuid(), "mg/dl", null, One(10), null, null), default))
             .Should().BeNull();

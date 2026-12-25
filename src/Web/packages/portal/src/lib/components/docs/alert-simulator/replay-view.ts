@@ -155,11 +155,9 @@ export function chartData(scenario: Scenario): TransformedChartData {
       label: c.label,
       treatmentId: `carbs-${c.at}`,
     })),
-    bolusMarkers: scenario.boluses.map((b) => ({
-      time: b.at,
-      insulin: b.units,
-      treatmentId: `bolus-${b.at}`,
-    })),
+    bolusMarkers: scenario.boluses
+      .filter((b) => b.at >= scenario.start)
+      .map((b) => ({ time: b.at, insulin: b.units, treatmentId: `bolus-${b.at}` })),
     iobSeries,
     cobSeries,
     minIob: Math.min(0, ...iobSeries.map((p) => p.value)),

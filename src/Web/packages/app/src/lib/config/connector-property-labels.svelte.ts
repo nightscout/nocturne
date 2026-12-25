@@ -347,6 +347,14 @@ function connectorPropertyLabels(
           },
         },
       };
+    case "librelinkup":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account follows only one person. If the account follows more than one person, enter the LibreLinkUp ID of the person whose data you want.",
+        },
+      };
     case "mylife":
       return {
         PatientId: {

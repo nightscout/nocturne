@@ -157,6 +157,11 @@ export class WhatsAppWindow {
     return await this.state.setIfNotExists(fallbackKey(cardId), true, SENT_TTL_MS);
   }
 
+  /** Whether a template goes out in place of the card, whose own outcome then no longer counts. */
+  async isFallbackClaimed(cardId: string): Promise<boolean> {
+    return (await this.state.get(fallbackKey(cardId))) !== null;
+  }
+
   /** Gives up a claim whose template did not go out, so a retry of the webhook can send it. */
   async releaseFallback(cardId: string): Promise<void> {
     await this.state.delete(fallbackKey(cardId));

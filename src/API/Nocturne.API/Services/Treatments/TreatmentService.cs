@@ -993,7 +993,7 @@ internal class TreatmentService : ITreatmentService
         _decomposer.FoldRestoredPumpEventsAsync(deviceEventIds);
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    public Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken cancellationToken = default) =>
         _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, origin, cancellationToken);

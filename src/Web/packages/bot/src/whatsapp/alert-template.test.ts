@@ -42,18 +42,18 @@ describe("alertTemplateMessage", () => {
     );
   });
 
-  it("says there is no reading for an alert about readings stopping", () => {
+  it.each([
+    [AlertConditionType.SignalLoss, "no reading"],
+    [AlertConditionType.Staleness, "no reading"],
+    [AlertConditionType.Threshold, "unknown"],
+  ])("gives the missing reading of a %s alert as %j", (alertType, expected) => {
     const message = alertTemplateMessage(
       TEMPLATE,
-      payload({
-        glucoseValue: undefined,
-        trend: undefined,
-        alertType: AlertConditionType.SignalLoss,
-      }),
+      payload({ glucoseValue: undefined, trend: undefined, alertType }),
       "mg/dL"
     );
 
-    expect(bodyOf(message)[2]).toBe("no reading");
+    expect(bodyOf(message)[2]).toBe(expected);
   });
 
   it("keeps each parameter to what Meta accepts: no line break or tab, at most four spaces in a row, never empty", () => {
@@ -86,6 +86,7 @@ describe("alertTemplateMessage", () => {
     AlertPayloadKind.Held,
     AlertPayloadKind.HeldClosed,
     AlertPayloadKind.ForecastOff,
+    AlertPayloadKind.OpenState,
   ])(
     "has no template for a %s notice, which has no reading to state or alert to acknowledge",
     (kind) => {
