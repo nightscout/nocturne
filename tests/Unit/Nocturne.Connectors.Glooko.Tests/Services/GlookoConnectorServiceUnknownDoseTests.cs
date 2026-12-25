@@ -16,6 +16,8 @@ public class GlookoConnectorServiceUnknownDoseTests
 {
     private const string ProgrammedOnly = "\"programmedUnits\":6.0";
 
+    /// <summary>One for every sync of a test, since the source dates its records by the window.</summary>
+    private readonly DateTime _now = DateTime.UtcNow;
     private readonly StoringConnectorPublisher _store = new();
     private readonly ListLogger<GlookoConnectorService> _log = new();
 
@@ -28,7 +30,7 @@ public class GlookoConnectorServiceUnknownDoseTests
         int days = 3, params SyncDataType[] types) =>
         GlookoSyncHarness.Service(handler, publisher: _store, tokenProvider: tokenProvider, logger: _log)
             .SyncDataAsync(
-                new SyncRequest { DataTypes = [.. types], From = DateTime.UtcNow.AddDays(-days) },
+                new SyncRequest { DataTypes = [.. types], From = _now.AddDays(-days) },
                 GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
 
     private static GlookoEndpointHandler UnknownDoses(params string[] forbiddenPaths) =>

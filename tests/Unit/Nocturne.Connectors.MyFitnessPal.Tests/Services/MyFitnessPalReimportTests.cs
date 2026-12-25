@@ -222,6 +222,19 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
+    public async Task An_entry_moved_out_of_the_window_with_no_carbs_value_stands_until_a_sync_reads_one()
+    {
+        Stored("moved");
+        var moved = Entry("moved") with { Date = "2024-07-18", Carbs = false };
+
+        (await ScheduledAsync(MyFitnessPalDiary.Of(moved))).ItemsUnreadable.Should().Be(1);
+        _unread.Standing.Keys.Should().Equal("entry:moved");
+
+        (await ScheduledAsync(MyFitnessPalDiary.Of(moved with { Carbs = true }))).ItemsUnreadable.Should().Be(0);
+        _unread.Standing.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task An_entry_the_whole_diary_no_longer_holds_does_not_stand()
     {
         await ScheduledAsync(MyFitnessPalDiary.Of([Entry("gone") with { Carbs = false }, Entry("same") with { Carbs = false }]));
