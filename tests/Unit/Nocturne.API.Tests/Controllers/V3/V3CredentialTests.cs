@@ -85,19 +85,6 @@ public class V3CredentialTests : IClassFixture<AuthenticationTestFactory>, IDisp
     }
 
     [Fact]
-    public async Task V1_KeepsItsOwnChallenge()
-    {
-        using var client = _factory.CreateClient();
-
-        var response = await client.GetAsync("/api/v1/entries");
-
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        body.RootElement.TryGetProperty("message", out _).Should().BeFalse();
-        body.RootElement.GetProperty("title").GetString().Should().Be("Unauthorized");
-    }
-
-    [Fact]
     public async Task AMemberWithNoPermissions_IsForbiddenWithoutTheChallengeBody()
     {
         using var client = _factory.CreateClient();

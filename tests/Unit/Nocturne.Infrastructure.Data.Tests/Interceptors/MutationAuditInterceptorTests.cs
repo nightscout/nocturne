@@ -194,6 +194,39 @@ public class MutationAuditInterceptorTests : IDisposable
         log.Endpoint.Should().Be("POST /api/v4/treatments");
     }
 
+    /// <summary>
+    /// A record stored before credentials were removed from uploads can hold them, and the edit or delete that removes
+    /// them must not leave a copy in the audit log.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"uploadedRest":{"fields":{"secret":"hidden-1","token":"hidden-2","pump":{"token":"nested"},"other":"kept"}}}""")]
+    [InlineData("""{"additionalProperties":{"secret":"hidden-1","token":"hidden-2","pump":{"token":"nested"},"other":"kept"}}""")]
+    [InlineData("""{"extensionData":{"secret":"hidden-1","token":"hidden-2","pump":{"token":"nested"},"other":"kept"}}""")]
+    [InlineData("""{"secret":"hidden-1","token":"hidden-2","pump":{"token":"nested"},"other":"kept"}""")]
+    public async Task TheUploadedFieldsOfARecord_AreAuditedWithoutItsCredentials(string stored)
+    {
+        await using (var seed = CreateContext())
+        {
+            seed.Notes.Add(new NoteEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, Text = "n", AdditionalPropertiesJson = stored });
+            seed.TempBasals.Add(new TempBasalEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, AdditionalPropertiesJson = stored });
+            seed.StateSpans.Add(new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, MetadataJson = stored });
+            seed.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, ExtrasJson = stored });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = CreateContext();
+        (await context.Notes.SingleAsync()).AdditionalPropertiesJson = null;
+        (await context.TempBasals.SingleAsync()).AdditionalPropertiesJson = null;
+        (await context.StateSpans.SingleAsync()).MetadataJson = null;
+        context.DeviceStatusExtras.Remove(await context.DeviceStatusExtras.SingleAsync());
+
+        await InvokeSavingChanges(context);
+
+        var audited = context.ChangeTracker.Entries<MutationAuditLogEntity>().Select(e => e.Entity.ChangesJson).ToList();
+        audited.Should().HaveCount(4).And.OnlyContain(changes =>
+            !changes!.Contains("hidden") && changes.Contains("nested") && changes.Contains("kept"));
+    }
+
     [Fact]
     public async Task Update_ProducesAuditRecordWithChangedFieldDiff()
     {
