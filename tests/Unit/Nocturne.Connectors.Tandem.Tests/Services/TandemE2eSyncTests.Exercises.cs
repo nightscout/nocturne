@@ -448,12 +448,12 @@ public partial class TandemE2eSyncTests
     [InlineData(false)]
     public async Task A_run_that_reads_only_what_it_was_asked_for_follows_no_exercise(bool range)
     {
-        var fixture = new Fixture();
+        var fixture = new Fixture(only: [range ? SyncDataType.StateSpans : SyncDataType.Boluses]);
         fixture.Publisher.OpenStateSpans["tandem_usermode_1100"] = Utc(2026, 5, 1, 14, 0, 0);
 
         await fixture.RunAsync(range
-            ? new SyncRequest { From = Utc(2026, 5, 14, 0, 0, 0), To = Utc(2026, 5, 15, 0, 0, 0), DataTypes = [SyncDataType.StateSpans] }
-            : new SyncRequest { DataTypes = [SyncDataType.Boluses] });
+            ? new SyncRequest { From = Utc(2026, 5, 14, 0, 0, 0), To = Utc(2026, 5, 15, 0, 0, 0) }
+            : null);
 
         fixture.Publisher.OpenStateSpanReads.Should().BeEmpty();
     }
@@ -799,8 +799,9 @@ public partial class TandemE2eSyncTests
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
             PumperUpTo("2026-05-16T03:00:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. middle]),
-            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null)
-            .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
+            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null,
+            only: followsExercises ? null : [SyncDataType.Boluses])
+            .RunAsync()).Success.Should().BeTrue();
 
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>()
             .Should().Be(new TandemPosition(0, 1200, Utc(2026, 5, 16, 7, 0, 0), [running]));
@@ -841,8 +842,9 @@ public partial class TandemE2eSyncTests
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
             PumperUpTo("2026-05-16T01:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. after]),
-            clock: At(5, 16, 6), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null)
-            .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
+            clock: At(5, 16, 6), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null,
+            only: followsExercises ? null : [SyncDataType.Boluses])
+            .RunAsync()).Success.Should().BeTrue();
 
         StoredExercises(store).Should().BeEmpty();
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
@@ -885,8 +887,9 @@ public partial class TandemE2eSyncTests
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
             PumperUpTo("2026-05-16T03:00:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. middle]),
-            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null)
-            .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
+            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null,
+            only: followsExercises ? null : [SyncDataType.Boluses])
+            .RunAsync()).Success.Should().BeTrue();
 
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>()
             .Should().Be(new TandemPosition(0, 1200, Utc(2026, 5, 16, 7, 0, 0), [first, second]));

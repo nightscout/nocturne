@@ -36,7 +36,7 @@ public partial class TandemE2eSyncTests
 
     private static Fixture ThreeWindowFixture(
         string? leavesUnanswered, DateTime latestRecord, ILogger<TandemConnectorService>? logger = null,
-        TimeProvider? clock = null, HttpStatusCode? refusesWith = null) =>
+        TimeProvider? clock = null, HttpStatusCode? unansweredWith = null) =>
         new(
             PumperUpTo("2026-05-20T10:00:00", first: "2026-03-01T00:00:00"),
             PumpLogsOf(ThreeWindowLog),
@@ -44,7 +44,7 @@ public partial class TandemE2eSyncTests
             latestTreatment: latestRecord,
             clock: clock ?? At(5, 20, 15),
             leavesUnanswered: leavesUnanswered,
-            refusesWith: refusesWith,
+            unansweredWith: unansweredWith,
             logger: logger);
 
     private static string[] StartDates(Fixture fixture) =>
@@ -79,7 +79,7 @@ public partial class TandemE2eSyncTests
     [InlineData(HttpStatusCode.Forbidden)]
     public async Task A_window_the_service_refuses_is_unanswered_and_not_empty(HttpStatusCode status)
     {
-        var fixture = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), refusesWith: status);
+        var fixture = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), unansweredWith: status);
 
         await fixture.RunAsync();
 

@@ -573,6 +573,37 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
         }
     }
 
+    /// <summary>A meal with a <c>preBolus</c> is stored in two halves, which are taken back together.</summary>
+    [Theory]
+    [InlineData("sent", false)]
+    [InlineData("served", false)]
+    [InlineData("sent", true)]
+    [InlineData("served", true)]
+    public async Task A_split_meal_taken_back_by_a_put_leaves_the_copy_shown_for_its_bolus(string form, bool pumpFirst)
+    {
+        var id = NewId();
+        var pump = Document("bolus", PumpAmount, NewId(), Pump, secondsLater: 5);
+        await PostV1Async(pumpFirst ? pump : Meal(id));
+        await PostV1Async(pumpFirst ? Meal(id) : pump);
+        (await StoredAsync("bolus")).Should().Equal((App, AppAmount), (Pump, PumpAmount));
+        (await StoredAsync("carbs")).Should().ContainSingle();
+        var invalid = Meal(await IdAsync("bolus", id, form));
+        invalid["isValid"] = false;
+
+        await SendAsync(HttpMethod.Put, "/api/v1/treatments", invalid);
+
+        (await StoredAsync("bolus")).Should().Equal((Pump, PumpAmount));
+        (await StoredAsync("carbs")).Should().BeEmpty();
+        await ShouldShowAsync("bolus", PumpAmount);
+
+        JsonObject Meal(string mealId)
+        {
+            var meal = Document("bolus", AppAmount, mealId, App);
+            (meal["eventType"], meal["carbs"], meal["preBolus"]) = ("Meal Bolus", 30, 15);
+            return meal;
+        }
+    }
+
     private async Task<List<T>> ColumnAsync<T>(string sql, object key)
     {
         await using var conn = await TenantConnectionAsync();

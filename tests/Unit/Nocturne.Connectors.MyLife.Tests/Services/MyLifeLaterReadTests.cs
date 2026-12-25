@@ -37,6 +37,9 @@ public class MyLifeLaterReadTests
     private MonthlySource _months = null!;
     private readonly ListLogger<MyLifeConnectorService> _logger = new();
     private SyncDataType[] _types = AllTypes;
+
+    /// <summary>Whether the types a range does not ask for are switched off. One that is on is stored from the resume point.</summary>
+    private bool _onlyTypesOn;
     private bool _consolidate = true;
 
     public MyLifeLaterReadTests() =>
@@ -210,6 +213,8 @@ public class MyLifeLaterReadTests
     public async Task A_bolus_just_before_a_range_is_not_stored_when_no_carbs_of_it_are(string before, bool withCarbs)
     {
         _types = withCarbs ? MealTypes : [SyncDataType.Boluses];
+        _onlyTypesOn = true;
+        _store.Watermark = Nine.AddHours(1);
         _source.AddRange([Bolus(Nine.AddSeconds(-30), before), Bolus(Nine.AddSeconds(30), InsulinAndCarbs)]);
 
         await RangeAsync(Nine, Nine.AddHours(1));
@@ -223,6 +228,7 @@ public class MyLifeLaterReadTests
         await SyncAsync(Carbs(Nine, 30), Bolus(Nine.AddMinutes(1), Insulin));
         await StoreUnderAsync(Nine.AddMinutes(1), 30);
         _source.Add(Carbs(Nine.AddHours(5), 20));
+        _store.Watermark = Nine.AddHours(6);
 
         await RangeAsync(Nine.AddHours(4), Nine.AddHours(6));
 
@@ -466,6 +472,7 @@ public class MyLifeLaterReadTests
         SyncDataType type, MyLifeEventType number, string? value, string? info, string record)
     {
         _types = [type];
+        _onlyTypesOn = true;
         var ev = Event(number, Nine, value, info);
         _source.Add(ev);
 
@@ -484,6 +491,7 @@ public class MyLifeLaterReadTests
         await SyncAsync(bolus);
         bolus.Deleted = true;
         _types = [SyncDataType.Notes];
+        _onlyTypesOn = true;
 
         await RangeAsync(Nine.AddHours(-1), Nine.AddHours(1));
 
@@ -701,7 +709,8 @@ public class MyLifeLaterReadTests
     private async Task RangeAsync(DateTime from, DateTime to) =>
         (await RunAsync(new SyncRequest { From = from, To = to, DataTypes = [.. _types] })).Success.Should().BeTrue();
 
-    private Task<SyncResult> RunAsync(SyncRequest request) => _service.SyncDataAsync(request, Config(), CancellationToken.None);
+    private Task<SyncResult> RunAsync(SyncRequest request) =>
+        _service.SyncDataAsync(request, _onlyTypesOn ? Config().Only([.. _types]) : Config(), CancellationToken.None);
 
     private MyLifeConnectorConfiguration Config() => new()
     {
