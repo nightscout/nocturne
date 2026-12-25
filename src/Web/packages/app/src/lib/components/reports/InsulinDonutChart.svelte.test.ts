@@ -48,7 +48,12 @@ describe("InsulinDonutChart", () => {
   it("names each manual bolus by its time in the zone it is given", async () => {
     const mills = Date.UTC(2026, 10, 18, 17, 10);
     await render(InsulinDonutChart, {
-      props: { ...props, boluses: [{ insulin: 4.5, mills }], timeZone: "Asia/Kathmandu" },
+      props: {
+        ...props,
+        boluses: [{ insulin: 4.5, mills }],
+        onBolusClick: vi.fn(),
+        timeZone: "Asia/Kathmandu",
+      },
     });
 
     await clickArc("Bolus 12.8U");
