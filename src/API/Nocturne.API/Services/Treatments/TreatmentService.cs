@@ -195,7 +195,7 @@ internal class TreatmentService : ITreatmentService
             [MealOver(treatment, stored, key)], splitPreBolus: true, WriteOrigin.Live,
             upload ? TreatmentWriteMode.Upload : TreatmentWriteMode.Edit, cancellationToken);
         // Stryker disable once Linq : only HistoryClampedResendIntegrationTests reaches this path, and a write of one meal lands one
-        return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault());
+        return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), treatment);
     }
 
     /// <summary>
@@ -220,7 +220,12 @@ internal class TreatmentService : ITreatmentService
     /// unclamped writer are answered. It is the one stored value a clamped writer is answered
     /// (<see cref="Infrastructure.Data.Extensions.HistoryClampLiftExtensions"/>).
     /// </summary>
-    private static Treatment? HiddenMatchEcho(Treatment? written) => written;
+    private static Treatment? HiddenMatchEcho(Treatment? written, Treatment sent)
+    {
+        if (written is not null)
+            TreatmentClientId.DropKept(written, TreatmentClientId.AllOf(sent));
+        return written;
+    }
 
     /// <summary>
     /// The stored treatment <see cref="ITreatmentService.FindSameEventIdAsync"/> names, as
@@ -232,17 +237,23 @@ internal class TreatmentService : ITreatmentService
         if (treatment.Mills <= 0)
             return null;
 
-        var asStored = PreBolusSplit.AsStored(treatment);
         var stored = new List<Treatment>();
-        foreach (var at in new[] { asStored.Mills, treatment.Mills }.Distinct())
+        foreach (var at in new[] { PreBolusSplit.AsStored(treatment).Mills, treatment.Mills }.Distinct())
             stored.AddRange((await store.GetByRangeAsync(at, at, cancellationToken)).Where(t => !string.IsNullOrEmpty(t.Id)));
 
+        return SameEventAmong(treatment, stored);
+    }
+
+    /// <summary>The treatment of <paramref name="stored"/> that <paramref name="treatment"/> is a re-send of by its <see cref="TreatmentFallbackKey"/>.</summary>
+    internal static Treatment? SameEventAmong(Treatment treatment, IReadOnlyCollection<Treatment> stored)
+    {
         // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
         // with its carbs at its own time, as a meal stored whole (by the socket's dbAdd, or before the
         // split) still holds them. Nightscout keeps the re-send beside it, which counts the carbs
         // twice. The carbs split off another meal are not a meal stored whole.
-        return (stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(asStored, t, withAmounts: true))
-                ?? stored.FirstOrDefault(t => t.PreBolusMealId is null && TreatmentFallbackKey.Matches(treatment, t, withAmounts: true)));
+        var asStored = PreBolusSplit.AsStored(treatment);
+        return stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(asStored, t, withAmounts: true))
+            ?? stored.FirstOrDefault(t => t.PreBolusMealId is null && TreatmentFallbackKey.Matches(treatment, t, withAmounts: true));
     }
 
     /// <inheritdoc />
@@ -260,7 +271,9 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     /// <remarks>
-    /// As <see cref="CreateTreatmentsAsync"/>, with each meal split by <see cref="PreBolusSplit"/>.
+    /// As <see cref="CreateTreatmentsAsync"/>, with each treatment sent by its <c>syncIdentifier</c> alone written over the
+    /// one it re-sends (<see cref="ITreatmentDecomposer.SettleSyncIdentifiersAsync"/>), and each meal split by
+    /// <see cref="PreBolusSplit"/>.
     /// </remarks>
     public Task<BulkWrite<Treatment>> CreateV1TreatmentsAsync(
         IEnumerable<Treatment> treatments, WriteOrigin origin = WriteOrigin.Live, bool upload = true,
@@ -370,8 +383,14 @@ internal class TreatmentService : ITreatmentService
         var treatmentList = treatments.ToList();
         _processing.PurifyDocuments(treatmentList);
 
+        IReadOnlyDictionary<Treatment, IReadOnlyList<string?>>? resent = null;
+        var clamped = _services?.GetService<ICategoryReadContext>() is { IsHistoryClamped: true };
         if (splitPreBolus)
+        {
+            var settled = await _decomposer.SettleSyncIdentifiersAsync(treatmentList, clamped, cancellationToken);
+            resent = clamped ? settled : null;
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
+        }
 
         var stored = new List<StoredTreatment>();
         var began = BeginAnnouncedWrite();
@@ -393,6 +412,10 @@ internal class TreatmentService : ITreatmentService
             // Announce what committed, whatever ended the batch.
             if (origin == WriteOrigin.Live)
                 await AnnounceCreatedAsync(stored, began, WrittenCopies());
+
+            // Write-back sends the announced treatment as a whole document, so it takes the kept ids first.
+            foreach (var (treatment, sent) in resent ?? new Dictionary<Treatment, IReadOnlyList<string?>>())
+                TreatmentClientId.DropKept(treatment, sent);
         }
     }
 
@@ -762,8 +785,8 @@ internal class TreatmentService : ITreatmentService
     /// <inheritdoc />
     /// <remarks>
     /// A treatment <see cref="PreBolusSplit"/> leaves alone takes <see cref="UpdateTreatmentAsync"/>, and
-    /// so does one sent with <c>isValid: false</c>, which deletes the stored record it names rather than
-    /// writing a meal. A meal it splits is written as an edit under the stored record's upsert key, whose bolus half drops any carbs the meal held under that key.
+    /// so does one sent with <c>isValid: false</c> that has no carbs to split off, which deletes the stored record it
+    /// names rather than writing a meal. One with such carbs is split, so they are deleted with their meal. A meal it splits is written as an edit under the stored record's upsert key, whose bolus half drops any carbs the meal held under that key.
     /// A PUT is an edit by id: it claims no stored part.
     /// NIGHTSCOUT-COMPAT: Nightscout's PUT stores the document as sent; a v1 PUT is split as the POST
     /// is, so a re-send cannot double the meal's carbs.
@@ -789,7 +812,7 @@ internal class TreatmentService : ITreatmentService
             && served.DurationOnWire != treatment.DurationOnWire)
             treatment.SettleEditedLength(["duration"]);
 
-        if (treatment.IsValid == false || !PreBolusSplit.Applies(treatment))
+        if (!(treatment.IsValid == false ? PreBolusSplit.SplitsOffCarbs(treatment) : PreBolusSplit.Applies(treatment)))
             return await UpdateAsync(id, treatment, mode, cancellationToken);
 
         return await _store.EditAsync(id, async (stored, ct) =>
