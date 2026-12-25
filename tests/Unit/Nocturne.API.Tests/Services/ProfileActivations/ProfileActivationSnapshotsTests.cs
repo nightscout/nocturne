@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.ProfileActivations;
@@ -71,6 +72,19 @@ public class ProfileActivationSnapshotsTests
     }
 
     [Fact]
+    public void TargetListsThatStartAtDifferentTimes_AreReadEachOnItsOwn()
+    {
+        var snapshot = ProfileActivationSnapshots.From(
+            """
+            {"units":"mg/dl","target_low":[{"time":"00:00","value":80},{"time":"06:00","value":90}],
+             "target_high":[{"time":"00:00","value":120},{"time":"22:00","value":140}]}
+            """, null)!;
+
+        snapshot.Targets!.Select(t => (t.TimeAsSeconds, t.Low, t.High)).Should().Equal(
+            (0, 80, 120), (21600, 90, 120), (79200, 90, 140));
+    }
+
+    [Fact]
     public void AMgdlProfile_IsLeftAsUploaded()
     {
         Read(Json("mg/dl", 1135, 1622, 1784)).Should().BeEquivalentTo((1622.0, 1784.0, new[] { 1135.0 }));
@@ -89,5 +103,41 @@ public class ProfileActivationSnapshotsTests
     {
         ProfileActivationSnapshots.From("""{"units":"mg/dl","dia":3,"basal":[{"time":"00:00","value":0.8}]}""", null)!
             .Dia.Should().Be(3);
+    }
+
+    [Fact]
+    public void EachSetting_IsReadFromItsOwnField_AndOneThatIsNotSentStaysUnset()
+    {
+        var snapshot = ProfileActivationSnapshots.From(Json("mg/dl", 50, 90, 99), null)!;
+        var full = ProfileActivationSnapshots.From(
+            """{"units":"mg/dl","carbs_hr":25,"timezone":"Australia/Sydney","basal":[{"time":"00:00","value":0.8}]}""", null)!;
+
+        snapshot.Basal!.Single().Value.Should().Be(0.8);
+        snapshot.CarbRatio!.Single().Value.Should().Be(9.1);
+        snapshot.CarbsHr.Should().BeNull();
+        snapshot.Timezone.Should().BeNull();
+        (full.CarbsHr, full.Timezone).Should().Be((25, "Australia/Sydney"));
+    }
+
+    [Fact]
+    public void SnapshotsDiffer_WhenAnyScheduleDoes()
+    {
+        ProfileActivationSnapshot With(Action<ProfileActivationSnapshot>? change = null)
+        {
+            var snapshot = ProfileActivationSnapshots.From(Json("mg/dl", 50, 90, 99), null)!;
+            change?.Invoke(snapshot);
+            return snapshot;
+        }
+        bool Differ(Action<ProfileActivationSnapshot>? change = null) => ProfileActivationSnapshots.SchedulesDiffer(With(), With(change));
+
+        Differ().Should().BeFalse();
+        Differ(s => s.Dia = 9).Should().BeFalse("it is no schedule");
+        Differ(s => s.Basal!.Single().Value = 1).Should().BeTrue();
+        Differ(s => s.CarbRatio!.Single().Value = 1).Should().BeTrue();
+        Differ(s => s.Sensitivity!.Single().Value = 1).Should().BeTrue();
+        Differ(s => s.Targets!.Single().Low = 80).Should().BeTrue();
+        Differ(s => s.Targets!.Single().High = 100).Should().BeTrue();
+        Differ(s => s.Targets!.Single().Time = "06:00").Should().BeTrue();
+        Differ(s => s.CarbRatio!.Single().Time = "06:00").Should().BeTrue();
     }
 }

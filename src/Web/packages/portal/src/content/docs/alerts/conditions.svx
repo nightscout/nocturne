@@ -201,6 +201,10 @@ in units.
 - **Settings:** a comparison and a number of units.
 - **Use it for:** "a low is coming and there is still a lot of insulin working",
   combined with a glucose or forecast condition.
+- **Good to know:** Nocturne does not know the insulin on board when no device
+  reports it, there is no bolus, temp basal or pump suspension in the last 8
+  hours, and no earlier insulin still acts. The status shows no value, and the condition is not counted as 0 U. The
+  rule then does what you set in **When data is missing**.
 
 ### Temp basal
 
@@ -243,6 +247,9 @@ Minutes since the last bolus Nocturne has on record.
 Carbs on board: how many grams your loop reports are still being absorbed.
 
 - **Settings:** a comparison and grams.
+- **Good to know:** when no device reports it and there is no carb entry in the
+  last 6 hours, the condition counts 0 g. Thus, a rule such as "low, unless
+  carbs are on board" also works at night.
 
 ### Carbs needed
 
@@ -427,11 +434,12 @@ particular value, and optionally for how long.
   end stays active for 24 hours at most. After that, Nocturne does not know
   whether it still runs. The rule then does what you set in **When data is
   missing**, both for "is active" and for "is not active". With **Wait**, a rule
-  that also needs this condition does not start an alert during that time. If the
-  other conditions of the rule are often false, Nocturne does not send a message
-  about this. The condition works again when the end arrives, or when Nocturne
-  receives a later record of the same type of state. If you set a time of 24
-  hours or more, a state with no recorded end does not make the condition true.
+  that also needs this condition does not start an alert during that time.
+  Nocturne sends you a message about this through the channels of the rule. To
+  correct it, open the rule and set the end of the state. The condition also
+  works again when the end arrives, or when Nocturne receives a later record of
+  the same type of state. If you set a time of 24 hours or more, a state with no
+  recorded end does not make the condition true.
 - **Temporary target:** the target is active until its planned end, until it is
   canceled, or until the next target starts. The earliest of these ends it.
 - **Exercise:** an exercise that an app sends without a duration ends at its
