@@ -26,6 +26,20 @@ public sealed class TandemBolusResult
     /// The calculations of <see cref="BolusCalculations"/> whose first message was not read, which holds what went into them.
     /// </summary>
     public HashSet<BolusCalculation> CalculationsInPart { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The records dated at or after <paramref name="from"/>.</summary>
+    public TandemBolusResult Since(DateTime from)
+    {
+        var since = new TandemBolusResult();
+        since.Boluses.AddRange(Boluses.Where(record => record.Timestamp >= from));
+        since.CarbIntakes.AddRange(CarbIntakes.Where(record => record.Timestamp >= from));
+        since.BolusCalculations.AddRange(BolusCalculations.Where(record => record.Timestamp >= from));
+        since.WithoutAmount.AddRange(WithoutAmount.Where(at => at >= from));
+        foreach (var (id, part) in InPart)
+            since.InPart[id] = part;
+        since.CalculationsInPart.UnionWith(CalculationsInPart);
+        return since;
+    }
 }
 
 /// <summary>What the events a bolus was put together from did not say.</summary>

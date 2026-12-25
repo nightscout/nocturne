@@ -55,6 +55,7 @@ public class PredictionControllerProfileSnapshotTests
     [Theory]
     [InlineData(MissingTherapySetting.InsulinActionTime, "no_insulin_set", "insulin action time")]
     [InlineData(MissingTherapySetting.Sensitivity, "no_sensitivity_set", "sensitivity")]
+    [InlineData(MissingTherapySetting.Targets, "no_targets_set", "target range")]
     public async Task AForecastRefusedForAMissingSetting_AnswersNotFoundWithThatSettingsCode(
         MissingTherapySetting missing, string code, string named)
     {

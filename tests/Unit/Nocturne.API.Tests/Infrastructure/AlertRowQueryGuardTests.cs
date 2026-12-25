@@ -61,14 +61,14 @@ public class AlertRowQueryGuardTests
     /// <summary>Members that query the tables unfiltered, keyed by file and member, with why a notice is safe there.</summary>
     private static readonly Dictionary<string, string> Allowed = new()
     {
+        ["src/API/Nocturne.API/Services/Alerts/AlertAcknowledgementService.cs:AlertAcknowledgementService.HoldOpenExcursionsAsync"] =
+            "locks the open rows and reads nothing of them; the reads under the lock leave notices out",
         ["src/API/Nocturne.API/Services/Alerts/AlertDeliveryService.cs:AlertDeliveryService.SendAsync"] =
             "reads the snooze of the instance being dispatched, which may be a notice's",
         ["src/API/Nocturne.API/Services/Alerts/AlertDeliveryService.cs:AlertDeliveryService.UnansweredAsync"] =
             "reads the instance of a named delivery through the relay or of its fallback, whose alert falls back whether or not it is a notice",
         ["src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs:SampleDataSeeder.SeedAlertsAsync"] =
             "purges every row of the seeded rules, notices included",
-        ["src/API/Nocturne.API/Services/SetupHub/AlertDeliveryCheck.cs:AlertDeliveryCheck.VerifiedAsync"] =
-            "reads test fires only (IsTest); a notice is never one",
         ["src/API/Nocturne.API/Services/SetupHub/AlertSetupService.cs:AlertSetupService.ConfirmReceivedAsync"] =
             "reads test fires only (IsTest); a notice is never one",
         ["src/API/Nocturne.API/Services/SetupHub/AlertSetupService.cs:AlertSetupService.StarterTests"] =

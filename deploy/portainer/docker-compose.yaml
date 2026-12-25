@@ -309,13 +309,14 @@ services:
       WATCHTOWER_POLL_INTERVAL: "${WATCHTOWER_POLL_INTERVAL}"
       WATCHTOWER_INCLUDE_STOPPED: "false"
       WATCHTOWER_REVIVE_STOPPED: "false"
+      WATCHTOWER_DISABLE_MEMORY_SWAPPINESS: "true"
       WATCHTOWER_HTTP_API_ENDPOINTS: "${WATCHTOWER_API_TOKEN:+history,config}"
       WATCHTOWER_HTTP_API_TOKEN: "${WATCHTOWER_API_TOKEN}"
       WATCHTOWER_LABEL_ENABLE: "true"
     volumes:
     - type: "bind"
       target: "/var/run/docker.sock"
-      source: "/var/run/docker.sock"
+      source: "${DOCKER_SOCKET_PATH:-/var/run/docker.sock}"
       read_only: false
     networks:
     - "aspire"
@@ -325,6 +326,8 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    security_opt:
+    - "label=disable"
     labels:
       com.centurylinklabs.watchtower.enable: "true"
 networks:

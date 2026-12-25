@@ -6,9 +6,11 @@ using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Controllers.V4.Treatments;
 
@@ -142,7 +144,7 @@ public class BolusController(
         CreatedAt = existing.CreatedAt,
         PumpRecordId = existing.PumpRecordId,
         DeviceId = existing.DeviceId,
-        AdditionalProperties = existing.AdditionalProperties,
+        AdditionalProperties = BolusUploadedFields.AfterEdit(existing, request.Duration),
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
