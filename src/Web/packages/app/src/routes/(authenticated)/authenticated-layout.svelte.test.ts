@@ -54,6 +54,7 @@ import type { ShellSession } from "#lib/utils/shell-session.js";
 import { AuthStore } from "#lib/stores/auth-store.svelte.js";
 import { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { keepSummaryFresh } from "#lib/stores/current-glucose-status.svelte.js";
+import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
 import ToolsLayout from "./tools/+layout.svelte";
 import { EngineHost } from "water-ui";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
@@ -80,6 +81,7 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     reportTimeZone: null,
     tenantless: true,
     dataSourceLabels: [],
+    regionEnergyUnits: null,
     isAuthenticated: true,
     hasAccount: true,
     isShareHost: false,
@@ -591,13 +593,10 @@ describe("authenticated layout", () => {
       expect(document.title).toBe("Nocturne - 110 → - (13m ago)");
     });
 
-    it.each([
-      ["there is no reading", []],
-      ["the newest reading has no value", [{ _id: "a", type: "sgv", mills: BASE, sgv: 0 }]],
-    ])("keeps the title of the page when %s", async (_name, entries) => {
+    it("keeps the title of the page when there is no reading", async () => {
       const store = await mountStore();
 
-      store.entries = entries;
+      store.entries = [];
       store.currentReadingLoaded = true;
       flushSync();
 
@@ -615,6 +614,43 @@ describe("authenticated layout", () => {
       expect(document.title).toBe("Nocturne - 45 → - (13m ago)");
     });
   });
+
+  it.each([
+    [GlucoseStatus.InRange, 110, "Nocturne - 110 →", false],
+    [GlucoseStatus.UrgentLow, 45, /VERY LOW - 45$/, true],
+  ])(
+    "takes a reading with status %s off the tab when a newest one without a value arrives",
+    async (status, sgv, shown, flashes) => {
+      const pageTitle = document.title;
+      const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+      try {
+        await render(AuthenticatedLayoutHarness, {
+          props: { data: layoutData({ tenantless: false, canViewRealtimeData: true }) },
+        });
+        await expect.element(page.getByText("page content")).toBeVisible();
+        const store = initialize.mock.contexts.at(-1) as RealtimeStore;
+        store.now = BASE;
+        store.firstReading = {
+          type: "sgv",
+          mills: BASE - 5 * 60_000,
+          sgv,
+          direction: "Flat",
+          served: { status },
+        };
+        flushSync();
+        expect(document.title).toMatch(shown);
+        expect(getTitleFaviconService().isFlashing).toBe(flashes);
+
+        store.entries = [{ _id: "a", type: "sgv", mills: BASE, sgv: 0, direction: "Flat" }];
+        store.currentReadingLoaded = true;
+
+        await expect.poll(() => document.title, { timeout: 8000 }).toMatch(/^Nocturne - --/);
+        expect(getTitleFaviconService().isFlashing).toBe(false);
+      } finally {
+        document.title = pageTitle;
+      }
+    }
+  );
 
   it("drops the summary of a document from the browser's cache", async () => {
     vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();

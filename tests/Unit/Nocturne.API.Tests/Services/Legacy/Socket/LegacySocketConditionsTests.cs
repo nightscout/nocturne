@@ -121,6 +121,7 @@ public class LegacySocketConditionsTests
     [InlineData("""{"collection":"treatments","data":{"created_at":1764759600000,"insulin":null}}""")]
     [InlineData("""{"collection":"treatments","data":{"created_at":8640000000000000}}""")]
     [InlineData("""{"collection":"food","data":{"name":{"en":"Toast"}}}""")]
+    [InlineData("""{"collection":"food","data":{"_id":null,"name":"Toast"}}""")]
     [InlineData("""{"collection":"devicestatus","data":[{"NSCLIENT_ID":12},{"_id":"5f"}]}""")]
     public void A_dbAdd_of_documents_with_scalar_dedup_fields_passes(string message)
     {

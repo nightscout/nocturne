@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "node:net";
 import type { Socket as ClientSocket } from "socket.io-client";
-import { signHandshakeTicket } from "./lib/handshake-ticket.js";
-import { connectClient, socketConnected } from "./test-stubs/socket-events.js";
+import { createHash } from "node:crypto";
+import { signHandshakeTicket, signOverviewTicket } from "./lib/handshake-ticket.js";
+import { connectClient, socketConnected, socketEvent } from "./test-stubs/socket-events.js";
 import type { BridgeInstance } from "./types.js";
 
 const hubs = vi.hoisted(() => {
@@ -68,6 +69,7 @@ vi.mock("@microsoft/signalr", () => {
 import { setupBridge } from "./setup.js";
 
 const SECRET = "test-instance-key-0123456789";
+const FRESH_ID = "0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b";
 const relay = { tenantRelay: true, categories: [], historyClamped: false };
 
 /** What the API answers: its active tenants, and the one it serves on the apex. */
@@ -209,6 +211,70 @@ describe("setupBridge tenant discovery", () => {
     expect(hubsFor("fresh.nocturne.run")[0].state).toBe("Connected");
   });
 
+  it("opens no relay for a tenant that is not active", async () => {
+    api.tenants = [
+      { id: "t1", slug: "rhys", isActive: true },
+      { id: "t2", slug: "closed", isActive: false },
+    ];
+    await start();
+
+    expect(hubs.built.map((h) => h.host)).toEqual(["rhys.nocturne.run"]);
+  });
+
+  it("asks for the tenant list as the service that holds the instance key, and for the tenant of the apex host", async () => {
+    await start();
+
+    const headersOf = (path: string) =>
+      vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith(path))?.[1]?.headers;
+    expect(headersOf("/api/v4/admin/tenants")).toEqual({
+      "X-Instance-Key": createHash("sha256").update(SECRET).digest("hex"),
+      "X-Instance-Service": "nocturne-bridge",
+    });
+    expect(headersOf("/api/v4/status")).toEqual({ "X-Forwarded-Host": "nocturne.run" });
+  });
+
+  it.each([
+    [
+      "a classic client of it authorizes",
+      async (port: number) => {
+        const client = connectClient(`http://127.0.0.1:${port}`, {
+          transports: ["websocket"],
+          reconnection: false,
+          extraHeaders: { "X-Forwarded-Host": "fresh.nocturne.run" },
+        });
+        clients.push(client);
+        await socketEvent(client, "connect_ack");
+        await client.emitWithAck("authorize", { secret: "sha1" });
+      },
+    ],
+    [
+      "a follower of it opens the overview",
+      async (port: number) => {
+        const client = connectClient(`http://127.0.0.1:${port}/overview`, {
+          transports: ["websocket"],
+          reconnection: false,
+          extraHeaders: { "X-Forwarded-Host": "nocturne.run" },
+          auth: {
+            token: signOverviewTicket(SECRET, "nocturne.run", {
+              subjectId: "0a5f2c1e-1111-4222-8333-444455556666",
+              tenantIds: [FRESH_ID],
+            }),
+          },
+        });
+        clients.push(client);
+        await socketConnected(client);
+      },
+    ],
+  ])("opens a relay for a tenant created after startup once %s", async (_case, arrive) => {
+    api.tenants = [{ id: "t1", slug: "rhys", isActive: true }];
+    const port = await start();
+    api.tenants.push({ id: FRESH_ID, slug: "fresh", isActive: true });
+
+    await arrive(port);
+
+    await vi.waitFor(() => expect(hubsFor("fresh.nocturne.run")).toHaveLength(1));
+  });
+
   it("pins each relay to the tenant id it was opened for", async () => {
     api.tenants = [{ id: "t1", slug: "rhys", isActive: true }];
     await start();
@@ -255,6 +321,16 @@ describe("setupBridge tenant discovery", () => {
     await vi.waitFor(() => expect(rhys.client.connected).toBe(false));
     expect(hubsFor("rhys.nocturne.run")).toHaveLength(1);
     expect(socketsOf("sam")).toHaveLength(1);
+  });
+
+  it("opens the relay of a tenant again after its connection drops", async () => {
+    api.tenants = [{ id: "t1", slug: "rhys", isActive: true }];
+    await start();
+
+    hubsFor("rhys.nocturne.run")[0].drop();
+
+    await vi.waitFor(() => expect(hubsFor("rhys.nocturne.run")).toHaveLength(2));
+    await vi.waitFor(() => expect(hubsFor("rhys.nocturne.run")[1].state).toBe("Connected"));
   });
 
   it("takes a reused slug's old sockets out of its rooms before its new relay opens", async () => {
