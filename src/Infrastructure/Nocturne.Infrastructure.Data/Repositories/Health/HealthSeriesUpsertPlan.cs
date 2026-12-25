@@ -220,10 +220,12 @@ internal static class HealthSeriesUpsertPlan
             if (named.Count == 0)
                 return rows;
 
-            var ids = named.Select(s => s.Id!).Distinct(StringComparer.Ordinal).ToList();
             var keys = named.Select(s => s.Entity.Id).Distinct().ToList();
-            rows.UnionWith(await set
-                .Where(e => (e.OriginalId != null && ids.Contains(e.OriginalId)) || keys.Contains(e.Id))
+            var ids = named.Select(s => s.Entity.OriginalId).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+            // OriginalId has no index in every series table, and only an ObjectId is ever stored there.
+            rows.UnionWith(await (ids.Count == 0
+                    ? set.Where(e => keys.Contains(e.Id))
+                    : set.Where(e => (e.OriginalId != null && ids.Contains(e.OriginalId)) || keys.Contains(e.Id)))
                 .ToListAsync(ct));
             return rows;
         }

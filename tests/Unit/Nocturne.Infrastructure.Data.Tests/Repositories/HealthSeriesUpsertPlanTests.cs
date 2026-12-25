@@ -6,8 +6,8 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// The row a heart rate or a step count with a sync key and an id writes, the same for the activity write and for
-/// the health series write.
+/// The row a record with a sync key and an id writes, the same for the activity write and for the write of each
+/// health series.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Repository")]
@@ -33,7 +33,7 @@ public class HealthSeriesUpsertPlanTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    public enum Writer { ActivityHeartRate, ActivityStepCount, HeartRate, StepCount }
+    public enum Writer { ActivityHeartRate, ActivityStepCount, HeartRate, StepCount, BodyWeight, FluidIntake }
 
     public enum State { Live, DeletedByUser, DeletedBySystem }
 
@@ -41,7 +41,22 @@ public class HealthSeriesUpsertPlanTests : IDisposable
 
     private sealed record Sent(string? Id, string? Sync, int Value);
 
-    private static bool IsHeartRate(Writer writer) => writer is Writer.ActivityHeartRate or Writer.HeartRate;
+    private static Type EntityOf(Writer writer) => writer switch
+    {
+        Writer.ActivityHeartRate or Writer.HeartRate => typeof(HeartRateEntity),
+        Writer.ActivityStepCount or Writer.StepCount => typeof(StepCountEntity),
+        Writer.BodyWeight => typeof(BodyWeightEntity),
+        _ => typeof(FluidIntakeEntity),
+    };
+
+    /// <summary>The positions the activity write reported as deleted by the user. A series write reports none.</summary>
+    private List<int> _refused = [];
+
+    private void ShouldHaveRefused(Writer writer, params int[] positions)
+    {
+        if (writer is Writer.ActivityHeartRate or Writer.ActivityStepCount)
+            _refused.Should().Equal(positions);
+    }
 
     /// <summary>Writes the records as <paramref name="writer"/> does and answers the values it reports as stored.</summary>
     private async Task<List<int>> WriteAsync(Writer writer, params Sent[] records)
@@ -50,15 +65,33 @@ public class HealthSeriesUpsertPlanTests : IDisposable
         var contexts = new TestNocturneDbContextFactory(db);
         HeartRate Heart(Sent s) => new()
         {
-            Id = s.Id, Timestamp = At, Bpm = s.Value, DataSource = s.Sync is null ? null : Source, SyncIdentifier = s.Sync,
+            Id = s.Id,
+            Timestamp = At,
+            Bpm = s.Value,
+            DataSource = s.Sync is null ? null : Source,
+            SyncIdentifier = s.Sync,
         };
         StepCount Steps(Sent s) => new()
         {
-            Id = s.Id, Timestamp = At, Metric = s.Value, DataSource = s.Sync is null ? null : Source, SyncIdentifier = s.Sync,
+            Id = s.Id,
+            Timestamp = At,
+            Metric = s.Value,
+            DataSource = s.Sync is null ? null : Source,
+            SyncIdentifier = s.Sync,
         };
 
         switch (writer)
         {
+            case Writer.BodyWeight:
+                return [.. (await new BodyWeightRepository(contexts, TimeProvider.System).UpsertAsync([.. records.Select(s => new BodyWeight
+                {
+                    Id = s.Id, Mills = At.ToMills(), WeightKg = s.Value, DataSource = s.Sync is null ? null : Source, SyncIdentifier = s.Sync,
+                })])).Select(r => (int)r.WeightKg)];
+            case Writer.FluidIntake:
+                return [.. (await new FluidIntakeRepository(contexts, TimeProvider.System).UpsertAsync([.. records.Select(s => new FluidIntake
+                {
+                    Id = s.Id, Timestamp = At, VolumeMl = s.Value, DataSource = s.Sync is null ? null : Source, SyncIdentifier = s.Sync,
+                })])).Select(r => (int)r.VolumeMl)];
             case Writer.HeartRate:
                 return [.. (await new HeartRateRepository(contexts, TimeProvider.System).UpsertAsync([.. records.Select(Heart)])).Select(r => r.Bpm)];
             case Writer.StepCount:
@@ -68,6 +101,7 @@ public class HealthSeriesUpsertPlanTests : IDisposable
         var written = await new ActivityRecordRepository(contexts, TimeProvider.System).WriteHealthSeriesAsync(
             writer == Writer.ActivityHeartRate ? [.. records.Select((r, i) => (i, Heart(r)))] : [],
             writer == Writer.ActivityStepCount ? [.. records.Select((r, i) => (i, Steps(r)))] : []);
+        _refused = [.. written.HeartRateWrites.DeletedByUser, .. written.StepCountWrites.DeletedByUser];
         return
         [
             .. Values(written.HeartRateWrites, r => r.Bpm),
@@ -83,9 +117,16 @@ public class HealthSeriesUpsertPlanTests : IDisposable
         await using var db = _db.CreateContext(_tenant);
         var key = id ?? Guid.CreateVersion7();
         var source = sync is null ? null : Source;
-        ISoftDeletable row = IsHeartRate(writer)
-            ? new HeartRateEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, Bpm = Stored, DataSource = source, SyncIdentifier = sync }
-            : new StepCountEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, Metric = Stored, DataSource = source, SyncIdentifier = sync };
+        ISoftDeletable row = writer switch
+        {
+            Writer.ActivityHeartRate or Writer.HeartRate =>
+                new HeartRateEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, Bpm = Stored, DataSource = source, SyncIdentifier = sync },
+            Writer.ActivityStepCount or Writer.StepCount =>
+                new StepCountEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, Metric = Stored, DataSource = source, SyncIdentifier = sync },
+            Writer.BodyWeight =>
+                new BodyWeightEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Mills = At.ToMills(), WeightKg = Stored, DataSource = source, SyncIdentifier = sync },
+            _ => new FluidIntakeEntity { Id = key, TenantId = _tenant, OriginalId = originalId, Timestamp = At, VolumeMl = Stored, DataSource = source, SyncIdentifier = sync },
+        };
         db.Add(row);
         if (state != State.Live)
         {
@@ -100,10 +141,13 @@ public class HealthSeriesUpsertPlanTests : IDisposable
     private async Task BlockAsync(Writer writer, string kind, string key)
     {
         await using var db = _db.CreateContext(_tenant);
-        var type = IsHeartRate(writer) ? typeof(HeartRateEntity) : typeof(StepCountEntity);
         db.RecreationBlocks.Add(new RecreationBlockEntity
         {
-            TenantId = _tenant, RecordTable = db.Model.FindEntityType(type)!.GetTableName()!, KeyKind = kind, Key = key, DeletedAt = At,
+            TenantId = _tenant,
+            RecordTable = db.Model.FindEntityType(EntityOf(writer))!.GetTableName()!,
+            KeyKind = kind,
+            Key = key,
+            DeletedAt = At,
         });
         await db.SaveChangesAsync();
     }
@@ -111,9 +155,16 @@ public class HealthSeriesUpsertPlanTests : IDisposable
     private async Task<List<(Guid Id, int Value, bool Live)>> RowsAsync(Writer writer)
     {
         await using var db = _db.CreateContext(_tenant);
-        return IsHeartRate(writer)
-            ? [.. (await db.HeartRates.IncludingDeleted().ToListAsync()).Select(r => (r.Id, r.Bpm, r.DeletedAt is null))]
-            : [.. (await db.StepCounts.IncludingDeleted().ToListAsync()).Select(r => (r.Id, r.Metric, r.DeletedAt is null))];
+        return writer switch
+        {
+            Writer.ActivityHeartRate or Writer.HeartRate =>
+                [.. (await db.HeartRates.IncludingDeleted().ToListAsync()).Select(r => (r.Id, r.Bpm, r.DeletedAt is null))],
+            Writer.ActivityStepCount or Writer.StepCount =>
+                [.. (await db.StepCounts.IncludingDeleted().ToListAsync()).Select(r => (r.Id, r.Metric, r.DeletedAt is null))],
+            Writer.BodyWeight =>
+                [.. (await db.BodyWeights.IncludingDeleted().ToListAsync()).Select(r => (r.Id, (int)r.WeightKg, r.DeletedAt is null))],
+            _ => [.. (await db.FluidIntakes.IncludingDeleted().ToListAsync()).Select(r => (r.Id, (int)r.VolumeMl, r.DeletedAt is null))],
+        };
     }
 
     [Theory]
@@ -150,6 +201,7 @@ public class HealthSeriesUpsertPlanTests : IDisposable
         await StoreAsync(writer, State.Live, originalId: OtherId);
 
         (await WriteAsync(writer, new Sent(Id, Sync, 90), new Sent(OtherId, OtherSync, 91))).Should().BeEmpty();
+        ShouldHaveRefused(writer, 0, 1);
 
         (await RowsAsync(writer)).Should().HaveCount(4).And.OnlyContain(r => r.Value == Stored);
     }
@@ -181,6 +233,7 @@ public class HealthSeriesUpsertPlanTests : IDisposable
             await StoreAsync(writer, State.Live, sync: Sync);
 
         (await WriteAsync(writer, new Sent(Id, Sync, 90))).Should().BeEmpty();
+        ShouldHaveRefused(writer, 0);
 
         (await RowsAsync(writer)).Should().ContainSingle().Which.Value.Should().Be(Stored);
     }

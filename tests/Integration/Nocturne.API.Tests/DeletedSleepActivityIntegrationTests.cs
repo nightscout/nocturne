@@ -73,7 +73,10 @@ public class DeletedSleepActivityIntegrationTests(ApiIntegrationTestFixture fixt
     private Task<HttpResponseMessage> PutAsync(string id, string type) =>
         AuthenticatedClient.PutAsJsonAsync("/api/v1/activity", new
         {
-            _id = id, type, duration = 45, created_at = DateTime.UtcNow.AddHours(-2).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            _id = id,
+            type,
+            duration = 45,
+            created_at = DateTime.UtcNow.AddHours(-2).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
         });
 
     private async Task DeletedNightAsync(string source, bool purged)
@@ -83,8 +86,15 @@ public class DeletedSleepActivityIntegrationTests(ApiIntegrationTestFixture fixt
         {
             var session = new SleepSessionEntity
             {
-                Id = RowId, TenantId = Fixture.TenantId, OriginalId = OriginalId, Source = source, Type = "Overnight",
-                DetectionMethod = "Auto", StartTime = at, EndTime = at.AddHours(8), DeletedAt = at.AddDays(1),
+                Id = RowId,
+                TenantId = Fixture.TenantId,
+                OriginalId = OriginalId,
+                Source = source,
+                Type = "Overnight",
+                DetectionMethod = "Auto",
+                StartTime = at,
+                EndTime = at.AddHours(8),
+                DeletedAt = at.AddDays(1),
             };
             db.Add(session);
             db.Entry(session).Property("DeletedByUser").CurrentValue = true;
