@@ -2797,7 +2797,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   rule in evaluation order; and, on request, every evaluation instant with each rule evaluated
   there: its `met` (with `unknown` beside it when unknown) and `firing`, whether an excursion is
   open after it, or `skipped` on a tick. The backend's API keeps `fired`, `suppressed_by_dnd`,
-  `superseded` and `auto_resolved`, so it reports one fire per excursion.
+  `superseded` and `auto_resolved`, so it reports one fire per excursion. It also gives the
+  instants each rule was evaluated at (`EvaluationsByRule`), without which a reader of the leaf log
+  would take a `sustained` for true in a gap where nothing evaluated it.
 
 **Host side** (`AlertReplayService`; out of the driver's scope):
 

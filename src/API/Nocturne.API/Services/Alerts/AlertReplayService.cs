@@ -214,7 +214,8 @@ internal sealed class AlertReplayService(
             captureFacts: true, ct);
 
         var run = await replayEngine.ReplayAsync(
-            new AlertReplayInput(rules, series.Ticks, Until: windowEnd, UndeliveredRuleIds: await UndeliveredAsync(rules, ct)), ct);
+            new AlertReplayInput(
+                rules, series.Ticks, IncludeTicks: true, Until: windowEnd, UndeliveredRuleIds: await UndeliveredAsync(rules, ct)), ct);
 
         var byId = rules.ToDictionary(r => r.Id);
         var events = run.Events
@@ -240,6 +241,10 @@ internal sealed class AlertReplayService(
         return new AlertReplayResult(windowStart, windowEnd, events)
         {
             LeafTransitionsByRule = run.LeafTransitions.ToDictionary(l => l.RuleId, l => l.Leaves),
+            EvaluationsByRule = run.Ticks!
+                .SelectMany(t => t.Rules.Where(r => !r.Skipped).Select(r => (r.RuleId, At: new DateTimeOffset(t.At).ToUnixTimeMilliseconds())))
+                .GroupBy(e => e.RuleId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<long>)g.Select(e => e.At).ToList()),
             FactTimelines = factTimelines,
         };
     }

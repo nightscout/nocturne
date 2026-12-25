@@ -39,7 +39,7 @@ public interface IRelayNoticeOutbox
 
     /// <summary>
     /// Ends the outage: what was still owed of it is dropped, and with <paramref name="restored"/> each
-    /// channel that was told is told that the relay sends again.
+    /// channel that was told, or may have been, is told that the relay sends again.
     /// </summary>
     Task EndedAsync(bool restored, CancellationToken ct);
 
@@ -91,7 +91,6 @@ internal sealed class RelayNoticeOutbox(
     }
 
     public Task EndedAsync(bool restored, CancellationToken ct) =>
-        // A chat message the bot has yet to report was handed over, so the people in it may have read it.
         // A message of an earlier call that says so already stays.
         ReplaceAsync(
             standing => restored && standing.All(d => d.Kind != RelayNoticeKind.RelayStopped)
@@ -100,7 +99,7 @@ internal sealed class RelayNoticeOutbox(
                 [
                     .. standing
                         .Where(d => restored && d.Kind == RelayNoticeKind.RelayStopped
-                                    && (d.Status == "delivered" || (d.Status == "pending" && d.NextTryAt is null)))
+                                    && (d.Status == "delivered" || d.HandedOverAt is not null))
                         .Select(d => Row(RelayNoticeKind.RelayRestored, d.OutageAt, d.Since, cause: null, d.ChannelType, d.Destination)),
                 ], ct);
 
@@ -291,6 +290,8 @@ internal sealed class RelayNoticeOutbox(
         var row = await ChangeAsync(deliveryId, d => d.Status == "pending" && d.NextTryAt is null, d =>
         {
             var again = d.ChannelType == ChannelType.Webhook ? ChatSendFailure.NotSent : failure;
+            if (again != ChatSendFailure.Unknown)
+                d.HandedOverAt = null;
             d.LastError = ColumnText.Fit(error, ColumnLengths.AlertDelivery.LastError);
             d.NextTryAt = d.Attempts < MaxAttempts
                 ? ChatRetry.NextAt(again, AlertRuleSeverity.Warning, d.Attempts, Now)

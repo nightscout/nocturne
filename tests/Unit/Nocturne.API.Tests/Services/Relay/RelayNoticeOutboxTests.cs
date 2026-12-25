@@ -181,6 +181,43 @@ public class RelayNoticeOutboxTests
         (await RowsAsync()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(ChatSendFailure.Unknown, true)]
+    [InlineData(ChatSendFailure.Refused, false)]
+    [InlineData(ChatSendFailure.NotSent, false)]
+    public async Task The_end_of_an_outage_tells_a_chat_whose_first_message_may_have_arrived(ChatSendFailure failure, bool told)
+    {
+        _channels = [Channel(ChannelType.ResendEmail, Email)];
+        await StopAsync();
+        await Outbox().MarkFailedAsync((await RowsAsync()).Single().Id, "no answer", failure, CancellationToken.None);
+        _bot.Received.Clear();
+
+        await Outbox().EndedAsync(restored: true, CancellationToken.None);
+
+        _bot.Received.Select(r => r.Body.GetProperty("kind").GetString())
+            .Should().Equal(told ? ["relay_restored"] : Array.Empty<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_end_of_an_outage_tells_a_chat_whose_first_message_was_never_reported(bool givenUp)
+    {
+        _channels = [Channel(ChannelType.ResendEmail, Email)];
+        await StopAsync();
+        _bot.Received.Clear();
+        if (givenUp)
+        {
+            _time.Advance(ChatBotProvider.ReportBound + TimeSpan.FromSeconds(1));
+            await Outbox().SendDueAsync(CancellationToken.None);
+            (await RowsAsync()).Single().Status.Should().Be("failed");
+        }
+
+        await Outbox().EndedAsync(restored: true, CancellationToken.None);
+
+        _bot.Received.Should().ContainSingle().Which.Body.GetProperty("kind").GetString().Should().Be("relay_restored");
+    }
+
     [Fact]
     public async Task The_same_outage_queued_again_sends_nothing_more()
     {

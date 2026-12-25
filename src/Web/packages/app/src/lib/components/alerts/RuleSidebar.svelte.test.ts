@@ -59,7 +59,7 @@ describe("RuleSidebar", () => {
         },
         { leafId: 1, points: [{ atMs: 0, value: false }] },
       ],
-    });
+    }, {});
 
     await render(RuleSidebar, {
       rules: [rule],
@@ -92,7 +92,7 @@ describe("RuleSidebar", () => {
         { leafId: 0, points: [{ atMs: 0, value: true }] },
         { leafId: 1, points: [{ atMs: 0, value: false }] },
       ],
-    });
+    }, {});
     await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
@@ -116,7 +116,7 @@ describe("RuleSidebar", () => {
         { leafId: 0, points: [{ atMs: 0, value: true }] },
         { leafId: 1, points: [{ atMs: 0, value: true }] },
       ],
-    });
+    }, {});
     await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
@@ -137,7 +137,7 @@ describe("RuleSidebar", () => {
     const ids = assignLeafIds(tree);
     const log = new LeafTransitionLog({
       R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
-    });
+    }, {});
     await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
@@ -175,7 +175,7 @@ describe("RuleSidebar", () => {
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
       leafLog: new LeafTransitionLog({
         R1: leaves.map((points, leafId) => ({ leafId, points })),
-      }),
+      }, { R1: Array.from({ length: minutes + 1 }, (_, minute) => minute * MINUTE) }),
       currentTimeMs: minutes * MINUTE,
       disabledRuleIds: new Set<string>(),
       availableRules: [],
@@ -255,7 +255,7 @@ describe("RuleSidebar", () => {
         ["R1", assignLeafIds(otherTree)],
         ["R2", assignLeafIds(editingTree)],
       ]),
-      leafLog: new LeafTransitionLog({}),
+      leafLog: new LeafTransitionLog({}, {}),
       currentTimeMs: 100,
       disabledRuleIds: new Set<string>(),
       availableRules: [],
@@ -280,7 +280,7 @@ describe("RuleSidebar", () => {
       rules: [makeRule("R1", "Saved one", tree)],
       treeByRule: new Map([["R1", tree]]),
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
-      leafLog: new LeafTransitionLog({}),
+      leafLog: new LeafTransitionLog({}, {}),
       currentTimeMs: 100,
       disabledRuleIds: new Set<string>(),
       availableRules: [],

@@ -8,6 +8,7 @@ import {
   AlertDeliveryHandler,
   errorMessage,
   fitFailureError,
+  reportOutcome,
   unsentFailureOf,
   type BotOptions,
   type RelayChatConnection,
@@ -295,14 +296,15 @@ function dispatch(
       await send(new AlertDeliveryHandler(bot, api), onOutcome);
     } catch (err) {
       console.error(`[bot] delivery ${event.deliveryId} failed before it was sent:`, err);
-      try {
-        await api.alerts.markFailed(event.deliveryId, {
+      const report: OutcomeReport = () =>
+        api.alerts.markFailed(event.deliveryId, {
           error: fitFailureError(errorMessage(err)),
           failure: unsentFailureOf(err),
         });
-      } catch (reportErr) {
-        console.error(`[bot] could not record delivery ${event.deliveryId} as failed:`, reportErr);
-      }
+      onOutcome(report);
+      await reportOutcome(report).catch((reportErr: unknown) =>
+        console.error(`[bot] could not record delivery ${event.deliveryId} as failed:`, reportErr)
+      );
     }
   });
 }

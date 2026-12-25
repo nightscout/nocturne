@@ -67,15 +67,18 @@ function truthAt(steps: TruthSteps, atMs: number): Truth {
 }
 
 /**
- * The replay endpoint's sparse transition log by rule and leaf. Points are first-state-then-flip
- * encoded, unknown included.
+ * What the replay endpoint says of each rule: when it was evaluated, and the sparse transition log
+ * of its leaves, whose points are first-state-then-flip encoded, unknown included.
  */
 export class LeafTransitionLog {
   private readonly byRuleLeaf = new Map<string, Map<number, TruthSteps>>();
   /** The first instant any rule was evaluated at. */
   readonly startMs: number = Number.POSITIVE_INFINITY;
 
-  constructor(byRule: Record<string, ApiLeafTransitionLog[] | undefined>) {
+  constructor(
+    byRule: Record<string, ApiLeafTransitionLog[] | undefined>,
+    private readonly evaluationsByRule: Record<string, number[] | undefined>
+  ) {
     for (const [ruleId, logs] of Object.entries(byRule)) {
       const perLeaf = new Map<number, TruthSteps>();
       for (const log of logs ?? []) {
@@ -96,6 +99,11 @@ export class LeafTransitionLog {
   /** The leaf's truth as of `atMs`; unknown as well for a leaf the log does not hold. */
   valueAt(ruleId: string, leafId: number, atMs: number): Truth {
     return truthAt(this.stepsFor(ruleId, leafId) ?? [], atMs);
+  }
+
+  /** The instants the rule was evaluated at, ascending. */
+  evaluationsOf(ruleId: string): readonly number[] {
+    return this.evaluationsByRule[ruleId] ?? [];
   }
 
   /** `undefined` when the replay did not evaluate the leaf. */
@@ -125,9 +133,8 @@ export interface RuleTruthsOptions {
  * included, by the rules of docs/alerts/engine-semantics.md §2.4 and §3. The replay sends the truth
  * of each leaf only, and always of all the rules, so a rule switched off here is left out here.
  *
- * The replay does not say when it evaluated a rule, only when a leaf changed. So "for at least" is
- * true from the exact end of its time, also in a gap between readings, where the engine evaluates
- * no rule that reads only glucose and opens no alert.
+ * "For at least" becomes true at the first evaluation after its time is over, not between two: in a
+ * gap between readings the engine does not evaluate a rule that reads only glucose.
  */
 export class RuleTruths {
   private readonly byNode = new Map<ConditionNode, TruthSteps>();
@@ -175,7 +182,11 @@ export class RuleTruths {
           truth: truth === undefined ? undefined : !truth,
         }));
       case "sustained":
-        return heldFor(children[0] ?? [], node.sustained?.minutes ?? 0);
+        return heldFor(
+          children[0] ?? [],
+          node.sustained?.minutes ?? 0,
+          this.options.log.evaluationsOf(ruleId)
+        );
       default:
         return this.ofLeaf(node, ruleId);
     }
@@ -194,7 +205,11 @@ export class RuleTruths {
         : this.readsDisabledRule(target);
     return logged && !switchedOff
       ? logged
-      : this.ofAlertState(target, node.alert_state?.state, node.alert_state?.for_minutes ?? 0);
+      : heldFor(
+          this.ofAlertState(target, node.alert_state?.state),
+          node.alert_state?.for_minutes ?? 0,
+          this.options.log.evaluationsOf(ruleId)
+        );
   }
 
   /** Whether the rule, or one it reads through `alert_state`, is switched off. */
@@ -214,7 +229,7 @@ export class RuleTruths {
    * Whether another alert is open, from its conditions alone: its hysteresis and auto-resolve are
    * not known here. A replayed alert is never acknowledged (§8).
    */
-  private ofAlertState(ruleId: string, state: string | undefined, forMinutes: number): TruthSteps {
+  private ofAlertState(ruleId: string, state: string | undefined): TruthSteps {
     const rule = this.ruleById.get(ruleId);
     // No alert is a state of its own, not a missing fact.
     const none: TruthSteps = [{ atMs: this.options.log.startMs, truth: false }];
@@ -226,7 +241,7 @@ export class RuleTruths {
       else if (rule.onUnknown === "not_met") open = false;
       return { atMs, truth: open };
     });
-    return heldFor([...none, ...steps], forMinutes);
+    return [...none, ...steps];
   }
 }
 
@@ -247,10 +262,10 @@ function ofGroup(children: readonly TruthSteps[], any: boolean): TruthSteps {
 }
 
 /**
- * True once `steps` has been true for `minutes`. An unknown stretch is unknown and does not end the
- * run; only false does.
+ * True from the first of `evaluations` at which `steps` has been true for `minutes`. An unknown
+ * stretch is unknown and does not end the run; only false does.
  */
-function heldFor(steps: TruthSteps, minutes: number): TruthSteps {
+function heldFor(steps: TruthSteps, minutes: number, evaluations: readonly number[]): TruthSteps {
   const held: TruthStep[] = [];
   let since: number | undefined;
   for (const [i, { atMs, truth }] of steps.entries()) {
@@ -267,7 +282,8 @@ function heldFor(steps: TruthSteps, minutes: number): TruthSteps {
     }
     held.push({ atMs, truth: false });
     const next = steps[i + 1]?.atMs ?? Number.POSITIVE_INFINITY;
-    if (fullAt < next) held.push({ atMs: fullAt, truth: true });
+    const reached = evaluations.find((at) => at >= fullAt);
+    if (reached !== undefined && reached < next) held.push({ atMs: reached, truth: true });
   }
   return held;
 }
