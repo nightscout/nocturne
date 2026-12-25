@@ -630,6 +630,42 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         sink.Created.Should().ContainSingle().Which.Sgv.Should().Be(110);
     }
 
+    /// <summary>
+    /// The app's reading was shown already. The connector's copy outranks it until it is linked, and the link shows it
+    /// again, which is nothing new to a client.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AReadingThatWasShownBeforeItsCopyCame_IsNotBroadcastAgain(bool bulk, bool besideAnother)
+    {
+        var tenant = await SeedTenantAsync();
+        var sink = new CapturingSink();
+        var changes = new CapturingChanges();
+        await using var scope = Scope(tenant);
+        var dexcom = await Devices(scope).CreateAsync(Cgm(rank: 1), WriteOrigin.Live);
+        var at = Bucket(DateTime.UtcNow.AddMinutes(-30));
+        var repository = Repository(scope, sink, changes);
+        var relayed = await repository.CreateAsync(Model(at, "xdrip", "phone", 110), WriteOrigin.Live);
+        if (besideAnother)
+            await repository.CreateAsync(Model(at.AddMinutes(2), "zz-app", "phone", 180), WriteOrigin.Live);
+        (await ShownAsync(tenant)).Should().Equal(relayed.Id);
+        sink.Created.Clear();
+        changes.Batches.Clear();
+
+        var own = Model(at.AddSeconds(5), "dexcom-connector", "share", 110, dexcom.Id);
+        if (bulk)
+            await repository.BulkCreateAsync([own], WriteOrigin.Live);
+        else
+            await repository.CreateAsync(own, WriteOrigin.Live);
+
+        (await ShownAsync(tenant)).Should().Equal(relayed.Id);
+        sink.Created.Should().BeEmpty();
+        changes.Created.Should().NotContain(relayed.Id);
+    }
+
     /// <summary>The same through the history walk, which settles the buckets stored before a copy counted for its group.</summary>
     [Fact]
     public async Task TheHistoryWalkCountsTheCgmOfAHiddenCopy()

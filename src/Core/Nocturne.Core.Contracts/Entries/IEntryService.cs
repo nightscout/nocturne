@@ -41,8 +41,8 @@ public interface IEntryService
 
     /// <summary>
     /// Gives each of the uploaded <paramref name="entries"/> whose id is the ObjectId a stored text id is served as that
-    /// stored id. The writes settle those with <c>isValid: false</c> themselves; a caller that looks an upload up by its
-    /// id settles it first. A v1 upload matches the others by their time.
+    /// stored id. A client's upload is settled before it is looked up or created. <see cref="UpsertUploadAsync"/> settles
+    /// those with <c>isValid: false</c> itself and matches the others by their time.
     /// </summary>
     Task SettleServedIdsAsync(IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default);
 

@@ -66,10 +66,10 @@ internal static class GlucoseStreamFlags
     /// <summary>Rows the history walk reads per page.</summary>
     internal const int HistoryPageSize = 10_000;
 
-    /// <summary>The readings a recompute made canonical and the number of flags it changed.</summary>
-    internal readonly record struct Flipped(int Changed, IReadOnlyList<Guid> Promoted)
+    /// <summary>The readings a recompute made canonical and secondary, and the number of flags it changed.</summary>
+    internal readonly record struct Flipped(int Changed, IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Demoted)
     {
-        public static Flipped None { get; } = new(0, []);
+        public static Flipped None { get; } = new(0, [], []);
     }
 
     /// <summary>Ids one flag statement writes.</summary>
@@ -446,6 +446,7 @@ internal static class GlucoseStreamFlags
     {
         var written = 0;
         List<Guid> promoted = [];
+        List<Guid> demoted = [];
         foreach (var rows in differing.GroupBy(r => !r.IsSecondaryStream))
         {
             var secondary = rows.Key;
@@ -473,10 +474,9 @@ internal static class GlucoseStreamFlags
                 }
             }
 
-            if (!secondary)
-                promoted.AddRange(ids);
+            (secondary ? demoted : promoted).AddRange(ids);
         }
-        return new Flipped(written, promoted);
+        return new Flipped(written, promoted, demoted);
     }
 
     /// <summary>The bucket runs covering <paramref name="buckets"/>, as half-open time ranges.</summary>

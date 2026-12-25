@@ -591,7 +591,7 @@ public class StoredLegacySocketCollectionsTests
         entries.Setup(e => e.GetEntryByUploadedIdAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Entry { Id = id, Type = "sgv" });
 
-        var added = await new EntrySocketCollection(entries.Object, Mock.Of<IDocumentProcessingService>())
+        var added = await new EntrySocketCollection(entries.Object, FoodProcessing)
             .AddAsync(new JsonObject { ["_id"] = id, ["type"] = "sgv" }, CancellationToken.None);
 
         added.Should().BeEmpty();

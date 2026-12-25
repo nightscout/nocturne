@@ -108,12 +108,6 @@ internal class EntryService : IEntryService
     public Task SettleServedIdsAsync(IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default) =>
         _decomposer.SettleServedIdsAsync(entries, cancellationToken);
 
-    /// <summary>An entry that deletes names its reading only by its id, never by its time.</summary>
-    private Task SettleDeletingIdsAsync(IReadOnlyList<Entry> entries, CancellationToken ct) =>
-        entries.Any(e => e.IsValid == false)
-            ? _decomposer.SettleServedIdsAsync(entries.Where(e => e.IsValid == false), ct)
-            : Task.CompletedTask;
-
     /// <inheritdoc />
     public async Task<Entry?> CheckForDuplicateEntryAsync(
         string? device,
@@ -132,7 +126,8 @@ internal class EntryService : IEntryService
     {
         var futureDated = FutureDated(processed, uploader).ToDictionary(r => r.Index);
         _processing.PurifyDocuments(processed);
-        await SettleDeletingIdsAsync(processed, cancellationToken);
+        // An entry that deletes names its reading only by its id, never by its time.
+        await _decomposer.SettleServedIdsAsync(processed.Where(e => e.IsValid == false), cancellationToken);
         var refused = new List<BulkWriteRejection<Entry>>();
 
         var probes = processed
@@ -299,8 +294,6 @@ internal class EntryService : IEntryService
     {
         var entryList = entries.ToList();
         var (accepted, refused) = await RefuseAsync(entryList);
-        if (origin == WriteOrigin.Live)
-            await SettleDeletingIdsAsync(accepted, cancellationToken);
 
         var written = await WriteEntriesAsync(accepted, origin, cancellationToken);
         if (refused.Count == 0 && written.Rejected.Count == 0)

@@ -2343,7 +2343,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// writes is dropped after its records are stored (<see cref="DropAbsentAsync"/>), in at most two
     /// transactions for the batch. A legacy id the batch sends
     /// more than once is written as its last version that writes anything, or, when that one is refused, as the
-    /// one before it, also where the refused one was stored in part.
+    /// one before it, also where the refused one was stored in part. That earlier version is written after the rest of
+    /// the batch.
     /// </remarks>
     public Task<TreatmentDecomposition> DecomposeBatchAsync(
         IReadOnlyList<Treatment> treatments, WriteOrigin origin, CancellationToken ct = default,
@@ -2379,6 +2380,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (refused.Count == 0)
             return result;
 
+        foreach (var index in refused.SelectMany(r => r.Earlier))
+            treatments[index].IsValid = sentValidity[index];
+
         if (earlierPasses == 0)
         {
             foreach (var (last, versions) in refused)
@@ -2391,8 +2395,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         List<int> indices = [.. refused.SelectMany(r => r.Earlier).Order()];
-        foreach (var index in indices)
-            treatments[index].IsValid = sentValidity[index];
         var earlier = new TreatmentDecomposition();
         var completed = false;
         try

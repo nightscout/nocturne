@@ -602,23 +602,25 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await db.Set<TempBasalEntity>().CountAsync()).Should().Be(0);
     }
 
-    [Fact]
-    public async Task Many_refused_versions_of_a_dose_are_each_answered_as_refused()
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public async Task A_dose_before_many_refused_versions_is_stored_or_answered_as_refused(int refused, bool stored)
     {
-        var versions = Enumerable.Range(1, 12).Select(i => (JsonNode)new JsonObject
+        var versions = Enumerable.Range(0, refused + 1).Select(i => (JsonNode)new JsonObject
         {
             ["_id"] = "65f0000000000000000000e4",
             ["eventType"] = "Correction Bolus",
             ["created_at"] = At(20),
-            ["insulin"] = i,
-            ["data_source"] = Long('s', 400),
+            ["insulin"] = i + 1,
+            ["data_source"] = i == 0 ? "test" : Long('s', 400),
         }).ToArray();
 
         var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(versions));
 
-        JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray()
-            .Should().HaveCount(12).And.OnlyContain(t => t!["nocturneError"] != null);
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray().Select(t => t!["nocturneError"] is null)
+            .Should().Equal([stored, .. Enumerable.Repeat(false, refused)]);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        (await db.Set<BolusEntity>().CountAsync()).Should().Be(0);
+        (await db.Set<BolusEntity>().Select(b => b.Insulin).ToListAsync()).Should().Equal(stored ? [1] : Array.Empty<double>());
     }
 }
