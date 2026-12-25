@@ -183,6 +183,10 @@ internal class TreatmentReadService : ITreatmentStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default) =>
+        [.. await _projection.GetProjectedTreatmentsAtAsync(instants, ct)];
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> GetModifiedSinceAsync(
         long lastModifiedMills, int limit, CancellationToken ct = default)
     {

@@ -501,7 +501,7 @@ public class TreatmentServiceTests
         const long at = 1_790_000_000_000;
         var wholeMeal = new Treatment { Id = "whole", EventType = "Meal Bolus", Mills = at, Carbs = 30, Insulin = 2 };
         var splitBolus = new Treatment { Id = "split", EventType = "Meal Bolus", Mills = at, Insulin = 2 };
-        _mockStore.Setup(x => x.GetByRangeAsync(at, at, It.IsAny<CancellationToken>()))
+        _mockStore.Setup(x => x.GetAtAsync(It.Is<IReadOnlyCollection<long>>(i => i.Single() == at), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Treatment> { wholeMeal, splitBolus });
         var resend = new Treatment
         {
