@@ -157,7 +157,7 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
         replaced.SecretsJson.Should().Be("""{"password":"p"}""");
         replaced.ConfigurationJson.Should().Be(stored.ConfigurationJson);
         replaced.ModifiedBy.Should().Be("sync");
-        replaced.LastModified.Should().Be(stored.LastModified.AddHours(1));
+        replaced.LastModified.Should().Be(Now.AddHours(1));
     }
 
     [Fact]
@@ -181,7 +181,9 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
         {
             db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _tenant, ConnectorName = "dexcom",
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenant,
+                ConnectorName = "dexcom",
                 ConfigurationJson = """{"Enabled":true,"region":"us"}""",
             });
             db.SaveChanges();
