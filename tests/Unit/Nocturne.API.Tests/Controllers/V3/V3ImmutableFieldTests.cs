@@ -506,6 +506,7 @@ public class V3ImmutableFieldTests
             ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
         };
         _deviceStatuses.Setup(s => s.GetDeviceStatusByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _deviceStatuses.Setup(s => s.GetDeviceStatusByUploadedIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         return WithRequest(new DeviceStatusController(
