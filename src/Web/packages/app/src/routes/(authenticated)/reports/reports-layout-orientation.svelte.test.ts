@@ -46,7 +46,7 @@ describe("the sheet a report prints on", () => {
 });
 
 describe("the note that the report is loading for print", () => {
-  it("shows while a slow report reads what it prints, and goes when the dialog opens", async () => {
+  it("shows while a slow report reads what it prints, and goes once it has printed", async () => {
     vi.spyOn(window, "print").mockImplementation(() => {});
     const loading = vi.spyOn(toast, "loading").mockReturnValue(7);
     const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(7);

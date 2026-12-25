@@ -14,8 +14,8 @@
     setReportPrintPreparation,
   } from "#lib/components/reports/print/report-print.svelte.js";
   import {
+    printsAsWeeks,
     readPrintedWeeks,
-    weeksOf,
     type PrintedWeek,
   } from "#lib/components/reports/readings/printed-weeks.js";
   import { endOfDay, startOfDay } from "#lib/utils/date-range.js";
@@ -55,7 +55,7 @@
 
   let readWeeks = $state.raw<PrintedWeek[]>([]);
   const printsWeeks = $derived(
-    weeksOf({ from: reportsParams.fromDay, to: reportsParams.toDay }).length > 1
+    printsAsWeeks({ from: reportsParams.fromDay, to: reportsParams.toDay })
   );
   $effect(() => {
     if (!printContext?.printing) readWeeks = [];

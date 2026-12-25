@@ -1,9 +1,10 @@
+import type { RemoteQuery } from "$app/server";
 import { getChartData } from "#lib/api/chart-data.remote.js";
 import { fresh } from "#lib/api/fresh-query.js";
 import { getReportRange } from "#lib/api/reports.remote.js";
 import { chartWindow } from "#lib/components/dashboard/glucose-chart/engine/chart-window.js";
 import type { ChartRead } from "#lib/utils/chart-read.js";
-import { daysBetween, type DayRangeStrings } from "#lib/utils/date-range.js";
+import { dayCount, daysBetween, type DayRangeStrings } from "#lib/utils/date-range.js";
 
 const DAYS_PER_CHART = 7;
 
@@ -14,6 +15,14 @@ export interface PrintedWeek {
   chart: ChartRead;
 }
 
+/**
+ * Whether `range` prints as more than one chart. Counted, not walked: the range comes from the
+ * address, and the page asks before the server has refused one that is too long.
+ */
+export function printsAsWeeks(range: DayRangeStrings): boolean {
+  return dayCount(range.from, range.to) > DAYS_PER_CHART;
+}
+
 /** `range` in runs of seven days from its first day. The last run holds the days that are left. */
 export function weeksOf(range: DayRangeStrings): DayRangeStrings[] {
   const days = daysBetween(range.from, range.to);
@@ -21,6 +30,15 @@ export function weeksOf(range: DayRangeStrings): DayRangeStrings[] {
     const run = days.slice(week * DAYS_PER_CHART, (week + 1) * DAYS_PER_CHART);
     return { from: run[0], to: run[run.length - 1] };
   });
+}
+
+/** What the page's query holds, asked again when that is a failure, which it would hold for good. */
+async function heldOrFresh<T>(query: RemoteQuery<T>): Promise<T> {
+  try {
+    return await query;
+  } catch {
+    return fresh(query);
+  }
 }
 
 const windowOf = ({ startDate, endDate }: { startDate: string; endDate: string }) =>
@@ -36,7 +54,7 @@ export async function readPrintedWeeks(
   range: DayRangeStrings,
   isCurrent: () => boolean
 ): Promise<PrintedWeek[] | null> {
-  await getChartData(windowOf(await getReportRange(range)));
+  await heldOrFresh(getChartData(windowOf(await heldOrFresh(getReportRange(range)))));
   if (!isCurrent()) return null;
 
   const runs = weeksOf(range);

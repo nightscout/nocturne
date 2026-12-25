@@ -6,6 +6,7 @@ const asked = vi.hoisted(() => ({
   ranges: [] as unknown[],
   charts: [] as { startTime: number; endTime: number }[],
   refused: false,
+  failsUntilRefresh: false,
 }));
 /** Its clocks go forward on 8 March 2026. */
 const ZONE = "America/New_York";
@@ -22,17 +23,26 @@ vi.mock("#lib/api/reports.remote.js", () => ({
 vi.mock("#lib/api/chart-data.remote.js", () => ({
   getChartData: (window: { startTime: number; endTime: number }) => {
     asked.charts.push(window);
+    if (asked.failsUntilRefresh) {
+      const answer = () =>
+        asked.failsUntilRefresh ? Promise.reject(new Error("Timed out")) : Promise.resolve("read");
+      return {
+        refresh: async () => void (asked.failsUntilRefresh = false),
+        then: (...on: Parameters<Promise<string>["then"]>) => answer().then(...on),
+      };
+    }
     if (asked.refused) return remoteQueryError(new Error("Too long"));
     return remoteQuery(() => `chart from ${new Date(window.startTime).toISOString()}`);
   },
 }));
 
-import { readPrintedWeeks, weeksOf } from "./printed-weeks";
+import { printsAsWeeks, readPrintedWeeks, weeksOf } from "./printed-weeks";
 
 beforeEach(() => {
   asked.ranges = [];
   asked.charts = [];
   asked.refused = false;
+  asked.failsUntilRefresh = false;
 });
 
 describe("weeksOf", () => {
@@ -53,6 +63,21 @@ describe("weeksOf", () => {
       { from: "2026-02-27", to: "2026-03-05" },
       { from: "2026-03-06", to: "2026-03-07" },
     ]);
+  });
+});
+
+describe("printsAsWeeks", () => {
+  it.each([
+    ["2026-01-07", false],
+    ["2026-01-08", true],
+  ])("of 1 January to %s is %s", (to, expected) => {
+    expect(printsAsWeeks({ from: "2026-01-01", to })).toBe(expected);
+  });
+
+  it("does not walk a range of thousands of years", () => {
+    const start = performance.now();
+    expect(printsAsWeeks({ from: "0001-01-01", to: "9999-12-31" })).toBe(true);
+    expect(performance.now() - start).toBeLessThan(100);
   });
 });
 
@@ -81,6 +106,11 @@ describe("readPrintedWeeks", () => {
     await expect(readPrintedWeeks(range, () => true)).rejects.toThrow("Too long");
     expect(asked.charts).toHaveLength(1);
     expect(asked.ranges).toEqual([range]);
+  });
+
+  it("asks again for a period whose chart failed on screen", async () => {
+    asked.failsUntilRefresh = true;
+    expect(await readPrintedWeeks(range, () => true)).toHaveLength(3);
   });
 
   it("stops reading once the page has moved on", async () => {
