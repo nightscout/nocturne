@@ -2572,6 +2572,57 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    [Fact]
+    public async Task A_meal_that_takes_over_a_bolus_alone_sends_no_delete_of_its_new_carbs()
+    {
+        var relayed = await UploadAsync(Dose("Correction Bolus", Relay));
+        Forget();
+
+        await UploadAsync(Meal(Pump));
+
+        _sent.Should().Equal(("update", relayed));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The relay sends its carbs again with a bolus they did not have, in the batch whose meal takes them over.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_that_get_a_bolus_in_the_batch_whose_meal_takes_them_over_leave_their_own_document(bool relayFirst)
+    {
+        var relayed = Dose("Carb Correction", Relay);
+        var key = relayed.Id;
+        var held = await UploadAsync(relayed);
+        Forget();
+        var asAMeal = Resent(Meal(Relay), key);
+        asAMeal.Insulin = 9;
+
+        await Service.CreateTreatmentsAsync(relayFirst ? [asAMeal, Meal(Pump)] : [Meal(Pump), asAMeal]);
+
+        _sent.Where(s => s.Action == "delete").Should().Equal(("delete", held));
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(11.35, 24);
+    }
+
+    /// <summary>
+    /// The bolus of the second meal is a hidden copy, so its carbs are served apart, until the third bolus joins by the
+    /// wide window and the earliest copy is shown.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_whose_bolus_a_hidden_copy_promotes_leave_their_own_document()
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        await UploadAsync(Dose("Meal Bolus", OtherPump, At - 20_000));
+        var apart = (await ServedAsync()).Single(t => t.Insulin is null).Id!;
+        Forget();
+
+        await UploadAsync(Dose("Correction Bolus", ThirdPump, At + 300_000));
+
+        _sent.Where(s => s.Action == "delete").Should().Equal(("delete", apart));
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -2591,12 +2642,18 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     /// <summary>The event of the carbs comes when the meal, and the delete of their document, were sent.</summary>
     [Theory]
-    [InlineData(nameof(WriteStep.AfterTheReadBack), false)]
-    [InlineData(nameof(WriteStep.BeforeTheSend), false)]
-    [InlineData(nameof(WriteStep.AfterTheReadBack), true)]
-    [InlineData(nameof(WriteStep.BeforeTheSend), true)]
-    public async Task A_late_event_of_carbs_a_meal_took_over_does_not_bring_them_back(string step, bool resent)
+    [InlineData(nameof(WriteStep.AfterTheReadBack), false, false)]
+    [InlineData(nameof(WriteStep.BeforeTheSend), false, false)]
+    [InlineData(nameof(WriteStep.AfterTheReadBack), true, false)]
+    [InlineData(nameof(WriteStep.BeforeTheSend), true, false)]
+    [InlineData(nameof(WriteStep.AfterTheReadBack), false, true)]
+    [InlineData(nameof(WriteStep.BeforeTheSend), false, true)]
+    [InlineData(nameof(WriteStep.AfterTheReadBack), true, true)]
+    [InlineData(nameof(WriteStep.BeforeTheSend), true, true)]
+    public async Task A_late_event_of_carbs_a_meal_took_over_does_not_bring_them_back(string step, bool resent, bool bolusHeld)
     {
+        if (bolusHeld)
+            await UploadAsync(Dose("Correction Bolus", Relay));
         var carbs = Dose("Carb Correction", Relay);
         var key = carbs.Id;
         if (resent)

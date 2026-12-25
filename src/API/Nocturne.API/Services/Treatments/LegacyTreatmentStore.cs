@@ -409,8 +409,7 @@ internal sealed class LegacyTreatmentStore(
         {
             if (treatment.NamedBy is { } row && meals.TryGetValue(row.Id, out var meal))
             {
-                if (meal.JoinsRecords && treatment is StoredTreatment.Named { ServedId: { } bolusId }
-                    && projected.TryGetValue(bolusId, out var bolus))
+                if (treatment is StoredTreatment.Named { ServedId: { } bolusId } && projected.TryGetValue(bolusId, out var bolus))
                     withoutCarbsApart[served.Count] = bolus;
                 served.Add(meal);
                 continue;
