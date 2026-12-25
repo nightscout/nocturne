@@ -31,7 +31,8 @@ interface Requests {
 
 /**
  * The request fields an update does not send: the server keeps the stored value of the first ones,
- * and reads `recordId` and `isRepeat` from a create only. The dialog that asks for a `site` adds it.
+ * and reads `recordId` and `isRepeat` from a create only. The dialog that asks for a `site` adds
+ * it.
  */
 export const NOT_SENT = {
   bolus: ["correlationId", "patientDeviceId"],

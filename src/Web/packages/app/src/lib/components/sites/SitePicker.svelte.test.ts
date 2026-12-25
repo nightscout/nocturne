@@ -11,15 +11,15 @@ import {
 import SitePicker from "./SitePicker.svelte";
 import { SITE_MAP } from "./site-fixtures";
 
-const map = vi.hoisted(() => ({ current: undefined as unknown, error: undefined as unknown }));
+const map = vi.hoisted(() => ({ state: undefined as unknown, failure: undefined as unknown }));
 vi.mock("#lib/api/generated/siteRotations.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getSiteZones: () => remoteQuery(() => map.current, { error: () => map.error }),
+    getSiteZones: () => remoteQuery(() => map.state, { error: () => map.failure }),
   };
 });
 
-const show = (state: SiteRotationState) => (map.current = state);
+const show = (state: SiteRotationState) => (map.state = state);
 const zone = (name: RegExp) => page.getByRole("button", { name });
 
 async function open(kind = SitePlacementKind.InfusionSite) {
@@ -39,7 +39,7 @@ async function open(kind = SitePlacementKind.InfusionSite) {
 describe("SitePicker", () => {
   beforeEach(() => {
     show(SITE_MAP);
-    map.error = undefined;
+    map.failure = undefined;
   });
 
   it("selects nothing at the start, and marks the suggested place", async () => {
@@ -86,8 +86,8 @@ describe("SitePicker", () => {
   });
 
   it("says that the place can wait when the map does not load", async () => {
-    map.current = undefined;
-    map.error = new Error("down");
+    map.state = undefined;
+    map.failure = new Error("down");
     await open();
     await expect
       .element(page.getByText("You can record the place later.", { exact: false }))

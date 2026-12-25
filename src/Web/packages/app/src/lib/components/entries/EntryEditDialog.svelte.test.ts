@@ -3,7 +3,7 @@ import { overlayFocused, renderDialog as render } from "#lib/test-utils/overlay-
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import { BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
+import { BodySite, BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -145,6 +145,22 @@ vi.mock("#lib/api/generated/basalInjections.generated.remote.js", async (importO
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return { getInsulins: () => remoteQuery(() => []) };
+});
+
+const siteKinds = vi.hoisted(() => ({ on: false }));
+vi.mock("#lib/api/generated/siteRotations.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const { SITE_MAP, SITE_SETTINGS } = await import("#lib/components/sites/site-fixtures.js");
+  return {
+    getSiteRotationSettings: () =>
+      remoteQuery(() => (siteKinds.on ? SITE_SETTINGS : { kinds: [] })),
+    getSiteZones: () => remoteQuery(() => SITE_MAP),
+  };
+});
+const storedSites = vi.hoisted(() => ({ list: [] as unknown[] }));
+vi.mock("#lib/api/generated/sitePlacements.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getSitePlacements: () => remoteQuery(() => ({ data: storedSites.list })) };
 });
 
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
@@ -359,6 +375,91 @@ describe("EntryEditDialog saves", () => {
     handlers["carbs.create"].mockResolvedValue({ id: "saved" });
     expect(sent).toHaveLength(2);
     expect(sent[1]).not.toBe(sent[0]);
+  });
+
+  describe("the place on the body", () => {
+    const useSuggestion = (n = 0) =>
+      page.getByRole("button", { name: "Use Left buttock" }).nth(n).click();
+    const deviceEvent = (eventType: DeviceEventType): EntryRecord => ({
+      kind: "deviceEvent",
+      data: { id: id(5), mills: at, eventType },
+    });
+
+    beforeEach(() => {
+      siteKinds.on = true;
+      storedSites.list = [];
+      return () => {
+        siteKinds.on = false;
+      };
+    });
+
+    it("is not asked for while its kind is off", async () => {
+      siteKinds.on = false;
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await expect.element(page.getByLabelText("Insulin (U)")).toBeVisible();
+      expect(page.getByTestId("site-picker").elements()).toHaveLength(0);
+    });
+
+    it("goes with a new bolus and a new injection", async () => {
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await enterMeal();
+      await useSuggestion();
+      await addSection("Long-acting injection");
+      await page.getByLabelText("Units (U)").fill("10");
+      await useSuggestion();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(handlers["basalInjection.create"]).toHaveBeenCalledOnce());
+      const site = { zone: BodySite.BackLeftButtock };
+      expect(received("bolus.create")).toMatchObject({ site });
+      expect(received("basalInjection.create")).toMatchObject({ site });
+    });
+
+    it("is not sent when the person selects none", async () => {
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await enterMeal();
+      await saveButton().click();
+      await vi.waitFor(() => expect(handlers["bolus.create"]).toHaveBeenCalledOnce());
+      expect(received("bolus.create")).not.toHaveProperty("site");
+    });
+
+    it("is asked for only with an event that puts something in", async () => {
+      const { rerender } = await render(EntryEditDialog, {
+        open: true,
+        entry: deviceEvent(DeviceEventType.ReservoirChange),
+        onClose: () => {},
+      });
+      await expect.element(page.getByLabelText("Event type")).toBeVisible();
+      expect(page.getByTestId("site-picker").elements()).toHaveLength(0);
+
+      await rerender({ entry: deviceEvent(DeviceEventType.SiteChange) });
+      await expect.element(page.getByTestId("site-picker")).toBeVisible();
+    });
+
+    it("shows the place that is stored for an event, and sends only a new one", async () => {
+      storedSites.list = [{ bodySite: BodySite.FrontLeftLowerAbdomen }];
+      const props = {
+        open: true,
+        entry: deviceEvent(DeviceEventType.SiteChange),
+        onClose: () => {},
+      };
+      const { rerender } = await render(EntryEditDialog, props);
+      await expect.element(page.getByTestId("selected-zone")).toBeInTheDocument();
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(handlers["deviceEvent.update"]).toHaveBeenCalledOnce());
+      expect(received("deviceEvent.update")).not.toHaveProperty("request.site");
+
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await rerender({ ...props, open: false });
+      await rerender(props);
+      await overlayFocused();
+      await useSuggestion();
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(handlers["deviceEvent.update"]).toHaveBeenCalledTimes(2));
+      expect(received("deviceEvent.update", 1)).toMatchObject({
+        request: { site: { zone: BodySite.BackLeftButtock } },
+      });
+    });
   });
 
   describe("a stored entry whose records have different times", () => {

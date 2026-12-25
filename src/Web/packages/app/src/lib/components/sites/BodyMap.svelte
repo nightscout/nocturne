@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { SiteZoneState, type BodySite, type SiteZone } from "#lib/api/index.js";
+  import { Key } from "@nocturne/ui/keys";
   import { cn } from "#lib/utils/index.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import {
@@ -88,7 +89,7 @@
                 class={cn("outline-none", onSelect && "cursor-pointer hover:opacity-80")}
                 onclick={() => onSelect?.(shape.zone)}
                 onkeydown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") onSelect?.(shape.zone);
+                  if (event.key === Key.Enter || event.key === Key.Space) onSelect?.(shape.zone);
                 }}
                 data-zone={shape.zone}
                 data-state={zone.state}

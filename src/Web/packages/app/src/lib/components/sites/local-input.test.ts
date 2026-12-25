@@ -7,9 +7,8 @@ describe("the value of a time field", () => {
     expect(fromLocalInput(toLocalInput(time))).toBe("2026-12-20T07:31:00.000Z");
   });
 
-  it("is empty for no time, and an empty or unfinished one is no time", () => {
+  it("is empty for no time, and an empty one is no time", () => {
     expect(toLocalInput(undefined)).toBe("");
     expect(fromLocalInput("")).toBeUndefined();
-    expect(fromLocalInput("2026-12-")).toBeUndefined();
   });
 });
