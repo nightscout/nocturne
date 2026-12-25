@@ -19,19 +19,23 @@ public enum LoopWithholding : short
     /// <summary>A delete of a whole source took it, and AAPS, which recorded it, keeps its own record.</summary>
     Kept = 1,
 
-    /// <summary>Another source's record of what a <see cref="Kept"/> row says. v3 clients are told of its delete, which does nothing where they never held it.</summary>
+    /// <summary>
+    /// Another record of what a <see cref="Kept"/> row says. v3 clients are told of its delete, which does nothing where
+    /// they never held it.
+    /// </summary>
     Copy = 2,
 }
 
 /// <summary>
 /// The treatment records AAPS recorded itself that went with a delete of a whole source. AAPS doses by what it
 /// recorded, and a delete it is told of takes the insulin out of its count, so v3 clients are not told of these: neither
-/// of the delete, nor of another source's copy, which AAPS would count a second time, whether it was stored before the
-/// delete or arrives after it.
+/// of the delete, nor of another record of the same dose, which AAPS would count a second time, whether it was stored
+/// before the delete or arrives after it.
 /// </summary>
 /// <remarks>
-/// A live row AAPS recorded is never marked: AAPS knows it for its own. A delete of single records marks none. A client
-/// that follows AAPS over v3 keeps the records until it reads everything again.
+/// That holds for a record AAPS uploaded too, when the source it came through is imported again: it has an id AAPS was
+/// never given. A delete of single records marks none. A client that follows AAPS over v3 keeps the records until it reads
+/// everything again.
 /// </remarks>
 public static class LoopRecords
 {
@@ -67,9 +71,11 @@ public static class LoopRecords
     /// Marks those of <paramref name="deleted"/>, which the caller's transaction just deleted, that AAPS recorded, and the
     /// live copies in their duplicate groups.
     /// </summary>
-    internal static async Task WithholdAsync<T>(NocturneDbContext db, IReadOnlyCollection<Guid> deleted, CancellationToken ct)
+    /// <returns>Those AAPS recorded, for <see cref="WithholdCopiesAsync{T}"/> once the transaction has committed.</returns>
+    internal static async Task<IReadOnlyList<Guid>> WithholdAsync<T>(NocturneDbContext db, IReadOnlyCollection<Guid> deleted, CancellationToken ct)
         where T : class, ISoftDeletable
     {
+        var kept = new List<Guid>();
         foreach (var ids in deleted.Chunk(ChunkSize))
         {
             await db.PlanForEachArrayAsync(ids.Length, ct);
@@ -78,9 +84,38 @@ public static class LoopRecords
                 continue;
 
             await MarkAsync<T>(db, [.. recorded], LoopWithholding.Kept, ct);
-            await MarkCopiesAsync<T>(db, (await GroupsOfAsync<T>(db, recorded, ct)).Select(link => link.RecordId).Except(ids), ct);
+            await MarkCopiesOfAsync<T>(db, recorded, ct);
+            kept.AddRange(recorded);
+        }
+
+        return kept;
+    }
+
+    /// <summary>
+    /// Marks the live copies of <paramref name="kept"/> again, under the dedup write lock: a record linked while the
+    /// delete ran could see no mark, and the delete not its link.
+    /// </summary>
+    internal static async Task WithholdCopiesAsync<T>(NocturneDbContext db, IReadOnlyList<Guid> kept, CancellationToken ct)
+        where T : class, ISoftDeletable
+    {
+        if (DuplicateGroupPrimaries.RecordTypeOf<T>() is null)
+            return;
+
+        foreach (var ids in kept.Chunk(ChunkSize))
+        {
+            await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
+            {
+                await db.PlanForEachArrayAsync(ids.Length, token);
+                await MarkCopiesOfAsync<T>(db, ids, token);
+                return true;
+            }, ct);
         }
     }
+
+    private static async Task MarkCopiesOfAsync<T>(NocturneDbContext db, IReadOnlyCollection<Guid> kept, CancellationToken ct)
+        where T : class, ISoftDeletable =>
+        await MarkAsync<T>(
+            db, [.. (await GroupsOfAsync<T>(db, kept, ct)).Select(link => link.RecordId).Distinct()], LoopWithholding.Copy, ct, liveOnly: true);
 
     /// <summary>
     /// Marks those of <paramref name="linked"/>, records just linked under the dedup write lock, that say what a
@@ -108,7 +143,10 @@ public static class LoopRecords
         return true;
     }
 
-    /// <summary>Clears the mark of the copies of <paramref name="released"/>, whose group holds no other kept row.</summary>
+    /// <summary>
+    /// Clears the mark of the copies of <paramref name="released"/>, whose group holds no other kept row. A copy that
+    /// arrived after the purge is in no group with it and keeps the mark, as AAPS still holds the dose.
+    /// </summary>
     internal static async Task ReleaseCopiesAsync<T>(NocturneDbContext db, IReadOnlyCollection<Guid> released, CancellationToken ct)
         where T : class, ISoftDeletable
     {
@@ -127,16 +165,6 @@ public static class LoopRecords
 
     private static IQueryable<T> RowsOf<T>(NocturneDbContext db, IReadOnlyCollection<Guid> ids) where T : class =>
         db.Set<T>().IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]).Where(e => ids.Contains(EF.Property<Guid>(e, "Id")));
-
-    private static async Task MarkCopiesAsync<T>(NocturneDbContext db, IEnumerable<Guid> copies, CancellationToken ct) where T : class, ISoftDeletable
-    {
-        Guid[] others = [.. copies.Distinct()];
-        if (others.Length == 0)
-            return;
-
-        var own = await db.WriteWithHistoryClampLiftedAsync(token => RecordedByAapsAsync(RowsOf<T>(db, others), token), ct);
-        await MarkAsync<T>(db, [.. others.Except(own)], LoopWithholding.Copy, ct, liveOnly: true);
-    }
 
     private static async Task MarkAsync<T>(
         NocturneDbContext db, Guid[] ids, LoopWithholding mark, CancellationToken ct, bool liveOnly = false) where T : class, ISoftDeletable
@@ -213,7 +241,7 @@ public static class LoopRecords
         Task WithholdLinkedAsync(NocturneDbContext db, RecordType type, IReadOnlyList<DeduplicationInput> linked, CancellationToken ct);
     }
 
-    private sealed record Marked(Guid Id, LoopWithholding Mark, string? Source, DateTime At);
+    private sealed record Marked(Guid Id, LoopWithholding Mark, string Source, long Mills);
 
     private sealed class Marks<T> : IMarks where T : class, ISoftDeletable
     {
@@ -230,61 +258,79 @@ public static class LoopRecords
         {
             var time = IsSpan ? nameof(StateSpanEntity.StartTimestamp) : nameof(V4TimeSeriesEntityBase.Timestamp);
             var source = IsSpan ? nameof(StateSpanEntity.Source) : nameof(V4TimeSeriesEntityBase.DataSource);
-            var from = linked.Min(record => record.Mills).ToUtcDateTime() - WideMatchingWindow;
-            var to = linked.Max(record => record.Mills).ToUtcDateTime() + WideMatchingWindow;
-            var marked = await db.WriteWithHistoryClampLiftedAsync(
+            List<DeduplicationInput> records = [.. linked.OrderBy(record => record.Mills)];
+            var mills = records.ConvertAll(record => record.Mills).ToArray();
+            var from = mills[0].ToUtcDateTime() - WideMatchingWindow;
+            var to = mills[^1].ToUtcDateTime() + WideMatchingWindow;
+            var stored = await db.WriteWithHistoryClampLiftedAsync(
                 token => db.Set<T>().IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]).AsNoTracking()
                     .Where(e => EF.Property<DateTime>(e, time) >= from && EF.Property<DateTime>(e, time) <= to
                         && EF.Property<LoopWithholding>(e, NocturneDbContext.LoopWithholdingProperty) != LoopWithholding.None)
-                    .Select(e => new Marked(
-                        EF.Property<Guid>(e, "Id"), EF.Property<LoopWithholding>(e, NocturneDbContext.LoopWithholdingProperty),
-                        EF.Property<string?>(e, source), EF.Property<DateTime>(e, time)))
+                    .Select(e => new
+                    {
+                        Id = EF.Property<Guid>(e, "Id"), Mark = EF.Property<LoopWithholding>(e, NocturneDbContext.LoopWithholdingProperty),
+                        Source = EF.Property<string?>(e, source), At = EF.Property<DateTime>(e, time),
+                    })
                     .ToListAsync(token), ct);
+            List<Marked> marked =
+            [
+                .. stored.Select(row => new Marked(row.Id, row.Mark, row.Source ?? DeduplicationInput.UnknownDataSource, row.At.ToMills()))
+                    .Where(row => LowerBoundTimestamp(mills, row.Mills - WideMatchingWindowMillis) < UpperBoundTimestamp(mills, row.Mills + WideMatchingWindowMillis))
+                    .OrderBy(row => row.Mills),
+            ];
             if (marked.Count == 0)
                 return;
 
             var links = await GroupsOfAsync<T>(db, [.. marked.Select(row => row.Id)], ct);
-            var grouped = links.ToLookup(link => link.RecordId, link => link.CanonicalId);
-            var members = links.ToLookup(link => link.CanonicalId, link => link.DataSource);
-            var info = await LinkedRecordTypes.LoadRecordInfoAsync(db, type, [.. marked.Select(row => row.Id)], ct);
-            var copies = new List<(Guid Id, string Source, DateTime At, MatchCriteria Criteria)>(
-                marked.Where(row => row.Mark == LoopWithholding.Copy).Select(row => (row.Id, row.Source ?? "", row.At, info[row.Id].Criteria)));
+            var groupOf = links.ToLookup(link => link.RecordId, link => link.CanonicalId);
+            var membersOf = links.ToLookup(link => link.CanonicalId, link => new LinkedRecordTypes.GroupMember(link.RecordId, link.DataSource));
+            var info = await LinkedRecordTypes.LoadRecordInfoAsync(
+                db, type, [.. marked.Select(row => row.Id), .. links.Select(link => link.RecordId), .. records.Select(record => record.RecordId)], ct);
+
+            // The records that say what each kept row does, of which there is one from each source.
+            var sayings = marked.Where(row => row.Mark == LoopWithholding.Kept).ToDictionary(
+                row => row.Id,
+                row => groupOf[row.Id].SelectMany(group => membersOf[group]).Append(new LinkedRecordTypes.GroupMember(row.Id, row.Source)).ToList());
             var kept = marked.Where(row => row.Mark == LoopWithholding.Kept).ToList();
-            var found = new List<Guid>();
-            foreach (var record in linked.OrderBy(record => record.Mills))
-            {
-                if (copies.Any(copy => copy.Id == record.RecordId))
-                    continue;
-                if (!grouped[record.RecordId].Any() && !MatchesAKept(record))
-                    continue;
+            var keptMills = kept.ConvertAll(row => row.Mills).ToArray();
+            var saidByAKept = sayings.Values.SelectMany(members => members).Select(member => member.RecordId).ToHashSet();
+            foreach (var copy in marked.Where(row => row.Mark == LoopWithholding.Copy && !saidByAKept.Contains(row.Id)))
+                SaidBy(new LinkedRecordTypes.GroupMember(copy.Id, copy.Source), copy.Mills, info[copy.Id].Criteria);
 
-                found.Add(record.RecordId);
-                copies.Add((record.RecordId, record.DataSource, record.Mills.ToUtcDateTime(), record.Criteria));
+            var copies = new List<Guid>();
+            foreach (var record in records)
+            {
+                if (groupOf[record.RecordId].Any()
+                    || SaidBy(new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource), record.Mills, record.Criteria))
+                    copies.Add(record.RecordId);
             }
 
-            await MarkCopiesAsync<T>(db, found, ct);
+            await MarkAsync<T>(db, [.. copies], LoopWithholding.Copy, ct, liveOnly: true);
 
-            bool MatchesAKept(DeduplicationInput record)
+            bool SaidBy(LinkedRecordTypes.GroupMember record, long at, MatchCriteria criteria)
             {
-                var at = record.Mills.ToUtcDateTime();
-                if (kept.Any(row => IsWithin(row.At, at, MatchingWindowMillis) && CriteriaMatch(type, info[row.Id].Criteria, record.Criteria) && !IsTaken(row, record)))
-                    return true;
+                var match = Near(at, MatchingWindowMillis, exact: false).OrderBy(row => Math.Abs(row.Mills - at)).FirstOrDefault(IsFree);
+                if (match is null && WideMatchableTypes.Contains(type) && CanEstablishCrossSource(record.DataSource)
+                    && Near(at, WideMatchingWindowMillis, exact: true).Take(2).ToList() is [var only]
+                    && CanEstablishCrossSource(only.Source) && IsFree(only))
+                    match = only;
+                if (match is null)
+                    return false;
 
-                return WideMatchableTypes.Contains(type) && CanEstablishCrossSource(record.DataSource)
-                    && kept.Where(row => IsWithin(row.At, at, WideMatchingWindowMillis)
-                        && CriteriaMatch(type, info[row.Id].Criteria, record.Criteria, exact: true)).Take(2).ToList() is [var only]
-                    && CanEstablishCrossSource(only.Source) && !IsTaken(only, record);
+                sayings[match.Id].Add(record);
+                return true;
+
+                IEnumerable<Marked> Near(long middle, long window, bool exact)
+                {
+                    for (var i = LowerBoundTimestamp(keptMills, middle - window); i < UpperBoundTimestamp(keptMills, middle + window); i++)
+                    {
+                        if (CriteriaMatch(type, info[kept[i].Id].Criteria, criteria, exact))
+                            yield return kept[i];
+                    }
+                }
+
+                bool IsFree(Marked row) => !HoldsSourceAgainst(sayings[row.Id], record, info);
             }
-
-            // One source reports a dose once: a second record of it beside a kept one is another dose.
-            bool IsTaken(Marked row, DeduplicationInput record) =>
-                string.Equals(row.Source, record.DataSource, StringComparison.OrdinalIgnoreCase)
-                || grouped[row.Id].SelectMany(group => members[group]).Contains(record.DataSource, StringComparer.OrdinalIgnoreCase)
-                || copies.Any(copy => string.Equals(copy.Source, record.DataSource, StringComparison.OrdinalIgnoreCase)
-                    && IsWithin(copy.At, row.At, WideMatchingWindowMillis) && CriteriaMatch(type, copy.Criteria, info[row.Id].Criteria, exact: true)
-                    && Math.Abs((copy.At - row.At).Ticks) <= Math.Abs((record.Mills.ToUtcDateTime() - row.At).Ticks));
-
-            static bool IsWithin(DateTime a, DateTime b, long millis) => Math.Abs((a - b).TotalMilliseconds) <= millis;
         }
     }
 }

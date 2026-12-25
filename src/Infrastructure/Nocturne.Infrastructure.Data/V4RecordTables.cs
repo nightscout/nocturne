@@ -900,15 +900,16 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         if (!LoopRecords.Entities.Contains(typeof(T)))
             return await db.AuditedSoftDeleteAsync(rows, audit, scope, reopened: reopened, ct: ct);
 
-        return await db.ExecuteInTransactionJudgedByCommitAsync(
+        var (count, kept) = await db.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, token);
-                await LoopRecords.WithholdAsync<T>(db, deleted.Entities, token);
-                return deleted.Count;
+                return (deleted.Count, await LoopRecords.WithholdAsync<T>(db, deleted.Entities, token));
             },
             standsWithoutCheck: _ => false,
             ct: ct);
+        await LoopRecords.WithholdCopiesAsync<T>(db, kept, CancellationToken.None);
+        return count;
     }
 
     public override Task<List<Guid>> CurrentAsync(NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)

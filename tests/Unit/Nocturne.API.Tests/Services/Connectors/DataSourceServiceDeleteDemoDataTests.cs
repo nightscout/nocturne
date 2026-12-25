@@ -85,96 +85,56 @@ public class DataSourceServiceDeleteDemoDataTests : IDisposable
         using var db = NewContext();
         db.MeterGlucose.Add(new MeterGlucoseEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
-            Timestamp = timestamp,
-            Mgdl = 118,
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
+            Timestamp = timestamp, Mgdl = 118, DeletedAt = deletedAt,
         });
         db.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
-            Timestamp = timestamp,
-            Insulin = 1,
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
+            Timestamp = timestamp, Insulin = 1, DeletedAt = deletedAt,
         });
         db.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
-            Timestamp = timestamp,
-            Carbs = 20,
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
+            Timestamp = timestamp, Carbs = 20, DeletedAt = deletedAt,
         });
         db.BGChecks.Add(new BGCheckEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
-            Timestamp = timestamp,
-            Glucose = 100,
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
+            Timestamp = timestamp, Glucose = 100, DeletedAt = deletedAt,
         });
         db.Notes.Add(new NoteEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
-            Timestamp = timestamp,
-            Text = "note",
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
+            Timestamp = timestamp, Text = "note", DeletedAt = deletedAt,
         });
         db.DeviceEvents.Add(new DeviceEventEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
-            Timestamp = timestamp,
-            EventType = "SiteChange",
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
+            Timestamp = timestamp, EventType = "SiteChange", DeletedAt = deletedAt,
         });
         db.BolusCalculations.Add(new BolusCalculationEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
-            Timestamp = timestamp,
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
+            Timestamp = timestamp, DeletedAt = deletedAt,
         });
         db.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
-            Timestamp = timestamp,
-            Rate = 0.5,
-            Origin = "pump",
-            DeletedAt = deletedAt,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
+            Timestamp = timestamp, Rate = 0.5, Origin = "pump", DeletedAt = deletedAt,
         });
         // Both demo writers stamp DataSource = demo-service and leave Device as the Trio rig name:
         // the seeder through DeviceStatusDecomposer, the realtime tick through the V4 endpoints.
         db.ApsSnapshots.Add(new ApsSnapshotEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            DataSource = DataSources.DemoService,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = DataSources.DemoService,
             Device = DemoDeviceStatusGenerator.DeviceName,
-            Timestamp = timestamp,
-            AidAlgorithm = "Trio",
-            DeletedAt = deletedAt,
+            Timestamp = timestamp, AidAlgorithm = "Trio", DeletedAt = deletedAt,
         });
         db.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            Source = DataSources.DemoService,
-            Category = "PumpMode",
-            State = "Automatic",
-            StartTimestamp = timestamp,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Source = DataSources.DemoService,
+            Category = "PumpMode", State = "Automatic", StartTimestamp = timestamp,
         });
         db.SaveChanges();
     }

@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -812,7 +813,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
         await new Scope(this).Boluses.CreateAsync(
             Legacy(Bolus(Now.AddHours(-1), meal, source: DataSources.MyLifeConnector), "copy"), WriteOrigin.Live);
-        await new Scope(this).Carbs.CreateAsync(Carbs(Now.AddHours(-1), meal), WriteOrigin.Live);
+        var carbs = await new Scope(this).Carbs.CreateAsync(Carbs(Now.AddHours(-1), meal), WriteOrigin.Live);
         var held = _v3.ToDictionary();
         held.Should().HaveCount(2);
 
@@ -820,6 +821,86 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
 
         _v1.Should().ContainSingle();
         _v3.Should().BeEquivalentTo(held);
+
+        var since = await AfterNowAsync();
+        carbs.Carbs = 25;
+        await new Scope(this).Carbs.UpdateAsync(carbs.Id, carbs, WriteOrigin.Live);
+        var changed = (await new Scope(this).Service.GetTreatmentsModifiedSinceAsync(since)).Should().ContainSingle().Subject;
+        (changed.Carbs, changed.Insulin).Should().Be((25, null), "the change list gives it the carbs without the copy of its dose");
+    }
+
+    [Fact]
+    public async Task A_copy_its_source_writes_again_stays_held_back_from_the_loop()
+    {
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        Bolus Copy() => Legacy(Bolus(Now.AddHours(-1), source: DataSources.TidepoolConnector), "copy");
+        await new Scope(this).Boluses.CreateAsync(Copy(), WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+        await PurgeAsync(DataSources.TidepoolConnector, allowReimport: true);
+        var held = _v3.ToDictionary();
+
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Copy()], WriteOrigin.Backfill));
+
+        _v1.Should().ContainSingle();
+        _v3.Should().BeEquivalentTo(held);
+    }
+
+    /// <summary>The import stores the dose under an id the loop was never given.</summary>
+    [Fact]
+    public async Task A_loops_own_dose_that_is_imported_again_is_held_back_from_it()
+    {
+        Bolus Pulled()
+        {
+            var dose = Own(Bolus(Now.AddHours(-1)), "pulled");
+            dose.DataSource = DataSources.NightscoutConnector;
+            return dose;
+        }
+
+        await new Scope(this).Boluses.CreateAsync(Pulled(), WriteOrigin.Live);
+        await PurgeAsync(DataSources.NightscoutConnector, allowReimport: true);
+        var held = _v3.ToDictionary();
+
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Pulled()], WriteOrigin.Backfill));
+
+        _v1.Should().ContainSingle();
+        _v3.Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
+    public async Task A_loops_own_dose_another_source_also_holds_is_held_back_from_it()
+    {
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "sent"), WriteOrigin.Live);
+        var pulled = Own(Bolus(Now.AddHours(-1)), "pulled");
+        pulled.DataSource = DataSources.NightscoutConnector;
+        await new Scope(this).Boluses.CreateAsync(pulled, WriteOrigin.Live);
+        var held = _v3.ToDictionary();
+
+        await PurgeAsync(DataSources.AndroidAps);
+
+        _v1.Should().ContainSingle();
+        _v3.Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
+    public async Task A_temporary_profile_switch_that_still_runs_is_in_force()
+    {
+        ProfileActivationEntity Switch(TimeSpan length) => new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = Now.AddDays(-3), DataSource = Source, BaseProfileName = "Day", Phase = nameof(ProfileActivationPhase.Requested),
+            Origin = nameof(ProfileActivationOrigin.User),
+            RequestedDurationMs = (long)length.TotalMilliseconds,
+        };
+        ProfileActivationEntity running = Switch(TimeSpan.FromDays(7)), ended = Switch(TimeSpan.FromHours(1));
+        await using (var db = await _contexts.CreateAsync(CancellationToken.None))
+        {
+            db.AddRange(running, ended);
+            await db.SaveChangesAsync();
+        }
+
+        var rows = await new SourceOwnedDataRepository(_contexts, new AuditContext(), Mock.Of<IStatusOverrideKeeper>())
+            .CurrentTreatmentRowsAsync(RecordSelector.ForSource(Source), Now.AddDays(-2.5), Now, CancellationToken.None);
+
+        rows[typeof(ProfileActivation)].Should().Equal(running.Id);
     }
 
     [Fact]
@@ -890,11 +971,20 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     [Fact]
     public async Task A_purge_that_fails_part_way_still_makes_a_client_read_again()
     {
-        Func<Task> purge = () => new Scope(this).Service.AnnouncingPurgeAsync<long>(
-            (_, _) => Task.FromResult(Array.Empty<Guid>().ToLookup(_ => typeof(Bolus))), () => throw new InvalidOperationException("lost"), count => count);
+        var dose = await new Scope(this).Boluses.CreateAsync(Bolus(Now, source: Source, key: "dose"), WriteOrigin.Live);
+        var scope = new Scope(this);
+        Func<Task> purge = () => scope.Service.AnnouncingPurgeAsync<long>(
+            (_, _) => Task.FromResult(new[] { dose.Id }.ToLookup(_ => typeof(Bolus))),
+            async () =>
+            {
+                await scope.Boluses.DeleteAsync(dose.Id, WriteOrigin.Live);
+                throw new InvalidOperationException("lost");
+            },
+            count => count);
 
         await purge.Should().ThrowAsync<InvalidOperationException>();
 
+        _v1.Should().BeEmpty();
         _counts.Should().ContainSingle();
     }
 
@@ -936,7 +1026,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         return now;
     }
 
-    private async Task<long> PurgeAsync(string source)
+    private async Task<long> PurgeAsync(string source, bool allowReimport = false)
     {
         var purge = new SourceOwnedDataRepository(
             _contexts, new AuditContext { AuthType = "bearer", SubjectId = Guid.NewGuid() }, Mock.Of<IStatusOverrideKeeper>());
@@ -945,6 +1035,8 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
             (since, now) => purge.CurrentTreatmentRowsAsync(selector, since, now, CancellationToken.None),
             () => purge.SoftDeleteAsync(selector, CancellationToken.None),
             purged => purged.DeletedCounts.Values.Sum());
+        if (allowReimport)
+            await purge.AllowReimportAsync(selector, CancellationToken.None);
         return result.DeletedCounts.Values.Sum();
     }
 
