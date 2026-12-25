@@ -163,6 +163,7 @@ describe("CareLinkConnectPanel", () => {
       await no().click();
 
       await expect.element(page.getByText("CareLink connected.")).toBeVisible();
+      expect(page.getByRole("alert").elements()).toHaveLength(0);
       expect(onConnected).toHaveBeenCalledWith({ server: "US", username: "sam", country: "US" });
     });
 

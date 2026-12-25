@@ -166,6 +166,7 @@
   async function refuseAccount() {
     if (!flowState) return;
     busy = true;
+    error = null;
     try {
       const res = await confirmCareLinkConnect({ state: flowState, useAccount: false });
       // An earlier Yes whose answer was lost has already stored the account.

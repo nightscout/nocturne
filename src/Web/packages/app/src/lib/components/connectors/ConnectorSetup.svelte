@@ -478,7 +478,7 @@
       {#if isCareLink && canSetUp}
         <CareLinkConnectPanel
           onConnected={onCareLinkConnected}
-          onReturn={() => configQuery?.refresh()}
+          onReturn={() => void configQuery?.refresh().catch(() => {})}
         />
       {/if}
 

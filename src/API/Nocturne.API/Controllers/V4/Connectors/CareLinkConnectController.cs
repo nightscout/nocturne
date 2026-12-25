@@ -232,7 +232,8 @@ public partial class CareLinkConnectController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.State))
             return this.BadRequestProblem("The state is required.");
 
-        if (!_cache.TryGetValue(ConfirmationKey(request.State), out SignedInAccount? signedIn) || signedIn is null)
+        var key = ConfirmationKey(request.State);
+        if (!_cache.TryGetValue(key, out SignedInAccount? signedIn) || signedIn is null)
         {
             return request.UseAccount
                 ? this.BadRequestProblem(ExpiredDetail)
@@ -246,7 +247,10 @@ public partial class CareLinkConnectController : ControllerBase
                 return outcome.Connected || !request.UseAccount ? Ok(outcome) : this.BadRequestProblem(ExpiredDetail);
 
             if (!request.UseAccount)
+            {
+                _cache.Remove(key);
                 return Ok(signedIn.Outcome = new CareLinkConnectConfirmResponse { Connected = false });
+            }
 
             var username = signedIn.Username ?? request.Username?.Trim();
             if (string.IsNullOrEmpty(username))
