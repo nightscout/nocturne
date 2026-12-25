@@ -1614,6 +1614,20 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             .ToDictionary(group => group.Key, group => group.First().At, StringComparer.Ordinal);
     }
 
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetMovedByPersonAsync" />
+    public async Task<IReadOnlyCollection<string>> GetMovedByPersonAsync(
+        string source, DateTime storedSince, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+            .Where(e => e.DataSource == source && e.LegacyId != null && e.SysCreatedAt >= storedSince)
+            .Where(e => e.DeletedAt == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty));
+        var moved = IsPersonEdited
+            ? rows.Where(PersonEdits.IsMoved<TEntity>(true))
+            : rows.WhereEdited(ctx, edited: true, auditedSince);
+        return await moved.Select(e => e.LegacyId!).Distinct().ToListAsync(ct);
+    }
+
     /// <summary>
     /// Audited soft-delete of <paramref name="rows"/>, with <paramref name="scope"/> naming the key
     /// the delete was issued against on the audit row.

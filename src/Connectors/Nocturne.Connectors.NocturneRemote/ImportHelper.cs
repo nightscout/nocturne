@@ -159,8 +159,7 @@ public static class ImportHelper
         var list = spans.ToList();
         foreach (var span in list.Where(span => span.Category != StateSpanCategory.Profile))
         {
-            if ((span.OriginalId ?? span.Id) is { Length: > 0 } id)
-                span.OriginalId = MirrorKey(id);
+            span.OriginalId = KeyOf(span) ?? span.OriginalId;
             span.Id = null;
         }
 
@@ -195,6 +194,20 @@ public static class ImportHelper
         var stored = LegacyIdCase.Stored(id);
         var key = LegacyIds.Of(stored);
         return key.Length <= ColumnLengths.StateSpan.LegacyId ? key : stored;
+    }
+
+    /// <summary>The key <see cref="PrepareStateSpansForImport"/> stores <paramref name="remote"/> under.</summary>
+    public static string? KeyOf(StateSpan remote) =>
+        (remote.OriginalId ?? remote.Id) is { Length: > 0 } id ? MirrorKey(id) : null;
+
+    /// <summary>
+    ///     The remote's id in a key of <see cref="MirrorKey"/>, or null for a key without the prefix: a span this
+    ///     instance opened itself from a copied record, or one whose id was too long for the prefix.
+    /// </summary>
+    public static string? RemoteIdOf(string key)
+    {
+        var lead = LegacyIds.Of(string.Empty);
+        return key.StartsWith(lead, StringComparison.Ordinal) ? key[lead.Length..] : null;
     }
 
     /// <summary>

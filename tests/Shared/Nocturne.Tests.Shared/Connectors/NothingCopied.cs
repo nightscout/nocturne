@@ -17,6 +17,10 @@ public sealed class NothingCopied : ICopiedRecords
         where T : class, IV4Record =>
         Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
 
+    public Task<IReadOnlyCollection<string>> GetMovedByPersonAsync<T>(
+        string source, DateTime storedSince, CancellationToken cancellationToken = default)
+        where T : class, IV4Record => Task.FromResult<IReadOnlyCollection<string>>([]);
+
     public Task<HeldLegacyIds> GetHeldAsync<T>(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         where T : class, IV4Record => Task.FromResult(HeldLegacyIds.None);
@@ -28,4 +32,16 @@ public sealed class NothingCopied : ICopiedRecords
     public Task<int> DeleteAsync<T>(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         where T : class, IV4Record => Task.FromResult(0);
+
+    public Task<IReadOnlyList<CopiedRow>> GetRowsAsync(
+        CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CopiedRow>>([]);
+
+    public Task<IReadOnlySet<string>> GetHeldRowsAsync(
+        CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
+
+    public Task<int> DeleteRowsAsync(
+        CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
 }

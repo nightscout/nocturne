@@ -418,6 +418,14 @@ public interface ILegacyKeyedRepository<TRecord>
     Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
         string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
 
+    /// <summary>
+    /// The legacy ids of the records of <paramref name="source"/>, stored from <paramref name="storedSince"/> on, whose
+    /// time a person changed, deleted ones too. A table that marks no edited fields gives each one a person edited.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlyCollection<string>> GetMovedByPersonAsync(
+        string source, DateTime storedSince, DateTime? auditedSince, CancellationToken ct = default);
+
     /// <summary>As <see cref="DeleteFromSourceAsync"/>, but a record a person edited stays.</summary>
     /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
     /// <returns>Number of records deleted.</returns>

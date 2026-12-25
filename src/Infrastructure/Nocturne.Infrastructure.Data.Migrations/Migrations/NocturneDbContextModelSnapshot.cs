@@ -2924,6 +2924,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("entered_by");
 
+                    b.Property<string>("OriginSource")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("origin_source");
+
                     b.Property<string>("OriginalId")
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
@@ -2995,6 +3000,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Device", "DataSource")
                         .HasDatabaseName("ix_heart_rates_tenant_device_source")
                         .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "OriginSource", "Timestamp")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_heart_rates_tenant_origin_timestamp")
+                        .HasFilter("deleted_at IS NULL AND data_source = 'nocturne-remote-connector'");
 
                     b.HasIndex(new[] { "TenantId", "DataSource", "SyncIdentifier" }, "ix_heart_rates_tenant_source_sync_id_user_deleted")
                         .HasDatabaseName("ix_heart_rates_tenant_source_sync_id_user_deleted")
@@ -6518,6 +6528,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("metric");
 
+                    b.Property<string>("OriginSource")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("origin_source");
+
                     b.Property<string>("OriginalId")
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
@@ -6593,6 +6608,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Device", "DataSource")
                         .HasDatabaseName("ix_step_counts_tenant_device_source")
                         .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "OriginSource", "Timestamp")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_step_counts_tenant_origin_timestamp")
+                        .HasFilter("deleted_at IS NULL AND data_source = 'nocturne-remote-connector'");
 
                     b.HasIndex(new[] { "TenantId", "DataSource", "SyncIdentifier" }, "ix_step_counts_tenant_source_sync_id_user_deleted")
                         .HasDatabaseName("ix_step_counts_tenant_source_sync_id_user_deleted")

@@ -182,6 +182,16 @@ public static class PersonEdits
                     && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!))) == edited);
     }
 
+    /// <summary>The rows whose update by a person the audit log holds, for a table without <see cref="ISystemTimestamped"/>.</summary>
+    internal static IQueryable<T> WhereEditedInAuditLog<T>(this IQueryable<T> rows, NocturneDbContext context)
+        where T : class, IIdentified
+    {
+        var type = MutationAuditInterceptor.EntityName(typeof(T));
+        return rows.Where(row => context.MutationAuditLog.Any(a =>
+            a.EntityType == type && a.EntityId == row.Id && a.Action == "update"
+            && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!)));
+    }
+
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
             nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v,

@@ -28,6 +28,9 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     private Dictionary<string, string>? _authHeaders;
     private bool _glucoseRefused;
 
+    /// <summary>The ids of the foods this run read from the remote.</summary>
+    private IReadOnlyList<string> _remoteFoods = [];
+
     public NocturneRemoteConnectorService(
         HttpClient httpClient,
         IConnectorServerResolver<NocturneRemoteConnectorConfiguration> serverResolver,
@@ -304,6 +307,12 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         async Task CrawlTempBasalsAsync(DateTime? from) =>
             Crawled(SyncDataType.TempBasals, from, await SyncTempBasalsAsync(from, request.To, links, config, result, cancellationToken));
 
+        async Task CrawlTypeAsync(SyncDataType type, Func<DateTime?, Task<PagedCrawlOutcome>> crawl)
+        {
+            var from = await ResumeBoundAsync(type);
+            Crawled(type, from, await crawl(from));
+        }
+
         // Until its crawl has succeeded, a run that syncs activity or leaves it out owes it.
         var owesActivity = activeTypes.Contains(SyncDataType.Activity) || LeavesActivityOut(activeTypes, config);
 
@@ -321,25 +330,35 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                 access.Refuse(SyncDataType.Steps, ex, _logger);
             }
 
-            owesActivity = !(await SyncActivityAsync(
-                from, request.To, config, result, activeTypes, stepsHaveAnEndpoint, cancellationToken)).Success;
-            if (stepsHaveAnEndpoint && !owesActivity)
-                await CrawlEverySourceAsync<StepCount>(
+            var crawled = await SyncActivityAsync(
+                from, request.To, config, result, activeTypes, stepsHaveAnEndpoint, cancellationToken);
+            owesActivity = !crawled.Success;
+            if (stepsHaveAnEndpoint && crawled.Success)
+                crawled = await CrawlEverySourceAsync<StepCount>(
                     SyncDataType.Activity, NocturneRemoteConstants.StepsOfEverySource, step => step.Timestamp,
                     step => step.OriginSource ??= step.DataSource);
+            Crawled(SyncDataType.Activity, from, crawled);
+        }
+
+        // The list is read whole each time, so it is the first copy of a mirror only in the first run of the other types.
+        async Task CrawlFoodAsync()
+        {
+            await SyncFoodAsync(config, result, activeTypes, cancellationToken);
+            crawledTypes.Add(new CrawledType(SyncDataType.Food, crawledTypes.Count > 0 && crawledTypes.All(done => done.IsFirst)));
         }
 
         async Task CrawlHeartRateAsync()
         {
             if (await ServesEverySourceAsync(NocturneRemoteConstants.HeartRateOfEverySource, config, cancellationToken))
-                await CrawlEverySourceAsync<HeartRate>(
+                await CrawlTypeAsync(SyncDataType.HeartRate, _ => CrawlEverySourceAsync<HeartRate>(
                     SyncDataType.HeartRate, NocturneRemoteConstants.HeartRateOfEverySource, heartRate => heartRate.Timestamp,
-                    heartRate => heartRate.OriginSource ??= heartRate.DataSource);
+                    heartRate => heartRate.OriginSource ??= heartRate.DataSource));
             else
-                await SyncHeartRateAsync(await ResumeBoundAsync(SyncDataType.HeartRate), request.To, config, result, cancellationToken);
+                await CrawlTypeAsync(
+                    SyncDataType.HeartRate, from => SyncHeartRateAsync(from, request.To, config, result, cancellationToken));
         }
 
-        async Task CrawlEverySourceAsync<T>(SyncDataType type, string endpoint, Func<T, DateTime> timeOf, Action<T> nameOrigin)
+        async Task<PagedCrawlOutcome> CrawlEverySourceAsync<T>(SyncDataType type, string endpoint, Func<T, DateTime> timeOf, Action<T> nameOrigin)
             where T : ProcessableDocumentBase =>
             await SyncEverySourceAsync(
                 type, endpoint, timeOf, nameOrigin, await CrawlStateBoundAsync(endpoint), request.To, config, result, cancellationToken);
@@ -368,13 +387,13 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
                     SyncDataType.Notes => CrawlV4Async<Note>(type, NocturneRemoteConstants.Notes, await ResumeBoundAsync(type)),
                     SyncDataType.DeviceEvents => CrawlV4Async<DeviceEvent>(type, NocturneRemoteConstants.DeviceEvents, await ResumeBoundAsync(type)),
-                    SyncDataType.StateSpans => SyncStateSpansAsync(await ResumeBoundAsync(type), request.To, config, result, activeTypes, cancellationToken),
+                    SyncDataType.StateSpans => CrawlTypeAsync(type, from => SyncStateSpansAsync(from, request.To, config, result, activeTypes, cancellationToken)),
                     SyncDataType.Profiles => SyncProfilesAsync(config, result, activeTypes, cancellationToken),
-                    SyncDataType.DeviceStatus => SyncDeviceStatusAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
+                    SyncDataType.DeviceStatus => CrawlTypeAsync(type, from => SyncDeviceStatusAsync(from, request.To, config, result, cancellationToken)),
                     SyncDataType.Activity => CrawlActivityAsync(await ResumeBoundAsync(type)),
                     SyncDataType.HeartRate => CrawlHeartRateAsync(),
-                    SyncDataType.Sleep => SyncSleepAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
-                    SyncDataType.Food => SyncFoodAsync(config, result, activeTypes, cancellationToken),
+                    SyncDataType.Sleep => CrawlTypeAsync(type, from => SyncSleepAsync(from, request.To, config, result, cancellationToken)),
+                    SyncDataType.Food => CrawlFoodAsync(),
                     _ => throw new NotSupportedException($"{ServiceName} has no sync for {type}.")
                 });
                 access.Read.Add(type);
@@ -492,7 +511,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         static DateTime Start(TempBasal span) => RecordTime.AtMillisecond(span.StartTimestamp);
     }
 
-    private async Task SyncStateSpansAsync(
+    private async Task<PagedCrawlOutcome> SyncStateSpansAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         HashSet<SyncDataType> activeTypes, CancellationToken ct)
     {
@@ -513,6 +532,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         if (from is not null && to is null && !_glucoseRefused)
             await PublishRecordTypeAsync(result, activeTypes,
                 await FetchMissedExclusionEndsAsync(config, ct), config, ct, "data exclusions that ended");
+        return spans;
     }
 
     /// <summary>
@@ -635,7 +655,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     DeviceStatus uses the v1 API because the publisher only supports the legacy model. The
     ///     remote instance exposes v1 compatibility endpoints.
     /// </remarks>
-    private Task SyncDeviceStatusAsync(
+    private Task<PagedCrawlOutcome> SyncDeviceStatusAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         CancellationToken ct) =>
         CrawlAsync(SyncDataType.DeviceStatus, from, to,
@@ -710,11 +730,11 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     The crawl state is kept under the endpoint, apart from that of the list of one source a day, so the first run
     ///     that finds the endpoint reads the whole history and gives the records already stored their origin.
     /// </remarks>
-    private async Task SyncEverySourceAsync<T>(
+    private Task<PagedCrawlOutcome> SyncEverySourceAsync<T>(
         SyncDataType type, string endpoint, Func<T, DateTime> timeOf, Action<T> nameOrigin, DateTime? from, DateTime? to,
         NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
         where T : ProcessableDocumentBase =>
-        await CrawlAsync(type, from, to,
+        CrawlAsync(type, from, to,
             (pageFrom, pageTo) => FetchSeriesPagesAsync(endpoint, timeOf, pageFrom, pageTo, config, ct),
             record => timeOf(record),
             page =>
@@ -728,7 +748,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     For a remote that lists one source a day and does not say which others it has. A type with no watermark this
     ///     connector can read resumes from the crawl state of its own collection.
     /// </remarks>
-    private Task SyncHeartRateAsync(
+    private Task<PagedCrawlOutcome> SyncHeartRateAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         CancellationToken ct) =>
         CrawlAsync(SyncDataType.HeartRate, from, to,
@@ -744,7 +764,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     <see cref="SleepPageSize"/> sessions costs that many requests on top of the list request,
     ///     and publishes before the next page is read.
     /// </remarks>
-    private Task SyncSleepAsync(
+    private Task<PagedCrawlOutcome> SyncSleepAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         CancellationToken ct) =>
         CrawlAsync(SyncDataType.Sleep, from, to,
@@ -883,13 +903,20 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         HashSet<SyncDataType> activeTypes, CancellationToken ct)
     {
         // Foods endpoint returns a flat array, not PaginatedResponse
-        var foods = await FetchOrFailAsync<Food[]>(
-            $"{NocturneRemoteConstants.Foods}?count={config.MaxCount}",
-            NocturneRemoteConstants.Foods, config, ct);
+        var foods = new List<Food>();
+        Food[] page;
+        do
+        {
+            page = await FetchOrFailAsync<Food[]>(
+                $"{NocturneRemoteConstants.Foods}?count={config.MaxCount}&skip={foods.Count}",
+                NocturneRemoteConstants.Foods, config, ct);
+            foods.AddRange(page);
+        } while (page.Length == config.MaxCount);
+
+        _remoteFoods = [.. foods.Select(food => food.Id).OfType<string>()];
 
         // Food carries no per-record time, so no timestamp selector is supplied.
-        await PublishRecordTypeAsync(result, activeTypes,
-            foods.ToList(), config, ct);
+        await PublishRecordTypeAsync(result, activeTypes, foods, config, ct);
     }
 
     /// <summary>
