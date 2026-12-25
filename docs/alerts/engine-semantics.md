@@ -913,6 +913,13 @@ in §3 plus:
   replay, whose reading is at or before its tick. Stored readings, and what charts and statistics
   read, are not filtered. A reading within the tolerance is selected, and the engine reads its
   instant as `now`.
+- **A newest reading stored after a silence.** A connector marks a reading that it stored from a
+  device already silent for a while (`StoredAfterSilence`; CareLink marks one stored more than 20
+  minutes after the pump's last upload). It tells what happened, not what the glucose is, so no
+  glucose leaf reads it, whatever the rule's bound: `LatestValue`, `TrendRate`, `TrendBucket` and
+  `GlucoseBucket` are absent, and `LatestTimestamp` and `LastReadingAt` are its time. Its source still
+  gives the sensor state. The mark is set when the row is stored, and neither a later sync nor an edit
+  removes it.
 - **The primary CGM.** A person can name one CGM the primary (`IPrimaryCgm`). While that CGM has a
   reading with a glucose value dated at most 12 minutes before `now` (`GlucoseConstants.StaleAfterMinutes`)
   and no later than the clock tolerance allows, every context the backend builds reads the newest such
