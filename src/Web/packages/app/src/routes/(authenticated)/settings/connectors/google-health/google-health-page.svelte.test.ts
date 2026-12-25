@@ -109,6 +109,18 @@ describe("Google Health connector page", () => {
     expect(googleHealthMocks.purge).toHaveBeenCalledTimes(2);
   });
 
+  it("warns of a second source while steps or heart rate are selected", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected());
+    await render(GoogleHealthPage);
+    const warning = page.getByTestId("google-health-overlap");
+    await expect.element(warning).toBeVisible();
+
+    await page.getByRole("checkbox", { name: "Import Steps" }).click();
+    await expect.element(warning).toBeVisible();
+    await page.getByRole("checkbox", { name: "Import Heart rate" }).click();
+    await expect.element(warning).not.toBeInTheDocument();
+  });
+
   it("loads connection status without automatically scanning inventory", async () => {
     googleHealthMocks.status.mockResolvedValue(connected());
     await render(GoogleHealthPage);

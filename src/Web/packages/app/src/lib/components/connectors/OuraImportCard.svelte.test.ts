@@ -69,6 +69,11 @@ describe("the Oura import card", () => {
     upload = () => Promise.resolve(running);
   });
 
+  it("warns before the import that a second source counts the same steps two times", async () => {
+    render(OuraImportCard, props);
+    await expect.element(page.getByTestId("oura-overlap")).toBeVisible();
+  });
+
   it("shows nothing about an import when there is none", async () => {
     await render(OuraImportCard, props);
 

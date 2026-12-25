@@ -125,8 +125,8 @@
   <CardContent class="space-y-4">
     <p class="rounded-lg border p-4 text-sm" data-testid="oura-overlap">
       The import also adds your heart rate and your steps. If Google Health, xDrip+ or Glooko sends
-      them to Nocturne for the same days, the same steps count two times, and your average heart rate
-      can be wrong.
+      them to Nocturne for the same days, the same steps count two times, and your average heart
+      rate can be wrong.
     </p>
     <form
       class="flex flex-wrap items-end gap-3"
