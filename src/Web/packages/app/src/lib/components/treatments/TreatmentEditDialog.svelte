@@ -49,6 +49,7 @@
   import { numberFields, type NumberFields } from "#lib/components/entries/number-fields.js";
   import { ownGlucoseUnit } from "#lib/components/entries/own-glucose-unit.js";
   import { basalInsulinsInUse } from "#lib/components/patient/insulins-in-use.js";
+  import { missingBolusParts } from "#lib/components/entries/extended-bolus-parts.svelte.js";
 
   interface Props {
     open: boolean;
@@ -108,6 +109,7 @@
     programmed: number | undefined;
     delivered: number | undefined;
     duration: number | undefined;
+    immediateInsulin: number | undefined;
     automatic: boolean;
     insulinType: string;
     patientInsulinId: string | undefined;
@@ -119,6 +121,7 @@
     programmed: undefined,
     delivered: undefined,
     duration: undefined,
+    immediateInsulin: undefined,
     automatic: false,
     insulinType: "",
     patientInsulinId: undefined,
@@ -249,6 +252,7 @@
           programmed: d.programmed ?? undefined,
           delivered: d.delivered ?? undefined,
           duration: d.duration ?? undefined,
+          immediateInsulin: d.immediateInsulin ?? undefined,
           automatic: d.automatic ?? false,
           insulinType: d.insulinType ?? "",
           patientInsulinId: d.insulinContext?.patientInsulinId ?? undefined,
@@ -400,11 +404,16 @@
 
   let fieldState = $state<NumberFields>();
 
+  /** What the shown record still needs before it can be saved. */
+  function missingFrom(record: EntryRecord) {
+    const amount = missingAmountReason(editedRecord(record), !isCreate);
+    if (amount || record.kind !== "bolus") return amount;
+    return missingBolusParts(bolusForm, isCreate ? undefined : record.data);
+  }
+
   /** Why the save is held. Empty when it is not. */
   const heldReasons = $derived(
-    activeRecord
-      ? holdReasons(fieldState, missingAmountReason(editedRecord(activeRecord), !isCreate))
-      : []
+    activeRecord ? holdReasons(fieldState, missingFrom(activeRecord)) : []
   );
 
   function handleSubmit() {

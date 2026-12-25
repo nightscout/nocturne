@@ -95,7 +95,7 @@ describe("TreatmentsDataTable", () => {
     async function selectBoth() {
       const onBulkDelete = vi.fn();
       await render(TreatmentsDataTable, { rows: [bolus, carbs, unselected], onBulkDelete });
-      await rowOf("3U").getByRole("checkbox").click();
+      await rowOf("3.00U").getByRole("checkbox").click();
       await rowOf("45g").getByRole("checkbox").click();
       await expect.element(page.getByText("2 records selected")).toBeVisible();
       return onBulkDelete;

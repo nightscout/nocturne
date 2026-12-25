@@ -68,12 +68,11 @@ function numberFieldReasons(fields: NumberFields | undefined): string[] {
   ];
 }
 
-/** Every reason to hold a save, one text for each. The missing amount waits for readable numbers. */
+/** Every reason to hold a save, one text for each. What is missing waits for readable numbers. */
 export function holdReasons(
   fields: NumberFields | undefined,
-  missing: string | undefined
+  missing: string | string[] | undefined
 ): string[] {
   const reasons = numberFieldReasons(fields);
-  if (reasons.length === 0 && missing) return [missing];
-  return reasons;
+  return reasons.length > 0 ? reasons : [missing ?? []].flat();
 }

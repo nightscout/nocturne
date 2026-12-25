@@ -48,6 +48,7 @@
   import { randomUUID } from "#lib/utils/index.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
+  import { missingBolusParts } from "./extended-bolus-parts.svelte";
   import RequestFields from "./RequestFields.svelte";
   import { numberFields as readNumberFields, type NumberFields } from "./number-fields";
   import { isEntered, lacksAmount, missingAmountReason, holdReasons } from "./held-save.svelte";
@@ -236,7 +237,9 @@
   );
 
   type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId"> &
-    Pick<Bolus, "duration" | "insulinType" | "insulinContext"> & { amount?: number };
+    Pick<Bolus, "duration" | "immediateInsulin" | "insulinType" | "insulinContext"> & {
+      amount?: number;
+    };
 
   /** The sections saved since the dialog opened, so that a second save updates them. */
   let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
@@ -353,6 +356,9 @@
   const bolusDuration = $derived(
     bolusIsNormal ? existingBolus?.duration : sections.bolus?.duration
   );
+  const bolusImmediateInsulin = $derived(
+    sections.bolus?.bolusType === BolusType.Dual ? sections.bolus.immediateInsulin : undefined
+  );
   const bolusKeepsInsulin = $derived(
     keepsInsulin(existingBolus ?? {}, sections.bolus?.insulinType)
   );
@@ -378,13 +384,17 @@
   /** Why a section holds the save, or undefined when it does not. */
   function heldReason(key: EntryCategoryId): string[] | undefined {
     if (!canWriteEntryKind(key)) return undefined;
-    const reasons = holdReasons(numberFields[key], missingAmount(key));
+    const reasons = holdReasons(numberFields[key], missingFrom(key));
     return reasons.length > 0 ? reasons : undefined;
   }
 
-  function missingAmount(key: EntryCategoryId): string | undefined {
+  /** What a section still needs before it can be saved. */
+  function missingFrom(key: EntryCategoryId): string | string[] | undefined {
     const record = recordOf(sections, key);
-    if (!record || !lacksAmount(record)) return undefined;
+    if (!record) return undefined;
+    if (!lacksAmount(record)) {
+      return record.kind === "bolus" ? missingBolusParts(record.data, existingBolus) : undefined;
+    }
     const stored = !!(storedRecord(key)?.id || possibleRecords[key]);
     if (!stored && key === "carbs" && carbsIncomplete) {
       return "Enter the carbs for these foods. You cannot save them without an amount.";
@@ -810,6 +820,8 @@
             amount: typeof amount === "number" ? amount : undefined,
             correlationId: nonEmptyString(saved.correlationId),
             duration: typeof saved.duration === "number" ? saved.duration : undefined,
+            immediateInsulin:
+              typeof saved.immediateInsulin === "number" ? saved.immediateInsulin : undefined,
             insulinType: nonEmptyString(saved.insulinType),
             insulinContext: isRecord(saved.insulinContext) ? saved.insulinContext : undefined,
           };
@@ -886,6 +898,9 @@
       />
       {#if bolusDuration != null}
         <input {...createBolusForm.fields.duration.as("hidden", bolusDuration)} />
+      {/if}
+      {#if bolusImmediateInsulin != null}
+        <input {...createBolusForm.fields.immediateInsulin.as("hidden", bolusImmediateInsulin)} />
       {/if}
       {#if sections.bolus?.programmed != null}
         <input {...createBolusForm.fields.programmed.as("hidden", sections.bolus.programmed)} />
