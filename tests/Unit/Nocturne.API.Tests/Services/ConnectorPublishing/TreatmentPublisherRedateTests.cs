@@ -163,7 +163,8 @@ public class TreatmentPublisherRedateTests
         var movedByAPerson = Span("moved", Noon.AddMinutes(7), Noon.AddHours(1));
         var unnamed = Span("unnamed", Noon, Noon.AddHours(1));
         _tempBasals.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([there, movedByAPerson, unnamed]);
+            .ReturnsAsync((IEnumerable<string> ids, CancellationToken _) =>
+                [.. new[] { there, movedByAPerson, unnamed }.Where(row => ids.Contains(row.LegacyId))]);
 
         var redated = await _publisher.RedateTempBasalsAsync(
             [.. new[] { "there", "moved", "unnamed" }.Select(id => Span(id, Noon.AddHours(-1), Noon))], Source,

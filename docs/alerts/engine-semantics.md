@@ -440,6 +440,8 @@ before. A rule that joins the span with a condition that is often false, such as
 to be false in between, which ends each hold: under `hold` it opens no alert and never reaches the bound.
 So the backend does not wait for the bound to tell the person (§6.4, a state past its longest run).
 
+The chart, Loop Analysis and the reports end an open span at the same longest run.
+
 **Forecast curves.** The context carries forecast series by name (`ForecastCurve`, §1.1):
 `default` and the oref curves `iob`, `cob`, `uam` and `zt`. `default` is whatever series the host
 has always sent as `Predictions[]`; it is not a curve of its own, and for an oref uploader it is
@@ -1754,7 +1756,10 @@ leaves the excursion open, and an evaluation reads only rules that are on. The b
 (`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
 with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
 was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
-lock, is still off: a rule turned on again before it keeps its excursion.
+lock, is still off: a rule turned on again before it keeps its excursion. A delete removes the excursion with
+the rule, so the excursion of a rule that is deleted is closed first, whether the rule is on or off. When
+another process moves the rule between active and hysteresis as it is closed, the close is decided again.
+An excursion that opens between that close and the delete is still removed without a close.
 
 ### 6.3 Re-arm after auto-resolve
 

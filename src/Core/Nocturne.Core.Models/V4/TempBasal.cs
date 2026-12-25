@@ -153,6 +153,17 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     [JsonIgnore]
     public long RecordStartMills => _recordStartMills ?? StartMills;
 
+    private long? _recordEndMills;
+
+    /// <summary>
+    /// Whether the record this is, or is a piece of, says it ran for less than a minute. A connector can store a
+    /// delivery at its true length, so the rate of one that took a second can be a peak no pump is set to: it neither
+    /// scales a chart nor is a highest rate. A longer record that clipping cut this short is not one.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsMomentary =>
+        (_recordStartMills is null ? EndMills : _recordEndMills) - RecordStartMills is > 0 and < 60_000;
+
     /// <summary>
     /// A shallow copy over <paramref name="startMills"/> to <paramref name="endMills"/>. Reference
     /// members such as <see cref="AdditionalProperties"/> are shared with this record.
@@ -160,6 +171,7 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public TempBasal WithSpan(long startMills, long endMills)
     {
         var copy = (TempBasal)MemberwiseClone();
+        copy._recordEndMills = _recordStartMills is null ? EndMills : _recordEndMills;
         copy._recordStartMills = RecordStartMills;
         copy.StartTimestamp = startMills.ToUtcDateTime();
         copy.EndTimestamp = endMills.ToUtcDateTime();
