@@ -638,12 +638,11 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         var config = await run.Services.GetRequiredService<IConnectorConfigurationLoader<TConfig>>()
             .LoadForTenantAsync(stoppingToken);
 
-        var signInNotices = run.Services.GetRequiredService<IConnectorSignInNotices>();
         if (!config.Enabled || config.SyncIntervalMinutes <= 0)
         {
-            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken);
             var stored = await run.Services.GetRequiredService<IConnectorConfigurationService>()
                 .GetConfigurationAsync(ConnectorName, stoppingToken);
+            await UpdateNoticeOfStoppedAsync(run, config.NotSyncingReason, stored is not null, stoppingToken);
             return stored is null
                 ? JobOutcome.Done
                 : JobOutcome.Resume(null, run.StartedAt + UnconfiguredRecheckInterval);
@@ -662,6 +661,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return JobOutcome.Resume(null, intervalDue);
         }
 
+        var signInNotices = run.Services.GetRequiredService<IConnectorSignInNotices>();
         var holds = run.Services.GetRequiredService<ConnectorSignInHold>();
         var hold = await holds.FindAsync(config, stoppingToken);
         if (hold is { InForce: true })
@@ -671,7 +671,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 ConnectorName, tenantSlug, hold.Reason);
             await ShowHoldAsync(run.Services, hold.Reason, stoppingToken);
             if (hold.AwaitsPerson)
-                await signInNotices.SendAsync(run.Services, NoticeName, stoppingToken);
+                await signInNotices.SendAsync(run.Services, NoticeName, run.StartedAt, stoppingToken);
             return JobOutcome.Resume(null, intervalDue);
         }
 
@@ -736,11 +736,6 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         else if (hold is not null)
             await holds.EndAsync(config, stoppingToken);
 
-        if (result.Success && signInFailure == null)
-            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken);
-        else if (ConnectorSignInNotices.NeedsPerson(signInFailure ?? result.Reason))
-            await signInNotices.SendAsync(run.Services, NoticeName, stoppingToken);
-
         _metrics?.RecordSyncDuration(
             ConnectorName,
             result.Success && signInFailure == null ? "success" : "failure",
@@ -779,6 +774,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     cancellationToken: stoppingToken);
             }
 
+            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken);
+
             _failedResultsByTenant.TryRemove(tenantId, out _);
             var aligned = await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken);
             return JobOutcome.Resume(null, TimeBounds.Earlier(intervalDue, aligned));
@@ -807,6 +804,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 
+        if (ConnectorSignInNotices.NeedsPerson(signInFailure ?? result.Reason))
+            await signInNotices.SendAsync(run.Services, NoticeName, run.StartedAt, stoppingToken);
+
         // A longer wait would only delay the readings and the alerts on them. A source that limits the
         // rate asked for the wait.
         if (signInFailure == null
@@ -824,6 +824,27 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         return JobOutcome.Resume(
             null,
             TimeBounds.Later(intervalDue, UtcNow + JobScheduler.Backoff(failedInARow, ConnectorMaxBackoff)));
+    }
+
+    /// <summary>
+    /// Keeps the sign-in notice right for a connector that does not sync. Only a person's own choice ends it:
+    /// settings that cannot be read for a time say nothing about the sign-in. Google Health drops a grant that
+    /// Google refused, so a lost grant reads as not connected, and its health still names the refusal.
+    /// </summary>
+    private static async Task UpdateNoticeOfStoppedAsync(
+        JobRun run, ConnectorSyncReason? reason, bool isStored, CancellationToken ct)
+    {
+        var notices = run.Services.GetRequiredService<IConnectorSignInNotices>();
+        if (isStored && reason == ConnectorSyncReason.GoogleHealthNotConnected)
+            reason = (await run.Services.GetRequiredService<IConnectorConfigurationService>()
+                .GetHealthStateAsync(ConnectorName, ct))?.LastErrorReason;
+
+        if (isStored && ConnectorSignInNotices.NeedsPerson(reason))
+            await notices.SendAsync(run.Services, NoticeName, run.StartedAt, ct);
+        else if (!isStored || reason is not (ConnectorSyncReason.UnreadableSettings
+                     or ConnectorSyncReason.UnreadableAddress or ConnectorSyncReason.NotSetUp
+                     or ConnectorSyncReason.GoogleHealthNoClient))
+            await notices.EndAsync(run.Services, NoticeName, ct);
     }
 
     /// <summary>

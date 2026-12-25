@@ -6,6 +6,8 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 
@@ -16,11 +18,17 @@ public interface IConnectorSignInNotices
 {
     /// <summary>
     /// Sends each owner the notice for <paramref name="connector"/>, once until <see cref="EndAsync"/> or a
-    /// person's write of the connector's settings. <paramref name="services"/> is a scope of the tenant.
+    /// person's write of the connector's settings. <paramref name="services"/> is a scope of the tenant. Settings
+    /// written since <paramref name="runStartedAt"/> can hold a new sign-in that the run did not use, so then the
+    /// next run decides.
     /// </summary>
-    Task SendAsync(IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct);
+    Task SendAsync(
+        IServiceProvider services, ConnectorNoticeName connector, DateTimeOffset runStartedAt, CancellationToken ct);
 
-    /// <summary>Archives the notice of <paramref name="connector"/>, for a connector that signed in or was turned off.</summary>
+    /// <summary>
+    /// Archives the notice of <paramref name="connector"/> for everyone who has it, for a connector that signed in,
+    /// was turned off or has no configuration.
+    /// </summary>
     Task EndAsync(IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct);
 }
 
@@ -50,8 +58,6 @@ public sealed class ConnectorSignInNotices(
     /// <summary>The <see cref="NotificationTemplate.Source"/> of the notice.</summary>
     public const string Source = "connector-sign-in";
 
-    private const string LedgerKind = "connector_sign_in";
-
     /// <summary>
     /// Whether <paramref name="reason"/> says that only a person can make the connector sign in again. A refused
     /// credential is not named here: it starts a <see cref="ConnectorSignInHold"/>, and
@@ -65,32 +71,49 @@ public sealed class ConnectorSignInNotices(
         or ConnectorSyncReason.GoogleHealthClientChanged;
 
     /// <inheritdoc />
-    public Task SendAsync(IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct) =>
-        GuardAsync(connector, async () =>
+    public Task SendAsync(
+        IServiceProvider services, ConnectorNoticeName connector, DateTimeOffset runStartedAt, CancellationToken ct) =>
+        GuardAsync(connector.Name, async () =>
         {
             var configurations = services.GetRequiredService<IConnectorConfigurationRepository>();
-            var stored = await ReadAsync(configurations, connector.Name, ct);
-            if (stored is not { Answered: false })
+            if (await configurations.FindAsync(connector.Name, ct) is not { } row || row.LastModified > runStartedAt)
+                return;
+
+            var standing = await ReadAsync(configurations, connector.Name, ct);
+            if (standing is not { Answered: false })
             {
-                stored = new Occurrence(time.GetUtcNow().ToUnixTimeMilliseconds(), Answered: false);
-                if (!await WriteAsync(configurations, connector.Name, stored, ct))
+                standing = new Occurrence(time.GetUtcNow().ToUnixTimeMilliseconds(), Answered: false);
+                if (!await WriteAsync(configurations, connector.Name, standing, ct))
                     return;
             }
 
-            await ReconcileAsync(services, connector, NoticeOf(connector, stored.Since), clear: false, ct);
+            var tenantId = services.GetRequiredService<ITenantAccessor>().TenantId;
+            var owners = await services.GetRequiredService<ITenantOwnerResolver>().GetOwnerSubjectIdsAsync(tenantId, ct);
+            if (owners.Count == 0)
+                logger.LogWarning(
+                    "Tenant {TenantId} has no owner to tell that {ConnectorName} needs a person", tenantId, connector.Name);
+
+            foreach (var owner in owners)
+                await notices.ReconcileAsync(services, tenantId, owner, NoticeOf(connector, standing.Since), clear: false, ct);
         }, ct);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Reads the notices themselves and not only the occurrence, which goes with a deleted configuration or a
+    /// cleared vendor state, and archives those of a person who is no longer an owner.
+    /// </remarks>
     public Task EndAsync(IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct) =>
-        GuardAsync(connector, async () =>
+        GuardAsync(connector.Name, async () =>
         {
-            var configurations = services.GetRequiredService<IConnectorConfigurationRepository>();
-            if (await configurations.FindAsync(connector.Name, ct) is { } row && !HasOccurrence(row))
-                return;
+            var standing = await services.GetRequiredService<IInAppNotificationRepository>()
+                .GetEveryonesActiveBySourceAsync(Source, ct);
+            foreach (var notice in standing.Where(n => IsOf(connector, n)))
+                await services.GetRequiredService<IInAppNotificationService>().ArchiveNotificationAsync(
+                    notice.Id, NotificationArchiveReason.Completed, notice.UserId, ct);
 
-            // With no row there is nothing to read: the configuration was deleted with the notice standing.
-            await ReconcileAsync(services, connector, NoticeOf(connector, since: 0), clear: true, ct);
-            await configurations.RemoveVendorStateAsync(connector.Name, ConnectorVendorStateKeys.SignInNotice, ct);
+            var configurations = services.GetRequiredService<IConnectorConfigurationRepository>();
+            if (await configurations.FindAsync(connector.Name, ct) is { } row && HasOccurrence(row))
+                await configurations.RemoveVendorStateAsync(connector.Name, ConnectorVendorStateKeys.SignInNotice, ct);
         }, ct);
 
     /// <summary>
@@ -108,34 +131,19 @@ public sealed class ConnectorSignInNotices(
     private static bool HasOccurrence(ConnectorConfigurationRecord row) =>
         row.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInNotice, StringComparison.Ordinal) == true;
 
-    private static OwnerNotice NoticeOf(ConnectorNoticeName connector, long since)
+    private static OwnerNotice NoticeOf(ConnectorNoticeName connector, long since) => new(
+        Source, "connector_sign_in", InAppNotificationType.ConnectorSignInNeeded, $"{connector.Name}:{since}",
+        NotificationLabel.ConnectorSignInNeeded, NotificationUrgency.Warn)
     {
-        var ofConnector = $"{connector.Name}:";
-        var type = InAppNotificationType.ConnectorSignInNeeded.ToWireString();
-        return new OwnerNotice(
-            Source, LedgerKind, InAppNotificationType.ConnectorSignInNeeded, $"{ofConnector}{since}",
-            NotificationLabel.ConnectorSignInNeeded, NotificationUrgency.Warn)
-        {
-            Subtitle = NotificationLabel.ConnectorSignInNeededSubtitle,
-            Metadata = new Dictionary<string, object> { [NotificationParameters.ConnectorName] = connector.DisplayName },
-            Supersedes = n => n.Type == type && n.SourceId?.StartsWith(ofConnector, StringComparison.Ordinal) == true,
-        };
-    }
+        Subtitle = NotificationLabel.ConnectorSignInNeededSubtitle,
+        Metadata = new Dictionary<string, object> { [NotificationParameters.ConnectorName] = connector.DisplayName },
+        Supersedes = n => IsOf(connector, n),
+    };
 
-    private async Task ReconcileAsync(
-        IServiceProvider services, ConnectorNoticeName connector, OwnerNotice notice, bool clear, CancellationToken ct)
-    {
-        var tenantId = services.GetRequiredService<ITenantAccessor>().TenantId;
-        var owners = await services.GetRequiredService<ITenantOwnerResolver>().GetOwnerSubjectIdsAsync(tenantId, ct);
-        if (owners.Count == 0 && !clear)
-            logger.LogWarning(
-                "Tenant {TenantId} has no owner to tell that {ConnectorName} needs a person", tenantId, connector.Name);
+    private static bool IsOf(ConnectorNoticeName connector, InAppNotification notice) =>
+        notice.SourceId?.StartsWith($"{connector.Name}:", StringComparison.Ordinal) == true;
 
-        foreach (var owner in owners)
-            await notices.ReconcileAsync(services, tenantId, owner, notice, clear, ct);
-    }
-
-    private async Task GuardAsync(ConnectorNoticeName connector, Func<Task> work, CancellationToken ct)
+    private async Task GuardAsync(string connectorName, Func<Task> work, CancellationToken ct)
     {
         try
         {
@@ -144,7 +152,7 @@ public sealed class ConnectorSignInNotices(
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(
-                ex, "Could not bring the sign-in notice of {ConnectorName} in line; the next run tries again", connector.Name);
+                ex, "Could not bring the sign-in notice of {ConnectorName} in line; the next run tries again", connectorName);
         }
     }
 

@@ -7,7 +7,8 @@ internal sealed class RecordingSignInNotices : IConnectorSignInNotices
 {
     public List<(string Connector, bool Sent)> Calls { get; } = [];
 
-    public Task SendAsync(IServiceProvider services, ConnectorNoticeName connector, CancellationToken ct)
+    public Task SendAsync(
+        IServiceProvider services, ConnectorNoticeName connector, DateTimeOffset runStartedAt, CancellationToken ct)
     {
         Calls.Add((connector.Name, true));
         return Task.CompletedTask;

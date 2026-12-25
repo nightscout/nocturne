@@ -16,9 +16,6 @@ public static class ConnectorVendorStateKeys
     /// </summary>
     public const string SignInHold = "sign-in-hold";
 
-    /// <summary>
-    /// Since when the connector's owners are told that its sign-in needs a person (<c>ConnectorSignInNotices</c>).
-    /// Clearing the vendor state keeps it, because nothing else ends the notice they have.
-    /// </summary>
+    /// <summary>Since when the connector's owners are told that its sign-in needs a person (<c>ConnectorSignInNotices</c>).</summary>
     public const string SignInNotice = "sign-in-notice";
 }

@@ -27,7 +27,9 @@ public sealed class ConnectorSignInNoticesTests : IDisposable
     private readonly Guid _tenant = Guid.CreateVersion7();
     private readonly string _owner = Guid.CreateVersion7().ToString();
     private readonly List<string> _owners = [];
-    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero));
+
+    /// <summary>Ahead of the wall clock, which stamps a configuration row when it is created.</summary>
+    private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow.AddDays(1));
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqlite();
     private readonly ConnectorConfigurationRepository _configurations;
     private readonly HashSet<(string, string, Guid, Guid)> _claims = [];
@@ -62,6 +64,9 @@ public sealed class ConnectorSignInNoticesTests : IDisposable
         var stored = new Mock<IInAppNotificationRepository>();
         stored.Setup(r => r.GetActiveBySourceAsync(It.IsAny<string>(), ConnectorSignInNotices.Source, It.IsAny<CancellationToken>()))
             .ReturnsAsync((string user, string _, CancellationToken _) => _bell.Where(n => n.UserId == user).ToList());
+
+        stored.Setup(r => r.GetEveryonesActiveBySourceAsync(ConnectorSignInNotices.Source, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _bell.ToList());
 
         var owners = new Mock<ITenantOwnerResolver>();
         owners.Setup(o => o.GetOwnerSubjectIdsAsync(_tenant, It.IsAny<CancellationToken>())).ReturnsAsync(() => [.. _owners]);
@@ -101,8 +106,13 @@ public sealed class ConnectorSignInNoticesTests : IDisposable
                     throw new InvalidOperationException("the bell is down");
                 _bell.Add(new InAppNotification
                 {
-                    Id = Guid.CreateVersion7(), UserId = user, Type = type.ToWireString(), Title = title, Subtitle = subtitle,
-                    SourceId = sourceId, Metadata = metadata,
+                    Id = Guid.CreateVersion7(),
+                    UserId = user,
+                    Type = type.ToWireString(),
+                    Title = title,
+                    Subtitle = subtitle,
+                    SourceId = sourceId,
+                    Metadata = metadata,
                 });
                 return new InAppNotificationDto();
             });
@@ -121,7 +131,7 @@ public sealed class ConnectorSignInNoticesTests : IDisposable
 
     private async Task SendAsync(ConnectorNoticeName connector)
     {
-        await _sut.SendAsync(_services, connector, default);
+        await _sut.SendAsync(_services, connector, _clock.GetUtcNow(), default);
         _clock.Advance(TimeSpan.FromMinutes(5));
     }
 
@@ -197,12 +207,44 @@ public sealed class ConnectorSignInNoticesTests : IDisposable
         _archived.Should().Equal((first, NotificationArchiveReason.Superseded));
     }
 
+    /// <summary>The run read the old sign-in, so its failure says nothing about the new one.</summary>
     [Fact]
-    public async Task ADeletedConfiguration_TakesItsNoticeDown()
+    public async Task SettingsSavedWhileTheRunWasGoing_LeaveTheAnswerToTheNextRun()
+    {
+        await SaveSettingsAsync(Glooko);
+        await SendAsync(Glooko);
+        var startedAt = _clock.GetUtcNow();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await ConnectorSignInNotices.AnsweredAsync(_configurations, await SaveSettingsAsync(Glooko), default);
+        var standing = _bell.Single().Id;
+
+        await _sut.SendAsync(_services, Glooko, startedAt, default);
+
+        _bell.Should().ContainSingle().Which.Id.Should().Be(standing);
+    }
+
+    [Fact]
+    public async Task APersonWhoIsNoLongerAnOwner_LosesTheNoticeWithTheOthers()
+    {
+        await SaveSettingsAsync(Glooko);
+        await SendAsync(Glooko);
+        _owners.Clear();
+
+        await EndAsync(Glooko);
+
+        _bell.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADeletedConfiguration_TakesItsNoticeDown_AlsoWhenItWasSetUpAgain(bool setUpAgain)
     {
         await SaveSettingsAsync(Glooko);
         await SendAsync(Glooko);
         await _configurations.DeleteAsync("glooko", default);
+        if (setUpAgain)
+            await SaveSettingsAsync(Glooko);
 
         await EndAsync(Glooko);
 

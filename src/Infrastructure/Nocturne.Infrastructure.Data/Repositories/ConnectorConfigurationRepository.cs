@@ -298,19 +298,12 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         if (slots.HasFlag(ConnectorStateSlots.Resume))
             config.ResumeStateJson = null;
         if (slots.HasFlag(ConnectorStateSlots.Vendor))
-            config.VendorStateJson = KeptOnClear(ReadObject(config.VendorStateJson));
+            config.VendorStateJson = ReadObject(config.VendorStateJson)[ConnectorVendorStateKeys.ProfileZones] is { } zones
+                && ConnectorProfileZone.TryReadList(zones, out _)
+                ? new JsonObject { [ConnectorVendorStateKeys.ProfileZones] = zones.DeepClone() }.ToJsonString()
+                : null;
         await db.SaveChangesAsync(ct);
         return true;
-    }
-
-    private static string? KeptOnClear(JsonObject vendor)
-    {
-        var kept = new JsonObject();
-        if (vendor[ConnectorVendorStateKeys.ProfileZones] is { } zones && ConnectorProfileZone.TryReadList(zones, out _))
-            kept[ConnectorVendorStateKeys.ProfileZones] = zones.DeepClone();
-        if (vendor[ConnectorVendorStateKeys.SignInNotice] is { } notice)
-            kept[ConnectorVendorStateKeys.SignInNotice] = notice.DeepClone();
-        return kept.Count > 0 ? kept.ToJsonString() : null;
     }
 
     private static IReadOnlyDictionary<string, DateTime> ReadMarks(string? json) =>

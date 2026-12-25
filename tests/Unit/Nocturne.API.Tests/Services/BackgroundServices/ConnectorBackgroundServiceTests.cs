@@ -1010,7 +1010,8 @@ public class ConnectorBackgroundServiceTests
     {
         using var runs = new HeldRuns
         {
-            Answer = ConnectorSyncReason.SignInReconnectRequired, WithoutTokenProvider = withoutTokenProvider,
+            Answer = ConnectorSyncReason.SignInReconnectRequired,
+            WithoutTokenProvider = withoutTokenProvider,
         };
 
         await runs.RunAsync();
@@ -1037,6 +1038,31 @@ public class ConnectorBackgroundServiceTests
         await runs.RunAsync();
 
         runs.Notices.Calls.Should().Equal(("TestConnector", false));
+    }
+
+    /// <summary>
+    /// A refused Google grant is dropped, so the runs after it read the connector as not connected. The health tells
+    /// it from a person who disconnected.
+    /// </summary>
+    [Theory]
+    [InlineData(ConnectorSyncReason.GoogleHealthNotConnected, ConnectorSyncReason.GoogleHealthReconnectRequired, true)]
+    [InlineData(ConnectorSyncReason.GoogleHealthNotConnected, null, false)]
+    [InlineData(ConnectorSyncReason.GoogleHealthClientChanged, null, true)]
+    [InlineData(ConnectorSyncReason.UnreadableSettings, ConnectorSyncReason.SignInReconnectRequired, null)]
+    [InlineData(ConnectorSyncReason.UnreadableAddress, null, null)]
+    [InlineData(ConnectorSyncReason.NotSetUp, null, null)]
+    [InlineData(ConnectorSyncReason.GoogleHealthNoClient, null, null)]
+    public async Task AConnectorThatCannotSync_EndsTheNoticeOnlyForAPersonsChoice(
+        ConnectorSyncReason stopped, ConnectorSyncReason? health, bool? sent)
+    {
+        var config = Enabled();
+        config.StopSyncing(stopped);
+        using var runs = new HeldRuns { Config = config };
+        runs.Shown.LastErrorReason = health;
+
+        await runs.RunAsync();
+
+        runs.Notices.Calls.Should().Equal(sent is { } expected ? [("TestConnector", expected)] : []);
     }
 
     /// <summary>A manual sync records no health, so without this the connector would read as healthy and never sync.</summary>
