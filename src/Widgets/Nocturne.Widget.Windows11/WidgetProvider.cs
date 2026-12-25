@@ -1042,24 +1042,25 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             return fromKept ? null : ConnectionError();
         }
 
-        var snapshot = page.Cycle;
-        var data = new JsonObject { ["hasLoop"] = snapshot is not null, ["refreshIcon"] = RefreshIcon.DataUri };
+        var latest = _live.LastRead?.Latest;
+        var card = LoopCard.Of(page, latest, DateTimeOffset.UtcNow);
+        var data = new JsonObject { ["hasLoop"] = card is not null, ["refreshIcon"] = RefreshIcon.DataUri };
 
-        if (snapshot is not null)
+        if (card is not null)
         {
-            var ageMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-                - snapshot.Timestamp.ToMills();
-            var loopStale = ageMs > 15 * 60 * 1000L;
-
-            data["algorithm"] = snapshot.AidAlgorithm.ToString();
-            data["loopStatus"] = snapshot.Enacted ? "Looping" : "Open loop";
-            data["loopColor"] = loopStale ? "Attention" : (snapshot.Enacted ? "Good" : "Warning");
-            data["lastRun"] = TimeAgoHelper.FormatMilliseconds(ageMs);
-            data["basal"] = BasalFormatHelper.FormatNow(_live.LastRead?.Latest);
-            data["iob"] = !page.IsStale && snapshot.Iob is { } iob ? $"{iob:0.##} U" : "--";
-            data["eventualBg"] = !page.IsStale && snapshot.EventualBg is { } ev
-                ? GlucoseFormatHelper.FormatValue(ev, unit)
-                : "--";
+            data["algorithm"] = page.Cycle!.AidAlgorithm.ToString();
+            data["loopStatus"] = card.Word;
+            data["loopColor"] = card.Tone switch
+            {
+                LoopCardTone.Good => "Good",
+                LoopCardTone.Warning => "Warning",
+                LoopCardTone.Urgent => "Attention",
+                _ => "Default",
+            };
+            data["lastRun"] = TimeAgoHelper.FormatMilliseconds(card.AgeMills);
+            data["basal"] = BasalFormatHelper.FormatNow(latest);
+            data["iob"] = card.Iob is { } iob ? $"{iob:0.##} U" : "--";
+            data["eventualBg"] = card.EventualBg is { } ev ? GlucoseFormatHelper.FormatValue(ev, unit) : "--";
         }
 
         return (GetTemplate("LoopTemplate.json"), data);

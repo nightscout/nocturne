@@ -55,7 +55,6 @@ public sealed class LiveLink
 /// <summary>What the loop card is drawn from.</summary>
 /// <param name="Cycle">The newest loop cycle, or null when the server has none.</param>
 /// <param name="IsStale">
-/// Whether the page was asked for longer ago than <see cref="TimeAgoHelper.IsStaleMilliseconds"/> allows. Its
-/// insulin on board and eventual glucose are then unknown.
+/// Whether the page was asked for longer ago than <see cref="TimeAgoHelper.IsStaleMilliseconds"/> allows.
 /// </param>
 public sealed record LoopPage(ApsSnapshot? Cycle, bool IsStale);

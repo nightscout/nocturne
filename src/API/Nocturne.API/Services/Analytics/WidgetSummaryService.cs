@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Clinical.Statistics;
@@ -56,8 +57,8 @@ public class WidgetSummaryService : IWidgetSummaryService
     private const long LoopRecentMills = 6 * 60 * MinuteMills;
 
     private const long LoopEnactedMills = 15 * MinuteMills;
-    private const long LoopWarnMills = 30 * MinuteMills;
-    private const long LoopUrgentMills = 60 * MinuteMills;
+    private const long LoopWarnMills = LoopConstants.LateAfterMinutes * MinuteMills;
+    private const long LoopUrgentMills = LoopConstants.UrgentAfterMinutes * MinuteMills;
 
     public WidgetSummaryService(
         IEntryService entryService,
