@@ -258,7 +258,7 @@ public partial class TandemConnectorService
         var first = FirstEvent(device, time);
         var readThrough = await ReadThroughAsync(device.AssignmentId, cancellationToken);
         if (!readsOwed)
-            ResumeFromReadThrough(request, Families(config), readThrough);
+            ResumeFromReadThrough(request, Families(config), readThrough, orNewestRecord: false);
         var resumePoint = readsOwed
             ? request.From!.Value
             : TimeBounds.Later(ResumePoint(request, config, position), first);
@@ -325,10 +325,9 @@ public partial class TandemConnectorService
         }
 
         var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
-        // No position leads a later run back to the start of this one: there is none, or a type switched on later
-        // starts the run before it.
-        var holdsStart = window is null && !readsOwed
-            && (position is null || (request.Resume.Scheduled && start < position.At - CatchUpOverlap));
+        // Where no position leads a later run back to: there is none, or it lies past what some type still needs.
+        var holdFrom = TimeBounds.Later(start, resumePoint);
+        var holdsStart = window is null && !readsOwed && (position is null || holdFrom < ReadFrom(position.At, time));
 
         // The position leads only a scheduled run back to a window that was not answered, and only a re-correction
         // moves the stored records of one.
@@ -401,7 +400,7 @@ public partial class TandemConnectorService
 
         // A run that ends between two publishes has stored some types up to now and others not at all.
         if (holdsStart)
-            await StorePositionAsync(device, TandemPosition.HeldFrom(position, fetchFrom), cancellationToken);
+            await StorePositionAsync(device, TandemPosition.HeldFrom(position, holdFrom), cancellationToken);
 
         var before = others.Count > 0 && start < resumePoint;
         var unclosed = await PublishAsync(records, before ? asked : activeTypes);
@@ -423,10 +422,10 @@ public partial class TandemConnectorService
                 return;
 
             var readTo = await RememberReadAsync(
-                device, position, fetched, allEvents, clock, exercises, window is null, holdsStart, result.Success, fetchFrom, end, now, cancellationToken);
+                device, position, fetched, allEvents, clock, exercises, window is null, holdsStart ? holdFrom : null, result.Success, fetchFrom, end, now, time, cancellationToken);
             if (window is null && readTo is { } through)
                 await RememberReadThroughAsync(
-                    device.AssignmentId, Families(config), through - CatchUpOverlap, readThrough, cancellationToken);
+                    device.AssignmentId, Families(config), ReadFrom(through, time), readThrough, cancellationToken);
         }
     }
 
@@ -698,8 +697,8 @@ public partial class TandemConnectorService
     /// past it: its position moves on, and the next sync starts on the day after it
     /// (<see cref="TandemPosition.NotBefore"/>), or at <paramref name="end"/> when the window reached it, since
     /// what the pump logs after the run is still to be read. A run that is not open-ended never moves a position
-    /// held before an unanswered window, which is left to the open-ended read. A run that no
-    /// position leads back to (<paramref name="holdsStart"/>) holds it at its own start until it published, and at a
+    /// held before an unanswered window, which is left to the open-ended read.
+    /// A run that no position leads back to (<paramref name="holdFrom"/>) holds it at its own start until it published, and at a
     /// window it left unanswered.
     /// </summary>
     /// <returns>
@@ -708,8 +707,8 @@ public partial class TandemConnectorService
     /// </returns>
     private async Task<DateTime?> RememberReadAsync(
         TandemBffPump device, TandemPosition? position, FetchedEvents fetched, IEnumerable<TandemPumpEvent> events,
-        TandemPumpClock clock, IReadOnlyList<TandemRunningExercise>? running, bool openEnded, bool holdsStart, bool published,
-        DateTime fetchFrom, DateTime end, DateTime now, CancellationToken cancellationToken)
+        TandemPumpClock clock, IReadOnlyList<TandemRunningExercise>? running, bool openEnded, DateTime? holdFrom, bool published,
+        DateTime fetchFrom, DateTime end, DateTime now, TandemTimeResolver time, CancellationToken cancellationToken)
     {
         var read = fetched;
         var failed = openEnded ? null : position?.Unanswered;
@@ -730,16 +729,20 @@ public partial class TandemConnectorService
 
         var reached = TandemPosition.Of(events.Where(read.InOrder), clock, running);
         var next = position;
-        if (holdsStart && !published)
-            next = TandemPosition.HeldFrom(position, fetchFrom);
-        else if (holdsStart && read.Gap is { } before && before.From < position?.At)
-            next = TandemPosition.HeldFrom(position, TimeBounds.Later(before.From, fetchFrom.Date));
+        if (holdFrom is { } heldFrom && !published)
+            next = TandemPosition.HeldFrom(position, heldFrom);
+        else if (holdFrom is { } from && read.Gap is { } before && before.From < position?.At)
+            next = TandemPosition.HeldFrom(position, TimeBounds.Later(before.From, from.Date));
         else if (openEnded && read.Gap is { } hold && position is null)
             // The held day of a bolus lies before the run's own first day. Held there, the next run would ask for both in
             // one window, and a day that is never answered would take the days after it along.
             next = TandemPosition.HeldAt(reached, TimeBounds.Later(hold.From, fetchFrom.Date), running);
         else if (published && reached is not null && reached.IsAfter(position) && (openEnded || position?.Unanswered is null))
             next = reached;
+        // A position held back is let go although the pump logged nothing after its event.
+        else if (openEnded && published && position is not null && reached is not null
+            && !position.IsAfter(reached) && reached.At > position.At)
+            next = position with { At = reached.At };
 
         var complete = published && read.Gap is null;
         // Once every type was read past the window given up, the bound only hides history from a type switched on later.
@@ -747,12 +750,22 @@ public partial class TandemConnectorService
             next = next with
             {
                 Unanswered = failed,
-                NotBefore = notBefore ?? (openEnded && complete && next.At >= next.NotBefore ? null : next.NotBefore),
+                NotBefore = notBefore ?? (openEnded && complete && ReadFrom(next.At, time) >= next.NotBefore ? null : next.NotBefore),
             };
-        if (next is not null && (holdsStart || !next.Equals(position)))
+        if (next is not null && (holdFrom is not null || !next.Equals(position)))
             await StorePositionAsync(device, next, cancellationToken);
 
         return complete ? next?.At : null;
+    }
+
+    /// <summary>
+    /// Where the sync after one that read a pump to <paramref name="newest"/> starts. The log is asked for by pump dates,
+    /// and a pump behind UTC logs its evening under the day before the UTC date.
+    /// </summary>
+    private static DateTime ReadFrom(DateTime newest, TandemTimeResolver time)
+    {
+        var from = newest - CatchUpOverlap;
+        return TimeBounds.Earlier(from, PumpDate(from, time).AddDays(1).AddTicks(-1));
     }
 
     private Task StorePositionAsync(TandemBffPump device, TandemPosition position, CancellationToken cancellationToken) =>

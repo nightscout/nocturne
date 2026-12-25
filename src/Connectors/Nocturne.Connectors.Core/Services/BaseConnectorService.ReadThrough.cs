@@ -27,21 +27,26 @@ public abstract partial class BaseConnectorService<TConfig>
 
     /// <summary>
     ///     Lets each of <paramref name="families"/> resume from the time through which every one of its types was read
-    ///     (<paramref name="readThrough"/>), rather than from its newest record, which one type can move past another. A bounded run, which leaves that time
-    ///     to the next open-ended one, takes the later of the two and so reaches back no further than it did.
+    ///     (<paramref name="readThrough"/>). A bounded run stores no such time, so the next open-ended run reads on from
+    ///     it all the same, and the bounded one takes the family's newest record when that is later.
     /// </summary>
     /// <param name="request">The run's own request, whose <see cref="SyncRequest.Resume"/> takes the points.</param>
     /// <param name="families">The families the run reads, each with its types that are switched on.</param>
     /// <param name="readThrough">What <see cref="ReadThroughAsync"/> gave.</param>
+    /// <param name="orNewestRecord">
+    ///     Whether an open-ended run takes the newest record too when that is later. It does not when one type was read
+    ///     less far than another, since the record can be of the one that is ahead.
+    /// </param>
     protected static void ResumeFromReadThrough(
         SyncRequest request, IReadOnlyDictionary<ResumeFamily, HashSet<SyncDataType>> families,
-        IReadOnlyDictionary<SyncDataType, DateTime> readThrough)
+        IReadOnlyDictionary<SyncDataType, DateTime> readThrough, bool orNewestRecord)
     {
         foreach (var (family, types) in families.Where(family => family.Value.All(readThrough.ContainsKey)))
         {
             var read = types.Min(type => readThrough[type]);
+            var takesRecord = request.To is not null || (orNewestRecord && types.All(type => readThrough[type] == read));
             request.Resume = request.Resume.WithPoint(
-                family, request.To is null ? read : TimeBounds.Later(read, request.Resume.Point(family)));
+                family, takesRecord ? TimeBounds.Later(read, request.Resume.Point(family)) : read);
         }
     }
 

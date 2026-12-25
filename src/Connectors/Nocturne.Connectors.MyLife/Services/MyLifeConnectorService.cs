@@ -154,7 +154,7 @@ public class MyLifeConnectorService(
 
             var families = Families(activeTypes, config);
             var readThrough = await ReadThroughAsync(session.PatientId, cancellationToken);
-            ResumeFromReadThrough(request, families, readThrough);
+            ResumeFromReadThrough(request, families, readThrough, orNewestRecord: true);
 
             // Determine which categories are needed
             var needGlucose = activeTypes.Contains(SyncDataType.Glucose);

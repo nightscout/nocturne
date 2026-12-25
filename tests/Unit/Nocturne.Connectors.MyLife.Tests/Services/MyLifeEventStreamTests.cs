@@ -61,9 +61,12 @@ public class MyLifeEventStreamTests
             new MyLifeSoapClient(new HttpClient(new SoapStubHandler(loginSucceeds: true)), NullLogger<MyLifeSoapClient>.Instance),
             NullLogger<MyLifeSyncService>.Instance);
 
+        var batches = new List<MyLifeMonthBatch>();
         await foreach (var batch in sync.FetchEventsPerMonthAsync(
             "https://example.com", "token", "patient-1", Utc("2026-01-10"), Utc("2026-03-10"), CancellationToken.None))
-            batch.Unreadable.Should().BeNull();
+            batches.Add(batch);
+
+        batches.Should().NotContain(batch => batch.Unreadable != null || batch.Events.Count > 0);
     }
 
     private static DateTime Utc(string day) => DateTime.SpecifyKind(DateTime.Parse(day, CultureInfo.InvariantCulture), DateTimeKind.Utc);

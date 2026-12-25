@@ -123,6 +123,19 @@ public class MyLifeReadThroughTests
         _boluses.Should().Contain(bolus => bolus.Timestamp == late);
     }
 
+    /// <summary>The recorded time is that of a whole month, and a family with newer records needs none of it again.</summary>
+    [Fact]
+    public async Task A_second_sync_publishes_only_from_the_newest_record_on()
+    {
+        _events.AddRange([ReadingAt(Now.AddDays(-5)), ReadingAt(Now.AddHours(-1))]);
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+        _readings.RemoveAll(reading => reading.Timestamp < Now.AddDays(-1));
+
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+
+        _readings.Should().OnlyContain(reading => reading.Timestamp > Now.AddDays(-1));
+    }
+
     [Fact]
     public async Task Glucose_that_is_switched_on_later_is_read_in_full()
     {

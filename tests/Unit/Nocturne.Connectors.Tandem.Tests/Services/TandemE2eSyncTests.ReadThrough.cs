@@ -355,6 +355,10 @@ public partial class TandemE2eSyncTests
 
         PositionOf(fixture)!.At.Should().Be(Utc(2026, 3, 29, 0, 0, 0));
         (await StartDatesOfNextSyncAsync(fixture)).Should().Contain("2026-03-29");
+        fixture.AnswerEveryWindow();
+        await fixture.RunScheduledAsync();
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-19", "the window was read");
     }
 
     /// <summary>The day after a window given up bounds the start only until every type was read past it.</summary>
@@ -389,7 +393,7 @@ public partial class TandemE2eSyncTests
             await fixture.RunScheduledAsync();
 
         fixture.Publisher.StateSpans.Should().NotBeEmpty();
-        Owed(fixture).Should().BeNull();
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-19", "the start is let go once every type is stored");
     }
 
     [Fact]
@@ -433,5 +437,40 @@ public partial class TandemE2eSyncTests
         (await fixture.RunScheduledAsync()).Success.Should().BeFalse();
 
         PositionOf(fixture)!.SequenceNumber.Should().BePositive();
+    }
+
+    /// <summary>Such a run is not scheduled, and what it stores moves the newest records past the types it did not store.</summary>
+    [Fact]
+    public async Task A_manual_sync_with_no_end_holds_what_it_did_not_store()
+    {
+        var fixture = FromNothing(
+            [StartExercise(990, "2026-03-04T08:00:00"), StopExercise(991, "2026-03-04T09:00:00"), .. BolusLog, .. ReadingLog[2..]],
+            [SyncDataType.Glucose]);
+        await fixture.RunScheduledAsync();
+        fixture.SwitchOn(SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.StateSpans);
+        fixture.Publisher.FailStateSpans = true;
+        (await fixture.RunAsync(new SyncRequest { From = Utc(2026, 5, 1, 0, 0, 0) })).Success.Should().BeFalse();
+        fixture.Publisher.FailStateSpans = false;
+
+        await fixture.RunScheduledAsync();
+
+        fixture.Publisher.StateSpans.Should().NotBeEmpty();
+    }
+
+    /// <summary>The pump is at UTC-4, and its evening has the date of the next day in UTC.</summary>
+    [Fact]
+    public async Task An_event_of_the_evening_on_the_pump_is_stored_after_a_sync_in_that_evening()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(2026, 5, 20, 0, 15, 0, TimeSpan.Zero));
+        var first = BolusOf(1, 1000, "2026-05-19T20:10:00");
+        var evening = BolusOf(2, 1010, "2026-05-19T20:30:00");
+        var fixture = FromNothing([first], [SyncDataType.Glucose, SyncDataType.Boluses], clock: clock);
+        await fixture.RunScheduledAsync();
+
+        clock.Advance(TimeSpan.FromHours(6));
+        fixture.ServePumpLogs(PumpLogsOf(first, evening, BolusOf(3, 1020, "2026-05-20T01:00:00")));
+        await fixture.RunScheduledAsync();
+
+        fixture.Publisher.Boluses.Select(bolus => bolus.Timestamp).Should().Contain(Utc(2026, 5, 20, 0, 30, 0));
     }
 }

@@ -1952,6 +1952,8 @@ public partial class TandemE2eSyncTests
         Action? beforeAnswer = null)
         : HttpMessageHandler
     {
+        public bool AnswersEveryWindow { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -1974,7 +1976,7 @@ public partial class TandemE2eSyncTests
             foreach (var (key, json) in responses)
                 if (path.Contains(key, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (leavesUnanswered is not null && key.Contains("pump-logs", StringComparison.Ordinal)
+                    if (leavesUnanswered is not null && !AnswersEveryWindow && key.Contains("pump-logs", StringComparison.Ordinal)
                         && pathAndQuery.Contains(leavesUnanswered, StringComparison.Ordinal))
                     {
                         if (beforeAnswer is null)
@@ -2409,6 +2411,7 @@ public partial class TandemE2eSyncTests
         private readonly TandemConnectorConfiguration _config;
         private readonly Dictionary<string, string> _responses;
         private readonly CancellationTokenSource? _cancellation;
+        private readonly CapturingHandler _handler;
 
         /// <summary>The connector's state when the fixture's own publisher is used.</summary>
         public InMemoryConnectorStateStore State { get; }
@@ -2492,12 +2495,12 @@ public partial class TandemE2eSyncTests
                 ["/api/reports/bff/pumper/"] = pumperJson ?? PumperJson,
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
-            var handler = new CapturingHandler(
+            _handler = new CapturingHandler(
                 _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered,
                 unansweredWith, beforeAnswer);
 
             _service = new TandemConnectorService(
-                new HttpClient(handler),
+                new HttpClient(_handler),
                 new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
                 logger ?? NullLogger<TandemConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
@@ -2509,6 +2512,8 @@ public partial class TandemE2eSyncTests
         }
 
         public void ServePumpLogs(string pumpLogsJson) => _responses["/api/reports/bff/pump-logs/"] = pumpLogsJson;
+
+        public void AnswerEveryWindow() => _handler.AnswersEveryWindow = true;
 
         public void SwitchOn(params SyncDataType[] types) => _config.Only(types);
 
