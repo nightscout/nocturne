@@ -89,6 +89,34 @@ public class DeviceNotificationTextTests
         worded.Subtitle.Should().Be("Hello");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task AMembershipRequestWithoutAMessageDoesNotRepeatItsTitle(string? message)
+    {
+        var worded = await DeviceText.New().WordAsync(
+            Notice(InAppNotificationType.MembershipRequested, NotificationLabel.MembershipRequested, message, new { requesterName = "Ada" }),
+            CancellationToken.None);
+
+        worded.Title.Should().Be("Membership request from Ada");
+        worded.Subtitle.Should().Be("Open Nocturne.");
+    }
+
+    /// <summary>A person can write a word that is also a label.</summary>
+    [Fact]
+    public async Task APersonsWordsAreNotReadAsALabel()
+    {
+        var rule = await DeviceText.New().WordAsync(
+            Notice(InAppNotificationType.AlertHeld, NotificationLabel.RelayDown, NotificationLabel.AlertHeldSubtitle.ToWireString(), null),
+            CancellationToken.None);
+        var request = await DeviceText.New().WordAsync(
+            Notice(InAppNotificationType.MembershipRequested, NotificationLabel.MembershipRequested, "relay_down", null),
+            CancellationToken.None);
+
+        rule.Title.Should().Be("relay_down");
+        request.Subtitle.Should().Be("relay_down");
+    }
+
     [Fact]
     public async Task ANoticeWithoutItsValuesStillReachesTheDeviceInWords()
     {
@@ -104,15 +132,93 @@ public class DeviceNotificationTextTests
         }
     }
 
-    [Fact]
-    public async Task ALabelWithNoDeviceTextStaysAKey()
+    [Theory]
+    [MemberData(nameof(DeviceNotices.All), MemberType = typeof(DeviceNotices))]
+    public async Task ANoticeIsWordedInOneSentenceAndWhereToGo(DeviceNotice notice)
     {
-        var worded = await DeviceText.New().WordAsync(
-            Notice(InAppNotificationType.SystemKeyRingUnencrypted, NotificationLabel.KeyRingUnencrypted, null, null),
-            CancellationToken.None);
+        var worded = await DeviceText.New().WordAsync(notice.AsStored(), CancellationToken.None);
 
-        worded.Title.Should().Be("key_ring_unencrypted");
-        DeviceNotificationMirror.Qualifies(worded, typeMirrored: true).Should().BeFalse();
+        worded.Title.Should().Be(notice.WordedTitle);
+        worded.Subtitle.Should().Be(notice.WordedBody);
+    }
+
+    [Fact]
+    public async Task ANoticeAboutARuleThatNamesNoCauseDoesNotReadLikeTheAlert()
+    {
+        var notice = new DeviceNotice(InAppNotificationType.AlertUnevaluable, "Low", null, "Low", "Open Nocturne.");
+
+        (await DeviceText.New().WordAsync(notice.AsStored(), CancellationToken.None)).Subtitle.Should().Be("Open Nocturne.");
+    }
+
+    /// <summary>The labels that need no desktop text, each with the reason a device is never sent it.</summary>
+    private static readonly IReadOnlyDictionary<NotificationLabel, string> NeverOnTheDesktop =
+        new Dictionary<NotificationLabel, string>
+        {
+            [NotificationLabel.Review] = Action,
+            [NotificationLabel.ReleaseNotes] = Action,
+            [NotificationLabel.OpenConnectors] = Action,
+            [NotificationLabel.OpenAlerts] = Action,
+            [NotificationLabel.OpenPlatformSettings] = Action,
+            [NotificationLabel.Dismiss] = Action,
+            [NotificationLabel.Acknowledge] = Action,
+            [NotificationLabel.MuteForMe] = Action,
+            [NotificationLabel.Accept] = Action,
+            [NotificationLabel.ManageKeys] = Action,
+            [NotificationLabel.EditAlert] = Action,
+            [NotificationLabel.OpenTeam] = Action,
+            [NotificationLabel.UpdateAvailable] = Informational,
+            [NotificationLabel.ReleaseInstalled] = Informational,
+            [NotificationLabel.TeamRenamed] = Informational,
+            [NotificationLabel.TeamStaffJoined] = Informational,
+            [NotificationLabel.TeamStaffWaiting] = Informational,
+            [NotificationLabel.DeviceClockDeviation] = Informational,
+            [NotificationLabel.DeviceClockDeviationSubtitle] = Informational,
+            [NotificationLabel.DeclaredZoneChanged] = Informational,
+            [NotificationLabel.DeclaredZoneChangedSubtitle] = Informational,
+            [NotificationLabel.RejectedUploads] = Informational,
+            [NotificationLabel.RejectedUploadsSubtitle] = Informational,
+            [NotificationLabel.MembershipApproved] = Informational,
+            [NotificationLabel.MembershipDenied] = Informational,
+            [NotificationLabel.ShareLinkReset] = "only rows filed before the key was renamed carry it",
+            [NotificationLabel.ShareLinkResetSubtitle] = "only rows filed before the key was renamed carry it",
+            [NotificationLabel.AlertResolvedAfterSubtitle] = "only the sample data files it, and alert.firing is not mirrored",
+        };
+
+    private const string Action = "an action label, and a mirrored notice has no actions";
+    private const string Informational = "its notice is informational";
+
+    /// <summary>
+    /// A subtitle label needs a body, and a title label a title. A title label with no subtitle label of its
+    /// own needs a body as well, except the membership request, whose subtitle is the requester's message.
+    /// </summary>
+    [Fact]
+    public async Task EveryLabelHasADeviceTextOrAReasonToHaveNone()
+    {
+        const string subtitle = "Subtitle";
+        var labels = Enum.GetValues<NotificationLabel>();
+        var names = labels.Select(l => l.ToString()).ToHashSet();
+        var withoutText = new List<NotificationLabel>();
+        foreach (var label in labels)
+        {
+            var key = label.ToWireString();
+            if (label.ToString().EndsWith(subtitle, StringComparison.Ordinal))
+            {
+                var body = (await DeviceText.New().WordAsync(
+                    Notice(InAppNotificationType.AlertUnevaluable, label, key, null), CancellationToken.None)).Subtitle;
+                if (body == key)
+                    withoutText.Add(label);
+                continue;
+            }
+
+            var worded = await DeviceText.New().WordAsync(
+                Notice(InAppNotificationType.ApiKeyRotation, label, null, null), CancellationToken.None);
+            var needsABody = label != NotificationLabel.MembershipRequested && !names.Contains(label + subtitle);
+            if (worded.Title == key || (needsABody && worded.Subtitle == "Open Nocturne."))
+                withoutText.Add(label);
+        }
+
+        withoutText.Should().BeEquivalentTo(
+            NeverOnTheDesktop.Keys, "a notice whose label has no text in DeviceNotificationText never reaches the desktop");
     }
 
     [Theory]
