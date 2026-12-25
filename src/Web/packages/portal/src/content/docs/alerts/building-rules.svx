@@ -58,7 +58,8 @@ This card has these settings:
 
 - **Also alert during Do Not Disturb** lets a Warning or Info rule reach you even
   while Do not disturb is on. Critical rules always get through, so the editor
-  does not show the box for them.
+  does not show the box for them. The sound in the browser has its own setting.
+  See [Sound in the app](/docs/alerts/when-an-alert-fires#sound-in-the-app).
 
 ## Condition
 

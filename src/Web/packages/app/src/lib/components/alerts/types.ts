@@ -1303,17 +1303,6 @@ export function validateChannels(channels: ChannelDef[]): string | null {
 // Existing client-config / schedule shapes (unchanged)
 // ---------------------------------------------------------------------------
 
-export interface AudioConfig {
-  enabled: boolean;
-  sound: string;
-  customSoundId: string | null;
-  ascending: boolean;
-  startVolume: number;
-  maxVolume: number;
-  ascendDurationSeconds: number;
-  repeatCount: number;
-}
-
 export interface VisualConfig {
   flashEnabled: boolean;
   flashColor: string;
@@ -1335,7 +1324,6 @@ export interface SnoozeConfig {
 }
 
 export interface ClientConfiguration {
-  audio: AudioConfig;
   visual: VisualConfig;
   snooze: SnoozeConfig;
 }
@@ -1440,16 +1428,6 @@ export interface RuleEditorState {
 
 export function defaultClientConfig(): ClientConfiguration {
   return {
-    audio: {
-      enabled: true,
-      sound: "alarm-default",
-      customSoundId: null,
-      ascending: false,
-      startVolume: 50,
-      maxVolume: 80,
-      ascendDurationSeconds: 30,
-      repeatCount: 2,
-    },
     visual: {
       flashEnabled: false,
       flashColor: "#ff0000",
@@ -1566,16 +1544,6 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
   const cc = r.clientConfiguration;
   const clientConfig: ClientConfiguration = cc
     ? {
-        audio: {
-          enabled: cc.audio?.enabled ?? true,
-          sound: cc.audio?.sound ?? "alarm-default",
-          customSoundId: cc.audio?.customSoundId ?? null,
-          ascending: cc.audio?.ascending ?? false,
-          startVolume: cc.audio?.startVolume ?? 50,
-          maxVolume: cc.audio?.maxVolume ?? 80,
-          ascendDurationSeconds: cc.audio?.ascendDurationSeconds ?? 30,
-          repeatCount: cc.audio?.repeatCount ?? 2,
-        },
         visual: {
           flashEnabled: cc.visual?.flashEnabled ?? false,
           flashColor: cc.visual?.flashColor ?? "#ff0000",
