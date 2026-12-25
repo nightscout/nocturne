@@ -214,6 +214,19 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_similar_treatment_stored_with_credentials_takes_the_new_time_without_them()
+    {
+        var stored = Stored(StoredId, T0 - 1000, "Correction Bolus", insulin: 1.5);
+        stored.AdditionalProperties = new() { ["secret"] = "s", ["token"] = "t", ["kept"] = 1 };
+        _window = [stored];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Correction Bolus","insulin":1.5}""");
+
+        _saved!.Mills.Should().Be(T0);
+        _saved.AdditionalProperties.Should().ContainSingle().Which.Key.Should().Be("kept");
+    }
+
+    [Fact]
     public async Task Of_two_similar_treatments_the_oldest_is_matched()
     {
         _window =

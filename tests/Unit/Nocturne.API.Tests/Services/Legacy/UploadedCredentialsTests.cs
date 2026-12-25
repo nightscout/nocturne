@@ -81,12 +81,14 @@ public class UploadedCredentialsTests
             ActivityDecomposer.UpstreamFingerprint(activity), WriteBackFingerprint.Of(activity),
         ];
         var asSent = Fingerprints();
+        var asRead = treatment.ShallowCopy();
 
         for (var pass = 0; pass < 2; pass++)
         {
             Processing.PurifyDocument(treatment);
             Processing.PurifyDocument(activity);
             Fingerprints().Should().Equal(asSent);
+            WriteBackFingerprint.Of(asRead).Should().Be(asSent[1], "a copy kept for a second publish is as it was read");
         }
     }
 
