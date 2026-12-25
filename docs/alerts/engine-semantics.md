@@ -635,7 +635,10 @@ outage once the signal is lost (Kleene `or`, §2.4), and opens.
 them when it evaluates and gives each an offset from the forecast's own start, and the context
 carries no anchor for them, so the reading's age says nothing about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
-its recency limit, and its own forecast runs from the newest readings it has.
+its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
+newest reading that measured glucose, so an error code or a reading marked invalid after it does not
+stop it. It gives none when that reading arrived more than 12 minutes ago or was measured more than
+30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
 
 Under `hold` (§6.4) a rule with a stale fact opens nothing, an excursion open when the reading
 went stale stays open and does not enter hysteresis, a `sustained` timer over a stale leaf is
@@ -944,8 +947,10 @@ in §3 plus:
   does not recognise, and it replaces the older state, since the sensor has moved on from what it
   said before: the engine then sees the sensor's state absent (a `sensor_state` leaf reads unknown
   and the glucose leaves are not held), never the older state and never a state name it does not
-  know. A status that states neither field (or an empty CareLink value) writes
-  none, as it says nothing new. The host reads the state only from these reports. A newest report
+  know. A status that states neither field (or an empty CareLink value) says nothing new of the
+  state: it writes a report only for a transmitter battery or a sensor life left it states, and that
+  report names no field, so the reads of the state skip it and the older state stands. The host reads
+  the state only from these reports. A newest report
   whose state this build cannot read is no state in the same way. An entry is added only from a real
   upload. CareLink's: `NO_ERROR_MESSAGE` ok, `WARM_UP` warming up, `CALIBRATION_REQUIRED`
   calibration needed, `SENSOR_ERROR` and `CHANGE_SENSOR` error, `SENSOR_END_OF_LIFE` expired.
@@ -1943,7 +1948,7 @@ decide it. The rule editor shows the same split, from the same reading of the tr
 /api/v4/alert-rules/forecast-use`). The sweep resolves the notice once the setting is set, the missing
 setting changes (and sends the new one), the rule no longer reads `predicted`, the forecast service is
 no longer registered, or the rule is no longer enabled. Too few readings, or any refusal that is not a
-setting, sends nothing. While that notice stands, a hold whose only held fact is `predictions` is not
+setting, sends nothing. While that notice stands and owes no dispatch, a hold whose only held fact is `predictions` is not
 sent the held notice, which would name the same cause again; the hold, and the close of an open alert
 at the bound, go on as for any hold. Once the notice is taken back, a hold that goes on is sent the
 held notice as any other is. A public share is not told the setting: the therapy settings are in no
@@ -1961,9 +1966,9 @@ overrun: the state got an end, or a later one started. While it stands and owes 
 fact is `state_spans` is not sent the `held` notice, as for the forecast above, nor is one that waits for
 both causes while both notices stand. A hold that closes an open alert is always sent `held_closed`.
 
-An `open_state` notice that a Do Not Disturb scope covers stays owed: each sweep asks the gate again, and
-sends the notice once no scope covers it, if it still stands then. Any other notice about a rule that a
-scope covers is recorded and not sent later.
+A notice about a rule that a Do Not Disturb scope covers stays owed, whatever its kind: each sweep asks the
+gate again, and sends the notice on all its channels once no scope covers it. One that is taken back before
+that is never sent.
 
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
@@ -2876,6 +2881,11 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
   instant its `for_minutes` is met, with the facts of the last tick. With 24 hours, or a time that ends
   before the next tick, an open exercise or connection problem is still active there, so replay shows an
   opening that the backend, which reads the span again, never makes (§3).
+- **The server's own forecast.** At a tick it reads the readings dated by the tick, among them any
+  stored after it, and ages one stored after the tick from its own time. So where a source delivers
+  late, replay can forecast from a reading live did not have yet, or have no forecast for some
+  minutes where live had one, and through an outage that a catch-up filled later it shows
+  forecasts live did not make.
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,
   among them any stored after the reading's arrival; live derives it from those stored by then.
   This moves `rate_of_change` and `trend` only where uploads interleave out of order.

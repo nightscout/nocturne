@@ -2189,6 +2189,7 @@ public partial class TandemE2eSyncTests
         public ITreatmentPublisher Treatments => this;
         public IDevicePublisher Device => this;
         public IMetadataPublisher Metadata => this;
+        public ICopiedRecords Copied { get; } = new NothingCopied();
         public int SkippedDeleted => 0;
 
         public int Refused => 0;
@@ -2206,6 +2207,8 @@ public partial class TandemE2eSyncTests
             Task.FromResult<int?>(0);
         public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+        public Task<IReadOnlyList<DateTime>> GetHeldSensorGlucoseTimesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DateTime>>([]);
         public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
         public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -2352,6 +2355,8 @@ public partial class TandemE2eSyncTests
             Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>([]);
         public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+        public Task<IReadOnlyList<ConnectorFoodEntry>> GetFoodEntriesByIdAsync(IReadOnlyCollection<string> externalEntryIds, string source, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
         public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<string>?>([]);
         public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken ct = default) =>
