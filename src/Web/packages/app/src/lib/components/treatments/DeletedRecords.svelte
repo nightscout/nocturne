@@ -126,12 +126,12 @@
 <Card.Root>
   <Card.Header>
     <Card.Title>Deleted records</Card.Title>
-    <Card.Description class="space-y-1">
+    <Card.Description>
       <p>
         This list shows what people and apps deleted, the latest delete first. The date range of
         this page does not apply here.
       </p>
-      <p>
+      <p class="mt-1">
         Records that Nocturne or a connector removed are not in this list. A temp basal that you
         restore shows on the dashboard chart, not in the treatment log.
       </p>

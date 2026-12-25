@@ -62,11 +62,20 @@ To delete a record, select **Delete** (the bin icon) on its row, and then
 select **Delete** to confirm. To delete more than one record, select the boxes
 at the start of the rows, and then select **Delete selected**.
 
+To restore a record that you or an app deleted:
+
+1. Select **Deleted records**. The latest delete is first, and the date range
+   does not apply.
+2. To find an older record, select its type or **Show older deletes**.
+3. Select **Restore**.
+
 ## Good to know
 
 - The confirmation shows the time, type and value of the record before you delete
   it. To restore what you deleted, select **Undo** in the message that follows.
   The message shows for 10 seconds.
+- **Deleted records** also lists temp basals. A temp basal that you restore shows
+  on the dashboard chart, not in this report.
 - Nocturne cannot restore a record when a newer record is in its place, for
   example after your app sends it again.
 - An override that you delete does not come back while your app goes on with it.

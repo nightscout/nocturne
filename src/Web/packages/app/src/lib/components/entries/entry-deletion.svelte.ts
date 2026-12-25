@@ -4,6 +4,7 @@ import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js
 import type { EntryCategoryId, LogCategoryId, LogRecord } from "#lib/constants/entry-categories.js";
 import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { distinct } from "#lib/utils/collections.js";
 import { formatList, formatNumber } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import * as bolus from "#lib/api/generated/bolus.generated.remote.js";
@@ -263,7 +264,7 @@ export async function restore(
   // The app that uploaded a record can have sent it again since, and that one stays.
   const replaced: LoggedRecord[] = [];
   const failed: Failure<LoggedRecord>[] = [];
-  const kinds = [...new Set(records.map((record) => record.kind))];
+  const kinds = distinct(records.map((record) => record.kind));
   await Promise.all(
     kinds.map(async (kind) => {
       const ofKind = records.filter((record) => record.kind === kind);

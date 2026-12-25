@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -73,7 +74,7 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
         var note = await StoreAsync(tenant, new NoteEntity { Timestamp = Day, Text = "walk" }, Day.AddHours(4));
         var device = await StoreAsync(tenant, new DeviceEventEntity { Timestamp = Day, EventType = "SiteChange" }, Day.AddHours(5));
         var injection = await StoreAsync(tenant, new BasalInjectionEntity { Timestamp = Day, Units = 12 }, Day.AddHours(6));
-        var temp = await StoreAsync(tenant, new TempBasalEntity { Timestamp = Day, Rate = 0.5 }, Day.AddHours(7));
+        var temp = await StoreAsync(tenant, new TempBasalEntity { Timestamp = Day, Rate = 0.5, Origin = "Algorithm" }, Day.AddHours(7));
         var span = await StoreAsync(tenant, Span(StateSpanCategory.Override, "Custom"), Day.AddHours(8));
         var target = await StoreAsync(tenant, Span(StateSpanCategory.TemporaryTarget, "Active"), Day.AddHours(2));
 
@@ -103,7 +104,9 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
         var other = await SeedTenantAsync();
         await StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 1 }, deletedAt: null);
         await StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 2 }, Day, byUser: false);
-        await StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 3, IsDuplicate = true }, Day);
+        var copy = await StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 3 }, Day);
+        await using (var db = Context(tenant))
+            await db.Database.ExecuteSqlAsync($"UPDATE boluses SET is_duplicate = true WHERE id = {copy}");
         await StoreAsync(tenant, Span(StateSpanCategory.TemporaryTarget, "Cancelled"), Day);
         await StoreAsync(tenant, Span(StateSpanCategory.PumpMode, "Automatic"), Day);
         await StoreAsync(other, new BolusEntity { Timestamp = Day, Insulin = 5 }, Day);

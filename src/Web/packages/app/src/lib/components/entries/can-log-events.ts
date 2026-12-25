@@ -20,6 +20,18 @@ const WRITE_SCOPES: Record<RestorableKind, string> = {
   temporaryTarget: "treatments.readwrite",
 };
 
+const RESTORABLE_KINDS: readonly RestorableKind[] = [
+  "bolus",
+  "carbs",
+  "bgCheck",
+  "note",
+  "deviceEvent",
+  "basalInjection",
+  "tempBasal",
+  "override",
+  "temporaryTarget",
+];
+
 const canWrite = (kind: RestorableKind) =>
   satisfiesScope(page.data.effectivePermissions ?? [], WRITE_SCOPES[kind]);
 
@@ -30,7 +42,7 @@ export function canWriteEntryKind(kind: EntryCategoryId): boolean {
 
 /** The kinds of deleted record the viewer may restore, which are those the API lists for them. */
 export function restorableKinds(): RestorableKind[] {
-  return (Object.keys(WRITE_SCOPES) as RestorableKind[]).filter(canWrite);
+  return RESTORABLE_KINDS.filter(canWrite);
 }
 
 /**

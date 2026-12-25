@@ -40,6 +40,7 @@ vi.mock("#lib/components/treatments/index.js", async () => ({
     .default,
   TreatmentEditDialog: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
   TreatmentStatsCard: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+  DeletedRecords: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));
 const noteTreatmentWrite = vi.hoisted(() => vi.fn());
 vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) => ({
@@ -70,6 +71,7 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
     ),
 }));
 
+import { page as pageState } from "$app/state";
 import TreatmentsPage from "./+page.svelte";
 
 const rowOf = (text: string) => page.getByTestId("treatment-row").filter({ hasText: text });
@@ -80,6 +82,27 @@ describe("Treatment Log page", () => {
     vi.clearAllMocks();
     remote.remove.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("shows the deleted records in place of the log, and goes back", async () => {
+    pageState.data = { effectivePermissions: ["treatments.readwrite"] };
+    await render(TreatmentsPage);
+
+    await page.getByRole("button", { name: "Deleted records" }).click();
+    await expect.element(rowOf("Jogging")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Back to the log" }).click();
+
+    await expect.element(rowOf("Jogging")).toBeVisible();
+  });
+
+  it("offers no deleted records to a viewer who can restore none", async () => {
+    pageState.data = { effectivePermissions: ["treatments.read", "reports.read"] };
+    await render(TreatmentsPage);
+
+    await expect.element(rowOf("Jogging")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Deleted records" }))
+      .not.toBeInTheDocument();
   });
 
   it("deletes an override from its row once the person confirms", async () => {

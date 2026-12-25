@@ -273,7 +273,7 @@ public class TreatmentLogControllerTests
     };
 
     private IReadOnlyCollection<TreatmentRecordKind> KindsAsked() =>
-        (IReadOnlyCollection<TreatmentRecordKind>)_deleted.Invocations.Single().Arguments[0];
+        (IReadOnlyCollection<TreatmentRecordKind>)_deleted.Invocations.Single().Arguments[0]!;
 
     private void Deleted(int count) =>
         _deleted.Setup(r => r.GetLatestAsync(
