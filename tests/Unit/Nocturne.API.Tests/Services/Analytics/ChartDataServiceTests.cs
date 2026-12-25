@@ -1366,6 +1366,19 @@ public class ChartDataServiceTests
             ChartDataService.LastPumpSyncMills([running], status).Should().Be(Now - 170 * Minute);
         }
 
+        [Theory]
+        [InlineData(-10, -5)]
+        [InlineData(-3, -3)]
+        public void APumpThatAapsLostDuringATempBasal_DatesFromItsContact_OrFromTheLaterStart(int startMinutes, int expectedMinutes)
+        {
+            var running = Basal(Now + startMinutes * Minute, Now + 50 * Minute);
+            var status = Stored($$"""
+                { "uploaded:pump": { "status": { "timestamp": "{{Iso(Now - 5 * Minute)}}" } }, "Version": "3.3.0" }
+                """);
+
+            ChartDataService.LastPumpSyncMills([running], status).Should().Be(Now + expectedMinutes * Minute);
+        }
+
         [Fact]
         public void WithoutPumpStatusTheNewestTempBasalEndDatesIt()
         {
