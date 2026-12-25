@@ -122,10 +122,12 @@ the size and the free space of that disk, and it has no access to the database f
   this includes your backups and your other apps.
 - LVM thin, ZFS and btrfs can give storage its space only when data is written. The
   file system can then report free space when its pool is full. Monitor the pool also.
-- If the database is on a different server, Nocturne does not know the free space. This
-  is also true for `POSTGRES_DATA_PATH` without `POSTGRES_DISK_PROBE_PATH`. The
-  administrator then sees the database size as a part of `DbSize__MaxMiB` (2048 by
-  default).
+- If the database is on a different server, set `DbSize__DataPath` to an empty value
+  (`""`) in your Compose override. Do this also when you update an installation that has
+  such a database. If you do not, Nocturne reads the disk of the wrong server.
+- Nocturne does not know the free space if `DbSize__DataPath` is empty, or if you set
+  `POSTGRES_DATA_PATH` without `POSTGRES_DISK_PROBE_PATH`. The administrator then sees
+  the database size as a part of `DbSize__MaxMiB` (2048 by default).
 
 ### Alert webhooks on a private network
 
