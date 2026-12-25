@@ -51,6 +51,7 @@ public static class BolusMapper
     {
         return new Bolus
         {
+            InlineSite = entity.InlineSite,
             EditedFields = entity.EditedFields,
             Insulin = entity.Insulin,
             Programmed = entity.Programmed,

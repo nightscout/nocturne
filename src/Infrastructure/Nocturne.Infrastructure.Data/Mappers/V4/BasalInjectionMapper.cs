@@ -39,6 +39,7 @@ public static class BasalInjectionMapper
     {
         return new BasalInjection
         {
+            InlineSite = entity.InlineSite,
             SyncIdentifier = entity.SyncIdentifier,
             PatientDeviceId = entity.PatientDeviceId,
             Units = entity.Units,

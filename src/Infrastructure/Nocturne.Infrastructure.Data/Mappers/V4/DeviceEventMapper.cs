@@ -40,6 +40,7 @@ public static class DeviceEventMapper
         var eventType = EventTypeOf(entity.EventType);
         return new DeviceEvent
         {
+            InlineSite = entity.InlineSite,
             EditedFields = entity.EditedFields,
             DeviceId = entity.DeviceId,
             PatientDeviceId = entity.PatientDeviceId,

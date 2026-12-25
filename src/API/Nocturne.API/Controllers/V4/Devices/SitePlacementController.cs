@@ -46,7 +46,7 @@ public class SitePlacementController(
     /// when a site was placed.
     /// </summary>
     /// <param name="kind">Only placements of this kind.</param>
-    /// <param name="zone">Only placements in this zone.</param>
+    /// <param name="zone">Only placements in this zone, by the name that a placement has it (for example `Back Left Buttock`).</param>
     /// <param name="from">Only sites placed at or after this time.</param>
     /// <param name="to">Only sites placed at or before this time.</param>
     /// <param name="deviceEventId">Only the placement of this device event.</param>
@@ -61,7 +61,7 @@ public class SitePlacementController(
     [ProducesResponseType(typeof(PaginatedResponse<SitePlacement>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PaginatedResponse<SitePlacement>>> GetSitePlacements(
-        [FromQuery] SitePlacementKind? kind = null, [FromQuery] BodySite? zone = null,
+        [FromQuery] SitePlacementKind? kind = null, [FromQuery] string? zone = null,
         [FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null,
         [FromQuery] Guid? deviceEventId = null, [FromQuery] Guid? bolusId = null, [FromQuery] Guid? basalInjectionId = null,
         [FromQuery] int limit = 100, [FromQuery] int offset = 0, [FromQuery] string sort = "timestamp_desc",
@@ -70,7 +70,11 @@ public class SitePlacementController(
         if (this.PrepareListPage(sort, ref limit, ref offset, out var descending) is { } invalid)
             return invalid;
 
-        var query = new SitePlacementQuery(kind, zone, from, to, deviceEventId, bolusId, basalInjectionId);
+        var bodySite = EnumWireNames<BodySite>.Parse(zone);
+        if (!string.IsNullOrEmpty(zone) && bodySite is null)
+            return this.BadRequestProblem("zone is not a zone of the body map.");
+
+        var query = new SitePlacementQuery(kind, bodySite, from, to, deviceEventId, bolusId, basalInjectionId);
         var data = await placements.GetAsync(query, limit, offset, descending, ct);
         return Ok(new PaginatedResponse<SitePlacement>
         {
