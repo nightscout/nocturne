@@ -54,6 +54,8 @@ public class RetireRepeatedTandemProfilesFixture : IAsyncLifetime
         new("DeletedByAPersonBetween", [new('A'), new('B', DeletedByAPerson: true), new('A', "Weekday")], "0"),
         new("OneStoreMoved", [new('A'), new('A', SplitTimes: true), new('A', "Weekday")], "0,1,2"),
         new("AtOneTime", [new('A', AtHour: 0), new('A', "Weekday", AtHour: 0)], "0"),
+        new("TwoContentsAtOneTime", [new('B', AtHour: 0), new('A', AtHour: 0), new('A', AtHour: 1), new('A', "Weekday", AtHour: 2)], "0,1,2"),
+        new("ARepeatAtTheTimeOfAChange", [new('A'), new('A', AtHour: 1), new('B', "Weekday", AtHour: 1)], "0,1,2"),
         new("Many", [.. Enumerable.Range(0, Many).Select(i => new Doc('A', i == Many - 1 ? "Weekday" : null))], "0"),
     ];
 

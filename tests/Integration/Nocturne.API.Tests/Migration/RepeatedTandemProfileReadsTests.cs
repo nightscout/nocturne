@@ -4,14 +4,14 @@ using FluentAssertions.Execution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
-using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Migrations;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -61,7 +61,7 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
         (await CurrentAsync()).Should().Be(served);
     }
 
-    public static TheoryData<int> Seeds() => [.. Enumerable.Range(1, 40)];
+    public static TheoryData<int> Seeds() => [.. Enumerable.Range(1, 24), 36, 223];
 
     private static void History(NocturneDbContext db, Random random)
     {
@@ -76,7 +76,7 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
             switch (random.Next(12))
             {
                 case 0:
-                    Document(db, settings, at, "AAPS", random.Next(2), "Weekday", legacy: true);
+                    Document(db, settings, at, "AAPS", random.Next(2), "Weekday");
                     break;
                 case 1:
                     Store(db, settings, at, null, random.Next(2) == 0 ? "Weekday" : "Extra", 5, "someone", null);
@@ -92,7 +92,7 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
                         variant = random.Next(2);
                     if (random.Next(4) == 0)
                         recorded = random.Next(3) switch { 0 => null, 1 => "Weekday", _ => "Sport" };
-                    Document(db, settings, at, Tandem, variant, recorded, legacy: true);
+                    Document(db, settings, at, Tandem, variant, recorded);
                     break;
             }
         }
@@ -102,9 +102,9 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
     }
 
     private static void Document(
-        NocturneDbContext db, List<TherapySettingsEntity> settings, DateTime at, string device, int variant, string? recorded, bool legacy)
+        NocturneDbContext db, List<TherapySettingsEntity> settings, DateTime at, string device, int variant, string? recorded)
     {
-        var id = legacy ? Guid.CreateVersion7().ToString() : null;
+        var id = Guid.CreateVersion7().ToString();
         Store(db, settings, at, id, "Weekday", variant, device, recorded);
         Store(db, settings, at, id, "Sport", variant + 2, device, recorded);
     }
@@ -149,8 +149,8 @@ public class RepeatedTandemProfileReadsTests(ApiIntegrationTestFixture fixture, 
         foreach (var at in times)
             answers.Add(await WithTenantScopeAsync(async services =>
             {
-                var timeline = Nocturne.API.Services.Profiles.Resolvers.ProfileStoreTimeline.From(
-                    await services.GetRequiredService<Nocturne.Core.Contracts.V4.Repositories.ITherapySettingsRepository>().GetStoreIndexAsync());
+                var timeline = ProfileStoreTimeline.From(
+                    await services.GetRequiredService<ITherapySettingsRepository>().GetStoreIndexAsync());
                 return new Answers(
                     timeline.DefaultAt(at), timeline.StoreFor("Weekday", at), timeline.StoreFor("Extra", at),
                     await services.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(at),

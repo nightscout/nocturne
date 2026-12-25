@@ -16,8 +16,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// A document goes only when no time reads anything else without it. Its rows in all five tables equal the rows of
     /// the document before it, but for their ids, times, <c>start_date</c> and default mark. No other live row of the
     /// five tables lies between the two or at the time of either, since a schedule or a store in force is the newest
-    /// one written. A document whose rows hold different times counts as such other rows. And both read the same
-    /// default store (<c>ProfileStoreTimeline</c>): the tenant's chosen default when the document recorded it, or
+    /// one written. A document whose rows hold different times or two default marks counts as such other rows, as do
+    /// documents of one time that differ, since only their row ids say which is read. And both read the same default
+    /// store (<c>ProfileStoreTimeline</c>): the tenant's chosen default when the document recorded it, or
     /// recorded none and holds it; otherwise only when neither holds the <c>is_default</c> mark and an uploaded document
     /// follows, because the chosen default then does not reach them.
     /// </para>
@@ -89,15 +90,20 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         WHERE kind = 'TherapySettings'
                     ),
                     documents AS MATERIALIZED (
-                        SELECT document, min(at) AS at,
-                               string_agg(kind || content, ',' ORDER BY kind, store) AS content,
-                               min(recorded) AS recorded,
-                               array_agg(store) FILTER (WHERE kind = 'TherapySettings') AS stores,
-                               array_agg(store ORDER BY store) FILTER (WHERE marked) AS marked
-                        FROM live
-                        WHERE document IS NOT NULL
-                        GROUP BY document
-                        HAVING min(at) = max(at) AND bool_or(kind = 'TherapySettings')
+                        SELECT c.*
+                        FROM (
+                            SELECT w.*, min(w.content) OVER (PARTITION BY w.at) = max(w.content) OVER (PARTITION BY w.at) AS agrees
+                            FROM (
+                                SELECT document, min(at) AS at,
+                                       string_agg(kind || content, ',' ORDER BY kind, store) AS content,
+                                       min(recorded) AS recorded,
+                                       array_agg(store) FILTER (WHERE kind = 'TherapySettings') AS stores,
+                                       min(store) FILTER (WHERE marked) AS marked
+                                FROM live
+                                WHERE document IS NOT NULL
+                                GROUP BY document
+                                HAVING min(at) = max(at) AND bool_or(kind = 'TherapySettings') AND count(*) FILTER (WHERE marked) <= 1) w) c
+                        WHERE c.agrees
                     ),
                     moments AS (
                         SELECT at, others, sum(others) OVER (ORDER BY at) AS others_through
@@ -140,7 +146,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         WHERE r.repeats
                     ),
                     marks AS (
-                        SELECT l.id, l.store = ANY (newest.marked) AS marked
+                        SELECT l.id, l.store = newest.marked AS marked
                         FROM (
                             SELECT DISTINCT ON (r.run) r.run, r.marked
                             FROM runs r
