@@ -115,7 +115,7 @@ public static class RuleReferenceResolver
         RuleTrees.AlertStateTargets(
             [.. RuleTrees.AutoResolveLeaves(autoResolveParams), .. SnoozeLeavesInUse(clientConfiguration)]);
 
-    private static IReadOnlyList<ConditionLeaf> SnoozeLeavesInUse(string? clientConfiguration) =>
+    internal static IReadOnlyList<ConditionLeaf> SnoozeLeavesInUse(string? clientConfiguration) =>
         RustAlertEngine.SnoozePolicy(clientConfiguration) is { SmartSnooze: true, Conditions: RustSnoozeConditions.Configured }
         && SmartSnoozeConditions.StoredConditions(clientConfiguration) is { } conditions
             ? RuleTrees.SnoozeLeaves(conditions)

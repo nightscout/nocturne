@@ -1209,17 +1209,17 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         _pumpRepo.GetArrivalsAsync(from, storedAfter, count, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        bool moveEndsWithStarts = false, CancellationToken ct = default)
+    public async Task<IReadOnlySet<string>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
+        PumpFoldSpans? rebuilt = null, CancellationToken ct = default)
     {
         var pumps = await _pumpRepo.GetByIdsAsync(snapshotIds, ct);
         if (pumps.Count == 0)
-            return new Dictionary<string, DateTime>();
+            return new HashSet<string>();
 
         var spans = await _pumpModes.FoldAndWriteAsync(
-            pumps, origin, ct, storedBy: pumps.Max(p => p.CreatedAt), moveEndsWithStarts);
-        return spans.OpenedArrivals();
+            pumps, origin, ct, storedBy: pumps.Max(p => p.CreatedAt), moveEndsWithStarts, rebuilt);
+        return spans.Opened.Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
@@ -1230,7 +1230,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// those stored by then, so a snapshot whose every snapshot at the latest date before it was stored no
     /// later and is in its state has a prior in its state, when the upload it is folded in holds the snapshots
     /// it held when stored. For the suspension, the prior is the latest snapshot that says whether the pump is
-    /// suspended, and a snapshot that does not say is left to the folds when it can expire a suspension
+    /// suspended, and a snapshot that does not contradict it is left to the folds when it can expire a suspension
     /// (<see cref="ReportedSuspensions"/>). The rest are left to the folds
     /// (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
     /// The exception is a delivering snapshot while a snapshot's suspension is open, which can end it

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { PUMP_SYNC_STALE_MS } from "@nocturne/charts/core";
   import { Now } from "#lib/hooks/now.svelte.js";
-  import { serverTime } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { formatMediumDateTime, relativeAge } from "#lib/utils/formatting.js";
   import type { PillInfoItem } from "#lib/types/status-pills.js";
   import StatusPill from "./StatusPill.svelte";

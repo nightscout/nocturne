@@ -1,5 +1,6 @@
 import { GlucoseStatus, type TenantOverviewItem } from "@nocturne/api-client";
 import { deepEqual } from "#lib/forms/deep-equal.js";
+import { measuredMgdl } from "#lib/utils/shown-glucose.svelte.js";
 import { tenantUrl } from "#lib/utils/tenant-host.js";
 
 export function personName(person: TenantOverviewItem): string {
@@ -10,13 +11,9 @@ export function personHref(person: TenantOverviewItem, baseDomain: string | null
   return person.slug && baseDomain ? tenantUrl(person.slug, baseDomain) : null;
 }
 
-function hasReading(person: TenantOverviewItem): boolean {
-  return person.latest?.mgdl != null;
-}
-
 /** A reading the server calls stale, or none at all. */
 export function readingIsNotCurrent(person: TenantOverviewItem): boolean {
-  return person.status === GlucoseStatus.Stale || !hasReading(person);
+  return person.status === GlucoseStatus.Stale || measuredMgdl(person.latest?.mgdl) === null;
 }
 
 /** How often the People page re-reads the overview, and a person's panel while it is open. */
