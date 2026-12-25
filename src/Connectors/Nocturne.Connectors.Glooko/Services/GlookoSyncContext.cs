@@ -113,6 +113,15 @@ internal sealed class GlookoSyncContext
     /// </summary>
     internal HashSet<string> FeedsReadInFull { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    ///     The SSV2 feeds the current pass reads on from a stored cursor, by resource. Even when read to its last
+    ///     record, such a feed gives only what changed.
+    /// </summary>
+    internal HashSet<string> FeedsReadFromCursor { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The foods and meals this run read, but for those of a pass that starts again.</summary>
+    internal GlookoFoodCounts FoodCounts { get; set; } = new();
+
     /// <summary>The V3 basal series this run has already warned are missing.</summary>
     internal HashSet<string> MissingSeriesWarned { get; } = new(StringComparer.Ordinal);
 

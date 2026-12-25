@@ -131,6 +131,26 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
+  it("writes one food that cannot be told apart in the singular, and several in the plural", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { foodsNotToldApart: 1 });
+    await expect
+      .element(
+        page.getByText(
+          "1 food was not added because Nocturne cannot tell it apart from a food with the same time and carbs."
+        )
+      )
+      .toBeVisible();
+
+    await rerender({ foodsNotToldApart: 2 });
+    await expect
+      .element(
+        page.getByText(
+          "2 foods were not added because Nocturne cannot tell them apart from foods with the same time and carbs."
+        )
+      )
+      .toBeVisible();
+  });
+
   it("writes the carbs in exchanges in the singular and the plural", async () => {
     const { rerender } = await render(SkippedRecordsNote, { carbsInExchanges: 1 });
     await expect
