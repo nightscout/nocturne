@@ -330,6 +330,47 @@ public sealed class ProfileActivationResolverTests : IDisposable
         batch(T0 + Hour + Hour / 2).Should().Be(0.75, "the store holds no Weekend, so the activation reads the default");
     }
 
+    /// <summary>
+    /// A document that arrives during a switch and changes whether the store holds the profile it names moves the
+    /// switch between the stored schedules and those it was sent with, at the same moment for a range as for a time.
+    /// </summary>
+    [Theory]
+    [InlineData("Default", "Rhys", false, 1.4, 2.0)]
+    [InlineData("Rhys", "Default", false, 2.0, 1.4)]
+    [InlineData("Rhys", "Default", true, 2.0, 0.7)]
+    [InlineData("Rhys", "Rhys", false, 2.0, 2.0)]
+    public async Task ADocumentThatArrivesDuringASwitch_ChangesARangeWhereItChangesTheLookup(
+        string before, string after, bool customized, double rateBefore, double rateAfter)
+    {
+        _therapy.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new ProfileStoreRow("first", true, before, At(-24 * Hour), false),
+            new ProfileStoreRow("second", true, after, At(4 * Hour), true),
+        ]);
+        Store(0, "Rhys", percentage: 200, snapshot: Snapshot(0.7, everyKind: !customized), customized: customized);
+        var rates = BasalRates(Resolver());
+        var range = await rates.BuildResolverAsync(T0, T0 + 8 * Hour);
+        var active = new ActiveProfileResolver(
+            Resolver(), _repository.Object, new ProfileStoreTimelineSource(_therapy.Object));
+
+        var spans = await active.GetProfileSpansForRangeAsync(T0, T0 + 8 * Hour);
+
+        for (var t = T0; t < T0 + 8 * Hour; t += Hour)
+        {
+            var expected = t < T0 + 4 * Hour ? rateBefore : rateAfter;
+            (await rates.GetBasalRateAsync(t)).Should().Be(expected);
+            range(t).Should().Be(expected);
+
+            var lookup = (await active.GetActiveAtAsync([t])).Single();
+            var span = spans.Single(s => s.StartMills <= t && t < s.EndMills);
+            span.ProfileName.Should().Be(lookup.ProfileName);
+            span.Schedules.Should().BeSameAs(lookup.Active!.Schedules);
+            span.Adjustment.Should().Be(lookup.Active.Scaling);
+        }
+
+        spans.Should().HaveCount(before == after ? 1 : 2);
+    }
+
     [Fact]
     public async Task AStoreTheDocumentInForceDroppedIsReadFromTheBaseSnapshotScaled()
     {

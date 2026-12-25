@@ -50,12 +50,14 @@ public class DecompositionResult
 
     /// <summary>
     /// Legacy records of a kind Nocturne does not store, such as an entry whose type is not a
-    /// sensor reading, meter reading or calibration, or one <see cref="FutureDatedReadings"/> refuses.
+    /// sensor reading, meter reading or calibration.
     /// </summary>
     public int SkippedUnsupported { get; set; }
 
     /// <summary>
-    /// Legacy records an import refused for what they hold, before the write or by the store. It counts each as failed.
+    /// Legacy records an import refused for what they hold: before the write, each kept by its cause in the rejected
+    /// uploads (an identity or a unit in them is longer than its column, or <see cref="FutureDatedReadings"/> refuses
+    /// them), or by the store. It counts each as failed.
     /// </summary>
     public int RefusedAlone { get; set; }
 

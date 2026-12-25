@@ -62,23 +62,12 @@ internal static class ProfileActivationSnapshots
         if (data is null)
             return null;
 
-        List<TargetRangeEntry> targets;
-        try
-        {
-            targets = ProfileDecomposer.MergeTargets(data.TargetLow ?? [], data.TargetHigh ?? [], data.Units);
-        }
-        catch (ArgumentException)
-        {
-            // Two high targets at one time; the merge cannot pick between them.
-            targets = [];
-        }
-
         return new ProfileActivationSnapshot
         {
             Basal = ProfileDecomposer.ConvertTimeValues(data.Basal ?? []),
             CarbRatio = ProfileDecomposer.ConvertTimeValues(data.CarbRatio ?? []),
             Sensitivity = ProfileDecomposer.ConvertSensitivityValues(data.Sens ?? [], data.Units),
-            Targets = targets,
+            Targets = ProfileDecomposer.MergeTargets(data.TargetLow ?? [], data.TargetHigh ?? [], data.Units),
             Units = data.Units,
             Dia = data.Dia,
             CarbsHr = data.CarbsHr,
