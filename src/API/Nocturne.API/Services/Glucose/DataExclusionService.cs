@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
@@ -49,6 +50,29 @@ public sealed class DataExclusionService(IStateSpanService stateSpans) : IDataEx
     public async Task<bool> DeleteMarkAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default) =>
         await FindMarkAsync(id, cancellationToken) is not null
         && (await stateSpans.DeleteStateSpanAsync(id, origin, cancellationToken)).Count > 0;
+
+    public async Task<StateSpan?> EndOpenAsync(
+        string id, long endMills, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        if (await FindOpenAsync(id, cancellationToken) is not { } open)
+            return null;
+
+        var end = endMills.ToUtcDateTime();
+        if (endMills <= open.StartMills)
+            throw new StateSpanEndsBeforeStartException(open.StartTimestamp, end);
+
+        open.EndTimestamp = end;
+        return await stateSpans.UpdateStateSpanAsync(id, open, origin, cancellationToken);
+    }
+
+    public async Task<bool> DeleteOpenAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default) =>
+        await FindOpenAsync(id, cancellationToken) is not null
+        && (await stateSpans.DeleteStateSpanAsync(id, origin, cancellationToken)).Count > 0;
+
+    private async Task<StateSpan?> FindOpenAsync(string id, CancellationToken cancellationToken) =>
+        await stateSpans.GetStateSpanByIdAsync(id, cancellationToken) is { } span && span.LeavesOutEveryLaterReading()
+            ? span
+            : null;
 
     private async Task<StateSpan?> FindMarkAsync(string id, CancellationToken cancellationToken)
     {

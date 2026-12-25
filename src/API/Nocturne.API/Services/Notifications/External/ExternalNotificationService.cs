@@ -26,7 +26,8 @@ namespace Nocturne.API.Services.Notifications.External;
 /// built-in archives because no handler is registered for its type.
 /// <para>
 /// Each member's notice is claimed in <see cref="IExternalNotificationLedger"/> before it is created
-/// and the claim is released when creating it fails, so a key reaches a member once.
+/// so a key reaches a member once. A send that fails releases the claims it has not served, and a repeat
+/// of the key serves those of a send that stopped (<see cref="ExternalNotificationLedger.ClaimBound"/>).
 /// </para>
 /// <para>
 /// The notices are written in a <see cref="TenantJobScope"/> for the tenant, which the operator's
@@ -104,16 +105,26 @@ public sealed class ExternalNotificationService(
                 retryAfter));
         }
 
-        await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
-        var notifications = scope.ServiceProvider.GetRequiredService<IInAppNotificationService>();
-        var stored = scope.ServiceProvider.GetRequiredService<IInAppNotificationRepository>();
-
+        var unserved = claim.Entries.Where(e => e.IsNew).Select(e => e.Id).ToHashSet();
         var results = new List<ExternalNotificationRecipient>();
-        foreach (var entry in audience.Recipients.Select(r => claim.Entries.First(e => e.SubjectId == r)))
+        try
         {
-            results.Add(entry.IsNew
-                ? await CreateAsync(notifications, sender, tenant, request, languages.GetValueOrDefault(entry.SubjectId), urgency, expiresAt, entry, ct)
-                : await ExistingAsync(stored, entry, ct));
+            await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
+            var notifications = scope.ServiceProvider.GetRequiredService<IInAppNotificationService>();
+            var stored = scope.ServiceProvider.GetRequiredService<IInAppNotificationRepository>();
+
+            foreach (var entry in audience.Recipients.Join(claim.Entries, r => r, e => e.SubjectId, (_, e) => e))
+            {
+                results.Add(entry.IsNew
+                    ? await CreateAsync(notifications, stored, sender, tenant, request, languages.GetValueOrDefault(entry.SubjectId), urgency, expiresAt, entry, ct)
+                    : await ExistingAsync(stored, entry, ct));
+                unserved.Remove(entry.Id);
+            }
+        }
+        catch
+        {
+            await ReleaseAsync(unserved);
+            throw;
         }
 
         return ExternalNotificationOutcome<ExternalNotificationSendResult>.Done(
@@ -199,6 +210,19 @@ public sealed class ExternalNotificationService(
         return (recipients.Select(p => p.SubjectId).Distinct().ToList(), null);
     }
 
+    /// <summary>Runs after a failure, which a failed release does not replace: the claims then lapse by their bound.</summary>
+    private async Task ReleaseAsync(IReadOnlyCollection<Guid> unserved)
+    {
+        try
+        {
+            await ledger.ReleaseAsync(unserved, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not release {Count} claims of a notice that failed", unserved.Count);
+        }
+    }
+
     /// <summary>The language each recipient set, read only for a notice that has more than one.</summary>
     private async Task<Dictionary<Guid, string?>> LanguagesAsync(
         ExternalNotificationRequest request, IReadOnlyList<Guid> recipients, CancellationToken ct)
@@ -212,6 +236,7 @@ public sealed class ExternalNotificationService(
 
     private async Task<ExternalNotificationRecipient> CreateAsync(
         IInAppNotificationService notifications,
+        IInAppNotificationRepository stored,
         ExternalNotificationSender sender,
         TenantContext tenant,
         ExternalNotificationRequest request,
@@ -221,43 +246,41 @@ public sealed class ExternalNotificationService(
         ExternalNotificationEntry entry,
         CancellationToken ct)
     {
+        if (!await ledger.RenewAsync(entry.Id, clock.GetUtcNow().UtcDateTime, ct))
+            return new ExternalNotificationRecipient(entry.SubjectId, ExternalNotificationDelivery.Created, null);
+
         var userId = entry.SubjectId.ToString();
         var (category, storedUrgency) = Presentation(urgency);
-        InAppNotificationDto created;
-        try
-        {
-            created = await notifications.CreateNotificationAsync(
-                userId: userId,
-                type: sender.NotificationType,
-                title: request.Title.For(language),
-                category: category,
-                urgency: storedUrgency,
-                icon: Icon,
-                source: sender.NotificationSource,
-                subtitle: request.Body.For(language),
-                sourceId: request.Key,
-                actions: Actions(request.Link, language),
-                resolutionConditions: new ResolutionConditions { ExpiresAt = expiresAt },
-                metadata: Metadata(sender, request.Link, language),
-                cancellationToken: ct);
-        }
-        catch
-        {
-            await ledger.ReleaseAsync(entry.Id, CancellationToken.None);
-            throw;
-        }
 
-        if (!await ledger.RecordNotificationAsync(entry.Id, created.Id, CancellationToken.None))
+        // An earlier send can have stored the notice and stopped before it recorded it.
+        var createdId = (await stored.GetActiveBySourceAsync(userId, sender.NotificationSource, ct))
+            .FirstOrDefault(n => n.SourceId == request.Key)?.Id;
+        createdId ??= (await notifications.CreateNotificationAsync(
+            userId: userId,
+            type: sender.NotificationType,
+            title: request.Title.For(language),
+            category: category,
+            urgency: storedUrgency,
+            icon: Icon,
+            source: sender.NotificationSource,
+            subtitle: request.Body.For(language),
+            sourceId: request.Key,
+            actions: Actions(request.Link, language),
+            resolutionConditions: new ResolutionConditions { ExpiresAt = expiresAt },
+            metadata: Metadata(sender, request.Link, language),
+            cancellationToken: ct)).Id;
+
+        if (!await ledger.RecordNotificationAsync(entry.Id, createdId.Value, CancellationToken.None))
         {
             await notifications.ArchiveNotificationAsync(
-                created.Id, NotificationArchiveReason.Withdrawn, userId, CancellationToken.None);
+                createdId.Value, NotificationArchiveReason.Withdrawn, userId, CancellationToken.None);
         }
 
         logger.LogInformation(
             "{SenderKind} {SenderId} sent notice {Key} to a member of tenant {TenantId}",
             sender.KindName, sender.Id, request.Key, tenant.TenantId);
 
-        return new ExternalNotificationRecipient(entry.SubjectId, ExternalNotificationDelivery.Created, created.Id);
+        return new ExternalNotificationRecipient(entry.SubjectId, ExternalNotificationDelivery.Created, createdId);
     }
 
     /// <summary>
