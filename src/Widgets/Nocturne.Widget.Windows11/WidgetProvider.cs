@@ -410,7 +410,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 
                     if (!fromKept && WaitsForServer(widget))
                     {
-                        Push(widget, link, () => _widgets.ShowsOldCard(widget) ? (GetLoadingTemplate(), new JsonObject()) : null);
+                        Push(widget, link, () => LoadingIfOld(widget));
                     }
 
                     if (widget.DefinitionId == WidgetDefinitionIds.Loop)
@@ -458,6 +458,9 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             _widgets.Drawn(widget);
         }
     }
+
+    private (string, JsonObject)? LoadingIfOld(PinnedWidget widget) =>
+        _widgets.ShowsOldCard(widget) ? (GetLoadingTemplate(), new JsonObject()) : null;
 
     /// <summary>Whether a draw of the widget has nothing to show before the server answers.</summary>
     private bool WaitsForServer(PinnedWidget widget) =>
@@ -1001,15 +1004,16 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         }
 
         var settings = await _settingsStore.GetAsync();
-        Push(widget, link, () => BuildLoopContent(link.LoopPageOf(widget.Id), settings.Unit, fromKept));
+        Push(widget, link, () => BuildLoopContent(widget, link.LoopPageOf(widget.Id), settings.Unit, fromKept));
     }
 
-    /// <summary>With no page the card shows the error of its request, or stays as it is when none was made.</summary>
-    private (string, JsonObject)? BuildLoopContent(LoopPage? page, GlucoseUnit unit, bool fromKept)
+    /// <summary>With no page the card shows the error of its request. When none was made it stays, unless it is old.</summary>
+    private (string, JsonObject)? BuildLoopContent(
+        PinnedWidget widget, LoopPage? page, GlucoseUnit unit, bool fromKept)
     {
         if (page is null)
         {
-            return fromKept ? null : ConnectionError();
+            return fromKept ? LoadingIfOld(widget) : ConnectionError();
         }
 
         var latest = _live.LastRead?.Latest;
