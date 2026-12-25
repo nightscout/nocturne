@@ -30,9 +30,9 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <see cref="SessionIssueAllowlistTests"/> pins who issues the session. Each use is bound, so an alias, a
 /// <c>using static</c>, a target-typed <c>new(...)</c> and a <c>with</c> copy count. Not seen: a <c>Login</c> row
 /// whose event type is written as the literal string; a session cookie appended under a name read into a
-/// local first, under an unbound name of another spelling, or written as a raw <c>Set-Cookie</c> header (the cookie still needs a token a fenced minter
-/// made). An allowlist key names a member, not an overload, so a new overload of a listed member shares its
-/// entry.
+/// local first, under an unbound name of another spelling, or written as a raw <c>Set-Cookie</c> header (the
+/// cookie still needs a token a fenced minter made). An allowlist key names a member, not an overload, so a new
+/// overload of a listed member shares its entry.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]

@@ -231,6 +231,7 @@ public partial class DuplicateFlagWriterGuardTests
     [InlineData("class C { void M(Missing l) => l.IsPrimary = true; }", true)]
     [InlineData("class C { void M(Missing n) => n.IsDuplicate = true; }", true)]
     [InlineData("class C { void M(Missing db) => db.Add(new LinkedRecordEntity()); }", true)]
+    [InlineData("class C { void M(Missing db, LinkedRecordEntity l) => db.Add(l); }", true)]
     public void CodeWithoutItsPackagesIsReportedOnlyForALinkOrAFlag(string source, bool expected)
     {
         IReadOnlyList<SyntaxNode> UnboundAt(string path)
@@ -360,6 +361,7 @@ public partial class DuplicateFlagWriterGuardTests
     private static (List<(SyntaxNode Node, string Kind)> Writes, List<SyntaxNode> Unbound) Writes(CSharpCompilation compilation, SyntaxTree tree)
     {
         var model = compilation.GetSemanticModel(tree);
+        var namesNoLink = SymbolMatching.IsUnreferenced(tree) && !tree.GetText().ToString().Contains("LinkedRecord", StringComparison.Ordinal);
         var writes = new List<(SyntaxNode, string)>();
         var unbound = new List<SyntaxNode>();
 
@@ -389,7 +391,7 @@ public partial class DuplicateFlagWriterGuardTests
                         writes.Add((node, write));
                     else if (node is InvocationExpressionSyntax call && call.ToString().Contains("LinkedRecord", StringComparison.Ordinal)
                         ? model.BoundLoosely(call) is null
-                        : !SymbolMatching.IsUnreferenced(tree) && EntityWrites.IsUnbound(model, node))
+                        : !namesNoLink && EntityWrites.IsUnbound(model, node))
                         unbound.Add(node);
                     break;
             }
