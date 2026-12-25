@@ -110,6 +110,13 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
     ) => _entries.GetTakenIdsAsync(connectorSource, externalEntryIds, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ConnectorFoodEntry>> GetByExternalIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    ) => _entries.GetBySourceExternalIdsAsync(connectorSource, externalEntryIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<string>> FindMissingAsync(
         string connectorSource,
         DateTimeOffset from,

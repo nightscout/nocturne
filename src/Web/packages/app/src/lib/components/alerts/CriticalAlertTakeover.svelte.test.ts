@@ -8,7 +8,7 @@ import {
   AlertRuleSeverity,
   type ActiveExcursionResponse,
 } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { fakeTrackedAlarms } from "#lib/test-stubs/tracked-alarms.js";
 
 let activeAlerts = $state<ActiveExcursionResponse[]>([]);
@@ -19,22 +19,31 @@ const calls = vi.hoisted(() => ({
   sounds: [] as (string | null)[],
   options: [] as { urgency: unknown }[],
   stops: 0,
+  stopAlls: 0,
   dropped: false,
+  refreshes: 0,
+  answer: () => Promise.resolve() as Promise<void>,
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
-  getActiveAlerts: () => remoteQuery(() => activeAlerts),
-  acknowledgeExcursion: (arg: unknown) => {
+  getActiveAlerts: () =>
+    remoteQuery(() => activeAlerts, {
+      refresh: () => {
+        calls.refreshes++;
+        return Promise.resolve();
+      },
+    }),
+  acknowledgeExcursion: remoteCommand((arg) => {
     calls.acks.push(arg);
-    return { updates: () => Promise.resolve() };
-  },
-  snoozeInstance: (arg: unknown) => {
+    return calls.answer();
+  }),
+  snoozeInstance: remoteCommand((arg) => {
     calls.snoozes.push(arg);
-    return { updates: () => Promise.resolve() };
-  },
+    return calls.answer();
+  }),
   markSeen: (id: unknown) => {
     calls.seen.push(id);
-    return Promise.resolve();
+    return calls.answer();
   },
 }));
 
@@ -57,7 +66,10 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
   return {
     trackAlarm: channel.tracked.trackAlarm,
     isOutrankedByAlarm: channel.tracked.isOutrankedByAlarm,
-    stopAlarmSound: () => channel.tracked.stopAll(),
+    stopAlarmSound: () => {
+      calls.stopAlls++;
+      channel.tracked.stopAll();
+    },
   };
 });
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
@@ -101,7 +113,10 @@ describe("CriticalAlertTakeover", () => {
     calls.sounds = [];
     calls.options = [];
     calls.stops = 0;
+    calls.stopAlls = 0;
     calls.dropped = false;
+    calls.refreshes = 0;
+    calls.answer = () => Promise.resolve();
   });
 
   it("covers the app for a critical alert and plays the urgent sound", async () => {
@@ -126,7 +141,7 @@ describe("CriticalAlertTakeover", () => {
 
     expect(calls.sounds).toEqual([null, null]);
     expect(calls.options[1]).toEqual(calls.options[0]);
-    expect(calls.options[1]).toMatchObject({ minDurationSeconds: 60 });
+    expect(calls.options[1]).toMatchObject({ untilStopped: true });
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
   });
 
@@ -259,6 +274,165 @@ describe("CriticalAlertTakeover", () => {
 
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     expect(calls.stops).toBe(0);
+  });
+
+  describe("an answer", () => {
+    /** Presses `button`, which the server has not answered yet, and gives the way to answer it. */
+    async function press(button: string) {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { promise, resolve, reject } = Promise.withResolvers<void>();
+      calls.answer = () => promise;
+      await render(CriticalAlertTakeover);
+      await page.getByRole("button", { name: button }).click();
+      return { resolve, reject };
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ["Acknowledge", true],
+      ["Snooze for 15 minutes", true],
+      ["Seen", false],
+    ])(
+      "%s stops the sound at once, and stays silent and says so when it fails",
+      async (name, hasAccount) => {
+        pageState.data = { ...pageState.data, hasAccount };
+        activeAlerts = [excursion("a")];
+        const { reject } = await press(name);
+
+        expect(calls.stopAlls).toBeGreaterThan(0);
+        const stopped = calls.stopAlls;
+        await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+        reject(new Error("offline"));
+
+        await expect
+          .element(page.getByRole("alert"))
+          .toMatchTextContent(/could not record.*5 minutes/);
+        // Acknowledge lowered the alarm for a moment, which can bring an alarm under this screen back.
+        if (name === "Acknowledge") expect(calls.stopAlls).toBeGreaterThan(stopped);
+        await expect.element(page.getByRole("alertdialog")).toBeVisible();
+        activeAlerts = [excursion("a")];
+        flushSync();
+        expect(calls.sounds).toEqual([null]);
+        expect(takeoverAlarm().up).toBe(true);
+      }
+    );
+
+    it("lets the alert sound again when its snooze ends", async () => {
+      activeAlerts = [excursion("a")];
+      const { resolve } = await press("Snooze for 15 minutes");
+      activeAlerts = [excursion("a", { snoozedUntil: new Date().toISOString() })];
+      resolve();
+      await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+      await vi.waitFor(() => expect(takeoverAlarm().up).toBe(false));
+
+      activeAlerts = [excursion("a")];
+      flushSync();
+
+      await expect.element(page.getByRole("alertdialog")).toBeVisible();
+      expect(calls.sounds).toEqual([null, null]);
+      await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it.each(["Acknowledge", "Snooze for 15 minutes"])(
+      "shows and sounds an alert nobody answered while %s of another one fails",
+      async (name) => {
+        activeAlerts = [excursion("a"), excursion("b")];
+        const { reject } = await press(name);
+        expect(JSON.stringify([calls.acks, calls.snoozes])).toMatch(/"(inst-)?a"/);
+        await expect.element(page.getByRole("heading", { name: "Rule b" })).toBeVisible();
+        // A second tap of the same press must not answer the alert that took its place.
+        for (const button of ["Acknowledge", "Snooze for 15 minutes"])
+          await expect.element(page.getByRole("button", { name: button })).toBeDisabled();
+        const stopped = calls.stopAlls;
+        reject(new Error("offline"));
+        await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
+        flushSync();
+
+        await expect.element(page.getByRole("heading", { name: "Rule b" })).toBeVisible();
+        expect(calls.sounds).toEqual([null, null]);
+        expect(calls.stopAlls).toBe(stopped);
+        await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+
+        // An in-app alarm took the sound, then b ends: a is back, quiet, under that alarm.
+        takeoverAlarm().wait(AlarmUrgency.Urgent);
+        activeAlerts = [excursion("a")];
+        flushSync();
+        await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
+        expect(calls.stopAlls).toBe(stopped);
+      }
+    );
+
+    it("lets a person silence the next alert while the server never answers the first", async () => {
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      activeAlerts = [excursion("a"), excursion("b")];
+      const { reject } = await press("Snooze for 15 minutes");
+      const snooze = page.getByRole("button", { name: "Snooze for 15 minutes" });
+      await expect.element(snooze).toBeDisabled();
+      expect(calls.sounds).toEqual([null, null]);
+
+      const overdue = timers.mock.calls.find(([, ms]) => ms === 10_000)?.[0] as () => void;
+      overdue();
+      const stopped = calls.stopAlls;
+      const first = calls.answer;
+      calls.answer = () => new Promise(() => {});
+      await snooze.click();
+
+      expect(calls.snoozes).toHaveLength(2);
+      expect(calls.stopAlls).toBeGreaterThan(stopped);
+      await expect.element(snooze).toBeDisabled();
+      reject(new Error("offline"));
+      await first().catch(() => {});
+      await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
+      flushSync();
+      await expect.element(snooze).toBeDisabled();
+    });
+
+    it("sounds again 5 minutes after an answer that was not recorded", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        activeAlerts = [excursion("a")];
+        const quiet = vi.spyOn(globalThis, "setTimeout");
+        const { reject } = await press("Snooze for 15 minutes");
+        reject(new Error("offline"));
+        await expect.element(page.getByRole("alert")).toBeVisible();
+        const end = quiet.mock.calls.find(([, ms]) => ms === 300_000)?.[0] as () => void;
+        expect(calls.sounds).toEqual([null]);
+
+        end();
+        flushSync();
+
+        expect(calls.sounds).toEqual([null, null]);
+        await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("reads the alerts on in a hidden tab only while an alert is up, so an answer elsewhere stops it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      activeAlerts = [excursion("a")];
+      await render(CriticalAlertTakeover);
+      calls.refreshes = 0;
+      vi.advanceTimersByTime(30_000);
+      expect(calls.refreshes).toBe(3);
+
+      hidden.mockReturnValue(false);
+      vi.advanceTimersByTime(30_000);
+      expect(calls.refreshes).toBe(3);
+
+      hidden.mockReturnValue(true);
+      activeAlerts = [];
+      flushSync();
+      vi.advanceTimersByTime(30_000);
+      expect(calls.refreshes).toBe(3);
+    } finally {
+      vi.useRealTimers();
+      hidden.mockRestore();
+    }
   });
 
   it("plays the sound once for each alert, not on each poll", async () => {

@@ -93,6 +93,8 @@ public class V3ImmutableFieldTests
     private TreatmentsController Treatments(Treatment? stored, string? body = null, string contentType = "application/json")
     {
         _treatments.Setup(s => s.GetTreatmentToEditAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _treatments.Setup(s => s.GetUploadedTreatmentAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _treatments.Setup(s => s.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.GetTreatmentTombstonesAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.PatchTreatmentAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
@@ -506,6 +508,7 @@ public class V3ImmutableFieldTests
             ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
         };
         _deviceStatuses.Setup(s => s.GetDeviceStatusByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _deviceStatuses.Setup(s => s.GetDeviceStatusByUploadedIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         return WithRequest(new DeviceStatusController(

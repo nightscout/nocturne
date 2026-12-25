@@ -12,6 +12,9 @@ public class SyncResult
     /// <summary>Why the run did not run or failed, which the web app words; null for a run that succeeded.</summary>
     public ConnectorSyncReason? Reason { get; set; }
 
+    /// <summary>The shutdown of the source that can be behind the failure, if any.</summary>
+    public ConnectorSourceEnd? SourceEnd { get; set; }
+
     /// <summary>
     /// When the source last changed the oldest record a re-import read: the stored records it did not reach
     /// were last changed no later. Null when the source did not say, and for a run that ends with any

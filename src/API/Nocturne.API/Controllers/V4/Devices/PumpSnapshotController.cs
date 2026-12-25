@@ -40,7 +40,7 @@ public class PumpSnapshotController(IPumpSnapshotRepository repo, IPumpModeFolde
     /// A snapshot with both `dataSource` and `syncIdentifier` updates the existing row matching that pair; any other snapshot is inserted. An item whose pair is held by a deleted record is skipped and left out of the response.
     /// A validation failure rejects the whole request with `400 Bad Request` and stores nothing.
     /// Omit `reservoir` when the level is unknown.
-    /// `suspended` and `pumpMode` open and end the pump's suspension and Automatic or Manual state spans, as a v1 or v3 device status does.
+    /// `suspended` and `pumpMode` open and end the pump's suspension and Automatic or Manual state spans, as a v1 or v3 device status does. When they are omitted, a `pumpStatus` that is a running mode text of AAPS does.
     /// </summary>
     /// <remarks>
     /// Array semantics are per-item upsert, not all-or-nothing: each snapshot carrying both

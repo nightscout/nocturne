@@ -17,6 +17,16 @@ public interface IConnectorFoodEntryRepository
         DateTimeOffset to,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// The entries with carbs unknown or 0 g from <paramref name="from"/> to <paramref name="to"/>, both
+    /// inclusive, that no meal shows: pending, dismissed, or matched with unknown carbs to a carb intake that is
+    /// gone or that the food was unlinked from. Oldest first.
+    /// </summary>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetUnlinkedWithoutCarbsAsync(
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct = default);
+
     Task<IReadOnlyList<ConnectorFoodEntry>> GetByIdsAsync(
         IEnumerable<Guid> ids,
         CancellationToken ct = default);
@@ -34,7 +44,7 @@ public interface IConnectorFoodEntryRepository
 
     /// <summary>
     /// Links a pending food entry to a carb intake: claims the entry and writes
-    /// <paramref name="treatmentFood"/>, whose id must be set, in one transaction, so two accepts racing
+    /// <paramref name="treatmentFood"/>, whose id is that of the entry, in one transaction, so two accepts racing
     /// for one entry write one row and only the winner reports <see cref="AcceptMatchOutcome.Linked"/>.
     /// </summary>
     /// <remarks>
@@ -53,12 +63,14 @@ public interface IConnectorFoodEntryRepository
     /// </summary>
     /// <remarks>
     /// An import with no connector source or no external entry id is skipped. A food is matched on
-    /// connector source and external id. A food the user deleted stays deleted and its entries are not
+    /// connector source and external id. A food with unknown carbs is not stored: it names its entry, which is
+    /// linked to the food when an earlier import stored it. A food the user deleted stays deleted and its entries are not
     /// linked to it; one a system sweep deleted is restored on its own row. Foods are published as written
     /// (<see cref="Events.IRecordChangePublisher"/>) after the commit when an existing one changed, since a
     /// legacy treatment is served with the name of its food. Imports of one connector source and trimmed
     /// external entry id are one entry, written from the first of them; the others, and the food they
-    /// carry, are ignored.
+    /// carry, are ignored. When the carbs of a matched entry become known, its food line takes them, unless a
+    /// person gave the line carbs first.
     /// <para>
     /// A row under a <see cref="ConnectorFoodEntryImport.FormerExternalEntryId"/> goes to the import whose carb intake
     /// (<see cref="ConnectorFoodEntryImport.CarbIntakeLegacyId"/>) it is matched to, whatever time a person gave that,
