@@ -44,8 +44,7 @@ internal static class RuleNoticeDispatch
         ISensorContextEnricher contextEnricher,
         IExcursionResolutionHandler resolutionHandler,
         ILogger logger,
-        CancellationToken ct,
-        bool owedWhileSilenced = false)
+        CancellationToken ct)
     {
         var inputs = await RuleSendInputs.ReadAsync(rule.Id, tenantId, repository, ruleRepository, ct);
 
