@@ -19,6 +19,7 @@ public class BasalFormatHelperTests
     [InlineData(BasalDeliveryOrigin.Scheduled, 0.8, "Basal 0.8 U/h")]
     [InlineData(BasalDeliveryOrigin.Inferred, 0.8, "Basal 0.8 U/h")]
     [InlineData(BasalDeliveryOrigin.Suspended, 0.0, "Suspended 0 U/h")]
+    [InlineData(BasalDeliveryOrigin.Unknown, 1.8, "Basal 1.8 U/h")]
     public async Task The_label_names_what_runs_and_the_rate_keeps_its_digits(
         BasalDeliveryOrigin origin, double rate, string shown)
     {

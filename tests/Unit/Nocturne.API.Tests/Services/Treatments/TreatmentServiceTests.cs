@@ -45,6 +45,20 @@ public class TreatmentServiceTests
     }
 
     [Fact]
+    public async Task ImportTreatmentsAsync_CountsEachTreatmentTheDecomposerRefused()
+    {
+        var written = new TreatmentDecomposition();
+        written.Reject(1, new TreatmentMappingException(new FormatException()));
+        _mockDecomposer.Setup(d => d.DecomposeBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>(), It.IsAny<TreatmentDecomposition?>()))
+            .ReturnsAsync(written);
+
+        var result = await _treatmentService.ImportTreatmentsAsync([new Treatment { Id = "a" }, new Treatment { Id = "b" }]);
+
+        result.RefusedAlone.Should().Be(1);
+    }
+
+    [Fact]
     public async Task GetTreatmentsAsync_ShouldQueryStoreViaCache()
     {
         var expected = new List<Treatment> { new Treatment { Id = "1", EventType = "Meal Bolus" } };

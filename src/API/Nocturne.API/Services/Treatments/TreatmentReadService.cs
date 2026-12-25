@@ -471,20 +471,16 @@ internal class TreatmentReadService : ITreatmentStore
         if (FindById.NamedIds(findQuery, FindById.MaxTreatmentLookups) is { } ids)
             return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct)).Count;
 
-        if (findQuery.HasFieldFilters)
-        {
-            // Field filters only exist on the projected shape; count matches within the
-            // (bounded) window instead of delegating to per-repo counts.
-            var projected = (await FetchWindowAsync(findQuery, MaxFilterFetch, descending: true, ct)).ToList();
-            if (projected.Count >= MaxFilterFetch)
-                _logger.LogWarning(
-                    "Find-filtered treatment count hit the {MaxFetch}-row window; older matches are not counted",
-                    MaxFilterFetch);
-            return projected.Count(findQuery.Matches);
-        }
+        if (!findQuery.TryGetTimeWindow(out var from, out var to))
+            return 0;
 
-        return findQuery.TryGetTimeWindow(out var from, out var to)
-            ? await _projection.CountProjectedTreatmentsAsync(from, to, ct)
-            : 0;
+        if (!findQuery.HasFieldFilters)
+            return await _projection.CountProjectedTreatmentsAsync(from, to, ct);
+
+        var count = await _projection.CountMatchingTreatmentsAsync(from, to, findQuery.ReadsDeleted, findQuery.Matches, ct);
+        if (findQuery.HasAbandonedRegex)
+            _logger.LogWarning("A find $regex ran out of its time budget; the treatment count may be too low");
+
+        return count;
     }
 }

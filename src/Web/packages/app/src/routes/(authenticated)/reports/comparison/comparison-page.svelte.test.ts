@@ -292,7 +292,7 @@ describe("the comparison page", () => {
     });
     await cells("In range");
     await page.getByRole("button", { name: "Report actions" }).click();
-    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Print or save PDF" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Open as custom report" }).query()).toBeNull();
   });
 });

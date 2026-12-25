@@ -366,6 +366,7 @@ public class IobCobComputeStageTests
         var result = await _stage.ExecuteAsync(context, CancellationToken.None);
 
         result.IobSeries.Should().AllSatisfy(p => p.Value.Should().Be(1.25));
+        result.IobSeries.Should().NotContain(p => p.ExtendedBolusCountedWhole, "the device reported it");
         result.CobSeries.Should().AllSatisfy(p => p.Value.Should().Be(18.0));
         _mockIobCalculator.Verify(
             s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()),
@@ -454,6 +455,35 @@ public class IobCobComputeStageTests
 
         result.IobSeries.Should().ContainSingle().Which.Value.Should().Be(1.5);
         result.CobSeries.Should().ContainSingle().Which.Value.Should().Be(20.0);
+    }
+
+    /// <summary>The length of a dual bolus with no known split says only how long it can act, which the series says too.</summary>
+    [Fact]
+    public async Task ExecuteAsync_ANewLengthOfABolusCountedWhole_InvalidatesTheCachedSeries()
+    {
+        _mockIobCalculator
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
+            .Returns(new IobResult { Iob = 0, ExtendedBolusCountedWhole = true });
+        async Task<bool> SaidAsync(double minutes) =>
+            (await _stage.ExecuteAsync(new ChartDataContext
+            {
+                StartTime = TestMills,
+                EndTime = TestMills,
+                IntervalMinutes = 5,
+                DefaultBasalRate = 1.0,
+                BolusList = [new Bolus
+                {
+                    Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills).UtcDateTime.AddHours(-11),
+                    Insulin = 3.0,
+                    BolusType = Nocturne.Core.Models.V4.BolusType.Dual,
+                    Duration = minutes,
+                }],
+                CarbIntakeList = [],
+                TempBasalList = [],
+            }, CancellationToken.None)).IobSeries.Should().ContainSingle().Subject.ExtendedBolusCountedWhole;
+
+        (await SaidAsync(30)).Should().BeFalse();
+        (await SaidAsync(600)).Should().BeTrue();
     }
 
     [Fact]

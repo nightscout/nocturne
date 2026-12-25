@@ -58,6 +58,9 @@ public class ActivityService : IActivityService
     /// </summary>
     private const int MaxFilteredFetch = 10_000;
 
+    /// <summary>The records of one source a page of a count reads.</summary>
+    internal int CountPageSize { get; set; } = FindFilteredFetch.CountPageSize;
+
     /// <summary>
     /// Every source <see cref="CountActivitiesByCategoryAsync"/> knows how to count, named by the
     /// read scope its records carry.
@@ -655,10 +658,6 @@ public class ActivityService : IActivityService
             ? _stepCountService.GetStoredStepCountsAsync(count, 0, from, to, ct)
             : _stepCountService.GetStepCountsAsync(count, 0, from, to, ct);
 
-    /// <summary>
-    /// A find with field filters reads each source up to the cap <see cref="GetActivitiesAsync"/> applies to the same
-    /// filter, so its count stops there.
-    /// </summary>
     private async Task<IReadOnlyDictionary<string, long>> CountAsync(
         IReadOnlySet<string> categories,
         string? find,
@@ -681,35 +680,30 @@ public class ActivityService : IActivityService
 
             var structured = !query.IsEmpty || from is not null || to is not null;
 
-            var fetchCount = query.HasFieldFilters ? MaxFilteredFetch : int.MaxValue;
-
             // Sequential: the services share one DbContext.
             var counts = new Dictionary<string, long>(StringComparer.Ordinal);
             if (categories.Contains(Scope.TreatmentsRead))
             {
-                var stateSpans = await _stateSpanService.GetActivitiesAsync(
-                    count: fetchCount,
-                    skip: 0,
-                    from: from,
-                    to: to,
-                    cancellationToken: cancellationToken);
-                counts[Scope.TreatmentsRead] = Narrow(stateSpans, query, from, to).Count();
+                counts[Scope.TreatmentsRead] = await CountPagesAsync(
+                    async (bound, limit) => await _stateSpanService.GetActivitiesAsync(
+                        count: limit, skip: 0, from: from, to: bound, cancellationToken: cancellationToken),
+                    query);
             }
 
             if (categories.Contains(Scope.HeartRateRead))
             {
-                var heartRates = await ReadHeartRatesAsync(fetchCount, from, to, everySource, cancellationToken);
-                counts[Scope.HeartRateRead] = query.HasFieldFilters
-                    ? Narrow(heartRates.Select(ActivityDecomposer.HeartRateToActivity), OfHealthSamples(query), from, to).Count()
-                    : heartRates.Count();
+                counts[Scope.HeartRateRead] = await CountPagesAsync(
+                    async (bound, limit) => (await ReadHeartRatesAsync(limit, from, bound, everySource, cancellationToken))
+                        .Select(ActivityDecomposer.HeartRateToActivity),
+                    OfHealthSamples(query));
             }
 
             if (categories.Contains(Scope.StepCountRead))
             {
-                var stepCounts = await ReadStepCountsAsync(fetchCount, from, to, everySource, cancellationToken);
-                counts[Scope.StepCountRead] = query.HasFieldFilters
-                    ? Narrow(stepCounts.Select(ActivityDecomposer.StepCountToActivity), OfHealthSamples(query), from, to).Count()
-                    : stepCounts.Count();
+                counts[Scope.StepCountRead] = await CountPagesAsync(
+                    async (bound, limit) => (await ReadStepCountsAsync(limit, from, bound, everySource, cancellationToken))
+                        .Select(ActivityDecomposer.StepCountToActivity),
+                    OfHealthSamples(query));
             }
 
             if (categories.Contains(Scope.SleepRead))
@@ -718,20 +712,28 @@ public class ActivityService : IActivityService
                     counts[Scope.SleepRead] = await _sleepService.CountSessionsAsync(cancellationToken: cancellationToken);
                 else
                 {
-                    var sessions = await _sleepService.GetSessionsAsync(
-                        from: from,
-                        to: to,
-                        limit: fetchCount,
-                        offset: 0,
-                        descending: true,
-                        cancellationToken: cancellationToken);
-                    counts[Scope.SleepRead] = Narrow(
-                        sessions.Select(ActivityStateSpanMapper.SleepSessionToActivity), query, from, to).Count();
+                    counts[Scope.SleepRead] = await CountPagesAsync(
+                        async (bound, limit) => (await _sleepService.GetSessionsAsync(
+                                from: from, to: bound, limit: limit, offset: 0, descending: true,
+                                cancellationToken: cancellationToken))
+                            .Select(ActivityStateSpanMapper.SleepSessionToActivity),
+                        query);
                 }
             }
 
+            if (query.HasAbandonedRegex)
+                _logger.LogWarning("A find $regex ran out of its time budget; the activity count may be too low");
+
             _logger.LogDebug("Counted {Total} activity records", counts.Values.Sum());
             return counts;
+
+            Task<long> CountPagesAsync(Func<DateTime?, int, Task<IEnumerable<Activity>>> fetchNewest, FindQuery find) =>
+                FindFilteredFetch.CountAsync<Activity>(
+                    async (bound, limit) => [.. await fetchNewest(bound, limit)],
+                    activity => activity.Mills,
+                    activity => StartsWithin(activity, from, to) && (!find.HasFieldFilters || find.MatchesResidual(activity)),
+                    to,
+                    CountPageSize);
         }
         catch (Exception ex)
         {
@@ -758,10 +760,6 @@ public class ActivityService : IActivityService
     private static bool StartsWithin(Activity activity, DateTime? from, DateTime? to) =>
         (from is not { } lower || activity.Mills >= lower.ToMills())
         && (to is not { } upper || activity.Mills <= upper.ToMills());
-
-    private static IEnumerable<Activity> Narrow(
-        IEnumerable<Activity> activities, FindQuery query, DateTime? from, DateTime? to) =>
-        Matching(activities.Where(a => StartsWithin(a, from, to)), query);
 
     private static IEnumerable<Activity> Matching(IEnumerable<Activity> activities, FindQuery query) =>
         query.HasFieldFilters ? activities.Where(a => query.MatchesResidual(a)) : activities;

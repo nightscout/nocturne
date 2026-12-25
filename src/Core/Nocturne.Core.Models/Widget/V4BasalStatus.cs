@@ -14,6 +14,14 @@ public class V4BasalStatus
     public BasalDeliveryOrigin Origin { get; set; }
 
     /// <summary>
+    /// Whether the rate delivers an extended bolus. Its <see cref="Origin"/> is then
+    /// <see cref="BasalDeliveryOrigin.Manual"/>: widgets that are already installed drop a whole summary that names an
+    /// origin they do not know.
+    /// </summary>
+    [JsonPropertyName("isExtendedBolus")]
+    public bool IsExtendedBolus { get; set; }
+
+    /// <summary>
     /// The rate the schedule gives now, under the profile and the override in force. Null when there is no
     /// schedule, or the caller may not read therapy settings.
     /// </summary>
