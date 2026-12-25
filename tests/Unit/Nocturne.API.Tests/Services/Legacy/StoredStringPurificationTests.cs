@@ -384,7 +384,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
         var statuses = new List<DeviceStatus>();
         var statusCollection = new DeviceStatusSocketCollection(DeviceStatuses(statuses), Processing);
         var profiles = new List<Profile>();
-        var profileCollection = new ProfileSocketCollection(Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), Processing);
+        var profileCollection = new ProfileSocketCollection(Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), Processing, TimeProvider.System);
 
         await statusCollection.AddAsync(JsonNode.Parse("""{"device":"loop://x","pump":{"model":"@S@"}}""".Replace("@S@", Script))!.AsObject(), CancellationToken.None);
         await profileCollection.AddAsync(JsonNode.Parse("""{"defaultProfile":"Default","store":{"Default":{"timezone":"@S@"}}}""".Replace("@S@", Script))!.AsObject(), CancellationToken.None);
@@ -425,7 +425,8 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
             ProfileProjectionDoubles.Empty(), writer.Object, Processing,
             NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
 
-        await WithContext(controller).UpdateProfile("p1", new Profile { Id = "p1", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });
+        WithContext(controller).Request.Body = new MemoryStream("""{"date":1700000000000}"""u8.ToArray());
+        await controller.UpdateProfile("p1", new Profile { Id = "p1", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });
 
         saved.Should().ContainSingle().Which.Store["Default"].Timezone.Should().Be("x");
         saved[0].EnteredBy.Should().Be("x");

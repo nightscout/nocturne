@@ -10,6 +10,7 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     private readonly Dictionary<int, Exception> _rejected = [];
     private readonly HashSet<int> _wroteNothing = [];
     private readonly HashSet<int> _invalidated = [];
+    private readonly Dictionary<int, Guid?> _heldFoodLogs = [];
 
     /// <summary>
     /// The treatments refused for their data, by batch index, with the refusal: a
@@ -43,6 +44,19 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     public IReadOnlyCollection<int> Invalidated => _invalidated;
 
     internal void Invalidate(int index) => _invalidated.Add(index);
+
+    /// <summary>
+    /// The treatments, by batch index, that are nothing but a food log reads no longer serve
+    /// (<see cref="FoodLogCarbHolds"/>), with the id of the served row the write replaced, or null when an earlier one
+    /// had. To a client of the legacy API each is deleted.
+    /// </summary>
+    public IReadOnlyDictionary<int, Guid?> HeldFoodLogs => _heldFoodLogs;
+
+    internal void Hold(int index, Guid? replaced)
+    {
+        _heldFoodLogs[index] = replaced;
+        WritesNothing(index);
+    }
 
     /// <summary>
     /// The batch indices of the treatments that leave a record stored, as <see cref="Of"/> reports them:

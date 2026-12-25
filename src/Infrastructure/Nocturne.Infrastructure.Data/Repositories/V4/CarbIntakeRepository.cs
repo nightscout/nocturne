@@ -315,6 +315,57 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         return written[0];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, ReplacedFoodLog>> GetReplacedFoodLogsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var found = new Dictionary<string, ReplacedFoodLog>(StringComparer.Ordinal);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var logs = ctx.CarbIntakes.IncludingDeleted().AsNoTracking()
+            .Where(e => e.SyncIdentifier != null && e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix));
+        foreach (var chunk in ids.Where(ReplacedFoodLog.MayBeNamedBy).Distinct(StringComparer.Ordinal).Chunk(LegacyWireIdLookups.IdsPerStatement))
+        {
+            var named = chunk.ToDictionary(id => id, Naming, StringComparer.Ordinal);
+            var (replaced, held) = await ctx.WriteWithHistoryClampLiftedAsync(async token =>
+            {
+                var rows = await logs
+                    .Where(e => e.DeletedAt != null && e.SyncIdentifier!.EndsWith(FoodLogCarbs.LiveSuffix))
+                    .Where(LegacyWireIdLookups.AnyOf(named.Values))
+                    .ToListAsync(token);
+                var keys = rows.Select(e => HeldKeyOf(e.SyncIdentifier!)).Distinct().ToList();
+                var copies = await logs.Where(e => keys.Contains(e.SyncIdentifier!))
+                    .Select(e => new { e.DataSource, Key = e.SyncIdentifier! })
+                    .ToListAsync(token);
+                return (rows, copies);
+            }, ct);
+            if (held.Count == 0)
+                continue;
+
+            var heldKeys = held.Select(h => h.Key).Distinct().ToList();
+            var shown = await ctx.CarbIntakes.AsNoTracking().Where(e => heldKeys.Contains(e.SyncIdentifier!)).ToListAsync(ct);
+            foreach (var (id, names) in named)
+            {
+                if (replaced.Find(names.Compile().Invoke) is not { } log || !held.Exists(h => h.DataSource == log.DataSource && h.Key == HeldKeyOf(log.SyncIdentifier!)))
+                    continue;
+                var live = shown.Find(e => e.DataSource == log.DataSource && e.SyncIdentifier == HeldKeyOf(log.SyncIdentifier!));
+                found[id] = new ReplacedFoodLog(live is null ? null : CarbIntakeMapper.ToDomainModel(live));
+            }
+        }
+
+        return found;
+
+        static Expression<Func<CarbIntakeEntity, bool>> Naming(string id)
+        {
+            if (Guid.TryParse(id, out var row))
+                return e => e.Id == row;
+            return MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high)
+                ? e => e.Id >= low && e.Id <= high
+                : e => e.SyncIdentifier == id;
+        }
+
+        static string HeldKeyOf(string key) => key[..^FoodLogCarbs.LiveSuffix.Length] + FoodLogCarbs.HeldSuffix;
+    }
+
     /// <summary>The retirement of a served food log's row, with what hangs on it handed to the held row.</summary>
     private sealed class FoodLogRetirement(RecordRetirement row, Guid servedId, CarbIntake held) : RecordRetirement
     {

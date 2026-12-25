@@ -317,6 +317,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     /// <summary>Served, any of them would make the bolus automatic again when a client sends it back.</summary>
     [Theory]
     [InlineData("SMB", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
+    [InlineData("SMB ", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
     [InlineData("Automatic Bolus", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
     [InlineData("SMB", "\"insulin\":1.5,\"carbs\":20", "\"madeUp\":1", "Meal Bolus")]
     [InlineData("Correction Bolus", "\"insulin\":1.5", "\"type\":\"SMB\"", "Correction Bolus")]

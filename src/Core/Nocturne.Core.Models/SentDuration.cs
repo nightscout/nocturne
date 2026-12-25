@@ -18,6 +18,13 @@ public static class SentDuration
     public static bool Ends(Treatment treatment) =>
         treatment.LengthInMilliseconds > 0 && EndOf(treatment) is not null;
 
+    /// <summary>
+    /// Whether <paramref name="treatment"/> sent a length below zero, which Nightscout never finds running, where an
+    /// override sent with none runs until the next one.
+    /// </summary>
+    public static bool IsNegative(Treatment treatment) =>
+        treatment.LengthInMilliseconds == 0 && (treatment.DurationInMilliseconds < 0 || treatment.Duration < 0);
+
     private static DateTime? EndAfter(long startMills, long length) =>
         length > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() - startMills
             ? null

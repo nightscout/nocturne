@@ -1,5 +1,6 @@
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
@@ -22,6 +23,7 @@ internal class TreatmentReadService : ITreatmentStore
     private readonly IV4ToLegacyProjectionService _projection;
     private readonly ITreatmentDecomposer _decomposer;
     private readonly LegacyTreatmentStore _store;
+    private readonly ICarbIntakeRepository _carbIntakes;
     private readonly ILogger<TreatmentReadService> _logger;
 
     public TreatmentReadService(
@@ -34,6 +36,7 @@ internal class TreatmentReadService : ITreatmentStore
     {
         _projection = projection;
         _decomposer = decomposer;
+        _carbIntakes = repositories.CarbIntakes;
         _store = new LegacyTreatmentStore(
             repositories,
             projection,
@@ -163,6 +166,12 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     public async Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default) =>
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
+
+    /// <inheritdoc />
+    public async Task<Treatment?> GetHeldFoodLogAsync(string id, CancellationToken ct = default) =>
+        (await _carbIntakes.GetReplacedFoodLogsAsync([id], ct)).GetValueOrDefault(id)?.Held is { } held
+            ? LegacyTreatmentTables.AssembleWritten([held]).Single()
+            : null;
 
     /// <inheritdoc />
     public async Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default) =>
@@ -313,6 +322,21 @@ internal class TreatmentReadService : ITreatmentStore
                 var deleted = servedBefore.GetValueOrDefault(index) ?? treatments[index];
                 deleted.IsValid = false;
                 stored?.Add(new StoredTreatment.Deleted(deleted, treatments[index].Id));
+            }
+
+            foreach (var (index, replaced) in decomposition.HeldFoodLogs.OrderBy(h => h.Key))
+            {
+                treatments[index].IsValid = false;
+                if (replaced is { } row)
+                {
+                    stored?.Add(new StoredTreatment.Deleted(new Treatment
+                    {
+                        Id = row.ToString(),
+                        EventType = TreatmentTypes.CarbCorrection,
+                        Mills = treatments[index].Mills,
+                        IsValid = false,
+                    }, Key: null));
+                }
             }
         }
 

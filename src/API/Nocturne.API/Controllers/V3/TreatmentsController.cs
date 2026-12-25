@@ -491,7 +491,10 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return empty;
 
         if (await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken) is not { } stored)
+        {
+            await _treatmentService.EditHeldFoodLogAsync(id, treatment: null, patchData, cancellationToken);
             return await TreatmentMissingAsync(id, cancellationToken);
+        }
 
         if (UnwrittenUpdateAnswer(
                 V3Collection.Treatments, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } answer)
@@ -545,7 +548,11 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     {
         if (await IsErasedAsync(V3Collection.Treatments, id, ct)
             || (await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
+        {
+            if (UndatedReplaceRefusal(sent) is null)
+                await _treatmentService.EditHeldFoodLogAsync(id, treatment, patchData: default, ct);
             return await TreatmentMissingAsync(id, ct);
+        }
 
         if (UndatedReplaceRefusal(sent) is { } undated)
             return undated;

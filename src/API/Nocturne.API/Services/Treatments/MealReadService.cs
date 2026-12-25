@@ -92,8 +92,8 @@ public sealed class MealReadService : IMealReadService
             .ToArray();
 
         var nowMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
-        var totalCarbs = carbIntakes.Sum(c => c.Carbs);
-        var attributedCarbs = (double)foods.Sum(f => f.Carbs);
+        var totalCarbs = carbIntakes.Sum(c => c.Carbs.ToDecimal());
+        var attributedCarbs = foods.Sum(f => f.Carbs);
 
         var earliestCarb = carbIntakes.Min(c => c.Timestamp);
         var timestamp = boluses.Length > 0
@@ -108,10 +108,11 @@ public sealed class MealReadService : IMealReadService
             Boluses = boluses,
             Foods = foods,
             ConnectorEntries = carbIntakes.SelectMany(c => entriesByCarbIntake[c.Id]).OrderBy(e => e.ConsumedAt).ToArray(),
-            TotalCarbs = totalCarbs,
+            TotalCarbs = (double)totalCarbs,
             TotalCarbsIsMinimum = foods.Any(f => f.CarbsUnknown),
-            AttributedCarbs = attributedCarbs,
-            UnspecifiedCarbs = totalCarbs - attributedCarbs,
+            AttributedCarbs = (double)attributedCarbs,
+            UnspecifiedCarbs = (double)Math.Max(0, totalCarbs - attributedCarbs),
+            ExcessCarbs = (double)Math.Max(0, attributedCarbs - totalCarbs),
             TotalInsulin = boluses.Sum(b => BolusDelivery.GivenBy(b, nowMills).Insulin),
             IsAttributed = foods.Length > 0,
         };

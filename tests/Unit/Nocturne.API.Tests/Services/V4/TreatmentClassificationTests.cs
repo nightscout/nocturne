@@ -78,8 +78,8 @@ public class TreatmentClassificationTests : IDisposable
         ["Temporary Override Cancel"] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Temporary Target"] = ["|span", "|span", "|span", "Bolus+CarbIntake|span", "|span", "|span", "|span", "Bolus+CarbIntake|span"],
         ["Temporary Target Cancel"] = ["|span", "|span", "|span", "Bolus+CarbIntake|span", "|span", "|span", "|span", "Bolus+CarbIntake|span"],
-        ["Note"] = ["Note", "Note", "Note", "Bolus+CarbIntake+Note", "Note", "Note", "Note", "Bolus+CarbIntake+Note"],
-        ["Announcement"] = ["Note", "Note", "Note", "Bolus+CarbIntake+Note", "Note", "Note", "Note", "Bolus+CarbIntake+Note"],
+        ["Note"] = ["Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
+        ["Announcement"] = ["Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Exercise"] = ["|span", "|span", "|span", "Bolus+CarbIntake|span", "|span", "|span", "|span", "Bolus+CarbIntake|span"],
         ["External Insulin"] = ["Bolus", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Bolus+Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
         ["Carbs"] = ["|nothing", "Bolus", "CarbIntake", "Bolus+CarbIntake", "Note", "Bolus+Note", "CarbIntake+Note", "Bolus+CarbIntake+Note"],
@@ -132,10 +132,10 @@ public class TreatmentClassificationTests : IDisposable
     /// <summary>Two records under the event type would be served as two events, such as two site changes.</summary>
     [Theory]
     [InlineData("Snack Bolus", true)]
+    [InlineData("Note", true)]
     [InlineData("Site Change", false)]
     [InlineData("Pump Suspend", false)]
     [InlineData("BG Check", false)]
-    [InlineData("Note", false)]
     [InlineData("Bolus Wizard", false)]
     [InlineData("Temporary Override", false)]
     public void ADoseTakesTheEventTypeOnlyWhenNoOtherRecordIsServedUnderIt(string eventType, bool takes)

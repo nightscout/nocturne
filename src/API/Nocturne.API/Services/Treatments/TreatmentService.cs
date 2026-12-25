@@ -942,13 +942,22 @@ internal class TreatmentService : ITreatmentService
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
         Treatment? merged = null;
+        Treatment? held = null;
         var began = BeginAnnouncedWrite();
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
+            var before = stored.ShallowCopy();
             ApplyJsonPatch(stored, patchData, _processing);
             merged = stored;
-            (await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct)).ThrowIfRejected(0);
-            return new TreatmentEdit(stored);
+            var written = await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct);
+            written.ThrowIfRejected(0);
+            if (written.HeldFoodLogs.Count == 0)
+                return new TreatmentEdit(stored);
+
+            // Reads serve the food log no more, and no client is to be told what it holds now.
+            before.IsValid = false;
+            held = before;
+            return new TreatmentEdit(before);
         }, TreatmentWriteMode.Edit, cancellationToken));
         if (existing is null) return null;
 
@@ -956,7 +965,7 @@ internal class TreatmentService : ITreatmentService
         // identifier than the create returned; AAPS stores the identifier from every response and
         // every pushed record, so the response and the event carry the record as reads serve it.
         // The upsert key is a stored legacy id, so it resolves exactly, with no hash scan.
-        var served = await _store.GetByIdAsync(existing.Id ?? id, cancellationToken);
+        var served = held ?? await _store.GetByIdAsync(existing.Id ?? id, cancellationToken);
         if (served is null)
         {
             _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
@@ -966,6 +975,36 @@ internal class TreatmentService : ITreatmentService
         await AnnounceWrittenAsync(served, began, cancellationToken);
 
         return served;
+    }
+
+    /// <inheritdoc />
+    public async Task EditHeldFoodLogAsync(
+        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken = default)
+    {
+        if (await _store.GetHeldFoodLogAsync(id, cancellationToken) is not { } edited)
+            return;
+
+        if (treatment is null)
+            ApplyJsonPatch(edited, patchData, _processing);
+        else
+            edited = treatment;
+        if (edited.Carbs is null)
+            return;
+
+        // To the client the treatment is deleted, so nothing it adds beside the carbs is stored.
+        var carbs = new Treatment
+        {
+            Id = id,
+            EventType = TreatmentTypes.CarbCorrection,
+            Mills = edited.Mills,
+            UtcOffset = edited.UtcOffset,
+            Carbs = edited.Carbs,
+            Fat = edited.Fat,
+            Protein = edited.Protein,
+            CarbTime = edited.CarbTime,
+            AbsorptionTime = edited.AbsorptionTime,
+        };
+        await CreateAsync([carbs], splitPreBolus: false, WriteOrigin.Live, TreatmentWriteMode.Edit, cancellationToken);
     }
 
     /// <inheritdoc />

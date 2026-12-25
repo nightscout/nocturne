@@ -18,17 +18,20 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// <c>dbUpdate</c> merges into what it read and writes the whole document back.
 /// </remarks>
 public sealed class ProfileSocketCollection(
-    IProfileProjectionService profiles, IProfileWriteService writes, IDocumentProcessingService processing)
+    IProfileProjectionService profiles, IProfileWriteService writes, IDocumentProcessingService processing,
+    TimeProvider timeProvider)
     : LegacySocketCollection<Profile>
 {
     /// <summary>More profile documents than an instance keeps, so every stored one is compared.</summary>
     private const int AllProfiles = 10_000;
 
-    public override string Name => "profile";
+    public override string Name => LegacySocketConditions.Profile;
 
     protected override Profile Prepare(Profile record)
     {
         processing.PurifyDocument(record);
+        if (string.IsNullOrEmpty(record.CreatedAt))
+            record.FillCreatedAt(timeProvider.GetUtcNow().UtcDateTime);
         return record;
     }
 

@@ -304,6 +304,10 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Updated profile data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout refuses a PUT with no <c>date</c> or <c>created_at</c>. A profile whose
+    /// <c>startDate</c> gives a time is taken, since its versions start there.
+    /// </remarks>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [V3UploadDate]
@@ -341,15 +345,18 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
+        var sent = await SentBodyAsync(cancellationToken);
         var stored = await _projectionService.GetProfileByIdAsync(id, cancellationToken);
         if (stored is null && profile.IsValid == false)
             return ImmutableFieldRefusal("isValid");
 
         if (stored is not null
-            && UnwrittenUpdateAnswer(
-                V3Collection.Profile, await SentBodyAsync(cancellationToken),
-                ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
+            && UnwrittenUpdateAnswer(V3Collection.Profile, sent, ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
             return refused;
+
+        if (!UploaderTimestamp.TryParse(profile.StartDate, out _) && UndatedReplaceRefusal(sent) is { } undated
+            && (stored is not null || (await _projectionService.GetProfileTombstonesAsync(id, cancellationToken)).Count == 0))
+            return undated;
 
         _documentProcessingService.PurifyDocument(profile);
         ProcessProfileForCreation(profile);
@@ -472,7 +479,8 @@ public class ProfileController : BaseV3Controller<Profile>
         V3MissingAsync(_projectionService.GetProfileTombstonesAsync(id, ct), "Profile not found", $"Profile with ID '{id}' was not found");
 
     /// <summary>
-    /// Fills what a v3 create or replace of a profile may leave out: the id, <c>created_at</c> and the store.
+    /// Fills what a v3 create or replace of a profile may leave out: the id, <c>created_at</c>, from <c>date</c> as in
+    /// Nightscout, and the store.
     /// </summary>
     private void ProcessProfileForCreation(Profile profile)
     {
@@ -483,7 +491,10 @@ public class ProfileController : BaseV3Controller<Profile>
 
         if (string.IsNullOrEmpty(profile.CreatedAt))
         {
-            profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
+            if (MomentOf(profile) is { } at)
+                profile.CreatedAt = IsoTimestamp.Format(at);
+            else
+                profile.FillCreatedAt(DateTime.UtcNow);
         }
 
         profile.Store ??= new Dictionary<string, ProfileData>();
