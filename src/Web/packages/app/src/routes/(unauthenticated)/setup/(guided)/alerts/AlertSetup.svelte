@@ -351,7 +351,10 @@
         </p>
       {/if}
       {#if withOwnChannels.length > 0}
-        <Alert.Root variant={keepsChannels ? "default" : "warning"} data-testid="alerts-own-channels">
+        <Alert.Root
+          variant={keepsChannels ? "default" : "warning"}
+          data-testid="alerts-own-channels"
+        >
           <Info />
           <Alert.Description>
             <p>
@@ -375,8 +378,8 @@
           <TriangleAlert />
           <Alert.Description>
             <p>
-              {label(rule.kind!)} goes only to other members in Nocturne, and a test alert does not go
-              to them. To finish the setup, add a channel that sends to you.
+              {label(rule.kind!)} goes only to other members in Nocturne, and a test alert does not
+              go to them. To finish the setup, add a channel that sends to you.
             </p>
             <a
               class="text-primary underline underline-offset-4"

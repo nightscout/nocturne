@@ -75,9 +75,7 @@ describe("ReplayView rules", () => {
       },
     });
 
-    await expect
-      .element(page.getByTestId("rule-status-pip"))
-      .toHaveAttribute("data-truth", truth);
+    await expect.element(page.getByTestId("rule-status-pip")).toHaveAttribute("data-truth", truth);
   });
 });
 
