@@ -49,7 +49,8 @@ public class AlertSetupService(
     AlertRuleRearm rearm,
     AlertRuleRetirement retirement,
     TimeProvider time,
-    IRelayChannelGate relay)
+    IRelayChannelGate relay,
+    AlertDeliveryCheck check)
 {
     private const decimal MinThresholdMgdl = 40;
     private const decimal MaxThresholdMgdl = 400;
@@ -109,7 +110,7 @@ public class AlertSetupService(
             ChannelTypesOffered,
             channels.Any(c => c.Verdict.IsActive && AlertDeliveryCheck.DeliversWhileClosed(c.Channel.ChannelType)),
             routing == AlertRouting.ToYouAsCaregiver,
-            await AlertDeliveryCheck.VerifiedAsync(db, tenants, rules, ct),
+            await check.ProblemAsync(ct) is null,
             people,
             starterRules.Where(r => r.IsEnabled).Select(r => RelayRequirementOf(r.Kind, starters.GetValueOrDefault(r.Kind))).DefaultIfEmpty().Max());
     }
@@ -425,23 +426,25 @@ public class AlertSetupService(
 
         var deliveries = await db.AlertDeliveries.AsNoTracking()
             .Where(d => d.AlertInstanceId == instanceId)
-            .OrderBy(d => d.CreatedAt)
-            .Select(d => new AlertSetupDelivery(d.ChannelType, d.Status))
+            .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
+            .Select(d => new { d.Id, d.ChannelType, d.Status, d.Destination, Label = d.AlertRuleChannel!.DestinationLabel })
             .ToListAsync(ct);
 
-        return new AlertSetupTest(instanceId, name, deliveries);
+        return new AlertSetupTest(instanceId, name, deliveries.Select(d => new AlertSetupDelivery(
+            d.Id, d.ChannelType, d.Status, string.IsNullOrEmpty(d.Label) ? d.Destination : d.Label,
+            AlertDeliveryCheck.DeliversWhileClosed(d.ChannelType))).ToList());
     }
 
     /// <summary>
-    /// Records that the test alert arrived. Only a test Nocturne sent to the rule's channels as they
-    /// are now counts (<see cref="AlertDeliveryCheck.Matches"/>). A caregiver's must have reached a
-    /// channel that delivers while Nocturne is closed; anyone else's that reached none needs
-    /// <paramref name="acknowledgedOpenPageOnly"/>.
+    /// Records that the test alert arrived, on the deliveries <paramref name="arrived"/> names, or on every
+    /// one when it is null. It must have arrived on a channel that each enabled starter rule has now. A
+    /// caregiver's must have reached a channel that delivers while Nocturne is closed; anyone else's that
+    /// reached none needs <paramref name="acknowledgedOpenPageOnly"/>.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No test of a starter rule has this id.</exception>
     /// <exception cref="ConflictRefusedException">The test cannot show that alerts reach the caller, or the onboarder is a helper.</exception>
     public async Task<AlertSetupStatus> ConfirmReceivedAsync(
-        Guid callerId, Guid instanceId, bool acknowledgedOpenPageOnly, CancellationToken ct)
+        Guid callerId, Guid instanceId, IReadOnlyCollection<Guid>? arrived, bool acknowledgedOpenPageOnly, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         var routing = await RoutingAsync(db, ct);
@@ -454,20 +457,27 @@ public class AlertSetupService(
             .FirstOrDefaultAsync(i => i.Id == instanceId, ct)
             ?? throw new KeyNotFoundException();
 
-        var sent = await AlertDeliveryCheck.SentToAsync(db, instanceId, ct);
+        var sent = await AlertDeliveryCheck.SentByTests(db).Where(d => d.AlertInstanceId == instanceId).ToListAsync(ct);
+        if (arrived?.Except(sent.Select(d => d.Id)).Any() == true)
+            throw new ConflictRefusedException("Nocturne did not send this test to every channel you chose. Send another.");
+        var reached = sent.Where(d => arrived?.Contains(d.Id) ?? true).ToList();
+        var destinations = reached.Select(d => ChannelDestinations.Key(d.ChannelType, d.Destination)).ToHashSet();
         var ruleId = instance.AlertExcursion!.AlertRuleId;
-        var current = (await rules.GetChannelsAsync([ruleId], ct)).GetValueOrDefault(ruleId) ?? [];
-        if (!AlertDeliveryCheck.Matches(sent, current)
-            || !(await AlertDeliveryCheck.EnabledStarterChannelsAsync(rules, ct)).All(rule => AlertDeliveryCheck.Matches(sent, rule)))
+        if (!(await rules.GetStarterRulesAsync(ct)).Values
+            .Where(r => r.IsEnabled || r.Rule.Id == ruleId)
+            .All(r => r.Channels.Any(c => destinations.Contains(ChannelDestinations.Key(c.ChannelType, c.Destination)))))
             throw new ConflictRefusedException("This test did not reach every place alerts now go. Send another.");
 
-        var whileClosed = sent.Any(s => AlertDeliveryCheck.DeliversWhileClosed(s.Type));
+        var whileClosed = reached.Exists(d => AlertDeliveryCheck.DeliversWhileClosed(d.ChannelType));
         if (!whileClosed && routing == AlertRouting.ToYouAsCaregiver)
             throw new ConflictRefusedException("A caregiver's alerts need a destination that works while Nocturne is closed.");
         if (!whileClosed && !acknowledgedOpenPageOnly)
             throw new ConflictRefusedException("Alerts on this device show only while Nocturne is open, which needs acknowledging.");
 
         instance.ReceiptConfirmedAt ??= time.GetUtcNow().UtcDateTime;
+        if (arrived is not null)
+            foreach (var delivery in sent)
+                delivery.ReceiptConfirmed = arrived.Contains(delivery.Id);
         await db.SaveChangesAsync(ct);
         return await GetAsync(callerId, ct);
     }

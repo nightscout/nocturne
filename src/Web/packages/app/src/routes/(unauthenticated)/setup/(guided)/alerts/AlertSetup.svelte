@@ -35,10 +35,8 @@
   } from "#lib/api/index.js";
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
-  import { isNotSending } from "#lib/components/alerts/channelState.svelte.js";
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
   import {
-    channelStateOf,
     toChannelDef,
     toChannelRequest,
     type ChannelDef,
@@ -64,6 +62,8 @@
   let test = $state<AlertSetupTest | null>(null);
   let answer = $state<"asking" | "no" | "yes" | null>(null);
   let acknowledged = $state(false);
+  /** The deliveries the owner says arrived, asked only of a test that went to more than one channel. */
+  let ticked = $state<string[]>([]);
   let busy = $state(false);
   let saving = $state(false);
   let error = $state<string | undefined>(undefined);
@@ -79,11 +79,13 @@
     rules.find((r) => r.kind === StarterAlertKind.UrgentLow)?.isEnabled === false
   );
   const anyOn = $derived(rules.some((r) => r.isEnabled));
+  const sent = $derived((test?.deliveries ?? []).filter((d) => d.status !== "failed"));
+  const asksWhere = $derived(sent.length > 1);
+  const arrived = $derived(asksWhere ? sent.filter((d) => ticked.includes(d.id!)) : sent);
+  const arrivedWhileClosed = $derived(arrived.some((d) => d.deliversWhileClosed));
   const needsClosedChannel = $derived(
-    status.needsDeliveryWhileClosed && !status.deliversWhileClosed
-  );
-  const savedChannelNotSending = $derived(
-    (status.channels ?? []).map(channelStateOf).some(isNotSending)
+    status.needsDeliveryWhileClosed &&
+      (!status.deliversWhileClosed || (arrived.length > 0 && !arrivedWhileClosed))
   );
   const savedChannelToKeep = $derived(
     (status.channels ?? []).some((c) => c.state === AlertChannelState.Stopped && c.typedIn === true)
@@ -92,7 +94,7 @@
     (status.channels ?? []).some((c) => c.state === AlertChannelState.RelayUnavailable)
   );
   const needsAcknowledgement = $derived(
-    !status.deliversWhileClosed && !status.needsDeliveryWhileClosed && !savedChannelNotSending
+    !status.needsDeliveryWhileClosed && arrived.length > 0 && !arrivedWhileClosed
   );
 
   function copyRules(from: AlertSetupStatus) {
@@ -183,6 +185,7 @@
         permission = await requestNotificationPermission();
       await save();
       test = await sendSetupTestAlert();
+      ticked = [];
       answer = "asking";
       await followTest(test.instanceId!);
     }, "We could not send a test alert.");
@@ -202,7 +205,10 @@
     run(async () => {
       status = await confirmSetupTestAlertReceived({
         instanceId: test!.instanceId!,
-        request: { acknowledgedOpenPageOnly: acknowledged },
+        request: {
+          acknowledgedOpenPageOnly: acknowledged,
+          arrived: arrived.map((d) => d.id!),
+        },
       });
       answer = "yes";
       await getSetupHub().refresh();
@@ -359,13 +365,37 @@
     </section>
 
     <section class="flex flex-col gap-3" data-testid="alerts-test">
-      {#if (answer === "yes" || (status.verified && answer === null)) && !savedChannelNotSending}
+      {#if status.verified && (answer === "yes" || answer === null)}
         <p class="flex items-center gap-2 text-sm text-success" data-testid="alerts-verified">
           <Check class="h-4 w-4" />
           The test alert arrived. Alerts are set up.
         </p>
       {:else if answer === "asking" && test}
-        <p class="text-base font-medium">Did it arrive?</p>
+        {#if asksWhere}
+          <fieldset class="flex flex-col gap-2" data-testid="alerts-where-arrived">
+            <legend class="mb-2 text-base font-medium">Where did it arrive?</legend>
+            {#each sent as delivery (delivery.id)}
+              <div class="flex items-start gap-2">
+                <Checkbox
+                  id="arrived-{delivery.id}"
+                  checked={ticked.includes(delivery.id!)}
+                  onCheckedChange={(on) =>
+                    (ticked = on
+                      ? [...ticked, delivery.id!]
+                      : ticked.filter((id) => id !== delivery.id))}
+                />
+                <Label for="arrived-{delivery.id}" variant="option">
+                  {channelLabel(delivery.channelType)}
+                  {#if delivery.destination && delivery.channelType !== ChannelType.InApp}
+                    <span class="break-all text-muted-foreground">{delivery.destination}</span>
+                  {/if}
+                </Label>
+              </div>
+            {/each}
+          </fieldset>
+        {:else}
+          <p class="text-base font-medium">Did it arrive?</p>
+        {/if}
         {#if needsClosedChannel}
           <p class="text-sm text-muted-foreground" data-testid="alerts-needs-closed-channel">
             {#if savedChannelToKeep}
@@ -389,12 +419,17 @@
         {/if}
         <div class="flex gap-2">
           <Button
-            disabled={busy || needsClosedChannel || (needsAcknowledgement && !acknowledged)}
+            disabled={busy ||
+              arrived.length === 0 ||
+              needsClosedChannel ||
+              (needsAcknowledgement && !acknowledged)}
             onclick={confirmArrived}
           >
-            Yes
+            {asksWhere ? "It arrived there" : "Yes"}
           </Button>
-          <Button variant="outline" disabled={busy} onclick={() => (answer = "no")}>No</Button>
+          <Button variant="outline" disabled={busy} onclick={() => (answer = "no")}>
+            {asksWhere ? "It did not arrive" : "No"}
+          </Button>
         </div>
       {:else if answer === "no" && test}
         <div

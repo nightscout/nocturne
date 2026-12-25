@@ -30,7 +30,10 @@ public enum SetupHubItemState
 {
     Open,
 
-    /// <summary>The thing the item sets up works. Never reverts.</summary>
+    /// <summary>
+    /// The thing the item sets up works. Never reverts, except that <see cref="SetupHubItemKey.Alerts"/>
+    /// is shown open while it has an <see cref="AlertsProblem"/>.
+    /// </summary>
     Done,
 
     /// <summary>The owner chose not to set it up. They can reopen it.</summary>
@@ -40,13 +43,48 @@ public enum SetupHubItemState
 /// <summary>
 /// A listed item. <c>CanSetAside</c> says whether the owner may mark it not for them or reopen it; a lasting
 /// item cannot be, since it comes and goes with what it reports. <c>Gaps</c> holds what is missing on
-/// <see cref="SetupHubItemKey.TherapySettingsIncomplete"/> and is null on every other item.
+/// <see cref="SetupHubItemKey.TherapySettingsIncomplete"/> and is null on every other item. <c>AlertsProblem</c>
+/// is set only on <see cref="SetupHubItemKey.Alerts"/>: while alerts are not sent, or, once the item was done,
+/// while anything else keeps it from being done. Never on an item the owner set aside.
 /// </summary>
 public record SetupHubItem(
     SetupHubItemKey Key,
     SetupHubItemState State,
     bool CanSetAside,
-    IReadOnlyList<TherapySettingGap>? Gaps = null);
+    IReadOnlyList<TherapySettingGap>? Gaps = null,
+    AlertsProblem? AlertsProblem = null);
+
+/// <summary>Why the tenant's alerts are not known to reach someone.</summary>
+/// <param name="NotSent">Whether an alert that is on is not sent where it must go, rather than only not known to arrive.</param>
+/// <param name="RuleName">The alert rule it is about, or null when it is about none in particular.</param>
+public record AlertsProblem(AlertsProblemCause Cause, bool NotSent, string? RuleName = null);
+
+[JsonConverter(typeof(JsonStringEnumConverter<AlertsProblemCause>))]
+public enum AlertsProblemCause
+{
+    /// <summary>The channel stopped when the access of the member who added it ended.</summary>
+    Stopped,
+
+    /// <summary>The member the channel goes to cannot receive it, or no account is linked to it.</summary>
+    NoRecipient,
+
+    RelayNotConnected,
+    RelayKeyRefused,
+    RelayNoPlanToken,
+    RelayPlanEnded,
+
+    /// <summary>The rule has no channels.</summary>
+    NoChannel,
+
+    /// <summary>A caregiver's alert goes only where it shows while Nocturne is open.</summary>
+    OnlyWhileOpen,
+
+    /// <summary>No test alert is confirmed to have arrived on a channel that delivers.</summary>
+    NotTested,
+
+    /// <summary>No alert is on.</summary>
+    NoAlertOn,
+}
 
 /// <summary>A missing therapy setting and the places that show a calculation it turns off.</summary>
 public record TherapySettingGap(MissingTherapySetting Setting, IReadOnlyList<TherapyCalculation> TurnsOff)
@@ -80,12 +118,14 @@ public record TherapySettingGap(MissingTherapySetting Setting, IReadOnlyList<The
 
 /// <param name="Items">The items listed for this tenant, in hub order.</param>
 /// <param name="Revision">
-/// Identifies the hub's listed items and their states; any change to either changes it.
+/// Identifies the hub's listed items, their states and what they report; any change to these changes it.
 /// </param>
 /// <param name="ShowStrip">
 /// Whether the dashboard offers the hub: the tenant finished the new onboarding core or has
 /// <see cref="SetupHubItemKey.TherapySettingsIncomplete"/> listed, something is still open, and the
-/// strip was not dismissed at this <paramref name="Revision"/>.
+/// strip was not dismissed at this <paramref name="Revision"/>. Always while an <see cref="AlertsProblem.NotSent"/>
+/// problem is listed, whoever the tenant is and whatever was dismissed: a dismissal is kept by what it
+/// hid, so it would also hide the same failure the next time.
 /// </param>
 /// <param name="Handover">
 /// Set for a tenant a helper set up for someone else, before and after it is handed over; null for

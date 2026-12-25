@@ -63,7 +63,7 @@ public record AlertSetupMember(Guid SubjectId, string Name, bool AlertedToUrgent
 /// <param name="ChannelTypesOffered">The channel types that can be chosen instead of this device: those that deliver while Nocturne is closed.</param>
 /// <param name="DeliversWhileClosed">Whether a saved destination that delivers now reaches the caller with no Nocturne page open.</param>
 /// <param name="NeedsDeliveryWhileClosed">Whether the item needs such a destination to be done, as a caregiver's does.</param>
-/// <param name="Verified">Whether a confirmed test alert went to the destination saved now (<see cref="AlertDeliveryCheck"/>).</param>
+/// <param name="Verified">Whether the alerts that are on are known to reach someone (<see cref="AlertDeliveryCheck"/>), as the hub shows the item done.</param>
 /// <param name="Members">The people who can also be sent urgent low alerts; only listed for <see cref="AlertRouting.ToYou"/>.</param>
 /// <param name="RelayRequirement">
 /// What the rules turned on need of the channels when some go through Nocturne Relay: the strictest
@@ -113,6 +113,12 @@ public record ConfirmSetupTestAlertRequest
     /// Required to confirm a test that reached no channel delivering while Nocturne is closed.
     /// </summary>
     public bool AcknowledgedOpenPageOnly { get; init; }
+
+    /// <summary>
+    /// The <see cref="AlertSetupDelivery.Id"/> of each delivery that arrived. Null says that the test
+    /// arrived, without saying where, and counts for every channel it was sent to.
+    /// </summary>
+    public List<Guid>? Arrived { get; init; }
 }
 
 public record SetUrgentLowRecipientRequest
@@ -123,7 +129,10 @@ public record SetUrgentLowRecipientRequest
 
 /// <param name="ChannelType">The channel the delivery went to.</param>
 /// <param name="Status">The delivery row's status: <c>pending</c>, <c>delivered</c> or <c>failed</c>.</param>
-public record AlertSetupDelivery(ChannelType ChannelType, string Status);
+/// <param name="Destination">What tells two channels of one type apart: the channel's label, or its destination when it has none.</param>
+/// <param name="DeliversWhileClosed">Whether the channel reaches the caller with no Nocturne page open.</param>
+public record AlertSetupDelivery(
+    Guid Id, ChannelType ChannelType, string Status, string Destination, bool DeliversWhileClosed);
 
 /// <summary>A test alert sent from the Alerts item, and how far each of its deliveries got.</summary>
 public record AlertSetupTest(Guid InstanceId, string RuleName, IReadOnlyList<AlertSetupDelivery> Deliveries);
