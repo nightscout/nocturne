@@ -321,6 +321,12 @@ class Program
                 "Allowed frame ancestors",
                 "Space-separated origins allowed to embed the signed-in app in an iframe, e.g. https://ha.example.com:8123 for a Home Assistant dashboard. Leave empty to forbid it; share links can always be embedded.");
 
+        var policyReportOnly = builder.AddParameter("content-security-policy-report-only", "false", secret: false)
+            .WithPublishMetadata(
+                "Content security policy only reports",
+                "true to let a script run that the web app's content security policy refuses. Use it only if an update breaks a page, and only until that is corrected: it turns off a protection against injected scripts.",
+                defaultValue: "false");
+
         // Aggregate page counts (docs/operations/page-counts.md). One value for both containers, so
         // the API never counts what the web app does not send, and the web app never sends what the
         // API would ignore.
@@ -553,6 +559,7 @@ class Program
                 .WithEnvironment("DISCORD_CLIENT_SECRET", discordClientSecret)
                 .WithEnvironment("BASE_DOMAIN", baseDomain)
                 .WithEnvironment("ALLOWED_FRAME_ANCESTORS", allowedFrameAncestors)
+                .WithEnvironment("CONTENT_SECURITY_POLICY_REPORT_ONLY", policyReportOnly)
                 .WithEnvironment("PUBLIC_PAGE_COUNTS_ENABLED", pageCountsEnabled)
                 // NOTE: BOT_LINK_HMAC_SECRET is not injected — oauth-state.ts
                 // reuses INSTANCE_KEY (already wired above) to sign the

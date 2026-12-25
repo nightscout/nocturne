@@ -4,7 +4,11 @@ import { randomUUID } from "#lib/utils/index.js";
 import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
 import { fillHeadScripts } from "#lib/server/head-scripts.js";
 import { applySecurityHeaders, parseFrameAncestors } from "#lib/server/security-headers.js";
-import { MARKETING_URL, ALLOWED_FRAME_ANCESTORS } from "$app/env/private";
+import {
+  MARKETING_URL,
+  ALLOWED_FRAME_ANCESTORS,
+  CONTENT_SECURITY_POLICY_REPORT_ONLY,
+} from "$app/env/private";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
 import { building, dev } from "$app/env";
 import {
@@ -749,6 +753,7 @@ const securityHeadersHandle: Handle = async ({ event, resolve }) => {
     isWrappedHost: event.locals.isWrappedHost,
     pathname: event.url.pathname,
     frameAncestors: parseFrameAncestors(ALLOWED_FRAME_ANCESTORS),
+    reportOnly: CONTENT_SECURITY_POLICY_REPORT_ONLY,
   });
   return response;
 };

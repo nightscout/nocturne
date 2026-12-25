@@ -297,7 +297,7 @@ internal static class HomeAssistantApp
     private static readonly HashSet<string> ReplacedServices = ["caddy", "watchtower"];
 
     /// <summary>The app's options, which its init script exports under these names.</summary>
-    public static readonly string[] OptionVariables = ["ALLOWED_FRAME_ANCESTORS", "BASE_DOMAIN"];
+    public static readonly string[] OptionVariables = ["ALLOWED_FRAME_ANCESTORS", "BASE_DOMAIN", "CONTENT_SECURITY_POLICY_REPORT_ONLY"];
 
     /// <summary>Settings of the compose bundle that the app does not offer, so its services run with them empty.</summary>
     public static readonly HashSet<string> Unset =

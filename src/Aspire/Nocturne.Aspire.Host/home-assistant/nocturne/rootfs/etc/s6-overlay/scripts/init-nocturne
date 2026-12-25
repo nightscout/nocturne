@@ -56,6 +56,8 @@ read_options() {
       || fail "allowed_frame_ancestors holds \"$origin\". Enter addresses such as https://ha.example.com:8123, with no path, separated by spaces."
   done
 
+  CONTENT_SECURITY_POLICY_REPORT_ONLY=$(option script_policy_report_only)
+
   TRUSTED_PROXIES=$(option trusted_proxies)
   if [[ -z "$TRUSTED_PROXIES" ]]; then
     if [[ "$NOCTURNE_HTTPS" == reverse_proxy ]]; then
@@ -72,7 +74,7 @@ read_options() {
 
   NOCTURNE_CERTFILE="/ssl/$(option certfile)"
   NOCTURNE_KEYFILE="/ssl/$(option keyfile)"
-  export BASE_DOMAIN ALLOWED_FRAME_ANCESTORS NOCTURNE_HTTPS TRUSTED_PROXIES NOCTURNE_CERTFILE NOCTURNE_KEYFILE
+  export BASE_DOMAIN ALLOWED_FRAME_ANCESTORS CONTENT_SECURITY_POLICY_REPORT_ONLY NOCTURNE_HTTPS TRUSTED_PROXIES NOCTURNE_CERTFILE NOCTURNE_KEYFILE
 }
 
 # A name the certificate does not cover still gets an answer, which a browser refuses.
