@@ -327,6 +327,20 @@ public partial class TandemE2eSyncTests
         (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-10");
     }
 
+    /// <summary>A sync that starts after the newest basal says nothing about how that basal ends.</summary>
+    [Fact]
+    public async Task A_sync_that_reads_no_basal_keeps_the_time_of_the_newest_one()
+    {
+        var fixture = FromNothing([BolusOf(1, 1000, "2026-05-01T08:00:00"), Logs.Basal(1150, "2026-05-10T08:00:00"), BolusLog[2]],
+            [SyncDataType.Boluses, SyncDataType.TempBasals]);
+        await fixture.RunScheduledAsync();
+
+        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-19");
+
+        fixture.State.Vendor["read-through:e2e-device-assignment-id"]["TempBasals"]!.GetValue<DateTime>()
+            .Should().Be(Utc(2026, 5, 10, 12, 0, 0));
+    }
+
     /// <summary>The types of a family share its newest record, so what one of them stored must not hide that another failed.</summary>
     [Fact]
     public async Task A_first_sync_that_stored_some_types_alone_is_read_from_its_start_again()
