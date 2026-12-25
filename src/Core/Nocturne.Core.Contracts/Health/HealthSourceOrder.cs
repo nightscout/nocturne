@@ -10,7 +10,8 @@ namespace Nocturne.Core.Contracts.Health;
 /// <remarks>
 /// The fixed order puts a source that measured the day before one that copies what another service holds
 /// (<see cref="DataSources.IsRelay"/>), records with no source name after both, and demo data last. Sources of one place
-/// follow by name, so the owner never depends on which of them uploaded first. A stored source is told apart by its exact
+/// follow by name, so the owner never depends on which of them uploaded first. A source copied from another Nocturne
+/// instance (<see cref="HealthSourceName"/>) has the place of the source it is there, after that source itself. A stored source is told apart by its exact
 /// name; the choice and the order ignore case. Records with no source name cannot be chosen.
 /// </remarks>
 /// <param name="chosen">The source a person chose, or null for the fixed order alone.</param>
@@ -24,14 +25,19 @@ public sealed class HealthSourceOrder(string? chosen) : IComparer<string?>
 
     public int Compare(string? x, string? y)
     {
-        var byRank = Rank(x).CompareTo(Rank(y));
+        var (first, second) = (HealthSourceName.Parse(x), HealthSourceName.Parse(y));
+        var byRank = Rank(x, first).CompareTo(Rank(y, second));
+        if (byRank == 0)
+            byRank = (first.Origin is not null).CompareTo(second.Origin is not null);
         return byRank != 0 ? byRank : string.CompareOrdinal(x, y);
     }
 
-    private int Rank(string? source)
+    private int Rank(string? name, HealthSourceName parts)
     {
-        if (IsChosen(source))
+        if (IsChosen(name))
             return -1;
+
+        var source = parts.Origin ?? parts.DataSource;
         if (string.IsNullOrEmpty(source))
             return First.Length + 2;
         if (DataSources.IsEphemeral(source))

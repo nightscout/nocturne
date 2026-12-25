@@ -31,6 +31,15 @@ public interface IStepCountService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary><see cref="GetStepCountsByDateRangeAsync"/> with the records of every source, as <see cref="GetStoredStepCountsAsync"/>.</summary>
+    Task<IEnumerable<StepCount>> GetStoredStepCountsByDateRangeAsync(
+        DateTime from,
+        DateTime to,
+        int count,
+        int skip,
+        CancellationToken cancellationToken = default
+    );
+
     /// <returns>
     /// The step count records from <paramref name="from"/> (inclusive) to <paramref name="to"/>
     /// (exclusive), ordered by timestamp ascending; every one of them when <paramref name="count"/> is

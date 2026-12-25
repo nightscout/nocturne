@@ -11,6 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("step_counts")]
 public class StepCountEntity
     : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped,
+        IOriginSourced,
         IUpstreamFingerprinted, IWriteBackFingerprinted
 {
     /// <inheritdoc />
@@ -94,6 +95,11 @@ public class StepCountEntity
     [Column("data_source")]
     [MaxLength(RecordColumnLengths.Provenance)]
     public string? DataSource { get; set; }
+
+    /// <inheritdoc />
+    [Column("origin_source")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    public string? OriginSource { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

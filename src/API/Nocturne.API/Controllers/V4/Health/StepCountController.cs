@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
@@ -90,6 +91,30 @@ public class StepCountController(IStepCountService stepCountService)
         [FromQuery] DateTime? to = null,
         CancellationToken cancellationToken = default
     ) => ListResponseAsync(count, skip, from, to, cancellationToken);
+
+    /// <summary>
+    /// Get the step count records of every source in a date range, oldest first, for a copy of this site. A day that several
+    /// sources sent holds the records of each, so a sum over them can count it more than once: use the list for a total.
+    /// </summary>
+    /// <param name="from">Start of date range (inclusive).</param>
+    /// <param name="to">End of date range (exclusive).</param>
+    /// <param name="count">Maximum number of records to return, by default the maximum page size.</param>
+    /// <param name="skip">Number of records to skip for pagination (default: 0)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    [HttpGet("all-sources")]
+    [RequireScope(Scope.StepCountRead)]
+    [ProducesResponseType(typeof(IEnumerable<StepCount>), 200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult<IEnumerable<StepCount>>> GetStepCountsOfEverySource(
+        [FromQuery, BindRequired] DateTime from,
+        [FromQuery, BindRequired] DateTime to,
+        [FromQuery] int count = V4ReadLimits.MaxPageSize,
+        [FromQuery] int skip = 0,
+        CancellationToken cancellationToken = default
+    ) => Ok(await stepCountService.GetStoredStepCountsByDateRangeAsync(
+        from, to, V4ReadLimits.ClampLimit(count), V4ReadLimits.ClampOffset(skip), cancellationToken));
 
     /// <summary>
     /// Get the sources that sent step count records, and which of them a day with several sources shows.

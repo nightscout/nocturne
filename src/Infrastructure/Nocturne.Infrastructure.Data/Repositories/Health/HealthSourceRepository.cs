@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
@@ -14,7 +15,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// A heart rate series can hold millions of rows, so neither read scans it. Both step through the index on tenant,
 /// source and time: from one source name to the next, and to the first record of each day. PostgreSQL does not take
 /// <c>IS NULL</c> for one value of the index, so <c>min</c> over the records with no source would walk the tenant's
-/// whole history; an order that names the source as well stops at the first row.
+/// whole history; an order that names the source as well stops at the first row. The copies of another Nocturne instance
+/// are read by their origin through an index of their own, which PostgreSQL takes only for a query that names their data
+/// source as a literal.
 /// </remarks>
 public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) : IHealthSourceRepository
 {
@@ -31,21 +34,46 @@ public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) :
                         ORDER BY b.data_source LIMIT 1)
                 FROM named WHERE named.data_source IS NOT NULL
             ),
+            origins AS (
+                (SELECT g.origin_source FROM {{table}} g
+                 WHERE LIVE_ROWS(g) AND g.data_source = {{Copied}} AND g.origin_source IS NOT NULL
+                 ORDER BY g.origin_source LIMIT 1)
+                UNION ALL
+                SELECT (SELECT h.origin_source FROM {{table}} h
+                        WHERE LIVE_ROWS(h) AND h.data_source = {{Copied}} AND h.origin_source > origins.origin_source
+                        ORDER BY h.origin_source LIMIT 1)
+                FROM origins WHERE origins.origin_source IS NOT NULL
+            ),
             extents AS (
                 SELECT named.data_source,
                        (SELECT min(c.timestamp) FROM {{table}} c WHERE LIVE_ROWS(c) AND c.data_source = named.data_source) AS oldest,
                        (SELECT max(d.timestamp) FROM {{table}} d WHERE LIVE_ROWS(d) AND d.data_source = named.data_source) AS newest
-                FROM named WHERE named.data_source IS NOT NULL
+                FROM named WHERE named.data_source <> {{Copied}}
                 UNION ALL
                 SELECT NULL,
                        (SELECT e.timestamp FROM {{table}} e WHERE LIVE_ROWS(e) AND e.data_source IS NULL
                         ORDER BY e.data_source DESC, e.timestamp LIMIT 1),
                        (SELECT f.timestamp FROM {{table}} f WHERE LIVE_ROWS(f) AND f.data_source IS NULL
                         ORDER BY f.data_source, f.timestamp DESC LIMIT 1)
+                UNION ALL
+                SELECT {{Copied}} || '/' || origins.origin_source,
+                       (SELECT min(i.timestamp) FROM {{table}} i
+                        WHERE LIVE_ROWS(i) AND i.data_source = {{Copied}} AND i.origin_source = origins.origin_source),
+                       (SELECT max(j.timestamp) FROM {{table}} j
+                        WHERE LIVE_ROWS(j) AND j.data_source = {{Copied}} AND j.origin_source = origins.origin_source)
+                FROM origins WHERE origins.origin_source IS NOT NULL
+                UNION ALL
+                SELECT {{Copied}},
+                       (SELECT k.timestamp FROM {{table}} k
+                        WHERE LIVE_ROWS(k) AND k.data_source = {{Copied}} AND k.origin_source IS NULL
+                        ORDER BY k.origin_source DESC, k.timestamp LIMIT 1),
+                       (SELECT l.timestamp FROM {{table}} l
+                        WHERE LIVE_ROWS(l) AND l.data_source = {{Copied}} AND l.origin_source IS NULL
+                        ORDER BY l.origin_source, l.timestamp DESC LIMIT 1)
             )
             SELECT data_source AS "DataSource", oldest AS "Oldest", newest AS "Newest" FROM extents
             WHERE oldest IS NOT NULL AND newest IS NOT NULL
-            """, "@tenant", "a", "b", "c", "d", "e", "f");
+            """, "@tenant", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l");
         return await db.Database
             .SqlQueryRaw<HealthSourceExtent>(sql, new NpgsqlParameter("tenant", db.TenantId))
             .ToListAsync(ct);
@@ -68,16 +96,23 @@ public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) :
         NocturneDbContext db, HealthMetric metric, string? source, IReadOnlyList<DateTime> starts, CancellationToken ct)
     {
         var table = Table(metric);
-        var ofSource = source is null ? "IS NULL" : "= @source";
+        var (dataSource, origin) = HealthSourceName.Parse(source);
+        string OfSource(string alias) => dataSource switch
+        {
+            null => $"{alias}.data_source IS NULL",
+            DataSources.NocturneRemoteConnector =>
+                $"{alias}.data_source = {Copied} AND {alias}.origin_source {(origin is null ? "IS NULL" : "= @origin")}",
+            _ => $"{alias}.data_source = @source",
+        };
         var sql = LiveRows.Expand($$"""
             SELECT @source AS "DataSource", (day.number - 1)::int AS "Day", EXISTS (
                 SELECT 1 FROM {{table}} b
-                WHERE LIVE_ROWS(b) AND b.data_source {{ofSource}}
+                WHERE LIVE_ROWS(b) AND {{OfSource("b")}}
                   AND b.timestamp >= day.starts AND b.timestamp < day.ends {{CanOwn(metric, "b")}}) AS "CanOwn"
             FROM unnest(@starts, @ends) WITH ORDINALITY AS day(starts, ends, number)
             WHERE EXISTS (
                 SELECT 1 FROM {{table}} a
-                WHERE LIVE_ROWS(a) AND a.data_source {{ofSource}}
+                WHERE LIVE_ROWS(a) AND {{OfSource("a")}}
                   AND a.timestamp >= day.starts AND a.timestamp < day.ends)
             """, "@tenant", "a", "b");
         return await db.Database
@@ -85,10 +120,13 @@ public sealed class HealthSourceRepository(INocturneDbContextFactory contexts) :
                 sql,
                 new NpgsqlParameter("tenant", db.TenantId),
                 new NpgsqlParameter("source", NpgsqlDbType.Text) { Value = (object?)source ?? DBNull.Value },
+                new NpgsqlParameter("origin", NpgsqlDbType.Text) { Value = (object?)origin ?? DBNull.Value },
                 new NpgsqlParameter("starts", starts.SkipLast(1).ToArray()),
                 new NpgsqlParameter("ends", starts.Skip(1).ToArray()))
             .ToListAsync(ct);
     }
+
+    private const string Copied = $"'{DataSources.NocturneRemoteConnector}'";
 
     private static string Table(HealthMetric metric) => metric switch
     {

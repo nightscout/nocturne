@@ -9,7 +9,7 @@ public sealed record HiddenSourceSpans(IReadOnlyList<HiddenSourceSpans.Hidden> S
     public static readonly HiddenSourceSpans None = new([]);
 
     /// <summary>The spans <c>[Starts[i], Ends[i])</c> of one source, ascending and apart.</summary>
-    /// <param name="DataSource">The source as stored, or null for the records that name none.</param>
+    /// <param name="DataSource">The <see cref="HealthSourceName"/>, or null for the records that name none.</param>
     /// <param name="Starts">The UTC instants the spans start at.</param>
     /// <param name="Ends">The UTC instants the spans end at.</param>
     public sealed record Hidden(string? DataSource, DateTime[] Starts, DateTime[] Ends);

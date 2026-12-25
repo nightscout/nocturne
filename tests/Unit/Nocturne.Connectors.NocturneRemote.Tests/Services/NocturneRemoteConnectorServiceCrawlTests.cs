@@ -146,6 +146,45 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// A heart rate of the same run moves the activity point past the activity whose request failed, so the run
+    /// records that activity as owed. With nothing stored before, it owes all of it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_WhenTheActivityRequestFails_OwesTheActivityFromItsPoint(bool storedBefore)
+    {
+        var stored = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = true;
+        var fixture = new ServiceFixture(
+            new RemoteFakeHandler().Break(NocturneRemoteConstants.Activity, HttpStatusCode.InternalServerError), config,
+            latestActivity: storedBefore ? stored : null);
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        if (storedBefore)
+            fixture.Marks.Should().Contain("Activity.GapFrom", stored.AddMinutes(-5)).And.ContainKey("Activity.GapTo");
+        else
+            fixture.Marks.Should().ContainKey("Activity");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheActivityRequestSucceeds_OwesNoActivity()
+    {
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = true;
+        var fixture = new ServiceFixture(
+            new RemoteFakeHandler(), config, latestActivity: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        fixture.Marks.Keys.Should().NotContain(key => key.StartsWith("Activity.Gap") || key == "Activity");
+    }
+
+    /// <summary>
     /// The same swallow by a different route: a 200 whose envelope carries no page is a fetch that
     /// failed, not a range that ran out. A range that ran out answers an empty array.
     /// </summary>
