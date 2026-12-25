@@ -4,6 +4,8 @@
   import { page } from "$app/state";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Check from "@lucide/svelte/icons/check";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import * as Alert from "#lib/components/ui/alert/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -17,6 +19,11 @@
   import { SetupHubItemState, type SetupHubItemKey } from "#lib/api/index.js";
   import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
+  import {
+    alertsProblemHref,
+    alertsProblemLabel,
+    alertsProblemText,
+  } from "#lib/setup-hub/alerts-problem.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import SetupChrome from "../SetupChrome.svelte";
 
@@ -68,7 +75,26 @@
       </div>
     </div>
 
-    <div class="px-5 py-6 @xl:px-7">
+    <div class="flex flex-col gap-6 px-5 py-6 @xl:px-7">
+      {#if hubItem?.alertsProblem}
+        <Alert.Root variant="warning" data-testid="alerts-problem">
+          <TriangleAlert />
+          <Alert.Title>{alertsProblemLabel(hubItem.alertsProblem)}</Alert.Title>
+          <Alert.Description>
+            {alertsProblemText(hubItem.alertsProblem)}
+            {#if hubItem.alertsProblem.ownRuleId}
+              <!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in alerts-problem.svelte.ts -->
+              <a
+                href={alertsProblemHref(hubItem.alertsProblem)}
+                class="font-medium underline underline-offset-4"
+              >
+                Open this alert
+              </a>
+              <!-- eslint-enable svelte/no-navigation-without-resolve -->
+            {/if}
+          </Alert.Description>
+        </Alert.Root>
+      {/if}
       {@render children()}
     </div>
 

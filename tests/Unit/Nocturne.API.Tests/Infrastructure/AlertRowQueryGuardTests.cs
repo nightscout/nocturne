@@ -67,8 +67,6 @@ public class AlertRowQueryGuardTests
             "reads the instance of a named delivery through the relay or of its fallback, whose alert falls back whether or not it is a notice",
         ["src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs:SampleDataSeeder.SeedAlertsAsync"] =
             "purges every row of the seeded rules, notices included",
-        ["src/API/Nocturne.API/Services/SetupHub/AlertDeliveryCheck.cs:AlertDeliveryCheck.VerifiedAsync"] =
-            "reads test fires only (IsTest); a notice is never one",
         ["src/API/Nocturne.API/Services/SetupHub/AlertSetupService.cs:AlertSetupService.ConfirmReceivedAsync"] =
             "reads test fires only (IsTest); a notice is never one",
         ["src/API/Nocturne.API/Services/SetupHub/AlertSetupService.cs:AlertSetupService.StarterTests"] =
