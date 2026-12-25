@@ -539,13 +539,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             var stored = await db.Boluses.SingleAsync();
             db.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = TenantId,
-                CorrelationId = stored.CorrelationId,
-                Insulin = 1,
-                Timestamp = stored.Timestamp,
-                DataSource = OtherPump,
-                LegacyId = "another-bolus",
+                Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = stored.CorrelationId, Insulin = 1,
+                Timestamp = stored.Timestamp, DataSource = OtherPump, LegacyId = "another-bolus",
             });
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
@@ -893,11 +888,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             var shown = await db.CarbIntakes.AsNoTracking().SingleAsync(c => !c.IsDuplicate);
             db.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = TenantId,
-                CorrelationId = shown.CorrelationId,
-                Insulin = 1,
-                Timestamp = shown.Timestamp,
+                Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = shown.CorrelationId, Insulin = 1, Timestamp = shown.Timestamp,
             });
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
@@ -1907,12 +1898,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
                 await calculations.CreateAsync(
                     new BolusCalculation
                     {
-                        Timestamp = stored.Timestamp,
-                        CarbInput = stored.CarbInput,
-                        BloodGlucoseInput = stored.BloodGlucoseInput,
-                        InsulinRecommendation = stored.InsulinRecommendation,
-                        DataSource = Pump,
-                        CorrelationId = meal,
+                        Timestamp = stored.Timestamp, CarbInput = stored.CarbInput, BloodGlucoseInput = stored.BloodGlucoseInput,
+                        InsulinRecommendation = stored.InsulinRecommendation, DataSource = Pump, CorrelationId = meal,
                     },
                     WriteOrigin.Live);
             else
@@ -2168,18 +2155,12 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     private static Bolus V4Bolus(Guid? meal) => new()
     {
-        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-        Insulin = 2.35,
-        DataSource = Pump,
-        CorrelationId = meal,
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 2.35, DataSource = Pump, CorrelationId = meal,
     };
 
     private static CarbIntake V4CarbIntake(Guid? meal) => new()
     {
-        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-        Carbs = 24,
-        DataSource = Pump,
-        CorrelationId = meal,
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 24, DataSource = Pump, CorrelationId = meal,
     };
 
     /// <summary>Two copies stored in one write are served under the id of the pump's, which goes.</summary>
@@ -2749,6 +2730,58 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _documents.Should().ContainSingle("upstream holds the carbs in a document of their own")
             .Which.Should().Match<Treatment>(t => t.Id == id && t.Insulin == 2.35 && t.Carbs == null && t.InsulinType == "Novorapid");
         (await ServedAsync()).Should().ContainSingle(t => t.CarbsRecordId == carbs);
+    }
+
+    /// <summary>The relay's carbs are in the correlation of the bolus, and hidden by those of a better source, served apart.</summary>
+    [Fact]
+    public async Task A_bolus_sent_again_does_not_take_in_carbs_that_reads_hide()
+    {
+        await UploadAsync(Dose("Carb Correction", Pump, At + 900_000));
+        var bolus = Dose("Correction Bolus", OtherPump);
+        var key = bolus.Id;
+        var id = await UploadAsync(bolus);
+        await using (var db = await _contexts.CreateAsync())
+        {
+            var group = (await db.Boluses.AsNoTracking().SingleAsync()).CorrelationId;
+            await new CarbIntakeRepository(
+                _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance)
+                .CreateAsync(new CarbIntake
+                {
+                    Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime.AddMinutes(15),
+                    CorrelationId = group,
+                    Carbs = 24,
+                    DataSource = Relay,
+                    LegacyId = "relayed",
+                }, WriteOrigin.Live);
+            (await db.CarbIntakes.CountAsync(c => c.IsDuplicate)).Should().Be(1);
+        }
+
+        await ReloadAsync();
+
+        await UploadAsync(Detailed(Resent(Dose("Correction Bolus", OtherPump), key)));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+        (await Service.GetTreatmentByIdAsync(id))!.Carbs.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_that_an_edit_of_a_bolus_takes_over_leave_their_own_document(bool patch)
+    {
+        var relayed = await UploadAsync(Dose("Carb Correction", Relay));
+        var id = await UploadAsync(Dose("Correction Bolus", Pump));
+        Forget();
+
+        if (patch)
+            await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { carbs = 24 }));
+        else
+            await Service.UpdateTreatmentAsync(id, Meal(Pump));
+
+        _sent.Should().Equal(("delete", relayed), ("update", id));
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
     }
 
     private static Treatment Invalid(Treatment treatment, string? id)

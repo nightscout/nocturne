@@ -942,7 +942,7 @@ internal class TreatmentService : ITreatmentService
         {
             var inserted = written.RecordId is { } lead && copies?.Inserted.Any(ids => ids.Contains(lead)) == true
                 && !copies.Joined.Any(ids => ids.Contains(lead));
-            return new ToldChanges([new ServedChange(written, inserted)]);
+            return await WithCarbsTakenAsync(new ToldChanges([new ServedChange(written, inserted)]), written, copies);
         }
 
         var row = new StoredTreatmentRow(typeof(TempBasal), id);
@@ -955,6 +955,31 @@ internal class TreatmentService : ITreatmentService
         };
         return await ServedChangesAsync(
             [stored], [new ServedChange(written, Created: false)], LinkedCopies.None, new HashSet<StoredTreatmentRow> { row });
+    }
+
+    /// <summary>
+    /// <paramref name="told"/> with the delete of the carbs of another source that the carbs an edit gave
+    /// <paramref name="written"/> hide, when clients hold them as a treatment of their own.
+    /// </summary>
+    private async Task<ToldChanges> WithCarbsTakenAsync(ToldChanges told, Treatment written, LinkedCopies? copies)
+    {
+        if (copies is null || written.CarbsRecordId is not { } carbs || copies.Hidden.Count + copies.Joined.Count == 0)
+            return told;
+
+        try
+        {
+            var served = await _store.ReadServedCopiesAsync(
+                new CopyWrite(
+                    copies, copies.Inserted.SelectMany(ids => ids).ToHashSet(), new HashSet<Guid>(),
+                    Array.Empty<StoredTreatmentRow>().ToLookup(row => row.Model, row => row.Id)),
+                CancellationToken.None);
+            return told with { Groups = served.Groups, Removed = [.. served.Removed.Where(t => t.RecordId == carbs)] };
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "The duplicate groups of the edited treatment {Id} could not be read", written.Id);
+            return told;
+        }
     }
 
     /// <summary>

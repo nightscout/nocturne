@@ -170,6 +170,20 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return await AssembleAsync(db, LegacyTreatmentTables.Fetched(records), ct, alone: true);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetProjectedOfCorrelationsAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.LookUpPlannedForAsync(correlationIds.Count, async token =>
+        {
+            var rows = new List<FetchedRecord>();
+            foreach (var table in LegacyTreatmentTables.CorrelatedTables)
+                rows.AddRange(await table.LiveByCorrelationAsync(db, correlationIds, token));
+            return await AssembleAsync(db, rows, token);
+        }, ct);
+    }
+
     private static DateTime StartOf(FetchedRecord row) => row.Record switch
     {
         IV4Record record => record.Timestamp,

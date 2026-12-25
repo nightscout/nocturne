@@ -214,9 +214,15 @@ public class TreatmentCreateServedIdReadsTests
         var created = await service.CreateAsync(treatments, WriteOrigin.Live, CancellationToken.None, stored);
 
         var reads = _stores.Sum(s => s.Invocations.Count);
-        projection.Setup(p => p.GetProjectedTogetherAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<IV4Record> records, CancellationToken _) =>
-                [.. records.OfType<Bolus>().Select(b => new Treatment { Id = b.Id.ToString(), RecordId = b.Id })]);
+        projection.Setup(p => p.GetProjectedOfCorrelationsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> groups, CancellationToken _) =>
+            [
+                .. (meals ?? []).OfType<Bolus>().Where(b => groups.Contains(b.CorrelationId!.Value)).Select(b => new Treatment
+                {
+                    Id = b.Id.ToString(), RecordId = b.Id,
+                    CarbsRecordId = meals!.OfType<CarbIntake>().Single(c => c.CorrelationId == b.CorrelationId).Id,
+                }),
+            ]);
         _readBack = await service.ReadBackAsync(stored, CancellationToken.None);
         _readBackReads = _stores.Sum(s => s.Invocations.Count) - reads;
         return (reads, [.. created], stored);

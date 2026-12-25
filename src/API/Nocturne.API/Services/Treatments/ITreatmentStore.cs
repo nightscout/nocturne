@@ -110,8 +110,8 @@ internal interface ITreatmentStore
     /// What <see cref="GetByIdAsync"/> serves for each of <paramref name="stored"/> once the batch is
     /// written, in order. Every <see cref="StoredTreatment.Served"/> is found in one read of their
     /// records, and every <see cref="StoredTreatment.Named"/> in one read of the instants they start
-    /// at and one of the meals among them whose carbs have another time, however many there are. A <see cref="StoredTreatment.Unnamed"/>, and a named one that read
-    /// does not serve under its id, is resolved by its id alone, as <see cref="GetByIdAsync"/> resolves it.
+    /// at, however many there are. The meals among them that may have carbs of another time are found in
+    /// one more. A <see cref="StoredTreatment.Unnamed"/>, and a named one these reads do not serve under its id, is resolved by its id alone, as <see cref="GetByIdAsync"/> resolves it.
     /// </summary>
     Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default);
