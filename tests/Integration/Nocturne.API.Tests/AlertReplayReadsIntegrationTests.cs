@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Services;
@@ -133,7 +134,8 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
             db.Add(At(new UploaderSnapshotEntity { Battery = i % 6 == 0 ? null : 95 - i % 71, Type = i % 2 == 0 ? "phone" : TransmitterStatus.UploaderType, AdditionalPropertiesJson = $$"""{"transmitter":{"voltagea":{{290 + i % 20}} } }""" }, at.AddSeconds(30)));
         }
 
-        foreach (var (hour, insulin, duration) in new[] { (-60.0, 4.0, 0.0), (-33.0, 2, 0), (-28, 3, 180), (-21, 0.4, 0), (-15.5, 5, 0), (-8, 1, 0), (-2, 2.5, 0) })
+        // The carbs of the first day of the window are a day old before the next ones.
+        foreach (var (hour, insulin, duration) in new[] { (-60.0, 4.0, 0.0), (-33.0, 2, 0), (-32.5, 3, 200), (-21, 0.4, 0), (-15.5, 1, 0), (-8, 1, 0), (-2, 2.5, 0) })
         {
             var meal = Guid.CreateVersion7();
             var at = End.AddHours(hour);
@@ -143,8 +145,8 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
             if (insulin > 1)
                 db.Add(At(new CarbIntakeEntity { Carbs = insulin * 10, CorrelationId = meal }, carbsAt));
         }
-        db.Add(At(new BolusCalculationEntity { CarbInput = 12 }, End.AddHours(-12)));
-        _edges.Add(End.AddHours(-12));
+        db.Add(At(new BolusCalculationEntity { CarbInput = 12 }, End.AddHours(-5)));
+        _edges.Add(End.AddHours(-5));
 
         foreach (var (type, hour) in new[] { (DeviceEventType.SiteChange, -80.0), (DeviceEventType.SensorStart, -70), (DeviceEventType.SiteChange, -18), (DeviceEventType.SensorStart, -5) })
         {
@@ -222,17 +224,64 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         });
         var apart = await WithTenantScopeAsync(sp => ContextsAsync(sp, rules, steps));
 
-        steps.Zip(together, apart).SelectMany(step => Differences(step.First, step.Second, step.Third)).Should().BeEmpty();
+        steps.Zip(together, apart).SelectMany(step => Differences(step.First, step.Second, step.Third))
+            .DistinctBy(difference => difference.Fact).Should().BeEmpty();
         apart.Select(facts => facts.GetRawText()).Distinct().Should().HaveCountGreaterThan(80, "the facts move from step to step");
     }
 
-    private static IEnumerable<string> Differences(DateTime at, JsonElement together, JsonElement apart)
+    /// <summary>
+    /// Pump modes that overlap, end where they begin, share a start or never end, read over windows that begin and end
+    /// on and beside their bounds.
+    /// </summary>
+    [Fact]
+    public async Task The_pump_modes_of_a_window_are_those_its_own_read_gives()
+    {
+        var random = new Random(6648);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            for (var i = 0; i < 60; i++)
+            {
+                var start = random.Next(-900, 0) / 2.0;
+                double? end = random.Next(5) switch { 0 => null, 1 => start, _ => start + random.Next(1, 60) / 2.0 };
+                db.Add(Span(StateSpanCategory.PumpMode, i % 2 == 0 ? nameof(PumpModeState.Suspended) : nameof(PumpModeState.Automatic), start, end));
+            }
+            await db.SaveChangesAsync();
+        }
+        var asked = Enumerable.Range(0, 150).Select(_ =>
+        {
+            var to = Start.AddMinutes(random.Next(0, 60) * 30).AddMilliseconds(random.Next(-1, 2));
+            return (From: to.AddMinutes(-random.Next(0, 800) * 30).AddMilliseconds(random.Next(-1, 2)), To: to);
+        }).Where(range => range.To >= Start).ToList();
+
+        var held = await WithTenantScopeAsync(async sp =>
+        {
+            using var window = HistoryReadWindow.Open(Start, End);
+            return await PumpModesAsync(sp, asked);
+        });
+
+        held.Should().Equal(await WithTenantScopeAsync(sp => PumpModesAsync(sp, asked)));
+    }
+
+    private static async Task<List<string>> PumpModesAsync(IServiceProvider sp, List<(DateTime From, DateTime To)> asked)
+    {
+        var spans = sp.GetRequiredService<IStateSpanRepository>();
+        var answers = new List<string>();
+        foreach (var (from, to) in asked)
+        {
+            var modes = (await spans.GetByCategories([StateSpanCategory.PumpMode], from, to))[StateSpanCategory.PumpMode];
+            var newest = await spans.GetNewestPumpSuspensionAsync(from.AddDays(from < Start.AddDays(-10) ? -7 : 0));
+            answers.Add($"{from:O} {to:O} {newest?.Id}: {string.Join(' ', modes.Select(m => m.Id).Order())}");
+        }
+        return answers;
+    }
+
+    private static IEnumerable<(string Fact, string What)> Differences(DateTime at, JsonElement together, JsonElement apart)
     {
         var (held, own) = (together.EnumerateObject().ToDictionary(p => p.Name), apart.EnumerateObject().ToDictionary(p => p.Name));
         return held.Keys.Union(own.Keys)
             .Select(name => (Name: name, Held: Text(held, name), Own: Text(own, name)))
             .Where(fact => fact.Held != fact.Own)
-            .Select(fact => $"{at:O} {fact.Name}: {fact.Held} in place of {fact.Own}");
+            .Select(fact => (fact.Name, $"{at:O}: {fact.Held} in place of {fact.Own}"));
 
         static string? Text(Dictionary<string, JsonProperty> facts, string name) =>
             facts.TryGetValue(name, out var fact) ? fact.Value.GetRawText() : null;

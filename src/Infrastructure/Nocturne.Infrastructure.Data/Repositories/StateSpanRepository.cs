@@ -2701,7 +2701,10 @@ public class StateSpanRepository : IStateSpanRepository
             await using var db = await _contexts.CreateAsync(cancellationToken);
             var rows = await RowsByCategoriesAsync(
                 db, [nameof(StateSpanCategory.PumpMode)], window.HeldFrom, window.HeldTo, cancellationToken);
-            return rows.Select(row => new HeldPumpMode(row, Served(db, row), OnSuspensionLine(row))).ToList();
+            return rows
+                .OrderByDescending(row => row.StartTimestamp).ThenByDescending(row => row.Id)
+                .Select(row => new HeldPumpMode(row, Served(db, row), OnSuspensionLine(row)))
+                .ToList();
         });
     }
 
@@ -2715,7 +2718,7 @@ public class StateSpanRepository : IStateSpanRepository
         var carriedIn = held
             .Where(s => s.Row.StartTimestamp < from && s.Row.EndTimestamp != s.Row.StartTimestamp)
             .GroupBy(s => s.Suspension)
-            .Select(line => line.OrderByDescending(s => s.Row.StartTimestamp).ThenByDescending(s => s.Row.Id).First())
+            .Select(line => line.First())
             .Where(s => s.Row.EndTimestamp is null)
             .ToHashSet();
         return held
