@@ -19,8 +19,9 @@ namespace Nocturne.API.Services.Treatments;
 /// </summary>
 /// <remarks>
 /// It is a V4 writer's counterpart of <see cref="TreatmentService"/>, whose writes are sent whoever made them, a
-/// person or an app. Nothing is kept outside an action, so no connector's publish is sent, and a device event
-/// Nocturne inferred stays here, as does a profile switch recorded through V4, which v1 and v3 do not serve either.
+/// person or an app. Nothing is kept outside an action, so no connector's publish is sent, but for a change of a record
+/// that upstream holds already (<see cref="V4TreatmentChanges.OnlySent"/>). A device event Nocturne inferred stays here,
+/// as does a profile switch recorded through V4, which v1 and v3 do not serve either.
 /// <para>
 /// A meal is one document, under its bolus's key. Carbs sent before their bolus was hold a document of their own,
 /// which the meal's absorbs, as what is left of a meal absorbs the document of a half that was deleted. Carbs whose
@@ -82,6 +83,18 @@ internal sealed class V4TreatmentWrites(
     private async Task SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
         await ReadAgainAsync(changes, ct);
+        if (changes.OnlySent)
+        {
+            var sent = await sentRecords.GetSentRowsAsync([.. changes.Written.Keys], ct);
+            foreach (var id in changes.Written.Keys.Where(id => !sent.Contains(id)))
+                changes.Written.TryRemove(id, out _);
+            var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
+            foreach (var id in changes.Deleted.Keys.Where(id => !sentDeleted.Contains(id)))
+                changes.Deleted.TryRemove(id, out _);
+            if (changes.Written.IsEmpty && changes.Deleted.IsEmpty)
+                return;
+        }
+
         var rows = await WithSiblingsAsync(changes, ct);
         KeepTouched(rows, changes);
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
