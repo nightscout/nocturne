@@ -35,6 +35,22 @@ public class MyLifeEventStreamTests
         batches.SelectMany(b => b.Events.Select(e => e.EventId)).Should().Equal(months.SelectMany(m => new[] { $"{m}-a", $"{m}-b" }));
     }
 
+    [Fact]
+    public async Task AMonthWhoseAnswerIsNoArchive_IsNamedAsUnreadable()
+    {
+        var sync = new MyLifeSyncService(
+            new MyLifeSoapClient(new HttpClient(new MonthService { NoArchive = "202602" }), NullLogger<MyLifeSoapClient>.Instance),
+            NullLogger<MyLifeSyncService>.Instance);
+
+        var batches = new List<MyLifeMonthBatch>();
+        await foreach (var batch in sync.FetchEventsPerMonthAsync(
+            "https://example.com", "token", "patient-1", Utc("2026-01-10"), Utc("2026-03-10"), CancellationToken.None))
+            batches.Add(batch);
+
+        batches.Where(batch => batch.Unreadable is not null).Select(batch => batch.Month).Should().Equal("202602");
+        batches.Select(batch => batch.Events.Count).Should().Equal(2, 0, 2);
+    }
+
     private static DateTime Utc(string day) => DateTime.SpecifyKind(DateTime.Parse(day, CultureInfo.InvariantCulture), DateTimeKind.Utc);
 
     /// <summary>Reads the month by the exact name of its element, as the service does.</summary>
@@ -44,12 +60,15 @@ public class MyLifeEventStreamTests
 
         public List<string?> Asked { get; } = [];
 
+        /// <summary>The month answered with something that is no archive, or null.</summary>
+        public string? NoArchive { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = XDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
             var month = body.Descendants(Service + "month").SingleOrDefault()?.Value;
             Asked.Add(month);
-            var archive = MyLifeArchives.Encrypted($$"""[{"EventId":"{{month}}-a"}]""", $$"""[{"EventId":"{{month}}-b"}]""");
+            var archive = month == NoArchive ? MyLifeArchives.EncryptedBytes("no archive"u8.ToArray()) : MyLifeArchives.Encrypted($$"""[{"EventId":"{{month}}-a"}]""", $$"""[{"EventId":"{{month}}-b"}]""");
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(

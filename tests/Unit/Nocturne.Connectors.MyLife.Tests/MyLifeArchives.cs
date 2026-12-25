@@ -25,12 +25,14 @@ internal static class MyLifeArchives
         return memory.ToArray();
     }
 
-    public static string Encrypted(params string[] files)
+    public static string Encrypted(params string[] files) => EncryptedBytes(Zip(files));
+
+    public static string EncryptedBytes(byte[] content)
     {
         using var aes = Aes.Create();
         aes.Key = Encoding.UTF8.GetBytes(MyLifeConstants.Crypto.ZipAesKey);
         return Convert.ToBase64String(aes.EncryptCbc(
-            Zip(files), Encoding.UTF8.GetBytes(MyLifeConstants.Crypto.ZipAesIv)));
+            content, Encoding.UTF8.GetBytes(MyLifeConstants.Crypto.ZipAesIv)));
     }
 
     public static IReadOnlyList<MyLifeEvent> Events(string json) => MyLifeArchiveReader.ReadEvents(Zip(json));

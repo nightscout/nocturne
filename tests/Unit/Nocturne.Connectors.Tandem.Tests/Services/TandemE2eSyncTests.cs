@@ -2441,13 +2441,17 @@ public partial class TandemE2eSyncTests
             bool ignoreZeroUnitBasal = false,
             SyncDataType[]? only = null,
             HttpStatusCode? unansweredWith = null,
-            Action? beforeAnswer = null)
+            Action? beforeAnswer = null,
+            bool nothingStored = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
             // the sync window is deterministic (no dependence on "now" via the initial-sync floor).
-            latestEntry ??= Utc(2026, 5, 13, 0, 0, 0);
-            latestTreatment ??= Utc(2026, 5, 13, 0, 0, 0);
+            if (!nothingStored)
+            {
+                latestEntry ??= Utc(2026, 5, 13, 0, 0, 0);
+                latestTreatment ??= Utc(2026, 5, 13, 0, 0, 0);
+            }
 
             _config = new TandemConnectorConfiguration
             {
@@ -2499,6 +2503,10 @@ public partial class TandemE2eSyncTests
                 therapySettings,
                 timezoneTimeline);
         }
+
+        public void ServePumpLogs(string pumpLogsJson) => _responses["/api/reports/bff/pump-logs/"] = pumpLogsJson;
+
+        public void SwitchOn(params SyncDataType[] types) => _config.Only(types);
 
         public void ServePumper(string pumperJson) => _responses["/api/reports/bff/pumper/"] = pumperJson;
 

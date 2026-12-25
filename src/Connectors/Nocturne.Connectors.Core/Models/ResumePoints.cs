@@ -15,6 +15,7 @@ public sealed class ResumePoints
 {
     private readonly IReadOnlyDictionary<ResumeKey, Task<DateTime?>> _points;
     private readonly IReadOnlySet<ResumeKey> _estimates;
+    private readonly IReadOnlySet<ResumeFamily> _nothingStored;
 
     internal ResumePoints(bool scheduled)
         : this(scheduled, new Dictionary<ResumeKey, Task<DateTime?>>(), hasRunStart: false, runStart: null)
@@ -26,8 +27,10 @@ public sealed class ResumePoints
         IReadOnlyDictionary<ResumeKey, Task<DateTime?>> points,
         bool hasRunStart,
         DateTime? runStart,
-        IReadOnlySet<ResumeKey>? estimates = null)
+        IReadOnlySet<ResumeKey>? estimates = null,
+        IReadOnlySet<ResumeFamily>? nothingStored = null)
     {
+        _nothingStored = nothingStored ?? new HashSet<ResumeFamily>();
         _estimates = estimates ?? new HashSet<ResumeKey>();
         Scheduled = scheduled;
         _points = points;
@@ -72,7 +75,13 @@ public sealed class ResumePoints
     ///     These points, with every family of the run starting at <paramref name="start"/>, for a
     ///     connector whose window policy reads all its families in one window.
     /// </summary>
-    public ResumePoints StartingAt(DateTime? start) => new(Scheduled, _points, hasRunStart: true, start, _estimates);
+    public ResumePoints StartingAt(DateTime? start) => new(Scheduled, _points, hasRunStart: true, start, _estimates, _nothingStored);
+
+    /// <summary>These points, with <paramref name="family"/> resuming from <paramref name="at"/>.</summary>
+    internal ResumePoints WithPoint(ResumeFamily family, DateTime at) =>
+        new(Scheduled,
+            new Dictionary<ResumeKey, Task<DateTime?>>(_points) { [family] = Task.FromResult<DateTime?>(at) },
+            HasRunStart, RunStart, _estimates, _nothingStored);
 
     /// <summary>Whether the base read <paramref name="family"/>'s point for the run.</summary>
     internal bool Holds(ResumeFamily family) => _points.ContainsKey(family);
@@ -84,9 +93,16 @@ public sealed class ResumePoints
     /// </summary>
     public bool IsEstimate(ResumeKey key) => _estimates.Contains(key);
 
+    /// <summary>
+    ///     Whether the base found no stored record of <paramref name="family"/>, so its <see cref="Point(ResumeFamily)"/>
+    ///     is where a first sync starts.
+    /// </summary>
+    public bool NothingStored(ResumeFamily family) => _nothingStored.Contains(family);
+
     internal ResumePoints Resolved(
-        IReadOnlyDictionary<ResumeKey, Task<DateTime?>> points, IReadOnlySet<ResumeKey> estimates) =>
-        new(Scheduled, points, HasRunStart, RunStart, estimates);
+        IReadOnlyDictionary<ResumeKey, Task<DateTime?>> points, IReadOnlySet<ResumeKey> estimates,
+        IReadOnlySet<ResumeFamily> nothingStored) =>
+        new(Scheduled, points, HasRunStart, RunStart, estimates, nothingStored);
 
     internal DateTime? Point(ResumeKey key) =>
         _points.TryGetValue(key, out var point)

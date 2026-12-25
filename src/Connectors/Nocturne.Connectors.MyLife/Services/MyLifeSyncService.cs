@@ -5,7 +5,10 @@ using Nocturne.Connectors.MyLife.Models;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
-public record MyLifeMonthBatch(string Month, IReadOnlyList<MyLifeEvent> Events);
+/// <param name="Unreadable">
+/// Why the answer for the month could not be read, or null. Its events are then unknown, which is not the same as none.
+/// </param>
+public record MyLifeMonthBatch(string Month, IReadOnlyList<MyLifeEvent> Events, InvalidDataException? Unreadable = null);
 
 public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncService> logger)
 {
@@ -63,6 +66,7 @@ public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncSe
             if (!IsZip(decrypted))
             {
                 logger.LogWarning("MyLife month {Month} decrypted data is not a ZIP", month);
+                yield return new MyLifeMonthBatch(month, [], new InvalidDataException("The decrypted data is not a ZIP file"));
                 continue;
             }
 

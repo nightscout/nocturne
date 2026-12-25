@@ -1467,7 +1467,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _boundedByCaller = !scheduled;
         var unresolved = new ResumePoints(scheduled);
         var resume = unresolved.Resolved(await ReadResumePointsAsync(
-            RunResumesFrom(Request(unresolved), config), config, cancellationToken), _estimatedPoints.ToHashSet());
+            RunResumesFrom(Request(unresolved), config), config, cancellationToken), _estimatedPoints.ToHashSet(),
+            _latestTimestamps.Where(read => read.Value is { IsCompletedSuccessfully: true, Result: null })
+                .Select(read => read.Key).ToHashSet());
 
         if (scheduled && resume.Holds(ResumeFamily.Glucose))
             _ = resume.Point(ResumeFamily.Glucose);

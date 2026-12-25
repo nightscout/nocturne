@@ -135,7 +135,7 @@ public partial class TandemE2eSyncTests
         StartDates(fixture).Should().StartWith("2026-03-01");
         fixture.State.Vendor.Should().NotContainKey(PositionKey);
         VerifyLogged(logger, LogLevel.Warning, "window starting 2026-03-01 of device");
-        VerifyLogged(logger, LogLevel.Warning, "run the range again to read it");
+        VerifyLogged(logger, LogLevel.Warning, "the next scheduled syncs read it");
         VerifyLogged(logger, LogLevel.Warning, "the next sync reads it again", Times.Never());
     }
 
