@@ -88,8 +88,13 @@ public class EntryServiceFutureDatedTests
     {
         static Entry Trio(long mills, double sgv, string direction) => new()
         {
-            Type = "sgv", Sgv = sgv, Mills = mills, Direction = direction,
-            Filtered = sgv, Unfiltered = sgv, UtcOffset = 0,
+            Type = "sgv",
+            Sgv = sgv,
+            Mills = mills,
+            Direction = direction,
+            Filtered = sgv,
+            Unfiltered = sgv,
+            UtcOffset = 0,
         };
         static long At(string iso) => DateTimeOffset.Parse(iso, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
         var batch = new[]
@@ -179,12 +184,17 @@ public class EntryServiceFutureDatedTests
     {
         var atMargin = new Entry
         {
-            Id = "6b2177a5576f225474e518c5", Sgv = 140, Type = "sgv",
+            Id = "6b2177a5576f225474e518c5",
+            Sgv = 140,
+            Type = "sgv",
             Mills = Now + (long)FutureDatedReadings.Margin.TotalMilliseconds,
         };
         var pastMargin = new Entry
         {
-            Id = "6b2177a5576f225474e518c6", Sgv = 140, Type = "sgv", Mills = atMargin.Mills + 1,
+            Id = "6b2177a5576f225474e518c6",
+            Sgv = 140,
+            Type = "sgv",
+            Mills = atMargin.Mills + 1,
         };
 
         await _sut.CreateEntriesAsync([atMargin, pastMargin]);

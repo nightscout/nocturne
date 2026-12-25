@@ -192,7 +192,12 @@ public class DeviceStatusClientIdIntegrationTests(ApiIntegrationTestFixture fixt
         {
             db.UploaderSnapshots.Add(new UploaderSnapshotEntity
             {
-                Id = row, TenantId = Fixture.TenantId, Timestamp = at, Battery = 10, Device = "connector", CorrelationId = Guid.CreateVersion7(),
+                Id = row,
+                TenantId = Fixture.TenantId,
+                Timestamp = at,
+                Battery = 10,
+                Device = "connector",
+                CorrelationId = Guid.CreateVersion7(),
             });
             await db.SaveChangesAsync();
         }
@@ -202,8 +207,13 @@ public class DeviceStatusClientIdIntegrationTests(ApiIntegrationTestFixture fixt
         {
             db.UploaderSnapshots.Add(new UploaderSnapshotEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Timestamp = at.AddMinutes(5), Battery = 70, Device = "other",
-                LegacyId = row.ToString(), CorrelationId = Guid.CreateVersion7(),
+                Id = Guid.CreateVersion7(),
+                TenantId = Fixture.TenantId,
+                Timestamp = at.AddMinutes(5),
+                Battery = 70,
+                Device = "other",
+                LegacyId = row.ToString(),
+                CorrelationId = Guid.CreateVersion7(),
             });
             await db.SaveChangesAsync();
         }

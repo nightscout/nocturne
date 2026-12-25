@@ -98,7 +98,10 @@ public class FutureDatedReadingIntegrationTests(ApiIntegrationTestFixture fixtur
         var stored = _now.AddMinutes(-5).ToUnixTimeMilliseconds();
         JsonObject Dated(long date) => new()
         {
-            ["type"] = "sgv", ["sgv"] = 120, ["date"] = date, ["device"] = "G7",
+            ["type"] = "sgv",
+            ["sgv"] = 120,
+            ["date"] = date,
+            ["device"] = "G7",
         };
         var posted = Dated(stored);
         posted["_id"] = id;
@@ -118,7 +121,9 @@ public class FutureDatedReadingIntegrationTests(ApiIntegrationTestFixture fixtur
                 ["event"] = "dbUpdate",
                 ["message"] = new JsonObject
                 {
-                    ["collection"] = "entries", ["_id"] = id, ["data"] = new JsonObject { ["date"] = ahead },
+                    ["collection"] = "entries",
+                    ["_id"] = id,
+                    ["data"] = new JsonObject { ["date"] = ahead },
                 },
                 ["authorized"] = true,
             });

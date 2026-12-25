@@ -130,7 +130,10 @@ public class EntryClientIdIntegrationTests(ApiIntegrationTestFixture fixture, IT
     {
         var document = new JsonObject
         {
-            ["type"] = type, ["date"] = _at, ["device"] = "test://client-id", ["app"] = "test",
+            ["type"] = type,
+            ["date"] = _at,
+            ["device"] = "test://client-id",
+            ["app"] = "test",
         };
         if (type == "cal")
             (document["slope"], document["intercept"], document["scale"]) = (850, 30000, 1);

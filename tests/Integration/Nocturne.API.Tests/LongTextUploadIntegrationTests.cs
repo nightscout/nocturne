@@ -321,7 +321,10 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         {
             var body = new Dictionary<string, object>
             {
-                ["key"] = "long-text", ["date"] = MillsAt(10), ["value"] = value, [field] = name,
+                ["key"] = "long-text",
+                ["date"] = MillsAt(10),
+                ["value"] = value,
+                [field] = name,
             };
             return (await AuthenticatedClient.PutAsJsonAsync("/api/v3/settings/long-text", body)).StatusCode;
         }

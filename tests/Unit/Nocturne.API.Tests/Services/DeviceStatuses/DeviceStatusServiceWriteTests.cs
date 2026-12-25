@@ -145,7 +145,10 @@ public class DeviceStatusServiceWriteTests
             _aps.Setup(r => r.GetByLegacyIdAsync(writtenId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ApsSnapshot
                 {
-                    Id = Guid.CreateVersion7(), LegacyId = writtenId, Timestamp = DateTime.UtcNow, Device = "served",
+                    Id = Guid.CreateVersion7(),
+                    LegacyId = writtenId,
+                    Timestamp = DateTime.UtcNow,
+                    Device = "served",
                 });
         var decomposer = new Mock<IDeviceStatusDecomposer>();
         decomposer
