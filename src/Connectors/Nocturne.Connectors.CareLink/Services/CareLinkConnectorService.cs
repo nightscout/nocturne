@@ -466,7 +466,7 @@ public class CareLinkConnectorService
             if (activeTypes.Contains(SyncDataType.Boluses)
                 && Unread.Take(UnreadRecordKind.Insulin, served) is > 0 and var withoutAmount)
                 _logger.LogWarning(
-                    "[{ConnectorSource}] Left out {Count} boluses with no delivered amount",
+                    "[{ConnectorSource}] Left out {Count} boluses with no delivered amount or time",
                     ConnectorSource, withoutAmount);
 
             await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
@@ -474,8 +474,15 @@ public class CareLinkConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 CareLinkTreatmentMapper.MapCarbIntakes(data, pumpOffsetMs), config, cancellationToken);
 
-            await PublishRecordTypeAsync(result, activeTypes,
-                CareLinkTreatmentMapper.MapTempBasals(data, pumpOffsetMs), config, cancellationToken,
+            var servedBasals = new List<FeedRecord>();
+            var tempBasals = CareLinkTreatmentMapper.MapTempBasals(data, pumpOffsetMs, servedBasals);
+            if (activeTypes.Contains(SyncDataType.TempBasals)
+                && Unread.Take(UnreadRecordKind.Insulin, servedBasals) is > 0 and var unreadBasals)
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left out {Count} automatic basal deliveries with no amount or time",
+                    ConnectorSource, unreadBasals);
+
+            await PublishRecordTypeAsync(result, activeTypes, tempBasals, config, cancellationToken,
                 publish: Recorrecting || pumpOffset.Source is CareLinkPumpOffsetSource.ServerTime
                     ? null
                     : (publisher, spans, source, origin, token) =>

@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Glooko.Mappers;
@@ -15,4 +17,20 @@ public sealed record GlookoTempBasals(List<TempBasal> Spans, int SkippedRecords)
     ///     them. Glooko still has them, so a span stored under one of these ids is not one it removed.
     /// </summary>
     public IReadOnlySet<string> LeftOutIds { get; init; } = new HashSet<string>();
+
+    /// <summary>The keys of the records with a time that cannot be read, which are not in <see cref="Spans"/>.</summary>
+    public IReadOnlyList<string> UntimedKeys { get; init; } = [];
+
+    /// <summary>
+    ///     The basal records of the batch. A span with no known rate counts as unread although it is stored, since the
+    ///     insulin it gave is not counted.
+    /// </summary>
+    public IReadOnlyList<FeedRecord> Records =>
+    [
+        .. Spans.Select(span => new FeedRecord(KeyOf(span.LegacyId!), span.StartTimestamp, IsUnread: span.Rate is null)),
+        .. LeftOutIds.Select(id => new FeedRecord(KeyOf(id), At: null, IsUnread: false)),
+        .. UntimedKeys.Select(key => new FeedRecord(key, At: null, IsUnread: true)),
+    ];
+
+    private static string KeyOf(string legacyId) => UnreadRecord.KeyOf("basal", legacyId);
 }

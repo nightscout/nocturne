@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Twiist.Mappers;
@@ -37,6 +39,24 @@ public class TwiistInsulinMapper(ILogger logger)
     public IReadOnlyList<string> BolusesOfNothing(List<TwiistInsulinDose>? doses) =>
         [.. (doses ?? []).Where(d => IsBolusDose(d.DoseType) && d.Value == 0 && !string.IsNullOrEmpty(d.Identifier))
             .Select(d => LegacyIds.Of("bolus", d.Identifier))];
+
+    /// <summary>
+    /// The boluses of <paramref name="doses"/>. <see cref="MapBoluses"/> leaves out one with no amount or no time.
+    /// </summary>
+    /// <remarks>
+    /// No capture shows whether a bolus that still runs has an amount. One without an amount is therefore passed over until
+    /// its end is past <paramref name="now"/>. A later package holds it again.
+    /// </remarks>
+    public IReadOnlyList<FeedRecord> BolusRecords(List<TwiistInsulinDose>? doses, DateTime now) =>
+    [
+        .. (doses ?? []).Where(d => IsBolusDose(d.DoseType) && !CanStillRun(d, now)).Select(d => new FeedRecord(
+            UnreadRecord.KeyOf("bolus", string.IsNullOrEmpty(d.Identifier) ? (d.StartDate ?? d.EndDate)?.ToUniversalTime().Ticks : d.Identifier),
+            (d.StartDate ?? d.EndDate)?.ToUniversalTime(),
+            IsUnread: d.Value is null or < 0 || (d.StartDate is null && d.Value > 0))),
+    ];
+
+    private static bool CanStillRun(TwiistInsulinDose dose, DateTime now) =>
+        dose is { Value: null, StartDate: not null } && !(dose.EndDate?.ToUniversalTime() <= now);
 
     private Bolus? ConvertBolus(TwiistInsulinDose dose)
     {

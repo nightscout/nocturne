@@ -141,15 +141,15 @@ public class MyFitnessPalConnectorService
             Unread.AddReadAll(UnreadRecordKind.Record, read.Present.Select(MyFitnessPalFoodEntryMapper.KeyOf).ToHashSet());
 
         if (stored is not null)
-        {
             foodEntryImports.ForEach(import => import.IsRecorrection = true);
-            var undated = StoredInWindow().Where(read.Undated.Contains)
-                .Select(id => new FeedRecord(MyFitnessPalFoodEntryMapper.KeyOf(id), At: null, IsUnread: true)).ToList();
-            if (Unread.Take(UnreadRecordKind.Record, undated) > 0)
-                _logger.LogWarning(
-                    "[{ConnectorSource}] Left {Count} stored food entries at their old time: no usable date",
-                    ConnectorSource, undated.Count);
-        }
+
+        // No date tells whether one is in the window, so a sync reports each it reads.
+        var undated = (stored is null ? read.Undated : StoredInWindow().Where(read.Undated.Contains))
+            .Select(id => new FeedRecord(MyFitnessPalFoodEntryMapper.KeyOf(id), At: null, IsUnread: true)).ToList();
+        if (Unread.Take(UnreadRecordKind.Record, undated) > 0)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} food entries with no usable date. One that is stored keeps its old time",
+                ConnectorSource, undated.Count);
 
         TakeWithoutCarbs(withoutCarbs);
 

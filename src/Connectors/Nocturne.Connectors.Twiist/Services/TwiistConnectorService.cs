@@ -169,6 +169,11 @@ public class TwiistConnectorService
         TwiistStatus status, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
+        if (Unread.Take(
+                UnreadRecordKind.Insulin,
+                _insulinMapper.BolusRecords(status.InsulinHistory, Clock.GetUtcNow().UtcDateTime)) is > 0 and var unread)
+            _logger.LogWarning("[{Source}] Left out {Count} boluses with no amount or time", ConnectorSource, unread);
+
         await PublishRecordTypeAsync(result, activeTypes,
             _insulinMapper.MapBoluses(status.InsulinHistory).ToList(), config, cancellationToken);
         await DeleteBolusesOfNothingAsync(_insulinMapper.BolusesOfNothing(status.InsulinHistory), cancellationToken);

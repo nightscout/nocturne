@@ -248,6 +248,10 @@ public class TidepoolConnectorService
             treatments = await WithStoredFoodsAsync(treatments, foods, cancellationToken);
         var mappedBoluses = treatments.Boluses.Where(bolus => bolus.Insulin > 0).ToList();
         var mappedCarbs = treatments.CarbIntakes;
+        if (activeTypes.Contains(SyncDataType.Boluses)
+            && Unread.Take(UnreadRecordKind.Insulin, TidepoolV4TreatmentMapper.BolusRecords(boluses)) is > 0 and var unread)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} boluses with no amount or time", ConnectorSource, unread);
         if (activeTypes.Contains(SyncDataType.CarbIntake))
         {
             mappedCarbs = await WithoutUnstoredZerosAsync(mappedCarbs, cancellationToken);

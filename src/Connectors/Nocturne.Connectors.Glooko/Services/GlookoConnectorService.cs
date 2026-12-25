@@ -835,6 +835,7 @@ public class GlookoConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 stateSpans, config, cancellationToken));
 
+        TakeTempBasals(activeTypes, tempBasals);
         landed &= Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
             await PublishTempBasalsAsync(context, result, activeTypes, tempBasals, basalRead, cancellationToken));
 
@@ -1268,6 +1269,7 @@ public class GlookoConnectorService
             context.StateSpanMapper.TransformV3ToProfileActivations(v3Data),
             config, cancellationToken, "profile changes");
 
+        TakeTempBasals(activeTypes, tempBasals);
         await PublishTempBasalsAsync(context, result, activeTypes, tempBasals,
             new GlookoBasalRead((fromDate, toDate), [], missingBasalSeries), cancellationToken);
 
@@ -1346,6 +1348,14 @@ public class GlookoConnectorService
             "[{ConnectorSource}] Glooko changed the amount of stored boluses. Rows changed in place: {Boluses} boluses "
             + "and {Carbs} carb intakes",
             ConnectorSource, context.ReplacedBoluses, context.ReplacedCarbs);
+    }
+
+    private void TakeTempBasals(HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals)
+    {
+        if (activeTypes.Contains(SyncDataType.TempBasals)
+            && Unread.Take(UnreadRecordKind.Insulin, tempBasals.Records) is > 0 and var count)
+            _logger.LogWarning(
+                "[{ConnectorSource}] {Count} basal records have no rate or time that can be read", ConnectorSource, count);
     }
 
     private void TakeFoods(IReadOnlyList<FeedRecord> served)

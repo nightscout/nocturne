@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Glooko.Mappers;
@@ -165,13 +166,14 @@ public class GlookoTempBasalMapper
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var untimed = new List<string>();
 
         if (batchData == null)
             return new GlookoTempBasals(tempBasals, skipped);
 
         // TempBasals -> origin=Manual
         if (batchData.TempBasals != null)
-            foreach (var (tempBasal, rawTimestamp) in Timed(batchData.TempBasals, record => record.Timestamp, "V2 temp basal", ref skipped))
+            foreach (var (tempBasal, rawTimestamp) in Timed(batchData.TempBasals, record => record.Timestamp, "V2 temp basal", ref skipped, untimed))
             {
                 var startTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
                 var durationSeconds = tempBasal.Duration;
@@ -201,7 +203,7 @@ public class GlookoTempBasalMapper
         // ScheduledRate is left null so the publisher can resolve it from the user's
         // programmed basal_schedules and reclassify algorithm-driven adjustments.
         if (batchData.ScheduledBasals != null)
-            foreach (var (basal, rawTimestamp) in Timed(batchData.ScheduledBasals, record => record.Timestamp, "V2 scheduled basal", ref skipped))
+            foreach (var (basal, rawTimestamp) in Timed(batchData.ScheduledBasals, record => record.Timestamp, "V2 scheduled basal", ref skipped, untimed))
             {
                 var startTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
                 var durationSeconds = basal.Duration;
@@ -229,7 +231,7 @@ public class GlookoTempBasalMapper
 
         // SuspendBasals -> rate=0, origin=Suspended
         if (batchData.SuspendBasals != null)
-            foreach (var (suspend, rawTimestamp) in Timed(batchData.SuspendBasals, record => record.Timestamp, "V2 suspend basal", ref skipped))
+            foreach (var (suspend, rawTimestamp) in Timed(batchData.SuspendBasals, record => record.Timestamp, "V2 suspend basal", ref skipped, untimed))
             {
                 var startTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
                 var durationSeconds = suspend.Duration;
@@ -264,7 +266,7 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, UntimedKeys = untimed };
     }
 
     /// <summary>
@@ -297,7 +299,7 @@ public class GlookoTempBasalMapper
     }
 
     private List<(T Record, DateTime RawTimestamp)> Timed<T>(
-        T?[] records, Func<T, string> timestamp, string recordType, ref int skipped)
+        T?[] records, Func<T, string> timestamp, string recordType, ref int skipped, List<string> untimed)
         where T : class
     {
         var timed = new List<(T, DateTime)>();
@@ -313,6 +315,7 @@ public class GlookoTempBasalMapper
             _logger.LogWarning(
                 "[{ConnectorSource}] Skipping {RecordType} with a timestamp that cannot be read: '{Timestamp}'",
                 _connectorSource, recordType, timestamp(record));
+            untimed.Add(UnreadRecord.KeyOf(recordType, timestamp(record)));
             skipped++;
         }
 
