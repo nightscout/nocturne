@@ -44,6 +44,7 @@ public class ProfileVersion
 
     public long EndMills { get; set; }
 
+    /// <inheritdoc cref="ProfileDisplayName.Of"/>
     public string ProfileName { get; set; } = string.Empty;
 
     /// <summary>The activation's percentage, or null when it leaves the schedules as stored.</summary>

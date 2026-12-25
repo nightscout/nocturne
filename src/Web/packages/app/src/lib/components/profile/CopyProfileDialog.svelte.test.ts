@@ -10,7 +10,13 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
 import CopyProfileDialog from "./CopyProfileDialog.svelte";
 
 const oncopied = vi.fn();
-const props = { open: true, profileName: "Loop", profileNames: ["Loop"], oncopied };
+const props = {
+  open: true,
+  profileName: "Loop@@@@@1700000000000",
+  displayName: "Loop",
+  profileNames: ["Loop@@@@@1700000000000"],
+  oncopied,
+};
 const submit = () => page.getByRole("button", { name: "Copy profile" });
 const name = () => page.getByRole("textbox", { name: "Name of the copy" });
 
@@ -23,13 +29,17 @@ describe("CopyProfileDialog", () => {
   it("asks whether the copy becomes the default, with yes preselected", async () => {
     await render(CopyProfileDialog, props);
 
+    await expect.element(page.getByRole("dialog")).toMatchTextContent(/Copy Loop to your own profile/);
+    await expect.element(page.getByRole("dialog")).not.toMatchTextContent(/@@@@@/);
     await expect.element(page.getByRole("radio", { name: /^Yes/ })).toBeChecked();
     await expect.element(page.getByText(/can dose\s+with these values/)).toBeVisible();
     await submit().click();
 
     await expect
       .poll(() => profiles.copy.mock.calls)
-      .toEqual([[{ profileName: "Loop", newName: "My profile", makeDefault: true }]]);
+      .toEqual([
+        [{ profileName: "Loop@@@@@1700000000000", newName: "My profile", makeDefault: true }],
+      ]);
     await expect.poll(() => oncopied.mock.calls).toEqual([["My profile"]]);
   });
 
@@ -45,7 +55,8 @@ describe("CopyProfileDialog", () => {
     await render(CopyProfileDialog, {
       ...props,
       blockedBy: {
-        profileName: "Loop",
+        profileName: "Loop@@@@@1700000000000",
+        displayName: "Loop",
         updatedRecently: true,
         lastUpdate: new Date("2026-12-10T12:00:00Z"),
       } as never,

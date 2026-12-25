@@ -67,7 +67,7 @@
       <ul class="mt-3 space-y-2">
         {#each schedules as item (item.id)}
           <li class="flex flex-wrap items-center gap-2">
-            <span class="font-medium">{item.profileName}</span>
+            <span class="font-medium">{item.displayName}</span>
             <span>
               {item.kind === RawMmolScheduleKind.TargetRange
                 ? "Target range"

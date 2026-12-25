@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Models.Requests.V4;
 
@@ -72,6 +73,6 @@ public sealed class LoopAnalysisQuery
         ExcludeExercise = ExcludeExercise,
         ExcludeIllness = ExcludeIllness,
         ExcludeOpenLoop = ExcludeOpenLoop,
-        ProfileName = ProfileName,
+        ProfileName = ProfileName is null ? null : ProfileDisplayName.Of(ProfileName),
     };
 }

@@ -20,7 +20,7 @@ public class V4BasalStatus
     [JsonPropertyName("scheduledRate")]
     public double? ScheduledRate { get; set; }
 
-    /// <summary>The profile in force. Null when there is no schedule, or the caller may not read therapy settings.</summary>
+    /// <summary>The name to show for the profile in force. Null when there is no schedule, or the caller may not read therapy settings.</summary>
     [JsonPropertyName("profileName")]
     public string? ProfileName { get; set; }
 

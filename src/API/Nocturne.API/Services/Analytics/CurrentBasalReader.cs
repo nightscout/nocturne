@@ -280,7 +280,7 @@ public sealed class CurrentBasalReader(
 
         basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, RateDigits) : null;
         basal.Rate = ScaledRounding.Round(basal.Rate, RateDigits);
-        basal.ProfileName = ProfileAt(schedule, now);
+        basal.ProfileName = ProfileAt(schedule, now) is { } profile ? ProfileDisplayName.Of(profile) : null;
         basal.HoldsUntilMills = Math.Min(
             basal.EndMills ?? long.MaxValue, NextScheduleChange(schedule, scheduled, now, holdLimit) ?? holdLimit);
         return basal;

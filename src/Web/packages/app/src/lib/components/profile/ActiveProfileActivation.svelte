@@ -57,7 +57,7 @@
 </script>
 
 {#snippet badges(activation: ProfileActivationDto)}
-  <span class="font-medium">{activation.baseProfileName}</span>
+  <span class="font-medium">{activation.displayName}</span>
   {#if activation.percentage != null && activation.percentage !== 100}
     <Badge variant="secondary">{typedPercent(activation.percentage)}</Badge>
   {/if}
@@ -153,7 +153,7 @@
         {@const id = recorded.id}
         {#if status.recordedProfileChanged}
           <p class="text-sm text-muted-foreground">
-            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps
+            {recorded.displayName} has changed since this switch was recorded. The switch keeps
             the schedules it was recorded with.
           </p>
         {/if}

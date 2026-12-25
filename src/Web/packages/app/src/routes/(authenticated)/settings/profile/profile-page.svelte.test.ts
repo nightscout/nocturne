@@ -58,6 +58,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
       origins: therapySettings.map(
         ({ profileName, source = "Entered", updatedRecently, enteredBy, sentOverBy }) => ({
           profileName,
+          displayName: profileName.split("@@@@@")[0],
           source,
           sourceName: sentOverBy ?? enteredBy,
           valuesEnteredHere: source === "Entered" || sentOverBy !== undefined,
@@ -134,6 +135,31 @@ const permissions = (scopes: string[]) => {
 
 const CHANGES = /^(Edit |Set (a|the) (carb ratio|insulin|basal|target))/;
 const copyButton = () => page.getByRole("button", { name: "Copy to my own profile" });
+
+describe("settings/profile names", () => {
+  it("shows a profile AAPS named after a switch without the suffix, and links and deletes it by its full name", async () => {
+    const full = "Base (90%)@@@@@1700000000000 (90%)";
+    therapySettings = [
+      therapy({ profileName: "Mine", isDefault: true }),
+      therapy({ profileName: full, source: "Synced" }),
+    ];
+    select(full);
+
+    await render(ProfilePage, {});
+
+    const card = page.getByRole("link", { name: /Base \(90%\)/ });
+    await expect
+      .element(card)
+      .toHaveAttribute("href", expect.stringContaining(encodeURIComponent(full)));
+    expect(document.body.textContent).toContain("Base (90%)");
+    expect(document.body.textContent).not.toContain("@@@@@");
+
+    await deleteButton().click();
+    await expect.element(page.getByText("Delete the profile “Base (90%)”?")).toBeVisible();
+    await page.getByRole("button", { name: "Delete profile" }).click();
+    await expect.poll(() => deleted).toEqual([full]);
+  });
+});
 
 describe("settings/profile editing", () => {
   it("offers every value of a hand-entered profile, and no copy", async () => {

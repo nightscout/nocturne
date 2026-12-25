@@ -16,6 +16,7 @@
     open?: boolean;
     /** The profile to copy */
     profileName: string;
+    displayName: string;
     /** The names in use, which the copy cannot have */
     profileNames: readonly string[];
     /**
@@ -26,7 +27,7 @@
     oncopied: (name: string) => void | Promise<void>;
   }
 
-  let { open = $bindable(false), profileName, profileNames, blockedBy, oncopied }: Props = $props();
+  let { open = $bindable(false), profileName, displayName, profileNames, blockedBy, oncopied }: Props = $props();
 
   const taken = $derived(new Set(profileNames.map((name) => name.toLowerCase())));
 
@@ -86,10 +87,10 @@
 >
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>Copy {profileName} to your own profile</Dialog.Title>
+      <Dialog.Title>Copy {displayName} to your own profile</Dialog.Title>
       <Dialog.Description>
-        The copy starts with the current values of {profileName}. You can change them in Nocturne.
-        {profileName} does not change.
+        The copy starts with the current values of {displayName}. You can change them in Nocturne.
+        {displayName} does not change.
       </Dialog.Description>
     </Dialog.Header>
 
@@ -113,7 +114,7 @@
           <Alert.Title>The copy does not become the default profile</Alert.Title>
           <Alert.Description>
             {#if blockedBy.lastUpdate}
-              {blockedBy.profileName} had an update on {formatLongDate(blockedBy.lastUpdate)}.
+              {blockedBy.displayName} had an update on {formatLongDate(blockedBy.lastUpdate)}.
             {/if}
             An app that sent an update in the last 30 days can still dose with its own profile.
             Nocturne must calculate with the same values as the app.

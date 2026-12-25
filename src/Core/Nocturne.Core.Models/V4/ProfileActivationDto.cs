@@ -7,6 +7,9 @@ public sealed class ProfileActivationDto
 
     public string BaseProfileName { get; set; } = string.Empty;
 
+    /// <inheritdoc cref="ProfileDisplayName.Of"/>
+    public string DisplayName => ProfileDisplayName.Of(BaseProfileName);
+
     public int Percentage { get; set; }
 
     /// <summary>The shift in hours; may be negative or fractional.</summary>

@@ -10,7 +10,8 @@ const profile = (
   share: number,
   carbRatio: number
 ): ActiveProfileSchedules => ({
-  profileName,
+  profileName: `${profileName}@@@@@1700000000000`,
+  displayName: profileName,
   share,
   carbRatio: [
     { time: "00:00", timeAsSeconds: 0, value: carbRatio },

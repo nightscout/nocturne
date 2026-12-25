@@ -25,7 +25,8 @@ import RawMmolSchedulesAlert from "./RawMmolSchedulesAlert.svelte";
 const target: RawMmolSchedule = {
   kind: RawMmolScheduleKind.TargetRange,
   id: "0199a000-0000-7000-8000-000000000001",
-  profileName: "Weekday",
+  profileName: "Weekday@@@@@1700000000000",
+  displayName: "Weekday",
   reason: RawMmolReason.TargetInMmolBand,
   canDismiss: false,
   entries: [{ time: "00:00", low: 5, high: 5.5 }],
@@ -34,7 +35,8 @@ const target: RawMmolSchedule = {
 const isf: RawMmolSchedule = {
   kind: RawMmolScheduleKind.Sensitivity,
   id: "0199a000-0000-7000-8000-000000000002",
-  profileName: "Weekend",
+  profileName: "Weekend@@@@@1700000000000",
+  displayName: "Weekend",
   reason: RawMmolReason.IsfMayBeMmol,
   canDismiss: true,
   entries: [{ time: "00:00", value: 3.5 }],
@@ -52,9 +54,9 @@ describe("RawMmolSchedulesAlert", () => {
   it("lists each schedule with its profile name, stored values and an edit button", async () => {
     await render(RawMmolSchedulesAlert, {});
 
-    await expect.element(page.getByText("Weekday")).toBeVisible();
+    await expect.element(page.getByText("Weekday", { exact: true })).toBeVisible();
     await expect.element(page.getByText("00:00 5-5.5")).toBeVisible();
-    await expect.element(page.getByText("Weekend")).toBeVisible();
+    await expect.element(page.getByText("Weekend", { exact: true })).toBeVisible();
     await expect.element(page.getByText("00:00 3.5")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Edit values" }).nth(1)).toBeVisible();
   });
@@ -63,7 +65,7 @@ describe("RawMmolSchedulesAlert", () => {
     schedules = [target];
     await render(RawMmolSchedulesAlert, {});
 
-    await expect.element(page.getByText("Weekday")).toBeVisible();
+    await expect.element(page.getByText("Weekday", { exact: true })).toBeVisible();
     await expect.element(dismissButton()).not.toBeInTheDocument();
   });
 

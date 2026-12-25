@@ -313,13 +313,14 @@ public class TherapySetupServiceTests : IDisposable
     {
         await Decomposer().DecomposeBatchAsync([TwoStores("5f0000000000000000000001", "Default")], WriteOrigin.Live);
         await ProfileActivationTestDeps.Repository(_factory).CreateAsync(
-            new ProfileActivation { BaseProfileName = "Alpha", StartTimestamp = DateTime.UtcNow.AddHours(-1) },
+            new ProfileActivation { BaseProfileName = "Alpha@@@@@1700000000000", StartTimestamp = DateTime.UtcNow.AddHours(-1) },
             WriteOrigin.Live);
 
         var review = await Service().GetReviewAsync(CancellationToken.None);
 
         review.Settings!.ProfileName.Should().Be("Default");
-        review.ProfileInUse.Should().Be("Alpha");
+        review.DisplayName.Should().Be("Default");
+        review.ProfileInUse.Should().Be("Alpha", "the name AAPS gave the switch is not shown");
     }
 
     [Fact]

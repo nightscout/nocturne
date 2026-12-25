@@ -36,7 +36,8 @@ import RawMmolScheduleEditDialog from "./RawMmolScheduleEditDialog.svelte";
 const isf: RawMmolSchedule = {
   kind: RawMmolScheduleKind.Sensitivity,
   id: "s1",
-  profileName: "Weekend",
+  profileName: "Weekend@@@@@1700000000000",
+  displayName: "Weekend",
   reason: RawMmolReason.IsfMayBeMmol,
   canDismiss: true,
   entries: [{ time: "00:00", value: 3.5 }],
@@ -45,7 +46,8 @@ const isf: RawMmolSchedule = {
 const target: RawMmolSchedule = {
   kind: RawMmolScheduleKind.TargetRange,
   id: "t1",
-  profileName: "Weekday",
+  profileName: "Weekday@@@@@1700000000000",
+  displayName: "Weekday",
   reason: RawMmolReason.TargetInMmolBand,
   canDismiss: false,
   entries: [{ time: "00:00", low: 5, high: 5.5 }],
@@ -66,6 +68,9 @@ describe("RawMmolScheduleEditDialog", () => {
   it("shows the stored values in the stored unit for a mmol display tenant", async () => {
     await render(RawMmolScheduleEditDialog, { item: isf, open: true });
 
+    await expect
+      .element(page.getByRole("heading", { name: "Correct the values of Weekend", exact: true }))
+      .toBeVisible();
     await expect.element(page.getByText("mg/dL/U").first()).toBeVisible();
     await expect.element(page.getByRole("spinbutton").first()).toHaveValue(3.5);
     await expect.element(page.getByRole("spinbutton").nth(1)).toHaveValue(2.7);

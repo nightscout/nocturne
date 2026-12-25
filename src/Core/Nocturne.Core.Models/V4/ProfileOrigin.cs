@@ -15,6 +15,9 @@ public sealed record ProfileOrigin
 
     public required string ProfileName { get; init; }
 
+    /// <inheritdoc cref="ProfileDisplayName.Of"/>
+    public string DisplayName => ProfileDisplayName.Of(ProfileName);
+
     /// <summary><see cref="TherapySource.None"/> only for a name no settings row is stored under.</summary>
     public required TherapySource Source { get; init; }
 

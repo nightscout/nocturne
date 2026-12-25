@@ -44,6 +44,7 @@ public class LoopAnalysisServiceReadTests
     private readonly List<StateSpan> _pumpModeSpans = [];
     private readonly List<StateSpan> _loopSuspensions = [];
     private readonly List<long> _timelineStarts = [];
+    private readonly List<ProfileSpan> _profileSpans = [];
     private readonly Mock<ISleepSessionRepository> _sleep = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IStatisticsService> _statistics = new();
@@ -82,7 +83,7 @@ public class LoopAnalysisServiceReadTests
         var profiles = new Mock<IActiveProfileResolver>();
         profiles
             .Setup(r => r.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync(() => [.. _profileSpans]);
         _spans
             .Setup(r => r.GetByCategories(
                 It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -444,6 +445,32 @@ public class LoopAnalysisServiceReadTests
 
         report.Primary.Predictions.Should().Be(counted,
             "a pump mode of Manual or Off is open loop, and any other is not, whatever case it is stored in");
+    }
+
+    [Theory]
+    [InlineData("Base", 2)]
+    [InlineData("Weekend", 1)]
+    [InlineData(null, 3)]
+    public async Task AProfileFilter_CoversEverySwitchShownByThatName(string? filtered, int counted)
+    {
+        var middle = From.AddHours(10);
+        _profileSpans.Add(new ProfileSpan("Base@@@@@1700000000000", From.ToMills(), middle.ToMills(), null));
+        _profileSpans.Add(new ProfileSpan("Base@@@@@1700000000000@@@@@1700000900000", middle.ToMills(), middle.AddHours(2).ToMills(), null));
+        _profileSpans.Add(new ProfileSpan("Weekend", middle.AddHours(2).ToMills(), null, null));
+        _snapshots
+            .Setup(r => r.GetPredictionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. new[] { -1, 1, 3 }.Select(h => new ApsPredictionPoint(
+                middle.AddHours(h), "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null))]);
+        var filter = new LoopAnalysisFilter
+        {
+            From = From, To = To, Now = To.AddDays(1), ReadProfileNames = true, Masks = new LoopAnalysisMasks { ProfileName = filtered },
+        };
+
+        var report = await Service().GetPredictionAccuracyAsync(filter, Utc);
+
+        report.Primary.Predictions.Should().Be(counted);
+        report.ProfileNames.Should().Equal("Base", "Weekend");
+        (await Service().GetProfileNamesAsync(filter)).Should().Equal("Base", "Weekend");
     }
 
     /// <summary>

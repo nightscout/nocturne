@@ -163,6 +163,10 @@
   function getOrigin(data: Summary, profileName: string | null): ProfileOrigin | undefined {
     return (data?.origins ?? []).find((origin) => origin.profileName === profileName);
   }
+
+  function shownName(data: Summary, profileName: string): string {
+    return getOrigin(data, profileName)?.displayName ?? profileName;
+  }
 </script>
 
 {#snippet carbsHr(value: number | null | undefined)}
@@ -308,7 +312,7 @@
                   <div class="flex-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                       <span class="font-medium truncate">
-                        {profileName}
+                        {shownName(data, profileName)}
                       </span>
                       {#if isDefault}
                         <Badge variant="success">Default</Badge>
@@ -433,7 +437,7 @@
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <CardTitle class="flex flex-wrap items-center gap-2">
-                  {selectedProfileName}
+                  {shownName(data, selectedProfileName)}
                   {#if isDefault}
                     <Badge variant="success">Default</Badge>
                   {/if}
@@ -525,7 +529,7 @@
         <ConfirmDialog
           open={confirmingDelete}
           onOpenChange={(open) => (confirmingDelete = open)}
-          title="Delete the profile “{selectedProfileName}”?"
+          title="Delete the profile “{shownName(data, selectedProfileName)}”?"
           confirmLabel="Delete profile"
           destructive
           busy={deleting}
@@ -579,6 +583,7 @@
         <CopyProfileDialog
           bind:open={copyDialogOpen}
           profileName={selectedProfileName}
+          displayName={shownName(data, selectedProfileName)}
           {profileNames}
           blockedBy={[origin, defaultOrigin].find((o) => o?.updatedRecently)}
           oncopied={(name) =>
@@ -620,4 +625,8 @@
   </div>
 {/if}
 
-<ProfileSwitchDialog bind:open={switchDialogOpen} profileName={switchProfileName} />
+<ProfileSwitchDialog
+  bind:open={switchDialogOpen}
+  profileName={switchProfileName}
+  displayName={shownName(data, switchProfileName)}
+/>

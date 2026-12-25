@@ -21,7 +21,7 @@ import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 import { words } from "#lib/test-utils/words.js";
 
 async function open_dialog() {
-  await renderDialog(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys" } });
+  await renderDialog(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys@@@@@1700000000000", displayName: "Rhys" } });
 }
 
 const percentageRule = CreateProfileActivationRequestSchema.shape.percentage.unwrap();
@@ -81,13 +81,16 @@ describe("ProfileSwitchDialog", () => {
   it("records a permanent switch at 100% with no shift by default", async () => {
     await open_dialog();
 
+    await expect
+      .element(page.getByRole("heading", { name: "Switch to Rhys", exact: true }))
+      .toBeVisible();
     await record().click();
 
     await expect
       .poll(() => create_args)
       .toEqual([
         {
-          baseProfileName: "Rhys",
+          baseProfileName: "Rhys@@@@@1700000000000",
           percentage: 100,
           timeshiftHours: 0,
           durationMinutes: null,
@@ -111,7 +114,7 @@ describe("ProfileSwitchDialog", () => {
       .poll(() => create_args)
       .toEqual([
         {
-          baseProfileName: "Rhys",
+          baseProfileName: "Rhys@@@@@1700000000000",
           percentage: 110,
           timeshiftHours: -2,
           durationMinutes: 180,

@@ -29,10 +29,9 @@
     return profiles.current?.therapySettings?.find((ts) => ts.profileName === name);
   });
   const profileName = $derived(defaultProfile?.profileName ?? undefined);
+  const origin = $derived(profiles.current?.origins?.find((o) => o.profileName === profileName));
   /** The profile was not entered here, so its target range does not change here. */
-  const readOnly = $derived(
-    profiles.current?.origins?.find((o) => o.profileName === profileName)?.isEditable !== true
-  );
+  const readOnly = $derived(origin?.isEditable !== true);
 
   const setting = getTargetGroup();
   const group = $derived(setting.current?.group ?? setting.current?.default);
@@ -147,7 +146,7 @@
           </Button>
           <p class="basis-full text-xs text-muted-foreground">
             {#if readOnly}
-              Your default profile, “{profileName}”, was not entered in Nocturne, so its target
+              Your default profile, “{origin?.displayName ?? profileName}”, was not entered in Nocturne, so its target
               range cannot change here. Change it in the app that manages the profile, or
               <a
                 class="underline underline-offset-2"
@@ -156,7 +155,7 @@
                 copy the profile
               </a>.
             {:else}
-              This range becomes the target range of your default profile, “{profileName}”, from
+              This range becomes the target range of your default profile, “{origin?.displayName ?? profileName}”, from
               now. An app that imports its settings from Nocturne can dose with it.
             {/if}
           </p>

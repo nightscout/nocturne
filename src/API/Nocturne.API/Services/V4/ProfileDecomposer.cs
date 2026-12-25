@@ -318,7 +318,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     internal static bool CarriesWritableStore(Profile profile) =>
         profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store));
 
-    private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
+    private static readonly Regex ProfileSwitchStoreName = new($"{V4Models.ProfileDisplayName.SwitchMarker}[0-9]+$", RegexOptions.Compiled);
 
     /// <summary>
     /// The ids of the documents of <paramref name="profiles"/> that no live row in <paramref name="stored"/> holds and

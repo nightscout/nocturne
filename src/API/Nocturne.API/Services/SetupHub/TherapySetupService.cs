@@ -79,7 +79,7 @@ public class TherapySetupService(
             lastUpdated,
             confirmedId == settings.Id,
             RevisionOf(settings, basal, carbRatio, sensitivity, targetRange),
-            string.Equals(inUse, name, StringComparison.Ordinal) ? null : inUse,
+            string.Equals(inUse, name, StringComparison.Ordinal) ? null : ProfileDisplayName.Of(inUse),
             settings, basal, carbRatio, sensitivity, targetRange,
             TherapyUnitPlausibility.Rules);
     }

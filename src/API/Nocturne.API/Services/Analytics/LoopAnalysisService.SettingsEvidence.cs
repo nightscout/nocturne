@@ -2,6 +2,7 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Analytics;
 
@@ -58,7 +59,7 @@ internal sealed partial class LoopAnalysisService
         var spans = new List<ProfileSpan>();
         foreach (var window in windows)
             spans.AddRange(await activeProfileResolver.GetProfileSpansForRangeAsync(window.From, window.To, ct));
-        return [.. spans.OrderBy(p => p.StartMills).Select(p => p.ProfileName).Distinct(StringComparer.Ordinal)];
+        return [.. spans.OrderBy(p => p.StartMills).Select(p => ProfileDisplayName.Of(p.ProfileName)).Distinct(StringComparer.Ordinal)];
     }
 
     private sealed record SettingsEvidenceLoaded(SettingsEvidenceInputs Inputs, Common Common) : ILoaded
