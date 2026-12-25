@@ -75,15 +75,6 @@ public class OrefGlucoseTests
     }
 
     [Fact]
-    public void AnErrorCode_IsNeitherKeptNorComparedWith_AndDoesNotHideTheReadingBesideIt()
-    {
-        var kept = OrefGlucose.EveryFiveMinutes([At(0, 100), At(5, 10), At(6, 112), At(10, 120)]);
-
-        kept.Select(r => r.Sgv).Should().Equal(100, 112, 120);
-        Status([At(0, 100), At(5, 38)]).Should().BeNull();
-    }
-
-    [Fact]
     public void TheReadingsNearestToFiveMinutesApart_AreKept()
     {
         double[] minutesAgo = [0, 1, 2.4, 4, 5.5, 7, 9, 10.6, 30, 33, 35.2];

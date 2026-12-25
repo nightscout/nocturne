@@ -1,5 +1,7 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Core.Oref.Models;
+using GlucoseStatus = Nocturne.Core.Oref.Models.GlucoseStatus;
 
 namespace Nocturne.API.Services.Glucose;
 
@@ -13,7 +15,7 @@ namespace Nocturne.API.Services.Glucose;
 /// </remarks>
 internal static class OrefGlucose
 {
-    /// <summary>The lowest value oref reads as a measurement; what is below it is a sensor's error code.</summary>
+    /// <summary>The lowest value oref reads as a measurement (<see cref="IsMeasurement"/>).</summary>
     private const double LowestReading = 39;
 
     /// <summary>The floor of oref's forecast curves, in mg/dL.</summary>
@@ -32,6 +34,15 @@ internal static class OrefGlucose
     internal static readonly TimeSpan StatusWindow = TimeSpan.FromMinutes(45);
 
     /// <summary>
+    /// Whether <paramref name="reading"/> says what the glucose is. A value below <see cref="LowestReading"/> is a
+    /// sensor's error code, unless it is above 0 and the source marked it as the stand-in of a LOW (<see cref="SensorRangeSide"/>).
+    /// </summary>
+    public static bool IsMeasurement(Entry reading) =>
+        reading.GlucoseMgdl() is var glucose
+        && (glucose >= LowestReading
+            || (glucose > 0 && SensorGlucoseWireFields.ParseRangeSide(reading.OutsideSensorRange) is SensorRangeSide.Below));
+
+    /// <summary>
     /// The newest of <paramref name="readings"/> and the older ones nearest to five minutes apart, newest
     /// first, so a sensor that reads each minute gives oref what a five-minute sensor would.
     /// </summary>
@@ -46,9 +57,6 @@ internal static class OrefGlucose
         for (var i = 1; i < sorted.Count; i++)
         {
             var reading = sorted[i];
-            if (reading.Sgv < LowestReading)
-                continue;
-
             if (nearest is not null && OffSpacing(kept[^1], nearest) <= OffSpacing(kept[^1], reading))
             {
                 kept.Add(nearest);
@@ -77,7 +85,6 @@ internal static class OrefGlucose
         var newest = readings[0];
         var changes = readings
             .Skip(1)
-            .Where(r => r.Sgv >= LowestReading)
             .Select(r => (Minutes: MinutesBetween(newest, r), Fall: newest.Sgv - r.Sgv))
             .Where(c => c.Minutes >= SameMinutes)
             .Select(c => (c.Minutes, PerFive: c.Fall / c.Minutes * SpacingMinutes))

@@ -635,7 +635,10 @@ outage once the signal is lost (Kleene `or`, §2.4), and opens.
 them when it evaluates and gives each an offset from the forecast's own start, and the context
 carries no anchor for them, so the reading's age says nothing about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
-its recency limit, and its own forecast runs from the newest readings it has.
+its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
+newest reading that measured glucose, so an error code or a reading marked invalid after it does not
+stop it. It gives none when that reading arrived more than 12 minutes ago or was measured more than
+30 minutes ago, whatever `glucose_freshness_minutes` the rule has.
 
 Under `hold` (§6.4) a rule with a stale fact opens nothing, an excursion open when the reading
 went stale stays open and does not enter hysteresis, a `sustained` timer over a stale leaf is
@@ -2876,6 +2879,11 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
   instant its `for_minutes` is met, with the facts of the last tick. With 24 hours, or a time that ends
   before the next tick, an open exercise or connection problem is still active there, so replay shows an
   opening that the backend, which reads the span again, never makes (§3).
+- **The server's own forecast.** At a tick it reads the readings dated by the tick, among them any
+  stored after it, and ages one stored after the tick from its own time. So where a source delivers
+  late, replay can forecast from a reading live did not have yet, or have no forecast for some
+  minutes where live had one, and through an outage that a catch-up filled later it shows
+  forecasts live did not make.
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,
   among them any stored after the reading's arrival; live derives it from those stored by then.
   This moves `rate_of_change` and `trend` only where uploads interleave out of order.

@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Oref;
 using Nocturne.Infrastructure.Data;
 using OrefModels = Nocturne.Core.Oref.Models;
@@ -35,16 +36,16 @@ public class PredictionService : IPredictionService
     private const int LeastReadingsForCob = 5;
 
     /// <summary>
-    /// How old the newest reading may be for COB to be known: oref counts nothing as absorbed after it. Some
-    /// sources deliver a reading 20 minutes late.
+    /// How long ago the newest reading may have been measured. Longer than <see cref="MaxSinceArrival"/>, since some
+    /// sources deliver a reading 20 minutes late; a limit all the same, so that an import of old readings gives no forecast.
     /// </summary>
-    private static readonly TimeSpan CobReadingAge = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan MaxSinceMeasured = TimeSpan.FromMinutes(30);
+
+    /// <summary>How long ago the newest reading may have arrived: the alert engine's default glucose freshness.</summary>
+    private static readonly TimeSpan MaxSinceArrival = AlertRuleGlucoseFreshness.Default;
 
     /// <summary>The minutes to the peak of oref's ultra-rapid curve.</summary>
     private const int UltraRapidPeak = 55;
-
-    /// <summary>How many of the latest readings are searched for the newest one with a value.</summary>
-    private const int LatestReadings = 10;
 
     /// <summary>Above a reading each minute for <see cref="OrefCarbWindow"/> and <see cref="OrefGlucose.StatusWindow"/>.</summary>
     private const int MaxReadings = 1000;
@@ -107,19 +108,11 @@ public class PredictionService : IPredictionService
             throw new NoForecastToGiveException("The oref library is not available");
         }
 
-        // The upper bound is the anchor, so an as-of replay sees only readings the user would have had at that moment.
-        var latest = (await _entries.QueryEntriesAsync(
-            new EntryQuery { Type = "sgv", Count = LatestReadings, ToMills = nowMills }, cancellationToken)).ToList();
-
-        if (latest.Count == 0)
-        {
-            throw new NoForecastToGiveException("No glucose readings available for predictions");
-        }
-
-        if (latest.Where(e => e.GlucoseMgdl() > 0).Select(e => (long?)e.Mills).Max() is not { } newestMills)
-        {
-            throw new NoForecastToGiveException("No valid glucose readings available");
-        }
+        var newest = (await ReadGlucoseAsync(nowMills - (long)MaxSinceMeasured.TotalMilliseconds, nowMills, cancellationToken))
+            .MaxBy(e => e.Mills)
+            ?? throw new NoForecastToGiveException("No glucose was measured recently enough for a forecast");
+        if (nowMills - ArrivedAt(newest, asOf) > (long)MaxSinceArrival.TotalMilliseconds)
+            throw new NoForecastToGiveException("No new glucose arrived recently enough for a forecast");
 
         // Fetch treatments in the 24h window ending at the anchor. 24h matches what
         // SensorContextEnricher uses; oref discards entries beyond the insulin/carb tails
@@ -133,20 +126,12 @@ public class PredictionService : IPredictionService
         var oldestNeeded = treatments
             .Where(t => CarbsCount(t.Carbs, t.Mills, nowMills))
             .Select(t => t.Mills)
-            .Append(newestMills)
+            .Append(newest.Mills)
             .Min();
-        var glucoseEntries = await _entries.QueryEntriesAsync(
-            new EntryQuery
-            {
-                Type = "sgv",
-                Count = MaxReadings,
-                FromMills = oldestNeeded - (long)OrefGlucose.StatusWindow.TotalMilliseconds,
-                ToMills = nowMills,
-            },
-            cancellationToken);
+        var glucoseEntries = await ReadGlucoseAsync(
+            oldestNeeded - (long)OrefGlucose.StatusWindow.TotalMilliseconds, nowMills, cancellationToken);
 
         var orefGlucose = OrefGlucose.EveryFiveMinutes(glucoseEntries
-            .Where(e => e.GlucoseMgdl() > 0)
             .Select(e => new OrefModels.GlucoseReading
             {
                 Sgv = e.GlucoseMgdl(),
@@ -230,6 +215,25 @@ public class PredictionService : IPredictionService
         };
     }
 
+    /// <summary>
+    /// The readings of a span that measured glucose. The upper bound is the anchor, so an as-of replay sees only
+    /// readings dated by then.
+    /// </summary>
+    private async Task<List<Entry>> ReadGlucoseAsync(long fromMills, long nowMills, CancellationToken ct) =>
+        (await _entries.QueryEntriesAsync(
+            new EntryQuery { Type = "sgv", Count = MaxReadings, FromMills = fromMills, ToMills = nowMills }, ct))
+        .Where(OrefGlucose.IsMeasurement)
+        .ToList();
+
+    /// <summary>
+    /// When the server stored <paramref name="reading"/>. As of a time before that, its own time: replay ages imported
+    /// history from there (docs/alerts/engine-semantics.md §8).
+    /// </summary>
+    private static long ArrivedAt(Entry reading, DateTimeOffset? asOf) =>
+        reading.SrvCreated is { } stored && (asOf is not { } at || stored <= at.ToUnixTimeMilliseconds())
+            ? stored
+            : reading.Mills;
+
     private static bool CarbsCount(double? carbs, long mills, long nowMills) =>
         carbs >= OrefLeastCarbs && mills >= nowMills - (long)OrefCarbWindow.TotalMilliseconds;
 
@@ -253,7 +257,7 @@ public class PredictionService : IPredictionService
             .ToList();
         if (meals.Count == 0)
             return 0;
-        if (readings.Count < LeastReadingsForCob || nowMills - readings[0].Date > (long)CobReadingAge.TotalMilliseconds)
+        if (readings.Count < LeastReadingsForCob)
             return null;
 
         var insulin = treatments.Where(t => t.Insulin is not null)
