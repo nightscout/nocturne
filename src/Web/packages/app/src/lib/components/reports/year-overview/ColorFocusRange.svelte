@@ -217,9 +217,9 @@
    * The controls under the bar in the order they sit on it: a boundary the color range no longer
    * reaches lies beyond that end's control.
    */
-  const rowItems = $derived.by(() => {
-    type Item = { kind: "low" | "high" | "add" | "swap" | "boundary"; index: number };
-    const placed: { at: number; rank: number; item: Item }[] = [
+  type RowItem = { kind: "low" | "high" | "add" | "swap" | "boundary"; index: number };
+  const sortedItems = $derived.by((): RowItem[] => {
+    const placed: { at: number; rank: number; item: RowItem }[] = [
       { at: scale.domain[0], rank: 1, item: { kind: "low", index: -1 } },
       { at: scale.domain[1], rank: 1, item: { kind: "high", index: -1 } },
       ...scale.boundaries.map((b, index) => ({
@@ -239,6 +239,23 @@
     return placed.sort((a, b) => a.at - b.at || a.rank - b.rank).map(({ item }) => item);
   });
 
+  // Each keystroke is applied at once, and moving an element in the document takes its focus, so the
+  // order holds until the focus leaves the row.
+  let heldItems = $state.raw<RowItem[] | null>(null);
+  const rowItems = $derived(heldItems?.length === sortedItems.length ? heldItems : sortedItems);
+
+  function releaseRow(event: FocusEvent & { currentTarget: HTMLElement }) {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
+      return;
+    heldItems = null;
+  }
+
+  function addBoundary() {
+    if (!added) return;
+    heldItems = null;
+    onBoundariesChange(added);
+  }
+
   function colorBoundary(index: number, color: string) {
     onBoundariesChange(scale.boundaries.map((b, i) => (i === index ? { ...b, color } : b)));
   }
@@ -250,6 +267,7 @@
   }
 
   function removeBoundary(index: number) {
+    heldItems = null;
     const next = scale.boundaries.filter((_, i) => i !== index);
     onBoundariesChange(next.length ? next : null);
   }
@@ -264,7 +282,7 @@
     size="xs"
     title="Add a color boundary here"
     disabled={!editable || !added}
-    onclick={() => added && onBoundariesChange(added)}
+    onclick={addBoundary}
   >
     <Plus />
     Color boundary
@@ -442,7 +460,7 @@
                       : `${metricLabel} high color position`
                   }
                   aria-valuetext={`${formatted(thumb.value)}${tail}`}
-                  class="pointer-events-auto relative z-20 block size-5 cursor-ew-resize rounded-full border-2 border-foreground bg-(--pin) shadow-md before:absolute before:inset-y-0 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
+                  class="pointer-events-auto relative z-20 block size-5 cursor-ew-resize rounded-full border-2 border-foreground bg-(--pin) shadow-md before:absolute before:-inset-y-1 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
                   style="--pin: {end === 'low' ? lowColor : highColor}"
                   data-testid={`color-range-${end}-handle`}
                 />
@@ -452,7 +470,7 @@
                   index={thumb.index}
                   aria-label={`${metricLabel} color boundary ${thumb.index - 1}`}
                   aria-valuetext={`${formatted(thumb.value)}${tail}`}
-                  class="pointer-events-auto relative z-30 block size-4 transform-[translateY(24px)] cursor-pointer rounded-full border-2 border-foreground bg-(--pin) shadow-sm before:absolute before:inset-y-0 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
+                  class="pointer-events-auto relative z-30 block size-4 transform-[translateY(24px)] cursor-pointer rounded-full border-2 border-foreground bg-(--pin) shadow-sm before:absolute before:top-0 before:-bottom-4 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
                   style="--pin: {boundaryColor(boundary)}"
                 />
               {/if}
@@ -461,7 +479,11 @@
         </Slider.Root>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 tabular-nums">
+      <div
+        class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 tabular-nums"
+        onfocusin={() => (heldItems ??= sortedItems)}
+        onfocusout={releaseRow}
+      >
         {#each
           rowItems as item (item.kind === "boundary"
             ? `b${scale.boundaries[item.index].position}`

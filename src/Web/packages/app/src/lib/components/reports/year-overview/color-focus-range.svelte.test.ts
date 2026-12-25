@@ -486,6 +486,49 @@ describe("year overview color focus", () => {
     await expect.element(selected("window")).toMatchTextContent(/^\[70,100\]$/);
   });
 
+  it("keeps the focus while a value typed key by key passes other controls, then sorts the row", async () => {
+    await render(Harness, {
+      glucose: true,
+      units: "mmol",
+      metricLabel: "Avg Glucose",
+      initialBoundaries: [{ value: 144, position: 0.3 }],
+    });
+    const input = elementOf(boundaryInput(1, "Avg Glucose"), HTMLInputElement);
+    const addFollows = () =>
+      Boolean(
+        input.compareDocumentPosition(addBoundary().element()) & Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    expect(addFollows()).toBe(true);
+    input.focus();
+    input.select();
+    await userEvent.keyboard("11.5");
+    expect(document.activeElement).toBe(input);
+    await expect.element(boundaryInput(1, "Avg Glucose")).toHaveValue(11.5);
+    expect(JSON.parse(selected("boundaries").element().textContent!)[0].value).toBeCloseTo(207, 0);
+    expect(addFollows()).toBe(true);
+
+    input.blur();
+    await expect.poll(addFollows).toBe(false);
+  });
+
+  it("keeps the focus on the next control of the row when the order changed", async () => {
+    await render(Harness, {
+      observedMax: 300,
+      initialBoundaries: [{ value: 10, position: 0.3 }],
+    });
+    const low = elementOf(rangeInput("low"), HTMLInputElement);
+    low.focus();
+    low.select();
+    await userEvent.keyboard("150");
+    await expect.element(selected("range")).toMatchTextContent("[150,300]");
+    expect(document.activeElement).toBe(low);
+    await userEvent.keyboard("{Tab}");
+    const next = document.activeElement;
+    expect(low.closest(".flex-wrap")?.contains(next)).toBe(true);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement).toBe(next);
+  });
+
   it("clears chosen colors on reset", async () => {
     await render(Harness);
     pick("TDD low end color", "#123456");
