@@ -18,7 +18,8 @@ export const inputVariants = tv({
       // A heading edited in place, with the title variant, e.g. a custom report's title.
       heading: "h-10 pointer-coarse:h-11 px-3 text-lg font-semibold md:text-lg",
       // A page's h1 edited in place, with the title variant, e.g. a team's name.
-      "page-title": "-mx-2 h-10 pointer-coarse:h-11 px-2 text-2xl font-bold tracking-tight md:text-2xl",
+      "page-title":
+        "-mx-2 h-10 pointer-coarse:h-11 px-2 text-2xl font-bold tracking-tight md:text-2xl",
     },
     variant: {
       default: "",

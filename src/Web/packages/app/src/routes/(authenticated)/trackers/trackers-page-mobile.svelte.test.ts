@@ -227,6 +227,9 @@ describe("trackers on a phone", () => {
         expect(box.right, button.textContent ?? "").toBeLessThanOrEqual(PHONE);
         expect(box.height, button.textContent ?? "").toBeGreaterThanOrEqual(44);
         expect(box.width, button.textContent ?? "").toBeGreaterThanOrEqual(44);
+        expect(button.scrollWidth, button.textContent ?? "").toBeLessThanOrEqual(
+          button.clientWidth
+        );
       }
     }
   );

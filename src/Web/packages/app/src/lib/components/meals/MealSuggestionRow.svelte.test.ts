@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { emulateTouch, isBelow } from "#lib/test-stubs/touch-device.js";
 import MealSuggestionRow from "./MealSuggestionRow.svelte";
 import type { SuggestedMealMatch } from "#lib/api/index.js";
 
@@ -144,5 +145,31 @@ describe("MealSuggestionRow", () => {
     });
 
     await expect.element(page.getByText(/0% match/)).toBeVisible();
+  });
+});
+
+describe("on a phone", () => {
+  const original = [window.innerWidth, window.innerHeight] as const;
+
+  beforeEach(async () => {
+    await emulateTouch(true);
+    await page.viewport(360, 800);
+  });
+  afterEach(async () => {
+    await emulateTouch(false);
+    await page.viewport(...original);
+  });
+
+  it("puts the answers below the name of the food", async () => {
+    await render(MealSuggestionRow, {
+      suggestion: make_suggestion(),
+      onAccept: () => {},
+      onDismiss: () => {},
+      onReview: () => {},
+    });
+
+    const name = page.getByText(make_suggestion().foodName!, { exact: true }).element();
+    for (const answer of ["Dismiss", "Review", "Accept"])
+      expect(isBelow(page.getByRole("button", { name: answer }).element(), name)).toBe(true);
   });
 });

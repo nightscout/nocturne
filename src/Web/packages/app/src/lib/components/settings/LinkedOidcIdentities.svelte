@@ -250,7 +250,7 @@
             <Button
               type="button"
               variant="ghost-destructive"
-              size="sm"
+              size="icon-sm"
               class="shrink-0"
               aria-label={`Remove ${methodName(identity)}`}
               disabled={!canRemove || identity.keptForOwnerSignIn || isRemoving === identity.id}

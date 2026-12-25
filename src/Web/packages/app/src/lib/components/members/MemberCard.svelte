@@ -391,7 +391,7 @@
               <Button
                 {...props}
                 variant="outline-destructive"
-                size="sm"
+                size="icon-sm"
                 aria-label="Remove member"
                 aria-describedby={showsAboveReason ? aboveReasonId : undefined}
                 disabled={isSaving || showsAboveReason}

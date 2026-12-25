@@ -63,7 +63,7 @@ describe("the size of controls", () => {
     await render(TouchSizeHarness);
 
     expect(heights()).toEqual(expected(1));
-    for (const id of ["button default", "button sm", "button icon", "button icon-sm", "toggle sm"])
+    for (const id of ["button icon", "button icon-sm", "toggle default", "toggle sm"])
       expect(box(id).width, id).toBeGreaterThanOrEqual(44);
   });
 

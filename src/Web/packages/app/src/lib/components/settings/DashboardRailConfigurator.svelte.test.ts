@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { emulateTouch, isBelow } from "#lib/test-stubs/touch-device.js";
 import {
   LegacyConsumableKind,
   RailItemId,
@@ -149,5 +150,31 @@ describe("DashboardRailConfigurator", () => {
 
     await expect.element(list()).toBeVisible();
     expect(page.getByTestId("hidden-legacy-fallbacks").elements()).toHaveLength(0);
+  });
+});
+
+describe("on a phone", () => {
+  const original = [window.innerWidth, window.innerHeight] as const;
+
+  beforeEach(async () => {
+    await emulateTouch(true);
+    await page.viewport(360, 800);
+  });
+  afterEach(async () => {
+    await emulateTouch(false);
+    await page.viewport(...original);
+  });
+
+  it("keeps the name of a pill on one line, with its controls below it", async () => {
+    await setup({});
+    const name = list().getByText("Insulin on board (IOB)").element();
+
+    expect(name.getBoundingClientRect().height).toBeLessThanOrEqual(20);
+    for (const control of [
+      page.getByRole("button", { name: "Move Insulin on board (IOB) up" }),
+      page.getByRole("button", { name: "Move Insulin on board (IOB) down" }),
+      page.getByRole("switch", { name: "Show Insulin on board (IOB)" }),
+    ])
+      expect(isBelow(control.element(), name)).toBe(true);
   });
 });

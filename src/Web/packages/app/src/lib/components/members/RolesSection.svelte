@@ -302,7 +302,7 @@
             {#if !role.isSystem}
               <Button
                 variant="outline-destructive"
-                size="sm"
+                size="icon-sm"
                 aria-label="Delete role"
                 disabled={role.heldByTeam || role.aboveCaller}
                 aria-describedby={

@@ -49,7 +49,7 @@
       <div class="flex items-center gap-2">
         <Button
           variant="outline"
-          size="sm"
+          size="icon-sm"
           onclick={() => table.setPageIndex(0)}
           disabled={!table.getCanPreviousPage()}
         >
@@ -57,7 +57,7 @@
         </Button>
         <Button
           variant="outline"
-          size="sm"
+          size="icon-sm"
           onclick={() => table.previousPage()}
           disabled={!table.getCanPreviousPage()}
         >
@@ -65,7 +65,7 @@
         </Button>
         <Button
           variant="outline"
-          size="sm"
+          size="icon-sm"
           onclick={() => table.nextPage()}
           disabled={!table.getCanNextPage()}
         >
@@ -73,7 +73,7 @@
         </Button>
         <Button
           variant="outline"
-          size="sm"
+          size="icon-sm"
           onclick={() => table.setPageIndex(table.getPageCount() - 1)}
           disabled={!table.getCanNextPage()}
         >

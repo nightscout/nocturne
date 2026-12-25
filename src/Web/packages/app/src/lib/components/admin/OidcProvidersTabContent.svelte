@@ -111,7 +111,7 @@
                 <div class="ml-auto flex shrink-0 items-center gap-1">
                   <Button
                     variant="ghost"
-                    size="sm"
+                    size="icon-sm"
                     onclick={() => onToggle(provider)}
                     title={provider.isEnabled ? "Disable" : "Enable"}
                   >
@@ -121,12 +121,17 @@
                       <ToggleLeft class="h-4 w-4" />
                     {/if}
                   </Button>
-                  <Button variant="ghost" size="sm" onclick={() => onEdit(provider)} title="Edit">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onclick={() => onEdit(provider)}
+                    title="Edit"
+                  >
                     <Pencil class="h-4 w-4" />
                   </Button>
                   <Button
                     variant="ghost"
-                    size="sm"
+                    size="icon-sm"
                     onclick={() => onDelete(provider)}
                     title="Delete"
                   >

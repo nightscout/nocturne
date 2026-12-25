@@ -103,7 +103,7 @@
   <!-- Identity + condition summary chip -->
   <div class="min-w-0 flex-1">
     <div class="flex items-center gap-2">
-      <Button variant="link" size="inline" class="min-w-0" onclick={onOpen}>
+      <Button variant="link" size="inline" class="min-w-0 shrink" onclick={onOpen}>
         <span class="truncate">{rule.name ?? unnamedLabel()}</span>
       </Button>
       {#if !rule.isEnabled}

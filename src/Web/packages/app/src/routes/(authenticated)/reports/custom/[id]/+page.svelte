@@ -293,7 +293,7 @@
                 <Button
                   {...props}
                   variant="outline"
-                  size="sm"
+                  size="icon-sm"
                   aria-label="More actions"
                   data-testid="report-actions"
                 >
