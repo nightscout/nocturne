@@ -61,7 +61,8 @@ settings, the report shows mmol/mol, and the zones change to match.
 
 The chart opens on all your years. To see a shorter period, select **3 months**,
 **6 months** or **1 year** above the chart. Each of these periods ends on the
-most recent day on the chart. You can also drag across the strip below the chart
+most recent day on the chart. If you have less history than the period, the
+chart continues to show all of it. You can also drag across the strip below the chart
 to select any period.
 
 The dates of the period show below the chart. **Highest** and **Lowest** change

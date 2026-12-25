@@ -10,6 +10,7 @@
     Text,
     LinearGradient,
     BrushContext,
+    ChartClipPath,
     Highlight,
     type BrushState,
     type ChartState,
@@ -44,8 +45,6 @@
   }
 
   let { data, labPoints, boundaries, zones, yDomain, zoom, onZoom, tooltip }: Props = $props();
-  const uid = $props.id();
-  const clipId = `ehba1c-plot-clip-${uid}`;
 
   const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -85,17 +84,17 @@
     return zones[index + 1]?.color ?? "var(--muted-foreground)";
   }
 
-  /** Whole local days: the first shown day starts at its midnight, the last keeps its own point. */
+  /** Each end on its nearest whole local day, so moving a period keeps the number of its days. */
   function brushedPeriod(start: Date, end: Date): [Date, Date] | null {
-    const from = timeDay.ceil(start);
+    const from = timeDay.round(start);
     const to = new Date(timeDay.floor(end).getTime() + DAY_MS / 2);
     return from.getTime() < to.getTime() ? [from, to] : null;
   }
 
-  function coversAll(start: Date, end: Date): boolean {
+  function coversAll([from, to]: [Date, Date]): boolean {
     return (
-      start.getTime() <= fullDomain[0].getTime() + DAY_MS / 2 &&
-      end.getTime() >= fullDomain[1].getTime() - DAY_MS / 2
+      from.getTime() <= fullDomain[0].getTime() + DAY_MS / 2 &&
+      to.getTime() >= fullDomain[1].getTime() - DAY_MS / 2
     );
   }
 
@@ -103,22 +102,27 @@
   let dragging = false;
 
   /**
-   * Applies what the brush now selects, then puts the brush on what was applied: a period shorter
-   * than a day keeps the zoom it had, and the brush does not follow a zoom that did not change.
+   * Applies what the brush now selects, then puts the brush on what was applied: a selection too
+   * short to hold a day keeps the zoom it had, and the brush does not follow a zoom that did not
+   * change.
    */
   function commit(x: Array<number | Date | string | null>) {
     const [start, end] = x;
-    const next =
-      start == null || end == null || coversAll(new Date(start), new Date(end))
-        ? null
+    const period =
+      start == null || end == null
+        ? fullDomain
         : (brushedPeriod(new Date(start), new Date(end)) ?? zoom);
+    const next = period && coversAll(period) ? null : period;
     if (next !== zoom) onZoom(next);
     brush?.syncFromExternal(next ?? fullDomain, undefined);
   }
 
-  /** A double-click on the strip fills the brush and reports nothing. */
+  /**
+   * A double-click on the strip fills the brush and reports nothing. LayerChart's handler runs
+   * after this one.
+   */
   function afterDoubleClick() {
-    queueMicrotask(() => brush && commit(brush.x));
+    setTimeout(() => brush && commit(brush.x));
   }
 
   /** Past half a year the ticks name the year too, since a month then recurs along the axis. */
@@ -190,12 +194,7 @@
           {/each}
 
           <!-- Clip to the plot, so a zoomed line does not run over the axes. -->
-          <defs>
-            <clipPath id={clipId}>
-              <rect x="0" y="0" width={context.width} height={context.height}></rect>
-            </clipPath>
-          </defs>
-          <g clip-path="url(#{clipId})">
+          <ChartClipPath>
             <LinearGradient
               {stops}
               units="userSpaceOnUse"
@@ -219,7 +218,7 @@
                 />
               {/snippet}
             </LinearGradient>
-          </g>
+          </ChartClipPath>
           {#each
             labPoints.filter(
               (point) => point.date >= xDomain[0] && point.date <= xDomain[1]

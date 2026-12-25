@@ -7,6 +7,7 @@ import { page as appPage } from "$app/state";
 import { openingKey } from "#lib/reports/opening.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
+const removeLab = vi.hoisted(() => vi.fn(() => undefined));
 const createLab = vi.hoisted(() => vi.fn(() => undefined));
 const asked = vi.hoisted(() => vi.fn<(query: string, arg?: unknown) => void>());
 
@@ -85,7 +86,7 @@ vi.mock("#lib/api/generated/labHbA1cs.generated.remote.js", () => ({
     return remoteQuery(() => [...labResults, ...createdLabResults]);
   },
   create: remoteCommand(createLab),
-  remove: remoteCommand(() => undefined),
+  remove: remoteCommand(removeLab),
 }));
 
 import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
@@ -679,6 +680,125 @@ describe("timeline periods and zones", () => {
       await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
       timelinePoints.length = sparseLength;
     }
+  });
+
+  const pressed = (name: string) => expect.element(page.getByRole("button", { name, exact: true }));
+  const printedPeriod = () => printContexts.at(-1)!.meta.period;
+  const drag = async (from: number, to: number) => {
+    const overview = page.getByTestId("ehba1c-overview");
+    const { width, height } = overview.element().getBoundingClientRect();
+    // The strip's plot starts after the axis of the chart above it.
+    const at = (part: number) => ({ x: 40 + (width - 48) * part, y: height / 2 });
+    await userEvent.dragAndDrop(overview, overview, {
+      sourcePosition: at(from),
+      targetPosition: at(to),
+    });
+  };
+
+  describe("with half a year of estimates", () => {
+    const sparseLength = timelinePoints.length;
+    const labLength = labResults.length;
+
+    beforeEach(async () => {
+      timelinePoints.push(estimate("2025-06-30", 6.5));
+      createdLabResults.length = 0;
+      applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+      return () => {
+        timelinePoints.length = sparseLength;
+        labResults.length = labLength;
+        createdLabResults.length = 0;
+        createLab.mockReset();
+        removeLab.mockReset();
+      };
+    });
+
+    it("moves the picked months when a lab result becomes the last day", async () => {
+      createLab.mockImplementation((() => {
+        createdLabResults.push({ ...labResults[0], id: "new-lab", measuredAt: "2025-07-02" });
+      }) as () => undefined);
+      await render(PrintHarness, { report: EHbA1cPage });
+      await page.getByRole("button", { name: "3 months", exact: true }).click();
+      expect(printedPeriod()).toEqual({ from: "2025-03-30", to: "2025-06-30" });
+
+      await page.getByLabelText("Date of blood draw").fill("2025-07-02");
+      await page.getByLabelText("Result (%)").fill("6.8");
+      await page.getByRole("button", { name: "Add lab result" }).click();
+
+      await expect.poll(printedPeriod).toEqual({ from: "2025-04-02", to: "2025-07-02" });
+      await pressed("3 months").toHaveAttribute("aria-pressed", "true");
+      expect(page.getByTestId("lab-marker").elements()).toHaveLength(1);
+    });
+
+    const deleteNewestLab = async () => {
+      await page.getByRole("button", { name: "Delete lab result" }).first().click();
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect.poll(() => removeLab.mock.calls.length).toBe(1);
+    };
+
+    it("moves the picked months back when the lab result on the last day goes", async () => {
+      labResults.push({ ...labResults[0], id: "late-lab", measuredAt: "2026-01-31" });
+      removeLab.mockImplementation(() => {
+        labResults.length = labLength;
+        return undefined;
+      });
+      await render(PrintHarness, { report: EHbA1cPage });
+      await page.getByRole("button", { name: "3 months", exact: true }).click();
+      expect(printedPeriod()).toEqual({ from: "2025-10-31", to: "2026-01-31" });
+
+      await deleteNewestLab();
+
+      await expect.poll(printedPeriod).toEqual({ from: "2025-03-30", to: "2025-06-30" });
+      await pressed("3 months").toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("shows all again when the days of a dragged period are gone", async () => {
+      labResults.push({ ...labResults[0], id: "late-lab", measuredAt: "2026-01-31" });
+      removeLab.mockImplementation(() => {
+        labResults.length = labLength;
+        return undefined;
+      });
+      await render(PrintHarness, { report: EHbA1cPage });
+      await expect.element(page.getByTestId("ehba1c-overview")).toBeVisible();
+      await drag(0.7, 0.9);
+      await expect.element(page.getByTestId("ehba1c-reset-zoom")).toBeVisible();
+
+      await deleteNewestLab();
+
+      await expect.poll(printedPeriod).toEqual({ from: "2024-12-30", to: "2025-06-30" });
+      await pressed("All").toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("shows all after a double-click on the strip, and takes the next drag", async () => {
+      await render(PrintHarness, { report: EHbA1cPage });
+      const overview = page.getByTestId("ehba1c-overview");
+      await expect.element(overview).toBeVisible();
+      await drag(0.4, 0.6);
+      await expect.element(page.getByTestId("ehba1c-reset-zoom")).toBeVisible();
+      await userEvent.dblClick(overview, { position: { x: 60, y: 32 } });
+      await expect.element(page.getByTestId("ehba1c-reset-zoom")).not.toBeInTheDocument();
+      await userEvent.dblClick(overview, { position: { x: 60, y: 32 } });
+
+      await drag(0.4, 0.6);
+      await expect.element(page.getByTestId("ehba1c-reset-zoom")).toBeVisible();
+    });
+
+    it("keeps the number of days when the period is moved", async () => {
+      await render(PrintHarness, { report: EHbA1cPage });
+      await expect.element(page.getByTestId("ehba1c-overview")).toBeVisible();
+      await drag(0.4, 0.6);
+      await expect.element(page.getByTestId("ehba1c-reset-zoom")).toBeVisible();
+      const days = () => {
+        const { from, to } = printedPeriod() as { from: string; to: string };
+        return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+      };
+      const before = days();
+      const start = printedPeriod();
+      for (const to of [0.513, 0.489, 0.512, 0.493, 0.517]) {
+        await drag(0.5, to);
+        expect(days()).toBe(before);
+      }
+      expect(printedPeriod()).not.toEqual(start);
+    });
   });
 
   it("shows no Highest or Lowest for a period without an estimate", async () => {

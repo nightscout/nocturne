@@ -89,7 +89,10 @@
     { key: "all", label: "All", months: null },
   ];
 
-  let zoom = $state<[Date, Date] | null>(null);
+  const HALF_DAY_MS = 12 * 60 * 60 * 1000;
+
+  /** Months up to the last day, or the dates dragged on the strip; null is all. */
+  let picked = $state.raw<number | [Date, Date] | null>(null);
 
   let loading = $state(true);
   let error = $state<unknown>(null);
@@ -140,23 +143,49 @@
 
   const chartData = $derived(toChartPoints(points));
 
-  /** The first and last day the chart shows, lab results included. */
+  /** The first and last day with an estimate or a lab result. */
   const timelineBounds = $derived.by(() => {
-    const days = [...chartData, ...labChartPoints].map((point) => toDayString(point.date)).sort();
-    return days.length > 0 ? { from: days[0], to: days[days.length - 1] } : null;
+    const dates = [...chartData, ...labChartPoints].map((point) => point.date.getTime());
+    return dates.length > 0
+      ? { first: new Date(Math.min(...dates)), last: new Date(Math.max(...dates)) }
+      : null;
   });
+
+  /** The dates shown, null for all: worked out again when a lab result moves the first or last day. */
+  const zoom = $derived(
+    picked === null
+      ? null
+      : typeof picked === "number"
+        ? presetZoom(picked)
+        : withinTimeline(picked)
+  );
+
+  function presetZoom(months: number | null): [Date, Date] | null {
+    if (months === null || !timelineBounds) return null;
+    const { last } = timelineBounds;
+    const lastDay = new Date(last.getFullYear(), last.getMonth() - months + 1, 0).getDate();
+    const from = new Date(
+      last.getFullYear(),
+      last.getMonth() - months,
+      Math.min(last.getDate(), lastDay)
+    );
+    return withinTimeline([from, new Date(last.getTime() + HALF_DAY_MS)]);
+  }
+
+  function withinTimeline([from, to]: [Date, Date]): [Date, Date] | null {
+    if (!timelineBounds) return null;
+    const { first, last } = timelineBounds;
+    if (from > last || to < first || (from <= first && to >= last)) return null;
+    return [
+      from < first ? first : from,
+      new Date(Math.min(to.getTime(), last.getTime() + HALF_DAY_MS)),
+    ];
+  }
 
   setReportPrintMeta(() => {
     if (!timelineBounds) return {};
-    if (!zoom) return { period: timelineBounds };
-    const from = toDayString(zoom[0]);
-    const to = toDayString(zoom[1]);
-    return {
-      period: {
-        from: from > timelineBounds.from ? from : timelineBounds.from,
-        to: to < timelineBounds.to ? to : timelineBounds.to,
-      },
-    };
+    const [from, to] = zoom ?? [timelineBounds.first, timelineBounds.last];
+    return { period: { from: toDayString(from), to: toDayString(to) } };
   });
   const latest = $derived(chartData.length > 0 ? chartData[chartData.length - 1] : undefined);
 
@@ -223,21 +252,6 @@
       above: `${zoneBands[i + 1].label} ${formatZoneRange(zoneBands[i + 1])}`,
     }))
   );
-
-  function presetZoom(months: number | null): [Date, Date] | null {
-    const dates = [...chartData, ...labChartPoints].map((point) => point.date.getTime());
-    if (months === null || dates.length === 0) return null;
-    const last = new Date(Math.max(...dates));
-    const lastDay = new Date(last.getFullYear(), last.getMonth() - months + 1, 0).getDate();
-    const from = new Date(
-      last.getFullYear(),
-      last.getMonth() - months,
-      Math.min(last.getDate(), lastDay)
-    );
-    return from.getTime() <= Math.min(...dates)
-      ? null
-      : [from, new Date(last.getTime() + 12 * 60 * 60 * 1000)];
-  }
 
   function isPresetActive(months: number | null): boolean {
     const preset = presetZoom(months);
@@ -539,7 +553,7 @@
               size="sm"
               variant={isPresetActive(preset.months) ? "secondary" : "ghost"}
               aria-pressed={isPresetActive(preset.months)}
-              onclick={() => (zoom = presetZoom(preset.months))}
+              onclick={() => (picked = presetZoom(preset.months) && preset.months)}
             >
               {preset.label}
             </Button>
@@ -558,7 +572,7 @@
           zones={zoneBands.map((band) => ({ key: band.key, color: band.swatch }))}
           {yDomain}
           {zoom}
-          onZoom={(domain) => (zoom = domain)}
+          onZoom={(domain) => (picked = domain)}
         >
           {#snippet tooltip(context)}
             <Tooltip.Root
