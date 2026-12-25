@@ -324,7 +324,7 @@ public sealed class GoogleHealthNutritionWriter(
             return true;
         }
 
-        if (entry.Carbs <= 0)
+        if (entry.Carbs is not > 0)
             return false;
 
         if (await carbIntakes.IsRecreationBlockedAsync(Source, FoodLogCarbs.Live(entry.Id), ct) ||
@@ -341,9 +341,9 @@ public sealed class GoogleHealthNutritionWriter(
             {
                 Timestamp = entry.ConsumedAt.UtcDateTime,
                 UtcOffset = log.UtcOffsetMinutes,
-                Carbs = (double)entry.Carbs,
-                FatGrams = (double)entry.Fat,
-                ProteinGrams = (double)entry.Protein,
+                Carbs = (double)entry.Carbs.Value,
+                FatGrams = (double?)entry.Fat,
+                ProteinGrams = (double?)entry.Protein,
                 Device = Label,
                 App = Label,
                 DataSource = Source,
@@ -425,11 +425,11 @@ public sealed class GoogleHealthNutritionWriter(
     {
         var changed = false;
         if (prior is null || prior.Carbs != entry.Carbs)
-            (intake.Carbs, changed) = ((double)entry.Carbs, true);
+            (intake.Carbs, changed) = ((double)(entry.Carbs ?? 0), true);
         if (prior is null || prior.Fat != entry.Fat)
-            (intake.FatGrams, changed) = ((double)entry.Fat, true);
+            (intake.FatGrams, changed) = ((double?)entry.Fat, true);
         if (prior is null || prior.Protein != entry.Protein)
-            (intake.ProteinGrams, changed) = ((double)entry.Protein, true);
+            (intake.ProteinGrams, changed) = ((double?)entry.Protein, true);
         if (prior is null || prior.ConsumedAt != entry.ConsumedAt)
             (intake.Timestamp, intake.UtcOffset, changed) = (entry.ConsumedAt.UtcDateTime, log.UtcOffsetMinutes, true);
         return changed;
@@ -442,9 +442,9 @@ public sealed class GoogleHealthNutritionWriter(
 
     /// <summary>Whether <paramref name="intake"/> still holds the carbs, fat, protein and time of <paramref name="sent"/>.</summary>
     private static bool Holds(CarbIntake intake, ConnectorFoodEntry sent) =>
-        intake.Carbs == (double)sent.Carbs &&
-        intake.FatGrams == (double)sent.Fat &&
-        intake.ProteinGrams == (double)sent.Protein &&
+        intake.Carbs == (double)(sent.Carbs ?? 0) &&
+        intake.FatGrams == (double?)sent.Fat &&
+        intake.ProteinGrams == (double?)sent.Protein &&
         intake.Timestamp == sent.ConsumedAt.UtcDateTime;
 
     private static bool LineChanged(ConnectorFoodEntry? prior, ConnectorFoodEntry entry) =>
@@ -458,9 +458,11 @@ public sealed class GoogleHealthNutritionWriter(
         CarbIntakeId = carbIntakeId,
         FoodId = entry.FoodId,
         Portions = entry.Servings,
-        Carbs = entry.Carbs,
+        Carbs = entry.Carbs ?? 0,
+        CarbsUnknown = entry.Carbs is null,
         TimeOffsetMinutes = 0,
-        FoodName = entry.Food?.Name is { Length: > 0 } name ? name : entry.MealName,
+        Note = entry.FoodId is null ? entry.FoodName : null,
+        FoodName = entry.FoodName ?? entry.MealName,
         CarbsPerPortion = entry.Servings > 0 ? entry.Carbs / entry.Servings : null,
         FatPerPortion = entry.Servings > 0 ? entry.Fat / entry.Servings : null,
         ProteinPerPortion = entry.Servings > 0 ? entry.Protein / entry.Servings : null,

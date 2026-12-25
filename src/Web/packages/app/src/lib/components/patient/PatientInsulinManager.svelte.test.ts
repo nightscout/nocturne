@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
@@ -33,9 +34,28 @@ import PatientInsulinManager from "./PatientInsulinManager.svelte";
 describe("PatientInsulinManager", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     insulinsCurrent = [];
     catalogCurrent = [];
     nameMatches = {};
+  });
+
+  it("shows the list to a reader who cannot change it, with no action", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
+    await render(PatientInsulinManager, { variant: "dialog" });
+
+    await expect.element(page.getByText("Fiasp", { exact: true })).toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
+  });
+
+  it("does not ask a reader who cannot change it to add the first insulin", async () => {
+    pageState.data = { effectivePermissions: ["therapy.read"] };
+    await render(PatientInsulinManager, { variant: "dialog" });
+
+    await expect.element(page.getByText("No insulins added yet")).toBeVisible();
+    expect(page.getByText(/to get started/).elements()).toHaveLength(0);
+    expect(page.getByRole("button").elements()).toHaveLength(0);
   });
 
   it.each(["inline", "dialog"] as const)(
@@ -678,6 +698,7 @@ describe("on a phone", () => {
 
   it("puts the buttons of an insulin below its name in the width that a card leaves", async () => {
     await page.viewport(286, 800);
+    pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
     await render(PatientInsulinManager, { variant: "dialog" });
 

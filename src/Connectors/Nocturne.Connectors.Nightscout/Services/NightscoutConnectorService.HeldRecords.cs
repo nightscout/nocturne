@@ -8,7 +8,7 @@ namespace Nocturne.Connectors.Nightscout.Services;
 
 public partial class NightscoutConnectorServiceBase<TConfig>
 {
-    /// <summary>The most documents a find of one treatment by an id asks for: the copies one id can have.</summary>
+    /// <summary>The documents a find by an id first asks for: more copies than an id nearly always has.</summary>
     private const int CopiesPerId = 10;
 
     /// <summary>
@@ -108,7 +108,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <summary>
     ///     Whether a find by an id write-back sends the record under serves it at any time. Releases differ in the
     ///     shapes of id a find takes, so one that fails decides nothing. Each is tried once, and the first that fails
-    ///     ends them. With <paramref name="allowance"/> used up none is sent, which decides nothing either.
+    ///     ends them (but see <c>FindHoldingAsync</c>). With <paramref name="allowance"/> used up none is sent, which decides nothing either.
     /// </summary>
     private async Task<bool> FindMovedRecordAsync(
         StoredRecord record, RecordFindAllowance allowance, CancellationToken cancellationToken)
@@ -133,6 +133,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 .Chunk(ValuesPerList)
                 .Select(values => FindAny("identifier", values))],
         ];
+        var leftOut = false;
         try
         {
             return await FindWithinAsync(allowance, async limited =>
@@ -142,11 +143,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     var holding = Holding.None;
                     foreach (var find in lists)
                     {
-                        holding = Stronger(holding, HoldingOf(
-                            await FetchDocumentsAsync<Treatment>(
-                                BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, CopiesPerId) + find,
-                                "FindStoredRecord", limited, maxAttempts: 1),
-                            record));
+                        holding = Stronger(holding, await FindHoldingAsync(find, limited));
                         if (holding is Holding.Held)
                             return true;
                     }
@@ -164,7 +161,25 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 "[{ConnectorSource}] A find of a stored record by id failed; the read by time found none", ConnectorSource);
         }
 
-        return false;
+        return leftOut;
+
+        // A meal of many boluses can be in more documents than CopiesPerId, so a full answer that lacks the record is
+        // asked for whole. While that is not answered, or full again, the record can have been left out and is held.
+        async Task<Holding> FindHoldingAsync(string find, CancellationToken limited)
+        {
+            foreach (var count in new[] { CopiesPerId, _currentConfig.MaxCount })
+            {
+                var served = await FetchDocumentsAsync<Treatment>(
+                    BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, count) + find,
+                    "FindStoredRecord", limited, maxAttempts: 1);
+                var holding = HoldingOf(served, record);
+                leftOut = holding is Holding.Gone && served.Count >= count;
+                if (!leftOut)
+                    return holding;
+            }
+
+            return Holding.Held;
+        }
     }
 
     /// <summary>
