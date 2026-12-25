@@ -2271,12 +2271,13 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var forms = LegacyIdCase.LookupForms(originalIds);
-        var taken = await db.StateSpans.IncludingDeleted().AsNoTracking()
+        var taken = await db.ReadPlannedForAsync(forms.Length, token => db.StateSpans.IncludingDeleted().AsNoTracking()
             .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)
                 && (s.DeletedAt == null || EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
             .Select(s => s.LegacyId)
-            .ToListAsync(cancellationToken);
-        return taken.Select(LegacyIdCase.Stored).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            .ToListAsync(token), cancellationToken);
+        var erased = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, forms, cancellationToken);
+        return taken.Concat(erased).Select(LegacyIdCase.Stored).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />

@@ -22,6 +22,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 {
     private string? _resolvedBaseUrl;
     private Dictionary<string, string>? _authHeaders;
+    private bool _glucoseRefused;
 
     public NocturneRemoteConnectorService(
         HttpClient httpClient,
@@ -129,6 +130,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 
         if (answered is null && transportFailure is not null)
             return UnansweredResult(transportFailure);
+
+        _glucoseRefused = answered == HttpStatusCode.Forbidden;
 
         if (answered != HttpStatusCode.Unauthorized)
             return null;
@@ -405,6 +408,41 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             await PublishRecordTypeAsync(result, activeTypes,
                 activations.Select(ToProfileActivation).ToList(), config, ct,
                 "profile activations");
+
+        if (from is not null && to is null && !_glucoseRefused)
+            await PublishRecordTypeAsync(result, activeTypes,
+                await FetchMissedExclusionEndsAsync(config, ct), config, ct, "data exclusions that ended");
+    }
+
+    /// <summary>
+    ///     The remote's ended data exclusions that this instance holds open, or does not hold because the store
+    ///     refuses one with no end.
+    /// </summary>
+    /// <remarks>
+    ///     The remote lists spans by overlap, so an exclusion it ended before the point a crawl resumes from is in no
+    ///     later crawl. A copy refused while it was open left nothing here to ask for by id, so the ended exclusions
+    ///     are read whole, a page for each <see cref="NocturneRemoteConnectorConfiguration.MaxCount"/> of them. The read needs
+    ///     glucose access, so it is not made with a token the remote refused glucose to. An exclusion the remote does
+    ///     not list as ended is left as it is stored: the remote may have deleted it. This read leaves
+    ///     one a person ended, moved to another category or deleted here as they left it. The crawl writes any span it
+    ///     lists whole, so an end the remote gives inside the crawl's range replaces a person's.
+    /// </remarks>
+    private async Task<List<StateSpan>> FetchMissedExclusionEndsAsync(
+        NocturneRemoteConnectorConfiguration config, CancellationToken ct)
+    {
+        if (Publisher is not { IsAvailable: true } publisher)
+            return [];
+
+        var ended = ImportHelper.PrepareStateSpansForImport(
+            (await FetchAllAsync<StateSpan>(NocturneRemoteConstants.EndedDataExclusions, null, null, config, ct))
+            .Where(span => span is { Category: StateSpanCategory.DataExclusion, EndTimestamp: not null })
+            .Where(span => (span.OriginalId ?? span.Id) is { Length: > 0 }));
+        if (ended.Count == 0)
+            return [];
+
+        var open = await publisher.Metadata.GetOpenStateSpansAsync(ConnectorSource, StateSpanCategory.DataExclusion, ct);
+        var taken = await publisher.Metadata.GetTakenStateSpanKeysAsync([.. ended.Select(span => span.OriginalId!)], ct);
+        return [.. ended.Where(span => open.ContainsKey(span.OriginalId!) || !taken.Contains(span.OriginalId!))];
     }
 
     /// <summary>
@@ -1010,7 +1048,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         string endpoint, DateTime? from, DateTime? to, int limit, int offset)
     {
         // The crawl's low-water mark relies on newest first, so it is asked for by name.
-        var url = $"{endpoint}?limit={limit}&offset={offset}&sort=timestamp_desc";
+        var url = $"{endpoint}{(endpoint.Contains('?') ? '&' : '?')}limit={limit}&offset={offset}&sort=timestamp_desc";
 
         if (from.HasValue)
             url += $"&from={from.Value.ToUniversalTime():o}";

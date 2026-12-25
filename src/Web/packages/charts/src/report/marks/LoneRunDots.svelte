@@ -1,9 +1,9 @@
 <!--
-  The dots of a line for the runs too short to see: one for each lone reading.
+  The dots of a line for the runs too short to see.
 -->
 <script lang="ts">
   import { Circle } from "layerchart";
-  import { loneRunMarks } from "../layered/layered-layout.js";
+  import { LONE_DOT_RADIUS, loneRunMarks } from "../layered/layered-layout.js";
   import type { ReportField, ReportRow } from "../types.js";
 
   interface Props {
@@ -19,5 +19,11 @@
 </script>
 
 {#each loneRunMarks(rows, xName, field, x, y) as dot (dot.key)}
-  <Circle cx={dot.cx} cy={dot.cy} r={2} fill={ink} data-testid="report-lone-reading" />
+  <Circle
+    cx={dot.cx}
+    cy={dot.cy}
+    r={LONE_DOT_RADIUS}
+    fill={ink}
+    data-testid="report-lone-reading"
+  />
 {/each}

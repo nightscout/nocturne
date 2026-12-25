@@ -1363,6 +1363,14 @@ describe("a field whose rows say where a run starts", () => {
     ]);
     expect(loneRunMarks(rows, "time", glucose, px, y)).toEqual([]);
   });
+
+  it("draws dots for a run whose line is shorter than a dot is wide, until it is zoomed in", () => {
+    const twoMinutesPerPixel = (raw: number) => raw / 120_000;
+
+    expect(loneRunMarks(rows, "time", field, twoMinutesPerPixel, y).map((d) => d.key)).toEqual(
+      [0, 5, 60, 65, 120].map((minute) => minute * 60_000)
+    );
+  });
 });
 
 describe("a step field with rows that have no value", () => {

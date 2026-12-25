@@ -1,6 +1,7 @@
 using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Xunit;
 
@@ -85,8 +86,7 @@ public class DataExclusionServiceTests
         (await _service.UpdateMarkAsync("m", Start, End, WriteOrigin.Live)).Should().BeNull();
         (await _service.DeleteMarkAsync("m", WriteOrigin.Live)).Should().BeFalse();
 
-        _spans.Verify(s => s.UpdateStateSpanAsync(It.IsAny<string>(), It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
-        _spans.Verify(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyNoWrite();
     }
 
     [Fact]
@@ -122,13 +122,76 @@ public class DataExclusionServiceTests
         (await _service.DeleteMarkAsync("m", WriteOrigin.Live)).Should().BeFalse();
     }
 
-    private void Stored(string id, string state) =>
+    [Theory]
+    [InlineData(nameof(DataExclusionState.UserMarked))]
+    [InlineData(nameof(DataExclusionState.SensorError))]
+    [InlineData(nameof(DataExclusionState.CompressionLow))]
+    [InlineData("a state no version knows")]
+    public async Task An_open_exclusion_of_any_state_takes_an_end_and_keeps_the_rest(string state)
+    {
+        Stored("m", state, end: null);
+
+        var ended = await _service.EndOpenAsync("m", End, WriteOrigin.Live);
+
+        ended.Should().BeEquivalentTo(new { Id = "m", State = state, StartMills = Start, EndMills = (long?)End });
+        _spans.Verify(s => s.UpdateStateSpanAsync("m", It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(Start)]
+    [InlineData(Start - 1)]
+    public async Task An_end_that_is_not_after_the_start_is_refused_unwritten(long end)
+    {
+        Stored("m", nameof(DataExclusionState.SensorError), end: null);
+
+        await _service.Invoking(s => s.EndOpenAsync("m", end, WriteOrigin.Live))
+            .Should().ThrowAsync<StateSpanEndsBeforeStartException>();
+
+        VerifyNoWrite();
+    }
+
+    [Theory]
+    [InlineData(nameof(DataExclusionState.UserMarked))]
+    [InlineData(nameof(DataExclusionState.SensorError))]
+    [InlineData(nameof(DataExclusionState.CompressionLow))]
+    public async Task An_open_exclusion_of_any_state_is_deleted(string state)
+    {
+        Stored("m", state, end: null);
+
+        (await _service.DeleteOpenAsync("m", WriteOrigin.Live)).Should().BeTrue();
+
+        _spans.Verify(s => s.DeleteStateSpanAsync("m", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task An_exclusion_with_an_end_an_open_span_of_another_category_and_a_missing_id_are_not_open_exclusions()
+    {
+        Stored("ended", nameof(DataExclusionState.SensorError));
+        Stored("exercise", nameof(DataExclusionState.SensorError), end: null, StateSpanCategory.Exercise);
+
+        foreach (var id in new[] { "ended", "exercise", "missing" })
+        {
+            (await _service.EndOpenAsync(id, End, WriteOrigin.Live)).Should().BeNull(id);
+            (await _service.DeleteOpenAsync(id, WriteOrigin.Live)).Should().BeFalse(id);
+        }
+
+        VerifyNoWrite();
+    }
+
+    private void VerifyNoWrite()
+    {
+        _spans.Verify(s => s.UpdateStateSpanAsync(It.IsAny<string>(), It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        _spans.Verify(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void Stored(
+        string id, string state, long? end = End, StateSpanCategory category = StateSpanCategory.DataExclusion) =>
         _spans.Setup(s => s.GetStateSpanByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new StateSpan
         {
             Id = id,
-            Category = StateSpanCategory.DataExclusion,
+            Category = category,
             State = state,
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime,
-            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(End).UtcDateTime,
+            EndTimestamp = end is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime : null,
         });
 }
