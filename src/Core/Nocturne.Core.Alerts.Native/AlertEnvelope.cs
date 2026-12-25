@@ -669,6 +669,10 @@ public sealed record RustReplayRequest
 
     /// <summary>The end of the window: the rules are stepped on past the last tick up to, not including, it.</summary>
     public DateTime? Until { get; init; }
+
+    /// <summary>The rules whose alerts reach nobody outside the app, so are never <c>delivered</c> to <c>alert_state</c>.</summary>
+    [JsonPropertyName("undelivered_rule_ids")]
+    public List<Guid>? UndeliveredRuleIds { get; init; }
 }
 
 public sealed record RustReplayTick
