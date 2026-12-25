@@ -847,7 +847,7 @@ internal class TreatmentService : ITreatmentService
             return !splitPreBolus && written.Rejected is [{ Reason: var reason }]
                 ? throw new TreatmentRefusedException(reason)
                 : new TreatmentEdit(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), written.Rejected.Count == 0);
-        }, mode, cancellationToken);
+        }, treatment.IsValid == false ? TreatmentWriteMode.Upload : mode, cancellationToken);
 
     private async Task<Treatment?> UpdateAsync(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
