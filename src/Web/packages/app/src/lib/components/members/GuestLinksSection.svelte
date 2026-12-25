@@ -447,7 +447,7 @@
                     {/if}
                   </div>
                 </div>
-                <div class="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
+                <div class="ml-auto flex shrink-0 items-center gap-2">
                   {#if
                     !signInRequired &&
                     (link.status === GuestLinkStatus.Active ||
