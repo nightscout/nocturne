@@ -92,8 +92,7 @@ internal static class HealthSeriesUpsertPlan
     }
 
     /// <summary>
-    /// The positions left when each record gives way to a later one with its sync key, its primary key, its row or
-    /// the sync key that row will hold.
+    /// The positions left when each record gives way to a later one with one of its keys or its row.
     /// A record that itself gives way, or that is refused, takes nothing from the ones before it.
     /// </summary>
     private static HashSet<int> LastOfEachKey<TModel, TEntity>(
