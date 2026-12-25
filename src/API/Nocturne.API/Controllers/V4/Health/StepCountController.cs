@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
@@ -99,7 +98,6 @@ public class StepCountController(IStepCountService stepCountService)
     [HttpGet("sources")]
     [DenyNoAccountViewer]
     [RequireScope(Scope.StepCountRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(HealthSourceList), 200)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]

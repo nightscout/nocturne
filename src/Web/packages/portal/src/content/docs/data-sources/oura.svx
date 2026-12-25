@@ -40,10 +40,6 @@ Nocturne shows how many sleep sessions, heart rate readings and days of steps it
 
 If the export has two heart rate readings for the same instant, Nocturne keeps one.
 
-If another source sent steps or heart rate for the same days, Nocturne keeps the data of both. Each day shows
-one source only. The [Step count](/docs/reports/steps) and [Heart rate](/docs/reports/heart-rate) reports
-say which source a day shows.
-
 Nocturne does not import the readiness score, the activity score, skin temperature, stress,
 workouts or tags.
 

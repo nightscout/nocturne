@@ -69,11 +69,6 @@ describe("the Oura import card", () => {
     upload = () => Promise.resolve(running);
   });
 
-  it("says before the import that a day with a second source shows one of them", async () => {
-    await render(OuraImportCard, props);
-    await expect.element(page.getByText(/each day shows one source/)).toBeVisible();
-  });
-
   it("shows nothing about an import when there is none", async () => {
     await render(OuraImportCard, props);
 

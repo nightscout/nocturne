@@ -9,6 +9,7 @@
     displayedGlucose,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { shownDirection } from "@nocturne/ui/glucose";
@@ -41,7 +42,7 @@
   const glucose = displayedGlucose(realtimeStore);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const lastUpdated = $derived(realtimeStore.lastUpdated);
-  const now = $derived(realtimeStore.now);
+  const now = $derived(serverTime(realtimeStore.now));
 
   const isLoading = $derived(glucose.value === null && !realtimeStore.currentReadingLoaded);
   const isStale = $derived(isCurrentReadingStale(realtimeStore));

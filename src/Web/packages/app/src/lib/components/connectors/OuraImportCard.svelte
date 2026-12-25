@@ -123,10 +123,6 @@
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
-    <p class="rounded-lg border p-4 text-sm">
-      The import also adds your heart rate and your steps. If another source sent them for the same
-      days, Nocturne keeps both, and each day shows one source.
-    </p>
     <form
       class="flex flex-wrap items-end gap-3"
       enctype="multipart/form-data"
