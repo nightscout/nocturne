@@ -914,7 +914,7 @@ describe("the AGP page's glucose pattern", () => {
 
     await expect.element(page.getByTestId("template-chart")).toBeInTheDocument();
     await page.getByRole("button", { name: "Report actions" }).click();
-    await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Print or save PDF" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Open as custom report" }).query()).toBeNull();
   });
 

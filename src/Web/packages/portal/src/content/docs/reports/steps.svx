@@ -29,6 +29,8 @@ The actogram has one row for each day. The newest day is at the top.
   day.
 - **Each bar** is the number of steps in a short time. A taller bar means more
   steps.
+- **A star** after the steps means that a source sent one total for the day, and
+  no times. The total counts in the figures, but it has no bar.
 - **The line and dots** are your glucose. Each dot is one reading, and its
   color shows the glucose range of that reading.
 
