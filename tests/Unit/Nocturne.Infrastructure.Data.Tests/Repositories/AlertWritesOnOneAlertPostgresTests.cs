@@ -750,7 +750,8 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
                     AlertExcursionId = excursion,
                     Kind = AlertExcursionEventKind.Muted,
                     OccurredAt = Now.AddMinutes(minutes),
-                    ActorKind = AlertActorKind.System,
+                    ActorKind = AlertActorKind.Member,
+                    ActorId = member,
                 });
                 await db.SaveChangesAsync();
                 await db.AlertExcursionMutes.Where(m => m.Id == mute)
