@@ -61,6 +61,7 @@ public class MyLifeUnreadableAnswerTests
         "an empty file",
         "a ZIP file that is cut off",
         "a ZIP file with damaged data",
+        "a ZIP file that says it is encrypted",
         "JSON that does not parse",
         "JSON of another shape",
     ];
@@ -229,6 +230,7 @@ public class MyLifeUnreadableAnswerTests
             "an empty file" => Encrypted(element, []),
             "a ZIP file that is cut off" => Encrypted(element, zip[..^30]),
             "a ZIP file with damaged data" => Encrypted(element, Damaged(zip)),
+            "a ZIP file that says it is encrypted" => Encrypted(element, MarkedEncrypted(zip)),
             "JSON that does not parse" => File(element, $"[{{\"Id\":\"{Secret}\""),
             "JSON of another shape" => File(element, $"{{\"Id\":\"{Secret}\"}}"),
             "an empty body" => " ",
@@ -244,6 +246,13 @@ public class MyLifeUnreadableAnswerTests
     private static byte[] Damaged(byte[] zip)
     {
         zip.AsSpan(36, 8).Fill(0xFF);
+        return zip;
+    }
+
+    /// <summary>The file with the flags of strong encryption set on its one entry in the central directory.</summary>
+    private static byte[] MarkedEncrypted(byte[] zip)
+    {
+        zip[zip.AsSpan().IndexOf("PK\u0001\u0002"u8) + 8] |= 0x41;
         return zip;
     }
 

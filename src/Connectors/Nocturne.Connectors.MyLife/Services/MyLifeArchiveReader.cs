@@ -38,7 +38,7 @@ public static class MyLifeArchiveReader
         {
             throw new InvalidDataException("its JSON does not parse", ex);
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or NotSupportedException)
         {
             throw new InvalidDataException("it is not an undamaged ZIP file", ex);
         }
