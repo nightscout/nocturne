@@ -7,6 +7,7 @@ export {
   type PlatformCredentials,
 } from "./bot.js";
 export { AlertDeliveryHandler } from "./alerts/deliver.js";
+export type { OutcomeReport } from "./lib/alert-report.js";
 export { AlertCard, AcknowledgedCard, ActiveAlertsCard } from "./cards/alert.js";
 export { GlucoseCard } from "./cards/glucose.js";
 export { registerAllCommands } from "./commands/index.js";

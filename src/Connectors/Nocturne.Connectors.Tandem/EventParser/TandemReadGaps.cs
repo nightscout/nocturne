@@ -14,9 +14,6 @@ public sealed class TandemReadGaps(
     IReadOnlyList<TandemUnansweredWindow> unanswered, IReadOnlyList<TandemPumpEvent> untimed,
     IReadOnlyList<TandemClockChange> changes)
 {
-    /// <summary>A read that lacks nothing.</summary>
-    public static readonly TandemReadGaps None = new([], [], []);
-
     /// <summary>
     /// Whether the pump can have logged an event of the kind of <paramref name="ev"/> after it and before
     /// <paramref name="next"/>, or after it at all when that is <c>null</c>, that the read does not hold a time of.
