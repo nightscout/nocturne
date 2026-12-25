@@ -54,14 +54,26 @@ public class GlookoTimeMapper
     }
 
     /// <summary>
-    ///     The wall clock a basal starts at: the pump's when Glooko sends it, as <see cref="GetRawGlookoDate"/> reads
-    ///     a bolus, so the insulin of one pump is on one clock. The id of a basal holds <paramref name="timestamp"/>,
-    ///     which the stored ones are known by.
+    ///     The two times of a V2 basal, or null when Glooko sent neither. It starts at the pump's when there is one, as
+    ///     <see cref="GetRawGlookoDate"/> reads a bolus, so the insulin of one pump is on one clock. Its id holds the
+    ///     general <c>timestamp</c>, which the stored ones are known by, and the pump's when there is no other.
     /// </summary>
-    public static DateTime BasalClock(DateTime timestamp, string? pumpTimestamp) =>
-        DateTime.TryParse(pumpTimestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var pump)
-            ? pump
-            : timestamp;
+    public static (DateTime Id, DateTime Start)? BasalTimes(string? timestamp, string? pumpTimestamp)
+    {
+        var general = Parse(timestamp);
+        var pump = Parse(pumpTimestamp);
+        return (general ?? pump, pump ?? general) is ({ } id, { } start) ? (id, start) : null;
+
+        static DateTime? Parse(string? time) =>
+            DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
+    }
+
+    /// <summary>A time Glooko sends in real UTC, or null when it cannot be read.</summary>
+    public static DateTime? ParseUtc(string? time) =>
+        DateTime.TryParse(
+            time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
+            ? parsed
+            : null;
 
     public DateTime GetRawGlookoDate(string timestamp, string? pumpTimestamp)
     {

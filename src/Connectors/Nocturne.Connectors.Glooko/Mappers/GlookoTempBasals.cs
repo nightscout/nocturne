@@ -15,4 +15,10 @@ public sealed record GlookoTempBasals(List<TempBasal> Spans, int SkippedRecords)
     ///     them. Glooko still has them, so a span stored under one of these ids is not one it removed.
     /// </summary>
     public IReadOnlySet<string> LeftOutIds { get; init; } = new HashSet<string>();
+
+    /// <summary>
+    ///     The start by the general time of each span whose pump clock shows another one, by legacy id. A span stored
+    ///     before the pump's clock was read is there.
+    /// </summary>
+    public IReadOnlyDictionary<string, DateTime> GeneralStarts { get; init; } = new Dictionary<string, DateTime>();
 }

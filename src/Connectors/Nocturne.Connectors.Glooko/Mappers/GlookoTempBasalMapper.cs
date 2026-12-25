@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Models;
@@ -165,13 +164,14 @@ public class GlookoTempBasalMapper
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var generalStarts = new Dictionary<string, DateTime>();
 
         if (batchData == null)
             return new GlookoTempBasals(tempBasals, skipped);
 
         // TempBasals -> origin=Manual
         if (batchData.TempBasals != null)
-            foreach (var (tempBasal, rawTimestamp, clock) in Timed(batchData.TempBasals, record => record.Timestamp, record => record.PumpTimestamp, "V2 temp basal", ref skipped))
+            foreach (var (tempBasal, rawTimestamp, clock) in Timed(batchData.TempBasals, record => (record.Timestamp, record.PumpTimestamp), "V2 temp basal", GlookoTempBasalId.V2Temporary, generalStarts, ref skipped))
             {
                 var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
                 var durationSeconds = tempBasal.Duration;
@@ -201,7 +201,7 @@ public class GlookoTempBasalMapper
         // ScheduledRate is left null so the publisher can resolve it from the user's
         // programmed basal_schedules and reclassify algorithm-driven adjustments.
         if (batchData.ScheduledBasals != null)
-            foreach (var (basal, rawTimestamp, clock) in Timed(batchData.ScheduledBasals, record => record.Timestamp, record => record.PumpTimestamp, "V2 scheduled basal", ref skipped))
+            foreach (var (basal, rawTimestamp, clock) in Timed(batchData.ScheduledBasals, record => (record.Timestamp, record.PumpTimestamp), "V2 scheduled basal", GlookoTempBasalId.V2Scheduled, generalStarts, ref skipped))
             {
                 var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
                 var durationSeconds = basal.Duration;
@@ -229,7 +229,7 @@ public class GlookoTempBasalMapper
 
         // SuspendBasals -> rate=0, origin=Suspended
         if (batchData.SuspendBasals != null)
-            foreach (var (suspend, rawTimestamp, clock) in Timed(batchData.SuspendBasals, record => record.Timestamp, record => record.PumpTimestamp, "V2 suspend basal", ref skipped))
+            foreach (var (suspend, rawTimestamp, clock) in Timed(batchData.SuspendBasals, record => (record.Timestamp, record.PumpTimestamp), "V2 suspend basal", GlookoTempBasalId.V2Suspend, generalStarts, ref skipped))
             {
                 var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
                 var durationSeconds = suspend.Duration;
@@ -264,7 +264,7 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, GeneralStarts = generalStarts };
     }
 
     /// <summary>
@@ -297,22 +297,25 @@ public class GlookoTempBasalMapper
     }
 
     private List<(T Record, DateTime RawTimestamp, DateTime Clock)> Timed<T>(
-        T?[] records, Func<T, string> timestamp, Func<T, string?> pumpTimestamp, string recordType, ref int skipped)
+        T?[] records, Func<T, (string? General, string? Pump)> timesOf, string recordType, GlookoTempBasalId kind,
+        Dictionary<string, DateTime> generalStarts, ref int skipped)
         where T : class
     {
         var timed = new List<(T, DateTime, DateTime)>();
         foreach (var record in Readable(records, recordType, ref skipped))
         {
-            if (DateTime.TryParse(
-                    timestamp(record), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var rawTimestamp))
+            var (general, pump) = timesOf(record);
+            if (GlookoTimeMapper.BasalTimes(general, pump) is var (raw, clock))
             {
-                timed.Add((record, rawTimestamp, GlookoTimeMapper.BasalClock(rawTimestamp, pumpTimestamp(record))));
+                timed.Add((record, raw, clock));
+                if (raw != clock)
+                    generalStarts[kind.Of(raw.Ticks)] = _timeMapper.GetCorrectedGlookoTime(raw);
                 continue;
             }
 
             _logger.LogWarning(
                 "[{ConnectorSource}] Skipping {RecordType} with a timestamp that cannot be read: '{Timestamp}'",
-                _connectorSource, recordType, timestamp(record));
+                _connectorSource, recordType, general);
             skipped++;
         }
 

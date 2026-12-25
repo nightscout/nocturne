@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Configurations;
@@ -276,24 +275,13 @@ public class GlookoStateSpanMapper
         if (batchData.SuspendBasals != null)
             foreach (var suspend in ConnectorFaults.NonNullRecords(batchData.SuspendBasals, _logger, _connectorSource, "V2 suspend basal"))
             {
-                if (string.IsNullOrWhiteSpace(suspend.Timestamp))
+                if (GlookoTimeMapper.BasalTimes(suspend.Timestamp, suspend.PumpTimestamp) is not var (rawTimestamp, clock))
                 {
-                    _logger.LogWarning("Skipping SuspendBasal with empty timestamp");
+                    _logger.LogWarning("Skipping SuspendBasal with a timestamp that cannot be read: '{Timestamp}'", suspend.Timestamp);
                     continue;
                 }
 
-                if (!DateTime.TryParse(
-                        suspend.Timestamp,
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.RoundtripKind,
-                        out var rawTimestamp))
-                {
-                    _logger.LogWarning("Failed to parse SuspendBasal timestamp: '{Timestamp}'", suspend.Timestamp);
-                    continue;
-                }
-
-                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(
-                    GlookoTimeMapper.BasalClock(rawTimestamp, suspend.PumpTimestamp));
+                var startTimestamp = _timeMapper.GetCorrectedGlookoTime(clock);
                 var durationSeconds = suspend.Duration;
                 var endTimestamp =
                     durationSeconds > 0

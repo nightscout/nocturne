@@ -174,6 +174,30 @@ public class TreatmentPublisherRedateTests
             .Equal((there.Id, Noon.AddHours(-1), Noon.AddHours(4)));
     }
 
+    /// <summary>The rate of a suspension is stored as 0, so an origin taken from the record would erase the amount.</summary>
+    [Theory]
+    [InlineData(TempBasalOrigin.Manual, TempBasalOrigin.Suspended, TempBasalOrigin.Manual)]
+    [InlineData(TempBasalOrigin.Manual, TempBasalOrigin.Scheduled, TempBasalOrigin.Manual)]
+    [InlineData(TempBasalOrigin.Algorithm, TempBasalOrigin.Scheduled, TempBasalOrigin.Scheduled)]
+    public async Task With_a_start_to_move_from_a_row_keeps_the_origin_a_person_gave_it(
+        TempBasalOrigin stored, TempBasalOrigin sent, TempBasalOrigin settledFrom)
+    {
+        var row = Span("a", Noon, Noon.AddHours(1));
+        row.Origin = stored;
+        _tempBasals.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([row]);
+        var record = Span("a", Noon.AddHours(-1), Noon);
+        record.Origin = sent;
+
+        await _publisher.RedateTempBasalsAsync(
+            [record], Source, movesFrom: new Dictionary<string, DateTime> { ["a"] = Noon });
+
+        var written = _writtenSpans.Should().ContainSingle().Which;
+        written.StartTimestamp.Should().Be(Noon.AddHours(-1));
+        written.Origin.Should().Be(settledFrom);
+        written.Rate.Should().Be(0.8);
+    }
+
     [Fact]
     public async Task Spans_that_did_not_move_are_neither_settled_nor_written()
     {

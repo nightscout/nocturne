@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Glooko.Models;
 
@@ -44,7 +43,7 @@ public sealed class GlookoClockCheck(GlookoTimeMapper timeMapper)
     {
         foreach (var record in records ?? [])
         {
-            if (record is null || Parse(timeOf(record)) is not { } raw)
+            if (record is null || GlookoTimeMapper.ParseUtc(timeOf(record)) is not { } raw)
                 continue;
 
             if (!_fields.TryGetValue(field, out var tally))
@@ -52,7 +51,7 @@ public sealed class GlookoClockCheck(GlookoTimeMapper timeMapper)
 
             var stamps = stampedOf(record)
                 .SelectMany(stamped => new[] { stamped.SyncTimestamp, stamped.UpdatedAt, stamped.CreatedAt })
-                .Select(Parse).OfType<DateTime>().ToList();
+                .Select(GlookoTimeMapper.ParseUtc).OfType<DateTime>().ToList();
             if (stamps.Count == 0)
                 tally.Unstamped++;
             else
@@ -87,10 +86,4 @@ public sealed class GlookoClockCheck(GlookoTimeMapper timeMapper)
         else
             tally.Neither++;
     }
-
-    private static DateTime? Parse(string? time) =>
-        DateTime.TryParse(
-            time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
-            ? parsed
-            : null;
 }

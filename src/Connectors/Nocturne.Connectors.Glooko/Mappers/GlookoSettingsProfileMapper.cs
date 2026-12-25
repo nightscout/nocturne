@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Models;
@@ -72,18 +71,13 @@ public class GlookoSettingsProfileMapper
         return records
             .Where(r => r is { SoftDeleted: false })
             .OrderByDescending(HasCurrentProgram)
-            .ThenByDescending(r => ParseTimestamp(r.PumpTimestamp) ?? DateTime.MinValue)
+            .ThenByDescending(r => GlookoTimeMapper.ParseUtc(r.PumpTimestamp) ?? DateTime.MinValue)
             .FirstOrDefault();
     }
 
     private static bool HasCurrentProgram(GlookoSsv2PumpSettings settings) =>
         (settings.BasalSettings?.Any(b => b.IsCurrent) ?? false)
         || (settings.BolusSettings?.Any(b => b.Current) ?? false);
-
-    private static DateTime? ParseTimestamp(string? timestamp) =>
-        DateTime.TryParse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
-            ? parsed
-            : null;
 
     private Profile? MapSettingsToProfile(GlookoSsv2PumpSettings settings, string? bareKeyOwner)
     {
@@ -134,7 +128,7 @@ public class GlookoSettingsProfileMapper
             return null;
 
         var defaultProfile = ResolveDefaultProfileName(settings, store);
-        var timestamp = ParseTimestamp(settings.PumpTimestamp) ?? _clock.GetUtcNow().UtcDateTime;
+        var timestamp = GlookoTimeMapper.ParseUtc(settings.PumpTimestamp) ?? _clock.GetUtcNow().UtcDateTime;
         var mills = timestamp.ToMills();
 
         var id = GlookoProfileIds.Of(mills, settings.PumpGuid, bareKeyOwner);

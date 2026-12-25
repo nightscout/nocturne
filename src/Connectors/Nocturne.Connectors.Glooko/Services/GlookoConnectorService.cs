@@ -831,7 +831,7 @@ public class GlookoConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 stateSpans, config, cancellationToken));
 
-        landed &= await MoveBasalsToPumpClockAsync(context, result, activeTypes, tempBasals.Spans, cancellationToken);
+        landed &= await MoveBasalsToPumpClockAsync(result, activeTypes, tempBasals, cancellationToken);
         landed &= Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
             await PublishTempBasalsAsync(context, result, activeTypes, tempBasals, basalRead, cancellationToken));
 
@@ -988,30 +988,18 @@ public class GlookoConnectorService
     }
 
     /// <summary>
-    ///     Moves the stored basals that <see cref="GlookoTimeMapper.BasalClock"/> reads at another time than the one in
-    ///     their id, since a publish skips a stored basal. One that is no longer at the time of its id has moved, or a
-    ///     person set its time, and stays. A run that moves rows does it with the others.
+    ///     Moves the stored basals that are still at their general time (<see cref="GlookoTempBasals.GeneralStarts"/>)
+    ///     to the pump's clock, since a publish skips a stored basal. A run that moves rows does it with the others.
     /// </summary>
     /// <returns>Whether every row was moved.</returns>
     private Task<bool> MoveBasalsToPumpClockAsync(
-        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes,
-        IReadOnlyList<TempBasal> spans, CancellationToken cancellationToken)
-    {
-        if (MovesRows)
-            return Task.FromResult(true);
-
-        var movesFrom = new Dictionary<string, DateTime>();
-        foreach (var span in spans)
-            if (GlookoTempBasalId.PositionOf(span.LegacyId!) is { } position
-                && context.TimeMapper.GetCorrectedGlookoTime(new DateTime(position.At)) is var from
-                && from != span.StartTimestamp)
-                movesFrom[span.LegacyId!] = from;
-
-        return MoveRowsAsync(result, activeTypes, SyncDataType.TempBasals,
-            [.. spans.Where(span => movesFrom.ContainsKey(span.LegacyId!))],
-            (treatments, rows) => treatments.RedateTempBasalsAsync(
-                rows, ConnectorSource, cancellationToken, movesFrom: movesFrom));
-    }
+        SyncResult result, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals, CancellationToken cancellationToken) =>
+        MovesRows
+            ? Task.FromResult(true)
+            : MoveRowsAsync(result, activeTypes, SyncDataType.TempBasals,
+                [.. tempBasals.Spans.Where(span => tempBasals.GeneralStarts.ContainsKey(span.LegacyId!))],
+                (treatments, rows) => treatments.RedateTempBasalsAsync(
+                    rows, ConnectorSource, cancellationToken, movesFrom: tempBasals.GeneralStarts));
 
     /// <summary>
     ///     Runs <paramref name="publish"/> unless the chunk holds its insulin back, which

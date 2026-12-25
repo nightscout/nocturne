@@ -51,6 +51,24 @@ internal static class StoredRedate
         return true;
     }
 
+    /// <summary>
+    /// <see cref="Span"/> for a stored span that is still at <paramref name="from"/>. It keeps its length and what a
+    /// person made of it: only an origin that <see cref="ReportedTempBasals.SettleAsync"/> gave is settled again.
+    /// </summary>
+    /// <returns>Whether <paramref name="stored"/> moved.</returns>
+    public static bool SpanFrom(TempBasal stored, TempBasal span, DateTime from)
+    {
+        if (stored.StartTimestamp != from || span.StartTimestamp == from)
+            return false;
+
+        stored.EndTimestamp += span.StartTimestamp - from;
+        stored.StartTimestamp = span.StartTimestamp;
+        stored.UtcOffset = span.UtcOffset;
+        if (stored.Origin == TempBasalOrigin.Algorithm && span.Origin == TempBasalOrigin.Scheduled)
+            stored.Origin = TempBasalOrigin.Scheduled;
+        return true;
+    }
+
     /// <summary><see cref="Record{T}"/> for a pump snapshot, with the pump's clock it read then.</summary>
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
     public static bool Snapshot(PumpSnapshot stored, PumpSnapshot snapshot)

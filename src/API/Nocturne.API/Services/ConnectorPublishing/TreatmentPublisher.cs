@@ -348,8 +348,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             records, _repositories.TempBasals, source,
             (stored, span) => movesFrom is null
                 ? StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == keepLengthAt)
-                : movesFrom.TryGetValue(span.LegacyId!, out var from) && stored.StartTimestamp == from
-                    && StoredRedate.Span(stored, span, keepLength: true),
+                : movesFrom.TryGetValue(span.LegacyId!, out var from) && StoredRedate.SpanFrom(stored, span, from),
             cancellationToken,
             beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
 

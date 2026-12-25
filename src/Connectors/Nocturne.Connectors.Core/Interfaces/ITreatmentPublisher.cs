@@ -136,7 +136,8 @@ public interface ITreatmentPublisher
     /// </param>
     /// <param name="movesFrom">
     /// The start a row must still have to move, by legacy id, for a source that moves its rows at every read. Such a
-    /// row keeps its stored length, and one a person moved stays where it is. Null moves every row.
+    /// row keeps its stored length, whatever <paramref name="keepLengthAt"/> says, and what a person made of it.
+    /// Null moves every row.
     /// </param>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateTempBasalsAsync(

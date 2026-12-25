@@ -76,7 +76,8 @@ public class GlookoBasal
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
+    [JsonPropertyName("pumpTimestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? PumpTimestamp { get; set; }
 
     [JsonPropertyName("rate")]
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
@@ -131,7 +132,8 @@ public class GlookoSuspendBasal
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
+    [JsonPropertyName("pumpTimestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? PumpTimestamp { get; set; }
 
     [JsonPropertyName("duration")] public int Duration { get; set; }
 
@@ -142,7 +144,8 @@ public class GlookoTempBasal
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
+    [JsonPropertyName("pumpTimestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? PumpTimestamp { get; set; }
 
     [JsonPropertyName("rate")]
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]

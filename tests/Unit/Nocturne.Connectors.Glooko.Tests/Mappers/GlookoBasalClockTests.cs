@@ -49,6 +49,37 @@ public class GlookoBasalClockTests
         Suspension(pump).Should().Be((bolus, bolus.AddMinutes(10), Suspension(null).Id));
     }
 
+    /// <summary>Glooko's basals as nightscout-connect kept them hold no general time.</summary>
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    [InlineData("\"not a time\"")]
+    public void A_basal_with_a_pump_time_alone_is_stored_as_a_bolus_is(string general)
+    {
+        foreach (var feed in new[] { "scheduledBasals", "temporaryBasals", "suspendBasals" })
+        {
+            var batch = JsonSerializer.Deserialize<GlookoBatchData>(
+                $$"""{"{{feed}}":[{"timestamp":{{general}},"pumpTimestamp":"{{General}}","rate":0.16,"duration":665}]}""")!;
+            var mapped = new GlookoTempBasalMapper("glooko-connector", _time, NullLogger.Instance).TransformV2ToTempBasals(batch);
+
+            mapped.SkippedRecords.Should().Be(0);
+            mapped.Spans.Should().ContainSingle().Which.StartTimestamp.Should().Be(GeneralUtc);
+            mapped.Spans[0].LegacyId.Should().Be(Basal(feed, null).Id);
+            new GlookoStateSpanMapper("glooko-connector", _time, NullLogger.Instance).TransformV2ToStateSpans(batch)
+                .Select(span => span.StartTimestamp).Should().Equal(feed == "suspendBasals" ? [GeneralUtc] : []);
+        }
+    }
+
+    [Theory]
+    [InlineData("scheduledBasals")]
+    [InlineData("temporaryBasals")]
+    [InlineData("suspendBasals")]
+    public void A_pump_time_that_is_no_text_costs_no_basal(string feed) =>
+        new GlookoTempBasalMapper("glooko-connector", _time, NullLogger.Instance)
+            .TransformV2ToTempBasals(JsonSerializer.Deserialize<GlookoBatchData>(
+                $$"""{"{{feed}}":[{"timestamp":"{{General}}","pumpTimestamp":1762070400,"duration":600}]}""")!)
+            .Spans.Should().ContainSingle().Which.StartTimestamp.Should().Be(GeneralUtc);
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
