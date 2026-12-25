@@ -280,7 +280,10 @@ public class GlookoCursorAccountSyncTests
         if (linkFails)
             account.Linker.Setup(LinkOfAnyFood).ThrowsAsync(new TimeoutException());
 
-        (await account.SyncAsync()).Success.Should().BeTrue();
+        // A run that writes carbs reads the stored ones too, and fails without them, so a failed lookup is tried with food alone.
+        var result = lookupFails ? await account.SyncAsync(SyncDataType.Food) : await account.SyncAsync();
+
+        result.Success.Should().BeTrue();
 
         account.State.Vendor.Should().ContainKey(Foods);
         account.Linker.Verify(LinkOfAnyFood, Times.Exactly(links));

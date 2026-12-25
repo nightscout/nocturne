@@ -56,6 +56,7 @@ import {
 } from "./realtime-store.svelte";
 import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import { GLUCOSE_WINDOW_HOURS, initialReadWindows } from "./initial-reads";
+import { readServerClock } from "./server-clock.svelte";
 import type {
   ConnectionInfo,
   StorageEvent,
@@ -151,6 +152,7 @@ type TestStore = StoreInternals &
     | "awaitsFirstRead"
     | "lastUpdated"
     | "timeSinceReading"
+    | "now"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
@@ -2477,6 +2479,22 @@ describe("RealtimeStore backfill", () => {
     await vi.advanceTimersByTimeAsync(100);
 
     expect(store.lastUpdated).toBe(NOW - MINUTE);
+    store.destroy();
+  });
+
+  it("gives the age of the last reading by the server's clock", async () => {
+    const store = makeStore();
+    store.now = NOW;
+    store.handleCreate({
+      colName: "entries",
+      doc: { _id: "a", type: "sgv", sgv: 100, mills: NOW + 8 * MINUTE },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    readServerClock(Date.now() + 10 * MINUTE, Date.now());
+
+    expect(store.timeSinceReading).toBe("2m ago");
+
+    readServerClock(Date.now(), Date.now());
     store.destroy();
   });
 

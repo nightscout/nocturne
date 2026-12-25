@@ -428,6 +428,113 @@ public class CareLinkTreatmentMapperTests
         first.Rate.Should().BeApproximately(0.3 * 60 / expectedMinutes, 1e-9);
     }
 
+    private static CareLinkMarker AutoBasal(string time, double? amount, long? id = null) =>
+        new() { Type = "AUTO_BASAL_DELIVERY", DateTime = time, Id = id, BolusAmount = amount };
+
+    private static double Units(TempBasal basal) => basal.Rate!.Value * (basal.EndTimestamp!.Value - basal.StartTimestamp).TotalHours;
+
+    [Theory]
+    [InlineData("2026-06-10T11:00:01")]
+    [InlineData("2026-06-10T11:00:30")]
+    [InlineData("2026-06-10T11:01:00")]
+    public void MapTempBasals_KeepsTheInsulinOfADelivery_HoweverCloseTheNextOneIs(string next)
+    {
+        var basals = CareLinkTreatmentMapper.MapTempBasals(
+            Data(AutoBasal("2026-06-10T11:00:00", 0.3), AutoBasal(next, 0.1)), NoOffset);
+
+        basals.Should().HaveCount(2);
+        basals[0].EndTimestamp.Should().Be(basals[1].StartTimestamp, "a reader cuts a record that runs into the next one");
+        Units(basals[0]).Should().BeApproximately(0.3, 1e-9);
+        Units(basals[1]).Should().BeApproximately(0.1, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(119L, 120L)]
+    public void MapTempBasals_AddsUpTheDeliveriesOfOneInstant(long? firstId, long? secondId)
+    {
+        var basal = CareLinkTreatmentMapper.MapTempBasals(
+            Data(
+                AutoBasal("2026-06-10T11:00:00", 0.3, firstId),
+                AutoBasal("2026-06-10T11:00:00", null),
+                AutoBasal("2026-06-10T11:00:00", 0.1, secondId)), NoOffset).Should().ContainSingle().Subject;
+
+        (basal.EndTimestamp - basal.StartTimestamp).Should().Be(TimeSpan.FromMinutes(5));
+        Units(basal).Should().BeApproximately(0.4, 1e-9);
+    }
+
+    [Fact]
+    public void MapTempBasals_AddsUpEqualDeliveriesOfOneInstant_WhoseIdsDiffer()
+    {
+        var basal = CareLinkTreatmentMapper.MapTempBasals(
+            Data(AutoBasal("2026-06-10T11:00:00", 0.1, 119), AutoBasal("2026-06-10T11:00:00", 0.1, 120)), NoOffset)
+            .Should().ContainSingle().Subject;
+
+        Units(basal).Should().BeApproximately(0.2, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(119L)]
+    public void MapTempBasals_CountsADeliverySentTwiceOnce(long? id)
+    {
+        var basal = CareLinkTreatmentMapper.MapTempBasals(
+            Data(AutoBasal("2026-06-10T11:00:00", 0.3, id), AutoBasal("2026-06-10T11:00:00", 0.3, id)), NoOffset)
+            .Should().ContainSingle().Subject;
+
+        Units(basal).Should().BeApproximately(0.3, 1e-9);
+    }
+
+    private static CareLinkMarker BolusWithNoId(
+        string bolusType, double delivered, double? programmedFast = null, double? programmedExtended = null) => new()
+        {
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            BolusType = bolusType,
+            ProgrammedFastAmount = programmedFast,
+            ProgrammedExtendedAmount = programmedExtended,
+            DeliveredFastAmount = bolusType is "SQUARE" ? null : bolusType is "DUAL" ? 0.5 : delivered,
+            DeliveredExtendedAmount = bolusType is "FAST" ? null : delivered,
+        };
+
+    [Theory]
+    [InlineData("SQUARE", null, 2.0)]
+    [InlineData("SQUARE", null, null)]
+    [InlineData("DUAL", 0.5, 2.0)]
+    [InlineData("DUAL", 0.5, null)]
+    [InlineData("DUAL", null, null)]
+    [InlineData("FAST", 2.0, null)]
+    public void MapBoluses_KeepsOneKeyForARunningBolusWithNoId_WhileItsAmountGrows(
+        string bolusType, double? programmedFast, double? programmedExtended)
+    {
+        var syncs = new[] { 0.5, 1.0, 1.5 }
+            .Select(delivered => CareLinkTreatmentMapper.MapBoluses(
+                Data(BolusWithNoId(bolusType, delivered, programmedFast, programmedExtended)), NoOffset).Single())
+            .ToList();
+
+        syncs.Select(bolus => bolus.SyncIdentifier).Distinct().Should().ContainSingle();
+        syncs.Select(bolus => bolus.Insulin).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+    }
+
+    [Theory]
+    [InlineData("FAST", 0.3, "FAST", 2.0)]
+    [InlineData("FAST", null, "FAST", null)]
+    [InlineData("FAST", 0.0, "FAST", 0.0)]
+    [InlineData("FAST", 0.3, "SQUARE", null)]
+    public void MapBoluses_KeepsTwoBolusesWithNoIdAtOneSecondApart(
+        string firstType, double? firstProgrammed, string secondType, double? secondProgrammed)
+    {
+        CareLinkTreatmentMapper.MapBoluses(
+                Data(BolusWithNoId(firstType, 0.3, firstProgrammed), BolusWithNoId(secondType, 2, secondProgrammed)), NoOffset)
+            .Select(bolus => bolus.SyncIdentifier).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    /// <summary>The key a finished bolus with no id is stored under, as an exact string.</summary>
+    [Fact]
+    public void MapBoluses_KeysAFinishedBolusWithNoId_ByItsTypeAndAmount() =>
+        CareLinkTreatmentMapper.MapBoluses(Data(BolusWithNoId("SQUARE", 1.5, programmedExtended: 1.5)), NoOffset)
+            .Single().SyncIdentifier.Should().Be("carelink:insulin:Square:1.5:1781092765000");
+
     [Fact]
     public void Boluses_SyncIdentifier_IsIndependentOfArrayIndex()
     {

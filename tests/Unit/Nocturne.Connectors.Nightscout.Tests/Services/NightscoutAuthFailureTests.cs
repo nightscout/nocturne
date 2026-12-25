@@ -200,17 +200,21 @@ public class NightscoutAuthFailureTests
 
     /// <summary>
     ///     A firewall answering for the site is neither of the above, and the connector already knew
-    ///     to say so. That wording reaches the tenant only if a recorded reason survives the run. A challenge is
-    ///     sent with a 503 too, which alone would read as a site that is down.
+    ///     to say so. That wording reaches the tenant only if a recorded reason survives the run.
     /// </summary>
-    [Theory]
-    [InlineData(HttpStatusCode.Forbidden, "cf-ray", "abc123", "<html>challenge-platform</html>")]
-    [InlineData(HttpStatusCode.ServiceUnavailable, "cf-ray", "abc123", "<html>challenge-platform</html>")]
-    [InlineData(HttpStatusCode.ServiceUnavailable, "server", "cloudflare", "<html><title>Just a moment...</title></html>")]
-    public async Task BackgroundSync_WhenAFirewallAnswers_SaysTheFirewallIsBlockingTheSync(
-        HttpStatusCode status, string header, string value, string page)
+    [Fact]
+    public async Task BackgroundSync_WhenAFirewallAnswers_SaysTheFirewallIsBlockingTheSync()
     {
-        var service = NewService(Answering(status, header, value, page, "text/html"));
+        var service = NewService(new FakeHttpHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent(
+                    "<html>challenge-platform</html>", Encoding.UTF8, "text/html"),
+            };
+            response.Headers.Add("cf-ray", "abc123");
+            return response;
+        }));
 
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
@@ -242,6 +246,68 @@ public class NightscoutAuthFailureTests
             response.Headers.Add(header, value);
             return response;
         });
+
+    private static HttpResponseMessage FromCloudflare(HttpStatusCode status, string body, bool mitigated = false)
+    {
+        var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "text/html") };
+        response.Headers.Add("server", "cloudflare");
+        response.Headers.Add("cf-ray", "abc123");
+        if (mitigated)
+            response.Headers.Add("cf-mitigated", "challenge");
+        return response;
+    }
+
+    /// <summary>Cloudflare can add its detection script to any page it serves, so the script does not make one a challenge.</summary>
+    [Theory]
+    [InlineData(500, false)]
+    [InlineData(502, false)]
+    [InlineData(503, false)]
+    [InlineData(520, false)]
+    [InlineData(521, true)]
+    [InlineData(522, true)]
+    [InlineData(523, true)]
+    [InlineData(524, true)]
+    [InlineData(525, false)]
+    [InlineData(530, true)]
+    public async Task An_error_page_of_Cloudflare_is_an_outage(int status, bool neverAnswered)
+    {
+        var service = NewService(new FakeHttpHandler(_ => FromCloudflare(
+            (HttpStatusCode)status, "<html>Error<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script></html>")));
+
+        var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        if (neverAnswered)
+            result.Message.Should().Be(NightscoutMessages.Unreachable);
+        else
+            result.Message.Should().Contain($"({status})").And.Contain("try again");
+    }
+
+    [Fact]
+    public async Task A_page_that_is_not_found_behind_Cloudflare_is_a_wrong_address()
+    {
+        var service = NewService(new FakeHttpHandler(_ => FromCloudflare(HttpStatusCode.NotFound, "<html>Cannot GET</html>")));
+
+        var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInWrongAddress);
+        result.Message.Should().Be(NightscoutMessages.NotNightscout);
+    }
+
+    [Theory]
+    [InlineData(403, "<html>Sorry, you have been blocked</html>", false)]
+    [InlineData(429, "<html>You are being rate limited</html>", false)]
+    [InlineData(503, "<html><script>window._cf_chl_opt={}</script></html>", false)]
+    [InlineData(503, "<html></html>", true)]
+    public async Task A_challenge_or_a_block_of_Cloudflare_is_a_firewall(int status, string body, bool mitigated)
+    {
+        var service = NewService(new FakeHttpHandler(_ => FromCloudflare((HttpStatusCode)status, body, mitigated)));
+
+        var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInBlocked);
+        result.Message.Should().Contain("firewall");
+    }
 
     /// <summary>
     ///     A failure nobody anticipated is the log's business: its text names an internal state,

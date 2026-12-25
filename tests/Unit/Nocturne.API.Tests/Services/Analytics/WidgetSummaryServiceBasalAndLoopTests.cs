@@ -528,6 +528,23 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.ProfileName.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATempBasalWithNoEnd_EndsWhereACopyWithNoRateDoes(bool isShare)
+    {
+        var copy = Temp(8, 5, null);
+        copy.App = "AAPS";
+        copy.Device = "loop";
+        _temps.AddRange([Temp(10, null, 1.4), copy]);
+
+        var basal = (await SummaryAsync(isShare: isShare)).Basal!;
+
+        basal.Rate.Should().Be(1.4);
+        basal.EndMills.Should().Be(NowMills + 5 * Minute);
+        basal.HoldsUntilMills.Should().Be(NowMills + 5 * Minute);
+    }
+
     [Fact]
     public async Task ATempBasalThatEnded_GivesWayToTheSchedule()
     {
@@ -630,6 +647,22 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.ScheduledRate.Should().Be(0.8);
         basal.StartMills.Should().Be(NowMills - 15 * Minute);
         basal.EndMills.Should().BeNull();
+    }
+
+    /// <summary>The status after three days of silence ended the suspension a day after its start.</summary>
+    [Fact]
+    public async Task ASuspensionThatExpired_LeavesTheScheduledBasal()
+    {
+        Schedule("Default", (0, 0.8));
+        using var fold = new PumpStatusFold();
+        await fold.UploadAsync(Now.UtcDateTime.AddHours(-72), PumpStatusFold.Status(Now.UtcDateTime.AddHours(-72), true));
+        _spans = await fold.UploadAsync(Now.UtcDateTime, PumpStatusFold.Status(Now.UtcDateTime, false));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        _spans.Should().ContainSingle().Which.EndMills.Should().Be(NowMills - 48 * Hour);
+        basal.Rate.Should().Be(0.8);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Inferred);
     }
 
     [Theory]
