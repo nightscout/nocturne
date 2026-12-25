@@ -2,7 +2,9 @@
 <script lang="ts">
   import type { SiteKindSettings } from "#lib/api/index.js";
   import {
+    getRunsWithoutSite,
     getSiteRotationSettings,
+    getSiteZones,
     saveSiteRotationSettings,
   } from "#lib/api/generated/siteRotations.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
@@ -40,7 +42,7 @@
     await submission.run(async () => {
       await saveSiteRotationSettings({
         kinds: kinds.map(({ kind, enabled, restDays }) => ({ kind, enabled, restDays })),
-      });
+      }).updates(getSiteRotationSettings, getSiteZones, getRunsWithoutSite);
       changed = {};
       toastSaved("Settings saved");
     });

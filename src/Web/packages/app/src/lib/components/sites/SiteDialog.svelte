@@ -4,6 +4,7 @@
   import { SitePlacementKind, type SitePlacement, type SiteRequest } from "#lib/api/index.js";
   import {
     createSitePlacement,
+    getSitePlacements,
     updateSitePlacement,
   } from "#lib/api/generated/sitePlacements.generated.remote.js";
   import { getDevices } from "#lib/api/generated/patientRecords.generated.remote.js";
@@ -83,14 +84,14 @@
             ...shared,
             removedAt: asksEnd ? timeOf(removedAt, placement.removedAt) : undefined,
           },
-        });
+        }).updates(getSitePlacements);
       } else {
         await createSitePlacement({
           ...shared,
           kind,
           trackerInstanceId,
           patientDeviceId: deviceId,
-        });
+        }).updates(getSitePlacements);
       }
       onClose();
       await refreshSiteQueries(kind);

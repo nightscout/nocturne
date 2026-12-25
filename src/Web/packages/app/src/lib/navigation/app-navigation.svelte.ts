@@ -19,7 +19,6 @@ import Utensils from "@lucide/svelte/icons/utensils";
 import Bell from "@lucide/svelte/icons/bell";
 import BellOff from "@lucide/svelte/icons/bell-off";
 import Calendar from "@lucide/svelte/icons/calendar";
-import PersonStanding from "@lucide/svelte/icons/person-standing";
 import Archive from "@lucide/svelte/icons/archive";
 import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import Import from "@lucide/svelte/icons/import";

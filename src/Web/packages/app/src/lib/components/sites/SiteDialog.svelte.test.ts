@@ -1,19 +1,28 @@
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BodySite, DeviceCategory, SitePlacementKind, type SitePlacement } from "#lib/api/index.js";
+import {
+  createSitePlacement,
+  getSitePlacements,
+} from "#lib/api/generated/sitePlacements.generated.remote.js";
+import { updatedBy } from "#lib/test-stubs/remote-resource.js";
 import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 import SiteDialog from "./SiteDialog.svelte";
 import { SITE_MAP } from "./site-fixtures";
 import { toLocalInput } from "./local-input";
 
 const calls = vi.hoisted(() => ({
-  create: vi.fn(async () => ({})),
-  update: vi.fn(async () => ({})),
+  create: vi.fn(async (_request: unknown) => ({})),
+  update: vi.fn(async (_request: unknown) => ({})),
 }));
-vi.mock("#lib/api/generated/sitePlacements.generated.remote.js", () => ({
-  createSitePlacement: calls.create,
-  updateSitePlacement: calls.update,
-}));
+vi.mock("#lib/api/generated/sitePlacements.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getSitePlacements: () => remoteQuery(() => ({ data: [] })),
+    createSitePlacement: remoteCommand(calls.create),
+    updateSitePlacement: remoteCommand(calls.update),
+  };
+});
 vi.mock("#lib/api/generated/siteRotations.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
@@ -62,6 +71,9 @@ describe("SiteDialog", () => {
         placedAt: expect.any(String),
       })
     );
+    expect(updatedBy(createSitePlacement).at(-1), "the history is read again").toEqual([
+      getSitePlacements,
+    ]);
   });
 
   it("offers only the devices that such a site can belong to", async () => {

@@ -13,12 +13,12 @@ public class UpdateSitePlacementRequestValidator : AbstractValidator<UpdateSiteP
     }
 }
 
-/// <summary>Validates <see cref="CreateSitePlacementRequest"/> as an update of the same fields.</summary>
+/// <summary>Validates <see cref="CreateSitePlacementRequest"/>: a note at its column length.</summary>
 public class CreateSitePlacementRequestValidator : AbstractValidator<CreateSitePlacementRequest>
 {
     public CreateSitePlacementRequestValidator()
     {
-        Include(new UpdateSitePlacementRequestValidator());
+        RuleFor(x => x.Notes).MaximumLength(ColumnLengths.SitePlacement.Notes);
     }
 }
 

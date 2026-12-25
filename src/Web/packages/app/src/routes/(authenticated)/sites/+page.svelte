@@ -82,7 +82,7 @@
     const id = deleting?.id;
     if (!id) return;
     await deletion.run(async () => {
-      await deleteSitePlacement(id);
+      await deleteSitePlacement(id).updates(getSitePlacements);
       deleting = undefined;
       await refreshSiteQueries(view.kind);
     });
