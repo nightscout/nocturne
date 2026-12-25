@@ -164,6 +164,11 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
                 db.Add(At(new CarbIntakeEntity { Carbs = insulin * 10, CorrelationId = meal }, carbsAt));
         }
         db.Add(At(new BolusCalculationEntity { CarbInput = 12 }, End.AddHours(-5)));
+        // A calculation is served with its dose, also in a day that the dose is no longer in.
+        var calculated = Guid.CreateVersion7();
+        db.Add(At(new BolusEntity { Insulin = 1.2, CorrelationId = calculated }, End.AddHours(-31.2)));
+        db.Add(At(new BolusCalculationEntity { CarbInput = 25, CorrelationId = calculated }, End.AddHours(-31)));
+        _edges.AddRange([End.AddHours(-7.2), End.AddHours(-7)]);
         _edges.Add(End.AddHours(-5));
 
         foreach (var (type, hour) in new[] { (DeviceEventType.SiteChange, -80.0), (DeviceEventType.SensorStart, -70), (DeviceEventType.SiteChange, -18), (DeviceEventType.SensorStart, -5) })
