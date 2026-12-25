@@ -37,8 +37,8 @@ export function splitHours(hours: number | undefined, mode: TrackerMode): Thresh
 }
 
 /**
- * The stored hours, which are whole: a part of an hour is rounded, but never to 0, which has no side
- * and would move a time just before the end to the start. Undefined with no amount.
+ * The stored hours, which are whole: a part of an hour is rounded, but never to 0, which has no
+ * side and would move a time just before the end to the start. Undefined with no amount.
  */
 export function joinHours({ amount, unit, side }: ThresholdTime): number | undefined {
   if (amount === undefined || !Number.isFinite(amount) || amount < 0) return undefined;
