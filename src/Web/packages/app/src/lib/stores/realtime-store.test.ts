@@ -1391,30 +1391,45 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.destroy();
   });
 
-  it("reads the actions of a pushed notification again on reconnect when their read failed", async () => {
-    const store = makeStore();
-    const served = [{ actionId: "ack", label: "mute_for_me" }];
-    setListRead(store as unknown as RealtimeStore, "notifications", "loaded");
-    api.emptyList.mockRejectedValueOnce(new Error("offline"));
-    store.websocketClient.eventHandlers.notificationCreated?.({
-      ...notification("a"),
-      actions: [],
-    });
-    await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalled());
-    await Promise.resolve();
-    expect(store.inAppNotifications[0]?.actions).toEqual([]);
+  it.each([
+    [
+      "on reconnect",
+      (s: TestStore) =>
+        s.websocketClient.eventHandlers.connect?.({
+          clientId: "socket",
+          serverTime: "",
+          version: "",
+        }),
+    ],
+    [
+      "when the relay came back",
+      (s: TestStore) => s.websocketClient.eventHandlers.relay_returned?.(),
+    ],
+  ])(
+    "reads the actions of a pushed notification again %s when their read failed",
+    async (_name, recover) => {
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      const store = makeStore();
+      const served = [{ actionId: "ack", label: "mute_for_me" }];
+      setListRead(store as unknown as RealtimeStore, "notifications", "loaded");
+      api.emptyList.mockRejectedValueOnce(new Error("offline"));
+      store.websocketClient.eventHandlers.notificationCreated?.({
+        ...notification("a"),
+        actions: [],
+      });
+      await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalled());
+      await Promise.resolve();
+      expect(store.inAppNotifications[0]?.actions).toEqual([]);
 
-    api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
-    store.websocketClient.eventHandlers.connect?.({
-      clientId: "socket",
-      serverTime: "",
-      version: "",
-    });
+      api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
+      recover(store);
 
-    await vi.waitFor(() => expect(store.inAppNotifications[0]?.actions).toEqual(served));
-    expect(store.readFailed("notifications")).toBe(false);
-    store.destroy();
-  });
+      await vi.waitFor(() => expect(store.inAppNotifications[0]?.actions).toEqual(served));
+      expect(store.readFailed("notifications")).toBe(false);
+      vi.mocked(Math.random).mockRestore();
+      store.destroy();
+    }
+  );
 
   it("gives a notification waiting on its removal the actions the list serves", async () => {
     const store = makeStore();
@@ -2636,19 +2651,47 @@ describe("RealtimeStore backfill", () => {
       store.destroy();
     });
 
-    it("takes the whole day, and the trackers, when the relay came back", async () => {
+    it("takes the whole day, and the trackers, once within seconds after the relay came back", async () => {
       const { store } = await startOnPage();
       connect(store);
       await vi.advanceTimersByTimeAsync(0);
       const { treatmentRevision, statusRevision, trackerActiveRevision } = store;
 
+      api.emptyPage.mockClear();
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+
       store.websocketClient.eventHandlers.relay_returned?.();
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(1_000);
+      store.websocketClient.eventHandlers.relay_returned?.();
+      expect(api.emptyPage).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(500);
 
       expect(careReadsFrom().boluses).toBe(24 * 60);
       expect(store.treatmentRevision).toBeGreaterThan(treatmentRevision);
       expect(store.statusRevision).toBeGreaterThan(statusRevision);
       expect(store.trackerActiveRevision).toBeGreaterThan(trackerActiveRevision);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(5);
+
+      store.websocketClient.eventHandlers.relay_returned?.();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(10);
+
+      store.websocketClient.eventHandlers.relay_returned?.();
+      store.destroy();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(10);
+      vi.mocked(Math.random).mockRestore();
+    });
+
+    it("reads notifications again when the relay came back after their read failed", async () => {
+      const { store } = await startOnPage();
+      setListRead(store as unknown as RealtimeStore, "notifications", "failed");
+
+      store.websocketClient.eventHandlers.relay_returned?.();
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(store.readFailed("notifications")).toBe(false);
       store.destroy();
     });
 

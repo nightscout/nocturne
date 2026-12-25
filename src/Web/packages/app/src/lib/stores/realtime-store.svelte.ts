@@ -268,6 +268,13 @@ export class RealtimeStore {
   private static readonly BULK_DELETE_READ_MS = 1_000;
 
   /**
+   * Pending read after the bridge has the API back. Every open page is told at once, just after the
+   * API started, so each waits a random part of the spread.
+   */
+  private relayReadTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly RELAY_READ_SPREAD_MS = 3_000;
+
+  /**
    * True once every starting read is applied, not only the current reading ({@link
    * currentReadingLoaded}).
    */
@@ -509,7 +516,7 @@ export class RealtimeStore {
 
   /**
    * Bumped when a record behind the summary's IOB, COB, basal or loop status changed, or may have
-   * while the socket was down.
+   * while the socket was down or the bridge had no API.
    */
   statusRevision = $state(0);
 
@@ -890,8 +897,14 @@ export class RealtimeStore {
     });
 
     this.websocketClient.on("relay_returned", () => {
-      this.readMissed();
-      void this.refreshTrackers();
+      this.loseFeed();
+      this.relayReadTimer ??= setTimeout(() => {
+        this.relayReadTimer = null;
+        this.readMissed();
+        void this.refreshTrackers();
+        void this.rereadFailedNotifications();
+        this.rereadMissingActions();
+      }, Math.random() * RealtimeStore.RELAY_READ_SPREAD_MS);
     });
 
     this.websocketClient.on("connect_error", () => {
@@ -1512,6 +1525,10 @@ export class RealtimeStore {
     if (this.legacyFallbacksRefreshTimer) {
       clearTimeout(this.legacyFallbacksRefreshTimer);
       this.legacyFallbacksRefreshTimer = null;
+    }
+    if (this.relayReadTimer) {
+      clearTimeout(this.relayReadTimer);
+      this.relayReadTimer = null;
     }
     if (this.bulkDeleteReadTimer) {
       clearTimeout(this.bulkDeleteReadTimer);

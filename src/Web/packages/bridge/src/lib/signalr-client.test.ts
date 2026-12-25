@@ -150,6 +150,22 @@ describe("SignalRClient connection lifecycle", () => {
     await client.disconnect();
   });
 
+  it("reports the relay up again once it connects after a loss", async () => {
+    const hubs = Array.from({ length: 4 }, () => new FakeHubConnection());
+    queueConnections(...hubs);
+    const translator = silentTranslator();
+    const relayState = vi.spyOn(translator, "handleRelayState");
+    const client = createClient(true, translator);
+    await client.connect();
+
+    hubs[0].emitClose();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    const states = relayState.mock.calls.map(([relayed]) => relayed);
+    expect(states.filter((state, i) => state !== states[i - 1])).toEqual([true, false, true]);
+    await client.disconnect();
+  });
+
   it("reports no relay for an attempt whose alarm hub fails, however often", async () => {
     const refused = () => Promise.reject(new Error("refused"));
     const data = [new FakeHubConnection(), new FakeHubConnection(), new FakeHubConnection()];

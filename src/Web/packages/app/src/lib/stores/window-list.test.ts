@@ -80,16 +80,6 @@ describe("RecordList", () => {
       expect(missed).toBe(0);
     });
 
-    it("drops a row stamped ahead of the clock, as a slow browser clock sees the newest one", async () => {
-      const { list, readAt } = await holdingOlder();
-      list.apply("create", { doc: row("ahead", NOW + 2 * MINUTE) });
-      list.startOver();
-
-      await readAt(NOW, [row("a", NOW)]);
-
-      expect(ids(list)).toEqual(["a"]);
-    });
-
     it("does so once", async () => {
       const { list, readAt, lastFrom } = await holdingOlder();
       list.startOver();
@@ -844,6 +834,18 @@ describe("GlucoseList", () => {
     const readAt = async (atMs: number) => (await list.read(atMs))();
     return { list, read, first, readAt };
   }
+
+  it("drops a reading stamped ahead of the clock when it starts over, as a slow clock sees the newest", async () => {
+    const { list, first, readAt } = makeList();
+    first.mockResolvedValue([reading("left", NOW - MINUTE)]);
+    await readAt(NOW);
+    list.addCreated([reading("ahead", NOW + 2 * MINUTE, 300)]);
+    list.startOver();
+
+    await readAt(NOW + 1_000);
+
+    expect(names(list)).toEqual(["left"]);
+  });
 
   describe("two readings of one time", () => {
     // The uploader's ids sort the other way from the ids of the records.

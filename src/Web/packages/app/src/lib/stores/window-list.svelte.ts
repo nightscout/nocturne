@@ -233,7 +233,8 @@ export abstract class WindowList<T extends { mills?: number }> {
   /**
    * Any row held may be gone, also one before the period the reads cover, so the next read starts
    * the list again with its first read. Of the rows that read serves, its answer leaves only those
-   * it brings, one stamped ahead of the clock included. The rows held stay until it answers.
+   * it brings, one stamped ahead of the clock included, so that read must have no upper end. The
+   * rows held stay until it answers.
    */
   startOver(): void {
     this.startsOverAfter = this.reads;
