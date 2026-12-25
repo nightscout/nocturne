@@ -321,7 +321,7 @@ public class ShareMarkedPeriodsIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     [Fact]
-    public async Task The_state_span_and_erroneous_readings_endpoints_refuse_a_share()
+    public async Task The_state_span_erroneous_readings_and_glucose_gap_endpoints_refuse_a_share()
     {
         var ids = await SeedMarkedRunsAsync();
         using var share = await CreateShareAsync(fullHistory: true);
@@ -331,6 +331,7 @@ public class ShareMarkedPeriodsIntegrationTests(ApiIntegrationTestFixture fixtur
             $"/api/v4/state-spans/{ids[0]}",
             $"/api/v4/erroneous-readings?{RangeQuery(TimeSpan.FromHours(6))}",
             $"/api/v4/erroneous-readings/day?date={_now.UtcDateTime:yyyy-MM-dd}",
+            $"/api/v4/glucose-gaps?{RangeQuery(TimeSpan.FromHours(6))}",
         ];
 
         using var scope = new AssertionScope();

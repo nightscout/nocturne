@@ -79,6 +79,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/Analytics/CorrelationController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/CurrentTherapyStateController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/ErroneousReadingsController.cs"] = (Reads.AccessCheck, "builds the report from the categories the caller may read"),
+        ["src/API/Nocturne.API/Controllers/V4/Analytics/GlucoseGapsController.cs"] = (Reads.AccessCheck, "starts a clamped caller's window where the clamp does"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/CustomReportsController.cs"] = (Reads.AccessCheck, "limits the caller's reads and report edits"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/ExerciseAdjustmentsController.cs"] = (Reads.AccessCheck, "refuses the exercise choice to a history-clamped credential"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/GoalsController.cs"] = (Reads.AccessCheck, "withholds goal progress the caller may not read and decides whether they set or propose"),
