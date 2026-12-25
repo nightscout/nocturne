@@ -76,12 +76,12 @@ public class RefusedKeyReporterTests
             _log, _clock, lifetime.Object, NullLogger<RefusedKeyReporter>.Instance);
     }
 
-    private static DefaultHttpContext Request(string token = "noc_wrong")
+    private static DefaultHttpContext Request(PresentedKey? key = null)
     {
         var context = new DefaultHttpContext();
         context.SetTenantContext(Tenant);
         context.SetAuthContext(AuthContext.Unauthenticated());
-        context.PresentKey(PresentedKey.Unmatched(DirectGrantLookups.OfToken(token)));
+        context.PresentKey(key ?? PresentedKey.Unmatched(DirectGrantLookups.OfToken("noc_wrong")));
         return context;
     }
 
@@ -199,6 +199,31 @@ public class RefusedKeyReporterTests
         _clock.Advance(TimeSpan.FromMinutes(1));
         await Task.Delay(100);
         _notifier.Counts.Should().HaveCount(2, "one that was stored is not sent again");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_token_that_ran_out_never_counts_unnamed(bool storeFails)
+    {
+        var naming = new TaskCompletionSource<OAuthGrantRecord?>();
+        _grants.Setup(g => g.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns(naming.Task);
+        var reporter = Reporter();
+        for (var i = 0; i < RefusedKeyReporter.MaxQueued + 10; i++)
+            reporter.Observe(Request(PresentedKey.OfExpiredToken(Guid.CreateVersion7())));
+        if (storeFails)
+            naming.SetException(new IOException("the database is away"));
+        else
+            naming.SetResult(null);
+
+        await Eventually(
+            () => _grants.Invocations.Count >= RefusedKeyReporter.MaxQueued, "every queued refusal is looked at");
+        await Task.Delay(50);
+        for (var i = 0; i < 3; i++)
+            reporter.Observe(Request());
+
+        await Eventually(() => _log.GetOpen(Tenant.TenantId) is not null, "a wrong key counts");
+        _log.GetOpen(Tenant.TenantId)!.Count.Should().Be(3);
     }
 
     [Fact]

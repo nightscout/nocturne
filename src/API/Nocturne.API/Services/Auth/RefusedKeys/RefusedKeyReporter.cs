@@ -85,7 +85,8 @@ public sealed class RefusedKeyReporter(
         {
             if (site.Queued.Count >= MaxQueued)
             {
-                log.Record(tenant.TenantId, source: null, refusal.At);
+                if (!refusal.MayNotCount)
+                    log.Record(tenant.TenantId, source: null, refusal.At);
                 return;
             }
 
@@ -118,13 +119,14 @@ public sealed class RefusedKeyReporter(
             try
             {
                 source = await NameAsync(tenant, refusal);
-                if (source is null)
-                    continue;
             }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Could not name a refused key of tenant {TenantId}", tenant.TenantId);
             }
+
+            if (source is null && refusal.MayNotCount)
+                continue;
 
             log.Record(tenant.TenantId, source, refusal.At);
             ScheduleNotice(tenant, site);
@@ -147,7 +149,7 @@ public sealed class RefusedKeyReporter(
                     ?? (grant.GrantType == OAuthGrantTypes.Direct ? null : RefusedKeyText.Plain(grant.Client?.DisplayName)));
         }
 
-        return refusal.Keys.All(key => key.CountsOnlyIfGrantEnded)
+        return refusal.MayNotCount
             ? null
             : new RefusedKeySource(refusal.Address, refusal.App, RefusedKeyKind.UnknownKey, null, null);
     }
@@ -226,7 +228,11 @@ public sealed class RefusedKeyReporter(
         }
     }
 
-    private sealed record Refusal(IReadOnlyList<PresentedKey> Keys, string? Address, string? App, DateTimeOffset At);
+    private sealed record Refusal(IReadOnlyList<PresentedKey> Keys, string? Address, string? App, DateTimeOffset At)
+    {
+        /// <summary>Whether it counts only once a key of it is named, because each may be a token that merely ran out.</summary>
+        internal bool MayNotCount => Keys.All(key => key.CountsOnlyIfGrantEnded);
+    }
 
     private sealed class Site
     {
