@@ -3,8 +3,7 @@
  * carb intakes, BG checks, notes, device events) and the state spans.
  */
 import { z } from "zod";
-import { getRequestEvent, form, command, query } from "$app/server";
-import { invalid } from "@sveltejs/kit";
+import { getRequestEvent, command, query } from "$app/server";
 import {
   CreateBolusRequestSchema,
   UpdateBolusRequestSchema,
@@ -18,7 +17,8 @@ import {
 } from "@nocturne/api-client/schemas";
 import { DateRangeSchema, resolveReportRange } from "#lib/api/report-range.js";
 import type { LogCategoryId } from "#lib/constants/entry-categories.js";
-import { entryNotDeleted } from "#lib/api/remote-messages.svelte.js";
+import { parseCode, parseErrorBody } from "#lib/api/error-body.js";
+import { errorStatus } from "#lib/forms/submit-error.js";
 
 async function fetchEntries(startDate: string, endDate: string) {
   const { apiClient } = getRequestEvent().locals;
@@ -107,66 +107,44 @@ async function deleteRecord(
   }
 }
 
-/** Delete a single entry form (v4: dispatches to the correct endpoint by kind) */
-export const deleteEntryForm = form(
-  z.object({
-    entryId: z.string().min(1),
-    entryKind: z.enum(LOG_KINDS),
-  }),
-  async ({ entryId, entryKind }, issue) => {
-    const { locals } = getRequestEvent();
+/** Why one delete of {@link deleteLogRecords} failed. No status: the API gave no answer. */
+export interface DeleteRefusal {
+  status?: number;
+  code?: string;
+}
 
-    try {
-      await deleteRecord(locals, entryKind, entryId);
-
-      return {
-        success: true,
-        deletedEntryId: entryId,
-      };
-    } catch (error) {
-      console.error("Error deleting entry:", error);
-      invalid(issue.entryId(entryNotDeleted()));
-    }
-  }
-);
-
-/** Bulk delete entries command (v4: dispatches each item by kind) */
-export const bulkDeleteEntries = command(
+/**
+ * Deletes records of the log one after the other. Answers in the order of `items`: null for a
+ * deleted record, else why it was not.
+ */
+export const deleteLogRecords = command(
   z.array(
     z.object({
-      id: z.string(),
+      id: z.string().min(1),
       kind: z.enum(LOG_KINDS),
     })
   ),
   async (items) => {
     const { locals } = getRequestEvent();
-    const deletedIds: string[] = [];
-    const failedIds: string[] = [];
-
-    for (const item of items) {
+    const refusals: (DeleteRefusal | null)[] = [];
+    for (const { id, kind } of items) {
       try {
-        await deleteRecord(locals, item.kind, item.id);
-        deletedIds.push(item.id);
+        await deleteRecord(locals, kind, id);
+        refusals.push(null);
       } catch (err) {
-        console.error(`Error deleting ${item.kind} ${item.id}:`, err);
-        failedIds.push(item.id);
+        const status = errorStatus(err);
+        if (status !== 404) console.error(`Error deleting ${kind} ${id}:`, err);
+        refusals.push({ status, code: codeOf(err) });
       }
     }
-
-    if (failedIds.length > 0) {
-      return {
-        success: false,
-        deletedEntryIds: deletedIds,
-        failedEntryIds: failedIds,
-      };
-    }
-
-    return {
-      success: true,
-      deletedEntryIds: deletedIds,
-    };
+    return refusals;
   }
 );
+
+function codeOf(err: unknown): string | undefined {
+  const own = err && typeof err === "object" && "code" in err ? parseCode(err.code) : undefined;
+  return own ?? parseErrorBody(err)?.code;
+}
 
 /**
  * Update a single entry (v4: dispatches to the correct endpoint by kind).

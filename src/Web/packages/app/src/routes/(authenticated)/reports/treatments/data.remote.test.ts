@@ -40,7 +40,6 @@ vi.mock("$app/server", () => ({
   }),
   query: (schema: unknown, fn: object) => Object.assign(fn, { schema }),
   command: (_schema: unknown, fn: unknown) => fn,
-  form: (_schema: unknown, fn: unknown) => fn,
 }));
 
 vi.mock("#lib/api/report-range.js", async (importOriginal) => ({
@@ -55,7 +54,7 @@ vi.mock("#lib/api/report-range.js", async (importOriginal) => ({
     }),
 }));
 
-const { bulkDeleteEntries, deleteEntryForm, getTreatmentsData } = await import("./data.remote");
+const { deleteLogRecords, getTreatmentsData } = await import("./data.remote");
 
 describe("Treatment Log data", () => {
   it("returns every entry kind and the resolved range the stats endpoint is asked for", async () => {
@@ -105,30 +104,36 @@ describe("Treatment Log delete", () => {
     deletedFrom.mockReset().mockResolvedValue();
   });
 
-  it.each(clients)("deletes a record of kind %s through %s", async (entryKind, client) => {
-    const submit = deleteEntryForm as unknown as (input: object, issue: object) => Promise<unknown>;
-
-    await submit({ entryId: "x-1", entryKind }, {});
+  it.each(clients)("deletes a record of kind %s through %s", async (kind, client) => {
+    expect(await deleteLogRecords([{ id: "x-1", kind }])).toEqual([null]);
 
     expect(deletedFrom.mock.calls).toEqual([[client, "x-1"]]);
   });
 
-  it("deletes a mixed selection and names the records that failed", async () => {
+  it("goes on after a refusal, and answers each record in its place", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    const refusals: Record<string, unknown> = {
+      "o-1": { status: 404 },
+      "t-1": { status: 403, response: JSON.stringify({ code: "missing_scope", detail: "secret" }) },
+      "n-1": new TypeError("fetch failed"),
+    };
     deletedFrom.mockImplementation((_, id) =>
-      id === "t-1" ? Promise.reject(new Error("refused")) : Promise.resolve()
+      id in refusals ? Promise.reject(refusals[id]) : Promise.resolve()
     );
 
-    const result = await bulkDeleteEntries([
-      { id: "b-pen", kind: "bolus" },
+    const answers = await deleteLogRecords([
       { id: "o-1", kind: "override" },
       { id: "t-1", kind: "temporaryTarget" },
+      { id: "n-1", kind: "note" },
+      { id: "b-pen", kind: "bolus" },
     ]);
 
-    expect(result).toEqual({
-      success: false,
-      deletedEntryIds: ["b-pen", "o-1"],
-      failedEntryIds: ["t-1"],
-    });
+    expect(answers).toEqual([
+      { status: 404, code: undefined },
+      { status: 403, code: "missing_scope" },
+      { status: undefined, code: undefined },
+      null,
+    ]);
+    expect(deletedFrom).toHaveBeenCalledTimes(4);
   });
 });

@@ -89,6 +89,15 @@ describe("the Undo of a delete", () => {
     expect(toasts.success).toHaveBeenCalledWith("7 entries restored");
   });
 
+  it("counts records that their names do not tell apart", () => {
+    const { message } = offer([
+      { kind: "note", id: "n-1" },
+      { kind: "note", id: "n-2" },
+    ]);
+
+    expect(message).toBe("Deleted 2 entries");
+  });
+
   it("names the record that a newer one replaced, and still shows the ones it restored", async () => {
     restored.mockResolvedValueOnce({ conflicts: ["b-2"] });
     const { undo } = offer([

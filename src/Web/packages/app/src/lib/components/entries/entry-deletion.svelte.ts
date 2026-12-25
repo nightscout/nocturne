@@ -100,10 +100,12 @@ function phrase({ kind, amount }: LoggedRecord): string {
 /** The most records a sentence names one by one. */
 const NAMED_AT_MOST = 6;
 
+/** The records as a part of a sentence: each by its phrase, or their number when that says more. */
 function namesOf(records: readonly LoggedRecord[]): string {
-  return records.length > NAMED_AT_MOST
+  const phrases = records.map(phrase);
+  return records.length > NAMED_AT_MOST || new Set(phrases).size < phrases.length
     ? plural(records.length, ["# entry", "# entries"])
-    : formatList(records.map(phrase));
+    : formatList(phrases);
 }
 
 /** What the dialog shows in place of a section whose record goes with the next save. */
@@ -150,11 +152,11 @@ export function mayHaveWorked(reason: unknown): boolean {
   return status === undefined || status >= 500;
 }
 
-export interface Deletion {
+export interface Deletion<R extends LoggedRecord = StoredEntry> {
   /** The records these calls deleted. */
-  taken: StoredEntry[];
+  taken: R[];
   /** The records that are gone now, whoever deleted them. */
-  gone: StoredEntry[];
+  gone: R[];
   /** The ids of the records that this or an earlier attempt may have deleted. */
   unsure: string[];
   /** What the person is told about the failed ones, or null when there are none. */
@@ -162,17 +164,26 @@ export interface Deletion {
 }
 
 /**
- * Deletes records at once. `unsure` is that of the attempts before: a record in it that is gone now
- * went with one of them.
+ * Deletes records at once, one call for each. `unsure` is that of the attempts before: a record in
+ * it that is gone now went with one of them.
  */
 export async function deleteEntries(
   records: readonly StoredEntry[],
   unsure: readonly string[]
 ): Promise<Deletion> {
-  const done: StoredEntry[] = [];
-  const already: StoredEntry[] = [];
-  const failed: Failure<StoredEntry>[] = [];
   const settled = await Promise.allSettled(records.map(({ kind, id }) => REMOVE[kind](id)));
+  return deletionOf(records, settled, unsure);
+}
+
+/** What the answers to the deletes of `records`, in their order, mean. `unsure` is as above. */
+export function deletionOf<R extends LoggedRecord>(
+  records: readonly R[],
+  settled: readonly PromiseSettledResult<unknown>[],
+  unsure: readonly string[]
+): Deletion<R> {
+  const done: R[] = [];
+  const already: R[] = [];
+  const failed: Failure<R>[] = [];
   settled.forEach((result, i) => {
     if (result.status === "fulfilled") done.push(records[i]);
     else if (errorStatus(result.reason) === 404) already.push(records[i]);

@@ -5,6 +5,7 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 
 const removeBolus = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
+const toastSuccess = vi.hoisted(() => vi.fn());
 const bulkRestore = vi.hoisted(() => vi.fn(async (_ids: string[]) => ({})));
 type ToastOptions = { action: { onClick: () => Promise<void> } };
 const toastSaid = vi.hoisted(() => vi.fn((_message: string, _options: ToastOptions) => {}));
@@ -12,7 +13,7 @@ const createBolus = vi.hoisted(() => vi.fn());
 const updateBolus = vi.hoisted(() => vi.fn());
 
 vi.mock("svelte-sonner", () => ({
-  toast: Object.assign(toastSaid, { success: vi.fn(), error: toastError }),
+  toast: Object.assign(toastSaid, { success: toastSuccess, error: toastError }),
 }));
 // Built with the `form` the generated module imports, so a submission meets the schema as the
 // generated `create` and `update` do.
@@ -48,14 +49,14 @@ async function mount(
 ) {
   let store!: RealtimeStore;
   const onSave = vi.fn();
-  const { rerender } = await render(Wrapper, {
+  const { rerender, unmount } = await render(Wrapper, {
     props: {
       meal: { boluses: [{ id: "b1", mills: Date.now(), insulin: 4 }], ...meal },
       onstore: (s: RealtimeStore) => (store = s),
       onSave,
     },
   });
-  return { store, onSave, rerender };
+  return { store, onSave, rerender, unmount };
 }
 
 async function deleteBolus() {
@@ -113,6 +114,58 @@ describe("MealBolusDialog", () => {
     await action.onClick();
     expect(bulkRestore.mock.calls).toEqual([[["b1"]]]);
     expect(store.treatmentRevision).toBe(before + 1);
+  });
+
+  it("offers the Undo when the person leaves the page while it is open", async () => {
+    removeBolus.mockResolvedValue(undefined);
+    const { onSave, unmount } = await mount();
+
+    await deleteBolus();
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+    await unmount();
+
+    expect(toastSaid.mock.calls[0]?.[0]).toBe("Deleted 4 U");
+  });
+
+  it("offers the Undo of a delete that ends after the person left the page", async () => {
+    let finish!: () => void;
+    removeBolus.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const { onSave, unmount } = await mount();
+
+    await deleteBolus();
+    await unmount();
+    finish();
+
+    await vi.waitFor(() => expect(toastSaid.mock.calls[0]?.[0]).toBe("Deleted 4 U"));
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the meals once it is closed when the answer to a delete was lost", async () => {
+    removeBolus.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { store, onSave } = await mount();
+    const before = store.treatmentRevision;
+
+    await deleteBolus();
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Nocturne could not confirm that it deleted 4 U. Try again."
+      )
+    );
+    expect(onSave).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Close" }).click();
+
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(store.treatmentRevision).toBe(before + 1);
+  });
+
+  it("says that a bolus another device deleted is not stored", async () => {
+    removeBolus.mockRejectedValueOnce({ status: 404 });
+    const { onSave } = await mount();
+
+    await deleteBolus();
+
+    await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("This entry is not stored."));
+    expect(onSave).toHaveBeenCalledOnce();
   });
 
   it("offers an Undo once, however often it is opened again", async () => {

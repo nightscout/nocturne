@@ -1,14 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { contextQuery, remoteCommand, remoteForm } from "#lib/test-stubs/remote-resource.js";
+import { contextQuery, remoteCommand } from "#lib/test-stubs/remote-resource.js";
 
 const start = Date.UTC(2026, 0, 5, 9, 0);
 
 const remote = vi.hoisted(() => ({
-  submit: vi.fn(),
-  refusal: null as string | null,
-  bulkDelete: vi.fn(),
+  remove: vi.fn(),
   refresh: vi.fn(),
 }));
 type ToastOptions = { action: { label: string; onClick: () => Promise<void> } };
@@ -30,18 +28,7 @@ vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
 }));
 vi.mock("./data.remote", () => ({
   getTreatmentsData: vi.fn(),
-  deleteEntryForm: remoteForm(
-    {
-      "~standard": {
-        version: 1,
-        vendor: "test",
-        validate: (value: unknown) =>
-          remote.refusal ? { issues: [{ message: remote.refusal }] } : { value },
-      },
-    } as never,
-    (data: unknown) => remote.submit(data)
-  ),
-  bulkDeleteEntries: remoteCommand((items) => remote.bulkDelete(items)),
+  deleteLogRecords: remoteCommand((items) => remote.remove(items)),
   updateEntry: remoteCommand(vi.fn()),
   createEntry: remoteCommand(vi.fn()),
 }));
@@ -91,26 +78,25 @@ const dialog = page.getByRole("dialog");
 describe("Treatment Log page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    remote.refusal = null;
+    remote.remove.mockReset();
+    vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   it("deletes an override from its row once the person confirms", async () => {
-    remote.submit.mockResolvedValue({ success: true });
+    remote.remove.mockResolvedValue([null]);
     await render(TreatmentsPage);
 
     await rowOf("Jogging").getByRole("button", { name: "Delete" }).click();
     await expect.element(dialog).toMatchTextContent(/Overrides/);
     await expect.element(dialog).toMatchTextContent(/Jogging · No end/);
     await expect.element(dialog).toMatchTextContent(/does not stop an override/);
-    expect(remote.submit).not.toHaveBeenCalled();
+    expect(remote.remove).not.toHaveBeenCalled();
 
     await dialog.getByRole("button", { name: "Delete" }).click();
 
-    await expect.poll(() => remote.submit.mock.calls.length).toBe(1);
-    expect(remote.submit.mock.calls[0][0]).toMatchObject({
-      entryId: "override-1",
-      entryKind: "override",
-    });
+    await expect
+      .poll(() => remote.remove.mock.calls)
+      .toEqual([[[{ id: "override-1", kind: "override" }]]]);
     await expect.element(dialog).not.toBeInTheDocument();
     expect(remote.refresh).toHaveBeenCalled();
     expect(noteTreatmentWrite).toHaveBeenCalledOnce();
@@ -122,13 +108,15 @@ describe("Treatment Log page", () => {
   });
 
   it("says that a refused delete failed, and keeps the dialog", async () => {
-    remote.refusal = "The entry was not deleted.";
+    remote.remove.mockResolvedValue([{ status: 400 }]);
     await render(TreatmentsPage);
 
     await rowOf("Jogging").getByRole("button", { name: "Delete" }).click();
     await dialog.getByRole("button", { name: "Delete" }).click();
 
-    await expect.poll(() => toasts.error.mock.calls).toEqual([["The entry was not deleted."]]);
+    await expect
+      .poll(() => toasts.error.mock.calls)
+      .toEqual([["Nocturne did not delete an override. Try again."]]);
     expect(toasts.said).not.toHaveBeenCalled();
     await expect.element(dialog).toBeInTheDocument();
   });
@@ -143,10 +131,7 @@ describe("Treatment Log page", () => {
   });
 
   it("deletes an override among the selected records", async () => {
-    remote.bulkDelete.mockResolvedValue({
-      success: true,
-      deletedEntryIds: ["bolus-1", "override-1"],
-    });
+    remote.remove.mockResolvedValue([null, null]);
     await render(TreatmentsPage);
 
     await page.getByRole("checkbox", { name: "Select all" }).click();
@@ -155,7 +140,7 @@ describe("Treatment Log page", () => {
     await dialog.getByRole("button", { name: "Delete" }).click();
 
     await expect
-      .poll(() => remote.bulkDelete.mock.calls)
+      .poll(() => remote.remove.mock.calls)
       .toEqual([
         [
           [
@@ -169,18 +154,16 @@ describe("Treatment Log page", () => {
   });
 
   it("offers the Undo of only the selected records that went", async () => {
-    remote.bulkDelete.mockResolvedValue({
-      success: false,
-      deletedEntryIds: ["bolus-1"],
-      failedEntryIds: ["override-1"],
-    });
+    remote.remove.mockResolvedValue([null, { status: 400 }]);
     await render(TreatmentsPage);
 
     await page.getByRole("checkbox", { name: "Select all" }).click();
     await page.getByRole("button", { name: /Delete selected/ }).click();
     await dialog.getByRole("button", { name: "Delete" }).click();
 
-    await expect.poll(() => toasts.error.mock.calls).toEqual([["1 entry was not deleted."]]);
+    await expect
+      .poll(() => toasts.error.mock.calls)
+      .toEqual([["Nocturne did not delete an override. Try again."]]);
     const [message, { action }] = toasts.said.mock.calls[0];
     expect(message).toBe("Deleted 3 U");
     await action.onClick();
@@ -189,18 +172,52 @@ describe("Treatment Log page", () => {
   });
 
   it("offers no Undo when no selected record went", async () => {
-    remote.bulkDelete.mockResolvedValue({
-      success: false,
-      deletedEntryIds: [],
-      failedEntryIds: ["bolus-1", "override-1"],
-    });
+    remote.remove.mockResolvedValue([{ status: 400 }, { status: 400 }]);
     await render(TreatmentsPage);
 
     await page.getByRole("checkbox", { name: "Select all" }).click();
     await page.getByRole("button", { name: /Delete selected/ }).click();
     await dialog.getByRole("button", { name: "Delete" }).click();
 
-    await expect.poll(() => toasts.error.mock.calls).toEqual([["2 entries were not deleted."]]);
+    await expect
+      .poll(() => toasts.error.mock.calls)
+      .toEqual([["Nocturne did not delete 3 U and an override. Try again."]]);
     expect(toasts.said).not.toHaveBeenCalled();
+  });
+
+  it("offers the Undo of records whose delete worked but whose answer was lost", async () => {
+    remote.remove
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce([{ status: 404 }, null]);
+    await render(TreatmentsPage);
+
+    await page.getByRole("checkbox", { name: "Select all" }).click();
+    await page.getByRole("button", { name: /Delete selected/ }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect
+      .poll(() => toasts.error.mock.calls)
+      .toEqual([["Nocturne could not confirm that it deleted 3 U and an override. Try again."]]);
+    expect(remote.refresh).toHaveBeenCalled();
+    expect(toasts.said).not.toHaveBeenCalled();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+
+    await expect.element(dialog).not.toBeInTheDocument();
+    const [message, { action }] = toasts.said.mock.calls[0];
+    expect(message).toBe("Deleted an override and 3 U");
+    await action.onClick();
+    expect(restored.mock.calls).toHaveLength(2);
+  });
+
+  it("offers no Undo of a record that another device deleted", async () => {
+    remote.remove.mockResolvedValue([{ status: 404 }]);
+    await render(TreatmentsPage);
+
+    await rowOf("Jogging").getByRole("button", { name: "Delete" }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(toasts.success).toHaveBeenCalledWith("This entry is not stored.");
+    expect(toasts.said).not.toHaveBeenCalled();
+    expect(remote.refresh).toHaveBeenCalled();
   });
 });

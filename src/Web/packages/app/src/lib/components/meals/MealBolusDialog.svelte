@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
   import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
   import type { MealEvent, Bolus, BolusType, PatientInsulin } from "#lib/api/index.js";
@@ -47,6 +48,7 @@
   /** The boluses this dialog deleted, offered again once it is closed. */
   let taken: StoredEntry[] = [];
   let unsure: string[] = [];
+  let destroyed = false;
   const saving = useSubmission({ fallback: "Failed to save bolus" });
 
   const realtimeStore = tryGetRealtimeStore();
@@ -91,10 +93,20 @@
       mode = "list";
       editingBolus = null;
       deletingBolusId = null;
-    } else offerTaken();
+    } else untrack(offerTaken);
+  });
+
+  // Back leaves the page, and with it the dialog, while it is open.
+  onDestroy(() => {
+    destroyed = true;
+    offerTaken();
   });
 
   function offerTaken() {
+    if (unsure.length > 0) {
+      unsure = [];
+      noteChange();
+    }
     if (taken.length === 0) return;
     offerUndo(taken, realtimeStore);
     taken = [];
@@ -156,6 +168,11 @@
     formRef.requestSubmit();
   }
 
+  function noteChange() {
+    realtimeStore?.noteTreatmentWrite();
+    if (!destroyed) onSave();
+  }
+
   async function handleDelete(bolus: Bolus) {
     if (!bolus.id || isDeleting) return;
     isDeleting = true;
@@ -170,12 +187,12 @@
         toast.error(outcome.error);
         return;
       }
-      realtimeStore?.noteTreatmentWrite();
-      onSave();
+      if (outcome.taken.length === 0) toast.success("This entry is not stored.");
+      noteChange();
       deletingBolusId = null;
     } finally {
       isDeleting = false;
-      if (!open) offerTaken();
+      if (!open || destroyed) offerTaken();
     }
   }
 
@@ -289,7 +306,7 @@
               {#if deletingBolusId === bolus.id}
                 <div class="flex w-full items-center justify-between gap-3">
                   <span class="text-sm text-muted-foreground">
-                    Delete this bolus? You can undo this when you close the window.
+                    Delete this bolus? After you close this window, you can restore it with Undo.
                   </span>
                   <div class="flex gap-2">
                     <Button

@@ -56,6 +56,7 @@
   import { toast } from "svelte-sonner";
   import {
     amountOf,
+    deletionOf,
     offerUndo,
     type LoggedRecord,
   } from "#lib/components/entries/entry-deletion.svelte.js";
@@ -65,13 +66,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
   // Import remote function forms and commands
-  import {
-    getTreatmentsData,
-    deleteEntryForm,
-    bulkDeleteEntries,
-    updateEntry,
-    createEntry,
-  } from "./data.remote";
+  import { getTreatmentsData, deleteLogRecords, updateEntry, createEntry } from "./data.remote";
   import { toCreateEntryInput, toUpdateEntryInput } from "./entry-request";
   import { plural } from "#lib/utils/plural.js";
   import { spanDetails, spanName } from "#lib/utils/entry-summary.svelte.js";
@@ -148,7 +143,6 @@
   let showDeleteConfirm = $state(false);
   let showBulkDeleteConfirm = $state(false);
   let rowToDelete = $state<LogRecord | null>(null);
-  const deleteForm = $derived(deleteEntryForm.for(rowToDelete?.data.id || ""));
   let rowsToDelete = $state<LogRecord[]>([]);
 
   // Edit dialog states
@@ -237,20 +231,53 @@
     setCategory("all");
   }
 
-  /** Refreshes the page after a delete, and offers to undo it. */
-  function noteDeleted(rows: LogRecord[]) {
-    realtimeStore?.noteTreatmentWrite();
-    refreshData();
-    const taken = rows.map((row): LoggedRecord => ({
+  /** The ids of the records that a delete with a lost answer may have taken. */
+  let unsure: string[] = [];
+
+  /**
+   * Deletes `rows`, refreshes the page and offers to undo what went. Answers the rows that are
+   * still there, or can be.
+   */
+  async function deleteRows(rows: LogRecord[]): Promise<LogRecord[]> {
+    const records = rows.map((row): LoggedRecord => ({
       kind: row.kind,
       id: row.data.id ?? "",
       amount: amountOf(row),
     }));
-    if (taken.length > 0) offerUndo(taken, realtimeStore);
+    isLoading = true;
+    try {
+      const outcome = deletionOf(records, await answersToDelete(records), unsure);
+      unsure = outcome.unsure;
+      if (outcome.gone.length > 0 || unsure.length > 0) {
+        realtimeStore?.noteTreatmentWrite();
+        refreshData();
+      }
+      if (outcome.taken.length > 0) offerUndo(outcome.taken, realtimeStore);
+      else if (!outcome.error) {
+        toast.success(
+          plural(records.length, ["This entry is not stored.", "These entries are not stored."])
+        );
+      }
+      if (outcome.error) toast.error(outcome.error);
+      const gone = new Set(outcome.gone.map((record) => record.id));
+      return rows.filter((row) => !gone.has(row.data.id ?? ""));
+    } finally {
+      isLoading = false;
+    }
   }
 
-  const failedText = (count: number) =>
-    plural(count, ["# entry was not deleted.", "# entries were not deleted."]);
+  async function answersToDelete(records: LoggedRecord[]): Promise<PromiseSettledResult<null>[]> {
+    try {
+      const refusals = await deleteLogRecords(records.map(({ id, kind }) => ({ id, kind })));
+      return refusals.map((refusal) =>
+        refusal
+          ? { status: "rejected", reason: { status: refusal.status, body: { code: refusal.code } } }
+          : { status: "fulfilled", value: null }
+      );
+    } catch (reason) {
+      return records.map(() => ({ status: "rejected", reason }));
+    }
+  }
 
   function confirmDelete(row: LogRecord) {
     rowToDelete = row;
@@ -563,33 +590,20 @@
           >
             Cancel
           </Button>
-          <form
-            {...deleteForm.enhance(async ({ submit }) => {
-              isLoading = true;
-              try {
-                if (!(await submit())) {
-                  toast.error(deleteForm.fields.allIssues()?.[0]?.message ?? "Failed to delete");
-                  return;
-                }
-                showDeleteConfirm = false;
-                const deleted = rowToDelete;
-                rowToDelete = null;
-                if (deleted) noteDeleted([deleted]);
-              } catch (error) {
-                console.error("Delete error:", error);
-                toast.error("Failed to delete");
-              } finally {
-                isLoading = false;
-              }
-            })}
+          <Button
+            type="button"
+            variant="destructive"
             class="flex-1"
+            disabled={isLoading}
+            onclick={async () => {
+              if (!rowToDelete) return;
+              const [left = null] = await deleteRows([rowToDelete]);
+              rowToDelete = left;
+              showDeleteConfirm = left !== null;
+            }}
           >
-            <input {...deleteForm.fields.entryId.as("hidden", rowToDelete.data.id ?? "")} />
-            <input {...deleteForm.fields.entryKind.as("hidden", rowToDelete.kind)} />
-            <Button type="submit" variant="destructive" class="w-full" disabled={isLoading}>
-              {isLoading ? "Deleting..." : "Delete"}
-            </Button>
-          </form>
+            {isLoading ? "Deleting..." : "Delete"}
+          </Button>
         </Card.Footer>
       </Card.Root>
     </div>
@@ -667,26 +681,8 @@
             class="flex-1"
             disabled={isLoading}
             onclick={async () => {
-              isLoading = true;
-              try {
-                const items = rowsToDelete.map((r) => ({ id: r.data.id!, kind: r.kind }));
-                const result = await bulkDeleteEntries(items);
-                const deletedIds = new Set(result.deletedEntryIds);
-                const deleted = rowsToDelete.filter((r) => deletedIds.has(r.data.id!));
-                if (result.success) {
-                  showBulkDeleteConfirm = false;
-                  rowsToDelete = [];
-                } else {
-                  toast.error(failedText(result.failedEntryIds?.length ?? 0));
-                  rowsToDelete = rowsToDelete.filter((r) => !deletedIds.has(r.data.id!));
-                }
-                noteDeleted(deleted);
-              } catch (error) {
-                console.error("Bulk delete error:", error);
-                toast.error("Failed to delete records");
-              } finally {
-                isLoading = false;
-              }
+              rowsToDelete = await deleteRows(rowsToDelete);
+              showBulkDeleteConfirm = rowsToDelete.length > 0;
             }}
           >
             {isLoading
