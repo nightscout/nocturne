@@ -4,6 +4,7 @@ import { playwright } from "@vitest/browser-playwright";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
 import { exclude } from "./coverage-sources.js";
+import { hungRun } from "./tools/hung-run.js";
 
 // Vite retries a busy port but rethrows EACCES, which Windows answers for a port in a range it
 // excludes, so a local run can name a port it knows is free (scripts/test-gate.sh does).
@@ -13,6 +14,7 @@ export default defineConfig({
   plugins: [
     svelte({ preprocess: vitePreprocess(), compilerOptions: { experimental: { async: true } } }),
     tailwindcss(),
+    hungRun(),
   ],
   resolve: { dedupe: ["svelte", "@internationalized/date", "bits-ui"] },
   // pnpm 11's global links store lives outside the workspace root, so vite's strict fs
