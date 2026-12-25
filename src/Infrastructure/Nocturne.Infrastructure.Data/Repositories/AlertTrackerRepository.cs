@@ -72,6 +72,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
                         e.RenotifyFrom,
                         e.AcknowledgedAt,
                         e.AcknowledgedBy,
+                        e.AcknowledgementGivenAt,
                         e.WatchedUntil,
                         e.SilencedAt,
                         MutedAt = db.AlertExcursionMutes
@@ -98,7 +99,8 @@ public class AlertTrackerRepository : IAlertTrackerRepository
                 && (excursion.AcknowledgedAt ?? excursion.MutedAt) is { } answeredAt)
                 state.Answer = new ExcursionAnswer(
                     answeredAt, excursion.AcknowledgedAt is not null, excursion.WatchedUntil,
-                    excursion.SnoozedUntil, excursion.SilencedAt);
+                    excursion.SnoozedUntil, excursion.SilencedAt,
+                    excursion.WatchedUntil is null ? null : excursion.AcknowledgementGivenAt);
         }
         return state;
     }
@@ -326,7 +328,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
                                 .FirstOrDefault() == read.SnoozedUntil
                             && (read.ForEveryone
                                 || db.AlertExcursionMutes.Any(
-                                    m => m.AlertExcursionId == e.Id && m.CreatedAt <= mutesEnd)))
+                                    m => m.AlertExcursionId == e.Id && (m.GivenAt ?? m.CreatedAt) <= mutesEnd)))
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(e => e.AcknowledgedAt, (DateTime?)null)
                     .SetProperty(e => e.AcknowledgedBy, (string?)null)
@@ -337,14 +339,16 @@ public class AlertTrackerRepository : IAlertTrackerRepository
                     .SetProperty(e => e.RenotifyFrom, from), ct) == 0)
             return null;
 
+        await db.AlertExcursionMutes
+            .Where(m => m.AlertExcursionId == excursionId && (m.GivenAt ?? m.CreatedAt) <= mutesEnd)
+            .ExecuteDeleteAsync(ct);
         await db.AlertExcursionEvents
             .Where(e => e.AlertExcursionId == excursionId && e.EndedAt == null
                         && (e.Kind == AlertExcursionEventKind.Acknowledged
-                            || (e.Kind == AlertExcursionEventKind.Muted && e.OccurredAt <= mutesEnd)))
+                            || (e.Kind == AlertExcursionEventKind.Muted
+                                && !db.AlertExcursionMutes.Any(
+                                    m => m.AlertExcursionId == excursionId && m.SubjectId == e.ActorId))))
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, at), ct);
-        await db.AlertExcursionMutes
-            .Where(m => m.AlertExcursionId == excursionId && m.CreatedAt <= mutesEnd)
-            .ExecuteDeleteAsync(ct);
 
         var instances = db.AlertInstances.OfCondition()
             .Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null);

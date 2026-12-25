@@ -61,6 +61,8 @@ public class AlertRowQueryGuardTests
     /// <summary>Members that query the tables unfiltered, keyed by file and member, with why a notice is safe there.</summary>
     private static readonly Dictionary<string, string> Allowed = new()
     {
+        ["src/API/Nocturne.API/Services/Alerts/AlertAcknowledgementService.cs:AlertAcknowledgementService.HoldOpenExcursionsAsync"] =
+            "locks the open rows and reads nothing of them; the reads under the lock leave notices out",
         ["src/API/Nocturne.API/Services/Alerts/AlertDeliveryService.cs:AlertDeliveryService.SendAsync"] =
             "reads the snooze of the instance being dispatched, which may be a notice's",
         ["src/API/Nocturne.API/Services/Alerts/AlertDeliveryService.cs:AlertDeliveryService.UnansweredAsync"] =
