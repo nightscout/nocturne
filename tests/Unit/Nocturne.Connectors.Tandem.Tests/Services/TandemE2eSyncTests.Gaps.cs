@@ -590,13 +590,47 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.Boluses.Should().BeEmpty();
     }
 
+    /// <summary>A range of one type stores the others from the resume point on, so it counts their doses from there.</summary>
+    [Theory]
+    [InlineData("2026-05-14T10:00:00", 0)]
+    [InlineData("2026-05-17T10:00:00", 1)]
+    public async Task A_dose_left_out_is_counted_only_from_where_its_type_is_stored(string at, int counted)
+    {
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-18T10:00:00", first: "2026-05-01T00:00:00"), PumpLogsOf(Completed(21, 1300, at, 5)),
+            latestEntry: Utc(2026, 5, 16, 12, 0, 0), latestTreatment: Utc(2026, 5, 16, 12, 0, 0),
+            clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC");
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = Utc(2026, 5, 13, 0, 0, 0), To = Utc(2026, 5, 18, 0, 0, 0), DataTypes = [SyncDataType.Glucose],
+        });
+
+        result.DosesUnreadable.Should().Be(counted);
+    }
+
+    [Fact]
+    public async Task Owed_days_that_meet_a_fault_are_named_and_fail_no_sync()
+    {
+        var fixture = ReadingsSinceJanuary(
+            Utc(2026, 1, 1, 12, 0, 0), leavesUnanswered: "startDate=2026-04-14", unansweredWith: HttpStatusCode.ServiceUnavailable);
+        await fixture.RunAsync(FromMayTenth);
+
+        var result = await fixture.RunScheduledAsync();
+
+        result.Success.Should().BeTrue();
+        result.UnansweredDays.Should().Equal(new UnansweredDays(new DateOnly(2026, 4, 15), new DateOnly(2026, 5, 10)));
+        result.Message.Should().Contain("The pump log was not answered for 2026-04-15 to 2026-05-10.");
+    }
+
     [Fact]
     public async Task A_dose_left_out_is_not_counted_by_a_run_that_stores_no_boluses_or_a_range_it_is_outside_of()
     {
         string[] log = [Completed(21, 1300, "2026-05-15T10:00:00", 5)];
-        Fixture Of() => new(PumperUpTo("2026-05-18T10:00:00"), PumpLogsOf(log), clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC");
+        Fixture Of(SyncDataType[]? only = null) => new(
+            PumperUpTo("2026-05-18T10:00:00"), PumpLogsOf(log), clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC", only: only);
 
-        (await Of().RunAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] })).DosesUnreadable.Should().Be(0);
+        (await Of([SyncDataType.CarbIntake]).RunAsync()).DosesUnreadable.Should().Be(0);
         (await Of().RunAsync(new SyncRequest { From = Utc(2026, 5, 16, 0, 0, 0), To = Utc(2026, 5, 17, 0, 0, 0) })).DosesUnreadable.Should().Be(0);
         (await Of().RunAsync(new SyncRequest { From = Utc(2026, 5, 15, 0, 0, 0), To = Utc(2026, 5, 16, 0, 0, 0) })).DosesUnreadable.Should().Be(1);
     }

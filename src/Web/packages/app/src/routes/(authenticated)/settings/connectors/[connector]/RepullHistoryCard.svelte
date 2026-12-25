@@ -225,6 +225,7 @@
               unreadableBasalPrograms={result.unreadableBasalPrograms}
               unansweredDays={result.unansweredDays}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
+              historyToCome={result.historyToCome}
             />
           </Alert.Description>
         </Alert.Root>
