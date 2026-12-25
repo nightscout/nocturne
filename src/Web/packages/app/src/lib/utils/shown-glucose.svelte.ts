@@ -35,6 +35,21 @@ export function shownGlucose(
   return bgText(mgdl, units);
 }
 
+/**
+ * The glucose a loop dosed from, with its unit: for a reading past the range of the sensor, the
+ * word and the number the loop used in its place, since the number explains the dose but was not
+ * measured.
+ */
+export function loopGlucoseText(
+  mgdl: number,
+  side: SensorRangeSide | null | undefined,
+  units?: GlucoseUnits
+): string {
+  const used = `${bgText(mgdl, units)} ${bgLabel(units)}`;
+  // @wc-include
+  return side ? `${shownGlucose(mgdl, side)}, loop used ${used}` : used;
+}
+
 /** {@link shownGlucose} with the unit after a number, in the units the person reads. */
 export const shownGlucoseWithUnit = (
   mgdl: number,
