@@ -474,6 +474,9 @@ public class ActivityService : IActivityService
             // through to the StateSpan path would recategorize the record as Exercise.
             if (_activityDecomposer.Classify(activity) == ActivityDestination.SleepSession)
             {
+                if (await _activityDecomposer.IsSleepDeletedByUserAsync(id, cancellationToken))
+                    throw new RecreationBlockedException("sleep session", RecreationBlockedException.LegacyIdIdentity(id));
+
                 var sleepSession = ActivityStateSpanMapper.ToSleepSession(activity);
                 sleepSession.OriginalId = id;
                 // A session Guid that missed the live lookup above may name a tombstone, which the

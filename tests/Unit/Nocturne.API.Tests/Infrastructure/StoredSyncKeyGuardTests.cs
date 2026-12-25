@@ -28,8 +28,9 @@ public class StoredSyncKeyGuardTests
 
     private static readonly string[] Allowed =
     [
-        // Hands the mapper's method to Plan, which calls it inside the rule.
+        // Each hands its write to HealthSeriesUpsertPlan, which calls it inside the rule.
         $"{Repositories}/ActivityRecordRepository.cs: ActivityRecordRepository.WriteHealthSeriesAsync",
+        $"{Repositories}/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertAsync",
         // The row was matched by the sync key the model carries, so the write leaves that key as it was.
         $"{Repositories}/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.WriteSyncUpsert",
     ];
