@@ -75,10 +75,10 @@ public class GlookoFood : GlookoStampedRecord
 /// <summary>What the three V2 basal feeds share.</summary>
 public interface IGlookoV2Span
 {
-    /// <summary>The general time of the start (<see cref="Mappers.GlookoTimeMapper.BasalTimes"/>).</summary>
+    /// <summary>The general time of the start, a wall clock stamped as UTC (<see cref="Mappers.GlookoTimeMapper.BasalTimes"/>).</summary>
     string Timestamp { get; }
 
-    /// <summary>The start on the wall clock of the pump, stamped as UTC, where Glooko sends one.</summary>
+    /// <summary>The start on the clock of the pump, where the record has one.</summary>
     string? PumpTimestamp { get; }
 
     string? Guid { get; }

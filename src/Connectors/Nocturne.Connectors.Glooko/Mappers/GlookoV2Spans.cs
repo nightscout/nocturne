@@ -7,11 +7,11 @@ namespace Nocturne.Connectors.Glooko.Mappers;
 
 /// <summary>A record of a V2 basal feed with the time it ran.</summary>
 /// <param name="Raw">The time as Glooko sent it that the ids hold (<see cref="GlookoTimeMapper.BasalTimes"/>).</param>
-/// <param name="Again">Whether another span of the feed holds <paramref name="Raw"/> too and starts earlier, since that time came twice.</param>
+/// <param name="Again">Whether another span of the feed holds <paramref name="Raw"/> too and starts earlier, in an hour that came twice by either clock.</param>
 /// <param name="GeneralStart">
 ///     The start by <paramref name="Raw"/>, where a span stored before the pump's clock was read is, or null when the
 ///     pump's clock shows no other time. Null too where the stored span can be another one: for a time that came twice
-///     and is in the batch once, and for an id that two spans with different starts have.
+///     and is once in a feed not read in full, and for an id that two spans with different starts have.
 /// </param>
 internal sealed record GlookoV2Span<T>(T Record, DateTime Raw, DateTime Start, DateTime? End, bool Again, DateTime? GeneralStart);
 
@@ -49,7 +49,7 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         {
             null => (DateTime?)null,
             var (raw, _) when record!.SoftDeleted == true => raw,
-            var (raw, clock) when timeMapper.SecondShowingInZone(raw) is not null || timeMapper.SecondShowing(clock) is not null =>
+            var (raw, clock) when CameTwice(raw, clock) =>
                 raw < clock ? raw : clock,
             _ => null,
         });
@@ -57,10 +57,14 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
     private static (DateTime Id, DateTime Start)? TimesOf(IGlookoV2Span record) =>
         GlookoTimeMapper.BasalTimes(record.Timestamp, record.PumpTimestamp);
 
-    /// <summary>The time the id of <paramref name="record"/> holds, or null when it has none that can be read.</summary>
-    private static DateTime? RawOf(IGlookoV2Span record) => TimesOf(record)?.Id;
+    /// <summary>Whether two basals can have the id of <paramref name="raw"/>: that time came twice, or the pump's did.</summary>
+    private bool CameTwice(DateTime raw, DateTime clock) =>
+        timeMapper.SecondShowingInZone(raw) is not null || timeMapper.SecondShowing(clock) is not null;
 
-    public GlookoV2SpanFeed<T> Read<T>(T?[]? records, string recordType)
+    /// <param name="records">The records of the feed.</param>
+    /// <param name="recordType">What the log calls one.</param>
+    /// <param name="readInFull">Whether the feed was read to its last record, so a span that shares an id is among them.</param>
+    public GlookoV2SpanFeed<T> Read<T>(T?[]? records, string recordType, bool readInFull = false)
         where T : class, IGlookoV2Span
     {
         if (records is null)
@@ -73,7 +77,7 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         {
             if (record.SoftDeleted == true)
             {
-                if (RawOf(record) is { } gone && timeMapper.SecondShowingInZone(gone) is null)
+                if (TimesOf(record) is var (gone, goneClock) && !CameTwice(gone, goneClock))
                     deleted.Add(gone);
                 continue;
             }
@@ -91,10 +95,10 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         }
 
         var replaced = deleted.Intersect(timed.Select(span => span.Raw)).ToList();
-        return new GlookoV2SpanFeed<T>(Place(timed), [.. deleted.Except(replaced)], replaced, skipped);
+        return new GlookoV2SpanFeed<T>(Place(timed, readInFull), [.. deleted.Except(replaced)], replaced, skipped);
     }
 
-    private List<GlookoV2Span<T>> Place<T>(List<(T Record, DateTime Raw, DateTime Clock)> timed) where T : class, IGlookoV2Span
+    private List<GlookoV2Span<T>> Place<T>(List<(T Record, DateTime Raw, DateTime Clock)> timed, bool readInFull) where T : class, IGlookoV2Span
     {
         var starts = timed.Select(span => timeMapper.GetCorrectedGlookoTime(span.Clock)).ToArray();
         var second = timed.Select(span => timeMapper.SecondShowing(span.Clock)).ToArray();
@@ -112,8 +116,7 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         }
 
         var sharedRaws = Enumerable.Range(0, timed.Count).ToLookup(i => timed[i].Raw, i => starts[i]);
-        var rawAgain = timed.Select(span => timeMapper.SecondShowingInZone(span.Raw)).ToArray();
-        var again = timed.Select((span, i) => rawAgain[i] is not null && starts[i] > sharedRaws[span.Raw].Min()).ToArray();
+        var again = timed.Select((span, i) => CameTwice(span.Raw, span.Clock) && starts[i] > sharedRaws[span.Raw].Min()).ToArray();
         var startsById = Enumerable.Range(0, timed.Count).ToLookup(i => (timed[i].Raw, again[i]), i => starts[i]);
         return
         [
@@ -124,11 +127,11 @@ internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper tim
         DateTime? GeneralStart(int i)
         {
             var (_, raw, clock) = timed[i];
-            var hourKnown = rawAgain[i] is null || sharedRaws[raw].Distinct().Count() > 1;
+            var hourKnown = readInFull || !CameTwice(raw, clock) || sharedRaws[raw].Distinct().Count() > 1;
             if (raw == clock || !hourKnown || startsById[(raw, again[i])].Distinct().Count() > 1)
                 return null;
 
-            return again[i] ? rawAgain[i] : timeMapper.GetCorrectedGlookoTime(raw);
+            return (again[i] ? timeMapper.SecondShowingInZone(raw) : null) ?? timeMapper.GetCorrectedGlookoTime(raw);
         }
 
         int Length(int i) => timed[i].Record.Duration ?? 0;

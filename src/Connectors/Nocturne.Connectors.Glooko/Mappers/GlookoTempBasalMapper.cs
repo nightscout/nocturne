@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models.V4;
 
@@ -166,19 +167,21 @@ public class GlookoTempBasalMapper
     internal DateTime? UnsettledFrom<T>(IEnumerable<T?> records) where T : class, IGlookoV2Span =>
         _v2Spans.UnsettledFrom(records);
 
-    public GlookoTempBasals TransformV2ToTempBasals(GlookoBatchData batchData)
+    /// <param name="batchData">The records of the V2 or SSV2 feeds.</param>
+    /// <param name="readInFull">The paths of the feeds read to their last record. Null when that is not known of any.</param>
+    public GlookoTempBasals TransformV2ToTempBasals(GlookoBatchData batchData, IReadOnlySet<string>? readInFull = null)
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var generalStarts = new Dictionary<string, DateTime>();
         var deletedIds = new HashSet<string>();
         var replacedIds = new HashSet<string>();
-        var generalStarts = new Dictionary<string, DateTime>();
 
         if (batchData == null)
             return new GlookoTempBasals(tempBasals, skipped);
 
         // TempBasals -> origin=Manual
-        foreach (var span in Read(batchData.TempBasals, "V2 temp basal", GlookoTempBasalId.V2Temporary))
+        foreach (var span in Read(batchData.TempBasals, "V2 temp basal", GlookoTempBasalId.V2Temporary, GlookoConstants.TemporaryBasalsPath))
         {
             var rate = ReportedBasalRate.Known(span.Record.Rate);
             tempBasals.Add(
@@ -199,7 +202,7 @@ public class GlookoTempBasalMapper
         // ScheduledBasals -> origin=Scheduled. See note on the v3 path above:
         // ScheduledRate is left null so the publisher can resolve it from the user's
         // programmed basal_schedules and reclassify algorithm-driven adjustments.
-        foreach (var span in Read(batchData.ScheduledBasals, "V2 scheduled basal", GlookoTempBasalId.V2Scheduled))
+        foreach (var span in Read(batchData.ScheduledBasals, "V2 scheduled basal", GlookoTempBasalId.V2Scheduled, GlookoConstants.ScheduledBasalsPath))
         {
             var rate = ReportedBasalRate.Known(span.Record.Rate);
             tempBasals.Add(
@@ -218,7 +221,7 @@ public class GlookoTempBasalMapper
         }
 
         // SuspendBasals -> rate=0, origin=Suspended
-        foreach (var span in Read(batchData.SuspendBasals, "V2 suspend basal", GlookoTempBasalId.V2Suspend))
+        foreach (var span in Read(batchData.SuspendBasals, "V2 suspend basal", GlookoTempBasalId.V2Suspend, GlookoConstants.SuspendBasalsPath))
         {
             tempBasals.Add(
                 new TempBasal
@@ -246,18 +249,18 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, DeletedIds = deletedIds, ReplacedIds = replacedIds, GeneralStarts = generalStarts };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, GeneralStarts = generalStarts, DeletedIds = deletedIds, ReplacedIds = replacedIds };
 
-        IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, GlookoTempBasalId kind)
+        IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, GlookoTempBasalId kind, string path)
             where T : class, IGlookoV2Span
         {
-            var feed = _v2Spans.Read(records, recordType);
+            var feed = _v2Spans.Read(records, recordType, readInFull?.Contains(path) == true);
             skipped += feed.Skipped;
             deletedIds.UnionWith(feed.Deleted.Select(raw => kind.Of(raw.Ticks)));
             replacedIds.UnionWith(feed.Replaced.Select(raw => kind.Of(raw.Ticks)));
             foreach (var span in feed.Spans)
-                if (span.GeneralStart is { } generalStart)
-                    generalStarts[kind.Of(span.Raw.Ticks, span.Again)] = generalStart;
+                if (span.GeneralStart is { } general)
+                    generalStarts[kind.Of(span.Raw.Ticks, span.Again)] = general;
             return feed.Spans;
         }
     }
