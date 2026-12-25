@@ -28,6 +28,9 @@ pub struct ActiveAlertSnapshot {
     /// When a long gap ended its last acknowledgement (engine-semantics.md
     /// §6.5.8); absent when none did.
     pub unacknowledged_since: Option<DateTime<Utc>>,
+    /// Since when somebody knows of the open alert (engine-semantics.md §4);
+    /// absent while nobody does.
+    pub delivered_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -506,6 +509,8 @@ struct WireAlert {
     acknowledged_at: Option<DateTime<Utc>>,
     #[serde(default)]
     unacknowledged_since: Option<DateTime<Utc>>,
+    #[serde(default)]
+    delivered_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]
@@ -638,6 +643,7 @@ impl SensorContext {
                         a.unacknowledged_since,
                         "active_alerts.unacknowledged_since",
                     )?,
+                    delivered_at: opt_ts(a.delivered_at, "active_alerts.delivered_at")?,
                 },
             );
         }

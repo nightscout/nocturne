@@ -18,6 +18,7 @@ using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Tests.Shared.Mocks;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Tests.Services.Devices;
 
@@ -84,6 +85,18 @@ public class ReservoirEstimationServiceTests
         var estimate = await _sut.GetEstimateAsync(null);
 
         estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 34m));
+    }
+
+    [Fact]
+    public async Task ARunningExtendedBolus_TakesOnlyWhatItHasGiven()
+    {
+        var read = Now.AddMinutes(-90);
+        SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = read });
+        SetupSegments(new BasalSegment(Mills(read), Mills(Now), 0, 0, "Default"));
+        PumpDeliveryStores.HoldBoluses(
+            _boluses, new Bolus { Timestamp = Now.AddHours(-1), Insulin = 6, ImmediateInsulin = 2, BolusType = BolusType.Dual, Duration = 240 });
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(47m);
     }
 
     [Fact]

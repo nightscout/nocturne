@@ -943,6 +943,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDataExclusionService, DataExclusionService>();
         services.AddScoped<DataExclusionCacheInvalidation>();
         services.AddScoped<ISleepService, SleepService>();
+        services.AddScoped<CallerWeekStart>();
         services.AddScoped<ISleepReportService, SleepReportService>();
         services.AddScoped<IDeviceStatusService, DeviceStatusService>();
         services.AddScoped<IDeviceStatusStore, DeviceStatusProjectionService>();
@@ -1139,6 +1140,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<RangeAnalyticsReader>();
         services.AddScoped<ReviewFiguresReader>();
         services.AddScoped<PunchCardReader>();
+        services.AddScoped<TimeInRangeTrendReader>();
 
         // V4 Decomposers
         services.AddScoped<IEntryDecomposer, EntryDecomposer>();
@@ -1221,6 +1223,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<INotificationV2Service, NotificationV2Service>();
         services.AddScoped<INotificationV1Service, NotificationV1Service>();
         services.AddSingleton<LegacyAlarmSnoozeStore>();
+        services.AddSingleton<HeldAlarms>();
         services.AddSingleton<LegacyNotificationStore>();
         services.AddScoped<IApnsClientFactory, ApnsClientFactory>();
         services.AddHttpClient(
@@ -1357,6 +1360,7 @@ public static class ServiceRegistrationExtensions
         services.AddAlertDeliveryClient(Nocturne.API.Services.Alerts.Providers.ChatBotProvider.HttpClientName);
 
         // Chat identity
+        services.AddScoped<Nocturne.API.Services.Chat.ChatDisplays>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityService>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityDirectoryService>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityPendingLinkService>();

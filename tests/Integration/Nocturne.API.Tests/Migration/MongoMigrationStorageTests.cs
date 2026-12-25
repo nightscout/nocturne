@@ -148,6 +148,22 @@ public class MongoMigrationStorageTests : ApiIntegrationTestBase, IClassFixture<
         (await db.Boluses.CountAsync()).Should().Be(1);
     }
 
+    /// <summary>No import can read such a document, so the person is not asked for a new one.</summary>
+    [Theory]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task A_food_or_profile_with_an_out_of_range_decimal_gives_no_cause(string collection)
+    {
+        var outOfRange = new BsonDecimal128(Decimal128.Parse("1E+100"));
+        var database = await SeedAsync((collection,
+            [new() { { "_id", ObjectId.GenerateNewId() }, { "type", "food" }, { "name", "Oats" }, { "carbs", outOfRange }, { "defaultProfile", "Default" } }]));
+
+        var progress = (await RunToCompletionAsync(database, [collection])).CollectionProgress[collection];
+
+        progress.DocumentsFailed.Should().Be(1);
+        progress.FailureCause.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_document_with_an_out_of_range_date_fails_alone()
     {

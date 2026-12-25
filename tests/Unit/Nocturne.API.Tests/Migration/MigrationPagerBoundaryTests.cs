@@ -76,7 +76,8 @@ public class MigrationPagerBoundaryTests
 
         status.CollectionProgress["treatments"].FailureCause.Should().BeNull();
         migrated.Should().OnlyHaveUniqueItems();
-        migrated.Should().BeEquivalentTo(source.Ids);
+        // BeEquivalentTo compares every pair of ids when the orders differ, which takes minutes here.
+        migrated.Order(StringComparer.Ordinal).Should().Equal(source.Ids.Order(StringComparer.Ordinal));
     }
 
     /// <summary>
