@@ -1203,9 +1203,7 @@ describe("a list that is not read", () => {
     await expect
       .element(browserPage.getByRole("status", { name: "Loading" }).first())
       .toBeVisible();
-    expect(
-      browserPage.getByText(/^No members$|^0 members$|^Members only$/).elements()
-    ).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/No members|0 members|Members only/);
   });
 
   it("says that it could not be read after a failure", async () => {
@@ -1215,8 +1213,6 @@ describe("a list that is not read", () => {
     await expect
       .element(browserPage.getByText("Could not load the members. Reload the page to try again."))
       .toBeVisible();
-    expect(
-      browserPage.getByText(/^No members$|^0 members$|^Members only$/).elements()
-    ).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/No members|0 members|Members only/);
   });
 });
