@@ -264,7 +264,7 @@ public class ConnectorFoodEntryImport
 
     /// <summary>
     /// The legacy id of the carb intake the source stores the carbs of the entry in, which tells the meal of a row under
-    /// <see cref="FormerExternalEntryId"/>.
+    /// <see cref="FormerExternalEntryId"/>. Nothing reads it without one.
     /// </summary>
     [JsonIgnore]
     public string? CarbIntakeLegacyId { get; set; }
