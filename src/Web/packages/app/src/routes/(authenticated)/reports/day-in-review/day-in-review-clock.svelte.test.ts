@@ -114,3 +114,14 @@ it("shows one time for a bolus in the table, the chart and the dialog, on the pa
   await expect.element(dialog.getByLabelText("Date & time")).toHaveValue("2026-03-15T14:00");
   await expect.element(dialog.getByText("Mar 15, 14:00")).toBeVisible();
 });
+
+it("shows the day on the page's own zone when the browser does not know the one it was cut in", async () => {
+  answers.day = { ...(answers.day as object), timeZone: "Mars/Olympus" };
+  await render(RecordZone, {
+    component: DayInReview as Component<Record<string, unknown>>,
+    given: {},
+  });
+
+  const row = page.getByRole("row", { name: /3\.00U/ });
+  await expect.element(row.getByRole("cell").first()).toHaveTextContent("14:00");
+});

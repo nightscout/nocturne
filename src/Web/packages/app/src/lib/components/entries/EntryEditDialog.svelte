@@ -1200,8 +1200,8 @@
           type="datetime-local"
           value={clockInputValue(mills, zone.current)}
           onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-            const val = e.currentTarget.value;
-            if (val) mills = clockInputMills(val, zone.current);
+            const at = clockInputMills(e.currentTarget.value, zone.current);
+            if (!Number.isNaN(at)) mills = at;
           }}
         />
       </div>

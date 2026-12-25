@@ -73,12 +73,7 @@ vi.mock("#lib/api/generated/bolus.generated.remote.js", async (importOriginal) =
     ...removal("bolus"),
     create: form(formCoerce(schemas.CreateBolusRequestSchema), handlers["bolus.create"]),
     update: form(
-      formCoerce(
-        z.object({
-          id: z.string(),
-          request: schemas.UpdateBolusRequestSchema,
-        })
-      ),
+      formCoerce(z.object({ id: z.string(), request: schemas.UpdateBolusRequestSchema })),
       handlers["bolus.update"]
     ),
   };
@@ -90,12 +85,7 @@ vi.mock("#lib/api/generated/carbIntakes.generated.remote.js", async (importOrigi
     ...removal("carbs"),
     create: form(formCoerce(schemas.CreateCarbIntakeRequestSchema), handlers["carbs.create"]),
     update: form(
-      formCoerce(
-        z.object({
-          id: z.string(),
-          request: schemas.UpdateCarbIntakeRequestSchema,
-        })
-      ),
+      formCoerce(z.object({ id: z.string(), request: schemas.UpdateCarbIntakeRequestSchema })),
       handlers["carbs.update"]
     ),
   };
@@ -107,12 +97,7 @@ vi.mock("#lib/api/generated/bgChecks.generated.remote.js", async (importOriginal
     ...removal("bgCheck"),
     create: form(formCoerce(schemas.UpsertBGCheckRequestSchema), handlers["bgCheck.create"]),
     update: form(
-      formCoerce(
-        z.object({
-          id: z.string(),
-          request: schemas.UpsertBGCheckRequestSchema,
-        })
-      ),
+      formCoerce(z.object({ id: z.string(), request: schemas.UpsertBGCheckRequestSchema })),
       handlers["bgCheck.update"]
     ),
   };
@@ -124,12 +109,7 @@ vi.mock("#lib/api/generated/notes.generated.remote.js", async (importOriginal) =
     ...removal("note"),
     create: form(formCoerce(schemas.UpsertNoteRequestSchema), handlers["note.create"]),
     update: form(
-      formCoerce(
-        z.object({
-          id: z.string(),
-          request: schemas.UpsertNoteRequestSchema,
-        })
-      ),
+      formCoerce(z.object({ id: z.string(), request: schemas.UpsertNoteRequestSchema })),
       handlers["note.update"]
     ),
   };
@@ -144,12 +124,7 @@ vi.mock("#lib/api/generated/deviceEvents.generated.remote.js", async (importOrig
       handlers["deviceEvent.create"]
     ),
     update: form(
-      formCoerce(
-        z.object({
-          id: z.string(),
-          request: schemas.UpsertDeviceEventRequestSchema,
-        })
-      ),
+      formCoerce(z.object({ id: z.string(), request: schemas.UpsertDeviceEventRequestSchema })),
       handlers["deviceEvent.update"]
     ),
   };
@@ -164,12 +139,7 @@ vi.mock("#lib/api/generated/basalInjections.generated.remote.js", async (importO
       handlers["basalInjection.create"]
     ),
     update: form(
-      formCoerce(
-        z.object({
-          id: z.string(),
-          request: schemas.UpdateBasalInjectionRequestSchema,
-        })
-      ),
+      formCoerce(z.object({ id: z.string(), request: schemas.UpdateBasalInjectionRequestSchema })),
       handlers["basalInjection.update"]
     ),
   };
@@ -241,11 +211,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("creates a meal bolus as the create schemas take it", async () => {
-    await render(EntryEditDialog, {
-      open: true,
-      entry: null,
-      onClose: () => {},
-    });
+    await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
     await enterMeal();
     await saveButton().click();
@@ -258,12 +224,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("starts a new entry at the time it is given", async () => {
-    await render(EntryEditDialog, {
-      open: true,
-      entry: null,
-      initialMills: at,
-      onClose: () => {},
-    });
+    await render(EntryEditDialog, { open: true, entry: null, initialMills: at, onClose: () => {} });
 
     await enterMeal();
     await saveButton().click();
@@ -379,11 +340,7 @@ describe("EntryEditDialog saves", () => {
     it("keeps the id of a section that is removed and added again", async () => {
       handlers["carbs.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
       handlers["bolus.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
       const amount = page.getByLabelText("Carbs (g)");
       await page.getByLabelText("Insulin (U)").fill("2");
       await amount.fill("30");
@@ -405,10 +362,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("gives a section added to another entry an id of its own", async () => {
-    const note = (n: number): EntryRecord => ({
-      kind: "note",
-      data: { id: id(n), mills: at },
-    });
+    const note = (n: number): EntryRecord => ({ kind: "note", data: { id: id(n), mills: at } });
     handlers["carbs.create"].mockRejectedValue(new TypeError("Failed to fetch"));
     const addCarbs = async (times: number) => {
       await page.getByRole("button", { name: "Add section" }).click();
@@ -458,12 +412,7 @@ describe("EntryEditDialog saves", () => {
 
     it("leaves each record at its own time", async () => {
       const [entry, ...correlatedRecords] = stored;
-      await render(EntryEditDialog, {
-        open: true,
-        entry,
-        correlatedRecords,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
 
       await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -512,10 +461,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("saves each kind of record under request, as its update schema takes it", async () => {
-    const entry: EntryRecord = {
-      kind: "bolus",
-      data: { id: id(1), mills: at, insulin: 2 },
-    };
+    const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
     const correlatedRecords: EntryRecord[] = [
       { kind: "carbs", data: { id: id(2), mills: at, carbs: 30 } },
       { kind: "bgCheck", data: { id: id(3), mills: at, glucose: 120 } },
@@ -523,12 +469,7 @@ describe("EntryEditDialog saves", () => {
       { kind: "deviceEvent", data: { id: id(5), mills: at } },
       { kind: "basalInjection", data: { id: id(6), mills: at, units: 10 } },
     ];
-    await render(EntryEditDialog, {
-      open: true,
-      entry,
-      correlatedRecords,
-      onClose: () => {},
-    });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -560,18 +501,9 @@ describe("EntryEditDialog saves", () => {
     const correlatedRecords: EntryRecord[] = [
       {
         kind: "carbs",
-        data: {
-          id: id(2),
-          mills: at,
-          carbs: 30,
-          carbTime: 15,
-          absorptionTime: 180,
-        },
+        data: { id: id(2), mills: at, carbs: 30, carbTime: 15, absorptionTime: 180 },
       },
-      {
-        kind: "deviceEvent",
-        data: { id: id(5), mills: at, notes: "New site" },
-      },
+      { kind: "deviceEvent", data: { id: id(5), mills: at, notes: "New site" } },
       {
         kind: "basalInjection",
         data: {
@@ -583,12 +515,7 @@ describe("EntryEditDialog saves", () => {
         },
       },
     ];
-    await render(EntryEditDialog, {
-      open: true,
-      entry,
-      correlatedRecords,
-      onClose: () => {},
-    });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -609,32 +536,19 @@ describe("EntryEditDialog saves", () => {
     expect(received("carbs.update")).toMatchObject({
       request: { carbTime: 15, absorptionTime: 180 },
     });
-    expect(received("deviceEvent.update")).toMatchObject({
-      request: { notes: "New site" },
-    });
+    expect(received("deviceEvent.update")).toMatchObject({ request: { notes: "New site" } });
     expect(received("basalInjection.update")).toMatchObject({
       request: { notes: "Evening", patientInsulinId: id(7) },
     });
   });
 
   it("saves the other records and leaves a device event of an unknown type as stored", async () => {
-    const entry: EntryRecord = {
-      kind: "bolus",
-      data: { id: id(1), mills: at, insulin: 2 },
-    };
+    const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
     const correlatedRecords: EntryRecord[] = [
-      {
-        kind: "deviceEvent",
-        data: { id: id(5), mills: at, eventType: DeviceEventType.Unknown },
-      },
+      { kind: "deviceEvent", data: { id: id(5), mills: at, eventType: DeviceEventType.Unknown } },
     ];
     const onClose = vi.fn();
-    await render(EntryEditDialog, {
-      open: true,
-      entry,
-      correlatedRecords,
-      onClose,
-    });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose });
 
     const save = page.getByRole("button", { name: "Save changes" });
     await expect.element(save).toBeEnabled();
@@ -658,10 +572,7 @@ describe("EntryEditDialog saves", () => {
 
   describe("as one meal", () => {
     it("gives new carbs the id the server gave the new bolus", async () => {
-      handlers["bolus.create"].mockResolvedValueOnce({
-        id: id(1),
-        correlationId: GROUP,
-      });
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
       const onClose = vi.fn();
       await render(EntryEditDialog, { open: true, entry: null, onClose });
 
@@ -670,28 +581,19 @@ describe("EntryEditDialog saves", () => {
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(received("bolus.create")).not.toHaveProperty("correlationId");
-      expect(received("carbs.create")).toMatchObject({
-        carbs: 30,
-        correlationId: GROUP,
-      });
+      expect(received("carbs.create")).toMatchObject({ carbs: 30, correlationId: GROUP });
     });
 
     it.each([
       {
-        entry: {
-          kind: "bolus",
-          data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP },
-        },
+        entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
         section: "Carbs",
         field: "Carbs (g)",
         stored: "bolus.update",
         added: "carbs.create",
       },
       {
-        entry: {
-          kind: "carbs",
-          data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP },
-        },
+        entry: { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP } },
         section: "Insulin",
         field: "Insulin (U)",
         stored: "carbs.update",
@@ -714,10 +616,7 @@ describe("EntryEditDialog saves", () => {
     );
 
     it("gives a stored entry without an id the one the server gave the new section", async () => {
-      handlers["carbs.create"].mockResolvedValueOnce({
-        id: id(2),
-        correlationId: GROUP,
-      });
+      handlers["carbs.create"].mockResolvedValueOnce({ id: id(2), correlationId: GROUP });
       const onClose = vi.fn();
       await render(EntryEditDialog, {
         open: true,
@@ -741,15 +640,9 @@ describe("EntryEditDialog saves", () => {
       const onClose = vi.fn();
       await render(EntryEditDialog, {
         open: true,
-        entry: {
-          kind: "bolus",
-          data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP },
-        },
+        entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
         correlatedRecords: [
-          {
-            kind: "carbs",
-            data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP },
-          },
+          { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP } },
         ],
         onClose,
       });
@@ -758,9 +651,7 @@ describe("EntryEditDialog saves", () => {
       await page.getByRole("button", { name: "Save changes" }).click();
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("bolus.update")).toMatchObject({
-        request: { insulin: 3 },
-      });
+      expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
       expect(received("bolus.update")).not.toHaveProperty("request.correlationId");
       expect(received("carbs.update")).not.toHaveProperty("request.correlationId");
     });
@@ -769,19 +660,10 @@ describe("EntryEditDialog saves", () => {
       const onClose = vi.fn();
       await render(EntryEditDialog, {
         open: true,
-        entry: {
-          kind: "bolus",
-          data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP },
-        },
+        entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
         correlatedRecords: [
-          {
-            kind: "carbs",
-            data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP },
-          },
-          {
-            kind: "carbs",
-            data: { id: id(3), mills: at, carbs: 12, correlationId: GROUP },
-          },
+          { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP } },
+          { kind: "carbs", data: { id: id(3), mills: at, carbs: 12, correlationId: GROUP } },
         ],
         onClose,
       });
@@ -790,19 +672,13 @@ describe("EntryEditDialog saves", () => {
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers["carbs.update"]).toHaveBeenCalledOnce();
-      expect(received("carbs.update")).toMatchObject({
-        id: id(2),
-        request: { carbs: 30 },
-      });
+      expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 30 } });
     });
   });
 
   describe("when a section fails", () => {
     it("skips the saved bolus on the second save and joins the carbs to it", async () => {
-      handlers["bolus.create"].mockResolvedValueOnce({
-        id: id(1),
-        correlationId: GROUP,
-      });
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
       handlers["carbs.create"].mockRejectedValueOnce({
         status: 400,
         body: { message: "Carbs are too high" },
@@ -823,17 +699,11 @@ describe("EntryEditDialog saves", () => {
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
       expect(handlers["bolus.update"]).not.toHaveBeenCalled();
-      expect(received("carbs.create", 1)).toMatchObject({
-        carbs: 30,
-        correlationId: GROUP,
-      });
+      expect(received("carbs.create", 1)).toMatchObject({ carbs: 30, correlationId: GROUP });
     });
 
     it("updates the saved bolus on the second save when it was changed since", async () => {
-      handlers["bolus.create"].mockResolvedValueOnce({
-        id: id(1),
-        correlationId: GROUP,
-      });
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
       const onClose = vi.fn();
       await render(EntryEditDialog, { open: true, entry: null, onClose });
@@ -846,10 +716,7 @@ describe("EntryEditDialog saves", () => {
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
-      expect(received("bolus.update")).toMatchObject({
-        id: id(1),
-        request: { insulin: 3 },
-      });
+      expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 3 } });
     });
 
     it("saves an unchanged stored bolus again when only the second save gives it a group", async () => {
@@ -858,10 +725,7 @@ describe("EntryEditDialog saves", () => {
         .mockResolvedValueOnce({ id: id(2), correlationId: GROUP });
       handlers["bolus.update"].mockResolvedValueOnce({ id: id(1) });
       const onClose = vi.fn();
-      const entry: EntryRecord = {
-        kind: "bolus",
-        data: { id: id(1), mills: at, insulin: 2 },
-      };
+      const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
       await render(EntryEditDialog, { open: true, entry, onClose });
 
       await addSection("Carbs");
@@ -871,16 +735,11 @@ describe("EntryEditDialog saves", () => {
       await page.getByRole("button", { name: "Save changes" }).click();
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("bolus.update", 1)).toMatchObject({
-        request: { correlationId: GROUP },
-      });
+      expect(received("bolus.update", 1)).toMatchObject({ request: { correlationId: GROUP } });
     });
 
     it("saves a section again whose last save failed, also when it holds what was saved before", async () => {
-      handlers["bolus.create"].mockResolvedValueOnce({
-        id: id(1),
-        correlationId: GROUP,
-      });
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
       handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
       handlers["carbs.create"]
         .mockRejectedValueOnce({ status: 500 })
@@ -898,19 +757,13 @@ describe("EntryEditDialog saves", () => {
       await saveButton().click();
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("bolus.update", 1)).toMatchObject({
-        request: { insulin: 2 },
-      });
+      expect(received("bolus.update", 1)).toMatchObject({ request: { insulin: 2 } });
     });
 
     it("names each section that failed", async () => {
       handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await enterMeal();
       await saveButton().click();
@@ -921,10 +774,7 @@ describe("EntryEditDialog saves", () => {
 
     it("joins a bolus saved on the second save to the carbs the first one saved", async () => {
       handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
-      handlers["carbs.create"].mockResolvedValueOnce({
-        id: id(2),
-        correlationId: OTHER_GROUP,
-      });
+      handlers["carbs.create"].mockResolvedValueOnce({ id: id(2), correlationId: OTHER_GROUP });
       const onClose = vi.fn();
       await render(EntryEditDialog, { open: true, entry: null, onClose });
 
@@ -935,9 +785,7 @@ describe("EntryEditDialog saves", () => {
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers["carbs.create"]).toHaveBeenCalledOnce();
-      expect(received("bolus.create", 1)).toMatchObject({
-        correlationId: OTHER_GROUP,
-      });
+      expect(received("bolus.create", 1)).toMatchObject({ correlationId: OTHER_GROUP });
     });
   });
 
@@ -961,12 +809,7 @@ describe("EntryEditDialog saves", () => {
 
     async function open(correlatedRecords: EntryRecord[] = [carbs]) {
       const onClose = vi.fn();
-      await render(EntryEditDialog, {
-        open: true,
-        entry: bolus,
-        correlatedRecords,
-        onClose,
-      });
+      await render(EntryEditDialog, { open: true, entry: bolus, correlatedRecords, onClose });
       return onClose;
     }
 
@@ -984,10 +827,7 @@ describe("EntryEditDialog saves", () => {
         expect(commands["carbs.remove"].mock.calls).toEqual([[id(2)]]);
         expect(commands["bolus.remove"]).not.toHaveBeenCalled();
         expect(handlers["carbs.update"]).not.toHaveBeenCalled();
-        expect(received("bolus.update")).toMatchObject({
-          id: id(1),
-          request: { insulin: 4 },
-        });
+        expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 4 } });
         expect(received("bolus.update")).not.toHaveProperty("request.correlationId");
         expect(handlers["bolus.update"].mock.invocationCallOrder[0]).toBeLessThan(
           commands["carbs.remove"].mock.invocationCallOrder[0]
@@ -996,10 +836,7 @@ describe("EntryEditDialog saves", () => {
       });
 
       it.each([
-        {
-          way: "Keep",
-          bringBack: () => page.getByRole("button", { name: "Keep" }).click(),
-        },
+        { way: "Keep", bringBack: () => page.getByRole("button", { name: "Keep" }).click() },
         { way: "adding it again", bringBack: () => addSection("Carbs") },
       ])("comes back as it was stored with $way", async ({ bringBack }) => {
         const onClose = await open();
@@ -1012,10 +849,7 @@ describe("EntryEditDialog saves", () => {
         await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(45);
         await save.click();
         await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-        expect(received("carbs.update")).toMatchObject({
-          id: id(2),
-          request: { carbs: 45 },
-        });
+        expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 45 } });
         expect(commands["carbs.remove"]).not.toHaveBeenCalled();
       });
 
@@ -1046,10 +880,7 @@ describe("EntryEditDialog saves", () => {
       });
 
       it("is the only thing left for the retry when just its delete failed", async () => {
-        handlers["bolus.update"].mockResolvedValueOnce({
-          id: id(1),
-          correlationId: GROUP,
-        });
+        handlers["bolus.update"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
         commands["carbs.remove"].mockRejectedValueOnce({ status: 500 });
         const onClose = await open([carbs, note]);
 
@@ -1097,10 +928,7 @@ describe("EntryEditDialog saves", () => {
         await save.click();
 
         await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-        expect(received("carbs.create")).toMatchObject({
-          carbs: 20,
-          correlationId: GROUP,
-        });
+        expect(received("carbs.create")).toMatchObject({ carbs: 20, correlationId: GROUP });
         expect(handlers["carbs.update"]).not.toHaveBeenCalled();
       });
     });
@@ -1131,10 +959,7 @@ describe("EntryEditDialog saves", () => {
       pageState.data = { effectivePermissions: ["treatments.readwrite"] };
       const onClose = await open([
         carbs,
-        {
-          kind: "bgCheck",
-          data: { id: id(3), mills: at, glucose: 120, correlationId: GROUP },
-        },
+        { kind: "bgCheck", data: { id: id(3), mills: at, glucose: 120, correlationId: GROUP } },
       ]);
 
       await removeCarbs.click();
@@ -1204,10 +1029,7 @@ describe("EntryEditDialog saves", () => {
       });
 
       it("says that a newer record is in the place of one that Undo cannot restore", async () => {
-        commands["bolus.restore"].mockRejectedValueOnce({
-          status: 409,
-          body: { message: "held" },
-        });
+        commands["bolus.restore"].mockRejectedValueOnce({ status: 409, body: { message: "held" } });
         await open();
 
         await deleteButton.click();
@@ -1253,10 +1075,7 @@ describe("EntryEditDialog saves", () => {
       });
 
       it("takes the carbs this dialog created, with the amounts that are stored", async () => {
-        handlers["carbs.create"].mockResolvedValueOnce({
-          id: id(3),
-          carbs: 20,
-        } as never);
+        handlers["carbs.create"].mockResolvedValueOnce({ id: id(3), carbs: 20 } as never);
         handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
         const onClose = await open([]);
 
@@ -1314,11 +1133,7 @@ describe("EntryEditDialog saves", () => {
 
         await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
         const [first, second] = [0, 1].map(
-          (call) =>
-            received("carbs.create", call) as {
-              recordId: string;
-              isRepeat: boolean;
-            }
+          (call) => received("carbs.create", call) as { recordId: string; isRepeat: boolean }
         );
         expect(commands["carbs.remove"].mock.calls).toEqual([[first.recordId]]);
         expect(second.recordId).not.toBe(first.recordId);
@@ -1388,17 +1203,11 @@ describe("EntryEditDialog saves", () => {
           await save.click();
 
           await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-          expect(received("carbs.create", 1)).toMatchObject({
-            recordId,
-            isRepeat: true,
-          });
+          expect(received("carbs.create", 1)).toMatchObject({ recordId, isRepeat: true });
         });
 
         it("asks for nothing to be deleted when the server refused them", async () => {
-          const { onClose } = await loseCarbs({
-            status: 400,
-            body: { message: "Too high" },
-          });
+          const { onClose } = await loseCarbs({ status: 400, body: { message: "Too high" } });
 
           await removeCarbs.click();
           await expect.element(carbsGo).not.toBeInTheDocument();
@@ -1467,10 +1276,7 @@ describe("EntryEditDialog saves", () => {
       it.each<{ what: string; entry: EntryRecord }>([
         {
           what: "a person's bolus",
-          entry: {
-            kind: "bolus",
-            data: { ...bolus.data, dataSource: "manual" },
-          },
+          entry: { kind: "bolus", data: { ...bolus.data, dataSource: "manual" } },
         },
         { what: "a bolus with no source", entry: bolus },
         {
@@ -1495,15 +1301,9 @@ describe("EntryEditDialog saves", () => {
     const onClose = vi.fn();
     await render(EntryEditDialog, {
       open: true,
-      entry: {
-        kind: "bolus",
-        data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP },
-      },
+      entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
       correlatedRecords: [
-        {
-          kind: "carbs",
-          data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP },
-        },
+        { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, correlationId: GROUP } },
       ],
       onClose,
     });
@@ -1545,22 +1345,14 @@ describe("EntryEditDialog saves", () => {
     });
 
     it("leaves nothing to save when no section has one", async () => {
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await expect.element(saveButton()).toBeDisabled();
       await expect.element(page.getByText("Enter an amount to save.")).toBeVisible();
     });
 
     it("holds the save and says why when something else was typed in it", async () => {
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
       const reason = page.getByText(
         "Enter the insulin for this bolus. You cannot save it without an amount."
       );
@@ -1609,22 +1401,10 @@ describe("EntryEditDialog saves", () => {
     });
 
     it.each<{ entry: EntryRecord; label: string }>([
-      {
-        entry: { kind: "bolus", data: { id: id(1), insulin: 2 } },
-        label: "Insulin (U)",
-      },
-      {
-        entry: { kind: "carbs", data: { id: id(2), carbs: 30 } },
-        label: "Carbs (g)",
-      },
-      {
-        entry: { kind: "bgCheck", data: { id: id(3), glucose: 120 } },
-        label: "Glucose",
-      },
-      {
-        entry: { kind: "basalInjection", data: { id: id(6), units: 10 } },
-        label: "Units (U)",
-      },
+      { entry: { kind: "bolus", data: { id: id(1), insulin: 2 } }, label: "Insulin (U)" },
+      { entry: { kind: "carbs", data: { id: id(2), carbs: 30 } }, label: "Carbs (g)" },
+      { entry: { kind: "bgCheck", data: { id: id(3), glucose: 120 } }, label: "Glucose" },
+      { entry: { kind: "basalInjection", data: { id: id(6), units: 10 } }, label: "Units (U)" },
     ])("holds the save of a stored $entry.kind", async ({ entry, label }) => {
       await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
       const save = page.getByRole("button", { name: "Save changes" });
@@ -1639,11 +1419,7 @@ describe("EntryEditDialog saves", () => {
     });
 
     it("no longer holds the save once its field is gone", async () => {
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await enterMeal();
       await chooseBolusType("Square wave");
@@ -1660,11 +1436,7 @@ describe("EntryEditDialog saves", () => {
 
   describe("a duration left from another bolus type", () => {
     it("does not hold the save of the carbs", async () => {
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await page.getByLabelText("Carbs (g)").fill("30");
       await chooseBolusType("Square wave");
@@ -1705,9 +1477,7 @@ describe("EntryEditDialog saves", () => {
       await saveButton().click();
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("bolus.update")).toMatchObject({
-        request: { insulin: 3 },
-      });
+      expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
       expect(received("bolus.update")).not.toHaveProperty("request.duration");
     });
   });
@@ -1758,13 +1528,7 @@ describe("EntryEditDialog saves", () => {
       const onClose = vi.fn();
       const entry: EntryRecord = {
         kind: "bolus",
-        data: {
-          id: id(1),
-          mills: at,
-          insulin: 5,
-          bolusType: BolusType.Dual,
-          duration: 60,
-        },
+        data: { id: id(1), mills: at, insulin: 5, bolusType: BolusType.Dual, duration: 60 },
       };
       await render(EntryEditDialog, { open: true, entry, onClose });
       const save = page.getByRole("button", { name: "Save changes" });
@@ -1788,11 +1552,7 @@ describe("EntryEditDialog saves", () => {
         immediateInsulin: 1,
       });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await enterMeal();
       await chooseBolusType("Dual wave");
@@ -1839,13 +1599,7 @@ describe("EntryEditDialog saves", () => {
       const onClose = vi.fn();
       const entry: EntryRecord = {
         kind: "bolus",
-        data: {
-          id: id(1),
-          mills: at,
-          insulin: 2,
-          bolusType: BolusType.Square,
-          duration: 60,
-        },
+        data: { id: id(1), mills: at, insulin: 2, bolusType: BolusType.Square, duration: 60 },
       };
       await render(EntryEditDialog, { open: true, entry, onClose });
 
@@ -1856,19 +1610,13 @@ describe("EntryEditDialog saves", () => {
       await page.getByLabelText("Duration (min)").fill("90");
       await page.getByRole("button", { name: "Save changes" }).click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("bolus.update")).toMatchObject({
-        request: { duration: 90 },
-      });
+      expect(received("bolus.update")).toMatchObject({ request: { duration: 90 } });
     });
 
     it("can be chosen until the bolus is stored", async () => {
       handlers["bolus.create"].mockResolvedValueOnce({ id: id(1) });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await expect.element(page.getByLabelText("Bolus type")).toBeEnabled();
       await expect.element(reason).not.toBeInTheDocument();
@@ -1888,9 +1636,7 @@ describe("EntryEditDialog saves", () => {
       await change();
       await page.getByRole("button", { name: "Save changes" }).click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      const { request } = received(`${entry.kind}.update`) as {
-        request: Record<string, unknown>;
-      };
+      const { request } = received(`${entry.kind}.update`) as { request: Record<string, unknown> };
       return request;
     }
 
@@ -1939,10 +1685,7 @@ describe("EntryEditDialog saves", () => {
         await page.getByLabelText("Insulin type").fill("fiasp ");
         await expect.element(goes).not.toBeInTheDocument();
       });
-      expect(request).toEqual({
-        ...storedValues("bolus"),
-        insulinType: "fiasp ",
-      });
+      expect(request).toEqual({ ...storedValues("bolus"), insulinType: "fiasp " });
     });
 
     it("sends the insulin a first save stored with the second one", async () => {
@@ -1992,16 +1735,9 @@ describe("EntryEditDialog saves", () => {
 
     describe("after a partial save", () => {
       async function savePartly(onClose = () => {}) {
-        handlers["bolus.create"].mockResolvedValueOnce({
-          id: id(1),
-          correlationId: GROUP,
-        });
+        handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
         handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
-        const view = await render(EntryEditDialog, {
-          open: true,
-          entry: null,
-          onClose,
-        });
+        const view = await render(EntryEditDialog, { open: true, entry: null, onClose });
 
         await enterMeal();
         await saveButton().click();
@@ -2024,10 +1760,7 @@ describe("EntryEditDialog saves", () => {
       });
 
       it.each([
-        {
-          way: "Cancel",
-          close: () => page.getByRole("button", { name: "Cancel" }).click(),
-        },
+        { way: "Cancel", close: () => page.getByRole("button", { name: "Cancel" }).click() },
         {
           way: "the close button",
           close: () => page.getByRole("button", { name: "Close", exact: true }).click(),
@@ -2055,11 +1788,7 @@ describe("EntryEditDialog saves", () => {
 
     it("does not hold the next entry when it never ends", async () => {
       refreshAll.mockReturnValueOnce(new Promise<void>(() => {}));
-      const view = await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      const view = await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await enterMeal();
       await saveButton().click();
@@ -2077,11 +1806,7 @@ describe("EntryEditDialog saves", () => {
 
     it("does not run when nothing was saved", async () => {
       handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await page.getByLabelText("Insulin (U)").fill("2");
       await saveButton().click();
@@ -2093,11 +1818,7 @@ describe("EntryEditDialog saves", () => {
 
     it("runs after a Cancel when the answer to a save was lost", async () => {
       handlers["bolus.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await page.getByLabelText("Insulin (U)").fill("2");
       await saveButton().click();
@@ -2153,11 +1874,7 @@ describe("EntryEditDialog saves", () => {
 
     it("holds the second save of a section that was saved", async () => {
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
-      await render(EntryEditDialog, {
-        open: true,
-        entry: null,
-        onClose: () => {},
-      });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await enterMeal();
       await saveButton().click();
@@ -2194,11 +1911,7 @@ describe("EntryEditDialog saves", () => {
       },
     ])("holds the save of a stored $entry.kind, and a typed 0 does not", async (row) => {
       const onClose = vi.fn();
-      await render(EntryEditDialog, {
-        open: true,
-        entry: row.entry,
-        onClose,
-      });
+      await render(EntryEditDialog, { open: true, entry: row.entry, onClose });
       const save = page.getByRole("button", { name: "Save changes" });
       const amount = page.getByLabelText(row.label, { exact: true });
 
@@ -2210,9 +1923,7 @@ describe("EntryEditDialog saves", () => {
       await amount.fill("0");
       await save.click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received(`${row.entry.kind}.update`)).toMatchObject({
-        request: { [row.field]: 0 },
-      });
+      expect(received(`${row.entry.kind}.update`)).toMatchObject({ request: { [row.field]: 0 } });
     });
 
     it.each([

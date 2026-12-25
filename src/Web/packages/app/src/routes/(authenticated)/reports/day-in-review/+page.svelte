@@ -53,11 +53,12 @@
     dayPart,
     endOfDay,
     isDayString,
+    isTimeZone,
     startOfDay,
     timeOnDay,
     toDayString,
   } from "#lib/utils/date-range.js";
-  import { reportInstants, reportToday } from "#lib/reports/report-day.js";
+  import { reportInstants, reportTimeZone, reportToday } from "#lib/reports/report-day.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
 
   const today = reportToday();
@@ -239,7 +240,10 @@
   // Primitives, so a refetch of the same day leaves a scrubbed position alone.
   const timeParam = $derived(page.url.searchParams.get("time"));
   const loadedDay = $derived(dayData?.date === dateParam ? dayData.date : null);
-  const loadedZone = $derived(dayData?.timeZone);
+  // The browser can lack a zone that the server knows.
+  const loadedZone = $derived(
+    dayData && !isTimeZone(dayData.timeZone) ? reportTimeZone() : dayData?.timeZone
+  );
   setRecordZone(() => loadedZone);
 
   // The day's boundaries in the zone its data was loaded in; `currentDate` stays the viewer's
