@@ -299,6 +299,8 @@ internal sealed class RemovedPumpEvents(
         var last = (await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct))
             .Where(p => p.Suspended == true && p.Timestamp < next.Timestamp).MaxBy(p => p.Timestamp);
         var resume = PumpModeFolder.ResumeOf(next, last);
+        if (resume.SuspendedAt is not null)
+            resume = resume with { SuspendedSince = await SuspendedRun.SinceAsync(snapshots, last!.Timestamp, storedBy: null, ct) };
         return PumpModeSpanClock.EndAt(open, resume, opener) is { } end ? (end, resume.SuspendedAt is not null) : null;
     }
 
@@ -314,7 +316,10 @@ internal sealed class RemovedPumpEvents(
         {
             if (await snapshots.GetFirstOfSilenceAsync(at, at + PumpSuspensionFold.Expiry, storedBy: null, ct) is { } first
                 && (await snapshots.GetByIdsPastClampAsync([id], ct)).FirstOrDefault() is { } status)
-                yield return PumpModeFolder.TransitionOf(new ReportedSuspensions.Expiry(status, first));
+                yield return PumpModeFolder.TransitionOf(new ReportedSuspensions.Expiry(status, first)) with
+                {
+                    SuspendedSince = await SuspendedRun.SinceAsync(snapshots, at, storedBy: null, ct),
+                };
         }
     }
 

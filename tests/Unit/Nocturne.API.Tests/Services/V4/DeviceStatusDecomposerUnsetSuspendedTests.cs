@@ -743,6 +743,60 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     public async Task ALateOrWronglyClockedStatus_SuspendsNoTimeThatTheStatusesInOrderDoNot(string uploads, string expected) =>
         await LeavesAsync(uploads, expected);
 
+    public static TheoryData<string> LateRuns()
+    {
+        var data = new TheoryData<string>();
+        foreach (var history in new[] { "S0 S20 S25 D50", "S0 S20 S25 D40", "S0 S20 S25 U50", "S0 S12 S30 D60" })
+        {
+            foreach (var order in Permutations(history.Split(' ')))
+            {
+                var arrives = -1;
+                data.Add(string.Join(" | ", order.Select(status =>
+                {
+                    arrives = Math.Max(arrives + 1, SentAt(status));
+                    return $"{Time(arrives)} {status}";
+                })));
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// The suspended statuses are one run with no day between two of them, so in every order of arrival they suspend no time
+    /// past the end they have in order, but for the quarter of an hour that a late one counts for.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LateRuns))]
+    public async Task ARunOfSuspendedStatuses_InEveryOrderOfArrival_RunsNoLongerThanInOrder(string uploads)
+    {
+        await FoldAsync(uploads);
+
+        var last = uploads.Split(' ').Where(s => s[0] == 'S').Max(SentAt);
+        (await SuspensionsAsync()).Where(s => s.End is not null).Should()
+            .OnlyContain(s => s.End <= At(last).Add(PumpSuspensions.Confirmed));
+        await SendAgainAsync(uploads);
+        var live = Text(await SuspensionsAsync());
+        Text(await RebuiltAsync()).Should().Be(live);
+    }
+
+    /// <summary>
+    /// The suspension at 9:55 was stored open, though the status at 10 that says when the pump resumed is stored. The next
+    /// one that repeats it ends the suspension there, not at its own time.
+    /// </summary>
+    [Fact]
+    public async Task ARepeatedDeliveringStatus_EndsAStoredOpenSuspensionWhereTheFirstOneSaysThePumpResumed()
+    {
+        await FoldAsync("0 S0 | 10 D10@9:50 | 10:05 S9:55 | 11 D3");
+        await _context.StateSpans.Where(s => s.StartTimestamp == At(9 * Hour + 55))
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.EndTimestamp, (DateTime?)null).SetProperty(s => s.MetadataJson, (string?)null));
+        _context.ChangeTracker.Clear();
+
+        await FoldAsync("20 D20");
+
+        Text(await SuspensionsAsync()).Should().Be("0-3 9.92-10");
+    }
+
     /// <summary>
     /// A late suspended status continues the suspension that expired, unless a day passed between two of its statuses. What
     /// it opens past the end of that one runs no longer than a day after the first of them, or to the last of them, and for a

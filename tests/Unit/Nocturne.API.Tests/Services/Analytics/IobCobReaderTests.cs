@@ -933,7 +933,7 @@ public class IobCobReaderTests
             var inside = spans.Any(s => s.EndedByExpiry() && s.StartTimestamp <= sent && sent < s.EndTimestamp);
             var before = await BasalIobAsync(spans, arrives);
             bool? says = status[0] switch { 'S' => true, 'D' => false, _ => null };
-            _storedStatuses.Add(new PumpSnapshot { Id = Guid.NewGuid(), Timestamp = sent, Suspended = says });
+            _storedStatuses.Add(new PumpSnapshot { Id = Guid.NewGuid(), Timestamp = sent, Suspended = says, Clock = clock is { } read ? FirstStatus.AddMinutes(read).ToString("o") : null });
             spans = await fold.UploadAsync(
                 arrives,
                 PumpStatusFold.Status(
@@ -992,9 +992,9 @@ public class IobCobReaderTests
         last.After.Should().BeGreaterThanOrEqualTo(last.Before);
     }
 
-    /// <summary>A suspended status five minutes before it proves that the pump was still suspended, so the end is its own.</summary>
+    /// <summary>A suspended status five minutes before it says when the pump resumed, so the end is its own. No status near the bolus says suspended, so until then the bolus ended the suspension.</summary>
     [Fact]
-    public async Task ADeliveringStatusJustAfterASuspendedOne_EndsTheSuspensionAtItsOwnTime_WhateverWasDelivered()
+    public async Task ADeliveringStatusJustAfterASuspendedOne_EndsTheSuspensionAtItsOwnTime_AlsoPastADeliveryNoStatusContradicts()
     {
         _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(2), Insulin = 2 });
 

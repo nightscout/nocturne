@@ -92,6 +92,8 @@ public sealed class PumpSuspensions
     /// basal injection is another kind of record and ends none.</para>
     /// <para>A delivery the statuses contradict was a pen's, or its record is wrong: the pump was still suspended, so to
     /// end the suspension there would lower insulin on board later, when a status says that the pump resumed.</para>
+    /// <para>A status counts from when it was sent or, when its pump clock is behind that, from what that clock reads: an app
+    /// that cannot reach the pump sends its last reading again, which says nothing of a delivery since.</para>
     /// <para>No record says when the pump resumed from a suspension that expired, so a delivery says more than its end
     /// does. With the same reading before and after it expires, the status that ends it does not lower insulin on board.
     /// It is decided at each read, so a delivery that arrives after the end counts too.</para>
@@ -102,7 +104,7 @@ public sealed class PumpSuspensions
         (long At, bool Suspended)[] reports =
         [
             .. statuses.Where(s => s.Suspended is not null)
-                .GroupBy(s => s.Mills)
+                .GroupBy(ReadAt)
                 .Select(at => (at.Key, at.All(s => s.Suspended == true)))
                 .OrderBy(r => r.Key),
         ];
@@ -128,6 +130,9 @@ public sealed class PumpSuspensions
             .Select(tb => tb.StartMills)
             .Concat(boluses.Select(b => b.Mills))
             .Order();
+
+    private static long ReadAt(PumpSnapshot status) =>
+        TimeBounds.Earlier(status.Timestamp, RecordTime.ParseUploaded(status.Clock) ?? status.Timestamp).ToMills();
 
     private static bool SuspendedAround((long At, bool Suspended)[] reports, long at)
     {

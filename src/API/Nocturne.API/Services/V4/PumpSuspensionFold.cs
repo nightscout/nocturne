@@ -467,7 +467,11 @@ internal sealed class PumpSuspensionFold
         _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s) && s.StartTimestamp < at && s.EndTimestamp == at);
 
     /// <summary>Two statuses in a row, by when their source sent them, that both say the pump delivers.</summary>
-    public readonly record struct RepeatedDelivery(PumpModeSpanClock.Transition Previous, PumpModeSpanClock.Transition Repeated);
+    public readonly record struct RepeatedDelivery(PumpModeSpanClock.Transition Previous, PumpModeSpanClock.Transition Repeated)
+    {
+        /// <summary>The first of the run they are in, when it says when the pump resumed (<see cref="PumpSuspensions.Confirmed"/>).</summary>
+        public PumpModeSpanClock.Transition? Resumed { get; init; }
+    }
 
     /// <summary>
     /// Ends each open suspension of a status that one of <paramref name="newest"/> contradicts
@@ -513,7 +517,10 @@ internal sealed class PumpSuspensionFold
             }
 
             // The read gives none only when another upload changed the stored statuses after the newest were read.
-            var end = read ?? newest.Select(p => ContradictedAt(open, p)).OfType<DateTime>().Min();
+            if (read is null)
+                (read, expired) = newest.Select(p => (End: ContradictedAt(open, p), p.Repeated.SuspendedAt is not null))
+                    .Where(p => p.End is not null).MinBy(p => p.End);
+            var end = read!.Value;
             if (await replacedEnd(open) is { } replaced && replaced.End >= open.StartTimestamp && replaced.End < end)
                 (end, expired) = replaced;
             End(open, end);
@@ -527,7 +534,8 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// The end <paramref name="pair"/> gives <paramref name="span"/>, as a resume at its second status
-    /// (<see cref="PumpModeSpanClock.EndAt"/>), when the span is an open suspension keyed to a status that was sent
+    /// (<see cref="PumpModeSpanClock.EndAt"/>), or at the first of the run when that one says when the pump resumed, when
+    /// the span is an open suspension keyed to a status that was sent
     /// before both.
     /// </summary>
     private DateTime? ContradictedAt(StateSpan span, RepeatedDelivery pair) =>
@@ -535,7 +543,8 @@ internal sealed class PumpSuspensionFold
             && PumpSuspensionSpanKeys.IsOfStatus(span)
             && _openerOf(span) is { } opener
             && PumpModeSpanClock.SentBefore(opener, pair.Previous) && PumpModeSpanClock.SentBefore(opener, pair.Repeated)
-                ? PumpModeSpanClock.EndAt(span, pair.Repeated, opener)
+                ? (pair.Resumed is { } resumed ? PumpModeSpanClock.EndAt(span, resumed, opener) : null)
+                    ?? PumpModeSpanClock.EndAt(span, pair.Repeated, opener)
                 : null;
 
     /// <summary>

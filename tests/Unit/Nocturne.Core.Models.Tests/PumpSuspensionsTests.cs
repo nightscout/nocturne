@@ -192,6 +192,24 @@ public class PumpSuspensionsTests
         Resumed(Expired(1, 20), [], [BolusAt(3), BolusAt(5)], statuses: statuses).Should().Equal((1, ends));
     }
 
+    /// <summary>
+    /// The status after the bolus at hour 3 was sent five minutes after it, with a pump clock at a minute from the bolus:
+    /// an old reading sent again says nothing of the bolus.
+    /// </summary>
+    [Theory]
+    [InlineData(5, 25)]
+    [InlineData(4, 25)]
+    [InlineData(65, 25)]
+    [InlineData(-4, 3)]
+    [InlineData(-60, 3)]
+    public void AStatusThatSendsAnOldPumpReadingAgain_ContradictsNoDelivery(int clock, double ends)
+    {
+        var after = Status(3 + (5 / 60.0), true);
+        after.Clock = Start.AddHours(3).AddMinutes(clock).ToString("o");
+
+        Resumed(Span(1, null), [], [BolusAt(3)], statuses: [Status(3 - (5 / 60.0), true), after]).Should().Equal((1, ends));
+    }
+
     [Fact]
     public void ASuspensionWithOnlyDeliveriesTheStatusesContradict_RunsToItsCapOrItsEnd()
     {

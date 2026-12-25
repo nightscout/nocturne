@@ -236,6 +236,41 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             span => storedBy is null ? Task.FromResult<(DateTime End, bool Expired)?>(null) : ReplacedEndAsync(span, moveEndsWithStarts, ct));
         foreach (var span in contradicted)
             owners[span] = newest.CorrelationId ?? Guid.Empty;
+        await EndJoinedAtTheirLimitAsync(suspensionSuccessors.Values, expired, spans, openers, owners, storedBy, ct);
+    }
+
+    /// <summary>
+    /// Shortens the suspensions that a late suspended snapshot of the batch joins to an earlier one, and that ended without
+    /// a snapshot that says when the pump resumed, to the limit they have as one run
+    /// (<see cref="PumpModeSpanClock.Transition.SuspendedSince"/>). The snapshot that ended them is not folded again.
+    /// </summary>
+    private async Task EndJoinedAtTheirLimitAsync(
+        IEnumerable<(PumpSnapshot Successor, PumpSnapshot Follows)> successors, ExpiredSuspensions expired, SpanState spans,
+        Dictionary<Guid, PumpSnapshot> openers, Dictionary<StateSpan, Guid> owners, DateTime? storedBy, CancellationToken ct)
+    {
+        var pumpModes = spans[StateSpanCategory.PumpMode];
+        foreach (var (successor, late) in successors)
+        {
+            if (late.Suspended != true || successor.Suspended != true
+                || await SuspendedRun.AroundAsync(pumpSnapshots, late.Timestamp, storedBy, ct) is not { } run
+                || (await pumpSnapshots.GetByIdsPastClampAsync([run.LastId], ct)).FirstOrDefault() is not { } last)
+                continue;
+
+            var end = TransitionOf(last) with { SuspendedAt = SuspendedAt(TransitionOf(last)), SuspendedSince = run.Since };
+            await expired.ReadAroundAsync([TransitionOf(late), end], pumpModes, ct);
+            var openerOf = await OpenersAsync(spans, openers, ct);
+            foreach (var span in pumpModes.Where(s => PumpModeLines.IsSuspension(s.State) && s.EndedByExpiry()
+                && s.EndTimestamp > s.StartTimestamp
+                && openerOf(s)?.SentAt is { } sent && sent >= run.Since && sent <= run.Last).ToList())
+            {
+                var limit = end.Limit(span, span.EndTimestamp!.Value);
+                if (limit >= span.EndTimestamp)
+                    continue;
+                span.EndTimestamp = limit;
+                spans.Change(span);
+                owners.TryAdd(span, late.CorrelationId ?? Guid.Empty);
+            }
+        }
     }
 
     /// <summary>
@@ -320,17 +355,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             .DistinctBy(p => p.Id);
         var since = new Dictionary<Guid, DateTime>();
         foreach (var status in last)
-        {
-            var first = status.Timestamp;
-            foreach (var (at, _) in (await pumpSnapshots.GetSuspendedRunAsync(status.Timestamp, storedBy, ct)).OrderByDescending(p => p.At))
-            {
-                if (first - at > PumpSuspensionFold.Expiry)
-                    break;
-                first = at;
-            }
-
-            since[status.Id] = first;
-        }
+            since[status.Id] = await SuspendedRun.SinceAsync(pumpSnapshots, status.Timestamp, storedBy, ct);
 
         return since;
     }
@@ -426,8 +451,14 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// first of the run did not say when the pump resumed (<see cref="ResumeOf"/>), no later one does.
     /// </summary>
     private static PumpSuspensionFold.RepeatedDelivery RepeatedDelivery(
-        PumpSnapshot? suspended, PumpSnapshot first, PumpSnapshot previous, PumpSnapshot repeated) =>
-        new(TransitionOf(previous), TransitionOf(repeated) with { SuspendedAt = ResumeOf(first, suspended).SuspendedAt });
+        PumpSnapshot? suspended, PumpSnapshot first, PumpSnapshot previous, PumpSnapshot repeated, DateTime? since = null)
+    {
+        var resume = ResumeOf(first, suspended);
+        return new(TransitionOf(previous), TransitionOf(repeated) with { SuspendedAt = resume.SuspendedAt, SuspendedSince = since })
+        {
+            Resumed = suspended is not null && resume.SuspendedAt is null ? resume : null,
+        };
+    }
 
     private const int DeliveriesPage = 500;
 
@@ -443,6 +474,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         PumpSnapshot? dated = null;
         PumpSnapshot? suspended = null;
         PumpSnapshot? first = null;
+        DateTime? since = null;
         var delivers = false;
         var after = (At: from, Id: Guid.Empty);
         while (true)
@@ -457,11 +489,11 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                 }
 
                 if (delivers && previous is not null)
-                    yield return RepeatedDelivery(suspended, first!, previous, dated!);
+                    yield return RepeatedDelivery(suspended, first!, previous, dated!, since ??= await SinceAsync());
                 previous = delivers ? dated : null;
                 first = delivers ? first ?? dated : null;
                 if (!delivers)
-                    suspended = dated ?? suspended;
+                    (suspended, since) = (dated ?? suspended, null);
                 dated = snapshot;
                 delivers = snapshot.Suspended == false;
             }
@@ -472,7 +504,11 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         }
 
         if (delivers && previous is not null)
-            yield return RepeatedDelivery(suspended, first!, previous, dated!);
+            yield return RepeatedDelivery(suspended, first!, previous, dated!, since ?? await SinceAsync());
+
+        async Task<DateTime?> SinceAsync() => suspended is null
+            ? null
+            : await SuspendedRun.SinceAsync(pumpSnapshots, suspended.Timestamp, storedBy, ct);
     }
 
     /// <summary>
