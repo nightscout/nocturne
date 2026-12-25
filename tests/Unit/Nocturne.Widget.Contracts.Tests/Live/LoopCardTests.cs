@@ -13,7 +13,7 @@ public class LoopCardTests
     private static readonly DateTimeOffset Now = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
 
     private static LoopPage Page(
-        TimeSpan age, bool? closedLoop = true, bool enacted = true, bool isStale = false) =>
+        TimeSpan age, bool? closedLoop = true, bool enacted = true) =>
         new(new ApsSnapshot
             {
                 Timestamp = (Now - age).UtcDateTime,
@@ -21,8 +21,7 @@ public class LoopCardTests
                 EventualBg = 112,
                 ClosedLoop = closedLoop,
                 Enacted = enacted,
-            },
-            isStale);
+            });
 
     private static LoopCard Card(LoopPage page) => LoopCard.Of(page, null, Now)!;
 
@@ -38,15 +37,6 @@ public class LoopCardTests
         card.Iob.Should().Be(known ? 1.5 : null);
         card.EventualBg.Should().Be(known ? 112 : null);
         card.AgeMills.Should().Be(ageSeconds * 1000L);
-    }
-
-    [Fact]
-    public void The_values_of_an_old_answer_are_unknown_though_the_cycle_looks_new()
-    {
-        var card = Card(Page(TimeSpan.Zero, isStale: true));
-
-        card.Iob.Should().BeNull();
-        card.EventualBg.Should().BeNull();
     }
 
     [Theory]
@@ -79,7 +69,7 @@ public class LoopCardTests
     [Fact]
     public void A_page_without_a_cycle_has_no_card()
     {
-        LoopCard.Of(new LoopPage(null, IsStale: false), null, Now).Should().BeNull();
+        LoopCard.Of(new LoopPage(null), null, Now).Should().BeNull();
     }
 
     [Fact]
@@ -88,7 +78,7 @@ public class LoopCardTests
         await using var h = new LiveSummaryHarness();
         var latest = await ReadAsync(h);
         var wrongClock = h.Clock.GetUtcNow().AddHours(-3);
-        var page = new LoopPage(new ApsSnapshot { Timestamp = h.Clock.GetUtcNow().UtcDateTime, Iob = 1.5 }, false);
+        var page = new LoopPage(new ApsSnapshot { Timestamp = h.Clock.GetUtcNow().UtcDateTime, Iob = 1.5 });
 
         LoopCard.Of(page, latest, wrongClock)!.Iob.Should().Be(1.5);
 
@@ -115,7 +105,7 @@ public class LoopCardTests
             ClosedLoop = true,
         };
 
-        var card = LoopCard.Of(new LoopPage(cycle, false), latest, h.Clock.GetUtcNow())!;
+        var card = LoopCard.Of(new LoopPage(cycle), latest, h.Clock.GetUtcNow())!;
 
         (card.Word, card.Tone).Should().Be((word, tone));
     }
@@ -128,7 +118,7 @@ public class LoopCardTests
         var latest = await ReadAsync(h);
 
         var card = LoopCard.Of(
-            new LoopPage(new ApsSnapshot { Timestamp = h.Clock.GetUtcNow().UtcDateTime, ClosedLoop = true }, false),
+            new LoopPage(new ApsSnapshot { Timestamp = h.Clock.GetUtcNow().UtcDateTime, ClosedLoop = true }),
             latest,
             h.Clock.GetUtcNow())!;
 

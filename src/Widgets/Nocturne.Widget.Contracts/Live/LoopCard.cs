@@ -41,7 +41,7 @@ public sealed record LoopCard(string Word, LoopCardTone Tone, long AgeMills, dou
 
         var age = (summary?.ServerNowMills ?? localNow.ToUnixTimeMilliseconds()) - cycle.Mills;
         var (word, tone) = StateOf(cycle, age, summary?.Summary.Loop);
-        var stale = page.IsStale || TimeAgoHelper.IsStaleMilliseconds(age);
+        var stale = TimeAgoHelper.IsStaleMilliseconds(age);
         return new LoopCard(word, tone, age, stale ? null : cycle.Iob, stale ? null : cycle.EventualBg);
     }
 

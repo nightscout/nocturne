@@ -37,7 +37,11 @@ public sealed class LiveLink
         }
     }
 
-    /// <summary>The loop page the card shows, or null when it shows none.</summary>
+    /// <summary>
+    /// The loop page to draw the card from, or null when there is none, also when it was asked for longer ago than
+    /// <see cref="TimeAgoHelper.IsStaleMilliseconds"/> allows. A card off screen makes no requests, so its page can
+    /// be hours old while the loop runs, and would report a loop that stopped.
+    /// </summary>
     public LoopPage? LoopPageOf(string cardId)
     {
         (ApsSnapshot? Cycle, long AskedAt) kept;
@@ -48,13 +52,10 @@ public sealed class LiveLink
         }
 
         var age = (long)_time.GetElapsedTime(kept.AskedAt).TotalMilliseconds;
-        return new LoopPage(kept.Cycle, TimeAgoHelper.IsStaleMilliseconds(age));
+        return TimeAgoHelper.IsStaleMilliseconds(age) ? null : new LoopPage(kept.Cycle);
     }
 }
 
 /// <summary>What the loop card is drawn from.</summary>
 /// <param name="Cycle">The newest loop cycle, or null when the server has none.</param>
-/// <param name="IsStale">
-/// Whether the page was asked for longer ago than <see cref="TimeAgoHelper.IsStaleMilliseconds"/> allows.
-/// </param>
-public sealed record LoopPage(ApsSnapshot? Cycle, bool IsStale);
+public sealed record LoopPage(ApsSnapshot? Cycle);

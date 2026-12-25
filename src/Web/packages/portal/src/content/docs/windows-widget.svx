@@ -112,8 +112,8 @@ The **Nocturne Loop** widget shows the latest report of your AID system:
 The widget updates on its own and whenever you reopen the Widgets Board. To force an
 immediate update, use the **Refresh** action on the widget.
 
-When you open the board and a widget was last updated more than 12 minutes ago, it
-shows "Loading" until the new data arrive.
+When you open the board, a widget that was last updated more than 12 minutes ago can
+show "Loading" until the new data arrive.
 
 ## Disconnecting
 

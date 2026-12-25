@@ -171,7 +171,9 @@ jobs:
             windowsApps:
               - *shared
               - 'src/*.props'
+              - 'src/BannedSymbols.*.txt'
               - 'src/Core/*.props'
+              - 'src/Core/BannedSymbols.*.txt'
               - 'src/Widgets/**'
               - 'src/Desktop/**'
               - 'src/Core/Nocturne.Core.Constants/**'
