@@ -325,6 +325,7 @@ the base domain and one URL for each site.
    | Target URL | `http://127.0.0.1:8080` |
    | Use Host | On, with the host `nocturne.example.com` |
    | Authentication Required | Off. Nocturne has its own sign-in, and phone apps cannot use the sign-in of Cosmos. |
+   | Block Common Bots | Off. If it is on, Cosmos refuses devices that do not send the name of their program. |
    | Disable Header Hardening | On. If it is off, Cosmos replaces headers of Nocturne, and other websites cannot show your share links or your clock. |
 
 3. Add a second URL with the same settings and the host of your first site, for example

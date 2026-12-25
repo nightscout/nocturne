@@ -11,7 +11,7 @@ installSteps:
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
-  import EnvFileGenerator from '#lib/components/docs/EnvFileGenerator.svelte';
+  import KeysFile from '#lib/components/docs/install/KeysFile.svelte';
 </script>
 
 # Podman
@@ -105,7 +105,7 @@ curl -fLO https://github.com/nightscout/nocturne/releases/latest/download/docker
 This page makes a file in your browser, with a new random value for each key and
 password. The values do not leave your browser. Download the file and keep a copy.
 
-<EnvFileGenerator />
+<KeysFile id="podman" />
 
 Copy the file to `.env` in the `nocturne` folder. Then change the line
 `DOCKER_SOCKET_PATH` to the Podman socket. Watchtower uses this socket to install
@@ -198,7 +198,8 @@ Watchtower checks for new images each day and installs them, as it does on Docke
 does not update Caddy and PostgreSQL. To update everything now, run the command from
 Step 4 with `pull` in place of `up -d`, and then run it again with `up -d`.
 
-If there are no updates, read the log of Watchtower:
+If there are no updates, read the log of Watchtower. Without root, run this command without
+`sudo`:
 
 ```bash
 sudo podman compose logs watchtower

@@ -34,7 +34,7 @@ if [ "$(id -u)" -eq 0 ]; then
   config=/etc/containers
   socket=/run/podman/podman.sock
   files=(-f docker-compose.yaml)
-  ask=(-k --resolve "$domain:443:127.0.0.1" "https://$domain/api/v1/status.json")
+  ask=(-k --resolve "$domain:443:127.0.0.1" "https://$domain")
 else
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   systemctl=(systemctl --user)
@@ -43,7 +43,7 @@ else
   socket="$XDG_RUNTIME_DIR/podman/podman.sock"
   files=(-f docker-compose.yaml -f docker-compose.byo-proxy.yaml)
   ask=(-H "Host: $domain" -H "X-Forwarded-Host: $domain" -H "X-Forwarded-Proto: https"
-    "http://127.0.0.1:8080/api/v1/status.json")
+    "http://127.0.0.1:8080")
 fi
 
 compose() { (cd "$work" && podman compose "${files[@]}" "$@"); }
@@ -72,11 +72,14 @@ wait_until() {
   done
 }
 
-# A new instance answers 503 with setupRequired until its first site exists.
+# The API answers the status page, with setupRequired until the first site exists. The web app answers
+# the setup page.
 answers() {
   local reply
-  reply="$(curl -sS --max-time 10 "${ask[@]}" 2>/dev/null)" || return 1
-  [[ "$reply" == *'"setupRequired":true'* || "$reply" == *'"status":"ok"'* ]]
+  reply="$(curl -sS --max-time 10 "${ask[@]}/api/v1/status.json" 2>/dev/null)" || return 1
+  [[ "$reply" == *'"setupRequired":true'* ]] || return 1
+  reply="$(curl -fsS --max-time 10 "${ask[@]}/setup" 2>/dev/null)" || return 1
+  [[ "$reply" == *'<!doctype html'* ]]
 }
 
 # --- Podman, as the guide sets it up --------------------------------------------
