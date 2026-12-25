@@ -83,13 +83,16 @@ describe("ActiveProfileActivation", () => {
     await expect.element(page.getByText(hint)).toBeVisible();
   });
 
-  it.each([0, 0.5])("states no start for a shift of %s h, which moves no setting", async (timeshiftHours) => {
-    status_current = { active: { ...recorded, timeshiftHours }, recordedSwitchesApply: true };
-    await render(ActiveProfileActivation);
+  it.each([0, 0.5])(
+    "states no start for a shift of %s h, which moves no setting",
+    async (timeshiftHours) => {
+      status_current = { active: { ...recorded, timeshiftHours }, recordedSwitchesApply: true };
+      await render(ActiveProfileActivation);
 
-    await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
-    expect(page.getByText(/06:00 settings/).elements()).toHaveLength(0);
-  });
+      await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
+      expect(page.getByText(/06:00 settings/).elements()).toHaveLength(0);
+    }
+  );
 
   it("says the recorded switch is not followed while an AID system reports", async () => {
     status_current = {
