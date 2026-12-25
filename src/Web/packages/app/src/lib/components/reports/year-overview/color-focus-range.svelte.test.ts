@@ -34,6 +34,13 @@ function pick(label: string, hex: string) {
   input.value = hex;
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
+/** One key at a time, each drawn before the next, as a person types. */
+async function typeKeys(text: string) {
+  for (const key of text) {
+    await userEvent.keyboard(key);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }
+}
 const gradient = (id = "color-focus-track") =>
   elementOf(page.getByTestId(id), HTMLElement).style.getPropertyValue("--scale-gradient");
 
@@ -501,7 +508,7 @@ describe("year overview color focus", () => {
     expect(addFollows()).toBe(true);
     input.focus();
     input.select();
-    await userEvent.keyboard("11.5");
+    await typeKeys("11.5");
     expect(document.activeElement).toBe(input);
     await expect.element(boundaryInput(1, "Avg Glucose")).toHaveValue(11.5);
     expect(JSON.parse(selected("boundaries").element().textContent!)[0].value).toBeCloseTo(207, 0);
@@ -519,7 +526,7 @@ describe("year overview color focus", () => {
     const low = elementOf(rangeInput("low"), HTMLInputElement);
     low.focus();
     low.select();
-    await userEvent.keyboard("150");
+    await typeKeys("150");
     await expect.element(selected("range")).toMatchTextContent("[150,300]");
     expect(document.activeElement).toBe(low);
     await userEvent.keyboard("{Tab}");
@@ -527,6 +534,34 @@ describe("year overview color focus", () => {
     expect(low.closest(".flex-wrap")?.contains(next)).toBe(true);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(document.activeElement).toBe(next);
+  });
+
+  it("adds boundaries with repeated presses of the same key", async () => {
+    await render(Harness);
+    elementOf(addBoundary(), HTMLButtonElement).focus();
+    for (let count = 1; count <= 3; count++) {
+      await userEvent.keyboard("{Enter}");
+      await expect.element(boundaryInput(count)).toBeInTheDocument();
+      await expect.element(addBoundary()).toHaveFocus();
+    }
+  });
+
+  it("sorts the row after the click of a press that took the focus nowhere", async () => {
+    await render(Harness, { initialBoundaries: [{ value: 100, position: 0.3 }] });
+    const input = elementOf(boundaryInput(1), HTMLInputElement);
+    const add = elementOf(addBoundary(), HTMLButtonElement);
+    const addFollows = () =>
+      Boolean(input.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(addFollows()).toBe(true);
+    input.focus();
+    input.select();
+    await typeKeys("400");
+    add.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    input.blur();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(addFollows()).toBe(true);
+    document.body.click();
+    await expect.poll(addFollows).toBe(false);
   });
 
   it("clears chosen colors on reset", async () => {

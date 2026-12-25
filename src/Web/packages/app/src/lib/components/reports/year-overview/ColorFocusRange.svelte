@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { Slider } from "bits-ui";
   import ArrowLeftRight from "@lucide/svelte/icons/arrow-left-right";
   import Plus from "@lucide/svelte/icons/plus";
@@ -213,11 +213,12 @@
   const boundaryColor = (boundary: ColorBoundary) =>
     boundary.color ?? scaleColor(boundary.value, scale);
 
+  type RowItem = { kind: "low" | "high" | "add" | "swap" | "boundary"; index: number };
+
   /**
    * The controls under the bar in the order they sit on it: a boundary the color range no longer
    * reaches lies beyond that end's control.
    */
-  type RowItem = { kind: "low" | "high" | "add" | "swap" | "boundary"; index: number };
   const sortedItems = $derived.by((): RowItem[] => {
     const placed: { at: number; rank: number; item: RowItem }[] = [
       { at: scale.domain[0], rank: 1, item: { kind: "low", index: -1 } },
@@ -241,19 +242,35 @@
 
   // Each keystroke is applied at once, and moving an element in the document takes its focus, so the
   // order holds until the focus leaves the row.
+  let row = $state<HTMLElement>();
   let heldItems = $state.raw<RowItem[] | null>(null);
   const rowItems = $derived(heldItems?.length === sortedItems.length ? heldItems : sortedItems);
 
+  // Safari gives a pressed button no focus, so a press in the row releases it only after its click:
+  // a button that moved under the pointer would get none.
+  let pressed = false;
+
   function releaseRow(event: FocusEvent & { currentTarget: HTMLElement }) {
+    if (pressed) return;
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
       return;
     heldItems = null;
   }
 
-  function addBoundary() {
+  function endPress() {
+    if (!pressed) return;
+    pressed = false;
+    if (!row?.contains(document.activeElement)) heldItems = null;
+  }
+
+  async function addBoundary(event: MouseEvent) {
     if (!added) return;
+    const focused = document.activeElement;
     heldItems = null;
     onBoundariesChange(added);
+    if (focused !== event.currentTarget || !(focused instanceof HTMLElement)) return;
+    await tick();
+    focused.focus();
   }
 
   function colorBoundary(index: number, color: string) {
@@ -275,6 +292,8 @@
   const focusLabel = (index: number) =>
     index === 0 ? `${metricLabel} focus minimum` : `${metricLabel} focus maximum`;
 </script>
+
+<svelte:window onclick={endPress} />
 
 {#snippet addButton()}
   <Button
@@ -481,6 +500,8 @@
 
       <div
         class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 tabular-nums"
+        bind:this={row}
+        onpointerdown={() => (pressed = true)}
         onfocusin={() => (heldItems ??= sortedItems)}
         onfocusout={releaseRow}
       >
