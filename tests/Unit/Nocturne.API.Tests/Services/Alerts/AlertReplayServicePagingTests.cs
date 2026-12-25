@@ -31,6 +31,7 @@ public class AlertReplayServicePagingTests
 {
     private static readonly RuleScopeClassifier ScopeClassifier = new(NullLogger<RuleScopeClassifier>.Instance);
     private readonly Mock<IAlertRepository> _alertRepository = new();
+    private readonly Mock<IAlertRuleRepository> _ruleRepository = new();
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
     private readonly Mock<ISensorGlucoseRepository> _glucoseRepository = new();
@@ -53,6 +54,8 @@ public class AlertReplayServicePagingTests
 
     public AlertReplayServicePagingTests()
     {
+        _ruleRepository.Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
         _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
         SetupHidden([]);
         _dndWindows
@@ -102,7 +105,7 @@ public class AlertReplayServicePagingTests
         if (maxWindow is { } max) options.MaxReplayWindow = max;
 
         return new AlertReplayService(
-            _alertRepository.Object,
+            _alertRepository.Object, _ruleRepository.Object,
             _dndWindows.Object,
             _glucoseRepository.Object,
             enricher,

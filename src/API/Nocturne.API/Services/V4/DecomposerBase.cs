@@ -742,7 +742,7 @@ public abstract class DecomposerBase
     /// whose audit rows would not be a person's trail. Entries and device statuses arrive from uploaders
     /// at CGM sample rate and keep their provenance on each row's <see cref="IV4Record.DataSource"/>, so
     /// they are system-attributed, except a user's edit of one entry
-    /// (<see cref="Entries.IEntryDecomposer.DecomposeAsync"/>). A legacy treatment or profile persists only as its decomposed
+    /// (<see cref="Entries.IEntryDecomposer.EditAsync"/>). A legacy treatment or profile persists only as its decomposed
     /// rows, so their audit rows are the whole trail of a careportal entry or an edit: a live treatment
     /// keeps the caller's attribution and only a backfill is system-attributed. The deletes and writes
     /// the system decides on rather than the caller, such as a reclassified treatment's rows
@@ -805,7 +805,6 @@ public abstract class DecomposerBase
     protected static async Task MoveHereAsync<TRecord>(
         IMovableRecordRepository<TRecord> repository,
         TRecord record,
-        Guid? onto,
         IReadOnlyList<IRecordRetirement> from,
         DecompositionResult result,
         WriteOrigin origin,
@@ -815,7 +814,7 @@ public abstract class DecomposerBase
         BulkWrite<TRecord> written;
         try
         {
-            written = await repository.MoveHereAsync(record, onto, from, origin, ct);
+            written = await repository.MoveHereAsync(record, from, origin, ct);
         }
         catch (Exception ex) when (CommittedWrite.TryGet<BulkWrite<TRecord>>(ex, out var committed))
         {

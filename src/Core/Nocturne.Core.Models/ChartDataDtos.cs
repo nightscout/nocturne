@@ -246,6 +246,11 @@ public class BasalPoint
     /// basal, which <see cref="FillColor"/> then colors; <c>null</c> where there is none.
     /// </summary>
     public double? ExtendedBolusRate { get; set; }
+
+    /// <summary><see cref="TempBasal.IsMomentary"/> of the temp basal delivered here.</summary>
+    [JsonIgnore]
+    public bool IsMomentary { get; set; }
+
     public BasalDeliveryOrigin Origin { get; set; }
     public ChartColor FillColor { get; set; }
     public ChartColor StrokeColor { get; set; }

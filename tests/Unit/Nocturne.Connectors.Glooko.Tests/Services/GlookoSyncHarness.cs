@@ -309,6 +309,10 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 ///     The amounts of one pen basal and one pen bolus per window on the V3 graph, as JSON properties. Null sends no
 ///     pen doses.
 /// </param>
+/// <param name="withEveryBolusSeries">
+///     Whether the V3 graph also carries the other two bolus series, empty, as an answer that holds every bolus does.
+/// </param>
+/// <param name="hoursIntoWindow">How many hours later in its window each record lies.</param>
 /// <param name="foodCarbs">The carbs of each food, as JSON: the V2 foods, and the food of the V3 history meal.</param>
 internal sealed class GlookoEndpointHandler(
     Func<int, int>? recordsPerWindow = null,
@@ -325,7 +329,9 @@ internal sealed class GlookoEndpointHandler(
     string foodCarbs = "30.0",
     string v2BolusInsulin = "2.5",
     string v3BolusAmounts = "\"deliveredUnits\":2.5",
-    string? v3PenAmounts = null) : HttpMessageHandler
+    string? v3PenAmounts = null,
+    bool withEveryBolusSeries = false,
+    int hoursIntoWindow = 0) : HttpMessageHandler
 {
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
     private readonly List<(string Start, string End)> _windows = [];
@@ -427,7 +433,7 @@ internal sealed class GlookoEndpointHandler(
         var window = ResolveWindow(request.RequestUri?.Query ?? string.Empty);
 
         if (Matches(path, GlookoConstants.V3GraphDataPath))
-            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts, v3PenAmounts));
+            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts, v3PenAmounts, withEveryBolusSeries));
 
         if (Matches(path, GlookoConstants.SuspendBasalsPath))
             return Json(Records("suspendBasals", window,
@@ -463,7 +469,7 @@ internal sealed class GlookoEndpointHandler(
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
-    /// <summary>A request's date window, and how many records of each type it should carry.</summary>
+    /// <summary>The time an hour before the first record of a request, and how many records of each type it should carry.</summary>
     private readonly record struct Window(DateTime Start, int Records);
 
     private Window ResolveWindow(string query)
@@ -486,7 +492,7 @@ internal sealed class GlookoEndpointHandler(
             }
         }
 
-        return new Window(start, _recordsPerWindow(ordinal));
+        return new Window(start.AddHours(hoursIntoWindow), _recordsPerWindow(ordinal));
     }
 
     /// <summary>
@@ -495,7 +501,7 @@ internal sealed class GlookoEndpointHandler(
     /// Glooko sends a series without points.
     /// </summary>
     private static string GraphPayload(
-        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts, string? v3PenAmounts)
+        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts, string? v3PenAmounts, bool withEveryBolusSeries)
     {
         var series = string.Join(",",
             Property("suspendBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"label\":\"Suspended\"}}"),
@@ -504,6 +510,8 @@ internal sealed class GlookoEndpointHandler(
             "\"scheduledBasal\":[]", "\"temporaryBasal\":[]");
         if (!withoutLgsPlgs)
             series += ",\"lgsPlgs\":[]";
+        if (withEveryBolusSeries)
+            series += ",\"automaticBolus\":[],\"injectionBolus\":[]";
 
         if (v3PenAmounts is not null)
             series += "," + string.Join(",", new[] { "gkInsulinBasal", "gkInsulinBolus" }.Select(name =>

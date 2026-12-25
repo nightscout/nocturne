@@ -22,7 +22,7 @@ public class TidepoolExtendedBolusTests
             new() { Id = "b1", SubType = subType, Normal = normal, Extended = extended, DurationMs = 7_200_000, Time = DateTime.UtcNow },
         ];
 
-        var bolus = new TidepoolV4TreatmentMapper(NullLogger.Instance, "tidepool-connector").MapTreatments(boluses, []).Item1.Single();
+        var bolus = new TidepoolV4TreatmentMapper(NullLogger.Instance, "tidepool-connector").MapTreatments(boluses, []).Boluses.Single();
 
         (bolus.BolusType, bolus.ImmediateInsulin, bolus.Duration).Should().Be((type, immediate, 120d));
     }
