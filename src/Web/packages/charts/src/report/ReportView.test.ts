@@ -232,6 +232,36 @@ describe("a report view", () => {
       expect(full).toContain(text);
   });
 
+  it("draws the no-change mark for an unchanged figure, and no bar for one without a value", () => {
+    const row = { group: "Variability and risk", unit: "mg/dL" };
+    const body = html({
+      report: report([
+        {
+          id: "comparison",
+          title: "Comparison",
+          kind: "comparison",
+          status: "ok",
+          window: { from: 0, to: 1 },
+          tracks: [],
+          fields: [],
+          rows: [
+            { ...row, metric: "sd", label: "SD", a: 40, b: 40, delta: 0, direction: "flat" },
+            { ...row, metric: "mage", label: "MAGE", a: 80, b: null, delta: null, direction: null },
+          ],
+          summary: "",
+        },
+      ]),
+    });
+
+    const rows = body.split('data-testid="comparison-row"').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('data-bar="flat"');
+    expect(rows[1]).not.toContain("data-bar");
+    expect(rows[1]).toContain("No data");
+    expect(rows[1]).toContain("–");
+    expect(rows[1]).toContain('data-verdict=""');
+  });
+
   it("writes a comparison's figures in the host's words where it gives them, and its own elsewhere", () => {
     const field = (name: string, label: string, kind: "category" | "number") => ({
       name,

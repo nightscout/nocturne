@@ -228,7 +228,7 @@
               rx={4}
               fill={verdictColor(row.verdict)}
             />
-          {:else}
+          {:else if row.bar === "flat"}
             <Rect
               x={mid - 1}
               y={line.y - 8}

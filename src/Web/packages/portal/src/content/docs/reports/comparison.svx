@@ -29,7 +29,7 @@ each range**, **Overview**, **Variability and risk**, **Insulin and carbs** and
 | **In range** | Time from 70 to 180 mg/dL |
 | **GMI** | Glucose management indicator: your HbA1c, estimated from your average glucose |
 | **Variability (CV)** | Coefficient of variation: how much your glucose goes up and down |
-| **Glycemic risk index** | One score for the risk of lows and highs, from 0 to 100 |
+| **Glycemia Risk Index** | One score for the risk of lows and highs, from 0 to 100 |
 | **Mean glucose** | Your average glucose |
 | **Time high per day** and **High episodes per day** | Minutes above range on an average day, and the number of highs of 15 minutes or more each day |
 | **Time low per day** and **Low episodes per day** | Minutes below range on an average day, and the number of lows of 15 minutes or more each day |
@@ -44,7 +44,7 @@ The bar shows the direction and the size of the change:
 - A short line in the middle means no change.
 
 The color of the bar shows if the change is better or worse. A lower value is
-better for some figures, such as the glycemic risk index. A higher value is
+better for some figures, such as the Glycemia Risk Index. A higher value is
 better for others, such as time in range. The bar is green for a better value
 and red for a worse value. For a figure where neither direction is better, such
 as mean glucose, the bar is not green or red. A change in a percentage is shown in
@@ -90,5 +90,5 @@ page, it shows the same comparison.
   you can compare two periods of different lengths. The number of days shows
   next to each period name.
 - If a period has no readings, its figures show **No data in this range**.
-- If a period has too few readings for a figure, that figure also shows **No
-  data in this range**, and the app shows no change for it.
+- If the app cannot calculate a figure for a period, that figure also shows
+  **No data in this range**. Then the change shows a dash and has no bar.

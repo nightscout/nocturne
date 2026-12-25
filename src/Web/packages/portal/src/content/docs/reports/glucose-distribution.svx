@@ -60,8 +60,8 @@ A card shows **No estimate** for a figure that your readings are not enough
 for:
 
 - The **GVI** and the **PGS** need readings that are 15 minutes apart or less.
-- The **Mean total daily change** needs readings that cover at least 22 hours.
-  For today, it shows only late in the evening.
+- The **Mean total daily change** needs at least 22 hours from the first reading
+  to the last. For today, it shows only late in the evening.
 - The **Time in fluctuation** needs readings that are 6 minutes apart or less.
   A sensor that gives a reading every 15 minutes never has this figure. If only
   a part of the period has such readings, the figure is for that part.

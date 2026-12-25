@@ -335,7 +335,7 @@
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <Target class="w-5 h-5" />
-            Glycemic risk index
+            Glycemia Risk Index
           </CardTitle>
           <CardDescription>Composite metric of hypo and hyperglycemia risk</CardDescription>
         </CardHeader>
