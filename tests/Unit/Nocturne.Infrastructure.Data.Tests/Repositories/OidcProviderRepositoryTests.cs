@@ -35,7 +35,7 @@ public class OidcProviderRepositoryTests : IDisposable
 
     private static NewOidcProvider Keycloak(Guid? id = null, bool enabled = true, int order = 0) => new(
         "Keycloak", "oidc", "https://issuer.example", "nocturne", Id: id, IsEnabled: enabled, DisplayOrder: order,
-        ClientSecretEncrypted: [1, 2, 3], Scopes: ["openid", "email"], ClaimMappingsJson: "{\"a\":\"b\"}", DefaultRoles: ["readable"]);
+        ClientSecretEncrypted: [1, 2, 3], Scopes: ["openid", "email"], DefaultRoles: ["readable"]);
 
     [Fact]
     public async Task OnlyTheRelayRowIsFoundAsTheRelay()
@@ -64,7 +64,6 @@ public class OidcProviderRepositoryTests : IDisposable
             IssuerUrl = "https://issuer.example",
             ClientId = "nocturne",
             ClientSecretEncrypted = new byte[] { 1, 2, 3 },
-            ClaimMappingsJson = "{\"a\":\"b\"}",
             IsEnabled = true,
         });
         provider!.Scopes.Should().Equal("openid", "email");
@@ -267,7 +266,6 @@ public class OidcProviderRepositoryTests : IDisposable
             ClientId = "renamed",
             DisplayOrder = 7,
             ClientSecretEncrypted = new byte[] { 1, 2, 3 },
-            ClaimMappingsJson = "{\"a\":\"b\"}",
         }, "the sync carries no secret or claim mapping, so the stored ones stay");
         kept!.Scopes.Should().Equal("openid");
         (await Providers().GetAsync(stale, CancellationToken.None)).Should().BeEquivalentTo(new { IsEnabled = false });

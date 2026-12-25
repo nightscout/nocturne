@@ -45,8 +45,8 @@ public class OidcRelaySecondLinkIntegrationTests : ApiIntegrationTestBase
         await using var conn = await OpenPostgresAsync();
         // An owner holds a passkey before linking the relay (RelayPasskeyStanding.LinkNeedsPasskey).
         await conn.ExecuteAsync("""
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, provider_type, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@provider, 'Nocturne Relay', @issuer, @client, @type, true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, provider_type, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@provider, 'Nocturne Relay', @issuer, @client, @type, true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             INSERT INTO passkey_credentials (id, subject_id, credential_id, public_key, sign_count, transports, created_at)
             VALUES (@passkey, @owner, @credential, @credential, 0, '{}', now());
             """,

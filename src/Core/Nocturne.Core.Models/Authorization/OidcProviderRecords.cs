@@ -2,7 +2,7 @@ namespace Nocturne.Core.Models.Authorization;
 
 /// <summary>
 /// A row of <c>oidc_providers</c> as stored: the client secret as ciphertext, the OAuth2 and Apple
-/// settings, claim mappings and discovery document as the JSON they are kept in. The service that owns the
+/// settings and discovery document as the JSON they are kept in. The service that owns the
 /// key and the shapes does the encrypting and the parsing.
 /// </summary>
 /// <param name="ClientSecretUnreadable">
@@ -20,7 +20,6 @@ public sealed record OidcProviderRecord(
     string? DiscoveryDocumentJson,
     DateTime? DiscoveryCachedAt,
     IReadOnlyList<string> Scopes,
-    string ClaimMappingsJson,
     IReadOnlyList<string> DefaultRoles,
     bool IsEnabled,
     int DisplayOrder,
@@ -45,7 +44,6 @@ public sealed record NewOidcProvider(
     string? OAuth2SettingsJson = null,
     byte[]? ClientSecretEncrypted = null,
     IReadOnlyList<string>? Scopes = null,
-    string? ClaimMappingsJson = null,
     IReadOnlyList<string>? DefaultRoles = null,
     bool IsEnabled = true,
     int DisplayOrder = 0,
@@ -66,7 +64,6 @@ public sealed record OidcProviderEdit(
     string ClientId,
     byte[]? ClientSecretEncrypted,
     IReadOnlyList<string> Scopes,
-    string ClaimMappingsJson,
     IReadOnlyList<string> DefaultRoles,
     bool IsEnabled,
     int DisplayOrder,

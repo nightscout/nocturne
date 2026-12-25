@@ -45,8 +45,8 @@ public class PendingIdentityLinkIntegrationTests : ApiIntegrationTestBase
         _providerId = Guid.CreateVersion7();
         await conn.ExecuteAsync("""
             UPDATE subjects SET email = @email, email_confirmed_at = now() WHERE id = @subject;
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, trust_email_for_account_matching, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@provider, 'Offer IdP', @issuer, 'nocturne', true, true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, trust_email_for_account_matching, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@provider, 'Offer IdP', @issuer, 'nocturne', true, true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             """,
             ("email", Address), ("subject", _memberId), ("provider", _providerId), ("issuer", Issuer));
     }
