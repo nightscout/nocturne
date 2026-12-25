@@ -171,7 +171,8 @@ accepts "external to bundled, confirmed" "$ext" "${bundled[@]}" --set postgresql
 
 helm uninstall t -n "$ns" --wait >/dev/null
 kubectl -n "$ns" get pvc data-t-postgres-0 data-t-postgresql-0 >/dev/null || fail "uninstall deleted a volume"
-refuses "both volumes" "PersistentVolumeClaim data-t-postgresql-0" "$ns" "${bundled[@]}"
+refuses "both volumes" "import nothing" "$ns" "${bundled[@]}"
+if grep -q "starts empty" "$work/out"; then fail "both volumes: the message calls the database with the data empty"; fi
 kubectl -n "$ns" delete pvc data-t-postgresql-0 --wait=false >/dev/null
 kubectl -n "$ns" wait --for=delete pvc/data-t-postgresql-0 --timeout=60s >/dev/null
 accepts "a new install" "$ns" "${bundled[@]}"

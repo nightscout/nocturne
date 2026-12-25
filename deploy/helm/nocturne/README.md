@@ -184,6 +184,8 @@ In the chart versions `0.4.1` and older, and `0.1.0-alpha.11` and older, `postgr
 - Do not use `helm upgrade` in steps 3 and 5. In step 3, set the new chart version and `web.replicaCount: 0`, `web.pdb.enabled: false` and `ingress.enabled: false` in the application, and sync it. In step 5, put your own values back, and sync again.
 - For a rollback, sync the old chart version again.
 
+**Do not uninstall the old release before the export**: that deletes the superuser password. See [After an uninstall](#after-an-uninstall-of-the-old-release) if you did.
+
 Nocturne is not available during these steps. They are for a release and a Deployment name of `nocturne`, in the current namespace, with the database `nocturne`.
 
 1. Stop Nocturne, so that no new data arrives:
@@ -241,16 +243,27 @@ Nocturne is not available during these steps. They are for a release and a Deplo
    helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne --version 0.1.0-alpha.12 -f my-values.yaml
    ```
 
-6. Sign in and look at your data. The old volume is still there: until you delete it, `helm rollback` to the revision before step 3 brings the old database back, with the data up to the export. The rollback also brings back the old image name, so do the image commands of step 1 again if the pod does not start. Until you delete the old volume, a new install after `helm uninstall` also stops, and needs `postgresql.bitnamiDataExported=true`. To delete it for good:
+6. Sign in and look at your data. The old volume is still there: until you delete it, `helm rollback` to the revision before step 3 brings the old database back, with the data up to the export. The rollback also brings back the old image name, so do the image commands of step 1 again if the pod does not start. Until you delete the old volume, a new install after `helm uninstall` also stops, and needs `postgresql.bitnamiDataExported=true`. Do not import the file again then: the import replaces the data that Nocturne has now. To delete it for good:
 
    ```bash
    kubectl delete pvc data-nocturne-postgresql-0
    kubectl delete secret nocturne-db
    ```
 
+#### After an uninstall of the old release
+
+If only the volume `data-nocturne-postgresql-0` is left, install the old chart version again with the same release name and your old values. The old database starts, but with a new password that it does not accept. After step 1, let it accept connections without a password, and then go on with step 2:
+
+```bash
+kubectl exec nocturne-postgresql-0 -c postgresql -- sh -c \
+  'sed -i "s/\(md5\|scram-sha-256\)$/trust/" /opt/bitnami/postgresql/conf/pg_hba.conf; kill -HUP 1'
+```
+
+Until step 3 removes this pod, everything in the cluster that reaches it can read the data. Do step 3 immediately after the export.
+
 ### Changing between the bundled and an external database
 
-The data does not move when `postgresql.enabled` changes, so such an upgrade stops until you set `postgresql.uninstallAcknowledge=true`. Set it back to `false` after the change.
+The data does not move when `postgresql.enabled` changes, so such an upgrade stops until you set `postgresql.uninstallAcknowledge=true`. Set it back to `false` after the change. If such an upgrade fails, go back with `helm rollback`, not with another `helm upgrade`: only the rollback removes what the failed one made. Do not change `fullnameOverride` in the same upgrade, because the chart then does not find the API that runs now.
 
 - **To an external database:** stop Nocturne and export the data as in steps 1 and 2, from the pod `nocturne-postgres-0` with `PGPASSWORD="$POSTGRES_PASSWORD"`. On the new server, create the database, run [`bootstrap-roles.sql`](https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql) and import the file with `pg_restore`. Then upgrade.
 - **To the bundled database:** stop Nocturne and export the data with `pg_dump -Fc`. Then do steps 3 to 5, with `postgresql.uninstallAcknowledge=true` in step 3 and also in step 5. A volume that an earlier bundled database left is used again, and the import replaces what is on it.

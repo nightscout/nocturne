@@ -72,7 +72,9 @@ nothing is stopped there; the README says so.
 {{- else if and (eq (dig "metadata" "labels" "app.kubernetes.io/instance" "" $oldClaim) .Release.Name) (not $hasSet) -}}
 {{- $old = printf "PersistentVolumeClaim data-%s-0" $oldName -}}
 {{- end -}}
-{{- if $old -}}
+{{- if and $old (not $hasOldSet) (lookup "v1" "PersistentVolumeClaim" $ns (printf "data-%s-0" $name)) -}}
+{{- fail (printf "\n\nNothing was changed. Both the volume of the old Bitnami database (%s) and the volume of the new one (PersistentVolumeClaim data-%s-0) are in namespace %s, and this chart uses the new one.\nIf you finished the move to the new database, upgrade with postgresql.bitnamiDataExported=true and import nothing: an import replaces the data that Nocturne has now.\nIf you went back to the old database after the move, export it again first.\n%s#moving-from-the-bitnami-database\n" $old $name $ns $readme) -}}
+{{- else if $old -}}
 {{- fail (printf "\n\nNothing was changed. Your data is in the old Bitnami database of this release (%s in namespace %s). This chart has a new database, which starts empty and does not read the old one.\nExport the data first, then upgrade with postgresql.bitnamiDataExported=true and import it.\n%s#moving-from-the-bitnami-database\n" $old $ns $readme) -}}
 {{- end -}}
 {{- end -}}
