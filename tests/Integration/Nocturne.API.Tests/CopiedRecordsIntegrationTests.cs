@@ -1,11 +1,14 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -16,6 +19,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -239,21 +243,38 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
     /// The mirror also has its own record of an override it copied. The copy goes when the remote deletes it, and the
     /// mirror's own record stays and stands for the override.
     /// </summary>
-    [Fact]
-    public async Task Another_sources_record_of_a_deleted_span_stays()
+    [Theory]
+    [InlineData("aaps", false)]
+    [InlineData(DataSources.NightscoutConnector, true)]
+    public async Task Another_sources_record_of_a_deleted_span_stays(string another, bool copyWasShown)
     {
         var tenant = await NewTenantAsync();
         await InScopeAsync(tenant, async services =>
         {
             var publisher = services.GetRequiredService<IConnectorPublisher>();
-            foreach (var (id, source) in new[] { ("copy", Source), ("own", "aaps") })
+            foreach (var (id, source) in new[] { ("copy", Source), ("own", another) })
                 (await publisher.Metadata.PublishStateSpansAsync(
                     [new StateSpan { OriginalId = id, Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = _t0, EndTimestamp = _t0.AddMinutes(30) }],
                     source, WriteOrigin.Live)).Should().BeTrue();
         });
 
+        var told = new List<RecordTypeChange>();
         await InScopeAsync(tenant, async services =>
-            (await services.GetRequiredService<IConnectorPublisher>().Copied.DeleteRowsAsync(CopiedRowKind.StateSpan, Source, ["copy"])).Should().Be(1));
+        {
+            await using (var db = await services.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+                (await db.StateSpans.Where(s => s.IsDuplicate).Select(s => s.LegacyId).ToListAsync())
+                    .Should().Equal([copyWasShown ? "own" : "copy"], "the two are one override");
+            var changes = new Mock<IRecordChangePublisher>();
+            changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+                .Callback((RecordsChanged batch, CancellationToken _) => told.AddRange(batch.Changes))
+                .Returns(Task.CompletedTask);
+            var rows = ActivatorUtilities.CreateInstance<CopiedRowRepository>(services, changes.Object);
+            (await rows.DeleteUneditedAsync(CopiedRowKind.StateSpan, Source, ["copy"], auditedSince: null)).Should().ContainSingle();
+        });
+
+        told.SelectMany(change => change.Deleted).OfType<StateSpan>().Select(span => span.OriginalId).Should().Equal("copy");
+        told.SelectMany(change => change.Updated).OfType<StateSpan>().Select(span => span.OriginalId)
+            .Should().Equal(copyWasShown ? ["own"] : [], "clients are told of the record that now stands for the override");
 
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IStateSpanService>().GetStateSpansKeyedAsync(["copy", "own"]))
