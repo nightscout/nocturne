@@ -106,7 +106,7 @@ bootstrap:
   image:
     registry: docker.io
     repository: postgres
-    tag: "17-alpine"
+    tag: "17.12-alpine"
     digest: ""           # see api.image.digest for semantics
     pullPolicy: IfNotPresent
   # Secret with admin credentials. Required when bootstrap.enabled=true.
@@ -136,57 +136,52 @@ ingress:
     enabled: false
     secretName: ""              # existing TLS secret; cert-manager users add annotations above
 
-# Bundled Postgres via the Bitnami `postgresql` subchart.
+# Bundled Postgres: one pod with the official `postgres` image and a volume of its own.
 #
-# When enabled, the chart deploys an in-cluster PostgreSQL StatefulSet, a
-# chart-managed Secret holding all four passwords (postgres superuser plus
-# the app / migrator / web roles), and runs the existing
-# bootstrap-roles.sql as a post-install/post-upgrade hook against it. The API
-# Deployment gets a wait-for-postgres initContainer that blocks until the
-# app role is reachable.
+# The chart makes a Secret <release>-postgres with the four passwords (the postgres superuser and the
+# app / migrator / web roles), and the bootstrap Job makes the roles. The API waits for them.
 #
-# DO NOT use bundled mode AND set externalDatabase.host — the chart will fail
-# the render. Toggle bundled→external in either direction is supported only
-# with `postgresql.uninstallAcknowledge: true` to avoid silent data loss.
+# Use this OR externalDatabase.host: the chart fails the render with both.
 #
-# GitOps users (Argo CD / Flux): set `postgresql.auth.existingSecret` and
-# pre-create the Secret yourself. The default lookup-based password generation
-# is non-idempotent under `helm template | kubectl apply`.
+# Tools that render without the cluster (Argo CD, `helm template | kubectl apply`): make the Secret
+# yourself and set `postgresql.auth.existingSecret`, or each render makes new passwords. The two
+# stops below (`uninstallAcknowledge`, `bitnamiDataExported`) do not work there either.
 postgresql:
   enabled: false
-  # When existingSecret is unset (default), Bitnami auto-generates its
-  # postgres-password into <release>-postgresql. The chart creates a
-  # separate Secret <release>-nocturne-db with the three Nocturne role
-  # passwords (app/migrator/web). To BYO all credentials, set
-  # existingSecret to a Secret containing both the Bitnami keys
-  # (postgres-password, password, replication-password) AND the three
-  # nocturne keys (app-password, migrator-password, web-password).
+  image:
+    registry: docker.io
+    repository: postgres
+    tag: "17.12"         # stay on 17: a data directory opens only with the major version that made it
+    digest: ""           # see api.image.digest for semantics
+    pullPolicy: IfNotPresent
   auth:
+    # An existing Secret with the keys postgres-password, app-password, migrator-password and web-password.
     existingSecret: ""
     secretKeys:
       adminPasswordKey: postgres-password
     database: nocturne
-    username: nocturne_bootstrap   # Bitnami creates this user but the chart does not use it
   primary:
+    # Lines for postgresql.conf.
     # Sized for the API and one web replica, as the AppHost's compose bundle is; raise it by 10 per
     # extra web replica.
     extendedConfiguration: |
       max_connections = 130
+    # The chart never deletes the volume, also not on `helm uninstall`: see the README.
     persistence:
       enabled: true
       size: 10Gi
-      # See `postgresql.persistence.retainOnUninstall` below
-      storageClass: ""
-  architecture: standalone
-  metrics:
-    enabled: false
-  # Annotate the PVC so `helm uninstall` does not delete it. Default keep —
-  # safer for a stateful database, surprises users who expect clean uninstall.
-  persistence:
-    retainOnUninstall: true
-  # Set to true to allow toggling postgresql.enabled in either direction —
-  # acknowledges that data on disk may be lost or stranded.
+      storageClass: ""   # empty uses the cluster's default
+    resources: {}
+    podAnnotations: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+  # An upgrade that changes postgresql.enabled stops until this is true, because the data does not
+  # move with it. Set it back to false after the change.
   uninstallAcknowledge: false
+  # An upgrade that finds the Bitnami database of an older chart stops until this is true. Export the
+  # data first: see the README, "Moving from the Bitnami database".
+  bitnamiDataExported: false
   # Strict ordering for the API initContainer: psql probe as the app role.
   # Set to false to use only pg_isready (lighter, but pods may briefly
   # CrashLoopBackOff until the bootstrap Job finishes).

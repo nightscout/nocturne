@@ -1,0 +1,164 @@
+{{- include "nocturne.postgres.guard" . -}}
+{{- if .Values.postgresql.enabled -}}
+{{- $name := include "nocturne.postgres.fullname" . -}}
+{{- $primary := .Values.postgresql.primary -}}
+{{- $config := default "" $primary.extendedConfiguration -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "nocturne.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+data:
+  # The first file is the one initdb writes for this machine: its locale, its memory type.
+  postgresql.conf: |-
+    include '/var/lib/postgresql/data/pgdata/postgresql.conf'
+    include 'extended.conf'
+  extended.conf: |-
+    {{- $config | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "nocturne.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  type: ClusterIP
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+      protocol: TCP
+  selector: {{- include "nocturne.postgres.selectorLabels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "nocturne.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {{- include "nocturne.postgres.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "nocturne.postgres.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ $config | sha256sum }}
+        {{- with $primary.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "nocturne.serviceAccountName" . }}
+      # 999 is the postgres user of the Debian image, which owns the files on the volume.
+      securityContext: {{- toYaml (mergeOverwrite (deepCopy .Values.podSecurityContext) (dict "runAsUser" 999 "runAsGroup" 999 "fsGroup" 999 "fsGroupChangePolicy" "OnRootMismatch")) | nindent 8 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Time for the checkpoint of a clean stop.
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: postgres
+          image: {{ include "nocturne.postgres.image" . }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          securityContext: {{- toYaml (omit .Values.containerSecurityContext "runAsUser" "runAsGroup") | nindent 12 }}
+          args: ["-c", "config_file=/etc/postgresql/postgresql.conf"]
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          env:
+            # A directory below the mount: a volume may hold lost+found, and initdb needs an empty directory.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_HOST_AUTH_METHOD
+              value: scram-sha-256
+            - name: POSTGRES_INITDB_ARGS
+              value: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+            - name: POSTGRES_DB
+              value: {{ include "nocturne.envValue" (include "nocturne.db.database" .) | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "nocturne.bundledDb.secretName" . }}
+                  key: {{ include "nocturne.bundledPostgresSuperKey" . }}
+          # Over TCP, because the server that the image runs during initdb listens on the socket only.
+          # Until recovery after a crash ends, pg_isready fails: the hour is for that.
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 720
+          livenessProbe:
+            tcpSocket:
+              port: postgres
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: config
+              mountPath: /etc/postgresql
+              readOnly: true
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+            - name: shm
+              mountPath: /dev/shm
+          resources: {{- toYaml $primary.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        # A container gets 64 MB of shared memory, too little for a large parallel query.
+        - name: shm
+          emptyDir:
+            medium: Memory
+        {{- if not $primary.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+      {{- with $primary.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $primary.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $primary.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if $primary.persistence.enabled }}
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $primary.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $primary.persistence.size | quote }}
+  {{- end }}
+{{- end }}

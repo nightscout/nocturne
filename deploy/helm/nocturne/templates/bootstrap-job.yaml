@@ -1,8 +1,5 @@
 {{- if .Values.bootstrap.enabled -}}
 {{- $bundled := .Values.postgresql.enabled -}}
-{{- if and $bundled .Values.externalDatabase.host -}}
-{{- fail "Set EITHER postgresql.enabled OR externalDatabase.host, not both" -}}
-{{- end -}}
 {{- if not $bundled -}}
 {{- if not .Values.bootstrap.adminSecret.existingSecret -}}
 {{- fail "bootstrap.adminSecret.existingSecret must be set when bootstrap.enabled=true (or set bootstrap.enabled=false to run bootstrap-roles.sql manually)" -}}
@@ -56,7 +53,7 @@ spec:
         - name: bootstrap
           image: {{ include "nocturne.bootstrap.image" . }}
           imagePullPolicy: {{ .Values.bootstrap.image.pullPolicy }}
-          # postgres:17-alpine doesn't declare a non-root USER; provide one
+          # The postgres image doesn't declare a non-root USER; provide one
           # so it satisfies pod-level runAsNonRoot.
           securityContext:
             runAsUser: 1000
@@ -76,7 +73,7 @@ spec:
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "nocturne.bundledPostgresSuperSecret" . }}
+                  name: {{ include "nocturne.bundledDb.secretName" . }}
                   key: {{ include "nocturne.bundledPostgresSuperKey" . }}
             {{- else }}
             - name: PGUSER
