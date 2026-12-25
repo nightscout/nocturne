@@ -94,7 +94,7 @@ public class MealHabitsDatasetTests
     {
         var year = new Year();
         var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
-        var today = new DateTimeOffset(Now.UtcDateTime.Date, TimeSpan.FromHours(1));
+        var today = new DateTimeOffset(Now.Date, TimeSpan.FromHours(1));
         year.Harness.WithCarbs([.. Enumerable.Range(0, 3).Select(k => (today.AddDays(-k).AddMinutes(-30), 40.0))]);
         year.Steps.Setup(s => s.GetStepCountsByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, 0, It.IsAny<CancellationToken>()))
             .ReturnsAsync([.. Enumerable.Range(0, 4).Select(k => new StepCount { Timestamp = today.AddDays(-k).UtcDateTime, Metric = 9_000 })]);
