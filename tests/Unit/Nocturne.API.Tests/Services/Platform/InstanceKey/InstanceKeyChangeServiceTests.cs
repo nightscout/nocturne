@@ -586,13 +586,13 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         public Task<bool> ReplaceMetadataBySourceAsync(
             string userId, InAppNotificationType type, string sourceId, Dictionary<string, object> metadata,
-            CancellationToken cancellationToken = default) =>
+            DateTime? expiresAt = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<bool> CreateNotificationUnlessActiveAsync(
             string userId, InAppNotificationType type, string title, string sourceId, NotificationCategory? category = null,
             string? source = null, string? subtitle = null, Dictionary<string, object>? metadata = null,
-            CancellationToken cancellationToken = default) =>
+            DateTime? expiresAt = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<List<InAppNotificationDto>> GetActiveNotificationsAsync(string userId, CancellationToken cancellationToken = default) =>

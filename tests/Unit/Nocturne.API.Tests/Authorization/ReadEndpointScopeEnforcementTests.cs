@@ -53,10 +53,10 @@ public class ReadEndpointScopeEnforcementTests
     private static readonly IReadOnlyDictionary<string, string> ExemptReadActions =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            // NotificationV1Service.GetAdminNotifiesAsync checks *:*:admin itself and returns the
-            // notification bodies only to an admin, otherwise just notifyCount. A scope gate would
+            // The action asks for full access itself and returns the notification bodies only to a
+            // credential that has it, otherwise just notifyCount. A scope gate would
             // turn that documented degradation into a 403, and site notices are not a data category.
-            ["NotificationsController.GetAdminNotifies"] = "service authorizes internally and degrades",
+            ["NotificationsController.GetAdminNotifies"] = "action authorizes internally and degrades",
 
             // Every caller with a credential may ask; the answer lists only the collections its
             // scopes read, through LegacyStorageReadScopes in StatusService.

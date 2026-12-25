@@ -388,6 +388,19 @@ public abstract class ParityTestBase : IAsyncLifetime
         await AssertResponseParityAsync(nsResponse, nocResponse, $"GET {path}", options, test, cancellationToken);
     }
 
+    /// <summary>As <see cref="AssertGetParityAsync"/>, with no credential on either request.</summary>
+    protected async Task AssertAnonymousGetParityAsync(string path, [CallerMemberName] string test = "")
+    {
+        var (nightscout, nocturne) = Fixture.CreateAnonymousClients();
+        using (nightscout)
+        using (nocturne)
+        {
+            var nsResponse = await nightscout.GetAsync(path);
+            var nocResponse = await nocturne.GetAsync(path);
+            await AssertResponseParityAsync(nsResponse, nocResponse, $"GET {path}", options: null, test, CancellationToken.None);
+        }
+    }
+
     /// <summary>
     /// Asserts that POST requests to both systems return equivalent responses.
     /// Automatically uses V3 JWT client for /api/v3/* paths.

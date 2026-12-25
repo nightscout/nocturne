@@ -3,7 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Contracts.Identity;
+using Nocturne.API.Services.Auth.RefusedKeys;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -17,10 +17,10 @@ namespace Nocturne.API.Tests.Services.Notifications;
 public class NotificationV1ServiceTests
 {
     private readonly Mock<ILogger<NotificationV1Service>> _mockLogger;
-    private readonly Mock<IAuthorizationService> _mockAuthorizationService;
     private readonly Mock<ISignalRBroadcastService> _mockSignalRBroadcastService;
     private readonly LegacyAlarmSnoozeStore _snoozes = new(TimeProvider.System);
     private readonly LegacyNotificationStore _notifications = new(TimeProvider.System);
+    private readonly RefusedKeyLog _refusedKeys = new(TimeProvider.System);
     private static readonly Guid TenantA = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly Guid TenantB = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private readonly NotificationV1Service _service;
@@ -28,7 +28,6 @@ public class NotificationV1ServiceTests
     public NotificationV1ServiceTests()
     {
         _mockLogger = new Mock<ILogger<NotificationV1Service>>();
-        _mockAuthorizationService = new Mock<IAuthorizationService>();
         _mockSignalRBroadcastService = new Mock<ISignalRBroadcastService>();
         _service = CreateService(TenantA);
     }
@@ -36,11 +35,11 @@ public class NotificationV1ServiceTests
     private NotificationV1Service CreateService(Guid tenantId, TimeProvider? time = null) =>
         new(
             _mockLogger.Object,
-            _mockAuthorizationService.Object,
             _mockSignalRBroadcastService.Object,
             SettableTenantAccessor.Resolved(tenantId),
             _snoozes,
             _notifications,
+            _refusedKeys,
             time ?? TimeProvider.System
         );
 
@@ -171,15 +170,12 @@ public class NotificationV1ServiceTests
     [Fact]
     public async Task GetAdminNotifiesAsync_NotificationAddedInAnotherRequest_IsStillThere()
     {
-        _mockAuthorizationService
-            .Setup(a => a.CheckPermissionAsync("admin", "*:*:admin"))
-            .ReturnsAsync(true);
         await CreateService(TenantA).AddAdminNotificationAsync(
             new AdminNotification { Title = "t", Message = "kept across requests" },
             CancellationToken.None
         );
 
-        var result = await CreateService(TenantA).GetAdminNotifiesAsync("admin", CancellationToken.None);
+        var result = await CreateService(TenantA).GetAdminNotifiesAsync(true, CancellationToken.None);
 
         Assert.Equal("kept across requests", Assert.Single(result.Message.Notifies).Message);
     }
@@ -187,15 +183,12 @@ public class NotificationV1ServiceTests
     [Fact]
     public async Task GetAdminNotifiesAsync_NotificationOfAnotherTenant_IsNotCountedOrShown()
     {
-        _mockAuthorizationService
-            .Setup(a => a.CheckPermissionAsync("admin", "*:*:admin"))
-            .ReturnsAsync(true);
         await CreateService(TenantA).AddAdminNotificationAsync(
             new AdminNotification { Title = "t", Message = "tenant a only" },
             CancellationToken.None
         );
 
-        var result = await CreateService(TenantB).GetAdminNotifiesAsync("admin", CancellationToken.None);
+        var result = await CreateService(TenantB).GetAdminNotifiesAsync(true, CancellationToken.None);
 
         Assert.Empty(result.Message.Notifies);
         Assert.Equal(0, result.Message.NotifyCount);
@@ -215,23 +208,16 @@ public class NotificationV1ServiceTests
 
         await CreateService(TenantA).ClearAllAdminNotificationsAsync(CancellationToken.None);
 
-        var a = await CreateService(TenantA).GetAdminNotifiesAsync(null, CancellationToken.None);
-        var b = await CreateService(TenantB).GetAdminNotifiesAsync(null, CancellationToken.None);
+        var a = await CreateService(TenantA).GetAdminNotifiesAsync(false, CancellationToken.None);
+        var b = await CreateService(TenantB).GetAdminNotifiesAsync(false, CancellationToken.None);
         Assert.Equal(0, a.Message.NotifyCount);
         Assert.Equal(1, b.Message.NotifyCount);
     }
 
     [Fact]
-    public async Task GetAdminNotifiesAsync_WithAdminUser_ReturnsNotificationDetails()
+    public async Task GetAdminNotifiesAsync_ForAReaderOfTheTexts_ReturnsNotificationDetails()
     {
         // Arrange
-        var subjectId = "admin-user-123";
-
-        // Mock the authorization service to return true for admin permission
-        _mockAuthorizationService
-            .Setup(a => a.CheckPermissionAsync(subjectId, "*:*:admin"))
-            .ReturnsAsync(true);
-
         // Add a test notification
         await _service.AddAdminNotificationAsync(
             new AdminNotification
@@ -246,32 +232,19 @@ public class NotificationV1ServiceTests
         );
 
         // Act
-        var result = await _service.GetAdminNotifiesAsync(subjectId, CancellationToken.None);
+        var result = await _service.GetAdminNotifiesAsync(true, CancellationToken.None);
 
         // Assert
         Assert.Equal(200, result.Status);
         Assert.Single(result.Message.Notifies); // Admin users should see notification details
         Assert.Equal(1, result.Message.NotifyCount);
         Assert.Equal("Test admin notification", result.Message.Notifies.First().Message);
-
-        // Verify the authorization service was called with correct parameters
-        _mockAuthorizationService.Verify(
-            a => a.CheckPermissionAsync(subjectId, "*:*:admin"),
-            Times.Once
-        );
     }
 
     [Fact]
-    public async Task GetAdminNotifiesAsync_WithNonAdminUser_ReturnsOnlyCount()
+    public async Task GetAdminNotifiesAsync_ForAnyoneElse_ReturnsOnlyCount()
     {
         // Arrange
-        var subjectId = "regular-user-456";
-
-        // Mock the authorization service to return false for admin permission
-        _mockAuthorizationService
-            .Setup(a => a.CheckPermissionAsync(subjectId, "*:*:admin"))
-            .ReturnsAsync(false);
-
         // Add a test notification
         await _service.AddAdminNotificationAsync(
             new AdminNotification
@@ -286,99 +259,20 @@ public class NotificationV1ServiceTests
         );
 
         // Act
-        var result = await _service.GetAdminNotifiesAsync(subjectId, CancellationToken.None);
+        var result = await _service.GetAdminNotifiesAsync(false, CancellationToken.None);
 
         // Assert
         Assert.Equal(200, result.Status);
         Assert.Empty(result.Message.Notifies); // Non-admin users should not see notification details
         Assert.Equal(1, result.Message.NotifyCount); // But should see the count
-
-        // Verify the authorization service was called with correct parameters
-        _mockAuthorizationService.Verify(
-            a => a.CheckPermissionAsync(subjectId, "*:*:admin"),
-            Times.Once
-        );
-    }
-
-    [Fact]
-    public async Task GetAdminNotifiesAsync_WithNullSubjectId_ReturnsOnlyCount()
-    {
-        // Arrange
-        string? subjectId = null;
-
-        // Add a test notification
-        await _service.AddAdminNotificationAsync(
-            new AdminNotification
-            {
-                Title = "test title",
-                Message = "Test admin notification",
-                Count = 1,
-                LastRecorded = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                Persistent = false,
-            },
-            CancellationToken.None
-        );
-
-        // Act
-        var result = await _service.GetAdminNotifiesAsync(subjectId, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(200, result.Status);
-        Assert.Empty(result.Message.Notifies); // Anonymous users should not see notification details
-        Assert.Equal(1, result.Message.NotifyCount); // But should see the count
-
-        // Verify the authorization service was not called for null subject
-        _mockAuthorizationService.Verify(
-            a => a.CheckPermissionAsync(It.IsAny<string>(), It.IsAny<string>()),
-            Times.Never
-        );
-    }
-
-    [Fact]
-    public async Task GetAdminNotifiesAsync_WithEmptySubjectId_ReturnsOnlyCount()
-    {
-        // Arrange
-        var subjectId = "";
-
-        // Add a test notification
-        await _service.AddAdminNotificationAsync(
-            new AdminNotification
-            {
-                Title = "test title",
-                Message = "Test admin notification",
-                Count = 1,
-                LastRecorded = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                Persistent = false,
-            },
-            CancellationToken.None
-        );
-
-        // Act
-        var result = await _service.GetAdminNotifiesAsync(subjectId, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(200, result.Status);
-        Assert.Empty(result.Message.Notifies); // Empty subject should not see notification details
-        Assert.Equal(1, result.Message.NotifyCount); // But should see the count
-
-        // Verify the authorization service was not called for empty subject
-        _mockAuthorizationService.Verify(
-            a => a.CheckPermissionAsync(It.IsAny<string>(), It.IsAny<string>()),
-            Times.Never
-        );
     }
 
     [Fact]
     public async Task GetAdminNotifiesAsync_FiltersOldNonPersistentNotifications()
     {
         // Arrange
-        var subjectId = "admin-user-123";
         var eightHoursAgo = DateTimeOffset.UtcNow.AddHours(-8).ToUnixTimeMilliseconds();
         var tenHoursAgo = DateTimeOffset.UtcNow.AddHours(-10).ToUnixTimeMilliseconds();
-
-        _mockAuthorizationService
-            .Setup(a => a.CheckPermissionAsync(subjectId, "*:*:admin"))
-            .ReturnsAsync(true);
 
         // Add recent notification (should be included)
         await _service.AddAdminNotificationAsync(
@@ -420,7 +314,7 @@ public class NotificationV1ServiceTests
         );
 
         // Act
-        var result = await _service.GetAdminNotifiesAsync(subjectId, CancellationToken.None);
+        var result = await _service.GetAdminNotifiesAsync(true, CancellationToken.None);
 
         // Assert
         Assert.Equal(200, result.Status);
@@ -429,5 +323,32 @@ public class NotificationV1ServiceTests
         Assert.Contains(result.Message.Notifies, n => n.Message == "Recent notification");
         Assert.Contains(result.Message.Notifies, n => n.Message == "Persistent notification");
         Assert.DoesNotContain(result.Message.Notifies, n => n.Message == "Old notification");
+    }
+
+    [Fact]
+    public async Task RefusedKeys_AreOneEntryOfTheList_UntilTheListIsCleared()
+    {
+        await _service.AddAdminNotificationAsync(new AdminNotification { Title = "t", Message = "other" }, CancellationToken.None);
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 4; i++)
+            _refusedKeys.Record(TenantA, new RefusedKeySource("203.0.113.7", "xDrip+", RefusedKeyKind.UnknownKey, null, null), now);
+
+        var listed = await _service.GetAdminNotifiesAsync(true, CancellationToken.None);
+        var counted = await _service.GetAdminNotifiesAsync(false, CancellationToken.None);
+        var elsewhere = await CreateService(TenantB).GetAdminNotifiesAsync(true, CancellationToken.None);
+
+        Assert.Equal(2, listed.Message.NotifyCount);
+        var refused = Assert.Single(listed.Message.Notifies, n => n.Title == "Failed authentication");
+        Assert.Equal(4, refused.Count);
+        Assert.Equal(now.ToUnixTimeMilliseconds(), refused.LastRecorded);
+        Assert.False(refused.Persistent);
+        Assert.Empty(counted.Message.Notifies);
+        Assert.Equal(2, counted.Message.NotifyCount);
+        Assert.Equal(0, elsewhere.Message.NotifyCount);
+
+        await _service.ClearAllAdminNotificationsAsync(CancellationToken.None);
+
+        Assert.Equal(0, (await _service.GetAdminNotifiesAsync(true, CancellationToken.None)).Message.NotifyCount);
+        Assert.NotNull(_refusedKeys.GetOpen(TenantA));
     }
 }

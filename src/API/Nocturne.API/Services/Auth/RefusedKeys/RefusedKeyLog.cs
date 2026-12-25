@@ -6,6 +6,7 @@ namespace Nocturne.API.Services.Auth.RefusedKeys;
 /// <summary>Who sent a refused key, and which key it was: what one line of the notice stands for.</summary>
 /// <param name="Address">The address it came from; null when the connection has none.</param>
 /// <param name="App">The app as its user agent names it; null when it sent none.</param>
+/// <param name="Kind">What the key is to the site.</param>
 /// <param name="GrantId">The key's grant, so that two old keys with one label stay two lines.</param>
 /// <param name="Label">What the owner called the key.</param>
 public sealed record RefusedKeySource(string? Address, string? App, RefusedKeyKind Kind, Guid? GrantId, string? Label);
@@ -15,6 +16,7 @@ public sealed record RefusedKeyLine(RefusedKeySource Source, int Count);
 
 /// <summary>An open notice of a site.</summary>
 /// <param name="Count">Every request refused since the notice opened, those with no line included.</param>
+/// <param name="LastRefusedAt">The latest of them.</param>
 /// <param name="Lines">The latest first.</param>
 public sealed record RefusedKeyNotice(int Count, DateTimeOffset LastRefusedAt, IReadOnlyList<RefusedKeyLine> Lines);
 
@@ -38,7 +40,9 @@ public sealed class RefusedKeyLog(TimeProvider time)
     private readonly ConcurrentDictionary<Guid, Site> _sites = new();
 
     /// <summary>Counts one refused request.</summary>
+    /// <param name="tenantId">The site that refused it.</param>
     /// <param name="source">Null counts the request without a line.</param>
+    /// <param name="at">When it was refused.</param>
     public void Record(Guid tenantId, RefusedKeySource? source, DateTimeOffset at)
     {
         var site = _sites.GetOrAdd(tenantId, _ => new Site());

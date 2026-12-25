@@ -38,7 +38,7 @@ public class InAppNotificationCreateUnlessActivePostgresTests(InAppNotificationC
         }
     }
 
-    private static InAppNotification Notice() => new()
+    private static InAppNotification Notice(ResolutionConditions? conditions = null) => new()
     {
         UserId = "owner",
         Type = "alerts.deviceClockAhead",
@@ -47,6 +47,7 @@ public class InAppNotificationCreateUnlessActivePostgresTests(InAppNotificationC
         Title = "device_clock_ahead",
         Source = "alert-clock",
         SourceId = "last_reading_at",
+        ResolutionConditions = conditions,
     };
 
     [Fact]
@@ -69,7 +70,7 @@ public class InAppNotificationCreateUnlessActivePostgresTests(InAppNotificationC
         var created = await repository.CreateUnlessActiveAsync(Notice());
 
         (await repository.ReplaceMetadataBySourceAsync("owner", "alerts.deviceClockAhead", "last_reading_at",
-            new Dictionary<string, object> { ["aheadUntil"] = "2026-06-10T12:11:00.0000000Z" })).Should().BeTrue();
+            new Dictionary<string, object> { ["aheadUntil"] = "2026-06-10T12:11:00.0000000Z" })).Should().NotBeNull();
 
         var rows = await reader.InAppNotifications.Where(n => n.SourceId == "last_reading_at").ToListAsync();
         rows.Should().ContainSingle().Which.Id.Should().Be(created!.Id);
@@ -84,5 +85,52 @@ public class InAppNotificationCreateUnlessActivePostgresTests(InAppNotificationC
         await repository.ArchiveAsync(first!.Id, NotificationArchiveReason.ConditionMet);
 
         (await repository.CreateUnlessActiveAsync(Notice())).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Its_expiry_moves_only_when_one_is_given()
+    {
+        var (repository, _) = await database.TenantAsync();
+        var first = new DateTime(2026, 6, 10, 12, 0, 0, DateTimeKind.Utc);
+        var notice = Notice(new ResolutionConditions { ExpiresAt = first, SourceDeletedType = "kept" });
+        await repository.CreateUnlessActiveAsync(notice);
+        var metadata = new Dictionary<string, object> { ["a"] = 1 };
+
+        (await repository.ReplaceMetadataBySourceAsync(notice.UserId, notice.Type, notice.SourceId!, metadata))!
+            .ResolutionConditions!.ExpiresAt.Should().Be(first);
+
+        var moved = await repository.ReplaceMetadataBySourceAsync(
+            notice.UserId, notice.Type, notice.SourceId!, metadata, first.AddHours(1));
+
+        moved!.ResolutionConditions!.ExpiresAt.Should().Be(first.AddHours(1));
+        moved.ResolutionConditions.SourceDeletedType.Should().Be("kept");
+    }
+
+    [Fact]
+    public async Task Nothing_is_replaced_once_it_is_archived()
+    {
+        var (repository, _) = await database.TenantAsync();
+        var created = await repository.CreateUnlessActiveAsync(Notice());
+        await repository.ArchiveAsync(created!.Id, NotificationArchiveReason.Dismissed);
+
+        (await repository.ReplaceMetadataBySourceAsync(created.UserId, created.Type, created.SourceId!, new() { ["a"] = 1 }))
+            .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(NotificationArchiveReason.Dismissed, true)]
+    [InlineData(NotificationArchiveReason.Completed, true)]
+    [InlineData(NotificationArchiveReason.Expired, false)]
+    [InlineData(NotificationArchiveReason.Superseded, false)]
+    public async Task Only_what_the_person_put_away_counts_as_dismissed(NotificationArchiveReason reason, bool dismissed)
+    {
+        var (repository, _) = await database.TenantAsync();
+        var created = await repository.CreateUnlessActiveAsync(Notice());
+
+        (await repository.GetLastDismissedAtAsync(created!.UserId, created.Type, created.SourceId!)).Should().BeNull();
+        await repository.ArchiveAsync(created.Id, reason);
+
+        (await repository.GetLastDismissedAtAsync(created.UserId, created.Type, created.SourceId!)).HasValue.Should().Be(dismissed);
+        (await repository.GetLastDismissedAtAsync("another owner", created.Type, created.SourceId!)).Should().BeNull();
     }
 }

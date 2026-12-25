@@ -12,7 +12,7 @@ import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 import { toDayString } from "./date-range.js";
 import { metadataNumber, metadataText } from "./notification-metadata.js";
-import { plural } from "./plural.js";
+import { pluralFor } from "./plural-for.js";
 import { isStringEnumMember } from "./type-guards.js";
 
 // Some notifications are created by the backend with i18n keys for their title,
@@ -149,7 +149,8 @@ const refusedKeyTexts = (): Record<RefusedKeyKind, string> => ({
   [RefusedKeyKind.ExpiredAppConnection]: "expired app connection",
 });
 
-function refusedKeyLine(line: Metadata): string | undefined {
+function refusedKeyLine(line: Metadata, locale: string | undefined): string | undefined {
+  const plural = pluralFor(locale);
   const count = metadataNumber(line, "count");
   const kind = metadataText(line, "key");
   if (count === undefined || !isStringEnumMember(RefusedKeyKind, kind)) return undefined;
@@ -157,11 +158,13 @@ function refusedKeyLine(line: Metadata): string | undefined {
   const sender = [metadataText(line, "address"), metadataText(line, "app"), key]
     .filter(Boolean)
     .join(", ");
-  return plural(count, [`Refused # time: ${sender}`, `Refused # times: ${sender}`]);
+  // The sender's words stay out of the plural message, whose "#" stands for the number.
+  return `${plural(count, ["Refused # time:", "Refused # times:"])} ${sender}`;
 }
 
 /** The total and then one line for each sender, the latest first. */
-function refusedKeysText({ metadata }: LabelValues): string | undefined {
+function refusedKeysText({ metadata, format }: LabelValues): string | undefined {
+  const plural = pluralFor(format.locale);
   const count = metadataNumber(metadata, "refusedCount");
   const lines = metadata?.["refusedKeys"];
   if (count === undefined || !Array.isArray(lines)) return undefined;
@@ -169,7 +172,7 @@ function refusedKeysText({ metadata }: LabelValues): string | undefined {
     "Nocturne refused # request, because the key was wrong, revoked or expired. Set a correct key in the app.",
     "Nocturne refused # requests, because the key was wrong, revoked or expired. Set a correct key in the app.",
   ]);
-  return [total, ...lines.map(refusedKeyLine)].filter(Boolean).join("\n");
+  return [total, ...lines.map((line) => refusedKeyLine(line, format.locale))].filter(Boolean).join("\n");
 }
 
 /**

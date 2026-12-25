@@ -1,4 +1,5 @@
 import { formatLocale } from "./formatting";
+import { pluralFor } from "./plural-for";
 
 /**
  * The plural form of a message for `n`, with `#` standing for the number.
@@ -8,11 +9,6 @@ import { formatLocale } from "./formatting";
  * `rule`. So the forms must be written inline at the call, in English singular-then-plural order,
  * never built or passed through a variable. Without wuchale (tests), the English rule applies.
  */
-export function plural(
-  n: number,
-  forms: string[],
-  rule: (n: number) => number = (count) => (count === 1 ? 0 : 1)
-): string {
-  const form = forms[rule(n)] ?? forms[forms.length - 1] ?? "";
-  return form.replace("#", n.toLocaleString(formatLocale()));
+export function plural(n: number, forms: string[], rule?: (n: number) => number): string {
+  return pluralFor(formatLocale())(n, forms, rule);
 }

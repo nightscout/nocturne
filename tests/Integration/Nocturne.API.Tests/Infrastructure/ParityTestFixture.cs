@@ -40,6 +40,10 @@ public class ParityTestFixture : IAsyncLifetime
     public HttpClient NightscoutV3Client => _stack?.NightscoutV3Client
         ?? throw new InvalidOperationException("Fixture not initialized");
 
+    /// <summary>A client of each system that sends no credential, for the test to dispose.</summary>
+    public (HttpClient Nightscout, HttpClient Nocturne) CreateAnonymousClients() =>
+        _stack?.CreateAnonymousClients() ?? throw new InvalidOperationException("Fixture not initialized");
+
     public HttpClient NocturneClient => _stack?.NocturneClient
         ?? throw new InvalidOperationException("Fixture not initialized");
 
@@ -102,6 +106,16 @@ public class ParityTestFixture : IAsyncLifetime
         public string SuperuserConnectionString { get; private set; } = string.Empty;
         public Guid TenantId { get; private set; }
         public IServiceProvider Services => _nocturneFactory!.Services;
+
+        public (HttpClient Nightscout, HttpClient Nocturne) CreateAnonymousClients()
+        {
+            var nightscout = new HttpClient { BaseAddress = NightscoutClient.BaseAddress };
+            nightscout.DefaultRequestHeaders.Add("Accept", "application/json");
+            var nocturne = _nocturneFactory!.CreateClient(
+                new WebApplicationFactoryClientOptions { BaseAddress = NocturneClient.BaseAddress! });
+            nocturne.DefaultRequestHeaders.Add("Accept", "application/json");
+            return (nightscout, nocturne);
+        }
 
         public async Task InitializeAsync()
         {

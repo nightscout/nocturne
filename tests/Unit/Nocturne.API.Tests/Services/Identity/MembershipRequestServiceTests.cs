@@ -63,7 +63,7 @@ public class MembershipRequestServiceTests : IDisposable
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
                 It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
         _service = new MembershipRequestService(
@@ -201,7 +201,7 @@ public class MembershipRequestServiceTests : IDisposable
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(),
             "Hello",
             It.Is<Dictionary<string, object>?>(m => m!["requesterName"].Equals("Requester User")),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

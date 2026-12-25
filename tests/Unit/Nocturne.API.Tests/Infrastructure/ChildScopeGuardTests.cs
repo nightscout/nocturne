@@ -101,6 +101,8 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Middleware/Handlers/ApiKeyHandler.cs: ApiKeyHandler.SendRotationNudgeAsync",
         "src/API/Nocturne.API/Services/Alerts/AlertFactEvaluationScheduler.cs: AlertFactEvaluationScheduler.RunAsync",
         "src/API/Nocturne.API/Services/Auth/AccountLinkService.cs: RecoveryLinkRequests.RequestAsync",
+        "src/API/Nocturne.API/Services/Auth/RefusedKeys/RefusedKeyReporter.cs: RefusedKeyReporter.NameAsync",
+        "src/API/Nocturne.API/Services/Auth/RefusedKeys/RefusedKeyReporter.cs: RefusedKeyReporter.SendNoticeAsync",
         "src/API/Nocturne.API/Services/Auth/ShareLinkRotatedNotifier.cs: ShareLinkRotatedNotifier.NotifyAsync",
         "src/API/Nocturne.API/Services/Connectors/ConnectorSyncService.cs: ConnectorSyncService.TriggerSyncAsync",
         "src/API/Nocturne.API/Services/Demo/DemoTenantService.cs: DemoTenantService.WriteGoalsAsync",

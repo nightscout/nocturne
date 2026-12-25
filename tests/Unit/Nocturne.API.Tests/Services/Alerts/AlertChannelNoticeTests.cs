@@ -80,9 +80,9 @@ public class AlertChannelNoticeTests
         notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
                 It.IsAny<string>(), InAppNotificationType.AlertChannelNotSending, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string owner, InAppNotificationType type, string title, string sourceId, NotificationCategory? _, string? _,
-                string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
+                string? _, Dictionary<string, object>? metadata, DateTime? _, CancellationToken _) =>
             {
                 _created.Add((owner, sourceId, title));
                 _metadata[sourceId] = metadata;

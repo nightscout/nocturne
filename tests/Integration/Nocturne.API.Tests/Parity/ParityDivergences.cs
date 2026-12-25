@@ -30,6 +30,9 @@ public static class ParityDivergences
     private const string ReadableByWorld =
         "(A) Nightscout 15.0.9's AUTH_DEFAULT_ROLES=readable raises a 'readable by world' admin notice; a Nocturne tenant host serves no anonymous reads, so it has none.";
 
+    private const string AdminNotifiesNoCredential =
+        "(E) Nightscout 15.0.9 answers 200 with an empty list and the count of the admin notices to a request with no credential; Nocturne answers 401, because a tenant host serves no anonymous reads and no client is known that needs the count.";
+
     private const string InternalServerError =
         "(B) Nightscout 15.0.9 answers 500 (Internal Server Error) here.";
 
@@ -122,6 +125,7 @@ public static class ParityDivergences
         new("V1.NotificationsParityTests.DeleteAdminNotifies_ByGroup_ReturnsSameShape", "DELETE /api/v1/adminnotifies", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.NotificationsParityTests.GetAdminNotifies_Empty_ReturnsSameShape", "GET /api/v1/adminnotifies", 200, JsonValueKind.Object, ReadableByWorld),
         new("V1.NotificationsParityTests.GetAdminNotifies_WithData_ReturnsSameShape", "GET /api/v1/adminnotifies", 200, JsonValueKind.Object, ReadableByWorld),
+        new("V1.NotificationsParityTests.GetAdminNotifies_WithNoCredential_ReturnsSameShape", "GET /api/v1/adminnotifies", 401, JsonValueKind.Object, AdminNotifiesNoCredential),
         new("V1.NotificationsParityTests.PostAdminNotify_Empty_ReturnsSameShape", "POST /api/v1/adminnotifies", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.NotificationsParityTests.PostAdminNotify_MissingTitle_ReturnsSameShape", "POST /api/v1/adminnotifies", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V1.NotificationsParityTests.PostAdminNotify_Persistent_ReturnsSameShape", "POST /api/v1/adminnotifies", 200, JsonValueKind.Object, NoNightscoutRoute),

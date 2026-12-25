@@ -1359,6 +1359,7 @@ describe("SocketIOServer loadRetro", () => {
       expect.objectContaining({
         "X-Forwarded-Host": "rhys.nocturne.run",
         "Cache-Control": "no-cache, no-store",
+        "User-Agent": "Nocturne-Bridge",
       })
     );
     await server.stop();
