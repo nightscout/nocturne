@@ -931,9 +931,9 @@ public class InstallScriptsTests
             .And.BeLessThan(oracle.IndexOf("oracle_install_env | sed", StringComparison.Ordinal));
     }
 
-    /// <summary>Names and order as pveam prints them on Proxmox VE 9, with an older Debian 12 beside the newest.</summary>
+    /// <summary>Names and order as pveam prints them on Proxmox VE 9, with older Debian 12 releases around the newest.</summary>
     private const string TemplatesOfProxmox9 =
-        "debian-12-standard_12.12-1_amd64.tar.zst debian-12-standard_12.7-1_amd64.tar.zst " +
+        "debian-12-standard_12.7-1_amd64.tar.zst debian-12-standard_12.12-1_amd64.tar.zst debian-12-standard_12.2-1_amd64.tar.zst " +
         "debian-13-standard_13.6-1_amd64.tar.zst debian-13-standard_13.6-1_arm64.tar.zst ubuntu-24.04-standard_24.04-2_amd64.tar.zst";
 
     [Theory]
