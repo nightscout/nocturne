@@ -1,10 +1,15 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { CustomReportRunResponse } from "@nocturne/api-client";
 import { liveCatalogue } from "./catalogue.fixtures.js";
+import GivenBlockView from "./GivenBlockView.svelte";
 import GivenChartAdvanced from "./GivenChartAdvanced.svelte";
+import { PreviewRunner } from "./preview-runner.svelte.js";
 import { Report } from "./report.svelte.js";
 import specs from "./specs.fixture.json";
+
+vi.mock("#lib/api/report-image.remote.js", () => ({ drawReportPanelImage: vi.fn() }));
 
 function open() {
   const report = Report.fromSpec(liveCatalogue, specs["template glucose"])!;
@@ -43,19 +48,20 @@ describe("a calculated line of a given chart", () => {
   });
 });
 
-describe("a goals layer of a given chart", () => {
-  function withGoals(dataset: Record<string, unknown>, bindings: Record<string, unknown> | null) {
+describe("a goals layer with no fact", () => {
+  it("is refused by the API alone: its message is in the preview, and the builder adds no words of its own", async () => {
     const spec = structuredClone(specs["template glucose"]) as unknown as {
       panels: { tracks: { layers: unknown[] }[] }[];
     };
+    spec.panels[0].tracks.length = 1;
     spec.panels[0].tracks[0].layers = [
       {
         id: "goals",
         title: null,
-        dataset,
+        dataset: { name: "goals" },
         derived: null,
         mark: "steps",
-        bindings,
+        bindings: null,
         range: null,
       },
     ];
@@ -63,39 +69,24 @@ describe("a goals layer of a given chart", () => {
     const block = report.blocks[0];
     if (block.kind !== "given")
       throw new Error("A chart of its own layers opens as a given chart.");
-    return { report, block };
-  }
+    const sent: unknown[] = [];
+    const runner = new PreviewRunner(async (body) => {
+      sent.push(body);
+      return {
+        spec: body,
+        errors: [
+          { path: "panels[0].tracks[0].layers[0].dataset.fact", message: "What the API says." },
+        ],
+      } as CustomReportRunResponse;
+    });
+    await render(GivenBlockView, { report, block, runner });
 
-  it("asks for a fact while it has none", async () => {
-    const { report, block } = withGoals({ name: "goals" }, null);
-    await render(GivenChartAdvanced, { report, block });
+    await expect.element(page.getByText("What the API says.")).toBeVisible();
+    expect(sent).toHaveLength(1);
+
     await page.getByTestId("block-advanced").click();
-
-    await expect.element(page.getByText("Choose a fact to show its goals.")).toBeVisible();
-  });
-
-  it("asks for a fact while its fields to draw are an empty list", async () => {
-    const { report, block } = withGoals({ name: "goals" }, { y: [] });
-    await render(GivenChartAdvanced, { report, block });
-    await page.getByTestId("block-advanced").click();
-
-    await expect.element(page.getByText("Choose a fact to show its goals.")).toBeVisible();
-  });
-
-  it("asks for nothing once it has a fact or a field of its own", async () => {
-    for (const [dataset, bindings] of [
-      [{ name: "goals", fact: { dataset: "glucose_statistics", field: "cv" } }, null],
-      [{ name: "goals" }, { y: ["cv"] }],
-    ] as const) {
-      const { report, block } = withGoals(dataset, bindings);
-      const { unmount } = await render(GivenChartAdvanced, { report, block });
-      await page.getByTestId("block-advanced").click();
-
-      await expect.element(page.getByTestId("given-advanced")).toBeVisible();
-      await expect
-        .element(page.getByText("Choose a fact to show its goals."))
-        .not.toBeInTheDocument();
-      unmount();
-    }
+    const layer = page.getByTestId("given-advanced").getByRole("listitem");
+    await expect.element(layer.getByLabelText("Name in the legend")).toBeVisible();
+    expect(layer.element().textContent).not.toMatch(/fact/i);
   });
 });
