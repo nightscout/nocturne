@@ -223,6 +223,20 @@ public sealed class ConnectorSignInNoticesTests : IDisposable
         _bell.Should().ContainSingle().Which.Id.Should().Be(standing);
     }
 
+    /// <summary>A connector that stores a rotated token on every run writes its row on every run.</summary>
+    [Fact]
+    public async Task ATokenThatTheConnectorStoredDuringTheRun_HoldsNoNoticeBack()
+    {
+        await SaveSettingsAsync(Glooko);
+        var startedAt = _clock.GetUtcNow();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await _configurations.SetActiveAsync("glooko", true, IConnectorConfigurationService.RuntimeModifiedBy, default);
+
+        await _sut.SendAsync(_services, Glooko, startedAt, default);
+
+        _bell.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task APersonWhoIsNoLongerAnOwner_LosesTheNoticeWithTheOthers()
     {

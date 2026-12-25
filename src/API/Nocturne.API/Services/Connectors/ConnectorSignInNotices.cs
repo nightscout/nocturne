@@ -19,8 +19,8 @@ public interface IConnectorSignInNotices
     /// <summary>
     /// Sends each owner the notice for <paramref name="connector"/>, once until <see cref="EndAsync"/> or a
     /// person's write of the connector's settings. <paramref name="services"/> is a scope of the tenant. Settings
-    /// written since <paramref name="runStartedAt"/> can hold a new sign-in that the run did not use, so then the
-    /// next run decides.
+    /// that a person wrote since <paramref name="runStartedAt"/> can hold a new sign-in that the run did not use, so
+    /// then the next run decides.
     /// </summary>
     Task SendAsync(
         IServiceProvider services, ConnectorNoticeName connector, DateTimeOffset runStartedAt, CancellationToken ct);
@@ -76,7 +76,8 @@ public sealed class ConnectorSignInNotices(
         GuardAsync(connector.Name, async () =>
         {
             var configurations = services.GetRequiredService<IConnectorConfigurationRepository>();
-            if (await configurations.FindAsync(connector.Name, ct) is not { } row || row.LastModified > runStartedAt)
+            if (await configurations.FindAsync(connector.Name, ct) is not { } row
+                || (row.LastModified > runStartedAt && row.ModifiedBy != IConnectorConfigurationService.RuntimeModifiedBy))
                 return;
 
             var standing = await ReadAsync(configurations, connector.Name, ct);

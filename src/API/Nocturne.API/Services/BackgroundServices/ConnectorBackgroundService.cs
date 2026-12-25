@@ -669,7 +669,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             Logger.LogDebug(
                 "{ConnectorName} sync for tenant {TenantSlug} skipped: the source refused the sign-in ({Reason})",
                 ConnectorName, tenantSlug, hold.Reason);
-            await ShowHoldAsync(run.Services, hold.Reason, stoppingToken);
+            await ShowWaitAsync(run.Services, hold.Reason, stoppingToken);
             if (hold.AwaitsPerson)
                 await signInNotices.SendAsync(run.Services, NoticeName, run.StartedAt, stoppingToken);
             return JobOutcome.Resume(null, intervalDue);
@@ -828,30 +828,44 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
 
     /// <summary>
     /// Keeps the sign-in notice right for a connector that does not sync. Only a person's own choice ends it:
-    /// settings that cannot be read for a time say nothing about the sign-in. Google Health drops a grant that
-    /// Google refused, so a lost grant reads as not connected, and its health still names the refusal.
+    /// settings that cannot be read for a time say nothing about the sign-in.
     /// </summary>
-    private static async Task UpdateNoticeOfStoppedAsync(
+    private async Task UpdateNoticeOfStoppedAsync(
         JobRun run, ConnectorSyncReason? reason, bool isStored, CancellationToken ct)
     {
         var notices = run.Services.GetRequiredService<IConnectorSignInNotices>();
-        if (isStored && reason == ConnectorSyncReason.GoogleHealthNotConnected)
+        if (!isStored || reason is null or ConnectorSyncReason.TurnedOff)
+        {
+            await notices.EndAsync(run.Services, NoticeName, ct);
+            return;
+        }
+
+        // Google Health drops a grant that Google refused, or that another client was issued, so a lost grant reads
+        // as not connected. Its health still names the loss, or what became of an attempt to connect again, and a
+        // person who disconnects leaves it empty or with a revocation to do by hand.
+        if (reason == ConnectorSyncReason.GoogleHealthNotConnected)
+        {
             reason = (await run.Services.GetRequiredService<IConnectorConfigurationService>()
                 .GetHealthStateAsync(ConnectorName, ct))?.LastErrorReason;
+            if (reason is null or ConnectorSyncReason.GoogleHealthRevokeInGoogle)
+            {
+                await notices.EndAsync(run.Services, NoticeName, ct);
+                return;
+            }
+        }
 
-        if (isStored && ConnectorSignInNotices.NeedsPerson(reason))
-            await notices.SendAsync(run.Services, NoticeName, run.StartedAt, ct);
-        else if (!isStored || reason is not (ConnectorSyncReason.UnreadableSettings
-                     or ConnectorSyncReason.UnreadableAddress or ConnectorSyncReason.NotSetUp
-                     or ConnectorSyncReason.GoogleHealthNoClient))
-            await notices.EndAsync(run.Services, NoticeName, ct);
+        if (!ConnectorSignInNotices.NeedsPerson(reason))
+            return;
+
+        await ShowWaitAsync(run.Services, reason.Value, ct);
+        await notices.SendAsync(run.Services, NoticeName, run.StartedAt, ct);
     }
 
     /// <summary>
-    /// Records the hold as the connector's error when its health does not name it yet: a manual sync that
+    /// Records why the connector waits as its error when its health does not name it yet: a manual sync that
     /// was refused starts a hold and records no health.
     /// </summary>
-    private async Task ShowHoldAsync(IServiceProvider scopeProvider, ConnectorSyncReason reason, CancellationToken ct)
+    private async Task ShowWaitAsync(IServiceProvider scopeProvider, ConnectorSyncReason reason, CancellationToken ct)
     {
         var health = await scopeProvider.GetRequiredService<IConnectorConfigurationService>()
             .GetHealthStateAsync(ConnectorName, ct);
