@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -104,7 +105,9 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
         }
 
         await using var scope = ClampedScope();
-        await scope.ServiceProvider.GetRequiredService<IWriteBackSentIds<DeviceStatus>>().RecordSentAsync([new SentDocument(id, true)]);
+        var ids = new DeviceStatusSentIds(
+            scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), NullLogger<DeviceStatusSentIds>.Instance);
+        await ids.RecordSentAsync([new SentDocument(id, true)]);
 
         await using var check = await OwnerAsync();
         (await check.UploaderSnapshots.SingleAsync(e => e.Id == row)).WriteBackSentId.Should().Be(id);
