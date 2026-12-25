@@ -1017,6 +1017,39 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await DosesAsync(id)).Boluses.Should().ContainSingle().Which.Amount.Should().Be(3);
     }
 
+    /// <summary>The copy holds the amount Nightscout corrected. The record does not say that its own is older.</summary>
+    [Fact]
+    public async Task A_record_that_keeps_no_fingerprint_takes_the_document_before_its_copy_goes()
+    {
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Meal Bolus";
+            t["insulin"] = 3;
+            t["carbs"] = 30;
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        AddRecentCarbs();
+        await CatchUpAsync();
+        await PublishMealAsync(HashedKey, at);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            await db.Boluses.Where(b => b.LegacyId == HashedKey)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.UpstreamFingerprint, (string?)null));
+            await db.CarbIntakes.Where(c => c.LegacyId == HashedKey)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.UpstreamFingerprint, (string?)null));
+        }
+        var corrected = MealOf(id, at, NightscoutSource);
+        corrected.Insulin = 3;
+        await PublishAsync(corrected);
+
+        await CatchUpAsync();
+
+        var (bolus, _) = await TheMealAsync(id, at.UtcDateTime);
+        bolus.Amount.Should().Be(3);
+    }
+
     [Fact]
     public async Task Two_copies_of_one_key_do_not_stop_a_sync()
     {
