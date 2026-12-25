@@ -75,7 +75,8 @@ To restore a record that you or an app deleted:
   it. To restore what you deleted, select **Undo** in the message that follows.
   The message shows for 10 seconds.
 - **Deleted records** also lists temp basals. A temp basal that you restore shows
-  on the dashboard chart, not in this report.
+  on the dashboard chart, not in this report. Records that Nocturne or a connector
+  removed, or that an app marked as not valid, are not in the list.
 - Nocturne cannot restore a record when a newer record is in its place, for
   example after your app sends it again.
 - An override that you delete does not come back while your app goes on with it.

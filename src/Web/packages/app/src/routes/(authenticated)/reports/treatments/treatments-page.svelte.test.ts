@@ -95,6 +95,19 @@ describe("Treatment Log page", () => {
     await expect.element(rowOf("Jogging")).toBeVisible();
   });
 
+  it("opens the deleted records from the address, for a viewer who can restore one", async () => {
+    pageState.url = new URL("http://localhost/reports/treatments?view=deleted");
+    pageState.data = { effectivePermissions: ["treatments.readwrite"] };
+    const { unmount } = await render(TreatmentsPage);
+    await expect.element(page.getByRole("button", { name: "Back to the log" })).toBeVisible();
+    await unmount();
+
+    pageState.data = { effectivePermissions: ["treatments.read"] };
+    await render(TreatmentsPage);
+    await expect.element(rowOf("Jogging")).toBeVisible();
+    pageState.url = new URL("http://localhost/reports/treatments");
+  });
+
   it("offers no deleted records to a viewer who can restore none", async () => {
     pageState.data = { effectivePermissions: ["treatments.read", "reports.read"] };
     await render(TreatmentsPage);

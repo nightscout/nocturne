@@ -5,7 +5,10 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -14,10 +17,10 @@ using OpenApi.Remote.Attributes;
 namespace Nocturne.API.Controllers.V4.Analytics;
 
 /// <summary>
-/// Figures for the Treatment Log report: record counts and a treatment summary.
+/// The Treatment Log report's own reads: its figures, and the records that were deleted.
 /// </summary>
 /// <remarks>
-/// Every response is an aggregate (record counts and a treatment summary), so the controller sits
+/// The figures are an aggregate (record counts and a treatment summary), so the controller sits
 /// behind <see cref="Scope.ReportsRead"/> like <see cref="DataOverviewController"/>. The counts and
 /// the search still expose the records themselves, so each kind is read only when the caller also
 /// holds the category scope its list route requires (<see cref="TreatmentRecordsReader.ScopeOf"/>).
@@ -33,7 +36,10 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class TreatmentLogController(
     TreatmentRecordsReader reader,
     IStatisticsService statisticsService,
-    IDeletedTreatmentsReader deletedTreatments) : ControllerBase
+    IDeletedTreatmentsReader deletedTreatments,
+    ITenantAccessor tenantAccessor,
+    ITenantMembershipRepository members,
+    ISubjectRepository subjects) : ControllerBase
 {
     /// <summary>Records read per kind: <see cref="TreatmentRecordsReader.RecordLimit"/>.</summary>
     public const int RecordLimit = TreatmentRecordsReader.RecordLimit;
@@ -109,7 +115,8 @@ public class TreatmentLogController(
 
     /// <summary>
     /// The treatment records that people and apps deleted, latest delete first, with who deleted each when that is
-    /// known. Temporary basals are included. Records that Nocturne or a connector removed are left out.
+    /// known. Temporary basals are included. Records that Nocturne or a connector removed are left out, and so are those
+    /// that an app marked as not valid (`isValid: false`) through the v1 or v3 API.
     /// </summary>
     /// <param name="kind">The kind to list, or every kind when it is left out.</param>
     /// <param name="limit">Records to return, of all kinds together.</param>
@@ -117,6 +124,8 @@ public class TreatmentLogController(
     /// <remarks>
     /// A kind is listed only for a caller who may write it, since only that caller can restore a record and a read-only
     /// credential must not list what was deleted (<see cref="V4CrudControllerBase{TModel,TCreateRequest,TUpdateRequest,TRepository}.ListDeleted"/>).
+    /// It names the person or the app without the <see cref="Scope.AuditRead"/> scope, so whoever may restore a record
+    /// knows whose delete they undo.
     /// </remarks>
     [HttpGet("deleted")]
     [RemoteQuery]
@@ -136,7 +145,20 @@ public class TreatmentLogController(
             return this.ForbiddenForScope(TreatmentRecordsReader.WriteScopeOf(asked[0]));
 
         var latest = await deletedTreatments.GetLatestAsync(writable, limit + 1, ct);
-        return Ok(new DeletedTreatmentsPage([.. latest.Take(limit)], latest.Count > limit));
+        return Ok(new DeletedTreatmentsPage(await NamedAsync([.. latest.Take(limit)], ct), latest.Count > limit));
+    }
+
+    /// <summary>Names people as the tenant does, over the name the audit log holds.</summary>
+    private async Task<IReadOnlyList<DeletedTreatment>> NamedAsync(IReadOnlyList<DeletedTreatment> records, CancellationToken ct)
+    {
+        var people = records.Select(r => r.DeletedBySubjectId).OfType<Guid>().Distinct().ToList();
+        var names = await PeopleNames.OfAsync(members, subjects, tenantAccessor.TenantId, people, ct);
+        return
+        [
+            .. records.Select(r => r.DeletedBySubjectId is { } person && names.GetValueOrDefault(person) is { } name
+                ? r with { DeletedByName = name }
+                : r),
+        ];
     }
 }
 

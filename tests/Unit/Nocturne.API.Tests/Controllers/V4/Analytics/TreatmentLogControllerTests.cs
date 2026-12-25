@@ -6,7 +6,9 @@ using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -31,7 +33,10 @@ public class TreatmentLogControllerTests
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IBasalInjectionRepository> _basalInjections = new();
     private readonly Mock<IStateSpanService> _spans = new();
+    private static readonly Guid Tenant = Guid.NewGuid();
     private readonly Mock<IDeletedTreatmentsReader> _deleted = new();
+    private readonly Mock<ITenantMembershipRepository> _members = new();
+    private readonly Mock<ISubjectRepository> _subjects = new();
     private readonly TreatmentLogController _controller;
 
     public TreatmentLogControllerTests()
@@ -79,7 +84,8 @@ public class TreatmentLogControllerTests
             .AddSingleton(_notes.Object).AddSingleton(_deviceEvents.Object).AddSingleton(_basalInjections.Object)
             .AddSingleton(_spans.Object)
             .BuildServiceProvider();
-        _controller = new TreatmentLogController(new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System), _deleted.Object);
+        _controller = new TreatmentLogController(new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System), _deleted.Object,
+            Mock.Of<ITenantAccessor>(t => t.TenantId == Tenant), _members.Object, _subjects.Object);
         Grant(Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead);
     }
 
@@ -340,5 +346,32 @@ public class TreatmentLogControllerTests
 
         result.Result.Should().BeOfType<ScopeForbiddenResult>();
         _deleted.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Deleted_names_a_person_as_the_tenant_does_and_keeps_the_audited_name_of_one_it_does_not_know()
+    {
+        Grant(Scope.ReportsRead, Scope.TreatmentsReadWrite);
+        var member = Guid.NewGuid();
+        _members.Setup(m => m.ListPeopleAsync(Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new TenantMemberRecord(
+                    Guid.NewGuid(), Tenant, member, "Account name", null, true, false, false, default, null, false, false,
+                    [], null, "Mom", null, false, null, null, null, From, []),
+            ]);
+        _subjects.Setup(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        DeletedTreatment By(Guid? subject, string name) => new()
+        {
+            Kind = TreatmentRecordKind.Note, Id = Guid.NewGuid(), DeletedAt = To, DeletedByName = name, DeletedBySubjectId = subject,
+        };
+        _deleted.Setup(r => r.GetLatestAsync(
+                It.IsAny<IReadOnlyCollection<TreatmentRecordKind>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([By(member, "Account name"), By(Guid.NewGuid(), "Erased"), By(null, "Loop phone")]);
+
+        var result = await _controller.GetDeleted();
+
+        ((DeletedTreatmentsPage)((OkObjectResult)result.Result!).Value!).Records.Select(r => r.DeletedByName)
+            .Should().Equal("Mom", "Erased", "Loop phone");
     }
 }

@@ -8,7 +8,7 @@ import type { RestorableKind } from "./entry-deletion.svelte";
  * follow glucose and device events follow devices, not the treatments category their legacy event
  * types came from.
  */
-const WRITE_SCOPES: Record<RestorableKind, string> = {
+const WRITE_SCOPES = {
   bolus: "treatments.readwrite",
   carbs: "treatments.readwrite",
   note: "treatments.readwrite",
@@ -18,19 +18,9 @@ const WRITE_SCOPES: Record<RestorableKind, string> = {
   tempBasal: "treatments.readwrite",
   override: "treatments.readwrite",
   temporaryTarget: "treatments.readwrite",
-};
+} as const satisfies Record<RestorableKind, string>;
 
-const RESTORABLE_KINDS: readonly RestorableKind[] = [
-  "bolus",
-  "carbs",
-  "bgCheck",
-  "note",
-  "deviceEvent",
-  "basalInjection",
-  "tempBasal",
-  "override",
-  "temporaryTarget",
-];
+const isRestorable = (key: string): key is RestorableKind => Object.hasOwn(WRITE_SCOPES, key);
 
 const canWrite = (kind: RestorableKind) =>
   satisfiesScope(page.data.effectivePermissions ?? [], WRITE_SCOPES[kind]);
@@ -42,7 +32,7 @@ export function canWriteEntryKind(kind: EntryCategoryId): boolean {
 
 /** The kinds of deleted record the viewer may restore, which are those the API lists for them. */
 export function restorableKinds(): RestorableKind[] {
-  return RESTORABLE_KINDS.filter(canWrite);
+  return Object.keys(WRITE_SCOPES).filter(isRestorable).filter(canWrite);
 }
 
 /**

@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { TreatmentDeleter, TreatmentRecordKind, type DeletedTreatment } from "#lib/api/index.js";
-import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { deferredQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import type { LoggedRecord } from "#lib/components/entries/entry-deletion.svelte.js";
 
 const getDeleted = vi.hoisted(() => vi.fn());
@@ -74,10 +74,16 @@ describe("DeletedRecords", () => {
   it("restores the record of its row by the id the list gave", async () => {
     await render(DeletedRecords);
 
-    await row("Temp basals").getByRole("button", { name: "Restore" }).click();
-    await row("Overrides").getByRole("button", { name: "Restore" }).click();
-    await row("Temporary targets").getByRole("button", { name: "Restore" }).click();
-    await row("Carbs").getByRole("button", { name: "Restore" }).click();
+    await row("Temp basals").getByRole("button", { name: "Restore Temp basals, 0.50 U/h" }).click();
+    await row("Overrides")
+      .getByRole("button", { name: /Restore/ })
+      .click();
+    await row("Temporary targets")
+      .getByRole("button", { name: /Restore/ })
+      .click();
+    await row("Carbs")
+      .getByRole("button", { name: /Restore/ })
+      .click();
 
     expect(restore.mock.calls.map(([restored]) => restored)).toEqual([
       [{ kind: "tempBasal", id: "t-1" }],
@@ -111,6 +117,59 @@ describe("DeletedRecords", () => {
     await expect
       .poll(() => getDeleted.mock.calls.at(-1))
       .toEqual([{ limit: 50, kind: TreatmentRecordKind.TempBasal }]);
+  });
+
+  it("asks for the first page again when the type changes", async () => {
+    getDeleted.mockImplementation(() => remoteQuery(() => ({ records, hasMore: true })));
+    await render(DeletedRecords);
+    await page.getByRole("button", { name: "Show older deletes" }).click();
+    await expect.poll(() => getDeleted.mock.calls.at(-1)?.[0].limit).toBe(100);
+
+    await page.getByRole("button", { name: "Type of record" }).click();
+    await page.getByRole("option", { name: "Carbs" }).click();
+
+    await expect
+      .poll(() => getDeleted.mock.calls.at(-1))
+      .toEqual([{ limit: 50, kind: TreatmentRecordKind.Carbs }]);
+  });
+
+  it("keeps its rows while older deletes load, and when they cannot be read", async () => {
+    const older = deferredQuery<{ records: DeletedTreatment[]; hasMore: boolean }>();
+    getDeleted.mockImplementation(({ limit }: { limit: number }) =>
+      limit > 50 ? older.query : remoteQuery(() => ({ records, hasMore: true }))
+    );
+    const { unmount } = await render(DeletedRecords);
+    await page.getByRole("button", { name: "Show older deletes" }).click();
+    await expect.element(page.getByRole("button", { name: "Show older deletes" })).toBeDisabled();
+    await expect.element(row("Carbs")).toBeVisible();
+    await unmount();
+
+    getDeleted.mockImplementation(({ limit }: { limit: number }) =>
+      limit > 50
+        ? remoteQueryError({ status: 500 })
+        : remoteQuery(() => ({ records, hasMore: true }))
+    );
+    await render(DeletedRecords);
+    await page.getByRole("button", { name: "Show older deletes" }).click();
+    await expect.element(page.getByText("Could not load the deleted records.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect.element(row("Carbs")).toBeVisible();
+  });
+
+  it("drops a record from the list once the list is read again after its restore", async () => {
+    let stored = $state.raw(records);
+    getDeleted.mockImplementation(() => remoteQuery(() => ({ records: stored, hasMore: false })));
+    restore.mockImplementationOnce(async ([restored]) => {
+      stored = stored.filter((record) => record.id !== restored.id);
+    });
+    await render(DeletedRecords);
+
+    await row("Carbs")
+      .getByRole("button", { name: /Restore/ })
+      .click();
+
+    await expect.element(row("Carbs")).not.toBeInTheDocument();
+    await expect.element(row("Temp basals")).toBeVisible();
   });
 
   it("says when there are none, and when they could not be read", async () => {

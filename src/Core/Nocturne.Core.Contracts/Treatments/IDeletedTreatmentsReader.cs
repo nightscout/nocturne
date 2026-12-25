@@ -8,7 +8,7 @@ namespace Nocturne.Core.Contracts.Treatments;
 [JsonConverter(typeof(JsonStringEnumConverter<TreatmentDeleter>))]
 public enum TreatmentDeleter
 {
-    /// <summary>The audit log does not name the delete of this record.</summary>
+    /// <summary>The audit log does not tell, for example because its rows are older than it keeps.</summary>
     Unknown,
 
     /// <summary>A person who was signed in.</summary>
@@ -33,6 +33,10 @@ public sealed record DeletedTreatment
     /// <summary>The name of the person or the app, when it is known.</summary>
     public string? DeletedByName { get; init; }
 
+    /// <summary>The person's subject, for a caller that names people as the tenant does.</summary>
+    [JsonIgnore]
+    public Guid? DeletedBySubjectId { get; init; }
+
     public Bolus? Bolus { get; init; }
     public CarbIntake? Carbs { get; init; }
     public BGCheck? BgCheck { get; init; }
@@ -50,7 +54,8 @@ public interface IDeletedTreatmentsReader
 {
     /// <summary>
     /// The latest <paramref name="limit"/> deletes of <paramref name="kinds"/>, latest first. A record that
-    /// Nocturne or a connector removed is left out, as are the hidden copies deleted with a record.
+    /// Nocturne or a connector removed is left out, as is one an app invalidated, which is stored as such a removal.
+    /// So are the copies deleted together with a listed record.
     /// </summary>
     Task<IReadOnlyList<DeletedTreatment>> GetLatestAsync(
         IReadOnlyCollection<TreatmentRecordKind> kinds, int limit, CancellationToken ct = default);

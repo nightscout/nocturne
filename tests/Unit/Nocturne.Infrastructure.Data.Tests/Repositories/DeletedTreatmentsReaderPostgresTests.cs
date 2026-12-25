@@ -1,9 +1,19 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -106,15 +116,12 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
     }
 
     [Fact]
-    public async Task Leaves_out_live_rows_system_deletes_hidden_copies_cancels_and_other_tenants()
+    public async Task Leaves_out_live_rows_system_deletes_cancels_and_other_tenants()
     {
         var tenant = await SeedTenantAsync();
         var other = await SeedTenantAsync();
         await StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 1 }, deletedAt: null);
         await StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 2 }, Day, byUser: false);
-        var copy = await StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 3 }, Day);
-        await using (var db = Context(tenant))
-            await db.Database.ExecuteSqlAsync($"UPDATE boluses SET is_duplicate = true WHERE id = {copy}");
         await StoreAsync(tenant, Span(StateSpanCategory.TemporaryTarget, "Cancelled"), Day);
         await StoreAsync(tenant, Span(StateSpanCategory.PumpMode, "Automatic"), Day);
         await StoreAsync(other, new BolusEntity { Timestamp = Day, Insulin = 5 }, Day);
@@ -162,9 +169,13 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
         var unnamed = await Deleted(4);
         var deletedBefore = await Deleted(5);
         var ofAnotherType = await Deleted(6);
+        var byLegacyToken = await Deleted(7);
+        var byUnnamed = await Deleted(8);
         await AuditAsync(tenant, "Bolus", byPerson, Day, AuthType.SessionCookie, "Owner", subject);
         await AuditAsync(tenant, "Bolus", byApp, Day.AddSeconds(1), AuthType.DirectGrant, "Owner", subject, grant);
         await AuditAsync(tenant, "Bolus", byRemovedApp, Day, AuthType.OAuthAccessToken, "Owner", subject, Guid.NewGuid());
+        await AuditAsync(tenant, "Bolus", byLegacyToken, Day, AuthType.LegacyJwt, "Owner", subject, grant);
+        await AuditAsync(tenant, "Bolus", byUnnamed, Day, AuthType.SessionCookie, subject.ToString(), subject);
         await AuditAsync(tenant, "Bolus", deletedBefore, Day.AddDays(-1), AuthType.SessionCookie, "Owner", subject);
         await AuditAsync(tenant, "Note", ofAnotherType, Day, AuthType.SessionCookie, "Owner", subject);
 
@@ -173,8 +184,101 @@ public class DeletedTreatmentsReaderPostgresTests(DeletedTreatmentsReaderPostgre
         latest[byPerson].Should().Be((TreatmentDeleter.Person, "Owner"));
         latest[byApp].Should().Be((TreatmentDeleter.App, "Loop phone"));
         latest[byRemovedApp].Should().Be((TreatmentDeleter.App, null));
+        latest[byLegacyToken].Should().Be((TreatmentDeleter.App, "Loop phone"));
+        latest[byUnnamed].Should().Be((TreatmentDeleter.Person, null));
         latest[unnamed].Should().Be((TreatmentDeleter.Unknown, null));
         latest[deletedBefore].Should().Be((TreatmentDeleter.Unknown, null));
         latest[ofAnotherType].Should().Be((TreatmentDeleter.Unknown, null));
+    }
+
+    private async Task LinkAsync(Guid tenant, Guid primary, params Guid[] copies)
+    {
+        await using var db = Context(tenant);
+        var group = Guid.NewGuid();
+        foreach (var id in copies.Prepend(primary))
+            db.Add(new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = group, RecordId = id,
+                RecordType = RecordTypeKeys.Key(RecordType.Bolus), SourceTimestamp = 0, DataSource = "test",
+            });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE boluses SET is_duplicate = (id = ANY({copies})) WHERE id = {primary} OR id = ANY({copies})");
+    }
+
+    [Fact]
+    public async Task Lists_one_row_for_the_copies_one_delete_took_and_a_flagged_row_that_went_alone()
+    {
+        var tenant = await SeedTenantAsync();
+        Task<Guid> Bolus(DateTime? deletedAt) => StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 1 }, deletedAt);
+        var (primary, copy) = (await Bolus(Day), await Bolus(Day));
+        await LinkAsync(tenant, primary, copy);
+        var (alone, survivor) = (await Bolus(Day.AddHours(1)), await Bolus(null));
+        await LinkAsync(tenant, survivor, alone);
+        var (first, second, outranking) = (await Bolus(Day.AddHours(2)), await Bolus(Day.AddHours(2)), await Bolus(null));
+        await LinkAsync(tenant, outranking, first, second);
+
+        (await LatestAsync(tenant)).Select(r => r.Id).Should().Equal(first, alone, primary);
+    }
+
+    [Fact]
+    public async Task Lists_a_persons_device_event_whose_inferred_copy_took_its_place()
+    {
+        var tenant = await SeedTenantAsync();
+        var person = new TestAuditActor
+        {
+            SubjectId = Guid.NewGuid(), SubjectName = "Owner", AuthType = nameof(AuthType.SessionCookie),
+        };
+        var contexts = new SuppliedContextFactory(() => TestContexts
+            .Context(database.AppConnectionString, tenant, [new MutationAuditInterceptor()]).ActingAs(person));
+        var events = new DeviceEventRepository(
+            contexts, DeduplicationModules.Linker(contexts), person, NullLogger<DeviceEventRepository>.Instance);
+        var inferred = await events.CreateAsync(new DeviceEvent
+        {
+            Timestamp = Day, EventType = DeviceEventType.ReservoirChange, DataSource = DataSources.CareLinkConnector,
+            SyncIdentifier = "inferred", IsInferred = true, LatestPossibleMills = Day.AddMinutes(40).ToMills(),
+        }, WriteOrigin.Live);
+        var entry = await events.CreateAsync(
+            new DeviceEvent { Timestamp = Day.AddMinutes(20), EventType = DeviceEventType.ReservoirChange }, WriteOrigin.Live);
+
+        await events.DeleteAsync(entry.Id, WriteOrigin.Live);
+
+        await using (var db = Context(tenant))
+            (await db.DeviceEvents.IgnoreQueryFilters().SingleAsync(e => e.Id == entry.Id)).IsDuplicate.Should().BeTrue();
+        var listed = (await LatestAsync(tenant)).Should().ContainSingle().Subject;
+        listed.Id.Should().Be(entry.Id).And.NotBe(inferred.Id);
+        (listed.DeletedBy, listed.DeletedByName, listed.DeletedBySubjectId)
+            .Should().Be((TreatmentDeleter.Person, "Owner", person.SubjectId));
+    }
+
+    [Fact]
+    public async Task A_bulk_delete_names_its_actor_unless_two_actors_deleted_that_kind_then()
+    {
+        var tenant = await SeedTenantAsync();
+        var (owner, other) = (Guid.NewGuid(), Guid.NewGuid());
+        var bolus = await StoreAsync(tenant, new BolusEntity { Timestamp = Day, Insulin = 1 }, Day);
+        var note = await StoreAsync(tenant, new NoteEntity { Timestamp = Day, Text = "x" }, Day.AddHours(1));
+        var check = await StoreAsync(tenant, new BGCheckEntity { Timestamp = Day }, Day.AddHours(2));
+        await BulkAsync("Bolus", Day.AddSeconds(5), nameof(AuthType.SessionCookie), owner);
+        await BulkAsync("Bolus", Day.AddSeconds(9), SystemAuditContext.SystemAuthType, null);
+        await BulkAsync("Note", Day.AddHours(1), nameof(AuthType.SessionCookie), owner);
+        await BulkAsync("Note", Day.AddHours(1), nameof(AuthType.SessionCookie), other);
+        await BulkAsync("BGCheck", Day.AddHours(2).AddMinutes(-2), nameof(AuthType.SessionCookie), owner);
+
+        var latest = (await LatestAsync(tenant)).ToDictionary(r => r.Id, r => (r.DeletedBy, r.DeletedByName));
+
+        latest[bolus].Should().Be((TreatmentDeleter.Person, "Someone"));
+        latest[note].Should().Be((TreatmentDeleter.Unknown, null));
+        latest[check].Should().Be((TreatmentDeleter.Unknown, null));
+
+        async Task BulkAsync(string type, DateTime at, string auth, Guid? subject)
+        {
+            await using var db = Context(tenant);
+            db.Add(new MutationAuditLogEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, EntityType = type, Action = "bulk_delete",
+                ActorName = "Someone", ActorSubjectId = subject, AuthType = auth, CreatedAt = at,
+            });
+            await db.SaveChangesAsync();
+        }
     }
 }

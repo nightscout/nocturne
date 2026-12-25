@@ -52,7 +52,7 @@
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { recordValue } from "#lib/utils/entry-summary.svelte.js";
-  import { formatDateTimeCompact, formatInsulinDisplay } from "#lib/utils/formatting.js";
+  import { formatInsulinDisplay, formatMediumDateTime } from "#lib/utils/formatting.js";
 
   const realtimeStore = tryGetRealtimeStore();
   const kinds = $derived(restorableKinds());
@@ -63,7 +63,8 @@
     getDeleted({ limit, kind: filter === "all" ? undefined : RECORD_KIND[filter] })
   );
 
-  // A larger limit is a new query, so the rows already read stay while it loads.
+  // A larger limit is a new query, so the rows already read stay while it loads. It doubles, so a
+  // delete of a whole source is passed in a few steps.
   let shown = $state.raw<Awaited<typeof deleted>>();
   $effect.pre(() => {
     if (deleted.current) shown = deleted.current;
@@ -100,7 +101,7 @@
   }
 
   function deletedText({ deletedAt, deletedBy, deletedByName }: DeletedTreatment): string {
-    const time = formatDateTimeCompact(deletedAt);
+    const time = formatMediumDateTime(deletedAt);
     if (deletedByName) return `Deleted ${time} by ${deletedByName}`;
     if (deletedBy === TreatmentDeleter.App) return `Deleted ${time} by an app`;
     if (deletedBy === TreatmentDeleter.Person) return `Deleted ${time} by a person`;
@@ -132,8 +133,9 @@
         this page does not apply here.
       </p>
       <p class="mt-1">
-        Records that Nocturne or a connector removed are not in this list. A temp basal that you
-        restore shows on the dashboard chart, not in the treatment log.
+        Records that Nocturne or a connector removed, or that an app marked as not valid, are not in
+        this list. A temp basal that you restore shows on the dashboard chart, not in the treatment
+        log.
       </p>
     </Card.Description>
   </Card.Header>
@@ -151,9 +153,13 @@
     </Select.Root>
 
     {#if deleted.error}
-      <ReadFailed message="Could not load the deleted records." />
-    {:else if !shown}
-      <p role="status" class="py-10 text-center text-sm text-muted-foreground">Loading...</p>
+      <ReadFailed compact message="Could not load the deleted records." />
+      <Button variant="outline" class="w-full" onclick={() => deleted.refresh()}>Try again</Button>
+    {/if}
+    {#if !shown}
+      {#if !deleted.error}
+        <p role="status" class="py-10 text-center text-sm text-muted-foreground">Loading...</p>
+      {/if}
     {:else}
       <ul class="divide-y divide-border">
         {#each shown.records ?? [] as record (record.id)}
@@ -161,12 +167,13 @@
           <li class="flex items-center justify-between gap-3 py-3">
             <div class="min-w-0">
               <p class="text-sm font-medium break-words">{kindName(entry.kind)} · {value}</p>
-              <p class="text-sm text-muted-foreground">{formatDateTimeCompact(at)}</p>
+              <p class="text-sm text-muted-foreground">{formatMediumDateTime(at)}</p>
               <p class="text-xs text-muted-foreground">{deletedText(record)}</p>
             </div>
             <Button
               variant="outline"
               size="sm"
+              aria-label={`Restore ${kindName(entry.kind)}, ${value}`}
               disabled={restoring.has(entry.id)}
               onclick={() => restoreRow(entry)}
             >
@@ -183,7 +190,7 @@
           variant="outline"
           class="w-full"
           disabled={deleted.loading}
-          onclick={() => (limit += PAGE_SIZE)}
+          onclick={() => (limit *= 2)}
         >
           Show older deletes
         </Button>
