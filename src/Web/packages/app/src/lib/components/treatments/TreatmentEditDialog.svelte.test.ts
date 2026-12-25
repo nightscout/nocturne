@@ -1,5 +1,7 @@
-import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { tick } from "svelte";
+import { page, userEvent } from "vitest/browser";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { page as pageState } from "$app/state";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 
@@ -21,9 +23,13 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
 }));
 
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
-import { BolusType } from "#lib/api/index.js";
+import { BolusType, GlucoseUnit } from "#lib/api/index.js";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
-import { toUpdateEntryInput } from "#routes/(authenticated)/reports/treatments/entry-request.js";
+import {
+  toCreateEntryInput,
+  toUpdateEntryInput,
+} from "#routes/(authenticated)/reports/treatments/entry-request.js";
 
 async function openWith(record: EntryRecord | null, onSave = vi.fn()) {
   await renderDialog(TreatmentEditDialog, {
@@ -163,6 +169,334 @@ describe("TreatmentEditDialog", () => {
     });
     await expect.element(type).toBeEnabled();
     await expect.element(reason).not.toBeInTheDocument();
+  });
+
+  describe("an amount", () => {
+    const create = page.getByRole("button", { name: "Create record" });
+    const change = page.getByRole("button", { name: "Save changes" });
+    const amounts = [
+      { kind: "bolus", field: "insulin", label: "Insulin (U)", typed: 2.03 },
+      { kind: "carbs", field: "carbs", label: "Carbs (g)", typed: 12.5 },
+      { kind: "bgCheck", field: "glucose", label: "Glucose", typed: 5.5 },
+      { kind: "basalInjection", field: "units", label: "Units (U)", typed: 18.3 },
+    ] as const;
+
+    it.each(amounts)(
+      "that nobody typed holds a new $kind, and any typed one is sent",
+      async ({ kind, field, label, typed }) => {
+        const onSave = await openWith({ kind, data: { mills } } as EntryRecord);
+        const amount = page.getByLabelText(label, { exact: true });
+
+        await expect.element(amount).toHaveValue(null);
+        await expect
+          .element(page.getByRole("alert"))
+          .toMatchTextContent("You cannot save it without");
+        await expect.element(create).toBeDisabled();
+        await amount.fill("0");
+        if (kind === "basalInjection") await expect.element(create).toBeDisabled();
+        else await expect.element(create).toBeEnabled();
+        await amount.fill(String(typed));
+        await create.click();
+
+        expect(onSave).toHaveBeenCalledOnce();
+        expect(onSave.mock.calls[0][0].data).toMatchObject({ [field]: typed });
+      }
+    );
+
+    it.each(amounts)(
+      "between the steps of its field keeps a stored $kind, and a cleared one holds it",
+      async ({ kind, field, label, typed }) => {
+        const record = { kind, data: { id: "r1", mills, [field]: typed } } as EntryRecord;
+        const onSave = await openWith(record);
+        await change.click();
+        expect(onSave.mock.calls[0][0].data).toMatchObject({ [field]: typed });
+
+        await page.getByLabelText(label, { exact: true }).fill("");
+        await userEvent.keyboard("{Enter}");
+        await expect.element(change).toBeDisabled();
+        await userEvent.tab();
+        await expect.element(page.getByText("This record is stored with an amount.")).toBeVisible();
+        expect(onSave).toHaveBeenCalledOnce();
+      }
+    );
+
+    it("out of range, or with a fraction where the API takes whole minutes, holds the save", async () => {
+      await openWith({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
+      const carbs = page.getByLabelText("Carbs (g)");
+      const absorption = page.getByLabelText("Absorption time (min)");
+
+      await carbs.fill("-5");
+      await userEvent.tab();
+      await expect.element(page.getByText("Enter 0 or more in Carbs (g).")).toBeVisible();
+      await expect.element(change).toBeDisabled();
+      await carbs.fill("5");
+      await absorption.fill("90.5");
+      await userEvent.tab();
+      await expect
+        .element(page.getByText("Enter a whole number in Absorption time (min)."))
+        .toBeVisible();
+      await expect.element(change).toBeDisabled();
+      await absorption.fill("90");
+      await expect.element(change).toBeEnabled();
+    });
+
+    it("names both limits of a field that has them", async () => {
+      await openWith({ kind: "basalInjection", data: { id: "i1", mills, units: 20 } });
+
+      await page.getByLabelText("Units (U)").fill("501");
+      await userEvent.tab();
+      await expect
+        .element(page.getByText("Enter a number from 0 to 500 in Units (U)."))
+        .toBeVisible();
+    });
+
+    it("that the browser cannot read holds the save, and does not follow to a linked record", async () => {
+      const linked: EntryRecord = { kind: "bolus", data: { id: "b2", mills, insulin: 1 } };
+      await renderDialog(TreatmentEditDialog, {
+        props: {
+          open: true,
+          record: { kind: "bolus", data: { id: "b1", mills, insulin: 4 } },
+          correlatedRecords: [linked],
+          onClose: vi.fn(),
+          onSave: vi.fn(),
+        },
+      });
+      await page.getByLabelText("Programmed").click();
+      // Key by key: a value bound between two keys sent at once would replace the text.
+      for (const key of "2e") {
+        await userEvent.keyboard(key);
+        await tick();
+      }
+      await userEvent.tab();
+      await expect
+        .element(page.getByText("Nocturne cannot read the number in Programmed. Enter it again."))
+        .toBeVisible();
+      await expect.element(change).toBeDisabled();
+
+      await page.getByRole("button", { name: "1.00U" }).click();
+      await expect.element(change).toBeEnabled();
+    });
+  });
+
+  describe("the unit of a BG check", () => {
+    afterEach(() => {
+      glucoseUnits.current = "mg/dl";
+    });
+
+    it.each([
+      ["mmol", "mmol/L", GlucoseUnit.Mmol],
+      ["mg/dl", "mg/dL", GlucoseUnit.MgDl],
+    ] as const)("starts as the person's own, %s", async (own, text, units) => {
+      glucoseUnits.current = own;
+      const onSave = await openWith({ kind: "bgCheck", data: { mills } });
+      await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+
+      await page.getByLabelText("Glucose", { exact: true }).fill("6");
+      await page.getByRole("button", { name: "Create record" }).click();
+
+      expect(onSave.mock.calls[0][0].data).toMatchObject({ glucose: 6, units });
+    });
+
+    it("is mg/dL for a stored check without one, whatever the person reads", async () => {
+      glucoseUnits.current = "mmol";
+      const onSave = await openWith({ kind: "bgCheck", data: { id: "g1", mills, glucose: 100 } });
+      await expect.element(page.getByText("mg/dL", { exact: true })).toBeVisible();
+
+      await page.getByRole("button", { name: "Save changes" }).click();
+      expect(onSave.mock.calls[0][0].data.units).toBeUndefined();
+    });
+  });
+
+  describe("an insulin used only as basal", () => {
+    const lantus = { id: "ins-lantus", name: "Lantus", isCurrent: true, role: "Basal" };
+    const premix = { id: "ins-premix", name: "Premix 30", isCurrent: true, role: "Both" };
+    const hint = page.getByText("Record a dose of basal insulin", { exact: false });
+
+    it("is not offered for a bolus, which names the long-acting injection instead", async () => {
+      insulinsCurrent = [lantus, premix, humalog];
+      await openWith({ kind: "bolus", data: { mills } });
+      await expect.element(hint).toMatchTextContent(/Long-acting injection/);
+
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Humalog" })).toBeVisible();
+      await expect.element(page.getByRole("option", { name: "Premix 30" })).toBeVisible();
+      expect(page.getByRole("option", { name: "Lantus" }).elements()).toHaveLength(0);
+    });
+
+    it("stays on a bolus that is stored with it", async () => {
+      insulinsCurrent = [lantus, humalog];
+      const onSave = await openWith({
+        kind: "bolus",
+        data: { id: "b1", mills, insulin: 2, insulinContext: { patientInsulinId: "ins-lantus" } },
+      });
+      await expect.element(page.getByText("Lantus", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(toUpdateEntryInput(onSave.mock.calls[0][0]).data).toMatchObject({
+        patientInsulinId: "ins-lantus",
+      });
+    });
+
+    it("is not linked to the bolus it was added from", async () => {
+      createInsulin.mockResolvedValueOnce(lantus);
+      const onSave = await openWith({ kind: "bolus", data: { mills } });
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await page.getByText("Select insulin...").click();
+      await page.getByRole("option", { name: "Add new insulin..." }).click();
+      await page.getByText("Select category").click();
+      await page
+        .getByRole("option", { name: /Long acting/ })
+        .first()
+        .click();
+      await page.getByLabelText("Brand / name").fill("Lantus");
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await expect.element(page.getByText("Add new insulin")).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Create record" }).click();
+
+      expect(toCreateEntryInput(onSave.mock.calls[0][0]).data).not.toMatchObject({
+        insulinType: "Lantus",
+      });
+    });
+  });
+
+  it("sends whether a bolus is automatic, and has no box that no request takes", async () => {
+    const onSave = await openWith({
+      kind: "bolus",
+      data: { id: "b1", mills, insulin: 2, automatic: true },
+    });
+    expect(page.getByRole("checkbox").elements()).toHaveLength(1);
+
+    await page.getByRole("checkbox", { name: "Automatic" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(toUpdateEntryInput(onSave.mock.calls[0][0]).data).toMatchObject({ automatic: false });
+  });
+
+  describe("the insulins of a long-acting injection", () => {
+    afterEach(() => {
+      delete pageState.data.reportTimeZone;
+    });
+    const former = {
+      id: "ins-lantus",
+      name: "Lantus",
+      role: "Basal",
+      isCurrent: false,
+      startDate: "2026-03-09",
+      endDate: "2026-03-10",
+    };
+
+    it.each([
+      ["2026-03-10T15:00:00Z", "UTC", true],
+      ["2026-03-10T23:59:00Z", "UTC", true],
+      ["2026-03-11T00:00:00Z", "UTC", false],
+      ["2026-03-11T03:00:00Z", "America/Los_Angeles", true],
+      ["2026-03-10T15:00:00Z", "Asia/Tokyo", false],
+      ["2026-03-08T16:00:00Z", "Asia/Tokyo", true],
+      ["2026-03-08T14:00:00Z", "Asia/Tokyo", false],
+    ])("at %s in %s offer one used on 9 and 10 March: %s", async (at, zone, offered) => {
+      pageState.data.reportTimeZone = zone;
+      insulinsCurrent = [
+        former,
+        { id: "ins-tresiba", name: "Tresiba", role: "Both", isCurrent: true },
+      ];
+      await openWith({ kind: "basalInjection", data: { mills: Date.parse(at) } });
+
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Tresiba" })).toBeVisible();
+      expect(page.getByRole("option", { name: "Lantus" }).elements()).toHaveLength(offered ? 1 : 0);
+    });
+
+    it.each([
+      [-420, true],
+      [0, false],
+    ])("are those of the day by the offset it is sent with, %s", async (utcOffset, offered) => {
+      pageState.data.reportTimeZone = "Asia/Tokyo";
+      insulinsCurrent = [
+        former,
+        { id: "ins-tresiba", name: "Tresiba", role: "Both", isCurrent: true },
+      ];
+      const at = Date.parse("2026-03-11T03:00:00Z");
+      await openWith({ kind: "basalInjection", data: { mills: at, utcOffset } });
+
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Tresiba" })).toBeVisible();
+      expect(page.getByRole("option", { name: "Lantus" }).elements()).toHaveLength(offered ? 1 : 0);
+    });
+
+    it("keep showing the chosen one when the time moves to a day it was not in use", async () => {
+      insulinsCurrent = [former];
+      const onSave = await openWith({
+        kind: "basalInjection",
+        data: { mills: Date.parse("2026-03-10T12:00:00Z") },
+      });
+      const reason = page.getByText("This insulin is not one of your basal insulins", {
+        exact: false,
+      });
+      await page.getByText("Select insulin...").click();
+      await page.getByRole("option", { name: "Lantus" }).click();
+      await expect.element(reason).not.toBeInTheDocument();
+
+      await page.getByLabelText("Date & time").fill("2026-03-20T12:00");
+      await userEvent.tab();
+      await expect.element(reason).toBeVisible();
+      await expect.element(page.getByText("Lantus", { exact: true })).toBeVisible();
+      expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it("leave out one no longer in use today, and offer it for an earlier day when its last day is not known", async () => {
+      insulinsCurrent = [{ ...former, startDate: undefined, endDate: undefined }];
+      const { rerender } = await renderDialog(TreatmentEditDialog, {
+        props: {
+          open: true,
+          record: { kind: "basalInjection", data: { mills: Date.now() } },
+          onClose: vi.fn(),
+          onSave: vi.fn(),
+        },
+      });
+      await page.getByText("Select insulin...").click();
+      expect(page.getByRole("option").elements()).toHaveLength(0);
+      await userEvent.keyboard("{Escape}");
+
+      await rerender({ record: { kind: "basalInjection", data: { mills } } });
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Lantus" })).toBeVisible();
+    });
+  });
+
+  it("holds a new dual bolus until its parts are entered, and sends them", async () => {
+    const onSave = await openWith({ kind: "bolus", data: { mills, insulin: 5 } });
+    const save = page.getByRole("button", { name: "Create record" });
+
+    await expect.element(page.getByLabelText("Given at once (U)")).not.toBeInTheDocument();
+    await page.getByLabelText("Bolus type").click();
+    await page.getByRole("option", { name: "Dual" }).click();
+    await expect.element(page.getByText(/Enter the insulin given at once/)).toBeVisible();
+    await expect.element(page.getByText(/Enter the duration/)).toBeVisible();
+    await expect.element(save).toBeDisabled();
+    await page.getByLabelText("Given at once (U)").fill("2");
+    await page.getByLabelText("Duration (min)").fill("120");
+    await save.click();
+
+    const saved = onSave.mock.calls[0][0] as EntryRecord;
+    expect(toCreateEntryInput(saved).data).toMatchObject({
+      insulin: 5,
+      bolusType: "Dual",
+      duration: 120,
+      immediateInsulin: 2,
+    });
+  });
+
+  it("fills in the part given at once of a stored dual bolus", async () => {
+    const onSave = await openWith({
+      kind: "bolus",
+      data: { id: "b1", mills, insulin: 5, bolusType: BolusType.Dual, duration: 60 },
+    });
+
+    await page.getByLabelText("Given at once (U)").fill("2");
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    const saved = onSave.mock.calls[0][0] as EntryRecord;
+    expect(toUpdateEntryInput(saved).data).toMatchObject({ duration: 60, immediateInsulin: 2 });
   });
 
   it("says no record is selected when given none", async () => {

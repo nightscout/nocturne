@@ -308,7 +308,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     {
         Holding.Value = true;
         var written = await AgainAfterAnEditAsync(() => MoveHereAsync(
-            held, onto: null, [new FoodLogRetirement(Retirement(servedId, $"food_log_held;id={servedId}"), servedId, held)], origin, ct));
+            held, [new FoodLogRetirement(Retirement(servedId, $"food_log_held;id={servedId}"), servedId, held)], origin, ct));
         if (written.Count == 0)
             return null;
         await ReportWrittenAsync([typeof(TreatmentFood)]);
@@ -350,7 +350,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                                 .SetProperty(line => line.SysUpdatedAt, now.UtcDateTime),
                             token);
                     return await ctx.ConnectorFoodEntries
-                        .Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched && entry.MatchedCarbIntakeId == servedId)
+                        .Where(entry => entry.MatchedCarbIntakeId == servedId)
                         .ExecuteUpdateAsync(
                             s => s.SetProperty(entry => entry.MatchedCarbIntakeId, heldId)
                                 .SetProperty(entry => entry.ResolvedAt, now)

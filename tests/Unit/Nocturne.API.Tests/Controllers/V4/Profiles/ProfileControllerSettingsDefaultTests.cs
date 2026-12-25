@@ -23,6 +23,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Profiles;
 public class ProfileControllerSettingsDefaultTests
 {
     private readonly List<TherapySettings> _rows = [];
+    private bool _gone;
     private readonly ProfileController _controller;
 
     public ProfileControllerSettingsDefaultTests()
@@ -51,11 +52,13 @@ public class ProfileControllerSettingsDefaultTests
                 return Clone(row)!;
             });
         repo.Setup(r => r.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .Returns((Guid? id, CancellationToken _) =>
+            .ReturnsAsync((Guid? id, CancellationToken _) =>
             {
+                if (_gone)
+                    return false;
                 foreach (var row in _rows)
                     row.IsDefault = row.Id == id;
-                return Task.CompletedTask;
+                return true;
             });
 
         _controller = new ProfileController(
@@ -156,6 +159,21 @@ public class ProfileControllerSettingsDefaultTests
         var result = await _controller.UpdateTherapySettings(old.Id, Request("Old", isDefault: false));
 
         ((TherapySettings)result.Result.As<OkObjectResult>().Value!).IsDefault.Should().BeTrue();
+        _rows.Where(r => r.IsDefault).Should().ContainSingle().Which.Id.Should().Be(old.Id);
+    }
+
+    [Fact]
+    public async Task ARowDeletedBeforeItBecomesTheDefault_IsNotReportedAsTheDefault()
+    {
+        var old = Seed("Old", isDefault: true);
+        var target = Seed("Target", isDefault: false);
+        _gone = true;
+
+        (await _controller.UpdateTherapySettings(target.Id, Request("Target", isDefault: true)))
+            .Result.Should().BeOfType<NotFoundResult>();
+        var created = await _controller.CreateTherapySettings(Request("New", isDefault: true));
+
+        ((TherapySettings)created.Result.As<CreatedAtActionResult>().Value!).IsDefault.Should().BeFalse();
         _rows.Where(r => r.IsDefault).Should().ContainSingle().Which.Id.Should().Be(old.Id);
     }
 
