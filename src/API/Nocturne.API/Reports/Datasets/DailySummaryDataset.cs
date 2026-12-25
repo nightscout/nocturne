@@ -207,7 +207,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         var now = request.Services.GetRequiredService<TimeProvider>().GetUtcNow().ToUnixTimeMilliseconds();
         return DayConditions.Select(
             filter.ToCondition(), firstDay, starts, zone,
-            [.. glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl)).OrderBy(g => g.Mills)],
+            [.. glucose.Select(GlucoseSample.Of).OrderBy(g => g.Mills)],
             carbs.Select(c => new CarbEvent(c.Mills, c.Carbs)),
             exercise,
             spans,

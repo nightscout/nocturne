@@ -1,6 +1,9 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import type { UnreadableBasalProgram } from "@nocturne/api-client";
+  import { page } from "$app/state";
+  import type { HistoryStretch, UnreadableBasalProgram } from "@nocturne/api-client";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
+  import { formatMediumDate, formatMediumDateRange } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -32,6 +35,8 @@
     unreadableBasalPrograms?: UnreadableBasalProgram[];
     /** Records not added because a record from another source uses their ID. */
     heldByAnotherSource?: number;
+    /** History a sync left out that the next scheduled syncs read. */
+    historyToCome?: HistoryStretch;
     class?: string;
   }
 
@@ -47,10 +52,25 @@
     carbsInExchanges = 0,
     unreadableBasalPrograms = [],
     heldByAnotherSource = 0,
+    historyToCome,
     class: className = "",
   }: Props = $props();
+
+  const listed = $derived(
+    canOpenReport("/reports/data-quality/rejected-uploads", reportViewer(page.data))
+  );
 </script>
 
+{#if historyToCome?.to}
+  <p class={className}>
+    {#if historyToCome.from}
+      In the next syncs, Nocturne gets the records from this time:
+      {formatMediumDateRange(new Date(historyToCome.from), new Date(historyToCome.to))}.
+    {:else}
+      In the next syncs, Nocturne gets the records from before {formatMediumDate(historyToCome.to)}.
+    {/if}
+  </p>
+{/if}
 {#if deleted > 0}
   <p class={className}>
     {plural(deleted, [
@@ -134,7 +154,11 @@
     ])}
   </p>
 {/if}
-{#if refused > 0}
+{#if refused > 0 && !listed}
+  <p class={className}>
+    {plural(refused, ["# record could not be stored.", "# records could not be stored."])}
+  </p>
+{:else if refused > 0}
   <p class={className}>
     {plural(refused, [
       "# record could not be stored. It is listed under",

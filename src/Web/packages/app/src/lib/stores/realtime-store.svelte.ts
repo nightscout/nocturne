@@ -4,7 +4,7 @@ import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
 import { serverTime } from "./server-clock.svelte";
-import { readingKey, type FirstReading } from "./first-reading";
+import { readingKey, type FirstReading, type HeldReading } from "./first-reading";
 import {
   GlucoseList,
   RecordList,
@@ -157,7 +157,8 @@ export type ListRead = "loaded" | "failed" | "refused";
 /**
  * The reads a page can draw an empty state from. `trackers` is the definitions and the running
  * instances, which are read and drawn together. `glucose` is the readings, which the entries array
- * holds; `therapyState` is the reservoir, link battery, their time, and the chart thresholds.
+ * holds; `therapyState` is the reservoir, link battery, their time, the sensor's own readings, and
+ * the chart thresholds.
  */
 export const READ_LISTS = [
   "notifications",
@@ -232,6 +233,15 @@ const STATUS_RECORD_TYPES: readonly string[] = [
   "pumpSnapshot",
   "stateSpan",
 ];
+
+/** What the CGM sensor last reported of itself. Each value has its own time, null when unknown. */
+export interface SensorReadings {
+  transmitterBatteryPercent: number | null;
+  transmitterBatteryMills: number | null;
+  /** The life left as the sensor counts it, not what the recorded sensor starts say. */
+  lifeLeftMinutes: number | null;
+  lifeLeftMills: number | null;
+}
 
 /** The reads the store keeps the outcome of itself. */
 type StoreRead = Exclude<ReadList, keyof StoreLists>;
@@ -397,6 +407,12 @@ export class RealtimeStore {
       this.currentReservoir = answer.state?.reservoir ?? null;
       this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
       this.pumpValuesMills = answer.state?.pumpValuesMills ?? null;
+      this.sensorReadings = {
+        transmitterBatteryPercent: answer.state?.transmitterBatteryPercent ?? null,
+        transmitterBatteryMills: answer.state?.transmitterBatteryMills ?? null,
+        lifeLeftMinutes: answer.state?.sensorLifeLeftMinutes ?? null,
+        lifeLeftMills: answer.state?.sensorLifeLeftMills ?? null,
+      };
       this.chartThresholds = answer.state?.thresholds ?? null;
       this.markLoaded("therapyState");
     };
@@ -580,6 +596,12 @@ export class RealtimeStore {
    */
   pumpValuesMills = $state<number | null>(null);
 
+  /**
+   * The sensor's last readings, held while it is silent; undefined until the therapy state's first
+   * load.
+   */
+  sensorReadings = $state.raw<SensorReadings | undefined>(undefined);
+
   /** Glucose thresholds in force now, from the current therapy state; null until its first load. */
   chartThresholds = $state.raw<ChartThresholdsDto | null>(null);
 
@@ -636,12 +658,36 @@ export class RealtimeStore {
   /** A derived of its own, so a change of an older entry gives {@link currentEntry} no new object. */
   private newestReading = $derived(this.sensorReadingsNewestFirst.at(0));
 
+  /** The newest readings as one key, which changes when one arrives among them. */
+  readonly newestReadings = $derived(
+    this.sensorReadingsNewestFirst.slice(0, RECENT_READINGS).map(readingKey).join()
+  );
+
   /**
-   * The newest reading. The store's copy of the document's reading keeps what the server said of
-   * it, since the summary can already describe a later reading the store does not hold yet.
+   * The primary CGM's reading while the server holds it as the current one, although another CGM
+   * can have a newer one. `keepSummaryFresh` writes it.
+   */
+  heldReading = $state.raw<HeldReading | null>(null);
+
+  /**
+   * {@link heldReading} as the store has it, until its time is over. The store can lack it: the
+   * CGM's newest reading can be a copy that deduplication hides.
+   */
+  private heldEntry = $derived.by((): Entry | FirstReading | undefined => {
+    const { heldReading, newestReading } = this;
+    if (!heldReading || !newestReading || serverTime(this.now) > heldReading.heldUntil)
+      return undefined;
+    const key = readingKey(heldReading);
+    return this.sensorReadingsNewestFirst.find((e) => readingKey(e) === key) ?? heldReading;
+  });
+
+  /**
+   * The newest reading, or the primary CGM's while the server holds it. The store's copy of the
+   * document's reading keeps what the server said of it, since the summary can already describe a
+   * later reading the store does not hold yet.
    */
   currentEntry = $derived.by((): (Entry & Partial<Pick<FirstReading, "served">>) | null => {
-    const newest = this.newestReading;
+    const newest = this.heldEntry ?? this.newestReading;
     if (!newest) return this.currentReadingLoaded ? null : this.firstReading;
     const { firstReading } = this;
     return firstReading && readingKey(newest) === readingKey(firstReading)

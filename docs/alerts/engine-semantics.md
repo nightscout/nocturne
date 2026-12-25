@@ -102,7 +102,7 @@ this tick):
 | `invalid_field` | a value of the wrong JSON kind, a number out of range, an enum operand that is not a string, or a `timezone` that is not exactly an IANA zone id (§4), a `glucose_count` `count` value that is negative or not whole, or a `percent` value outside 0 to 100 (the field is `count` or `percent`). A problem inside a `glucose_count` `reading`, `count` or `percent` object (an absent, invalid or unknown `operator` or `value`) is reported on that object's name |
 | `unknown_value` | an enum operand naming no member (§1.1): the composite `operator`, a comparison `operator`, `alert_state` `state`, `trend` `bucket`, `temp_basal` or `transmitter_battery` `metric`, `pump_state` `mode`, `state_span_active` `category`, a `predicted` `curve`, a `value_from` `fact`, a `glucose_extreme` `of`, or a `glucose_bucket`, `day_of_week`, `sensor_state`, `min_of` or `max_of` list member |
 | `list_empty` | a composite's `conditions`, a `glucose_bucket` `buckets`, a `day_of_week` `days` or a `sensor_state` `states` that is absent, `null` or empty, or a `predicted` `min_of` or `max_of` that is present and empty |
-| `minutes_not_positive` | a duration `<= 0` that leaves its node never true: `sustained` `minutes`, `signal_loss` `timeout_minutes`, `predicted` `within_minutes` (no prediction is at or before now) |
+| `minutes_not_positive` | a duration `<= 0` that leaves its node never true: `sustained` `minutes`, `signal_loss` `timeout_minutes`, `predicted` `within_minutes` (it looks no way ahead) |
 | `minutes_negative` | a negative bound on an elapsed time: `minutes` on `staleness`, `site_age`, `sensor_age`, `loop_stale`, `loop_enaction_stale` and `time_since_*`. Elapsed time is never negative and an absent anchor reads as infinite, so every operator would compare the same way on every tick. `tracker_age` is exempt: its elapsed time is negative before a scheduled event |
 | `invalid_time` | a `time_of_day` `from` or `to` that is not exactly `HH:mm` (`"9:00"`, `"24:00"`) |
 | `empty_window` | a `time_of_day` whose `from` equals its `to`, a window that never opens |
@@ -632,8 +632,8 @@ reading as they always have. So `or(signal_loss, threshold below 70)` stays true
 outage once the signal is lost (Kleene `or`, §2.4), and opens.
 
 `predicted` is not judged either. Its points are not facts of the reading: the host fetches
-them when it evaluates and gives each an offset from the forecast's own start, and the context
-carries no anchor for them, so the reading's age says nothing about theirs. How old a forecast
+them when it evaluates and gives each an offset from `now` (§4), so the reading's age says nothing
+about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
 its recency limit, and its own forecast (`PredictionService`) starts at the current time from the
 newest reading that measured glucose, so an error code or a reading marked invalid after it does not
@@ -759,21 +759,37 @@ state that is not ok by `sensor_state`. Then:
 A windowed leaf reports no met point (above, met by). Its truth holds since `LatestTimestamp`, as
 `threshold`'s does (`sustained`, below).
 
-**Scope class of a windowed leaf.** The scope class of a rule (`low`, `high`, `composite` or
+**Scope class.** The scope class of a rule (`low`, `high`, `composite` or
 `undirected`, which a scoped Do Not Disturb of lows or highs reads) takes a side from each leaf that
 points one way, and `threshold`'s `<` `<=` and `>` `>=` are the model. A `glucose_extreme` is a low
 for `of: min` with `<` or `<=`, and a high for `of: max` with `>` or `>=`. Every other pairing, such
 as `min` with `>` or `max` with `<`, says the window stayed in range and has no side, as `==` has
 none. A `glucose_count` takes the side of its `reading` operator, whether it tallies a `count` or a
-`percent`. A `glucose_change` has no side: a fast fall is not a low, and a mute that silenced it
-would fail unsafe. A `predicted` whose limit names `latest_glucose` asks how far the forecast moves
-from the newest reading, which can be a fall from 250 to 200. So a rule that can hold on it alone is
-`undirected`, whatever else is in it: at the root, or under an `or` beside a `threshold`. Under an
-`and` with a condition that holds only at a low or a high (any kind above with a side, except
-`rate_of_change`, and except a `glucose_count` whose tally holds at zero: no reading below 70 is no
-low), it takes the side of its operator, as a `predicted` against a number or a target
-always does. An `eventual_glucose` has no side, whatever its limit. A leaf with a side under a `not`
-makes the rule `undirected`, as for every other kind.
+`percent`, and none when its tally holds at zero (no reading below 70 is no low). A `predicted` against a number or a target takes the side of its operator.
+
+A `rate_of_change` and a `predicted` whose limit names `latest_glucose` take the side of their operator
+too, although they say how glucose moves; a `glucose_change`, an `eventual_glucose` and every other
+kind has none.
+
+A mute of one side silences only a rule that needs a level of that side. So a rule that can hold while
+glucose is at no low and no high is `undirected`, whatever else is in it: a fast fall can start at 250,
+and a signal loss says nothing about glucose, so a mute that silenced them for the "below 70" beside
+them would fail unsafe. A level is needed by a leaf above that says where glucose is and has a side
+(a `glucose_bucket` only when every bucket in it has a side), by an `and` with one child that needs one,
+by an `or` whose every child does, and by a `sustained` whose child does. A leaf with a side under a
+`not` makes the rule `undirected`, as for every other kind.
+
+**What a rule alerts on.** An `undirected` rule can still alert on a low: "below 70, or down more than
+30 in 15 minutes". Beside the class the engine lists what the rule has conditions on (`alerts_on`),
+from each leaf not under a `not`: `low` and `high` from a leaf that says where glucose is, `fall` and
+`rise` from one that says how it moves, a `trend` among them. The backend reads this, not the class:
+
+- a rule that alerts on a `low` counts as a low alert, where it warns that no alert is on for lows and
+  where it asks an urgent low for a channel off Nocturne Relay;
+- a rule that alerts on a `low` or a `fall` falls back 60 seconds after a send through the relay that
+  got no answer;
+- after a mute of lows or of highs was used, the rule's page says when that mute does not silence a
+  rule with a condition on that side.
 
 **Clear margin.** `threshold`, `rate_of_change`, `predicted`, `iob`, `cob`, `reservoir`,
 `pump_battery`, `uploader_battery`, `transmitter_battery`, `temp_basal`, `sensitivity_ratio`,
@@ -904,6 +920,18 @@ in §3 plus:
   `GlucoseBucket` are absent, and `LatestTimestamp` and `LastReadingAt` are its time. Its source still
   gives the sensor state. The mark is set when the row is stored, and neither a later sync nor an edit
   removes it.
+- **The primary CGM.** A person can name one CGM the primary (`IPrimaryCgm`). While that CGM has a
+  reading with a glucose value dated at most 12 minutes before `now` (`GlucoseConstants.StaleAfterMinutes`)
+  and no later than the clock tolerance allows, every context the backend builds reads the newest such
+  reading in place of the newest reading, even when another CGM has a newer one, and a copy
+  deduplication hides counts. The recent readings, the derived trend and the snooze's trend are then that
+  CGM's too, and `LastReadingAt` is its reading's, so a `signal_loss` of under 12 minutes measures the
+  primary. A reading of it with no value does not count: the context stays on its last value until
+  that is 12 minutes old. After that, or with no primary named and in use, the selection is the one above. The
+  selected reading can therefore move back in time, to a reading the primary sent before the other CGM's.
+  Nothing is written at the instant the primary falls silent, so the sweep evaluates the reading the
+  selection falls back to, as a reading with no recorded evaluation (§5.2).
+  The forecast Nocturne computes itself is not the primary's: it starts from the newest reading of any CGM.
 - **A newest reading with no glucose value.** It is still the newest reading: `LatestTimestamp`
   and `LatestReceivedAt` are its own, so the context is that reading's. `LatestValue`,
   `TrendRate`, `TrendBucket` and `GlucoseBucket` are absent, and `SensorState` is `no_value`, with
@@ -954,8 +982,10 @@ in §3 plus:
   does not recognise, and it replaces the older state, since the sensor has moved on from what it
   said before: the engine then sees the sensor's state absent (a `sensor_state` leaf reads unknown
   and the glucose leaves are not held), never the older state and never a state name it does not
-  know. A status that states neither field (or an empty CareLink value) writes
-  none, as it says nothing new. The host reads the state only from these reports. A newest report
+  know. A status that states neither field (or an empty CareLink value) says nothing new of the
+  state: it writes a report only for a transmitter battery or a sensor life left it states, and that
+  report names no field, so the reads of the state skip it and the older state stands. The host reads
+  the state only from these reports. A newest report
   whose state this build cannot read is no state in the same way. An entry is added only from a real
   upload. CareLink's: `NO_ERROR_MESSAGE` ok, `WARM_UP` warming up, `CALIBRATION_REQUIRED`
   calibration needed, `SENSOR_ERROR` and `CHANGE_SENSOR` error, `SENSOR_END_OF_LIFE` expired.
@@ -1004,7 +1034,11 @@ in §3 plus:
   `default` key there is not read: `default` is `predictions`, so a context can never carry two
   defaults. A host that sends only `predictions`, and every stored replay input, reads as before.
   The backend sends every curve its prediction source returns, each under its name, with the
-  offsets it has always given `default` (the `i`-th value at `(i + 1) * interval` minutes), and
+  offsets it gives `default` (the `i`-th value at `i * interval` minutes after the forecast's start,
+  counted from the minute of `now`: a point in the current minute is at `0` and counts, and an earlier
+  one is left out, so `within_minutes` looks ahead from now however old the forecast is; a forecast
+  that has ended, or that starts more than 5 minutes ahead of `now`, is absent, and so is one named
+  curve that has ended, which `min_of` and `max_of` then leave out), and
   `default` unchanged to the byte. Its device-status source, for an OpenAPS, AAPS or Trio upload,
   stores oref's `predBGs` `IOB`, `COB`, `UAM` and `ZT` curves, and its `default` is the `IOB` curve
   (or, without one, the first of `COB`, `ZT`, `UAM` uploaded), so a rule that selects `iob` there
@@ -1050,7 +1084,9 @@ in §3 plus:
   carries no targets gives no entry, whatever the store holds. The entry in force is read at the local
   time of day shifted by the activation's timeshift, in the patient's timezone, else the snapshot's,
   else the profile settings', else UTC. With no entry the bucket falls back to its clinical defaults
-  and the targets stay absent, so a bucket rule still reads while a target rule waits. When the read
+  and the targets stay absent, so a bucket rule still reads while a target rule waits. An entry whose
+  low and high are equal is a single target and gives no range: `TargetLow` and `TargetHigh` are both
+  that value, and the bucket takes 70 and 180 in its place, with the entry's other bounds. When the read
   fails, both are absent and both rules wait. Replay fills them per tick, from the profile and
   schedule in effect at the tick.
 - **`TargetRangeHoldsUntil`** (wire `target_range_holds_until`) is the first instant after `now` at
@@ -1113,7 +1149,10 @@ in §3 plus:
   descend.
 - Cold-start flags `HasEverApsCycled`, `HasEverPumpSnapshot`, `HasEverUploaderSnapshot`,
   `HasEverApsSensitivity`: distinguish "never had this data" from "data is old/absent".
-  Guarded leaves are listed in §3; a guard that is false makes its leaf unknown. Facts whose
+  Guarded leaves are listed in §3; a guard that is false makes its leaf unknown.
+  `UploaderBatteryPercent` is the newest level each device reported in the last 30 minutes, and the
+  lowest of those; with none that recent the backend sends no level and a false guard, so the leaf
+  is unknown and never reads an old level. Facts whose
   absence is naturally meaningful
   (`ActiveTempBasal`, `ActiveOverride`, `ActiveDoNotDisturb`, `ActivePumpModes`,
   state spans) have **no** flag.
@@ -1254,6 +1293,10 @@ does it at its first run at or after that instant: it reads the rule's recorded 
 (§5.3), which is no later than the instant until an evaluation past it records a later one. The
 rule's other changes (its reading going stale, a `sustained` run, a calendar edge) stay with the next
 reading, as for any rule that is not wall-clock.
+
+The backend also evaluates a rule that reads `uploader` and is not wall-clock once when the last
+recent level of an uploader lapses (§4). A phone that goes silent often takes the readings with
+it, so nothing else would start the hold that keeps an open alert open and ends it at 24 hours (§6.4).
 
 A periodic evaluation uses the context the per-reading path builds for the newest
 reading, with only `now` advanced. Its `LastReadingAt` / `LatestTimestamp` /
@@ -1526,7 +1569,7 @@ even when the root does not. Containers contribute only through their children, 
 | A body with a clear margin above `0` (§3) whose evaluation closed the excursion | At once. The next evaluation reads the plain limit, and can answer false where this one read true: an auto-resolve that closes an excursion the body held by its margin leaves a rule whose next evaluation, read closed, finds the body false and re-arms. An opening adds nothing: the next evaluation reads the root at least as true (§3), so it continues. A margin changes nothing else: a value leaf contributes no instant with or without one, and the open flag moves only on a tracker transition. |
 | Tracker held, its bound not yet reported | `HeldSince + HOLD_BOUND` (§6.4), measured as §5.4 measures an anchor, or, once that has passed, at once. With every fact frozen the root stays unknown, so the hold goes on to its bound. |
 | A repeat pending (§6.5.7): the rule has `renotify` and the excursion is active, unacknowledged, unsnoozed and not silent, with its clock running | `renotify_from + interval_minutes`, where the next interval repeat is due, or, once that has passed, at once. |
-| Every other kind | Nothing: with the facts frozen it cannot move. `predicted` offsets are relative to the forecast's start, not to `now` (§3). |
+| Every other kind | Nothing: with the facts frozen it cannot move. `predicted` offsets are given in the context (§4). |
 
 A leaf unknown because its anchor is more than 5 minutes ahead of `now` contributes
 `anchor - 5 minutes`, where it becomes known (§5.4); a `sustained` timer and a hysteresis start
@@ -1555,7 +1598,7 @@ does not report it.
 
 The backend's sweep waits for it only for a wall-clock rule every fact of which (§5.2) has an
 announcing write for every write that moves it and does not move with the clock: `glucose`,
-`aps`, `uploader`, `transmitter`, `sensor_state`, `aps_determination`, `device_ages` and
+`aps`, `transmitter`, `sensor_state`, `aps_determination`, `device_ages` and
 `glucose_series` (`ContextFactWrites.SweepMayWaitFor`). `aps_determination` moves with an APS snapshot write, which
 announces itself; it goes stale at an instant the engine reports as a next change, so it does not
 move with the clock. `device_ages` moves with a device event written, deleted or restored, and with
@@ -1573,9 +1616,9 @@ waiting until its recorded next change or the next reading, whichever comes firs
 
 Every other wall-clock rule keeps the 30 s cadence:
 
-- `insulin`, `carbs`, `pump`, `predictions` and `time_zone` move with the clock whatever
+- `insulin`, `carbs`, `pump`, `predictions`, `uploader` and `time_zone` move with the clock whatever
   announces: insulin and carbs on board decay, the reservoir estimate depletes by the basal
-  delivered, a forecast ages, and the calendar follows the tenant's local time. A profile
+  delivered, a forecast ages, an uploader's battery level stops being recent (§4), and the calendar follows the tenant's local time. A profile
   activation, a therapy settings write and a change of the patient's timezone (a patient record save
   that leaves it as it was announces nothing) each announce a move of `time_zone`.
 - `target_range` is moved by a target-range schedule, a profile activation, a therapy settings
@@ -2492,12 +2535,22 @@ send the alert; otherwise the next evaluation decides again. Ending one also
 marks its event on the timeline ended, records the re-notification and holds the opening owed as a
 release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
 that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one.
-Ending deletes the mutes that are more than 30 minutes old; a later one was made inside the gap and
+Ending deletes the mutes given more than 30 minutes ago; a later one was given inside the gap and
 stands. Known limit: with a mute that stands, the next gap is measured from that mute, not from the reading
 that ended this one, so one of 30 minutes or less can send the alert to the others again. Such an alert was never acknowledged for everyone, so the
 host keeps its count and its level, and sends it at that level. The readings it sends as `arrivals` are
 those stored up to a minute before the one it judges. An acknowledgement the host made itself as it sent an
 `info` alert is nobody's, and is not sent.
+
+An answer can reach the backend after the person gave it, with that time as its `givenAt`. When a gap ended an
+acknowledgement or a mute of the excursion after that time, sent again or not (a snooze, a silence), the
+answer is from before the gap and does not apply: an acknowledge-all leaves the excursion open, and an
+acknowledgement or mute of that one alert changes nothing and says so (`sent_again`). An interval repeat, a
+snooze lapse and a release end no answer, so they do not count. An answer that arrives just before the
+reading that ends the gap is as old as its `givenAt` too: a mute always, and an acknowledgement while there is a
+`watched_until` to measure the gap from. An answer is judged and written while it holds the excursion's row, so an
+end lands wholly before or after it. Known limit: when nobody had answered the alert before the gap, nothing
+measured it, so a late first answer applies.
 
 ---
 
@@ -2662,6 +2715,10 @@ it:
 - A **reading** tick at each canonical reading where live evaluated it (below), and one at the
   window's start, which stands for the evaluation of the last reading before the window. Every
   rule is evaluated there, as live evaluates every rule per reading (§5.2).
+- With a primary CGM (§4), a **reading** tick also at each reading of it that the canonical read hides, and one
+  a millisecond after its newest reading with a value has turned 12 minutes old, when another reading is
+  newer: live evaluates the one it falls back to at the next sweep. Replay selects by the CGM that is the
+  primary now, as it replays the rules of now.
 - A **sample** tick in a gap between readings, every 5 minutes after the last tick until the next
   reading. It is a sweep: each rule's elapsed hysteresis window closes (§6.1), then the rules the
   live sweep evaluates (wall-clock, §5.1) and the rules that read a fact other than `glucose`,

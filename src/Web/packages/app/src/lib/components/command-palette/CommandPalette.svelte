@@ -23,6 +23,7 @@
     type CommandPaletteItem,
     type CommandPaletteGroup,
   } from "./command-palette-items.svelte.js";
+  import { reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import {
     pinnedItemIds,
     recentItemIds,
@@ -70,10 +71,7 @@
   const visibleItems = $derived(
     paletteItemsFor(
       tenantless,
-      {
-        grantedScopes: page.data.effectivePermissions ?? [],
-        anonymous: !page.data.user,
-      },
+      reportViewer(page.data),
       paletteKeywordWords(),
       paletteStatValues(realtimeStore, statusPills(realtimeStore, realtimeStore.nowMinute))
     ).filter(
