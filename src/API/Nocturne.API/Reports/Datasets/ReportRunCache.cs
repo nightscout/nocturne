@@ -246,7 +246,7 @@ internal sealed class ReportRunCache
     /// The insulin delivery figures over the request's range, as <c>GET /api/v4/statistics/insulin-delivery-stats</c>
     /// computes them from the records of <see cref="InsulinAsync"/>, or null when no insulin or carb record is in it.
     /// With <see cref="Scope.TherapyRead"/> the profile's basal schedule counts for the time a pump reported nothing
-    /// (<see cref="InsulinDeliveryReader.DeliverAsync"/>); without it the schedule is not read and
+    /// (<see cref="InsulinDeliveryReader.DeliverTotalAsync"/>); without it the schedule is not read and
     /// the basal is the recorded delivery, which <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/> says. Computed
     /// once per range.
     /// </summary>
@@ -263,11 +263,11 @@ internal sealed class ReportRunCache
         {
             var reader = request.Services.GetRequiredService<InsulinDeliveryReader>();
             var (from, to) = (request.From.UtcDateTime, request.To.UtcDateTime);
-            var schedule = request.HasScope(Scope.TherapyRead)
-                ? BasalScheduleAccess.From(async ct => await BasalScheduleAsync(request, ct))
-                : BasalScheduleAccess.NotReadable;
-            var basal = await reader.DeliverAsync(records.Insulin.Basal, from, to, schedule, cancellationToken);
-            figures = reader.Calculate(records, basal, from, to);
+            var schedule = reader.ScheduleFrom(
+                async ct => await BasalScheduleAsync(request, ct), readable: request.HasScope(Scope.TherapyRead));
+            var (basal, recorded) = await reader.DeliverTotalAsync(records, from, to, schedule, cancellationToken);
+            if (recorded)
+                figures = reader.Calculate(records, basal, from, to);
         }
         _insulinFigures[key] = figures;
         return figures;

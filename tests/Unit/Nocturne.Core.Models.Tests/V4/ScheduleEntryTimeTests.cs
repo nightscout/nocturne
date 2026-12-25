@@ -96,6 +96,28 @@ public class ScheduleEntryTimeTests
     }
 
     [Fact]
+    public void DayFromMidnight_StartsAtMidnight_AndReadsAsTheEntriesDo()
+    {
+        ScheduleEntry[] entries = [At(79200, 5), At(21600, 1), At(21600, 2), At(86400, 9), At(43230, 3)];
+
+        var day = ScheduleEntryTime.DayFromMidnight(entries);
+
+        day.Select(e => (e.Time, e.TimeAsSeconds, e.Value))
+            .Should().Equal(("00:00", 0, 1), ("06:00", 21600, 2), ("12:00:30", 43230, 3), ("22:00", 79200, 5));
+        for (var second = 0; second < 86400; second += 30)
+            EntryAt(day, second)!.Value.Should().Be(EntryAt(entries, second)!.Value);
+        entries[0].Value.Should().Be(5);
+        entries[1].TimeAsSeconds.Should().Be(21600, "the entries read are not changed");
+    }
+
+    [Fact]
+    public void DayFromMidnight_KeepsAMidnightEntryOnce_AndIsEmptyWithoutEntries()
+    {
+        ScheduleEntryTime.DayFromMidnight([At(0, 1), At(0, 2)]).Should().ContainSingle().Which.Value.Should().Be(2);
+        ScheduleEntryTime.DayFromMidnight(Array.Empty<ScheduleEntry>()).Should().BeEmpty();
+    }
+
+    [Fact]
     public void ValueTypeEntries_AreResolved()
     {
         var entries = new[] { (Seconds: 43200, Value: 3.0), (Seconds: 0, Value: 1.0) };

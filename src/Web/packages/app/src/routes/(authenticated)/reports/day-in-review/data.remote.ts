@@ -7,6 +7,7 @@ import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { getAll as getApsSnapshots } from "#lib/api/generated/apsSnapshots.generated.remote.js";
 import { getInsulinDeliveryStatistics } from "#lib/api/generated/statistics.generated.remote.js";
+import { readable } from "#lib/server/patient-timezone.js";
 import { getPatientTimeZone } from "#lib/api/report-range.js";
 import { invalidDate } from "#lib/api/remote-messages.svelte.js";
 import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
@@ -40,7 +41,9 @@ export const getDayInReviewData = query(
         apiClient.sensorGlucose.getAll(dayStart, dayEnd, 10000),
         apiClient.bolus.getAll(dayStart, dayEnd, 1000),
         apiClient.carbIntake.getAll(dayStart, dayEnd, 1000),
-        getApsSnapshots({ from: dayStart, to: dayEnd, limit: 1000, sort: "timestamp_asc" }),
+        readable(() =>
+          getApsSnapshots({ from: dayStart, to: dayEnd, limit: 1000, sort: "timestamp_asc" })
+        ),
         getInsulinDeliveryStatistics({
           startDate: dayStart,
           endDate: dayEnd,
@@ -51,7 +54,7 @@ export const getDayInReviewData = query(
     const entries = entriesResponse.data ?? [];
     const boluses = bolusResponse.data ?? [];
     const carbIntakes = carbResponse.data ?? [];
-    const apsSnapshots = apsResponse.data ?? [];
+    const apsSnapshots = apsResponse?.data ?? [];
 
     // Calculate analysis from the backend - this includes treatmentSummary
     const analysis =

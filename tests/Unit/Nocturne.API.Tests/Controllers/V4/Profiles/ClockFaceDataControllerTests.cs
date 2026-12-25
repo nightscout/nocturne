@@ -115,25 +115,60 @@ public class ClockFaceDataControllerTests
         reader.Verify(r => r.ClampMemberHistory(), Times.Once());
     }
 
-    public static TheoryData<string, string[], string[]?> OwnersWhoMayNotGiveTheChart => new()
+    public static TheoryData<string, string[], string[]> OwnersWhoMayNotGiveTheTreatments => new()
     {
         { "an owner whose treatments access is gone", [Scope.GlucoseRead], [Scope.GlucoseRead] },
         { "an owner who reads treatments only through a team", [Scope.GlucoseRead, Scope.TreatmentsRead], [Scope.GlucoseRead] },
-        { "an owner who reads everything only through a team", [Scope.GlucoseRead, Scope.TreatmentsRead], null },
     };
 
     [Theory]
-    [MemberData(nameof(OwnersWhoMayNotGiveTheChart))]
-    public async Task AChartDrawingTreatments_IsNotRead_WhenTheOwnerMayNotGiveThem(string _, string[] sum, string[]? direct)
+    [MemberData(nameof(OwnersWhoMayNotGiveTheTreatments))]
+    public async Task AChartDrawingTreatments_KeepsOnlyItsGlucose_WhenTheOwnerMayNotGiveThem(string _, string[] sum, string[] direct)
+    {
+        ServeACompleteChart();
+        var id = FaceOf(_owner.ToString(), new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = true } });
+        OwnerIs(Access(false, sum), Access(false, direct));
+
+        ShouldHoldOnlyGlucose(await Controller().GetClockFaceChart(id));
+    }
+
+    [Fact]
+    public async Task AChart_IsNotRead_WhenTheOwnerReadsEverythingOnlyThroughATeam()
     {
         var id = FaceOf(_owner.ToString(), new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = true } });
-        OwnerIs(Access(false, sum), direct is null ? null : Access(false, direct));
+        OwnerIs(Access(false, Scope.GlucoseRead, Scope.TreatmentsRead), null);
 
         var result = await Controller().GetClockFaceChart(id);
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart.Should().BeNull();
         _charts.VerifyNoOtherCalls();
+    }
+
+    /// <summary>A chart that holds a record of every category a face can ask for.</summary>
+    private void ServeACompleteChart() =>
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new DashboardChartData
+            {
+                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120 }],
+                BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2 }],
+                CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 30 }],
+                IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 2 }],
+                DeviceEventMarkers = [new DeviceEventMarkerDto { Time = 1 }],
+                TrackerMarkers = [new TrackerMarkerDto { Time = 1 }],
+            });
+
+    private static void ShouldHoldOnlyGlucose(ActionResult<ClockFaceChart> result)
+    {
+        var chart = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart!;
+        chart.GlucoseData.Should().ContainSingle();
+        chart.BolusMarkers.Should().BeEmpty();
+        chart.CarbMarkers.Should().BeEmpty();
+        chart.IobSeries.Should().BeEmpty();
+        chart.DeviceEventMarkers.Should().BeEmpty();
+        chart.TrackerMarkers.Should().BeEmpty();
     }
 
     [Fact]
@@ -203,12 +238,22 @@ public class ClockFaceDataControllerTests
         data.Trackers.Should().BeEmpty();
     }
 
-    [Theory]
-    [MemberData(nameof(EditorsWhoReadPartsOnlyThroughATeam))]
-    public async Task ThePreviewChart_LeavesOutWhatTheEditorReadsOnlyThroughATeam(string _, string[]? direct)
+    [Fact]
+    public async Task ThePreviewChart_LeavesOutWhatTheEditorReadsOnlyThroughATeam()
+    {
+        ServeACompleteChart();
+        var controller = Controller();
+        Editor(controller, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.SharingManage], [Scope.GlucoseRead, Scope.SharingManage]);
+
+        ShouldHoldOnlyGlucose(await controller.PreviewClockFaceChart(
+            Layout(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = true } })));
+    }
+
+    [Fact]
+    public async Task ThePreviewChart_IsNotRead_WhenTheEditorReadsEverythingOnlyThroughATeam()
     {
         var controller = Controller();
-        Editor(controller, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.SharingManage], direct);
+        Editor(controller, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.SharingManage], null);
 
         var result = await controller.PreviewClockFaceChart(
             Layout(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = true } }));
@@ -235,6 +280,7 @@ public class ClockFaceDataControllerTests
     [Fact]
     public async Task ACallerWithNoAccount_PreviewsNoTrackers()
     {
+        ServeACompleteChart();
         string[] scopes = [Scope.GlucoseRead, Scope.AlertsRead, Scope.SharingManage];
         var controller = Controller();
         Editor(controller, scopes, scopes, authenticated: false);
@@ -245,10 +291,8 @@ public class ClockFaceDataControllerTests
 
         data.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ClockFaceData>().Which.Trackers.Should().BeEmpty();
-        chart.Result.Should().BeOfType<OkObjectResult>()
-            .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart.Should().BeNull();
+        ShouldHoldOnlyGlucose(chart);
         _trackers.VerifyNoOtherCalls();
-        _charts.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -274,6 +318,7 @@ public class ClockFaceDataControllerTests
     [Fact]
     public async Task TheEditorsPreviewChart_IsReadAsTheEditorMayReadIt()
     {
+        ServeACompleteChart();
         var controller = Controller();
         controller.HttpContext.SetGrantedScopes(new HashSet<string> { Scope.GlucoseRead, Scope.SharingManage });
         var layout = new ClockFaceConfig
@@ -283,9 +328,7 @@ public class ClockFaceDataControllerTests
 
         var result = await controller.PreviewClockFaceChart(layout);
 
-        result.Result.Should().BeOfType<OkObjectResult>()
-            .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart.Should().BeNull();
-        _charts.VerifyNoOtherCalls();
+        ShouldHoldOnlyGlucose(result);
     }
 
     [Fact]

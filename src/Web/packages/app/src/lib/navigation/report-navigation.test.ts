@@ -14,6 +14,7 @@ import {
   visibleReportSubRoutes,
   type ReportViewer,
   withEnglishWords,
+  withheldFromShare,
 } from "./report-navigation.svelte";
 
 /** Seed-role grants, as `MemberScopeMiddleware` resolves them. */
@@ -85,7 +86,7 @@ describe("visibleReportCategories", () => {
       anonymous: true,
     });
 
-    expect(visible).toEqual(["/reports/year-overview", "/reports/readings"]);
+    expect(visible).toEqual(["/reports/readings"]);
   });
 
   it("still withholds member-only reports from a share holding their scopes", () => {
@@ -221,7 +222,19 @@ describe("reportViewer", () => {
   it("reads the viewer from the page's data", () => {
     expect(
       reportViewer({ effectivePermissions: VIEWER, limitTo24Hours: true, user: { name: "Anna" } })
-    ).toEqual({ grantedScopes: VIEWER, anonymous: false, limitTo24Hours: true });
+    ).toEqual({ grantedScopes: VIEWER, anonymous: false, limitTo24Hours: true, share: false });
+  });
+
+  it("opens no page to a shared link that is only about data the link lacks", () => {
+    const opens = (href: string, effectivePermissions: string[], isShareHost: boolean) =>
+      canOpenReport(href, reportViewer({ effectivePermissions, isShareHost }));
+
+    expect(opens("/reports/basal-analysis", ["reports.read"], true)).toBe(false);
+    expect(opens("/reports/basal-analysis", ["reports.read"], false)).toBe(true);
+    expect(opens("/reports/data-quality/cgm-comparison", ["reports.read"], true)).toBe(false);
+    expect(
+      opens("/reports/data-quality/cgm-comparison", ["glucose.read", "reports.read"], true)
+    ).toBe(true);
   });
 
   it("takes a page with no person and no grant for an anonymous viewer who holds nothing", () => {
@@ -409,5 +422,74 @@ describe("reportDescription", () => {
 
   it("has none for a path that is not a report", () => {
     expect(reportDescription("/reports/unknown")).toBeUndefined();
+  });
+});
+
+describe("withheldFromShare", () => {
+  const of = (page: string, ...shared: string[]) =>
+    withheldFromShare(`/reports/${page}`, [...shared, "reports.read"]);
+
+  it("leaves a report whole that the share holds every category of", () => {
+    for (const href of everyHref) {
+      expect(withheldFromShare(href, OWNER)).toEqual({
+        scopes: [],
+        whole: false,
+      });
+    }
+  });
+
+  it.each([
+    ["glucose-distribution", ["treatments.read"], ["glucose.read"]],
+    ["hourly-stats", [], ["glucose.read"]],
+    ["insulin-delivery", ["glucose.read"], ["treatments.read"]],
+    ["basal-analysis", ["glucose.read"], ["treatments.read"]],
+    ["site-change-impact", ["devices.read"], ["glucose.read"]],
+    ["comparison", ["treatments.read"], ["glucose.read"]],
+    ["comparison", [], ["glucose.read", "treatments.read"]],
+    ["year-overview", [], ["glucose.read", "treatments.read"]],
+    ["battery", ["glucose.read"], ["devices.read"]],
+    ["sleep", ["sleep.read"], ["glucose.read"]],
+    ["data-quality/sensor-integrity", ["treatments.read"], ["glucose.read"]],
+  ])("withholds all of %s from a share of %j", (report, shared, scopes) => {
+    expect(of(report, ...shared)).toEqual({ scopes, whole: true });
+  });
+
+  it.each([
+    ["comparison", ["glucose.read"], ["treatments.read"]],
+    ["year-overview", ["glucose.read"], ["treatments.read"]],
+    ["year-overview", ["treatments.read"], ["glucose.read"]],
+  ])("names the part of %s that a share of %j does not hold", (report, shared, scopes) => {
+    expect(of(report, ...shared)).toEqual({ scopes, whole: false });
+  });
+
+  it("says nothing of a page that is no report", () => {
+    expect(withheldFromShare("/reports", ["food.read"])).toEqual({
+      scopes: [],
+      whole: false,
+    });
+  });
+
+  it("leaves out nothing when the viewer's permissions could not be read", () => {
+    expect(withheldFromShare("/reports/hourly-stats", [])).toEqual({ scopes: [], whole: false });
+  });
+
+  it("offers a share no report that is only about data it lacks, and a member every one", () => {
+    const grantedScopes = ["glucose.read", "reports.read"];
+    const shared = hrefs({ grantedScopes, anonymous: true, share: true });
+    expect(shared).toContain("/reports/hourly-stats");
+    expect(shared).toContain("/reports/comparison");
+    expect(shared).not.toContain("/reports/insulin-delivery");
+    expect(shared).not.toContain("/reports/basal-analysis");
+    expect(hrefs({ grantedScopes, anonymous: false })).toContain("/reports/insulin-delivery");
+  });
+
+  it("knows the categories of every report offered to a share", () => {
+    const offered = visibleReportCategories({ grantedScopes: OWNER, anonymous: true })
+      .flatMap((c) => c.reports)
+      .filter((r) => r.status === "available");
+    // The treatment log marks each list by itself.
+    expect(offered.filter((r) => !r.needs && !r.uses).map((r) => r.href)).toEqual([
+      "/reports/treatments",
+    ]);
   });
 });

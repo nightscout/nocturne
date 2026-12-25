@@ -1,3 +1,4 @@
+using System.Net;
 using FluentAssertions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
@@ -46,6 +47,19 @@ public class LiveLinkTests
 
         await link.ReadLoopPageAsync(Card, NoAnswer);
 
+        link.LoopPageOf(Card).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_refused_request_forgets_the_page_and_tells_the_card()
+    {
+        await using var h = Started();
+        var link = h.Live.Link!;
+        await link.ReadLoopPageAsync(Card, () => Page(1.5));
+
+        var read = () => link.ReadLoopPageAsync(Card, () => throw new HttpRequestException(null, null, HttpStatusCode.Forbidden));
+
+        await read.Should().ThrowAsync<HttpRequestException>();
         link.LoopPageOf(Card).Should().BeNull();
     }
 

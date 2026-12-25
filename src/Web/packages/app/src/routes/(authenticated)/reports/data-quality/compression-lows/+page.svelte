@@ -34,7 +34,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, NotAvailable } from "#lib/components/shared/index.js";
   import { bgLabel, formatShortDate, time, bgText } from "#lib/utils/formatting.js";
   import {
     CompressionLowBatchAction,
@@ -342,35 +342,40 @@
           {/if}
         </div>
       </div>
-      <div class="flex shrink-0 items-center gap-2 print:hidden">
-        <span class="text-sm text-muted-foreground">Status:</span>
-        <Select
-          type="single"
-          value={statusFilter}
-          onValueChange={(value) => {
-            statusFilter = value;
-            activeSuggestion = null;
-            selectedSuggestions = new Set();
-            suggestionDetail = null;
-            lastClickedIndex = -1;
-          }}
-        >
-          <SelectTrigger class="w-32">
-            {statusFilter === "all"
-              ? "All"
-              : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="accepted">Accepted</SelectItem>
-            <SelectItem value="dismissed">Dismissed</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      {#if !page.data.isShareHost}
+        <div class="flex shrink-0 items-center gap-2 print:hidden">
+          <span class="text-sm text-muted-foreground">Status:</span>
+          <Select
+            type="single"
+            value={statusFilter}
+            onValueChange={(value) => {
+              statusFilter = value;
+              activeSuggestion = null;
+              selectedSuggestions = new Set();
+              suggestionDetail = null;
+              lastClickedIndex = -1;
+            }}
+          >
+            <SelectTrigger class="w-32">
+              {statusFilter === "all"
+                ? "All"
+                : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="accepted">Accepted</SelectItem>
+              <SelectItem value="dismissed">Dismissed</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      {/if}
     </div>
 
-    {#if suggestions.length === 0}
+    {#if page.data.isShareHost}
+      <!-- No share reads the suggestions, so an empty list says nothing. -->
+      <NotAvailable />
+    {:else if suggestions.length === 0}
       <EmptyState
         art="report-pages"
         variant="card"

@@ -30,6 +30,7 @@
         totalBolusUnits: day.totalBolusUnits ?? null,
         totalBasalUnits: day.totalBasalUnits ?? null,
         basalScheduleMissingHours: day.basalScheduleMissingHours ?? 0,
+        basalScheduleWithheldHours: day.basalScheduleWithheldHours ?? 0,
         totalDailyDose: day.totalDailyDose ?? null,
         totalCarbs: day.totalCarbs ?? null,
         timeInRangePercent: day.timeInRangePercent ?? null,

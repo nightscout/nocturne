@@ -14,6 +14,7 @@
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
   import { TrackerCategory } from "#lib/api/index.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto, PunchCardDay } from "#lib/api/index.js";
+  import { dayTreatments, notAvailableText } from "#lib/utils/access-text.svelte.js";
 
   /** A calendar grid slot: a day with data, a numbered day without, or padding. */
   type CalendarSlot = PunchCardDay | null | { empty: true; dayNumber?: number };
@@ -44,6 +45,7 @@
     units,
     unitLabel,
     glucoseCeiling,
+    treatmentsWithheld = false,
     handleDayClick,
     getDefinition,
     getTrackerLevel,
@@ -63,6 +65,8 @@
     unitLabel: string;
     /** The glucose ceiling every cell of the month's glucose view shares. */
     glucoseCeiling?: number | null;
+    /** The viewer's access leaves out the insulin and carbs. */
+    treatmentsWithheld?: boolean;
     handleDayClick: (day: PunchCardDay) => void;
     getDefinition: (
       instance: TrackerInstanceDto,
@@ -117,10 +121,12 @@
       inRangePercent: day.inRangePercent ?? 0,
       highPercent: day.highPercent ?? 0,
       veryHighPercent: day.veryHighPercent ?? 0,
-      totalCarbs: day.totalCarbs ?? 0,
-      totalBolus: day.totalBolus ?? 0,
-      totalBasal: day.totalBasal ?? 0,
+      totalCarbs: day.totalCarbs,
+      totalInsulin: day.totalInsulin,
+      totalBolus: day.totalBolus,
+      totalBasal: day.totalBasal,
       basalScheduleMissingHours: day.basalScheduleMissingHours,
+      basalScheduleWithheldHours: day.basalScheduleWithheldHours,
       averageGlucose: day.averageGlucose ?? 0,
       outsideSensorRange: day.outsideSensorRange,
       entries: sparklineEntries(day.entries),
@@ -307,19 +313,32 @@
             <span class="font-medium">{onePlacePercent(stats.veryLowPercent)}</span>
           </div>
           <div class="border-t pt-1.5 mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-            <span class="text-muted-foreground">Carbs:</span>
-            <span class="font-medium">{stats.totalCarbs.toFixed(0)}g</span>
-            <span class="text-muted-foreground">Bolus:</span>
-            <span class="font-medium">{stats.totalBolus.toFixed(1)}U</span>
-            <span class="text-muted-foreground">Basal:</span>
-            <span class="font-medium">{stats.totalBasal.toFixed(1)}U</span>
+            {#if treatmentsWithheld}
+              <span class="col-span-2 text-muted-foreground">
+                {notAvailableText(dayTreatments())}
+              </span>
+            {:else if stats.totalInsulin == null}
+              <span class="col-span-2 text-muted-foreground">
+                No insulin and no carbs were recorded on this day.
+              </span>
+            {:else}
+              <span class="text-muted-foreground">Carbs:</span>
+              <span class="font-medium">{(stats.totalCarbs ?? 0).toFixed(0)}g</span>
+              <span class="text-muted-foreground">Bolus:</span>
+              <span class="font-medium">{(stats.totalBolus ?? 0).toFixed(1)}U</span>
+              <span class="text-muted-foreground">Basal:</span>
+              <span class="font-medium">{(stats.totalBasal ?? 0).toFixed(1)}U</span>
+            {/if}
             <span class="text-muted-foreground">Avg glucose:</span>
             <span class="font-medium">
               {bgText(stats.averageGlucose, units)}
               {unitLabel}
             </span>
           </div>
-          <BasalScheduleNote hours={stats.basalScheduleMissingHours} />
+          <BasalScheduleNote
+            hours={stats.basalScheduleMissingHours}
+            withheldHours={stats.basalScheduleWithheldHours}
+          />
           <SensorRangeNote share={stats.outsideSensorRange} />
           <div class="text-xs text-muted-foreground italic pt-1">
             Select to view full day report

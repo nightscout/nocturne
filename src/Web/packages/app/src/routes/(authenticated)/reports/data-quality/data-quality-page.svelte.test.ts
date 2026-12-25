@@ -81,10 +81,20 @@ describe("data quality page", () => {
   });
 
   it("lists only what a share can open", async () => {
-    pageState.data = { user: null, effectivePermissions: ["glucose.read", "reports.read"] };
+    pageState.data = {
+      user: null,
+      isShareHost: true,
+      effectivePermissions: ["glucose.read", "reports.read"],
+    };
 
     await render(DataQualityPage, {});
 
     expect(await listed()).toEqual(["compression-lows", "sensor-integrity", "cgm-comparison"]);
+    await expect
+      .element(page.getByRole("link", { name: "Compression lows" }))
+      .toMatchTextContent(/Not available with your access/);
+    await expect
+      .element(page.getByText(/Pending review|0 events|Run detection/))
+      .not.toBeInTheDocument();
   });
 });

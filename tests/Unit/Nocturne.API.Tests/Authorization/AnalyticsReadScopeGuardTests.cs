@@ -252,6 +252,18 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     [Fact]
+    public void ChartData_NamesTheCategoriesItLeavesOut()
+    {
+        List<string> Withheld(params string[] scopes) =>
+            ChartDataReadScopeGuard.Redact(new DashboardChartData(), Granted(scopes)).WithheldCategories;
+
+        Withheld(Scope.FullAccess).Should().BeEmpty();
+        Withheld().Should().Equal(ChartDataReadScopeGuard.AdmissionScopes);
+        Withheld(Scope.GlucoseReadWrite, Scope.DevicesRead).Should().Equal(
+            Scope.TreatmentsRead, Scope.TherapyRead, Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead, Scope.FoodRead);
+    }
+
+    [Fact]
     public void ChartData_NoScopes_EmptiesEveryCategory()
     {
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted());
@@ -358,6 +370,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<DashboardChartData>().Subject;
+        data.WithheldCategories.Should().Contain(Scope.TreatmentsRead);
         data.GlucoseData.Should().HaveCount(1);
         data.IobSeries.Should().BeEmpty();
         data.HeartRateSeries.Should().BeEmpty();
@@ -1466,7 +1479,7 @@ public partial class AnalyticsReadScopeGuardTests
                 period.HasSufficientData = false;
                 period.EntryCount = 0;
             }
-            if (glucose || treatments)
+            if (treatments)
             {
                 period.TreatmentSummary = null;
                 period.InsulinDelivery = null;
@@ -1477,7 +1490,12 @@ public partial class AnalyticsReadScopeGuardTests
 
         return new MultiPeriodStatistics
         {
-            LastDay = Period(1), Last3Days = Period(3), LastWeek = Period(7), Last14Days = Period(14), LastMonth = Period(30), Last90Days = Period(90),
+            LastDay = Period(1),
+            Last3Days = Period(3),
+            LastWeek = Period(7),
+            Last14Days = Period(14),
+            LastMonth = Period(30),
+            Last90Days = Period(90),
         };
     }
 
@@ -1485,7 +1503,7 @@ public partial class AnalyticsReadScopeGuardTests
     [InlineData(new[] { Scope.GlucoseRead }, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.GlucoseRead, Scope.ReportsRead }, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.ReportsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
-    [InlineData(new[] { Scope.ReportsRead, Scope.TreatmentsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
+    [InlineData(new[] { Scope.ReportsRead, Scope.TreatmentsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.ReportsRead, Scope.DevicesRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments })]
     [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, new[] { StatisticsPart.SensorWarmups })]
     public void MultiPeriod_ASharesPeriods_NameTheCategoriesItDoesNotShow(string[] scopes, StatisticsPart[] withheld)

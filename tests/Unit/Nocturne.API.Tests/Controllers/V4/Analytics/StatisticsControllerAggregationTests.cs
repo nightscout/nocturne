@@ -96,8 +96,8 @@ public partial class StatisticsControllerTests
             .Value.Should().BeOfType<MultiPeriodStatistics>().Subject.LastDay!;
         day.HasSufficientData.Should().BeFalse();
         day.Analytics.Should().BeNull();
-        day.TreatmentSummary.Should().BeNull();
-        day.InsulinDelivery.Should().BeNull();
+        day.TreatmentSummary!.Totals.Food.Carbs.Should().Be(20, "carbs do not depend on the sensor");
+        day.InsulinDelivery!.TotalCarbs.Should().Be(20);
         day.Gmi.Should().BeNull();
         day.Reliability.Should().BeNull();
         day.EntryCount.Should().Be(9);
@@ -120,7 +120,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetPunchCardData_ReportsAnEmptyDayAsZeroesAndLeavesAMonthWithNoReadingsWithoutSummary()
+    public async Task GetPunchCardData_GivesAnEmptyDayNoTotalAndLeavesAMonthWithNoReadingsWithoutSummary()
     {
         SetupEmptyTreatments();
         SetupPunchCardGlucose(
@@ -137,7 +137,7 @@ public partial class StatisticsControllerTests
         empty.InRangeCount.Should().Be(0);
         empty.InRangePercent.Should().Be(0);
         empty.AverageGlucose.Should().Be(0);
-        empty.TotalInsulin.Should().Be(0);
+        (empty.TotalInsulin, empty.TotalBasal, empty.TotalCarbs).Should().Be((null, null, null));
         empty.Entries.Should().BeEmpty();
         month.Summary!.DayCount.Should().Be(1);
         month.Summary.TotalReadings.Should().Be(2);
@@ -153,7 +153,9 @@ public partial class StatisticsControllerTests
         SetupGlucose([]);
         MockStateSpans.Hold(_stateSpanRepoMock, new StateSpan
         {
-            Category = StateSpanCategory.DataExclusion, StartTimestamp = noon.AddHours(-1), EndTimestamp = noon.AddHours(1),
+            Category = StateSpanCategory.DataExclusion,
+            StartTimestamp = noon.AddHours(-1),
+            EndTimestamp = noon.AddHours(1),
         });
         _glucoseRepoMock
             .Setup(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))

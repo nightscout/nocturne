@@ -43,6 +43,12 @@ public class ComparedPeriod
 
     /// <summary>Time in each range. Null when <see cref="HasData"/> is false.</summary>
     public TimeInRangePercentages? TimeInRange { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for the period's insulin metrics.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleWithheldHours"/>, for the period's insulin metrics.</summary>
+    public double BasalScheduleWithheldHours { get; set; }
 }
 
 /// <summary>One metric across the two periods of a <see cref="PeriodComparison"/>.</summary>

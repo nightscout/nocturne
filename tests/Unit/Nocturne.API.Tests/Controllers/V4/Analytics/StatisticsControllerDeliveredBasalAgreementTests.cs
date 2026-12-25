@@ -144,7 +144,7 @@ public partial class StatisticsControllerTests
             (hourly.BasalPeriods.DailyTotal, hourly.BasalScheduleMissingHours),
             (delivery.TotalBasal, delivery.BasalScheduleMissingHours),
             (analysis.Stats.TotalDelivered, analysis.BasalScheduleMissingHours),
-            (square.TotalBasal, square.BasalScheduleMissingHours),
+            (square.TotalBasal!.Value, square.BasalScheduleMissingHours),
             (overview.TotalBasalUnits ?? double.NaN, overview.BasalScheduleMissingHours),
         };
         if (day.Hours == 24)
@@ -192,7 +192,7 @@ public partial class StatisticsControllerTests
                 _stateSpanRepoMock.Object, _basalSegmentsMock.Object);
             delivered["insulin delivery"] = Served(await controller.GetInsulinDeliveryStatistics(day.Start, day.End)).TotalBasal;
             delivered["daily ratios"] = Served(await controller.GetDailyBasalBolusRatios(day.Start, day.End)).DailyData.Single().Basal;
-            delivered["punch card"] = Served(await controller.GetPunchCardData(day.Date, day.Date)).Months.Single().Days.Single().TotalBasal;
+            delivered["punch card"] = Served(await controller.GetPunchCardData(day.Date, day.Date)).Months.Single().Days.Single().TotalBasal!.Value;
             delivered["year overview"] = (await YearOverview(reader, statistics, time).GetDailySummaryAsync(day.Date.Year)).Days
                 .Single(d => d.Date == "2026-06-10").TotalBasalUnits ?? double.NaN;
         }
@@ -206,7 +206,7 @@ public partial class StatisticsControllerTests
     {
         var first = LocalDay.Of("2026-06-10");
         var second = LocalDay.Of("2026-06-11");
-        SetupPerson(second, temps: [first.Temp(-3, -2, 2.0), second.Temp(8, 10, 2.0)]);
+        SetupPerson(second, temps: [first.Temp(-3, -2, 2.0), first.Temp(8, 10, 1.0), second.Temp(8, 10, 2.0)]);
         var ends = Mills(first.End);
         _basalSegmentsMock
             .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -217,7 +217,7 @@ public partial class StatisticsControllerTests
 
         var days = Served(await controller.GetPunchCardData(first.Date, second.Date)).Months.Single().Days;
 
-        days.Select(d => (d.TotalBasal, d.BasalScheduleMissingHours, d.IsBasalEstimated)).Should().Equal((24, 0, false), (4, 22, true));
+        days.Select(d => (d.TotalBasal!.Value, d.BasalScheduleMissingHours, d.IsBasalEstimated)).Should().Equal((24, 0, false), (4, 22, true));
     }
 
     private void SetupPerson(LocalDay day, TempBasal[]? temps = null, StateSpan[]? spans = null, BasalInjection[]? doses = null)
@@ -258,7 +258,7 @@ public partial class StatisticsControllerTests
 
         var card = Served(await controller.GetPunchCardData(day.Date, day.Date));
         var square = card.Months.Single().Days.Single();
-        totals["punch card"] = (square.TotalBasal, square.IsBasalEstimated);
+        totals["punch card"] = (square.TotalBasal!.Value, square.IsBasalEstimated);
 
         // This one covers the 24 hours to now, which are the local day only when the clocks do not change in it.
         if (day.Hours == 24)

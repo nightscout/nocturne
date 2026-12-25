@@ -45,7 +45,7 @@ public sealed class PunchCardReader(
 {
     /// <param name="treatments">
     /// False for a caller that may not see insulin or carbs: none is read, and every carb, insulin and
-    /// ratio figure of the card is zero.
+    /// ratio figure of the card is null.
     /// </param>
     /// <param name="schedule">
     /// False for a caller that may not read therapy settings: the basal schedule is not read, and the card's basal is
@@ -77,11 +77,12 @@ public sealed class PunchCardReader(
         var glucose = (await glucoseTask).ToList();
         var carbs = (await carbTask).ToList();
 
-        var basal = await insulinDelivery.DeliverAsync(
-            insulin.Basal,
+        var records = new InsulinDeliveryRecords(insulin, carbs);
+        var (basal, _) = await insulinDelivery.DeliverTotalAsync(
+            records,
             startUtc,
             endUtc,
-            treatments && schedule ? insulinDelivery.ScheduleOver(startUtc, endUtc) : BasalScheduleAccess.NotReadable,
+            treatments ? insulinDelivery.ScheduleOver(startUtc, endUtc, readable: schedule) : BasalScheduleAccess.NotReadable,
             ct);
 
         var card = statisticsService.CalculatePunchCard(
@@ -104,21 +105,58 @@ public sealed class PunchCardReader(
             {
                 day.IsBasalEstimated = basal.IsEstimatedWithin(day.Timestamp, day.EndTimestamp);
                 day.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(day.Timestamp, day.EndTimestamp);
+                day.BasalScheduleWithheldHours = basal.ScheduleWithheldHoursWithin(day.Timestamp, day.EndTimestamp);
             }
 
+            var recorded = card.Months.SelectMany(m => m.Days)
+                .Where(d => InsulinDeliveryReader.RecordedWithin(records, basal, d.Timestamp, d.EndTimestamp))
+                .ToHashSet();
             var today = LocalSlotBinning.DayStartMills(LocalSlotBinning.LocalDay(timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), timeZone), timeZone);
             foreach (var month in card.Months)
             {
-                if (month.Summary is { Tdd: not null } summary)
-                    summary.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(
-                        month.Days.Min(d => d.Timestamp), Math.Min(today, month.Days.Max(d => d.EndTimestamp)));
+                if (month.Summary is not { Tdd: not null } summary)
+                    continue;
+                var (from, to) = (month.Days.Min(d => d.Timestamp), Math.Min(today, month.Days.Max(d => d.EndTimestamp)));
+                if (!month.Days.Any(d => d.EndTimestamp <= to && recorded.Contains(d)))
+                {
+                    summary.Tdd = null;
+                    continue;
+                }
+                summary.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(from, to);
+                summary.BasalScheduleWithheldHours = basal.ScheduleWithheldHoursWithin(from, to);
             }
+            WithoutTotalsOf([.. card.Months.SelectMany(m => m.Days).Where(d => !recorded.Contains(d))]);
+        }
+        else
+        {
+            WithoutTreatments(card);
         }
 
         if (excludedDays)
             await MarkExcludedDaysAsync(card, ct);
 
         return new PunchCardRead(card, glucose, insulin, carbs, basal.ScheduleRead);
+    }
+
+    private static void WithoutTreatments(PunchCardResponse card)
+    {
+        card.GlobalMaxCarbs = card.GlobalMaxInsulin = card.GlobalMaxCarbInsulinDiff = null;
+        foreach (var month in card.Months)
+        {
+            month.MaxCarbs = month.MaxInsulin = month.MaxCarbInsulinDiff = null;
+            if (month.Summary is { } summary)
+                summary.Tdd = summary.AvgDailyCarbs = null;
+            WithoutTotalsOf(month.Days);
+        }
+    }
+
+    private static void WithoutTotalsOf(IEnumerable<PunchCardDay> days)
+    {
+        foreach (var day in days)
+        {
+            day.TotalCarbs = day.TotalInsulin = day.TotalBolus = day.TotalBasal = day.CarbToInsulinRatio = null;
+            day.BasalScheduleMissingHours = day.BasalScheduleWithheldHours = 0;
+        }
     }
 
     private async Task MarkExcludedDaysAsync(PunchCardResponse card, CancellationToken ct)

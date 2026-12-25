@@ -152,6 +152,31 @@ public static class ClockFaceReadScopes
         Of(element).All(r => Scope.Satisfies(held, r.Scope));
 
     /// <summary>
+    /// The chart with only the tracks a reader holding <paramref name="held"/> may be served, so that a chart whose
+    /// owner lost one scope keeps its glucose; null without the scope of the glucose.
+    /// </summary>
+    public static ClockChartConfig? ServedChart(ClockChartConfig chart, IReadOnlySet<string> held)
+    {
+        if (!Scope.Satisfies(held, Scope.GlucoseRead))
+            return null;
+
+        var treatments = Scope.Satisfies(held, Scope.TreatmentsRead);
+        return new ClockChartConfig
+        {
+            ShowIob = chart.ShowIob && treatments,
+            ShowCob = chart.ShowCob && treatments,
+            ShowBasal = chart.ShowBasal && treatments,
+            ShowBolus = chart.ShowBolus && treatments,
+            ShowCarbs = chart.ShowCarbs && treatments,
+            ShowPredictions = chart.ShowPredictions && treatments,
+            ShowDeviceEvents = chart.ShowDeviceEvents && Scope.Satisfies(held, Scope.DevicesRead),
+            ShowTrackers = chart.ShowTrackers && Scope.Satisfies(held, Scope.AlertsRead),
+            PredictionMinutes = chart.PredictionMinutes,
+            PredictionDisplayMode = chart.PredictionDisplayMode,
+        };
+    }
+
+    /// <summary>
     /// The first scope <paramref name="after"/> needs that <paramref name="held"/> lacks, for a part
     /// <paramref name="before"/> did not already have; null when the save may go ahead. Keeping a part
     /// the face already showed is not adding it, and the face stops serving it once its owner lacks

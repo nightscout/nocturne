@@ -17,9 +17,14 @@ import {
   UpdateBasalInjectionRequestSchema,
 } from "@nocturne/api-client/schemas";
 import { DateRangeSchema, resolveReportRange } from "#lib/api/report-range.js";
+import { readable } from "#lib/server/patient-timezone.js";
 import type { LogCategoryId } from "#lib/constants/entry-categories.js";
 import { entryNotDeleted } from "#lib/api/remote-messages.svelte.js";
 
+/**
+ * `withheld` names the kinds the viewer may not read. A public share is told so by the notes' own
+ * mark, and is refused the state spans.
+ */
 async function fetchEntries(startDate: string, endDate: string) {
   const { apiClient } = getRequestEvent().locals;
   const [
@@ -38,8 +43,8 @@ async function fetchEntries(startDate: string, endDate: string) {
     apiClient.note.getAll(startDate, endDate, 10000),
     apiClient.deviceEvent.getAll(startDate, endDate, 10000),
     apiClient.basalInjection.getAll(startDate, endDate, 10000),
-    apiClient.stateSpans.getOverrides(startDate, endDate, 10000),
-    apiClient.stateSpans.getTemporaryTargetRuns(startDate, endDate, 10000),
+    readable(() => apiClient.stateSpans.getOverrides(startDate, endDate, 10000)),
+    readable(() => apiClient.stateSpans.getTemporaryTargetRuns(startDate, endDate, 10000)),
   ]);
 
   return {
@@ -49,8 +54,15 @@ async function fetchEntries(startDate: string, endDate: string) {
     notes: noteResponse.data ?? [],
     deviceEvents: deviceEventResponse.data ?? [],
     basalInjections: basalInjectionResponse.data ?? [],
-    overrides: overrideResponse.data ?? [],
-    temporaryTargets,
+    overrides: overrideResponse?.data ?? [],
+    temporaryTargets: temporaryTargets ?? [],
+    withheld: (
+      [
+        ["note", noteResponse.withheld === true],
+        ["override", overrideResponse === null],
+        ["temporaryTarget", temporaryTargets === null],
+      ] as const
+    ).flatMap(([kind, leftOut]): LogCategoryId[] => (leftOut ? [kind] : [])),
   };
 }
 

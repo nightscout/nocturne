@@ -77,6 +77,32 @@ describe("ScheduleFooter", () => {
     await expect.element(page.getByText(/Exercise\s*·\s*<1%/)).toBeVisible();
   });
 
+  it("draws each block from its own start to the next one", async () => {
+    timeFormat.current = "24";
+    await render(ScheduleFooter, {
+      profiles: [
+        {
+          profileName: "Default",
+          share: 1,
+          carbRatio: [
+            { timeAsSeconds: 0, value: 9 },
+            { timeAsSeconds: 21600, value: 10 },
+            { timeAsSeconds: 79200, value: 11 },
+          ],
+        },
+      ],
+    });
+
+    const bar = page.getByTitle(/^00:00: 9 g\/U$/).element().parentElement!;
+    const { left, width } = bar.getBoundingClientRect();
+    const starts = [...bar.children].map((b) => (b.getBoundingClientRect().left - left) / width);
+
+    expect(starts).toHaveLength(3);
+    expect(starts[0]).toBeCloseTo(0, 1);
+    expect(starts[1]).toBeCloseTo(6 / 24, 1);
+    expect(starts[2]).toBeCloseTo(22 / 24, 1);
+  });
+
   it.each([
     { applied: true, wording: /at 80%.*already in the schedules shown/ },
     { applied: false, wording: /at 80%.*not applied to the schedules shown/ },

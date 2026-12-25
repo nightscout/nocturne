@@ -16,6 +16,39 @@ import { Direction, MealPeriod } from "#lib/api/index.js";
 import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
+describe("GlucoseChartCard access", () => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+  it("names the insulin and carbs left out, and offers no button for them", async () => {
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        withheldCategories: ["treatments.read", "devices.read", "sleep.read"],
+        onready: () => {},
+      },
+    });
+
+    await expect
+      .element(page.getByText("Not available with your access: Insulin, Carbs", { exact: true }))
+      .toBeVisible();
+    for (const name of ["Basal", "IOB", "COB", "Bolus", "Carbs"])
+      await expect.element(button(name)).not.toBeInTheDocument();
+  });
+
+  it("names nothing else, and keeps the buttons that have data", async () => {
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        withheldCategories: ["devices.read", "sleep.read", "therapy.read"],
+        onready: () => {},
+      },
+    });
+
+    await expect.element(button("IOB")).toBeVisible();
+    await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
+  });
+});
+
 describe("GlucoseChartCard inspection dialogs", () => {
   it("loads the glucose inspection dialog when a glucose point is first clicked", async () => {
     await render(Harness, {

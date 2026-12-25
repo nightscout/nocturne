@@ -29,6 +29,8 @@
     entryCategoryName,
   } from "#lib/constants/entry-category-labels.svelte.js";
 
+  import { canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
+  import { NotAvailable } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -90,7 +92,13 @@
       temporaryTargets: reportsResource.current?.temporaryTargets,
     })
   );
+  const withheld = $derived(reportsResource.current?.withheld ?? []);
   const dateInfo = $derived(reportsResource.date);
+
+  const writableKinds = $derived(
+    Object.values(ENTRY_CATEGORIES).filter((category) => canWriteEntryKind(category.id))
+  );
+  const canWrite = $derived(writableKinds.length > 0);
 
   const counts = $derived(countLogRecords(allRows));
 
@@ -375,9 +383,18 @@
       />
     {/if}
 
+    {#if withheld.length > 0}
+      <NotAvailable parts={withheld.map(entryCategoryName)} class="py-0" />
+    {/if}
+
     <!-- Category Tabs — view toggle, print chaff -->
     <div class="print:hidden">
-      <TreatmentCategoryTabs {activeCategory} categoryCounts={counts} onChange={setCategory} />
+      <TreatmentCategoryTabs
+        {activeCategory}
+        categoryCounts={counts}
+        {withheld}
+        onChange={setCategory}
+      />
     </div>
 
     <!-- Filters Panel — search + add controls, print chaff -->
@@ -406,25 +423,27 @@
                 Clear filters
               </Button>
             {/if}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                {#snippet child({ props }: { props: Record<string, unknown> })}
-                  <Button {...props} size="sm">
-                    <Plus class="mr-1 h-4 w-4" />
-                    Add treatment
-                  </Button>
-                {/snippet}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end">
-                {#each Object.values(ENTRY_CATEGORIES) as cat (cat.id)}
-                  {@const Icon = addKindIcons[cat.id]}
-                  <DropdownMenu.Item onclick={() => handleAddTreatment(cat.id)}>
-                    <Icon class="mr-2 h-4 w-4 {cat.colorClass}" />
-                    {entryCategoryName(cat.id)}
-                  </DropdownMenu.Item>
-                {/each}
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
+            {#if canWrite}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger>
+                  {#snippet child({ props }: { props: Record<string, unknown> })}
+                    <Button {...props} size="sm">
+                      <Plus class="mr-1 h-4 w-4" />
+                      Add treatment
+                    </Button>
+                  {/snippet}
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content align="end">
+                  {#each writableKinds as cat (cat.id)}
+                    {@const Icon = addKindIcons[cat.id]}
+                    <DropdownMenu.Item onclick={() => handleAddTreatment(cat.id)}>
+                      <Icon class="mr-2 h-4 w-4 {cat.colorClass}" />
+                      {entryCategoryName(cat.id)}
+                    </DropdownMenu.Item>
+                  {/each}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            {/if}
           </div>
         </div>
 
@@ -459,9 +478,10 @@
         <div class="w-full overflow-x-auto print:overflow-visible">
           <TreatmentsDataTable
             rows={filteredRows}
-            onDelete={confirmDelete}
-            onBulkDelete={confirmBulkDelete}
-            onRowClick={handleRowClick}
+            withheld={activeCategory !== "all" && withheld.includes(activeCategory)}
+            onDelete={canWrite ? confirmDelete : undefined}
+            onBulkDelete={canWrite ? confirmBulkDelete : undefined}
+            onRowClick={canWrite ? handleRowClick : undefined}
           />
         </div>
       </Card.Content>

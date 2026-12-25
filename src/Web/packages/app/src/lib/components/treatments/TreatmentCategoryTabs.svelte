@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Tabs from "#lib/components/ui/tabs/index.js";
-  import type { LogCategoryFilter } from "#lib/constants/entry-categories.js";
+  import type { LogCategoryFilter, LogCategoryId } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { LOG_CATEGORIES } from "#lib/constants/entry-categories.js";
   import Syringe from "@lucide/svelte/icons/syringe";
@@ -16,10 +16,12 @@
   interface Props {
     activeCategory: LogCategoryFilter;
     categoryCounts: Record<LogCategoryFilter, number>;
+    /** The categories the viewer's access leaves out, which have no count to show. */
+    withheld?: readonly LogCategoryId[];
     onChange: (category: LogCategoryFilter) => void;
   }
 
-  let { activeCategory, categoryCounts, onChange }: Props = $props();
+  let { activeCategory, categoryCounts, withheld = [], onChange }: Props = $props();
 
   const categoryIcons = {
     bolus: Syringe,
@@ -61,9 +63,11 @@
         <span class="text-center text-xs leading-tight font-medium">
           {entryCategoryName(cat.id)}
         </span>
-        <Badge variant="secondary" size="sm">
-          {categoryCounts[cat.id]}
-        </Badge>
+        {#if !withheld.includes(cat.id)}
+          <Badge variant="secondary" size="sm">
+            {categoryCounts[cat.id]}
+          </Badge>
+        {/if}
       </Tabs.Trigger>
     {/each}
   </Tabs.List>

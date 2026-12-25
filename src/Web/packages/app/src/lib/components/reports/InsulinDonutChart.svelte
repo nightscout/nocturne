@@ -129,7 +129,7 @@
             ...(scheduledBasal != null && additionalBasal != null
               ? { drill: "basal" as const }
               : {
-                  note: "Part of this time has no basal schedule. Scheduled and additional basal are not known.",
+                  note: "The basal schedule is not known for part of this time. Scheduled and additional basal are not known.",
                 }),
           },
           {

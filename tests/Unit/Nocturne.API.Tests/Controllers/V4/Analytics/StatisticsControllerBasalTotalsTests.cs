@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
@@ -61,6 +64,7 @@ public partial class StatisticsControllerTests
     public async Task GetInsulinDeliveryStatistics_ForAPumpThatRecordsNoTemps_CountsTheScheduleAsItsBasal()
     {
         SetupFlatSchedule(TotalsDay, 1, 1.0);
+        SetupCarbs(TotalsDay.AddHours(12));
 
         var delivery = await InsulinDeliveryOverAsync(TotalsDay, 1);
 
@@ -107,6 +111,7 @@ public partial class StatisticsControllerTests
     {
         SetupFlatSchedule(TotalsDay, 2, 1.0);
         SetupTempBasals(TempsSeparatedByScheduledTime(TotalsDay));
+        SetupCarbs(TotalsDay.AddHours(36));
 
         var ratios = await DailyRatiosOverAsync(TotalsDay, 2);
 
@@ -119,6 +124,7 @@ public partial class StatisticsControllerTests
     public async Task GetDailyBasalBolusRatios_ForAPumpThatRecordsNoTemps_CountsTheScheduleEachDay()
     {
         SetupFlatSchedule(TotalsDay, 2, 1.0);
+        SetupCarbs(TotalsDay.AddHours(12), TotalsDay.AddHours(36));
 
         var ratios = await DailyRatiosOverAsync(TotalsDay, 2);
 
@@ -231,11 +237,95 @@ public partial class StatisticsControllerTests
     {
         SetupFlatSchedule(TotalsDay, 2, 1.0);
         SetupGlucose([]);
+        SetupCarbs(TotalsDay.AddHours(12));
 
         var card = await PunchCard(new DateOnly(2026, 4, 1), new DateOnly(2026, 4, 1));
 
         card.Months.Single().Days.Single().TotalBasal.Should().BeApproximately(24, 0.001);
         card.IsBasalEstimated.Should().BeFalse();
+    }
+
+    private static T ValueOf<T>(ActionResult<T> result) =>
+        result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<T>().Subject;
+
+    [Fact]
+    public async Task APeriodWithNothingRecorded_HasNoTotalOnAnyRoute()
+    {
+        SetupMultiPeriodWithProfile([]);
+        SetupFlatSchedule(TotalsDay, 2, 1.0);
+        SetupGlucose([]);
+        var controller = CreateController(
+            statisticsService: new StatisticsService(TimeProvider.System),
+            timeProvider: new FakeTimeProvider(new DateTimeOffset(TotalsDay.AddDays(2))));
+        var (from, to) = (TotalsDay, TotalsDay.AddDays(2));
+
+        var delivery = ValueOf(await controller.GetInsulinDeliveryStatistics(from, to));
+        delivery.NothingRecorded.Should().BeTrue();
+        delivery.TotalInsulin.Should().Be(0);
+        ValueOf(await controller.GetMultiPeriodStatistics()).LastDay!.InsulinDelivery.Should().BeNull();
+        ValueOf(await controller.GetDailyBasalBolusRatios(from, to)).DailyData.Should().BeEmpty();
+        ValueOf(await controller.GetHourlyInsulinDelivery(from, to)).DaysWithData.Should().Be(0);
+        ValueOf(await controller.GetBasalAnalysis(from, to)).Stats.TotalDelivered.Should().Be(0);
+        (await PunchCard(new DateOnly(2026, 4, 1), new DateOnly(2026, 4, 1))).Months.Single().Days.Single()
+            .TotalInsulin.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ADayWithNothingRecorded_HasNoTotalOfItsOwn_AndItsScheduleStaysInTheAverages()
+    {
+        SetupFlatSchedule(TotalsDay, 2, 1.0);
+        SetupBoluses(BolusKind.Manual, [new() { Timestamp = TotalsDay.AddHours(12), Insulin = 10 }]);
+
+        var ratios = await DailyRatiosOverAsync(TotalsDay, 2);
+        var delivery = await InsulinDeliveryOverAsync(TotalsDay, 2);
+
+        ratios.DailyData.Select(d => (d.Date, d.Total)).Should().Equal(("2026-04-01", 34.0));
+        ratios.AverageTdd.Should().Be(29);
+        delivery.Tdd.Should().Be(29);
+        delivery.NothingRecorded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AShare_IsToldTheHoursLeftToTheSchedule_AndNoSplit_OnEveryRoute()
+    {
+        SetupMultiPeriodWithProfile([]);
+        SetupFlatSchedule(TotalsDay, 1, 1.0);
+        SetupBoluses(BolusKind.Manual, [new() { Timestamp = TotalsDay.AddHours(12), Insulin = 10 }]);
+        SetupGlucose([]);
+        var reader = Mock.Of<ICategoryReadContext>(c => c.IsShare);
+        var controller = CreateController(
+            statisticsService: new StatisticsService(TimeProvider.System),
+            categoryReadContext: reader,
+            timeProvider: new FakeTimeProvider(new DateTimeOffset(TotalsDay.AddDays(1))));
+        controller.HttpContext.SetShareAccess();
+        var (from, to) = (TotalsDay, TotalsDay.AddDays(1));
+
+        foreach (var delivery in new[]
+                 {
+                     ValueOf(await controller.GetInsulinDeliveryStatistics(from, to)),
+                     ValueOf(await controller.GetMultiPeriodStatistics()).LastDay!.InsulinDelivery!,
+                 })
+        {
+            delivery.Tdd.Should().Be(10);
+            delivery.BasalScheduleWithheldHours.Should().Be(24);
+            delivery.BasalScheduleMissingHours.Should().Be(0);
+            (delivery.BasalPercent, delivery.BolusPercent).Should().Be((null, null));
+        }
+
+        var ratios = ValueOf(await controller.GetDailyBasalBolusRatios(from, to));
+        ratios.BasalScheduleWithheldHours.Should().Be(24);
+        (ratios.AverageBasalPercent, ratios.AverageBolusPercent).Should().Be((null, null));
+        ratios.DailyData.Should().ContainSingle().Which.BolusPercent.Should().BeNull();
+
+        var hourly = ValueOf(await controller.GetHourlyInsulinDelivery(from, to));
+        hourly.BasalScheduleWithheldHours.Should().Be(24);
+        hourly.TotalDeliveryPeriods.Afternoon.Units.Should().Be(10);
+        hourly.TotalDeliveryPeriods.Afternoon.Percent.Should().BeNull();
+
+        ValueOf(await controller.GetBasalAnalysis(from, to)).BasalScheduleWithheldHours.Should().Be(24);
+        ValueOf(await controller.GetPunchCardData(new DateOnly(2026, 4, 1), new DateOnly(2026, 4, 1)))
+            .Months.Single().Days.Single().BasalScheduleWithheldHours.Should().Be(24);
+        _basalSegmentsMock.Invocations.Should().HaveCountLessThanOrEqualTo(1, "only the scheduled rate per hour asks for the schedule");
     }
 
     [Fact]

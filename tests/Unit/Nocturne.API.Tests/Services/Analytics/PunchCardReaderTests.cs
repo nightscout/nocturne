@@ -74,13 +74,13 @@ public class PunchCardReaderTests
             .Setup(r => r.GetForAnalyticsAsync(
                 range.StartUtc, range.EndUtc, null, null, int.MaxValue, 0, false, null, null, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
             .ReturnsAsync([new SensorGlucose { Timestamp = Window.Start.AddHours(8), Mgdl = 110 }]);
-        ServeTemps(Temp(-2, -1, 1.0), Temp(8, 10, 2.0));
+        ServeTemps(Temp(-2, -1, 1.0), Temp(8, 10, 2.0), Temp(25, 26, 1.0));
 
         var read = await ReaderOver(MockBasalSegments.None(), new FakeTimeProvider(new DateTimeOffset(Window.End.AddHours(6))))
             .ReadAsync(Day, Day.AddDays(1), Zone, treatments: true, schedule: true, excludedDays: false, CancellationToken.None);
 
         var month = read.Card.Months.Should().ContainSingle().Subject;
-        month.Days.Select(d => d.BasalScheduleMissingHours).Should().Equal(22, 6);
+        month.Days.Select(d => d.BasalScheduleMissingHours).Should().Equal(22, 5);
         month.Summary!.BasalScheduleMissingHours.Should().Be(22, "today is in neither");
     }
 
@@ -122,7 +122,7 @@ public class PunchCardReaderTests
     }
 
     [Fact]
-    public async Task ReadAsync_WithoutTreatments_ReadsNoInsulinOrCarbRecord_AndTheirFiguresAreZero()
+    public async Task ReadAsync_WithoutTreatments_ReadsNoInsulinOrCarbRecord_AndTheirFiguresAreNull()
     {
         var schedule = MockBasalSegments.Flat(1.0);
         var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: false, schedule: true, excludedDays: true, CancellationToken.None);
@@ -134,9 +134,15 @@ public class PunchCardReaderTests
         _carbs.Invocations.Should().BeEmpty();
         _tempBasals.Invocations.Should().BeEmpty();
         _injections.Invocations.Should().BeEmpty();
-        var day = read.Card.Months.Should().ContainSingle().Subject.Days.Should().ContainSingle().Subject;
+        var month = read.Card.Months.Should().ContainSingle().Subject;
+        var day = month.Days.Should().ContainSingle().Subject;
         day.TotalReadings.Should().Be(2);
-        (day.TotalInsulin, day.TotalBolus, day.TotalBasal, day.TotalCarbs).Should().Be((0d, 0d, 0d, 0d));
+        new[]
+        {
+            day.TotalInsulin, day.TotalBolus, day.TotalBasal, day.TotalCarbs, day.CarbToInsulinRatio,
+            month.MaxCarbs, month.MaxInsulin, month.MaxCarbInsulinDiff, month.Summary!.Tdd, month.Summary.AvgDailyCarbs,
+            read.Card.GlobalMaxCarbs, read.Card.GlobalMaxInsulin, read.Card.GlobalMaxCarbInsulinDiff,
+        }.Should().OnlyContain(figure => figure == null, "a 0 reads as none given");
         read.Carbs.Should().BeEmpty();
         read.TreatmentRecordCount.Should().Be(0);
     }

@@ -66,6 +66,8 @@ internal static class ChartDataReadScopeGuard
         DashboardChartData data,
         IReadOnlySet<string> grantedScopes)
     {
+        data.WithheldCategories = [.. AdmissionScopes.Where(scope => !AnalyticsReadScopes.Allows(grantedScopes, scope))];
+
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))
         {
             // Thresholds are the band edges of the glucose series, so they leave with it.
@@ -593,9 +595,7 @@ internal static class CurrentTherapyStateReadScopeGuard
 /// instance.
 /// <para>
 /// Row level security leaves a share no rows of a category it does not hold, whatever else it holds,
-/// so for a share the figures of such a category are zeros or absent and are withheld here. The
-/// insulin and carb figures of a period are computed only when it has enough readings, so a share
-/// needs <c>glucose.read</c> for them too.
+/// so for a share the figures of such a category are zeros or absent and are withheld here.
 /// </para>
 /// </remarks>
 /// <seealso cref="AnalyticsReadScopes"/>
@@ -620,9 +620,7 @@ internal static class StatisticsReadScopeGuard
         bool isShare)
     {
         var glucose = !isShare || AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead);
-        var treatments = isShare
-            ? glucose && AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)
-            : AllowsTreatmentAggregates(grantedScopes);
+        var treatments = ServesTreatments(grantedScopes, isShare);
         var devices = AllowsDevices(grantedScopes);
 
         if (!isShare && treatments && devices)
@@ -642,6 +640,18 @@ internal static class StatisticsReadScopeGuard
             LastUpdated = data.LastUpdated,
         };
     }
+
+    /// <summary>What <c>GET /punch-card</c> leaves out for the caller.</summary>
+    public static List<StatisticsPart> WithheldFromPunchCard(IReadOnlySet<string> grantedScopes, bool isShare) =>
+        WithheldParts(
+            glucose: !isShare || AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead),
+            treatments: ServesTreatments(grantedScopes, isShare),
+            devices: true);
+
+    private static bool ServesTreatments(IReadOnlySet<string> grantedScopes, bool isShare) =>
+        isShare
+            ? AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)
+            : AllowsTreatmentAggregates(grantedScopes);
 
     private static List<StatisticsPart> WithheldParts(bool glucose, bool treatments, bool devices)
     {

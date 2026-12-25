@@ -45,6 +45,8 @@
   import { chartTimeHref } from "./day-in-review";
   import { glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
+  import { omittedTracks } from "./omitted-tracks";
+  import ChartAccessNote from "./ChartAccessNote.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
@@ -402,6 +404,7 @@
       predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
       timeHref={chartTimeHref()}
+      omittedTracks={omittedTracks(engine.withheldCategories, !!page.data.isShareHost)}
     >
       {#snippet belowPlot()}
         {#if engine.glucoseData.length > 0}
@@ -430,6 +433,7 @@
         {/if}
       {/snippet}
     </GlucoseChartView>
+    <ChartAccessNote view={engine} />
   </CardContent>
 {/snippet}
 

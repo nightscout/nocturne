@@ -126,6 +126,48 @@ public sealed class InsulinDeliveryReader(
         records.Within(startUtc, endUtc).DeliverAsync(schedule, UntilMills(endUtc), ct);
 
     /// <summary>
+    /// As <see cref="DeliverAsync"/>, for a total of the insulin of <c>[startUtc, endUtc]</c>, which
+    /// <paramref name="records"/> hold. A window with no insulin and no carbs recorded has none: its schedule alone
+    /// would read as insulin that was given. The rate of a dose given before it still reaches into it.
+    /// </summary>
+    /// <returns>The basal, and whether anything was recorded.</returns>
+    public async Task<(DeliveredBasal Basal, bool Recorded)> DeliverTotalAsync(
+        InsulinDeliveryRecords records, DateTime startUtc, DateTime endUtc, BasalScheduleAccess schedule, CancellationToken ct)
+    {
+        var within = records.Insulin.Basal.Within(startUtc, endUtc);
+        var recorded = records.Insulin.ManualBoluses.Count > 0
+            || records.Insulin.AlgorithmBoluses.Count > 0
+            || records.Carbs.Count > 0
+            || within.InjectionsGiven.Count > 0
+            || StatisticsService.DeliveredWithin(within.TempBasals, within.Suspensions, startUtc, UntilMills(endUtc)).Any();
+        var basal = await DeliverAsync(within, startUtc, endUtc, recorded ? schedule : BasalScheduleAccess.NotReadable, ct);
+        return (basal, recorded);
+    }
+
+    /// <summary>
+    /// Whether insulin or carbs were recorded in <c>[fromMills, toMills)</c>, a part of the window
+    /// <paramref name="basal"/> was delivered over. A day without has no total of its own, for the reason given on
+    /// <see cref="DeliverTotalAsync"/>; its schedule still counts to the total of a longer window that has records.
+    /// </summary>
+    public static bool RecordedWithin(InsulinDeliveryRecords records, DeliveredBasal basal, long fromMills, long toMills) =>
+        basal.RecordedWithin(fromMills, toMills)
+        || records.Insulin.ManualBoluses.Any(b => b.Mills >= fromMills && b.Mills < toMills)
+        || records.Carbs.Any(c => c.Mills >= fromMills && c.Mills < toMills);
+
+    /// <summary>
+    /// Says on <paramref name="statistics"/> what its basal leaves out. A split without the time left to a withheld
+    /// schedule would differ from the owner's, so it has no percentages.
+    /// </summary>
+    public static void Annotate(InsulinDeliveryStatistics statistics, DeliveredBasal basal)
+    {
+        statistics.IsBasalEstimated = basal.IsEstimated;
+        statistics.BasalScheduleMissingHours = basal.ScheduleMissingHours;
+        statistics.BasalScheduleWithheldHours = basal.ScheduleWithheldHours;
+        if (basal.ScheduleWithheldHours > 0)
+            statistics.BasalPercent = statistics.BolusPercent = null;
+    }
+
+    /// <summary>
     /// Whether the person was on a pump in the window or shortly before it (<see cref="BasalRecords.ReadStart"/>): a
     /// record of what one delivered, a suspension, or a status it sent. A status is device data, which the basal
     /// figures do not ask for, so <see cref="DeliveredBasal.ScheduleMissingHours"/> goes by the records alone.
@@ -229,14 +271,25 @@ public sealed class InsulinDeliveryReader(
 
     /// <summary>
     /// The profile's basal schedule for the window, read from <see cref="StatisticsService.TempBasalReadStart"/> so that
-    /// it also gives the scheduled rate of a temp basal that began before the window. No schedule is shared, so a public
-    /// share would read an empty one, which is not a missing one.
+    /// it also gives the scheduled rate of a temp basal that began before the window.
     /// </summary>
-    public BasalScheduleAccess ScheduleOver(DateTime startUtc, DateTime endUtc) =>
-        categoryReadContext.IsShare
-            ? BasalScheduleAccess.NotReadable
-            : BasalScheduleAccess.From(async ct =>
-                await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
+    /// <param name="startUtc">Start of the window.</param>
+    /// <param name="endUtc">End of the window.</param>
+    /// <param name="readable">As for <see cref="ScheduleFrom"/>.</param>
+    public BasalScheduleAccess ScheduleOver(DateTime startUtc, DateTime endUtc, bool readable = true) =>
+        ScheduleFrom(
+            async ct => await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct), readable);
+
+    /// <summary>
+    /// The schedule <paramref name="read"/> gives. No schedule is shared, so a public share would read an empty one, which
+    /// is not a missing one.
+    /// </summary>
+    /// <param name="read">Reads the schedule.</param>
+    /// <param name="readable">False for a caller that may not read therapy settings.</param>
+    public BasalScheduleAccess ScheduleFrom(Func<CancellationToken, Task<ProfileBasalSchedule?>> read, bool readable = true) =>
+        categoryReadContext.IsShare ? BasalScheduleAccess.Withheld
+        : readable ? BasalScheduleAccess.From(read)
+        : BasalScheduleAccess.NotReadable;
 
     /// <summary>
     /// <paramref name="boluses"/> with what each has given by now (<see cref="BolusDelivery.GivenBy"/>), which is what
@@ -306,9 +359,11 @@ public sealed class InsulinDeliveryReader(
         var records = await ReadDeliveryRecordsAsync(startDt, endDt, treatments, ct);
         var schedule = ScheduleOver(startDt, endDt);
         await FillMissingScheduledRatesAsync(records.Insulin.TempBasals, schedule, ct);
-        var basal = await DeliverAsync(records.Insulin.Basal, startDt, endDt, schedule, ct);
+        var (basal, recorded) = await DeliverTotalAsync(records, startDt, endDt, schedule, ct);
 
-        return new InsulinDeliveryRead(Calculate(records, basal, startDate, endDate), [.. await treatments.ManualBoluses]);
+        var statistics = Calculate(records, basal, startDate, endDate);
+        statistics.NothingRecorded = !recorded;
+        return new InsulinDeliveryRead(statistics, [.. await treatments.ManualBoluses]);
     }
 
     /// <summary>
@@ -335,8 +390,7 @@ public sealed class InsulinDeliveryReader(
             endDate,
             UntilMills(DateTime.SpecifyKind(endDate, DateTimeKind.Utc)),
             basal.InjectionsGiven);
-        statistics.IsBasalEstimated = basal.IsEstimated;
-        statistics.BasalScheduleMissingHours = basal.ScheduleMissingHours;
+        Annotate(statistics, basal);
         return statistics;
     }
 

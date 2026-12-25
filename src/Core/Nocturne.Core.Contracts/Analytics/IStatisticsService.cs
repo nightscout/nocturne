@@ -526,7 +526,7 @@ public interface IStatisticsService
     /// <summary>
     /// One standard period of the multi-period report. Every collection is the period's slice, and
     /// <paramref name="tempBasals"/> already holds any profile basal standing in for the pump's.
-    /// A period with too few readings carries only its counts.
+    /// A period with too few readings has its counts, insulin and carbs, and no glucose figure.
     /// </summary>
     /// <param name="suspensions">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     /// <param name="untilMills">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>

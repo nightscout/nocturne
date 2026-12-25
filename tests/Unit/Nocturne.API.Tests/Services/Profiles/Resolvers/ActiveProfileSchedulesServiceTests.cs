@@ -20,6 +20,8 @@ public sealed class ActiveProfileSchedulesServiceTests : IDisposable
     private readonly Mock<IActiveProfileResolver> _activeProfile = new();
     private readonly Mock<IBasalScheduleRepository> _basal = new();
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
+    private readonly Mock<ISensitivityScheduleRepository> _sensitivity = new();
+    private readonly Mock<ITargetRangeScheduleRepository> _targetRange = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
 
     public void Dispose() => _cache.Dispose();
@@ -28,8 +30,8 @@ public sealed class ActiveProfileSchedulesServiceTests : IDisposable
         _activeProfile.Object,
         _basal.Object,
         _carbRatio.Object,
-        Mock.Of<ISensitivityScheduleRepository>(),
-        Mock.Of<ITargetRangeScheduleRepository>(),
+        _sensitivity.Object,
+        _targetRange.Object,
         new ProfileVersionCache(TestTenantCache.Create(_cache)));
 
     private void Spans(params ProfileSpan[] spans) =>
@@ -290,5 +292,59 @@ public sealed class ActiveProfileSchedulesServiceTests : IDisposable
 
         only.Basal.Single().Value.Should().Be(0.6);
         only.CarbRatio.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AScheduleWithNoMidnightEntry_IsServedFromMidnight_InOrder_ReadingItsEarliestEntryUntilThen()
+    {
+        ScheduleEntry[] entries =
+        [
+            new() { Time = "22:00", TimeAsSeconds = 79_200, Value = 0.5 },
+            new() { Time = "06:00", TimeAsSeconds = null, Value = 0.9 },
+        ];
+        Spans(new ProfileSpan("Default", From, To, null, new ProfileActivationSnapshot
+        {
+            Basal = [.. entries],
+            CarbRatio = [.. entries],
+            Sensitivity = [.. entries],
+            Targets =
+            [
+                new() { Time = "22:00", TimeAsSeconds = 79_200, Low = 100, High = 120 },
+                new() { Time = "06:00", TimeAsSeconds = 21_600, Low = 80, High = 110, VeryLow = 50 },
+            ],
+        }));
+
+        var only = (await Service().GetForRangeAsync(From, To)).Single();
+
+        foreach (var schedule in new[] { only.Basal, only.CarbRatio, only.Sensitivity })
+        {
+            schedule.Select(e => (e.Time, e.TimeAsSeconds, e.Value))
+                .Should().Equal(("00:00", 0, 0.9), ("06:00", 21_600, 0.9), ("22:00", 79_200, 0.5));
+        }
+
+        only.Targets.Select(e => (e.Time, e.TimeAsSeconds, e.Low, e.High, e.VeryLow))
+            .Should().Equal(
+                ("00:00", 0, 80, 110, (short?)50), ("06:00", 21_600, 80, 110, (short?)50), ("22:00", 79_200, 100, 120, null));
+    }
+
+    [Fact]
+    public async Task AnEditThatOnlyWritesTheMidnightEntryOut_IsNotAChange()
+    {
+        static BasalSchedule Written(long from, params ScheduleEntry[] entries) => new()
+        {
+            ProfileName = "Default",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(from).UtcDateTime,
+            Entries = [.. entries],
+        };
+        ScheduleEntry morning = new() { TimeAsSeconds = 21_600, Value = 0.9 };
+        Spans(new ProfileSpan("Default", From, To, null));
+        BasalVersions(
+            "Default",
+            Written(From + Hour, new ScheduleEntry { TimeAsSeconds = 0, Value = 0.9 }, morning),
+            Written(From - 24 * Hour, morning));
+
+        var only = (await Service().GetForRangeAsync(From, To)).Single();
+
+        only.BasalChanges.ChangedDuringPeriod.Should().BeFalse();
     }
 }

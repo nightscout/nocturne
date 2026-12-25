@@ -5,7 +5,8 @@ namespace Nocturne.Core.Models.V4;
 /// </summary>
 /// <remarks>
 /// Each schedule is the version read for the longest time while the profile was in force; the matching
-/// change info says when another version was read for part of it. Sensitivity and targets are mg/dL.
+/// change info says when another version was read for part of it. Its entries are the day as it is read: in order,
+/// one per start, the first at midnight, each with <c>TimeAsSeconds</c>. Sensitivity and targets are mg/dL.
 /// </remarks>
 public class ActiveProfileSchedules
 {
