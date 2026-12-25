@@ -35,7 +35,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     {
         EndSnoozeAndSend, EndSnoozeQuietly, ExtendSnooze, Snooze, Silence, Release, Repeat, StartClock,
         EndAcknowledgement, EndMutes, Watch, Close, Resolve, ExpireDeliveries, DropMutes, ClearHysteresis,
-        TakeUpOpening, TakeUpClose, SettleOpening, SettleClose,
+        TakeUpOpening, TakeUpClose, SettleOpening, SettleClose, OweMutedOpening,
     }
 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
@@ -64,16 +64,25 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             var started = Now.AddMinutes(-startedMinutesAgo);
             db.AlertRules.Add(new AlertRuleEntity
             {
-                Id = alert.Rule, TenantId = tenant, Name = name, ConditionType = AlertConditionType.Threshold,
+                Id = alert.Rule,
+                TenantId = tenant,
+                Name = name,
+                ConditionType = AlertConditionType.Threshold,
                 ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
-                Severity = AlertRuleSeverity.Warning, ScopeClass = RuleScopeClass.Low, IsEnabled = true,
+                Severity = AlertRuleSeverity.Warning,
+                ScopeClass = RuleScopeClass.Low,
+                IsEnabled = true,
                 Renotify = $$"""{"interval_minutes":{{startedMinutesAgo}},"steps":[]}""",
-                CreatedAt = started, UpdatedAt = started,
+                CreatedAt = started,
+                UpdatedAt = started,
             });
             var quiet = instance ? before : Before.Sounding;
             db.AlertExcursions.Add(new AlertExcursionEntity
             {
-                Id = alert.Excursion, TenantId = tenant, AlertRuleId = alert.Rule, StartedAt = started,
+                Id = alert.Excursion,
+                TenantId = tenant,
+                AlertRuleId = alert.Rule,
+                StartedAt = started,
                 EndedAt = ended ? Now.AddMinutes(-5) : null,
                 SilencedAt = quiet == Before.Silenced ? Quieted : null,
                 AcknowledgedAt = quiet == Before.Acknowledged ? Quieted : null,
@@ -84,7 +93,10 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             if (instance)
                 db.AlertInstances.Add(new AlertInstanceEntity
                 {
-                    Id = alert.Instance, TenantId = tenant, AlertExcursionId = alert.Excursion, TriggeredAt = started,
+                    Id = alert.Instance,
+                    TenantId = tenant,
+                    AlertExcursionId = alert.Excursion,
+                    TriggeredAt = started,
                     Status = ended ? "resolved" : quiet == Before.Acknowledged ? "acknowledged" : "triggered",
                     ResolvedAt = ended ? Now.AddMinutes(-5) : null,
                     SnoozedUntil = quiet == Before.Snoozed ? Quieted : null,
@@ -96,19 +108,29 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             if (instance)
                 db.AlertDeliveries.Add(new AlertDeliveryEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, AlertInstanceId = alert.Instance,
-                    ChannelType = ChannelType.DiscordChannel, Destination = "1", CreatedAt = started,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    AlertInstanceId = alert.Instance,
+                    ChannelType = ChannelType.DiscordChannel,
+                    Destination = "1",
+                    CreatedAt = started,
                 });
             db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = member,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                SubjectId = member,
                 AlertExcursionId = alert.Excursion,
             });
             foreach (var kind in new[] { AlertExcursionEventKind.Acknowledged, AlertExcursionEventKind.Muted, AlertExcursionEventKind.Snoozed })
                 db.AlertExcursionEvents.Add(new AlertExcursionEventEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = alert.Excursion,
-                    Kind = kind, OccurredAt = Quieted, ActorKind = AlertActorKind.System,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    AlertExcursionId = alert.Excursion,
+                    Kind = kind,
+                    OccurredAt = Quieted,
+                    ActorKind = AlertActorKind.System,
                 });
             return alert;
         }
@@ -192,6 +214,8 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             case Write.ClearHysteresis:
                 await trackers.ClearHysteresisAsync(excursion, Now, ct);
                 break;
+            case Write.OweMutedOpening:
+                return await alerts.OweMutedOpeningAsync(new(excursion, rule, instance), Now, ct);
             case Write.TakeUpOpening:
                 return await alerts.TakeUpOwedTransitionAsync(excursion, ExcursionTransitionType.ExcursionOpened, Quieted, Now, ct);
             case Write.TakeUpClose:
@@ -227,6 +251,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     [InlineData(Write.TakeUpClose, Before.Owed)]
     [InlineData(Write.SettleOpening, Before.Owed)]
     [InlineData(Write.SettleClose, Before.Owed)]
+    [InlineData(Write.OweMutedOpening, Before.Sounding)]
     public async Task A_write_for_one_alert_leaves_every_other_alert_as_it_was(Write write, Before before)
     {
         var seeded = await SeedAsync(before);
@@ -235,6 +260,86 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         (await MakeAsync(write, seeded)).Should().BeTrue();
 
         (await OthersAsync(seeded)).Should().Be(others);
+    }
+
+    /// <summary>
+    /// A quiet that ends under Do Not Disturb marks only its own alert as muted, which is what sends it when
+    /// Do Not Disturb ends: what another alert sent, or never sent, says nothing about this one.
+    /// </summary>
+    [Theory]
+    [InlineData(Write.EndSnoozeQuietly, Before.Snoozed)]
+    [InlineData(Write.Release, Before.Silenced)]
+    public async Task A_quiet_that_ends_under_Do_Not_Disturb_mutes_its_own_alert_only(Write write, Before before)
+    {
+        var seeded = await SeedAsync(before);
+        var (subject, twin, past) = (seeded.Subject.Instance, seeded.Twin.Instance, seeded.Past.Instance);
+        await using (var db = Context(seeded.Tenant))
+        {
+            await db.AlertDeliveries.Where(d => d.AlertInstanceId != past).ExecuteDeleteAsync();
+            await db.AlertInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null));
+        }
+        var alerts = Repository(seeded.Tenant);
+
+        var end = write == Write.Release
+            ? await alerts.EndSilenceAsync(
+                seeded.Subject.Excursion, Quieted, Now, null, renotifyAt: null, level: 0, null, mutedBy: "dnd:lows", CancellationToken.None)
+            : await alerts.EndLapsedSnoozeAsync(
+                subject, Quieted, null, renotifyAt: null, level: 0, null, mutedBy: "dnd:lows", CancellationToken.None);
+
+        end.Should().Be(QuietEnd.Ended);
+        await using var after = Context(seeded.Tenant);
+        (await after.AlertInstances.ToDictionaryAsync(i => i.Id, i => i.SuppressionReason))
+            .Should().BeEquivalentTo(new Dictionary<Guid, string?> { [subject] = "dnd:lows", [twin] = null, [past] = null });
+    }
+
+    /// <summary>An alert that was sent is not muted, however long nobody answers it: its repeats go on.</summary>
+    [Fact]
+    public async Task Only_an_open_alert_with_a_mark_is_sent_when_Do_Not_Disturb_ends()
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        await using (var db = Context(seeded.Tenant))
+            await db.AlertInstances.Where(i => i.Id == seeded.Twin.Instance)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null));
+
+        (await Repository(seeded.Tenant).GetMutedAlertsAsync(CancellationToken.None))
+            .Should().Equal(new MutedAlert(seeded.Subject.Excursion, seeded.Subject.Rule, seeded.Subject.Instance));
+    }
+
+    [Fact]
+    public async Task A_release_is_sent_while_another_alert_is_snoozed()
+    {
+        var seeded = await SeedAsync(Before.Silenced);
+        await using (var db = Context(seeded.Tenant))
+            await db.AlertInstances.Where(i => i.Id == seeded.Twin.Instance)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozedUntil, Now.AddMinutes(30)));
+
+        (await MakeAsync(Write.Release, seeded)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_alert_that_ended_is_not_silenced()
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+
+        (await Repository(seeded.Tenant).SilenceExcursionAsync(
+            seeded.Past.Excursion, new(Now, seeded.Subject.Rule), CancellationToken.None)).Should().BeFalse();
+    }
+
+    /// <summary>The timeline names the open rule that reaches nobody each time that is another one, and not at every check.</summary>
+    [Fact]
+    public async Task Each_change_of_the_rule_that_reaches_nobody_is_on_the_timeline()
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        var checks = new[] { seeded.Twin.Rule, seeded.Twin.Rule, seeded.Opening.Rule, seeded.Twin.Rule };
+
+        foreach (var (rule, minute) in checks.Select((rule, i) => (rule, i)))
+            await Repository(seeded.Tenant).RecordUnheardSupersederAsync(
+                seeded.Subject.Excursion, rule, Now.AddMinutes(minute), CancellationToken.None);
+
+        await using var db = Context(seeded.Tenant);
+        (await db.AlertExcursionEvents.Where(e => e.Kind == AlertExcursionEventKind.SupersederUnheard)
+                .OrderBy(e => e.OccurredAt).Select(e => e.SupersededBy).ToListAsync())
+            .Should().Equal("Twin", "Opening", "Twin");
     }
 
     [Fact]
@@ -300,9 +405,13 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         {
             db.AlertExcursionEvents.Add(new()
             {
-                Id = ended, TenantId = seeded.Tenant, AlertExcursionId = seeded.Subject.Excursion,
-                Kind = AlertExcursionEventKind.Acknowledged, OccurredAt = Now.AddMinutes(-28),
-                ActorKind = AlertActorKind.System, EndedAt = Now.AddMinutes(-25),
+                Id = ended,
+                TenantId = seeded.Tenant,
+                AlertExcursionId = seeded.Subject.Excursion,
+                Kind = AlertExcursionEventKind.Acknowledged,
+                OccurredAt = Now.AddMinutes(-28),
+                ActorKind = AlertActorKind.System,
+                EndedAt = Now.AddMinutes(-25),
             });
             await db.SaveChangesAsync();
         }
@@ -332,7 +441,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         (await OwedAsync()).Should().Equal(seeded.Past.Excursion);
     }
 
-    public enum Meanwhile { Closed, Acknowledged, InHysteresis, Silenced, Snoozed }
+    public enum Meanwhile { Closed, Acknowledged, InHysteresis, Silenced, Snoozed, ClockRestarted }
 
     /// <summary>A repeat that was decided before somebody dealt with the alert, or before it ended, is not sent.</summary>
     [Theory]
@@ -341,6 +450,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     [InlineData(Meanwhile.InHysteresis)]
     [InlineData(Meanwhile.Silenced)]
     [InlineData(Meanwhile.Snoozed)]
+    [InlineData(Meanwhile.ClockRestarted)]
     public async Task A_repeat_is_lost_to_what_happened_since_it_was_decided(Meanwhile meanwhile)
     {
         var seeded = await SeedAsync(Before.Sounding);
@@ -355,6 +465,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
                 case Meanwhile.InHysteresis: excursion.HysteresisStartedAt = Now; break;
                 case Meanwhile.Silenced: excursion.SilencedAt = Now; break;
                 case Meanwhile.Snoozed: instance.SnoozedUntil = Now.AddMinutes(30); break;
+                case Meanwhile.ClockRestarted: excursion.RenotifyFrom = Now; break;
             }
             await db.SaveChangesAsync();
         }
@@ -376,6 +487,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
 
         await using var db = Context(seeded.Tenant);
         var stored = await db.AlertInstances.SingleAsync(i => i.AlertExcursionId == seeded.Opening.Excursion);
+        stored.TriggeredAt.Should().Be(Now);
         raised.Should().OnlyContain(i => i!.Id == stored.Id);
         ended.Should().BeNull("an alert that is over is not sent, whatever else is open");
     }
@@ -436,17 +548,20 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         superseded.Should().HaveCount(3).And.ContainSingle(c => c.ExcursionId == seeded.Opening.Excursion && c.InstanceId == null);
     }
 
-    /// <summary>The engine reads the level of a release from this count.</summary>
+    /// <summary>The engine reads the level of a release from this count, and sends none while the alert is snoozed.</summary>
     [Fact]
-    public async Task A_supersession_candidate_keeps_the_repeats_it_had_counted()
+    public async Task A_supersession_candidate_keeps_its_snooze_and_the_repeats_it_had_counted()
     {
         var seeded = await SeedAsync(Before.Acknowledged);
+        await using (var db = Context(seeded.Tenant))
+            await db.AlertInstances.Where(i => i.Id == seeded.Subject.Instance)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozedUntil, Now.AddMinutes(30)));
 
         var candidates = await Repository(seeded.Tenant).GetSupersessionCandidatesAsync(
             new HashSet<Guid> { seeded.Subject.Rule, seeded.Opening.Rule }, CancellationToken.None);
 
-        candidates.Select(c => (c.ExcursionId, c.RenotifyCount))
-            .Should().BeEquivalentTo([(seeded.Subject.Excursion, 3), (seeded.Opening.Excursion, 0)]);
+        candidates.Select(c => (c.ExcursionId, c.RenotifyCount, c.SnoozedUntil)).Should().BeEquivalentTo(
+            [(seeded.Subject.Excursion, 3, (DateTime?)Now.AddMinutes(30)), (seeded.Opening.Excursion, 0, null)]);
     }
 
     /// <summary>
@@ -461,8 +576,13 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         {
             void Ended(Alert alert, AlertExcursionEventKind kind, int minutesAgo) => db.AlertExcursionEvents.Add(new()
             {
-                Id = Guid.CreateVersion7(), TenantId = seeded.Tenant, AlertExcursionId = alert.Excursion, Kind = kind,
-                OccurredAt = Quieted, ActorKind = AlertActorKind.System, EndedAt = Now.AddMinutes(-minutesAgo),
+                Id = Guid.CreateVersion7(),
+                TenantId = seeded.Tenant,
+                AlertExcursionId = alert.Excursion,
+                Kind = kind,
+                OccurredAt = Quieted,
+                ActorKind = AlertActorKind.System,
+                EndedAt = Now.AddMinutes(-minutesAgo),
             });
             Ended(seeded.Subject, AlertExcursionEventKind.Acknowledged, 15);
             Ended(seeded.Subject, AlertExcursionEventKind.Acknowledged, 10);
@@ -478,6 +598,96 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         active.Should().NotContainKey(seeded.Past.Rule);
     }
 
+    /// <summary>
+    /// The seed marks every instance as muted, and adds a pending delivery to each.
+    /// </summary>
+    [Theory]
+    [InlineData(ChannelType.TelegramDm, "delivered", false, false, true)]
+    [InlineData(ChannelType.Webhook, "delivered", false, false, true)]
+    [InlineData(ChannelType.InApp, "delivered", false, false, false)]
+    [InlineData(ChannelType.DeviceAction, "delivered", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "pending", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "failed", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "expired", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "delivered", true, false, false)]
+    [InlineData(ChannelType.TelegramDm, "delivered", false, true, false)]
+    public async Task An_active_alert_is_delivered_once_a_service_outside_the_app_took_it_and_it_is_not_muted(
+        ChannelType channel, string status, bool muted, bool test, bool delivered)
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        await using (var db = Context(seeded.Tenant))
+        {
+            void Send(Alert alert, ChannelType type, string outcome, int minutesAgo, bool isTest = false) =>
+                db.AlertDeliveries.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = seeded.Tenant,
+                    AlertInstanceId = alert.Instance,
+                    ChannelType = type,
+                    Destination = "1",
+                    Status = outcome,
+                    CreatedAt = Quieted,
+                    DeliveredAt = Now.AddMinutes(-minutesAgo),
+                    IsTest = isTest,
+                });
+            Send(seeded.Subject, channel, status, 10, test);
+            Send(seeded.Subject, channel, status, 5, test);
+            Send(seeded.Twin, ChannelType.TelegramDm, "delivered", 15);
+            await db.SaveChangesAsync();
+            if (!muted)
+                await db.AlertInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null));
+        }
+
+        var active = await Repository(seeded.Tenant).GetActiveAlertSnapshotsAsync(CancellationToken.None);
+
+        active[seeded.Subject.Rule].DeliveredAt.Should().Be(delivered ? Now.AddMinutes(-10) : null);
+        active[seeded.Subject.Rule].State.Should().Be("firing");
+        active[seeded.Opening.Rule].DeliveredAt.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The seed marks the alert as muted. An info rule's alert is acknowledged as it opens, by nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(20, "Member", null, 20)]
+    [InlineData(20, AlertExcursion.AutoAcknowledgedBy, null, null)]
+    [InlineData(20, AlertExcursion.AutoAcknowledgedBy, 10, 10)]
+    [InlineData(20, "Member", 10, 20)]
+    [InlineData(20, "Member", 25, 25)]
+    [InlineData(null, null, null, null)]
+    public async Task An_alert_a_person_acknowledged_is_delivered_although_no_message_went_out(
+        int? acknowledgedMinutesAgo, string? by, int? sentMinutesAgo, int? knownMinutesAgo)
+    {
+        DateTime? Ago(int? minutes) => minutes is { } m ? Now.AddMinutes(-m) : null;
+        var seeded = await SeedAsync(Before.Sounding);
+        await using (var db = Context(seeded.Tenant))
+        {
+            await db.AlertExcursions.Where(e => e.Id == seeded.Subject.Excursion).ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.AcknowledgedAt, Ago(acknowledgedMinutesAgo)).SetProperty(e => e.AcknowledgedBy, by));
+            if (sentMinutesAgo is not null)
+            {
+                await db.AlertInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null));
+                db.AlertDeliveries.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = seeded.Tenant,
+                    AlertInstanceId = seeded.Subject.Instance,
+                    ChannelType = ChannelType.TelegramDm,
+                    Destination = "1",
+                    Status = "delivered",
+                    CreatedAt = Quieted,
+                    DeliveredAt = Ago(sentMinutesAgo),
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var active = await Repository(seeded.Tenant).GetActiveAlertSnapshotsAsync(CancellationToken.None);
+
+        active[seeded.Subject.Rule].DeliveredAt.Should().Be(Ago(knownMinutesAgo));
+        active[seeded.Twin.Rule].DeliveredAt.Should().BeNull();
+    }
+
     [Fact]
     public async Task What_is_read_of_one_alert_is_not_anothers()
     {
@@ -486,8 +696,13 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         {
             void HomeAssistant(Alert alert, string instance, string status) => db.AlertDeliveries.Add(new()
             {
-                Id = Guid.CreateVersion7(), TenantId = seeded.Tenant, AlertInstanceId = alert.Instance,
-                ChannelType = ChannelType.HomeAssistant, Destination = instance, Status = status, CreatedAt = Now,
+                Id = Guid.CreateVersion7(),
+                TenantId = seeded.Tenant,
+                AlertInstanceId = alert.Instance,
+                ChannelType = ChannelType.HomeAssistant,
+                Destination = instance,
+                Status = status,
+                CreatedAt = Now,
             });
             HomeAssistant(seeded.Subject, "reached", "delivered");
             HomeAssistant(seeded.Subject, "not reached", "failed");
@@ -529,8 +744,12 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
                 db.AlertExcursionMutes.Add(new() { Id = mute, TenantId = seeded.Tenant, SubjectId = member, AlertExcursionId = excursion });
                 db.AlertExcursionEvents.Add(new()
                 {
-                    Id = Guid.CreateVersion7(), TenantId = seeded.Tenant, AlertExcursionId = excursion,
-                    Kind = AlertExcursionEventKind.Muted, OccurredAt = Now.AddMinutes(minutes), ActorKind = AlertActorKind.System,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = seeded.Tenant,
+                    AlertExcursionId = excursion,
+                    Kind = AlertExcursionEventKind.Muted,
+                    OccurredAt = Now.AddMinutes(minutes),
+                    ActorKind = AlertActorKind.System,
                 });
                 await db.SaveChangesAsync();
                 await db.AlertExcursionMutes.Where(m => m.Id == mute)
@@ -576,15 +795,28 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         var rule = seeded.Opening.Rule;
         AlertTrackerState first = new()
         {
-            AlertRuleId = rule, State = "active", ActiveExcursionId = seeded.Opening.Excursion, UpdatedAt = Quieted,
-            AwaitingRearm = true, NextChangeAt = Now, NextChangeKnown = true, NextChangeGlucose = "a",
-            HeldSince = Quieted, HeldFacts = "glucose:stale",
+            AlertRuleId = rule,
+            State = "active",
+            ActiveExcursionId = seeded.Opening.Excursion,
+            UpdatedAt = Quieted,
+            AwaitingRearm = true,
+            NextChangeAt = Now,
+            NextChangeKnown = true,
+            NextChangeGlucose = "a",
+            HeldSince = Quieted,
+            HeldFacts = "glucose:stale",
         };
         AlertTrackerState later = new()
         {
-            AlertRuleId = rule, State = "hysteresis", ActiveExcursionId = seeded.Opening.Excursion, UpdatedAt = Now,
-            HysteresisStartedAt = Now, NextChangeAt = Now.AddMinutes(1), NextChangeGlucose = "b",
-            HeldSince = Now, HeldFacts = "predictions:absent",
+            AlertRuleId = rule,
+            State = "hysteresis",
+            ActiveExcursionId = seeded.Opening.Excursion,
+            UpdatedAt = Now,
+            HysteresisStartedAt = Now,
+            NextChangeAt = Now.AddMinutes(1),
+            NextChangeGlucose = "b",
+            HeldSince = Now,
+            HeldFacts = "predictions:absent",
         };
 
         foreach (var decided in new[] { first, later, first })
@@ -593,6 +825,55 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             (await trackers.GetTrackerStateAsync(rule, CancellationToken.None)).Should().BeEquivalentTo(
                 decided, o => o.Excluding(s => s.Answer).Excluding(s => s.RenotifyFrom));
         }
+    }
+
+    /// <summary>A mute is measured from when this alert was answered, and its repeats go on from its own clock.</summary>
+    [Fact]
+    public async Task A_rules_state_has_the_answer_and_the_repeat_clock_of_its_own_alert()
+    {
+        var seeded = await SeedAsync(Before.Muted);
+        await using (var db = Context(seeded.Tenant))
+        {
+            await db.AlertExcursionMutes.Where(m => m.AlertExcursionId == seeded.Twin.Excursion)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, Now.AddMinutes(-50)));
+            await db.AlertExcursions.Where(e => e.Id == seeded.Subject.Excursion)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, Now.AddMinutes(-10)));
+        }
+        var trackers = new AlertTrackerRepository(Contexts(seeded.Tenant));
+        await trackers.UpsertTrackerStateAsync(
+            new() { AlertRuleId = seeded.Subject.Rule, State = "active", ActiveExcursionId = seeded.Subject.Excursion, UpdatedAt = Now },
+            CancellationToken.None);
+
+        var state = await trackers.GetTrackerStateAsync(seeded.Subject.Rule, CancellationToken.None);
+
+        (state!.Answer!.At, state.RenotifyFrom).Should().Be((Quieted, (DateTime?)Now.AddMinutes(-10)));
+    }
+
+    /// <summary>
+    /// The engine gets each rule as its owner set it. One this build cannot read is none, so that its owner
+    /// can still turn it off.
+    /// </summary>
+    [Fact]
+    public async Task The_engine_reads_a_rule_as_it_is_stored_and_none_that_it_cannot_read()
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        var (rule, unreadable) = (seeded.Subject.Rule, seeded.Twin.Rule);
+        await using (var db = Context(seeded.Tenant))
+        {
+            await db.AlertRules.Where(r => r.Id == rule).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.EnabledAt, Quieted).SetProperty(r => r.GlucoseFreshnessMinutes, 12));
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE alert_rules SET condition_type = 'from_a_newer_build', is_enabled = false WHERE id = {unreadable}");
+        }
+        var trackers = new AlertTrackerRepository(Contexts(seeded.Tenant));
+
+        var read = await trackers.GetRuleAsync(rule, CancellationToken.None);
+
+        (read!.Id, read.EnabledAt, read.GlucoseFreshnessMinutes, read.Renotify!.IntervalMinutes)
+            .Should().Be((rule, (DateTime?)Quieted, (int?)12, 30));
+        (await trackers.GetRuleAsync(unreadable, CancellationToken.None)).Should().BeNull();
+        (await trackers.IsDisabledAsync(rule, CancellationToken.None)).Should().BeFalse("only the other rule is off");
+        (await trackers.IsDisabledAsync(unreadable, CancellationToken.None)).Should().BeTrue();
     }
 
     /// <summary>A notice is about one rule: it is given only for that rule while it is on, and ends alone.</summary>

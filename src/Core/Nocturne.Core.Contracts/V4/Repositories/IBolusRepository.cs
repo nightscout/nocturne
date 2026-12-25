@@ -71,6 +71,13 @@ public interface IBolusRepository
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// Soft-deletes <paramref name="row"/> of <paramref name="dataSource"/> when it is live and still holds the insulin it
+    /// was read with. A copy another source reported becomes its group's primary.
+    /// </summary>
+    /// <returns>Whether it was deleted.</returns>
+    Task<bool> DeleteUnchangedAsync(string dataSource, Bolus row, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
     /// Retrieve the timestamp of the most recently stored <see cref="Bolus"/> whose time no person changed, optionally
     /// scoped to a data source.
     /// </summary>

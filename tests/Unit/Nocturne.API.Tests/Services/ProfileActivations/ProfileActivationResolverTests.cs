@@ -226,6 +226,20 @@ public sealed class ProfileActivationResolverTests : IDisposable
         (await resolver.GetPermanentAtAsync(T0 - Hour)).Should().BeNull("no permanent activation has started");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OfTwoActivationsAtOneInstant_TheOneRecordedLastApplies(bool lastIsReadFirst)
+    {
+        var first = Store(0, "Rhys");
+        var last = Store(0, "Default");
+        (first.Id, last.Id) = (Guid.Parse("00000000-0000-7000-8000-000000000001"), Guid.Parse("00000000-0000-7000-8000-000000000002"));
+        if (lastIsReadFirst)
+            _stored.Reverse();
+
+        (await Resolver().GetAtAsync(T0 + Hour))!.Activation.Id.Should().Be(last.Id);
+    }
+
     [Fact]
     public async Task APermanentActivationStartedDuringATemporaryOneWins()
     {
@@ -314,6 +328,47 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var batch = await BasalRates(Resolver()).BuildResolverAsync(T0, T0 + 2 * Hour);
         batch(T0).Should().Be(0.75, "the time before the activation is the default store's");
         batch(T0 + Hour + Hour / 2).Should().Be(0.75, "the store holds no Weekend, so the activation reads the default");
+    }
+
+    /// <summary>
+    /// A document that arrives during a switch and changes whether the store holds the profile it names moves the
+    /// switch between the stored schedules and those it was sent with, at the same moment for a range as for a time.
+    /// </summary>
+    [Theory]
+    [InlineData("Default", "Rhys", false, 1.4, 2.0)]
+    [InlineData("Rhys", "Default", false, 2.0, 1.4)]
+    [InlineData("Rhys", "Default", true, 2.0, 0.7)]
+    [InlineData("Rhys", "Rhys", false, 2.0, 2.0)]
+    public async Task ADocumentThatArrivesDuringASwitch_ChangesARangeWhereItChangesTheLookup(
+        string before, string after, bool customized, double rateBefore, double rateAfter)
+    {
+        _therapy.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new ProfileStoreRow("first", true, before, At(-24 * Hour), false),
+            new ProfileStoreRow("second", true, after, At(4 * Hour), true),
+        ]);
+        Store(0, "Rhys", percentage: 200, snapshot: Snapshot(0.7, everyKind: !customized), customized: customized);
+        var rates = BasalRates(Resolver());
+        var range = await rates.BuildResolverAsync(T0, T0 + 8 * Hour);
+        var active = new ActiveProfileResolver(
+            Resolver(), _repository.Object, new ProfileStoreTimelineSource(_therapy.Object));
+
+        var spans = await active.GetProfileSpansForRangeAsync(T0, T0 + 8 * Hour);
+
+        for (var t = T0; t < T0 + 8 * Hour; t += Hour)
+        {
+            var expected = t < T0 + 4 * Hour ? rateBefore : rateAfter;
+            (await rates.GetBasalRateAsync(t)).Should().Be(expected);
+            range(t).Should().Be(expected);
+
+            var lookup = (await active.GetActiveAtAsync([t])).Single();
+            var span = spans.Single(s => s.StartMills <= t && t < s.EndMills);
+            span.ProfileName.Should().Be(lookup.ProfileName);
+            span.Schedules.Should().BeSameAs(lookup.Active!.Schedules);
+            span.Adjustment.Should().Be(lookup.Active.Scaling);
+        }
+
+        spans.Should().HaveCount(before == after ? 1 : 2);
     }
 
     [Fact]
@@ -504,6 +559,39 @@ public sealed class ProfileActivationResolverTests : IDisposable
             .ReturnsAsync([new TherapySettings { ProfileName = "Default", Timestamp = At(Hour), IsDefault = true }]);
 
         (await Resolver().GetAtAsync(T0 + 2 * Hour))!.ProfileName.Should().Be("Rhys");
+    }
+
+    [Fact]
+    public async Task ARecordedSwitchThatDoesNotApply_DoesNotCutWhatThePumpReports()
+    {
+        var reported = Store(Hour, "Rhys", ProfileActivationPhase.Effective, percentage: 150, enteredBy: "openaps://AndroidAPS");
+        Store(3 * Hour, "Rhys", origin: ProfileActivationOrigin.User, dataSource: "manual", enteredBy: null);
+
+        (await Resolver().GetRangeAsync(T0, T0 + 6 * Hour)).Select(s => (s.StartMills - T0, s.EndMills - T0, s.Active.Activation.Id))
+            .Should().Equal((Hour, 6 * Hour, reported.Id));
+    }
+
+    /// <summary>The schedules a segment names are read at its start, which is in the range and not where the switch began.</summary>
+    [Fact]
+    public async Task ASwitchRunningIntoTheRange_ReadsTheSchedulesOfTheRange()
+    {
+        _therapy.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileStoreRow("document", true, "Rhys", At(6 * Hour), false)]);
+        Store(0, "Rhys", percentage: 200, snapshot: new ProfileActivationSnapshot { Basal = [new ScheduleEntry { Time = "00:00", Value = 0.7 }] });
+
+        var segment = (await Resolver().GetRangeAsync(T0 + 8 * Hour, T0 + 10 * Hour)).Should().ContainSingle().Subject;
+
+        (segment.StartMills - T0, segment.EndMills - T0).Should().Be((8 * Hour, 10 * Hour));
+        segment.Active.Source.Should().Be(ProfileScheduleSource.ProfileStore, "the store holds the profile by then");
+    }
+
+    [Fact]
+    public async Task ARecordedSwitchWhoseSnapshotLacksASchedule_ReadsTheStoredProfile()
+    {
+        Store(0, "Rhys", origin: ProfileActivationOrigin.User, dataSource: "manual", enteredBy: null,
+            snapshot: new ProfileActivationSnapshot { Basal = [new ScheduleEntry { Time = "00:00", Value = 0.7 }] });
+
+        (await Resolver().GetAtAsync(T0 + Hour))!.Source.Should().Be(ProfileScheduleSource.ProfileStore);
     }
 
     [Fact]

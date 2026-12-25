@@ -280,7 +280,8 @@ public class ProfileController : ControllerBase, IWriteScopedController
             return NotFound();
 
         await _handEntered.CheckMayBecomeDefaultAsync(target.ProfileName, ct);
-        await _therapyRepo.SetDefaultAsync(target.Id, ct);
+        if (!await _therapyRepo.SetDefaultAsync(target.Id, ct))
+            return NotFound();
         await _tempBasalRates.AfterProfilesChangedAsync(ct);
 
         return NoContent();
@@ -369,6 +370,11 @@ public class ProfileController : ControllerBase, IWriteScopedController
                 title: "Cannot delete the next default profile",
                 detail: $"'{profileName}' becomes the default profile at {result.DefaultFrom:yyyy-MM-dd HH:mm} UTC. "
                     + "Make another profile the default first, then delete this one."),
+            ProfileDeletionRefusal.DefaultPlanned => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Cannot delete a planned default profile",
+                detail: $"A profile upload with a later start date has '{profileName}' as its default. "
+                    + $"The profile cannot be deleted before {result.DefaultUntil:yyyy-MM-dd HH:mm} UTC."),
             _ => NoContent(),
         };
     }
@@ -634,10 +640,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         model.IsDefault = false;
         var created = await _therapyRepo.CreateAsync(model, WriteOrigin.Live, ct);
         if (makeDefault)
-        {
-            await _therapyRepo.SetDefaultAsync(created.Id, ct);
-            created.IsDefault = true;
-        }
+            created.IsDefault = await _therapyRepo.SetDefaultAsync(created.Id, ct);
         await _tempBasalRates.AfterProfilesChangedAsync(ct);
         await _closedLoop.AfterLoopSettingsWrittenAsync([created.Timestamp], ct);
         return CreatedAtAction(nameof(GetTherapySettingsById), new { id = created.Id }, created);
@@ -677,17 +680,14 @@ public class ProfileController : ControllerBase, IWriteScopedController
         {
             return NotFound();
         }
-        if (model.IsDefault)
-        {
-            await _therapyRepo.SetDefaultAsync(id, ct);
-            updated.IsDefault = true;
-        }
+        var gone = model.IsDefault && !await _therapyRepo.SetDefaultAsync(id, ct);
+        updated.IsDefault |= model.IsDefault && !gone;
         if (move is not null)
             await _moves.AfterWriteAsync(move, updated, ct);
         await _tempBasalRates.AfterProfilesChangedAsync(ct);
         await _closedLoop.AfterLoopSettingsWrittenAsync(
             stored is null ? [updated.Timestamp] : [stored.Timestamp, updated.Timestamp], ct);
-        return Ok(updated);
+        return gone ? NotFound() : Ok(updated);
     }
 
     /// <summary>

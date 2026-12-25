@@ -19,6 +19,8 @@ public class AutoResolveOverlapTests
         $$$"""{"type":"composite","composite":{"operator":"and","conditions":[{{{child}}}]}}""";
 
     [Theory]
+    [InlineData("<", 70, "<", 80, true, "69 is below both")]
+    [InlineData(">", 180, ">", 200, true, "201 is above both")]
     [InlineData("<", 85, ">", 70, true, "78 is below 85 and above 70")]
     [InlineData("<", 70, ">", 70, false, "70 meets neither")]
     [InlineData("<", 70, ">=", 70, false, "70 meets only the second")]
@@ -27,11 +29,30 @@ public class AutoResolveOverlapTests
     [InlineData(">", 180, "<", 200, true, "190 is above 180 and below 200")]
     [InlineData(">", 180, "<", 180, false, "180 meets neither")]
     [InlineData("<", 70, "<", 60, true, "both hold low down")]
+    [InlineData(">", 180, ">", 100, true, "both hold high up")]
     [InlineData("==", 70, ">", 60, true, "70 meets both")]
     [InlineData("==", 70, ">", 70, false, "70 does not pass 70")]
     public void Two_fixed_limits_overlap_where_one_value_meets_both(
         string op, int value, string resolveOp, int resolveValue, bool overlaps, string because) =>
         Between(Fixed(op, value), Fixed(resolveOp, resolveValue), []).Should().Be(overlaps, because);
+
+    private static string Alert(string state, string id = "a") =>
+        $$$"""{"type":"alert_state","alert_state":{"alert_id":"{{{id}}}","state":"{{{state}}}"} }""";
+
+    private static string Not(string child) => $$$"""{"type":"not","not":{"child":{{{child}}} } }""";
+
+    [Theory]
+    [InlineData("delivered", "firing", "a", true)]
+    [InlineData("delivered", "delivered", "a", false)]
+    [InlineData("firing", "firing", "a", false)]
+    [InlineData("delivered", "firing", "b", false)]
+    public void A_wait_for_a_delivery_overlaps_a_close_while_that_alert_only_fires(
+        string waits, string closes, string closedBy, bool overlaps)
+    {
+        Between(Group(Not(Alert(waits))), Group(Alert(closes, closedBy)), []).Should().Be(overlaps);
+        Between(Group(Alert(waits)), Group(Alert(closes, closedBy)), []).Should().BeFalse("the condition does not wait");
+        Between(Group(Not(Alert(waits))), Group(Not(Alert(closes, closedBy))), []).Should().BeFalse("it closes when the other alert ends");
+    }
 
     [Fact]
     public void A_limit_between_whole_numbers_overlaps() =>

@@ -16,6 +16,14 @@ public class UnknownTempBasalsTests
         Assert.Equal(minutes, unknown.MinutesOf(Temp("loop", minutesIn: 0, duration: 50)), 9);
     }
 
+    [Fact]
+    public void ATempOfUnknownRateThatRanBefore_DoesNotShortenTheNext()
+    {
+        var unknown = new UnknownTempBasals([Temp("loop", minutesIn: 0, duration: 30)]);
+
+        Assert.Equal(30, unknown.MinutesOf(Temp("loop", minutesIn: 60, duration: 30)), 9);
+    }
+
     /// <summary>AAPS cuts <c>duration</c> to whole minutes beside the exact length.</summary>
     [Fact]
     public void ATempRunsForItsExactLength()

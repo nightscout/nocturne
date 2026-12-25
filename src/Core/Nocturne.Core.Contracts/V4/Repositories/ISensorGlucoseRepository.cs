@@ -163,7 +163,7 @@ public interface ISensorGlucoseRepository
     /// legacy entries serve it: its primary, filled from its other live copies, with
     /// <see cref="IV4Record.LegacyId"/> the id the group is served under
     /// (<see cref="EntryProjection.ServedId"/> of its earliest-arrived live member). Null when the
-    /// reading is served under its own identity; it is then filled in place.
+    /// reading is in no such group. <paramref name="reading"/> is left as it is stored, since an edit is written onto it.
     /// </summary>
     Task<SensorGlucose?> GetServedForEntriesAsync(SensorGlucose reading, CancellationToken ct = default);
 

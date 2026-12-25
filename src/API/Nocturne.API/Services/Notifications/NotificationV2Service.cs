@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Profiles;
@@ -21,6 +22,8 @@ public class NotificationV2Service : INotificationV2Service
     private readonly IProfileProjectionService _profileProjectionService;
     private readonly ILoopService _loopService;
     private readonly IEngineAlarmRelay _engineAlarms;
+    private readonly ITenantAccessor _tenantAccessor;
+    private readonly HeldAlarms _heldAlarms;
     private readonly TimeProvider _time;
 
     // Notification levels (replaces legacy notification levels)
@@ -37,6 +40,8 @@ public class NotificationV2Service : INotificationV2Service
         IProfileProjectionService profileProjectionService,
         ILoopService loopService,
         IEngineAlarmRelay engineAlarms,
+        ITenantAccessor tenantAccessor,
+        HeldAlarms heldAlarms,
         TimeProvider timeProvider
     )
     {
@@ -45,6 +50,8 @@ public class NotificationV2Service : INotificationV2Service
         _profileProjectionService = profileProjectionService;
         _loopService = loopService;
         _engineAlarms = engineAlarms;
+        _tenantAccessor = tenantAccessor;
+        _heldAlarms = heldAlarms;
         _time = timeProvider;
     }
 
@@ -111,11 +118,33 @@ public class NotificationV2Service : INotificationV2Service
             // Set default values
             notification.Title = notification.Title ?? "Notification";
             notification.Message = notification.Message ?? "";
-            notification.Group = notification.Group ?? "default";
+            notification.Group = string.IsNullOrEmpty(notification.Group) ? "default" : notification.Group;
             notification.Timestamp =
                 notification.Timestamp == 0
                     ? _time.GetUtcNow().ToUnixTimeMilliseconds()
                     : notification.Timestamp;
+
+            if (IsAlarm(notification)
+                && _tenantAccessor.Context is { } tenant
+                && _heldAlarms.TryHold(tenant, notification) is { } silencedUntil)
+            {
+                _logger.LogInformation(
+                    "V2 alarm held, its level {Level} and group are silenced until {SilencedUntil}",
+                    notification.Level, silencedUntil);
+                return new NotificationV2Response
+                {
+                    Success = true,
+                    Message = "Alarm held: its level and group are silenced, and it is sent when the silence ends",
+                    Data = new
+                    {
+                        title = notification.Title,
+                        group = notification.Group,
+                        level = notification.Level,
+                        silenced_until = silencedUntil.ToString("O", CultureInfo.InvariantCulture),
+                    },
+                    Timestamp = _time.GetUtcNow().ToUnixTimeMilliseconds(),
+                };
+            }
 
             // Process the notification (this would integrate with actual notification systems)
             await ProcessNotificationInternalAsync(notification, cancellationToken);
@@ -156,6 +185,10 @@ public class NotificationV2Service : INotificationV2Service
             };
         }
     }
+
+    private bool IsAlarm(NotificationBase notification) =>
+        notification is { Clear: false, IsAnnouncement: false }
+        && (notification.Level == _levels.WARN || notification.Level == _levels.URGENT);
 
     /// <summary>
     /// Gets the current notification status and configuration
@@ -205,6 +238,7 @@ public class NotificationV2Service : INotificationV2Service
         // Broadcast appropriate WebSocket event based on notification properties (replaces legacy ctx.bus.emit('notification', notify))
         if (notification.Clear)
         {
+            _heldAlarms.Drop(_tenantAccessor.TenantId, notification.Group, notification.Level);
             var sounding = await _engineAlarms.SoundingAsync(cancellationToken);
             await _signalRBroadcastService.BroadcastClearAlarmAsync(
                 notification, sounding.Count == 0 ? AlarmClearReach.Every : AlarmClearReach.WebOverlay);
@@ -213,13 +247,9 @@ public class NotificationV2Service : INotificationV2Service
         {
             await _signalRBroadcastService.BroadcastAnnouncementAsync(notification);
         }
-        else if (notification.Level == _levels.URGENT)
+        else if (IsAlarm(notification))
         {
-            await _signalRBroadcastService.BroadcastUrgentAlarmAsync(notification);
-        }
-        else if (notification.Level == _levels.WARN)
-        {
-            await _signalRBroadcastService.BroadcastAlarmAsync(notification);
+            await HeldAlarms.SendAsync(_signalRBroadcastService, notification);
         }
         else
         {

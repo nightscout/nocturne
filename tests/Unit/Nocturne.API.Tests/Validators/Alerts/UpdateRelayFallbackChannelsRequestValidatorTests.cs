@@ -41,9 +41,10 @@ public class UpdateRelayFallbackChannelsRequestValidatorTests
     [InlineData(ChannelType.DiscordChannel, "general")]
     [InlineData(ChannelType.WebPush, "anything")]
     [InlineData(ChannelType.Webhook, "")]
-    public void A_destination_of_the_wrong_kind_or_a_kind_no_fallback_uses_is_refused(ChannelType type, string destination)
+    [InlineData(ChannelType.DiscordChannel, null)]
+    public void A_destination_of_the_wrong_kind_or_a_kind_no_fallback_uses_is_refused(ChannelType type, string? destination)
     {
-        _validator.TestValidate(With((type, destination))).IsValid.Should().BeFalse();
+        _validator.TestValidate(With((type, destination!))).IsValid.Should().BeFalse();
     }
 
     [Fact]

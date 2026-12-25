@@ -170,6 +170,14 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
+    public async Task CompleteDayAverage_TakesABolusOfNoUnitsForNone()
+    {
+        SetupAucklander([NoonBolus(11), NoonBolus(12), NoonBolus(13, units: 0), NoonBolus(14), BolusAt(15, 8, 1)]);
+
+        (await CompleteDaysAsync()).Should().Be(((double?)null, 0), "nothing shows that the 13th is whole, nor the days beside it");
+    }
+
+    [Fact]
     public async Task CompleteDayAverage_LeavesOutADayTheWindowHoldsOnlyPartOf()
     {
         SetupAucklander(BolusesFromThe12thToThisMorning(), temps: [HalfHourTemp(11, 12)]);

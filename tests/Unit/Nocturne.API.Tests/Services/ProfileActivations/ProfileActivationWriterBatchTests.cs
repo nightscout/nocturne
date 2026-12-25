@@ -14,8 +14,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.ProfileActivations;
 
 /// <summary>
-/// A batch of activations the store takes only in part settles its family as if the refused ones were
-/// never sent.
+/// How stored activations are settled when some are written, moved or deleted. A batch the store takes only in part
+/// settles its family as if the refused ones were never sent.
 /// </summary>
 public class ProfileActivationWriterBatchTests : IDisposable
 {
@@ -191,4 +191,89 @@ public class ProfileActivationWriterBatchTests : IDisposable
         EnteredBy = "careportal",
         LegacyId = $"{profile}-{start:HHmm}",
     };
+
+    [Fact]
+    public async Task DeletingTheLaterOfTwoReportedSwitches_LetsTheOneBeforeItRunAgain()
+    {
+        var before = await StoreAsync(Effective("Weekday", T0));
+        var deleted = await StoreAsync(Effective("Weekend", T0.AddHours(2)));
+        (await ReadAsync(before.Id)).EndTimestamp.Should().Be(T0.AddHours(2));
+
+        await RemoveAsync(deleted);
+
+        (await ReadAsync(before.Id)).EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeletingSeveralSwitchesAtOnce_LetsTheOneBeforeThemRunAgain()
+    {
+        var before = await StoreAsync(Requested("Weekday", T0));
+        var second = await StoreAsync(Requested("Weekend", T0.AddHours(2)));
+        var third = await StoreAsync(Requested("Holiday", T0.AddHours(4)));
+
+        await RemoveAsync(second, third);
+
+        (await ReadAsync(before.Id)).EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeletingASwitch_ReresolvesTheRatesInItsTime()
+    {
+        var deleted = Requested("Sick", T0);
+        deleted.RequestedDurationMs = 3_600_000;
+        await StoreAsync(deleted);
+        var reresolver = new Mock<ITempBasalRateReresolver>();
+        await _repository.DeleteAsync(deleted.Id, WriteOrigin.Live);
+
+        await new ProfileActivationWriter(_repository, reresolver.Object).ResettleAfterRemovalAsync([deleted.Id], CancellationToken.None);
+
+        reresolver.Verify(r => r.AfterActivationsChangedAsync(
+            It.Is<IReadOnlyCollection<(DateTime Start, DateTime? End)>>(spans => spans.Single().Start == T0 && spans.Single().End == T0.AddHours(1)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AReportedSwitchMovedLater_LetsTheOneBeforeItRunUntilThen()
+    {
+        var before = await StoreAsync(Effective("Weekday", T0));
+        var stored = await StoreAsync(Effective("Weekend", T0.AddHours(2)));
+        var moved = Effective("Weekend", T0.AddHours(4));
+        (moved.Id, moved.LegacyId) = (stored.Id, stored.LegacyId);
+
+        await _writer.WriteBatchAsync([new(moved, await ReadAsync(stored.Id))], StoreRefusing(null), CancellationToken.None);
+
+        (await ReadAsync(before.Id)).EndTimestamp.Should().Be(T0.AddHours(4));
+        (await ReadAsync(stored.Id)).EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ARequestStoredBeforeTheSwitchOfItsMoment_IsTheOneItConfirms()
+    {
+        var requested = await StoreAsync(Requested("Sport", T0));
+
+        var effective = await StoreAsync(Effective("Sport", T0));
+
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(requested.Id);
+    }
+
+    private static ProfileActivation Effective(string profile, DateTime start)
+    {
+        var activation = Requested(profile, start);
+        activation.Phase = ProfileActivationPhase.Effective;
+        activation.LegacyId = $"effective-{activation.LegacyId}";
+        return activation;
+    }
+
+    private async Task<ProfileActivation> StoreAsync(ProfileActivation activation)
+    {
+        await _writer.WriteBatchAsync([new(activation, null)], StoreRefusing(null), CancellationToken.None);
+        return await ReadAsync(activation.Id);
+    }
+
+    private async Task RemoveAsync(params ProfileActivation[] removed)
+    {
+        foreach (var activation in removed)
+            await _repository.DeleteAsync(activation.Id, WriteOrigin.Live);
+        await _writer.ResettleAfterRemovalAsync([.. removed.Select(r => r.Id)], CancellationToken.None);
+    }
 }
