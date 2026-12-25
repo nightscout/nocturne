@@ -2343,18 +2343,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// writes is dropped after its records are stored (<see cref="DropAbsentAsync"/>), in at most two
     /// transactions for the batch. A legacy id the batch sends
     /// more than once is written as its last version that writes anything, or, when that one is refused, as the
-    /// one before it, which is what one at a time leaves.
+    /// one before it, also where the refused one was stored in part.
     /// </remarks>
     public Task<TreatmentDecomposition> DecomposeBatchAsync(
         IReadOnlyList<Treatment> treatments, WriteOrigin origin, CancellationToken ct = default,
         TreatmentDecomposition? into = null) =>
-        WriteBatchAsync(treatments, origin, editing: false, into, ct);
+        WriteBatchAsync(treatments, origin, editing: false, into, EarlierVersionPasses, ct);
 
     /// <inheritdoc />
     public Task<TreatmentDecomposition> EditBatchAsync(
         IReadOnlyList<Treatment> treatments, WriteOrigin origin, TreatmentDecomposition? into = null,
         CancellationToken ct = default) =>
-        WriteBatchAsync(treatments, origin, editing: true, into, ct);
+        WriteBatchAsync(treatments, origin, editing: true, into, EarlierVersionPasses, ct);
 
     /// <summary>
     /// The body of <see cref="DecomposeBatchAsync"/> and <see cref="EditBatchAsync"/>. A batch that is
@@ -2364,29 +2364,56 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     private async Task<TreatmentDecomposition> WriteBatchAsync(
         IReadOnlyList<Treatment> treatments, WriteOrigin origin, bool editing, TreatmentDecomposition? into,
-        CancellationToken ct)
+        int earlierPasses, CancellationToken ct)
     {
         var result = into ?? new TreatmentDecomposition();
         if (treatments.Count == 0)
             return result;
 
+        // InvalidUploads gives earlier versions the validity of the last, which must not outlive a refusal of it.
+        List<bool?> sentValidity = [.. treatments.Select(t => t.IsValid)];
+
         var superseded = await WriteLastVersionsAsync(treatments, origin, editing, result, ct);
-        List<int> refusedOver = [.. superseded.Where(s => result.Rejected.ContainsKey(s.Key)).SelectMany(s => s.Value).Order()];
-        if (refusedOver.Count == 0)
+        List<(int Refused, IReadOnlyList<int> Earlier)> refused =
+            [.. superseded.Where(v => result.Rejected.ContainsKey(v.Key)).Select(v => (v.Key, v.Value))];
+        if (refused.Count == 0)
             return result;
 
+        if (earlierPasses == 0)
+        {
+            foreach (var (last, versions) in refused)
+            {
+                foreach (var index in versions)
+                    result.Reject(index, result.Rejected[last]);
+            }
+
+            return result;
+        }
+
+        List<int> indices = [.. refused.SelectMany(r => r.Earlier).Order()];
+        foreach (var index in indices)
+            treatments[index].IsValid = sentValidity[index];
         var earlier = new TreatmentDecomposition();
+        var completed = false;
         try
         {
-            await WriteBatchAsync([.. refusedOver.Select(i => treatments[i])], origin, editing, earlier, ct);
+            await WriteBatchAsync([.. indices.Select(i => treatments[i])], origin, editing, earlier, earlierPasses - 1, ct);
+            completed = true;
         }
         finally
         {
-            result.TakeEarlierVersions(refusedOver, refusedOver.Select(i => treatments[i].Id).OfType<string>().ToHashSet(StringComparer.Ordinal), earlier);
+            var legacyIds = indices.Select(i => treatments[i].Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            result.TakeEarlierVersions(indices, completed ? legacyIds : new HashSet<string>(), earlier);
         }
 
         return result;
     }
+
+    /// <summary>
+    /// How often a batch goes back to the versions before refused ones. Each pass costs the queries of a batch, so when
+    /// that many versions of a treatment are refused in a row, the ones before them are refused with them.
+    /// </summary>
+    private const int EarlierVersionPasses = 5;
 
     /// <summary>Writes the last version of each legacy id of the batch (<see cref="Writing"/>).</summary>
     /// <returns>The indices of the versions each written one stands for, by its own index.</returns>

@@ -82,6 +82,22 @@ public class EntryClientIdIntegrationTests(ApiIntegrationTestFixture fixture, IT
         (await AuthenticatedClient.GetAsync($"/api/v3/entries/{served}")).StatusCode.Should().Be(HttpStatusCode.Gone);
     }
 
+    [Theory]
+    [InlineData("/api/v1/entries")]
+    [InlineData("/api/v3/entries")]
+    [InlineData("/api/v3/entries/bulk")]
+    public async Task An_upload_that_deletes_by_the_served_id_deletes_the_entry(string path)
+    {
+        var document = Document(await StoreAsync("sgv"), "sgv", 120);
+        document["isValid"] = false;
+
+        var response = await AuthenticatedClient.PostAsJsonAsync(path, path == "/api/v3/entries" ? (JsonNode)document : new JsonArray(document));
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.SensorGlucose.CountAsync()).Should().Be(0);
+    }
+
     private async Task<string> StoreAsync(string type)
     {
         var post = await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries", new JsonArray(Document("reading-1", type, 120)));

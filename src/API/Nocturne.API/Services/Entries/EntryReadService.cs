@@ -90,7 +90,7 @@ internal class EntryReadService : IEntryStore
         // A find[type]=x equality routes like an explicit type so the fetch stays single-repo
         var type = !string.IsNullOrEmpty(query.Type) ? query.Type : find.GetEqualityValue("type");
 
-        if (FindById.NamedIds(find) is { } ids)
+        if (FindById.NamedIds(find, FindById.MaxScanningLookups) is { } ids)
         {
             var named = (await FindById.ResolveAsync(find, ids, GetByIdAsync, KeyOf, ct))
                 .Where(e => string.IsNullOrEmpty(type) || e.Type == type);
@@ -415,7 +415,7 @@ internal class EntryReadService : IEntryStore
             return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
 
-        if (FindById.NamedIds(findQuery) is { } ids)
+        if (FindById.NamedIds(findQuery, FindById.MaxScanningLookups) is { } ids)
             return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, KeyOf, ct))
                 .Count(e => string.IsNullOrEmpty(effectiveType) || e.Type == effectiveType);
 

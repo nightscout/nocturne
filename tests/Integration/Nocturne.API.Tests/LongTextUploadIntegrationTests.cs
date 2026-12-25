@@ -567,4 +567,51 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await db.Set<BolusEntity>().Select(b => b.Insulin).ToListAsync()).Should().Equal(2);
         (await db.RejectedUploads.SumAsync(r => r.Occurrences)).Should().Be(2);
     }
+
+    [Theory]
+    [InlineData("/api/v1/treatments", false)]
+    [InlineData("/api/v1/treatments", true)]
+    [InlineData("/api/v3/treatments/bulk", false)]
+    [InlineData("/api/v3/treatments/bulk", true)]
+    public async Task A_dose_sent_as_deleted_before_a_refused_version_is_not_live(string path, bool stored)
+    {
+        JsonObject Version(double insulin, string source) => new()
+        {
+            ["_id"] = "65f0000000000000000000e3",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At(20),
+            ["app"] = "test",
+            ["insulin"] = insulin,
+            ["data_source"] = source,
+        };
+        if (stored)
+            (await AuthenticatedClient.PostAsJsonAsync(path, new JsonArray(Version(1, "test")))).IsSuccessStatusCode.Should().BeTrue();
+        var deleted = Version(2, "test");
+        deleted["isValid"] = false;
+
+        await AuthenticatedClient.PostAsJsonAsync(path, new JsonArray(deleted, Version(3, Long('s', 400))));
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Many_refused_versions_of_a_dose_are_each_answered_as_refused()
+    {
+        var versions = Enumerable.Range(1, 12).Select(i => (JsonNode)new JsonObject
+        {
+            ["_id"] = "65f0000000000000000000e4",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At(20),
+            ["insulin"] = i,
+            ["data_source"] = Long('s', 400),
+        }).ToArray();
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(versions));
+
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray()
+            .Should().HaveCount(12).And.OnlyContain(t => t!["nocturneError"] != null);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<BolusEntity>().CountAsync()).Should().Be(0);
+    }
 }

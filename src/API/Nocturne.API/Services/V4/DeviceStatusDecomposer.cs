@@ -1107,27 +1107,14 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <inheritdoc />
     public async Task SettleServedIdsAsync(IReadOnlyList<DeviceStatus> statuses, CancellationToken ct = default)
     {
-        var named = statuses.Where(s => MongoObjectId.IsObjectId(s.Id)).ToList();
-        if (named.Count == 0)
-            return;
-
-        foreach (var ds in named)
+        foreach (var ds in statuses.Where(s => MongoObjectId.IsObjectId(s.Id)))
             NormalizeMills(ds);
 
-        HashSet<string> ids = [.. named.Select(s => s.Id!)];
-        List<DateTime> times = [.. named.Select(ResolveTimestamp)];
-        var (from, to) = (times.Min() - ServedIdMargin, times.Max() + ServedIdMargin);
-        var stored = (await _apsRepo.ResolveHashedLegacyIdsAsync(ids, from, to, ct))
-            .Concat(await _pumpRepo.ResolveHashedLegacyIdsAsync(ids, from, to, ct))
-            .Concat(await _uploaderRepo.ResolveHashedLegacyIdsAsync(ids, from, to, ct))
-            .DistinctBy(hit => hit.WireId, StringComparer.Ordinal)
-            .ToDictionary(hit => hit.WireId, hit => hit.LegacyId, StringComparer.Ordinal);
-        foreach (var status in named)
-            status.Id = stored.GetValueOrDefault(status.Id!, status.Id!);
+        await SettleServedIdsAsync(
+            statuses, ResolveTimestamp,
+            [_apsRepo.ResolveHashedLegacyIdsAsync, _pumpRepo.ResolveHashedLegacyIdsAsync, _uploaderRepo.ResolveHashedLegacyIdsAsync],
+            ct);
     }
-
-    /// <summary>How far the time of a re-sent status may lie from the stored one's.</summary>
-    private static readonly TimeSpan ServedIdMargin = TimeSpan.FromHours(1);
 
     /// <summary>
     /// The snapshot tables a status's stored correlation id is read from, in the APS, pump, uploader
@@ -1405,10 +1392,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var replacement = extrasList.SingleOrDefault()
                     ?? new V4Models.DeviceStatusExtras
                     {
-                        CorrelationId = alone.CorrelationId,
-                        Timestamp = alone.Timestamp,
-                        Device = alone.Device,
-                        UtcOffset = alone.UtcOffset,
+                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
                     };
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)

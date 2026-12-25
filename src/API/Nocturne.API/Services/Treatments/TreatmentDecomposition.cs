@@ -48,7 +48,8 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     /// <summary>
     /// Takes in what <paramref name="earlier"/> wrote of the treatments at <paramref name="indices"/>, versions of
     /// <paramref name="legacyIds"/> whose later version this decomposition refused. What a refused version did store of
-    /// an id is replaced by what the earlier one left of it.
+    /// an id is replaced by what the earlier one left of it. When the earlier write stopped part-way, no id is given, and
+    /// only the rows it wrote again are replaced.
     /// </summary>
     internal void TakeEarlierVersions(
         IReadOnlyList<int> indices, IReadOnlySet<string> legacyIds, TreatmentDecomposition earlier)

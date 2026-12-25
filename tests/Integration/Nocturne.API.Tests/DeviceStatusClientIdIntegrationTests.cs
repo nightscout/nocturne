@@ -134,6 +134,21 @@ public class DeviceStatusClientIdIntegrationTests(ApiIntegrationTestFixture fixt
         (await V3Async(sent))!["identifier"]!.GetValue<string>().Should().Be(served);
     }
 
+    [Theory]
+    [InlineData("0001-01-01T00:00:00.000Z")]
+    [InlineData("9999-12-31T23:59:59.000Z")]
+    public async Task A_status_with_a_date_at_the_end_of_time_does_not_keep_the_others_from_being_settled(string createdAt)
+    {
+        var (_, served) = await StoreAsync("text");
+        var odd = Document(null, 10);
+        odd["created_at"] = createdAt;
+
+        var post = await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(odd, Document(served, 41)));
+
+        post.IsSuccessStatusCode.Should().BeTrue(await post.Content.ReadAsStringAsync());
+        (await BatteriesAsync()).Should().Contain(41).And.NotContain(70);
+    }
+
     [Fact]
     public async Task A_deleted_status_posted_again_under_its_served_id_stays_deleted()
     {

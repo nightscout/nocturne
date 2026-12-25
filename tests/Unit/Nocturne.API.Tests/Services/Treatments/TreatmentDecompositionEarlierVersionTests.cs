@@ -72,11 +72,12 @@ public class TreatmentDecompositionEarlierVersionTests
     [Fact]
     public void AnEarlierVersionThatStoppedBeforeItsGroupsWereKnown_LeavesTheBatchAsItWas()
     {
-        var stopped = new TreatmentDecomposition();
+        var part = new Bolus { Id = Guid.NewGuid(), LegacyId = "a", CorrelationId = RefusedGroup };
+        _batch.CreatedRecords.Add(part);
 
-        _batch.TakeEarlierVersions([0], new HashSet<string> { "a" }, stopped);
+        _batch.TakeEarlierVersions([0], new HashSet<string>(), new TreatmentDecomposition());
 
         _batch.Groups.Should().Equal(RefusedGroup, OtherGroup, RefusedGroup);
-        _batch.CreatedRecords.Should().Equal(_other);
+        _batch.CreatedRecords.Should().Equal(_other, part);
     }
 }

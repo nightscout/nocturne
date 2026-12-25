@@ -122,7 +122,7 @@ public class FutureDatedReadingIntegrationTests(ApiIntegrationTestFixture fixtur
                 },
                 ["authorized"] = true,
             });
-            (await response.Content.ReadAsStringAsync()).Should().NotContain("success");
+            (await response.Content.ReadAsStringAsync()).Should().Contain("Unable to update");
         }
 
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))

@@ -1779,7 +1779,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// What the linking changed in what reads show, for the write's broadcast; nothing when it failed. A
     /// client follows every glucose stream, so linking tells it only whether a reading this write inserted
     /// or updated (<paramref name="updated"/>) is a copy: linking stamps the other stored readings it moves,
-    /// and announces none of them (<see cref="AnnounceShownAsync"/>).
+    /// and announces only those it made canonical (<see cref="AnnounceShownAsync"/>).
     /// </returns>
     private Task<CopyMoves> DedupCommittedAsync(
         IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, CancellationToken ct) =>
@@ -1810,6 +1810,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     return CopyMoves.None;
                 return recordType == RecordType.SensorGlucose
                     ? new CopyMoves([.. linked.Hidden.Intersect(rows.Concat(updated).Select(e => e.Id))], linked.Promoted, linked.Joined)
+                    {
+                        StreamPromoted = [.. linked.StreamPromoted.Except(rows.Select(e => e.Id))],
+                    }
                     : new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1830,14 +1833,20 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Announces the stored records a live insert's linking made reads show, as updates of them. A row of
-    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it. Silent for glucose
-    /// (<see cref="DedupCommittedAsync"/>).
+    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it. For glucose
+    /// (<see cref="DedupCommittedAsync"/>) only the readings the linking made canonical are announced.
     /// </summary>
     private protected async Task AnnounceShownAsync(
         CopyMoves moves, IReadOnlyCollection<TEntity> broadcast, WriteOrigin origin, CancellationToken ct)
     {
+        if (DuplicateGroupPrimaries.RecordTypeOf<TEntity>() == RecordType.SensorGlucose)
+        {
+            await AnnouncePromotedAsync(moves.StreamPromoted, [.. broadcast.Select(e => e.Id)], origin, ct);
+            return;
+        }
+
         List<Guid> shown = [.. moves.Promoted.Except(broadcast.Select(e => e.Id))];
-        if (origin != WriteOrigin.Live || shown.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() == RecordType.SensorGlucose)
+        if (origin != WriteOrigin.Live || shown.Count == 0)
             return;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);

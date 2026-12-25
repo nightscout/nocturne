@@ -191,6 +191,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
         var sent = await SentBodyAsync(cancellationToken);
         entry.Id = NightscoutJsonBody.IdentifierOf(sent) ?? entry.Id;
+        await _entryService.SettleServedIdsAsync([entry], cancellationToken);
 
         // A create with isValid: false is not a duplicate of the entry its id names: it deletes
         // it, when the write names it (InvalidUploads in Services/V4).
@@ -296,6 +297,8 @@ public class EntriesController : BaseV3Controller<Entry>
         var processedEntries = entries
             .Select(entry => WithIdentifier(ProcessEntry(entry)))
             .ToList();
+
+        await _entryService.SettleServedIdsAsync(processedEntries, cancellationToken);
 
         // Save to database
         var createdEntries = await _entryService.CreateEntriesAsync(

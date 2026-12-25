@@ -380,6 +380,59 @@ public abstract class DecomposerBase
         return new HashSet<TDocument>(applied.Where(p => p.Value.Echo).Select(p => p.Key), ReferenceEqualityComparer.Instance);
     }
 
+    /// <summary><see cref="ILegacyKeyedRepository{TRecord}.ResolveHashedLegacyIdsAsync"/> of one table.</summary>
+    protected delegate Task<IEnumerable<WireLegacyId>> HashedIdLookup(
+        IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct);
+
+    /// <summary>
+    /// Gives each uploaded document whose id is the ObjectId a stored text id is served as (<see cref="MongoObjectId.Coerce"/>)
+    /// that stored id. A re-send carries the time of the record it read, so only the ids stored about each document's time
+    /// are hashed. The first of <paramref name="lookups"/> that resolves an id decides it.
+    /// </summary>
+    protected static async Task SettleServedIdsAsync<TDocument>(
+        IEnumerable<TDocument> documents, Func<TDocument, DateTime> timeOf, IReadOnlyList<HashedIdLookup> lookups,
+        CancellationToken ct)
+        where TDocument : ProcessableDocumentBase
+    {
+        List<(TDocument Document, long Ticks)> window = [];
+        foreach (var next in documents.Where(d => MongoObjectId.IsObjectId(d.Id))
+                     .Select(d => (Document: d, timeOf(d).Ticks)).OrderBy(d => d.Ticks).ToList())
+        {
+            if (window.Count > 0 && next.Ticks - window[^1].Ticks > ServedIdWindowGap.Ticks)
+            {
+                await SettleAsync(window);
+                window = [];
+            }
+
+            window.Add(next);
+        }
+
+        if (window.Count > 0)
+            await SettleAsync(window);
+
+        async Task SettleAsync(List<(TDocument Document, long Ticks)> named)
+        {
+            var from = new DateTime(Math.Max(named[0].Ticks - ServedIdMargin.Ticks, DateTime.MinValue.Ticks), DateTimeKind.Utc);
+            var to = new DateTime(Math.Min(named[^1].Ticks + ServedIdMargin.Ticks, DateTime.MaxValue.Ticks), DateTimeKind.Utc);
+            HashSet<string> ids = [.. named.Select(d => d.Document.Id!)];
+            var stored = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var lookup in lookups)
+            {
+                foreach (var hit in await lookup(ids, from, to, ct))
+                    stored.TryAdd(hit.WireId, hit.LegacyId);
+            }
+
+            foreach (var (document, _) in named)
+                document.Id = stored.GetValueOrDefault(document.Id!, document.Id!);
+        }
+    }
+
+    /// <summary>How far the time of a re-sent document may lie from the stored record's.</summary>
+    private static readonly TimeSpan ServedIdMargin = TimeSpan.FromHours(1);
+
+    /// <summary>How far apart two documents of a batch may be and still be looked up in one read of the ids between them.</summary>
+    private static readonly TimeSpan ServedIdWindowGap = TimeSpan.FromDays(1);
+
     /// <summary>
     /// Works out, reading only, which stored record each document names: by its legacy id, or by a
     /// wire form of it (<see cref="WireForms"/>), or, for a record with no legacy id, by its own

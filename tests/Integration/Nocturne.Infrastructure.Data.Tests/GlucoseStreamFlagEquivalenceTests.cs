@@ -600,6 +600,36 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         (await MismatchesAsync(tenant)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The app's copy lost the bucket when it arrived, so no live client has it. The link that makes it hold the bucket
+    /// tells them.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReadingThatALinkMakesCanonicalIsBroadcast(bool bulk)
+    {
+        var tenant = await SeedTenantAsync();
+        var sink = new CapturingSink();
+        await using var scope = Scope(tenant);
+        var dexcom = await Devices(scope).CreateAsync(Cgm(rank: 1), WriteOrigin.Live);
+        var libre = await Devices(scope).CreateAsync(Cgm(rank: 2), WriteOrigin.Live);
+        var at = Bucket(DateTime.UtcNow.AddMinutes(-30));
+        var repository = Repository(scope, sink);
+        await repository.CreateAsync(Model(at, "libre-connector", "linkup", 180, libre.Id), WriteOrigin.Live);
+        await repository.CreateAsync(Model(at.AddMinutes(1), "xdrip", "phone", 110), WriteOrigin.Live);
+        sink.Created.Should().ContainSingle("the app's reading loses to the registered CGM");
+        sink.Created.Clear();
+
+        var own = Model(at.AddSeconds(65), "dexcom-connector", "share", 110, dexcom.Id);
+        if (bulk)
+            await repository.BulkCreateAsync([own], WriteOrigin.Live);
+        else
+            await repository.CreateAsync(own, WriteOrigin.Live);
+
+        sink.Created.Should().ContainSingle().Which.Sgv.Should().Be(110);
+    }
+
     /// <summary>The same through the history walk, which settles the buckets stored before a copy counted for its group.</summary>
     [Fact]
     public async Task TheHistoryWalkCountsTheCgmOfAHiddenCopy()
