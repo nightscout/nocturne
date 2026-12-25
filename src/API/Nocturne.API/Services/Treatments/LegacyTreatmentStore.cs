@@ -919,8 +919,8 @@ internal sealed class LegacyTreatmentStore(
             return Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
 
         var parts = PartsOf(record, await CorrelatedAsync([record is Bolus ? record.CorrelationId : PartKey(record)], ct));
-        if (parts is [Bolus { CorrelationId: { } group } bolus, CarbIntake carbs, ..] && bolus.Mills != carbs.Mills)
-            return (await _projection.GetProjectedOfCorrelationsAsync([group], ct)).FirstOrDefault(t => t.RecordId == bolus.Id);
+        if (parts is [Bolus bolus, CarbIntake carbs, ..] && bolus.Mills != carbs.Mills)
+            return (await _projection.GetProjectedTogetherAsync(parts, ct)).FirstOrDefault();
 
         var served = parts[0];
         return await FindProjectedAsync(served.Mills, served.Id, ct);

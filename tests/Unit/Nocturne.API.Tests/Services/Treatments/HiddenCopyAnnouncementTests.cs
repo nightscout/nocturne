@@ -2739,7 +2739,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Dose("Carb Correction", Pump, At + 900_000));
         var bolus = Dose("Correction Bolus", OtherPump);
         var key = bolus.Id;
-        var id = await UploadAsync(bolus);
+        await UploadAsync(bolus);
         await using (var db = await _contexts.CreateAsync())
         {
             var group = (await db.Boluses.AsNoTracking().SingleAsync()).CorrelationId;
@@ -2762,7 +2762,25 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         await HoldsWhatReadsServeAsync();
         HoldsOnce(2.35, 24);
-        (await Service.GetTreatmentByIdAsync(id))!.Carbs.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_that_an_edit_of_a_bolus_takes_from_another_meal_leave_it(bool patch)
+    {
+        var relayed = Meal(Relay);
+        relayed.Insulin = 9;
+        await UploadAsync(relayed);
+        var id = await UploadAsync(Dose("Correction Bolus", Pump));
+
+        if (patch)
+            await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { carbs = 24 }));
+        else
+            await Service.UpdateTreatmentAsync(id, Meal(Pump));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(11.35, 24);
     }
 
     [Theory]

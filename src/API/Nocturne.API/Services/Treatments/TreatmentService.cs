@@ -958,12 +958,12 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <summary>
-    /// <paramref name="told"/> with the delete of the carbs of another source that the carbs an edit gave
-    /// <paramref name="written"/> hide, when clients hold them as a treatment of their own.
+    /// <paramref name="told"/> with what the carbs an edit gave <paramref name="written"/> changed of the treatments that
+    /// held a copy of them: the delete of carbs served on their own, or the meal of another bolus, which has none now.
     /// </summary>
     private async Task<ToldChanges> WithCarbsTakenAsync(ToldChanges told, Treatment written, LinkedCopies? copies)
     {
-        if (copies is null || written.CarbsRecordId is not { } carbs || copies.Hidden.Count + copies.Joined.Count == 0)
+        if (copies is null || written.CarbsRecordId is null || copies.Hidden.Count + copies.Joined.Count == 0)
             return told;
 
         try
@@ -973,7 +973,13 @@ internal class TreatmentService : ITreatmentService
                     copies, copies.Inserted.SelectMany(ids => ids).ToHashSet(), new HashSet<Guid>(),
                     Array.Empty<StoredTreatmentRow>().ToLookup(row => row.Model, row => row.Id)),
                 CancellationToken.None);
-            return told with { Groups = served.Groups, Removed = [.. served.Removed.Where(t => t.RecordId == carbs)] };
+            return told with
+            {
+                Changes = [.. told.Changes, .. served.Changes.Where(change => change.Served.Id != written.Id)],
+                Groups = served.Groups,
+                Untold = served.Untold,
+                Removed = served.Removed,
+            };
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
