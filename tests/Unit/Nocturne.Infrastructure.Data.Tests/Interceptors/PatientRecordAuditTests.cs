@@ -147,7 +147,7 @@ public sealed class PatientRecordAuditTests : IDisposable
     private async Task<List<MutationAuditLogEntity>> RowsAsync()
     {
         await using var db = _db.CreateContext();
-        return [.. (await db.MutationAuditLog.AsNoTracking().ToListAsync()).OrderBy(r => r.Id)];
+        return [.. (await db.MutationAuditLog.AsNoTracking().ToListAsync()).OrderBy(r => r.CreatedAt)];
     }
 
     /// <summary>The mapped fields a person can change: neither the key, the tenant nor bookkeeping.</summary>

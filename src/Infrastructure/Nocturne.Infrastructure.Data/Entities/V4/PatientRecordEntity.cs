@@ -12,7 +12,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.PatientRecord
 /// </summary>
 /// <remarks>
-/// A person who may read the audit log learns nothing personal from it: every field about the person is
+/// The audit log names each changed field and holds no personal value: every field about the person is
 /// <see cref="AuditRedactedAttribute"/>, <see cref="TargetGroup"/> too, which can say that they are pregnant or older.
 /// </remarks>
 [Table("patient_records")]

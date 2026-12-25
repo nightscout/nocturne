@@ -1,7 +1,7 @@
 namespace Nocturne.Core.Contracts.Audit;
 
 /// <summary>
-/// Cached per-tenant audit configuration. Defaults to disabled with no retention limits.
+/// A tenant's audit configuration. A null window is purged at the platform default.
 /// </summary>
 public record TenantAuditConfig(bool ReadAuditEnabled, int? ReadAuditRetentionDays, int? MutationAuditRetentionDays)
 {

@@ -181,7 +181,7 @@ public class HostPersistenceGuardTests
             ["PatientRecords"],
             [
                 new("src/API/Nocturne.API/Services/SetupHub/Items/AboutItem.cs",
-                    "asks in one query whether the record holds a clinical field, or is the one the setup hub row was confirmed for"),
+                    "asks whether the record holds a clinical field, and joins it with the setup hub row it was confirmed on"),
                 new("src/API/Nocturne.API/Services/SetupHub/Items/DevicesItem.cs",
                     "asks whether the owner answered that they take no insulin"),
                 new("src/API/Nocturne.API/Services/SetupHub/DeviceSetupService.cs",
