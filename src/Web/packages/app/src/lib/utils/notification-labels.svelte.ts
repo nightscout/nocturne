@@ -82,9 +82,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.DeviceClockAheadSubtitle]:
     "A device sent data with a time more than 5 minutes after the current time. Alerts do not use this data until the current time is near that time. Set the clock on the device to the correct time.",
   [NotificationLabel.DeclaredZoneChanged]: "Timezone updated from your connected account",
-  [NotificationLabel.RejectedUploads]: "Some uploads could not be stored",
+  [NotificationLabel.RejectedUploads]: "Some uploads were not stored",
   [NotificationLabel.RejectedUploadsSubtitle]:
-    "An uploader sent a record Nocturne could not store. Most uploaders show it as saved, but it is not in your data. Open Rejected uploads to see the cause.",
+    "An uploader sent a record that Nocturne could not store, or that the uploader was not allowed to write. Most uploaders show it as saved, but it is not in your data. Open Rejected uploads to see the cause.",
   [NotificationLabel.RawMmolProfileValues]: "Some profile values look like mmol/L",
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",

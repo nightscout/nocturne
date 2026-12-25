@@ -8,6 +8,7 @@ using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -367,6 +368,65 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnDeletedAsync(deleted, It.IsAny<CancellationToken>()), Times.Once);
         _mockEvents.Verify(x => x.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    /// <param name="besideIt">Whether another record of the treatment was stored beside the span.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateTreatmentAsync_WhoseSpanWasKept_AnswersTheTreatmentAsSentAndShowsTheOwner(bool besideIt)
+    {
+        var stored = new Treatment { Id = "served", EventType = "Meal Bolus" };
+        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
+            .ReturnsAsync((string _, Treatment written, TreatmentWriteMode _, CancellationToken _, ICollection<StateSpanCategory> kept) =>
+            {
+                (written.Id, written.AdditionalProperties!["NSCLIENT_ID"]) = ("key", "kept");
+                kept.Add(StateSpanCategory.DataExclusion);
+                return besideIt ? stored : null;
+            });
+        var (service, recorded) = WithRecorder();
+
+        var answer = await service.UpdateTreatmentAsync(
+            "id", new Treatment { Id = "sent", EventType = "Exercise", AdditionalProperties = [] }, CancellationToken.None);
+
+        (answer!.Id, answer.EventType, answer.AdditionalProperties!.Count).Should().Be(("sent", "Exercise", 0));
+        ShouldShowTheKeptSpan(recorded);
+        _mockEvents.Verify(x => x.OnUpdatedAsync(stored, It.IsAny<CancellationToken>()), Times.Exactly(besideIt ? 1 : 0));
+        _mockEvents.Verify(x => x.OnUpdatedAsync(It.Is<Treatment>(t => t != stored), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task PatchTreatmentAsync_WhoseSpanWasKept_AnnouncesNothingAndShowsTheOwner()
+    {
+        StoreEditsWith("t1", new Treatment { Id = "t1", EventType = "Exercise" });
+        var decomposition = new TreatmentDecomposition();
+        decomposition.KeepSpan(0, StateSpanCategory.DataExclusion);
+        _mockDecomposer.Setup(d => d.EditBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<TreatmentDecomposition?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+        var (service, recorded) = WithRecorder();
+
+        var answer = await service.PatchTreatmentAsync("t1", JsonSerializer.SerializeToElement(new { duration = 30 }), CancellationToken.None);
+
+        answer!.Duration.Should().Be(30);
+        ShouldShowTheKeptSpan(recorded);
+        _mockEvents.VerifyNoOtherCalls();
+    }
+
+    private (TreatmentService Service, List<BulkWriteRejection<Treatment>> Recorded) WithRecorder()
+    {
+        var recorded = new List<BulkWriteRejection<Treatment>>();
+        var recorder = new Mock<IRejectedUploadRecorder>();
+        recorder.Setup(r => r.RecordTreatmentsAsync(It.IsAny<IReadOnlyList<BulkWriteRejection<Treatment>>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<BulkWriteRejection<Treatment>> refused, CancellationToken _) => recorded.AddRange(refused))
+            .Returns(Task.CompletedTask);
+        return (new TreatmentService(
+            _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object, _mockLogger.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), recorder.Object), recorded);
+    }
+
+    private static void ShouldShowTheKeptSpan(List<BulkWriteRejection<Treatment>> recorded) =>
+        recorded.Should().ContainSingle().Which.Reason.Should()
+            .Be("The app may not change a data exclusion. It needs the permission glucose.readwrite. The stored span was kept.");
 
     [Fact]
     public async Task UpdateTreatmentAsync_WhenNotFound_ShouldNotPublish()

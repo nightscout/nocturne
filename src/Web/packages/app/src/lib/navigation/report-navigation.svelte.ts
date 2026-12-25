@@ -593,7 +593,7 @@ function reportSubRoutes(): Record<string, { title: string; description: string 
     },
     "/reports/data-quality/rejected-uploads": {
       title: "Rejected uploads",
-      description: "Records an uploader sent that Nocturne could not store",
+      description: "Records an uploader sent that Nocturne did not store",
     },
     "/reports/sleep/[date]": {
       title: "Sleep night report",

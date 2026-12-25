@@ -115,10 +115,11 @@
       <div class="space-y-1">
         <h1 class="text-xl font-semibold">Rejected uploads</h1>
         <p class="text-sm text-muted-foreground">
-          Records an uploader sent that Nocturne answered but could not store, because a value in
-          them could not be stored as sent. Most uploaders show them as saved, but they are not in
-          your data. Nocturne keeps a copy of a treatment, with long text made shorter. For other
-          records, Nocturne keeps only the cause and the number of records.
+          Records an uploader sent that Nocturne answered but did not store. Either a value in them
+          could not be stored as sent, or the uploader was not allowed to write them. Most uploaders
+          show them as saved, but they are not in your data. Nocturne keeps a copy of a treatment,
+          with long text made shorter. For other records, Nocturne keeps only the cause and the
+          number of records.
         </p>
       </div>
     </div>

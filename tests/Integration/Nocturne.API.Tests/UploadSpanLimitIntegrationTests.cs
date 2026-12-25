@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -37,16 +38,18 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
     public enum Path
     {
         V1ActivityPost, V1ActivityPut, V1ActivityPutById, SocketActivity,
-        V1TreatmentPost, V1TreatmentPut, V1TreatmentPutById, V3TreatmentPost, V3TreatmentPut, SocketTreatment,
+        V1TreatmentPost, V1TreatmentPut, V1TreatmentPutById, V3TreatmentPost, V3TreatmentPut, V3TreatmentBulk, SocketTreatment,
     }
 
     private static bool IsActivity(Path path) => path <= Path.SocketActivity;
+
+    private static bool IsV3(Path path) => path is Path.V3TreatmentPost or Path.V3TreatmentPut or Path.V3TreatmentBulk;
 
     private JsonObject Sent(Path path, int minutes = 60) => IsActivity(path)
         ? new() { ["_id"] = _id, ["type"] = "running", ["created_at"] = Iso(_at), ["duration"] = minutes, ["enteredBy"] = "it-app" }
         : new()
         {
-            [path is Path.V3TreatmentPost or Path.V3TreatmentPut ? "identifier" : "_id"] = _id, ["eventType"] = "Exercise",
+            [IsV3(path) ? "identifier" : "_id"] = _id, ["eventType"] = "Exercise",
             ["created_at"] = Iso(_at), ["date"] = _at.ToUnixTimeMilliseconds(), ["utcOffset"] = 0, ["app"] = "it",
             ["duration"] = minutes, ["enteredBy"] = "it-app",
         };
@@ -83,9 +86,10 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
             Path.V1TreatmentPut => (HttpMethod.Put, "/api/v1/treatments"),
             Path.V1TreatmentPutById => (HttpMethod.Put, $"/api/v1/treatments/{_id}"),
             Path.V3TreatmentPost => (HttpMethod.Post, "/api/v3/treatments"),
+            Path.V3TreatmentBulk => (HttpMethod.Post, "/api/v3/treatments/bulk"),
             _ => (HttpMethod.Put, $"/api/v3/treatments/{_id}"),
         };
-        JsonNode body = path is Path.V1ActivityPost or Path.V1TreatmentPost ? new JsonArray(documents) : documents.Single();
+        JsonNode body = path is Path.V1ActivityPost or Path.V1TreatmentPost or Path.V3TreatmentBulk ? new JsonArray(documents) : documents.Single();
         var response = await client.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) });
         return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync())!);
     }
@@ -134,7 +138,7 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
 
     private void ShouldBeAnsweredAsStored(Path path, (HttpStatusCode Status, JsonNode Body) answer)
     {
-        answer.Status.Should().Be(path is Path.V3TreatmentPost or Path.V3TreatmentPut ? HttpStatusCode.Created : HttpStatusCode.OK, answer.Body.ToJsonString());
+        answer.Status.Should().Be(IsV3(path) ? HttpStatusCode.Created : HttpStatusCode.OK, answer.Body.ToJsonString());
         answer.Body.ToJsonString().Should().NotContain("nocturneError").And.NotContain("Moved").And.NotContain("bad sensor");
         if (path is Path.V3TreatmentPost or Path.V3TreatmentPut)
         {
@@ -234,7 +238,9 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
 
         var (_, body) = await SendAsync(app, path, Other(before, 2), Sent(path), Other(after, 4));
 
-        body.AsArray().Select(r => r!["_id"]!.GetValue<string>()).Should().Equal(before, _id, after);
+        body.AsArray().Select(r => DateTimeOffset.Parse(r!["created_at"]!.GetValue<string>(), CultureInfo.InvariantCulture))
+            .Should().Equal(_at.AddHours(2), _at, _at.AddHours(4));
+        body[1]!["_id"]!.GetValue<string>().Should().Be(_id);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<StateSpanEntity>().AsNoTracking().Where(s => s.LegacyId == before || s.LegacyId == after).Select(s => s.Category).ToListAsync())
             .Should().Equal("Exercise", "Exercise");
@@ -247,28 +253,29 @@ public class UploadSpanLimitIntegrationTests(ApiIntegrationTestFixture fixture, 
     [InlineData(Path.V1TreatmentPut)]
     [InlineData(Path.V3TreatmentPost)]
     [InlineData(Path.V3TreatmentPut)]
-    public async Task The_carbs_of_a_treatment_whose_span_stays_are_stored(Path path)
+    public async Task The_doses_of_a_treatment_whose_span_stays_are_stored(Path path)
     {
         await StoreMovedAsync(path);
         var stored = await StoredAsync();
         using var app = await UploaderAsync(Scope.TreatmentsReadWrite);
-        JsonObject WithCarbs(double carbs)
+        JsonObject WithDoses(double carbs)
         {
             var sent = Sent(path);
-            sent["carbs"] = carbs;
+            (sent["carbs"], sent["insulin"]) = (carbs, 1.5);
             return sent;
         }
 
-        ShouldBeAnsweredAsStored(path, await SendAsync(app, path, WithCarbs(20)));
-        var again = await SendAsync(app, path, WithCarbs(25));
-
-        ((int)again.Status).Should().BeInRange(200, 201, again.Body.ToJsonString());
-        if (path is Path.V1TreatmentPost or Path.V1TreatmentPut)
-            ShouldBeAnsweredAsStored(path, again);
+        ShouldBeAnsweredAsStored(path, await SendAsync(app, path, WithDoses(20)));
+        // v3 refuses the second one, stored whole or not: it reads the doses back as a Meal Bolus.
+        var again = path is Path.V1TreatmentPost or Path.V1TreatmentPut;
+        if (again)
+            ShouldBeAnsweredAsStored(path, await SendAsync(app, path, WithDoses(25)));
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        (await db.CarbIntakes.AsNoTracking().Where(c => c.LegacyId == _id).Select(c => c.Carbs).ToListAsync()).Should().Equal(25);
+        (await db.CarbIntakes.AsNoTracking().Where(c => c.LegacyId == _id).Select(c => c.Carbs).ToListAsync()).Should().Equal(again ? 25 : 20);
+        (await db.Boluses.AsNoTracking().Where(b => b.LegacyId == _id).Select(b => b.Insulin).ToListAsync()).Should().Equal(1.5);
         (await StoredAsync()).Should().Be(stored);
-        (await RejectedUploadsAsync()).Should().ContainSingle().Which.GetProperty("occurrences").GetInt32().Should().Be(2);
+        (await RejectedUploadsAsync()).Should().ContainSingle().Which.GetProperty("occurrences").GetInt32().Should().Be(again ? 2 : 1);
+        Broadcasts.Sent.Should().Contain(sent => sent.Contains("CarbIntake")).And.NotContain(sent => sent.Contains("\"StateSpan\"") && sent.Contains(_id));
     }
 
     [Fact]

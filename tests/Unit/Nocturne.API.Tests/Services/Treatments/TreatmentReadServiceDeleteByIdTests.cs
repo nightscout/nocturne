@@ -5,6 +5,7 @@ using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -50,6 +51,48 @@ public class TreatmentReadServiceDeleteByIdTests
             _stateSpans.Object,
             _sentRecords.Object,
             NullLogger<TreatmentReadService>.Instance);
+    }
+
+    private void ServeSpan(string id)
+    {
+        _projection.Setup(p => p.GetProjectedStateSpanTreatmentAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Treatment { Id = id, EventType = "Exercise" });
+        _projection.Setup(p => p.GetStateSpanTreatmentIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(id);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_OfASpanThatIsNoTreatmentByThen_DeletesNothingAndFindsNone()
+    {
+        const string id = "moved";
+        ServeSpan(id);
+        _stateSpans.Setup(s => s.DeleteStateSpanAsync(
+                id, It.Is<IReadOnlySet<StateSpanCategory>>(c => c.SetEquals(StateSpanCategories.TreatmentSpans)),
+                WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new StateSpanCategoryRefusedException(StateSpanCategory.DataExclusion));
+
+        (await _service.DeleteAsync(id, findUpstreamCopies: false)).Should().BeNull();
+
+        _decomposer.Verify(
+            d => d.DeleteByLegacyIdAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_OfASpanKeptWhileTheWriteRan_NamesItsCategoryAndServesNothing()
+    {
+        const string id = "moved";
+        ServeSpan(id);
+        var decomposition = new TreatmentDecomposition();
+        decomposition.KeepSpan(0, StateSpanCategory.DataExclusion);
+        _decomposer.Setup(d => d.EditBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), WriteOrigin.Live, It.IsAny<TreatmentDecomposition?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _projection.Setup(p => p.GetProjectedStateSpanTreatmentAsync(id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Treatment?)null))
+            .ReturnsAsync(decomposition);
+        List<StateSpanCategory> kept = [];
+
+        (await _service.UpdateAsync(id, new Treatment { EventType = "Exercise" }, TreatmentWriteMode.Edit, kept: kept)).Should().BeNull();
+
+        kept.Should().Equal(StateSpanCategory.DataExclusion);
     }
 
     [Fact]
