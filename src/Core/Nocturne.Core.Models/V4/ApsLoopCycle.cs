@@ -7,7 +7,8 @@ namespace Nocturne.Core.Models.V4;
 /// <remarks>
 /// AAPS uploads a run when it is decided and again once the pump has enacted it, and each upload is stored
 /// as a snapshot. The snapshots of one device with one decision time are one cycle, at the time of the first
-/// of them. It is enacted when any of them is, and its other values are those of the newest enacted one.
+/// of them. It is enacted when any of them is, and its other values are those of the newest enacted one,
+/// or of the first where none is.
 /// </remarks>
 public class ApsLoopCycle
 {

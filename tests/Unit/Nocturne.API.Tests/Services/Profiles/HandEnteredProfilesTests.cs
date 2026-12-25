@@ -82,8 +82,14 @@ public class HandEnteredProfilesTests : IDisposable
         var uploaded = dataSource != DataSources.ManualEntry;
         var settings = TherapySettingsMapper.ToEntity(Stamp(new TherapySettings
         {
-            ProfileName = name, Units = uploaded ? "mmol" : "mg/dL", Dia = dia, CarbsHr = 25, Timezone = "Australia/Sydney",
-            IsDefault = isDefault, IsExternallyManaged = managed, EnteredBy = uploaded ? "Loop" : null,
+            ProfileName = name,
+            Units = uploaded ? "mmol" : "mg/dL",
+            Dia = dia,
+            CarbsHr = 25,
+            Timezone = "Australia/Sydney",
+            IsDefault = isDefault,
+            IsExternallyManaged = managed,
+            EnteredBy = uploaded ? "Loop" : null,
             LoopSettings = uploaded ? new LoopProfileSettings { DeviceToken = "token" } : null,
             AdditionalProperties = uploaded ? new() { [ProfileUploaderFields.DeviceTokenKey] = "token" } : null,
         }));
@@ -210,7 +216,9 @@ public class HandEnteredProfilesTests : IDisposable
     {
         CarbRatioSchedule Version(int daysOld, double value) => new()
         {
-            Timestamp = DaysAgo(daysOld), DataSource = dataSource, Entries = [new() { Time = "00:00", Value = value }],
+            Timestamp = DaysAgo(daysOld),
+            DataSource = dataSource,
+            Entries = [new() { Time = "00:00", Value = value }],
         };
         CarbRatioSchedule[] newestFirst = [Version(0, 12), Version(3, 10)];
 
@@ -438,6 +446,16 @@ public class HandEnteredProfilesTests : IDisposable
     }
 
     [Fact]
+    public async Task ARefusalNamesTheUploadedProfile_AsThePageShowsIt()
+    {
+        await StoreAsync("Base@@@@@1700000000000 (90%)", dataSource: null, daysOld: 2, isDefault: true);
+        await StoreAsync("Mine", daysOld: 1);
+
+        (await Service().Awaiting(s => s.CheckMayBecomeDefaultAsync("Mine", default)).Should().ThrowAsync<ConflictRefusedException>())
+            .Which.Message.Should().StartWith("The profile Base had an update");
+    }
+
+    [Fact]
     public async Task MakingACopyTheDefaultLater_FollowsTheSameRule_AndAnUploadedProfileIsFree()
     {
         await StoreAsync("Loop", dataSource: null, daysOld: 2, isDefault: true);
@@ -552,8 +570,13 @@ public class HandEnteredProfilesTests : IDisposable
         _db.MigrationSources.Add(source);
         _db.MigrationRuns.Add(new MigrationRunEntity
         {
-            Id = Guid.CreateVersion7(), SourceId = source.Id, TenantId = TenantId, State = "Completed",
-            CreatedAt = DaysAgo(2), StartedAt = DaysAgo(2), CompletedAt = DaysAgo(0.5),
+            Id = Guid.CreateVersion7(),
+            SourceId = source.Id,
+            TenantId = TenantId,
+            State = "Completed",
+            CreatedAt = DaysAgo(2),
+            StartedAt = DaysAgo(2),
+            CompletedAt = DaysAgo(0.5),
         });
         await _db.SaveChangesAsync();
         await StoreAsync(dataSource: null, daysOld: 400, arrivedDaysAgo: 1);

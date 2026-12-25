@@ -180,6 +180,25 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
     }
 
     [Fact]
+    public async Task Native_uploads_are_one_run_by_their_own_time_and_not_by_the_start_of_their_curves()
+    {
+        using var scope = await fixture.BeginTenantScopeAsync(Guid.NewGuid());
+        var repo = scope.ServiceProvider.GetRequiredService<IApsSnapshotRepository>();
+        await repo.BulkCreateAsync(
+        [
+            Upload(Start.AddSeconds(20), Start, native: true),
+            Upload(Start.AddSeconds(100), Start, native: true),
+            Upload(Start.AddSeconds(100), null, enacted: true, native: true),
+        ], WriteOrigin.Backfill);
+
+        foreach (var cycles in await BothReadsAsync(repo, Start, Start.AddHours(1)))
+        {
+            cycles.Select(c => (c.Timestamp, c.Enacted)).Should().Equal(
+                (Start.AddSeconds(20), false), (Start.AddSeconds(100), true));
+        }
+    }
+
+    [Fact]
     public async Task A_run_uploaded_on_both_sides_of_a_bound_counts_once_and_keeps_its_neighbours()
     {
         using var scope = await fixture.BeginTenantScopeAsync(Guid.NewGuid());
@@ -225,7 +244,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
 
     private static ApsSnapshot Upload(
         DateTime at, DateTime? decided, bool enacted = false, double? rate = null,
-        string device = "openaps://phone", AidAlgorithm algorithm = AidAlgorithm.AndroidAps) => new()
+        string device = "openaps://phone", AidAlgorithm algorithm = AidAlgorithm.AndroidAps, bool native = false) => new()
         {
             Timestamp = at,
             PredictedStartTimestamp = decided,
@@ -234,6 +253,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
             Device = device,
             AidAlgorithm = algorithm,
             DataSource = "loop-cycle-test",
+            LegacyId = native ? null : Guid.NewGuid().ToString("N"),
         };
 
     private static async Task SeedAsync(IApsSnapshotRepository repo)

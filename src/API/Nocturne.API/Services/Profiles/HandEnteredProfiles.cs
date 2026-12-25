@@ -206,7 +206,7 @@ internal sealed class HandEnteredProfiles(
     {
         if (uploaded.UpdatedRecently)
             throw new ConflictRefusedException(
-                $"The profile {uploaded.ProfileName} had an update in the last {ProfileOrigin.RecentUpdateWindow.TotalDays:0} days, so a profile you enter cannot become the default.");
+                $"The profile {uploaded.DisplayName} had an update in the last {ProfileOrigin.RecentUpdateWindow.TotalDays:0} days, so a profile you enter cannot become the default.");
     }
 
     /// <summary>Now, to the millisecond, which is what a v1 or v3 client reads and saves back.</summary>

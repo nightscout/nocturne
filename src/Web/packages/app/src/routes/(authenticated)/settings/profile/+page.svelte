@@ -618,7 +618,7 @@
         <EmptyState
           art={syringeArtwork}
           variant="dashed"
-          title={`No therapy settings found for profile "${selectedProfileName}"`}
+          title="No therapy settings found for this profile"
         />
       {/if}
     {/if}

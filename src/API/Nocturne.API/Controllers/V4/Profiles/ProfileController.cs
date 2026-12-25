@@ -350,6 +350,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     public async Task<ActionResult> DeleteProfileByName(string profileName, CancellationToken ct = default)
     {
         var result = await _deletionService.DeleteByProfileNameAsync(profileName, ct);
+        var shownName = ProfileDisplayName.Of(profileName);
 
         return result.Refusal switch
         {
@@ -357,17 +358,17 @@ public class ProfileController : ControllerBase, IWriteScopedController
             ProfileDeletionRefusal.OnlyProfile => Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Cannot delete the only profile",
-                detail: $"'{profileName}' is the only therapy profile. "
+                detail: $"'{shownName}' is the only therapy profile. "
                     + "Add or sync another profile before deleting this one."),
             ProfileDeletionRefusal.DefaultProfile => Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Cannot delete the default profile",
-                detail: $"'{profileName}' is the default profile. "
+                detail: $"'{shownName}' is the default profile. "
                     + "Make another profile the default first, then delete this one."),
             ProfileDeletionRefusal.DefaultLater => Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Cannot delete the next default profile",
-                detail: $"'{profileName}' becomes the default profile at {result.DefaultFrom:yyyy-MM-dd HH:mm} UTC. "
+                detail: $"'{shownName}' becomes the default profile at {result.DefaultFrom:yyyy-MM-dd HH:mm} UTC. "
                     + "Make another profile the default first, then delete this one."),
             _ => NoContent(),
         };

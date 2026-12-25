@@ -256,16 +256,12 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// <summary>One row per loop run, oldest first, as <see cref="ApsLoopCycle"/> states.</summary>
     /// <remarks>
     /// Sorted here: with the suggestion's reason in each row, the sort of a 90-day union in SQL spills to disk.
-    /// Loop is left out because its <see cref="ApsSnapshot.PredictedStartTimestamp"/> is the time of the reading
-    /// it predicted from, which two runs can share.
     /// </remarks>
     private static List<LoopCycleColumns> OnePerRun(IEnumerable<LoopCycleColumns> uploads) =>
     [
         .. uploads
             .OrderBy(u => u.Timestamp).ThenBy(u => u.Id)
-            .GroupBy(u => u.DecidedAt is { } decided && AlgorithmOf(u.AidAlgorithm) != AidAlgorithm.Loop
-                ? (u.Device, decided, Guid.Empty)
-                : (u.Device, default(DateTime), u.Id))
+            .GroupBy(u => DecidedAt(u) is { } decided ? (u.Device, decided, Guid.Empty) : (u.Device, default(DateTime), u.Id))
             .Select(run =>
             {
                 var first = run.First();
@@ -275,6 +271,17 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                 return kept;
             }),
     ];
+
+    /// <summary>When the run of <paramref name="upload"/> was decided, or null where the upload does not say.</summary>
+    /// <remarks>
+    /// The curves of an OpenAPS device status start at its command's own time. Those of Loop start at the reading it
+    /// predicted from, which two runs can share, and those of a native v4 upload wherever its app says, but a native
+    /// upload is dated by its decision.
+    /// </remarks>
+    private static DateTime? DecidedAt(LoopCycleColumns upload) =>
+        !upload.FromDeviceStatus ? upload.Timestamp
+        : AlgorithmOf(upload.AidAlgorithm) == AidAlgorithm.Loop ? null
+        : upload.PredictedStart;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ApsSnapshotMark>> GetMarksAsync(
@@ -407,7 +414,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         public Guid Id { get; init; }
         public DateTime Timestamp { get; set; }
         public string? Device { get; init; }
-        public DateTime? DecidedAt { get; init; }
+        public DateTime? PredictedStart { get; init; }
+        public bool FromDeviceStatus { get; init; }
         public IReadOnlyList<Guid> OtherUploads { get; set; } = [];
         public string AidAlgorithm { get; init; } = "";
         public bool Enacted { get; init; }
@@ -425,7 +433,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
             Id = e.Id,
             Timestamp = e.Timestamp,
             Device = e.Device,
-            DecidedAt = e.PredictedStartTimestamp,
+            PredictedStart = e.PredictedStartTimestamp,
+            FromDeviceStatus = e.LegacyId != null,
             AidAlgorithm = e.AidAlgorithm,
             Enacted = e.Enacted,
             ClosedLoop = e.ClosedLoop,
@@ -444,7 +453,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
             Id = e.Id,
             Timestamp = e.Timestamp,
             Device = e.Device,
-            DecidedAt = e.PredictedStartTimestamp,
+            PredictedStart = e.PredictedStartTimestamp,
+            FromDeviceStatus = e.LegacyId != null,
             AidAlgorithm = e.AidAlgorithm,
             Enacted = e.Enacted,
             ClosedLoop = e.ClosedLoop,
