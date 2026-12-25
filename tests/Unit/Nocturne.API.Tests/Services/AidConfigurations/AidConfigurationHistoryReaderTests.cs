@@ -5,7 +5,6 @@ using Nocturne.API.Services.AidConfigurations;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Services.AidConfigurations;
 
@@ -19,7 +18,7 @@ public class AidConfigurationHistoryReaderTests
     private const AidConfigurationSource Status = AidConfigurationSource.DeviceStatus;
     private const AidConfigurationSource Document = AidConfigurationSource.SettingsDocument;
 
-    private readonly CategoryReadContext _reader = new();
+    private bool _clamped;
 
     [Fact]
     public async Task With_no_history_the_whole_window_is_unknown()
@@ -81,7 +80,7 @@ public class AidConfigurationHistoryReaderTests
     [Fact]
     public async Task A_limited_reader_is_not_told_that_hidden_history_is_unknown()
     {
-        _reader.ClampMemberHistory();
+        _clamped = true;
 
         var answer = await GetAsync(0, 500, Period(Document, 490, 490, null));
 
@@ -108,8 +107,8 @@ public class AidConfigurationHistoryReaderTests
         var history = new Mock<IAidConfigurationRepository>();
         history.Setup(h => h.GetOverlappingAsync(It.IsAny<DateTime>(), At(Math.Min(to, Now)), limit + 1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(periods);
-        return new AidConfigurationHistoryReader(history.Object, _reader, new FakeTimeProvider(new DateTimeOffset(At(Now))))
-            .GetAsync(At(from), At(to), limit, CancellationToken.None);
+        return new AidConfigurationHistoryReader(history.Object, new FakeTimeProvider(new DateTimeOffset(At(Now))))
+            .GetAsync(At(from), At(to), limit, _clamped, CancellationToken.None);
     }
 
     private static AidConfigurationPeriod Period(AidConfigurationSource source, int start, int lastSeen, int? end) =>

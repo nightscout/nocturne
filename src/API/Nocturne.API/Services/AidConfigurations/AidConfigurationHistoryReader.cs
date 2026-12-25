@@ -1,6 +1,5 @@
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Reports;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -8,8 +7,7 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.AidConfigurations;
 
 /// <summary>Reads the configuration history with the stretches in which nothing says what ran.</summary>
-public sealed class AidConfigurationHistoryReader(
-    IAidConfigurationRepository history, ICategoryReadContext reader, TimeProvider time)
+public sealed class AidConfigurationHistoryReader(IAidConfigurationRepository history, TimeProvider time)
 {
     /// <summary>
     /// How long after its last device status a configuration still counts as known. AAPS 3.4 repeats it about every
@@ -19,15 +17,15 @@ public sealed class AidConfigurationHistoryReader(
     internal static readonly TimeSpan KnownAfterStatus = TimeSpan.FromDays(1);
 
     /// <remarks>
-    /// The window is cut to what is answered: to now, to the hours a history-limited caller may read, and to the
+    /// The window is cut to what is answered: to now, to the last 24 hours for a <paramref name="clamped"/> caller, to whom the rest is hidden and not unknown, and to the
     /// oldest period returned when there are more than <paramref name="limit"/>.
     /// </remarks>
-    public async Task<AidConfigurationHistory> GetAsync(DateTime from, DateTime to, int limit, CancellationToken ct)
+    public async Task<AidConfigurationHistory> GetAsync(DateTime from, DateTime to, int limit, bool clamped, CancellationToken ct)
     {
         var now = RecordTime.AtMillisecond(time.GetUtcNow().UtcDateTime);
         if (to > now)
             to = now;
-        if (reader.IsHistoryClamped && from < now - ReportSpecRunner.ClampedHistory)
+        if (clamped && from < now - ReportSpecRunner.ClampedHistory)
             from = now - ReportSpecRunner.ClampedHistory;
         if (from >= to)
             return new AidConfigurationHistory(to.ToMills(), to.ToMills(), [], []);

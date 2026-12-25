@@ -69,6 +69,22 @@ public class AidConfigurationHistoryIntegrationTests(ApiIntegrationTestFixture f
     }
 
     [Fact]
+    public async Task A_limited_reader_is_told_nothing_of_the_time_before_the_last_24_hours()
+    {
+        await PostStatusAsync(-50, Configuration("3.4.0"));
+        await PostStatusAsync(-40, Configuration("3.4.1"));
+        await PostStatusAsync(-2, Configuration("3.4.1"));
+        await PostStatusAsync(-1, Configuration("3.4.2"));
+        using var limited = await CreateHistoryClampedClientAsync();
+
+        var history = await ReadAsync(limited, -60);
+
+        Hour(history["from"]).Should().Be(-24);
+        history["unknown"]!.AsArray().Should().BeEmpty();
+        history["configurations"]!.AsArray().Select(c => (string?)c!["version"]).Should().Equal("3.4.1", "3.4.2");
+    }
+
+    [Fact]
     public async Task A_window_that_ends_before_it_starts_is_refused()
     {
         var response = await AuthenticatedClient.GetAsync($"{Route}?from=2026-01-02&to=2026-01-01");

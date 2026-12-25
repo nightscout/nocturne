@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.AidConfigurations;
 using Nocturne.Core.Models;
@@ -57,6 +58,7 @@ public class AidConfigurationsController : ControllerBase
         if (start > end)
             return this.BadRequestProblem("from must not be after to");
 
-        return Ok(await history.GetAsync(start, end, Math.Clamp(V4ReadLimits.ClampLimit(limit), 1, 1000), ct));
+        return Ok(await history.GetAsync(
+            start, end, Math.Clamp(V4ReadLimits.ClampLimit(limit), 1, 1000), HttpContext.IsCallerHistoryClamped(), ct));
     }
 }
