@@ -11,8 +11,14 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.TempBasal
 /// </summary>
 [Table("temp_basals")]
-public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4TimeSeriesEntity, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, ISystemTimestamped, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWriterStamped
+public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4TimeSeriesEntity, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, ISystemTimestamped, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWriterStamped, IPersonEditedEntity
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("is_duplicate")]

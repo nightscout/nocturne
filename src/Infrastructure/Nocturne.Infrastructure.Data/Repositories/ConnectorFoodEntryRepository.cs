@@ -498,7 +498,9 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         await using var db = await _contexts.CreateAsync(ct);
 
         var removed = await ReadMissingAsync(db, connectorSource, from, to, presentExternalEntryIds, ct);
-        return await WithdrawPendingAsync(db, [.. removed.Select(e => e.Id)], resolvedAt, ct);
+        return await WithdrawAsync(
+            db, [.. removed.Select(e => e.Id)],
+            db.ConnectorFoodEntries.Where(e => e.Status == ConnectorFoodEntryStatus.Pending), resolvedAt, ct);
     }
 
     /// <inheritdoc />
@@ -507,23 +509,26 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        var waiting = db.ConnectorFoodEntries.Where(e => e.Status == ConnectorFoodEntryStatus.Pending
+            || (e.Status == ConnectorFoodEntryStatus.Matched
+                && !db.CarbIntakes.Any(intake => intake.Id == e.MatchedCarbIntakeId)));
         var ids = new List<Guid>();
         foreach (var externalIds in externalEntryIds.Distinct(StringComparer.Ordinal).Chunk(LookupChunk))
-            ids.AddRange(await db.ReadPlannedForAsync(externalIds.Length, token => db.ConnectorFoodEntries
+            ids.AddRange(await db.ReadPlannedForAsync(externalIds.Length, token => waiting
                 .AsNoTracking()
-                .Where(e => e.ConnectorSource == connectorSource && e.Status == ConnectorFoodEntryStatus.Pending
-                            && externalIds.Contains(e.ExternalEntryId))
+                .Where(e => e.ConnectorSource == connectorSource && externalIds.Contains(e.ExternalEntryId))
                 .Select(e => e.Id)
                 .ToListAsync(token), ct));
-        return await WithdrawPendingAsync(db, ids, resolvedAt, ct);
+        return await WithdrawAsync(db, ids, waiting, resolvedAt, ct);
     }
 
     /// <summary>
-    /// Withdraws each of <paramref name="ids"/> by its own claim on Pending, as an accept claims it, so one an accept
-    /// linked after it was read stays linked and is not reported as withdrawn.
+    /// Withdraws each of <paramref name="ids"/> by its own claim on <paramref name="waiting"/>, as an accept claims a
+    /// pending one, so one an accept linked after it was read stays linked and is not reported as withdrawn.
     /// </summary>
-    private static async Task<IReadOnlyList<Guid>> WithdrawPendingAsync(
-        NocturneDbContext db, IReadOnlyList<Guid> ids, DateTimeOffset resolvedAt, CancellationToken ct)
+    private static async Task<IReadOnlyList<Guid>> WithdrawAsync(
+        NocturneDbContext db, IReadOnlyList<Guid> ids, IQueryable<ConnectorFoodEntryEntity> waiting,
+        DateTimeOffset resolvedAt, CancellationToken ct)
     {
         if (ids.Count == 0)
         {
@@ -536,11 +541,12 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 var withdrawn = new List<Guid>(ids.Count);
                 foreach (var id in ids)
                 {
-                    var claimed = await db.ConnectorFoodEntries
-                        .Where(e => e.Id == id && e.Status == ConnectorFoodEntryStatus.Pending)
+                    var claimed = await waiting
+                        .Where(e => e.Id == id)
                         .ExecuteUpdateAsync(
                             s => s
                                 .SetProperty(e => e.Status, ConnectorFoodEntryStatus.Deleted)
+                                .SetProperty(e => e.MatchedCarbIntakeId, (Guid?)null)
                                 .SetProperty(e => e.ResolvedAt, resolvedAt)
                                 .SetProperty(e => e.SysUpdatedAt, resolvedAt.UtcDateTime),
                             token);

@@ -498,13 +498,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             if (ChangeOf(row, [.. sent[legacyId]]) is not { } record)
                 continue;
 
-            if (record.Rate is { } rate && rate != row.Rate)
+            if (record.Rate is { } rate && !KeepsRate(row, record))
             {
                 (row.Rate, row.Origin, row.OriginEvidence) = (rate, record.Origin, record.OriginEvidence);
                 newRates.Add(row);
             }
 
-            if (LengthOf(record) is { } length)
+            if (LengthOf(record) is { } length && !KeepsLength(row, record))
                 row.EndTimestamp = row.StartTimestamp + length;
             corrected.Add(row);
         }
@@ -544,11 +544,15 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         else if (LengthOf(row) is not null)
             return null;
 
-        return records.Exists(record => (record.Rate is null || record.Rate == row.Rate)
-                && (LengthOf(record) is null || LengthOf(record) == LengthOf(row)))
-            ? null
-            : records[0];
+        return records.Exists(record => KeepsRate(row, record) && KeepsLength(row, record)) ? null : records[0];
     }
+
+    private static bool KeepsRate(IPersonEditable row, TempBasal record) =>
+        record.Rate is null || record.Rate == ((TempBasal)row).Rate || row.HoldsEdit(nameof(TempBasal.Rate));
+
+    private static bool KeepsLength(IPersonEditable row, TempBasal record) =>
+        LengthOf(record) is null || LengthOf(record) == LengthOf((TempBasal)row)
+        || row.HoldsEdit(nameof(TempBasal.EndTimestamp));
 
     private static TimeSpan? LengthOf(TempBasal span) => span.EndTimestamp - span.StartTimestamp;
 
@@ -686,11 +690,17 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         IPersonEditedRepository[] repositories = type switch
         {
-            null => [_repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents],
+            null =>
+            [
+                _repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents,
+                _repositories.TempBasals, _basalInjectionRepository,
+            ],
             SyncDataType.Boluses => [_repositories.Boluses],
             SyncDataType.CarbIntake => [_repositories.CarbIntakes],
             SyncDataType.ManualBG or SyncDataType.BGChecks => [_repositories.BGChecks],
             SyncDataType.DeviceEvents => [_repositories.DeviceEvents],
+            SyncDataType.TempBasals => [_repositories.TempBasals],
+            SyncDataType.BasalInjections => [_basalInjectionRepository],
             _ => [],
         };
 

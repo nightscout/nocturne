@@ -43,6 +43,8 @@ public static class PersonEdits
             (e, v) => (e.Automatic, e.BolusKind) = v,
             (before, after) => IsAlgorithm(before) != IsAlgorithm(after)),
         Of<BolusEntity, double?>(nameof(Bolus.Duration), e => e.Duration, (e, v) => e.Duration = v),
+        Of<BolusEntity, double?>(
+            nameof(Bolus.ImmediateInsulin), e => e.ImmediateInsulin, (e, v) => e.ImmediateInsulin = v, UnlessLeftOut),
         Of<BolusEntity, (string? Type, string? Context)>(
             nameof(Bolus.InsulinType),
             e => (e.InsulinType, e.InsulinContextJson),
@@ -84,6 +86,42 @@ public static class PersonEdits
             (before, after) => (before ?? "") != (after ?? "")),
     ];
 
+    /// <remarks>
+    /// The start and the end are written together, so a length that a person set does not change when the source moves
+    /// the start.
+    /// </remarks>
+    private static readonly Field<TempBasalEntity>[] TempBasalFields =
+    [
+        Of<TempBasalEntity, DateTime>(
+            nameof(TempBasalEntity.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime),
+        Of<TempBasalEntity, (DateTime Start, DateTime? End)>(
+            nameof(TempBasal.EndTimestamp),
+            e => (e.Timestamp, e.EndTimestamp),
+            (e, v) => (e.Timestamp, e.EndTimestamp) = v,
+            (before, after) => IsAnotherTime(before.Start, after.Start)
+                || (before.End is { } end && after.End is { } other ? IsAnotherTime(end, other) : before.End != after.End)),
+        Of<TempBasalEntity, (double? Rate, double? Percent, bool FromSchedule)>(
+            nameof(TempBasal.Rate),
+            e => (e.Rate, e.Percent, e.RateFromSchedule),
+            (e, v) => (e.Rate, e.Percent, e.RateFromSchedule) = v,
+            (before, after) => before.Rate != after.Rate),
+    ];
+
+    private static readonly Field<BasalInjectionEntity>[] BasalInjectionFields =
+    [
+        Time<BasalInjectionEntity>(),
+        Of<BasalInjectionEntity, double>(nameof(BasalInjection.Units), e => e.Units, (e, v) => e.Units = v),
+        Of<BasalInjectionEntity, string?>(
+            nameof(BasalInjection.InsulinContext),
+            e => e.InsulinContextJson,
+            (e, v) => e.InsulinContextJson = v,
+            (before, after) => IsAnotherInsulin((null, before), (null, after)),
+            (before, after) => IsAnotherInsulin((null, before), (null, after))),
+        Of<BasalInjectionEntity, string?>(
+            nameof(BasalInjection.Notes), e => e.Notes, (e, v) => e.Notes = v,
+            (before, after) => (before ?? "") != (after ?? "")),
+    ];
+
     /// <summary>
     /// Runs <paramref name="write"/>, which writes onto the stored <paramref name="row"/>, and settles the fields a
     /// person changed for <paramref name="writer"/>. A row that keeps no edits is only written.
@@ -96,6 +134,8 @@ public static class PersonEdits
             case CarbIntakeEntity carbIntake: Write(carbIntake, CarbIntakeFields, writer, write); break;
             case BGCheckEntity check: Write(check, BGCheckFields, writer, write); break;
             case DeviceEventEntity deviceEvent: Write(deviceEvent, DeviceEventFields, writer, write); break;
+            case TempBasalEntity tempBasal: Write(tempBasal, TempBasalFields, writer, write); break;
+            case BasalInjectionEntity injection: Write(injection, BasalInjectionFields, writer, write); break;
             default: write(); break;
         }
     }
@@ -162,8 +202,10 @@ public static class PersonEdits
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
-            nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v,
-            (before, after) => RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after));
+            nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime);
+
+    private static bool IsAnotherTime(DateTime before, DateTime after) =>
+        RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after);
 
     /// <summary>
     /// Whether the value changed to another one, for a field that an edit of something else can leave out, which is not

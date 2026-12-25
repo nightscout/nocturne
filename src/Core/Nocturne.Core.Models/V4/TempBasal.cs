@@ -25,8 +25,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="ApsSnapshot"/>
 /// <seealso cref="BasalSchedule"/>
 /// <seealso cref="Device"/>
-public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified
+public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified, IPersonEditable
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// Attribution timestamp for device matching — the span start.
     /// </summary>

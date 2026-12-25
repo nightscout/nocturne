@@ -219,6 +219,25 @@ public class GlookoDeletedDoseSyncTests
         account.Removed.Should().Contain(account.Of<Bolus>().Select(bolus => bolus.LegacyId));
     }
 
+    /// <summary>Each record is deleted and sent again an hour later under another guid.</summary>
+    [Theory]
+    [MemberData(nameof(Records))]
+    public async Task While_the_replacement_is_not_stored_no_feed_loses_the_deleted_record(string path, string list, string fields, int rows)
+    {
+        var later = fields.Replace("T10:", "T11:");
+        var account = await ReadOnAsync(
+            path, list, [Record(fields, guid: "a")], [Record(fields, deleted: true, "a"), Record(later, guid: "b")],
+            Page(list, "c2", Record(fields, deleted: true, "a"), Record(later, guid: "b")));
+        account.Refuses = _ => true;
+
+        await account.SyncAsync();
+        account.Removed.Should().BeEmpty();
+
+        account.Refuses = _ => false;
+        await account.SyncAsync();
+        account.Removed.Distinct().Count().Should().BeGreaterThanOrEqualTo(rows);
+    }
+
     [Fact]
     public async Task While_the_replacement_of_a_deleted_dose_is_not_stored_the_deleted_one_stays()
     {

@@ -90,6 +90,7 @@ public class GlookoCursorPerTypeTests
             .Should().OnlyContain(origin => origin == WriteOrigin.Backfill);
     }
 
+    /// <summary>The account logs no foods, so their feed never gets a cursor.</summary>
     [Fact]
     public async Task A_record_that_comes_late_while_no_type_is_behind_is_news()
     {
@@ -99,11 +100,11 @@ public class GlookoCursorPerTypeTests
         await account.SyncAsync();
         account.Published.Clear();
         account.NextPages[(path, "c1")] =
-            """{"normalBoluses":[{"timestamp":"2026-07-02T10:00:00Z","insulinDelivered":3}],"lastPage":true,"lastUpdatedAt":"2026-07-20T12:00:00Z","lastGuid":"c2"}""";
+            """{"normalBoluses":[{"timestamp":"2026-07-02T10:00:00Z","insulinDelivered":3,"carbsInput":20}],"lastPage":true,"lastUpdatedAt":"2026-07-20T12:00:00Z","lastGuid":"c2"}""";
 
         await account.SyncAsync();
 
-        account.Published.Select(p => p.Origin).Should().Equal(WriteOrigin.Live);
+        account.Published.Select(p => p.Origin).Should().Equal(WriteOrigin.Live, WriteOrigin.Live);
     }
 
     [Fact]

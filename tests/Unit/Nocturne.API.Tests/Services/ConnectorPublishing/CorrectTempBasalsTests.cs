@@ -91,6 +91,37 @@ public sealed class CorrectTempBasalsTests : IDisposable
         change.Updated.Should().ContainSingle().Which.Should().BeOfType<TempBasal>().Which.Id.Should().Be(id);
     }
 
+    [Theory]
+    [InlineData(nameof(TempBasal.Rate), 0.3, 30)]
+    [InlineData(nameof(TempBasal.EndTimestamp), 0.5, 45)]
+    public async Task What_a_person_set_stays_and_the_other_value_follows_the_source(string field, double rate, int minutes)
+    {
+        await StoreAsync(Basal(0.3, 45));
+        var row = await _store.Context.TempBasals.SingleAsync();
+        row.EditedFields = [field];
+        await _store.Context.SaveChangesAsync();
+        _store.Context.ChangeTracker.Clear();
+
+        (await CorrectAsync(Basal(0.5, 30))).Should().Be(1);
+        (await StoredAsync()).Should().Be((rate, (double)minutes));
+        (await CorrectAsync(Basal(0.5, 30))).Should().Be(0);
+    }
+
+    /// <summary>A length that moved with neither start nor end would be another length.</summary>
+    [Fact]
+    public async Task A_time_a_person_set_does_not_move_with_the_zone()
+    {
+        await StoreAsync(Basal(0.3, 45));
+        (await _store.Context.TempBasals.SingleAsync()).EditedFields = [nameof(TempBasal.EndTimestamp)];
+        await _store.Context.SaveChangesAsync();
+        _store.Context.ChangeTracker.Clear();
+
+        await _store.Publisher.RedateTempBasalsAsync([Basal(0.3, 60, startsAt: 5)], Source);
+
+        (await StoredAsync()).Should().Be((0.3, 45.0));
+        (await _store.Context.TempBasals.AsNoTracking().SingleAsync()).Timestamp.Should().Be(Noon);
+    }
+
     [Fact]
     public async Task Of_two_basals_with_one_id_neither_replaces_the_other_and_one_without_a_length_says_nothing()
     {

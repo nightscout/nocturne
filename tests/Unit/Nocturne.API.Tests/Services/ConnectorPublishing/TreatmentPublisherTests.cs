@@ -373,8 +373,8 @@ public class TreatmentPublisherTests
     [InlineData(SyncDataType.BGChecks, 4)]
     [InlineData(SyncDataType.DeviceEvents, 1)]
     [InlineData(SyncDataType.BolusCalculations, null)]
-    [InlineData(SyncDataType.TempBasals, null)]
-    [InlineData(SyncDataType.BasalInjections, null)]
+    [InlineData(SyncDataType.TempBasals, 5)]
+    [InlineData(SyncDataType.BasalInjections, 6)]
     [InlineData(SyncDataType.Notes, null)]
     public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int? expectedHour)
     {
@@ -382,6 +382,8 @@ public class TreatmentPublisherTests
         _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
         _mockBGCheckRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
         _mockDeviceEventRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+        _mockTempBasalRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
+        _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
 
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-a"))
             .Should().Be(expectedHour is { } hour ? PerTypeBase.AddHours(hour) : null);

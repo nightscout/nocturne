@@ -48,6 +48,8 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     /// <summary>The amounts of each V3 bolus, or null for none beside its graph value.</summary>
     private object? _bolusData;
 
+    private DateTime _end = Midnight.AddDays(3);
+
     /// <summary>What every basal of the feeds is sent with.</summary>
     private (double? Rate, int Seconds) _sent = (1, 600);
 
@@ -145,7 +147,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
             {
                 DataTypes = [SyncDataType.TempBasals, .. others],
                 From = ranged ? Midnight : null,
-                To = ranged ? Midnight.AddDays(3) : null,
+                To = ranged ? _end : null,
             },
             new GlookoConnectorConfiguration
             {
@@ -305,9 +307,12 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     }
 
     /// <summary>The range ends at hour 72, and Glooko may cut off there what it sends of a basal that runs on.</summary>
-    [Fact]
-    public async Task A_basal_that_reaches_the_end_of_the_range_keeps_its_stored_length()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(789)]
+    public async Task A_basal_that_reaches_the_end_of_the_range_keeps_its_stored_length(int milliseconds)
     {
+        _end = _end.AddMilliseconds(milliseconds);
         _sent = (1, 7200);
         _feeds[GlookoConstants.ScheduledBasalsPath] = [94, 95];
         await SyncAsync(Api.V3, ranged: true);

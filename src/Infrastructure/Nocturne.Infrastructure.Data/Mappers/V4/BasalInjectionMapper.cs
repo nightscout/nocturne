@@ -19,6 +19,7 @@ public static class BasalInjectionMapper
     {
         return new BasalInjectionEntity
         {
+            EditedFields = model.EditedFields,
             SyncIdentifier = model.SyncIdentifier,
             PatientDeviceId = model.PatientDeviceId,
             Units = model.Units,
@@ -38,6 +39,7 @@ public static class BasalInjectionMapper
     {
         return new BasalInjection
         {
+            EditedFields = entity.EditedFields,
             SyncIdentifier = entity.SyncIdentifier,
             PatientDeviceId = entity.PatientDeviceId,
             Units = entity.Units,

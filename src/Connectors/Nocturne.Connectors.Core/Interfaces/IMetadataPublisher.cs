@@ -66,7 +66,7 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Withdraws the pending food entries of <paramref name="source"/> under <paramref name="externalEntryIds"/>, which
+    /// Withdraws the food entries of <paramref name="source"/> under <paramref name="externalEntryIds"/>, which
     /// the source says that it deleted, with their match suggestions.
     /// </summary>
     /// <returns>The number of entries withdrawn. A failure of the store is thrown.</returns>

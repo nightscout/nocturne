@@ -68,8 +68,8 @@ public interface IConnectorFoodEntryService
     );
 
     /// <summary>
-    /// As <see cref="MarkMissingAsDeletedAsync"/>, for the still-pending entries the connector says were deleted. One
-    /// linked to a carb entry stays, as the carbs do when a person chose them for it.
+    /// As <see cref="MarkMissingAsDeletedAsync"/>, for the entries the connector says were deleted
+    /// (<see cref="IConnectorFoodEntryRepository.MarkDeletedAsync"/>). One linked to carbs that are still there stays.
     /// </summary>
     /// <returns>The number of entries marked deleted</returns>
     Task<int> MarkDeletedAsync(

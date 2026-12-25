@@ -833,7 +833,6 @@ public class GlookoConnectorService
             ? context.V4TreatmentMapper.MapFoodsToConnectorEntries(batchData) : [];
         landed &= await PublishFoodEntriesAndAttributeAsync(
             foodEntryImports, config, result, activeTypes, cancellationToken);
-        landed = landed && await RemoveDeletedDosesAsync(context, activeTypes, deleted, cancellationToken);
 
         var stateSpans = context.StateSpanMapper.TransformV2ToStateSpans(batchData);
         landed &= Landed(activeTypes, SyncDataType.StateSpans, stateSpans,
@@ -851,12 +850,12 @@ public class GlookoConnectorService
             (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
             held: context.InsulinHeld);
 
-        return landed;
+        return landed && await RemoveDeletedDosesAsync(context, activeTypes, deleted, cancellationToken);
     }
 
     /// <summary>
-    ///     Removes the stored doses, carbs and food entries that Glooko sent as deleted. It comes after the publish, and
-    ///     only when that landed: a dose that Glooko changed can come as a deleted record and a new one, and must not be
+    ///     Removes the stored doses, carbs and food entries that Glooko sent as deleted. It comes after every publish of
+    ///     the batch, and only when they landed: a dose that Glooko changed can come as a deleted record and a new one, and must not be
     ///     missing in between.
     /// </summary>
     /// <returns>Whether they were removed, or there was nothing to remove.</returns>
@@ -1192,14 +1191,16 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Whether the rate and the length of <paramref name="span"/> can go onto the row stored under its id. Nothing
-    ///     shows whether Glooko cuts a basal off at the end of what was asked for, so one that reaches it can be longer.
+    ///     shows whether Glooko cuts a basal off at the end of what was asked for, so one that comes within a minute of
+    ///     it can be longer: the end is a time of the clock, and Glooko sends whole seconds.
     ///     A span of an hour that came twice can have the id of the one an hour before it when its feed was not read in
     ///     full (<see cref="GlookoV2Spans"/>).
     /// </summary>
     private static bool IsCertain(GlookoSyncContext context, TempBasal span, GlookoBasalRead basalRead) =>
         GlookoTempBasalId.PositionOf(span.LegacyId!) is { At: var at }
         && (basalRead.Window is not { } window
-            || at + ((span.EndTimestamp - span.StartTimestamp)?.Ticks ?? 0) < window.To.Ticks)
+            || at + ((span.EndTimestamp - span.StartTimestamp)?.Ticks ?? 0) <
+                window.To.Ticks - TimeSpan.TicksPerMinute)
         && (basalRead.ShortFeeds.Count == 0 || context.TimeMapper.SecondShowing(new DateTime(at)) is null);
 
     /// <summary>
@@ -2620,6 +2621,9 @@ public class GlookoConnectorService
         {
             var records = await FetchSsv2Async<TPage, TRecord>(
                 context, resource, selectRecords, incremental, startDate, stored, cursorKeys);
+            // A feed that never held a record has no cursor, and would hold the records of the other feeds back as no news.
+            if (records.Count == 0)
+                context.FeedsCatchingUp.Remove(resource);
             ReportIfCutOff();
             return records;
         }
@@ -2702,15 +2706,9 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Publishes a batch of CGM readings. While <see cref="GlookoSyncContext.UnwalkedGlucoseZones"/> is set, or
-    ///     an SSV2 run reads <see cref="GlookoConstants.Ssv2ZoneReread"/> again, the ones older than
-    ///     <see cref="LiveSpan"/> are written as a backfill, so a walk that moves months of them neither
-    ///     broadcasts them nor writes each back to Nightscout as an edit.
+    ///     an SSV2 run reads <see cref="GlookoConstants.Ssv2ZoneReread"/> again, it can move months of
+    ///     them (<see cref="BaseConnectorService{TConfig}.PublishOlderGlucoseSilentlyAsync"/>).
     /// </summary>
-    /// <remarks>
-    ///     The recent part goes first, so alerts do not wait for the older one. It keeps the origin the run
-    ///     would give it, read before anything is written: on a first sync that is a backfill too. Both
-    ///     parts are upserts, so a run that stops between them repeats them.
-    /// </remarks>
     /// <returns>Whether every reading reached the tenant.</returns>
     private async Task<bool> PublishSensorGlucoseAsync(
         GlookoSyncContext context, List<SensorGlucose> readings, SyncResult result,
@@ -2721,21 +2719,8 @@ public class GlookoConnectorService
         if (!mayMove || !activeTypes.Contains(SyncDataType.Glucose))
             return await PublishRecordTypeAsync(result, activeTypes, readings, context.Config, cancellationToken);
 
-        var origin = await GlucosePublishOriginAsync();
-        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveSpan;
-        var recent = readings.Where(r => r.Timestamp >= liveFrom).ToList();
-        var older = readings.Where(r => r.Timestamp < liveFrom).ToList();
-
-        var recentLanded = Landed(activeTypes, SyncDataType.Glucose, recent,
-            await PublishRecordTypeAsync(result, activeTypes, recent, context.Config, cancellationToken, origin: origin));
-        var olderLanded = Landed(activeTypes, SyncDataType.Glucose, older,
-            await PublishRecordTypeAsync(
-                result, activeTypes, older, context.Config, cancellationToken, origin: WriteOrigin.Backfill));
-        return recentLanded && olderLanded;
+        return await PublishOlderGlucoseSilentlyAsync(result, activeTypes, readings, context.Config, cancellationToken);
     }
-
-    /// <summary>How far back a record that a run reads again or late is still published live, so alerts and followers see it.</summary>
-    private static readonly TimeSpan LiveSpan = TimeSpan.FromHours(24);
 
     /// <summary>
     ///     Fetches user profile from v3 API to get meter units and the account's home timezone.

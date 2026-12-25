@@ -113,5 +113,16 @@ public class WithdrawUneditedPostgresTests(WithdrawUneditedPostgresTests.Databas
         (await Injections(tenant).WithdrawUneditedAsync(Source, ["pen"], WriteOrigin.Live)).Should().ContainSingle();
         (await Injections(tenant).WithdrawUneditedAsync(Source, ["pen"], WriteOrigin.Live)).Should().BeEmpty();
         (await Injections(tenant).WithdrawUneditedAsync(Source, [], WriteOrigin.Live)).Should().BeEmpty();
+
+        await Injections(tenant).BulkCreateAsync(
+            [
+                new BasalInjection
+                {
+                    Timestamp = Noon, DataSource = Source, SyncIdentifier = "edited", LegacyId = "edited", Units = 24,
+                    EditedFields = [nameof(BasalInjection.Units)],
+                },
+            ],
+            WriteOrigin.Backfill);
+        (await Injections(tenant).WithdrawUneditedAsync(Source, ["edited"], WriteOrigin.Live)).Should().BeEmpty();
     }
 }

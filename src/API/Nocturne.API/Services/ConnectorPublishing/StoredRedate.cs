@@ -34,11 +34,15 @@ internal static class StoredRedate
     /// <see cref="Record{T}"/> for a span, with its end. The origin and its evidence follow the record's, to be settled
     /// again for the new start (<see cref="ReportedTempBasals.SettleAsync"/>). With <paramref name="keepLength"/>
     /// the span keeps its stored length, so its end moves by what its start moves, because what ends the
-    /// span lies beyond the events read. A stored span with no end keeps none.
+    /// span lies beyond the events read. A stored span with no end keeps none, and one whose start or length a person set
+    /// stays.
     /// </summary>
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
     public static bool Span(TempBasal stored, TempBasal span, bool keepLength)
     {
+        if (((IPersonEditable)stored).HoldsEdit(nameof(TempBasal.EndTimestamp)))
+            return false;
+
         var end = keepLength ? stored.EndTimestamp + (span.StartTimestamp - stored.StartTimestamp) : span.EndTimestamp;
         if (stored.StartTimestamp == span.StartTimestamp && stored.EndTimestamp == end && stored.UtcOffset == span.UtcOffset)
             return false;

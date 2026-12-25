@@ -138,8 +138,8 @@ public interface ITreatmentPublisher
     /// </summary>
     /// <remarks>
     /// An unknown rate or length replaces no known one. Of several records with one id, the ones with a length count,
-    /// and a row that one of them agrees with stays as it is, so their order changes nothing. A change that a person
-    /// made to the row is not kept, since a temp basal does not remember one (<see cref="IPersonEditable"/>).
+    /// and a row that one of them agrees with stays as it is, so their order changes nothing. A rate or length that a
+    /// person set stays (<see cref="IPersonEditable"/>).
     /// </remarks>
     /// <param name="records">The spans, as the source now reads them.</param>
     /// <param name="source">The source whose rows are corrected.</param>
