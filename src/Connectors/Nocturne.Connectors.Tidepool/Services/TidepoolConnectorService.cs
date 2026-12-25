@@ -244,6 +244,13 @@ public class TidepoolConnectorService
             inExchanges = ofRange.CarbsInExchanges;
         }
 
+        var removed = await RemovedFromTidepoolAsync(
+            activeTypes,
+            AnswerOf(boluses?.Select(bolus => bolus?.Id), bolusFrom, to),
+            AnswerOf(foods?.Select(food => food?.Id), foodFrom, to), cancellationToken);
+
+        // Before the read of the stored foods, one of which can hold back the carbs of its wizard.
+        await DeleteRemovedAsync(removed.CarbIntakes, cancellationToken);
         if (foods is not null && activeTypes.Contains(SyncDataType.CarbIntake))
             treatments = await WithStoredFoodsAsync(treatments, foods, cancellationToken);
         var mappedBoluses = treatments.Boluses.Where(bolus => bolus.Insulin > 0).ToList();
@@ -273,6 +280,8 @@ public class TidepoolConnectorService
             if (activeTypes.Contains(SyncDataType.Boluses))
                 await DeleteBolusesOfNothingAsync(
                     [.. treatments.Boluses.Where(bolus => bolus is { Insulin: 0, SyncIdentifier: not null }).Select(bolus => bolus.LegacyId!)], cancellationToken);
+            // After the publish, so that a dose uploaded again under another id is never missing.
+            await DeleteRemovedAsync(removed.Boluses, cancellationToken);
         }
 
         if (foods is not null
@@ -286,6 +295,43 @@ public class TidepoolConnectorService
             landed.Add(SyncDataType.CarbIntake);
 
         return landed;
+    }
+
+    /// <summary>
+    ///     What an answer over a range says of the stored records there, or null for an answer that failed or that holds a
+    ///     record without an id. Tidepool gives every record of the range, and none that was removed.
+    /// </summary>
+    private static SourceAnswer? AnswerOf(IEnumerable<string?>? ids, DateTime? from, DateTime? to)
+    {
+        var named = ids?.ToList();
+        return named is null || named.Exists(string.IsNullOrEmpty)
+            ? null
+            : new SourceAnswer(
+                from?.ToUniversalTime() ?? DateTime.UnixEpoch,
+                to?.ToUniversalTime() ?? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc),
+                named.Select(TidepoolV4TreatmentMapper.LegacyIdOf).ToHashSet(StringComparer.Ordinal));
+    }
+
+    /// <summary>The stored records of the active types that Tidepool no longer has.</summary>
+    /// <remarks>One record of either type that both have is enough to know the account (<see cref="SourceAnswer.Knows"/>).</remarks>
+    private async Task<(IReadOnlyList<Bolus> Boluses, IReadOnlyList<CarbIntake> CarbIntakes)> RemovedFromTidepoolAsync(
+        HashSet<SyncDataType> activeTypes, SourceAnswer? boluses, SourceAnswer? carbs, CancellationToken cancellationToken)
+    {
+        if (Publisher is not { IsAvailable: true } publisher)
+            return ([], []);
+
+        var storedBoluses = boluses is null
+            ? []
+            : await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, boluses.After, boluses.Before, cancellationToken);
+        var storedCarbs = carbs is null
+            ? []
+            : await publisher.Treatments.GetStoredCarbIntakesAsync(ConnectorSource, carbs.After, carbs.Before, cancellationToken);
+        if (boluses?.Knows(storedBoluses) != true && carbs?.Knows(storedCarbs) != true)
+            return ([], []);
+
+        return (
+            boluses is null || !activeTypes.Contains(SyncDataType.Boluses) ? [] : boluses.Removed(storedBoluses),
+            carbs is null || !activeTypes.Contains(SyncDataType.CarbIntake) ? [] : carbs.Removed(storedCarbs));
     }
 
     /// <summary>
@@ -332,7 +378,7 @@ public class TidepoolConnectorService
 
     /// <summary>
     ///     <paramref name="treatments"/> with each stored record beside a wizard that the answer lacks. A food that was
-    ///     removed from Tidepool stays stored, and the carbs of its wizard were held back for it.
+    ///     removed from Tidepool can stay stored (<see cref="SourceAnswer"/>), and the carbs of its wizard were held back for it.
     /// </summary>
     private async Task<TidepoolTreatments> WithStoredFoodsAsync(
         TidepoolTreatments treatments, TidepoolFood[] foods, CancellationToken cancellationToken)

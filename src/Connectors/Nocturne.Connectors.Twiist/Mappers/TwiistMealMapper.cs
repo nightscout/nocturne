@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
@@ -34,6 +35,33 @@ public class TwiistMealMapper(ILogger logger)
     /// </summary>
     public IReadOnlyList<string> StoredIds(List<TwiistMeal>? meals) =>
         [.. ByStart(meals).SelectMany(sameStart => IdsAt(sameStart.Key, sameStart.Value.Count + MostRemoved))];
+
+    /// <summary>
+    /// What the history says of the stored meals, or null when it says nothing. <paramref name="mapped"/> are its meals as
+    /// <see cref="MapMeals"/> names them.
+    /// </summary>
+    /// <remarks>
+    /// It is whole from the first meal on, by the later of the times it starts at and was entered at. Nothing says by which
+    /// of the two twiist lets old meals go, and a meal entered late would else reach back past ones that are gone. At a
+    /// start time with a meal that was not mapped, any stored one can be that meal, so all of them are named.
+    /// </remarks>
+    public SourceAnswer? AnswerOf(List<TwiistMeal>? meals, IReadOnlyList<CarbIntake> mapped)
+    {
+        if (meals is not { Count: > 0 } || meals.Exists(m => StartOf(m) is null))
+            return null;
+
+        var byStart = ByStart(meals);
+        var unread = meals.Where(m => m.Grams is null).Select(m => StartOf(m)!.Value)
+            .Concat(byStart.Where(sameStart => mapped.Count(c => c.Timestamp == sameStart.Key) < sameStart.Value.Count)
+                .Select(sameStart => sameStart.Key))
+            .Distinct();
+        return new SourceAnswer(
+            meals.Min(m => m.AddedDate?.ToUniversalTime() is { } added && added > StartOf(m) ? added : StartOf(m)!.Value),
+            meals.Max(m => StartOf(m)!.Value).AddMilliseconds(1),
+            mapped.Select(c => c.LegacyId!)
+                .Concat(unread.SelectMany(start => IdsAt(start, (byStart.GetValueOrDefault(start)?.Count ?? 0) + MostRemoved)))
+                .ToHashSet(StringComparer.Ordinal));
+    }
 
     /// <summary>A guess of how many meals of one start time are ever removed. One stored past it is not found again.</summary>
     private const int MostRemoved = 3;

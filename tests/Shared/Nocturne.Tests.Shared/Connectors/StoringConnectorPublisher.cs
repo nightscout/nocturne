@@ -312,6 +312,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             : Remove(key => key.Type == nameof(Bolus)
                 && rows.Any(row => _stored[key] is Bolus held && held.SyncIdentifier == row.SyncIdentifier && held.Insulin == row.Insulin));
 
+    public Task<int> DeleteUnchangedCarbIntakesAsync(IReadOnlyList<CarbIntake> rows, string source, CancellationToken cancellationToken = default) =>
+        Remove(key => key.Type == nameof(CarbIntake)
+            && rows.Any(row => _stored[key] is CarbIntake held && held.LegacyId == row.LegacyId && held.Carbs == row.Carbs));
+
     private Task<int> Remove(Func<(string Type, string Key), bool> gone)
     {
         lock (_gate)

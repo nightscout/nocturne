@@ -53,6 +53,13 @@ public interface ICarbIntakeRepository
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// Soft-deletes <paramref name="row"/> of <paramref name="dataSource"/> when it is live, still holds the carbs it was
+    /// read with and has no food line. A copy another source reported becomes its group's primary.
+    /// </summary>
+    /// <returns>Whether it was deleted.</returns>
+    Task<bool> DeleteUnchangedAsync(string dataSource, CarbIntake row, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
     /// Retrieve the timestamp of the most recently stored <see cref="CarbIntake"/> whose time no person changed, optionally
     /// scoped to a data source.
     /// </summary>

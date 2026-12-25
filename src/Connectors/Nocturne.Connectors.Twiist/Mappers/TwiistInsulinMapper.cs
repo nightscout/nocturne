@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
@@ -38,6 +39,27 @@ public class TwiistInsulinMapper(ILogger logger)
         [.. (doses ?? []).Where(d => IsBolusDose(d.DoseType) && d.Value == 0 && !string.IsNullOrEmpty(d.Identifier))
             .Select(d => LegacyIds.Of("bolus", d.Identifier))];
 
+    /// <summary>
+    /// What the history says of the stored boluses, or null when it says nothing: from its first bolus, since boluses can
+    /// reach back less far than its other doses, to its last dose.
+    /// </summary>
+    public SourceAnswer? AnswerOf(List<TwiistInsulinDose>? doses)
+    {
+        if (doses is null || doses.Exists(d => d.StartDate is null || string.IsNullOrEmpty(d.DoseType)))
+            return null;
+
+        var boluses = doses.Where(d => IsBolusDose(d.DoseType)).ToList();
+        return boluses.Count == 0
+            ? null
+            : new SourceAnswer(
+                boluses.Min(d => d.StartDate!.Value.ToUniversalTime()),
+                doses.Max(d => d.StartDate!.Value.ToUniversalTime()).AddMilliseconds(1),
+                boluses.Select(LegacyIdOf).ToHashSet(StringComparer.Ordinal));
+    }
+
+    private static string LegacyIdOf(TwiistInsulinDose dose) =>
+        LegacyIds.Of("bolus", dose.Identifier ?? dose.StartDate!.Value.ToUniversalTime().Ticks.ToString());
+
     private Bolus? ConvertBolus(TwiistInsulinDose dose)
     {
         try
@@ -50,7 +72,7 @@ public class TwiistInsulinMapper(ILogger logger)
             return new Bolus
             {
                 Timestamp = timestamp,
-                LegacyId = LegacyIds.Of("bolus", dose.Identifier ?? timestamp.Ticks.ToString()),
+                LegacyId = LegacyIdOf(dose),
                 // A time alone does not say that a dose of another amount is the same one.
                 SyncIdentifier = string.IsNullOrEmpty(dose.Identifier) ? null : LegacyIds.Of("bolus", dose.Identifier),
                 Device = DataSources.TwiistConnector,
