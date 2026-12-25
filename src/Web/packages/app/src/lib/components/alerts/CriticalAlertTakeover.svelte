@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import BellOff from "@lucide/svelte/icons/bell-off";
   import Check from "@lucide/svelte/icons/check";
   import { trackAlarm } from "#lib/audio/alarm-sounds.js";
+  import { readRuleAlertSound } from "#lib/audio/profile-alarm.js";
   import AlarmBanner from "#lib/components/settings/alarm-preview/AlarmBanner.svelte";
   import { AlarmUrgency } from "#lib/api/index.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
@@ -23,10 +25,7 @@
   const clock = new Now();
 
   const critical = $derived(
-    actions.alerts.filter(
-      (a) =>
-        a.severity === "critical" && !a.snoozedUntil && !a.silencedAt && actions.isOutstanding(a)
-    )
+    actions.alerts.filter((a) => a.severity === "critical" && actions.isAlarming(a))
   );
   const current = $derived(critical[0]);
   const currentId = $derived(current?.id);
@@ -37,20 +36,31 @@
 
   // Keyed on the id, so the sound starts once for each new critical alert and not
   // on every poll. The browser can block audio until the page has had a click;
-  // the screen still shows. Lowering stops only its own playback, so an in-app
-  // alarm that took over the sound plays on, or comes back.
+  // the screen still shows, as it does when the profile's sound is off. Lowering
+  // stops only its own playback, so an in-app alarm that took over the sound
+  // plays on, or comes back.
   $effect(() => {
     if (!currentId) {
       alarm.lower();
       return;
     }
-    const playback = alarm.play(null, {
-      urgency: AlarmUrgency.Urgent,
-      minDurationSeconds: 60,
-    });
-    playback?.done.catch((err: unknown) => {
-      console.warn("Critical alert sound did not play", err);
-    });
+    let shown = true;
+    const hasAccount = untrack(() => actions.hasAccount);
+    alarm.renew(AlarmUrgency.Urgent);
+    void readRuleAlertSound(AlarmUrgency.Urgent, { hasAccount, minDurationSeconds: 60 }).then(
+      (play) => {
+        if (!shown) return;
+        const playback = play(alarm);
+        // The alert this one replaced may still sound.
+        if (!playback) alarm.stopUpTo(AlarmUrgency.Urgent);
+        playback?.done.catch((err: unknown) => {
+          console.warn("Critical alert sound did not play", err);
+        });
+      }
+    );
+    return () => {
+      shown = false;
+    };
   });
   $effect(() => () => alarm.lower());
 

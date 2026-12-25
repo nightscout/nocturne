@@ -13,11 +13,15 @@ import {
   stopAlarmSound,
   trackAlarm,
   type AlarmPlayback,
-  type AlarmSoundOptions,
 } from "#lib/audio/alarm-sounds.js";
+import {
+  playAnswer,
+  playProfile,
+  playUnreadAlarm,
+  readEffectiveAlarm,
+} from "#lib/audio/profile-alarm.js";
 import { URGENCY_RANK } from "#lib/audio/alarm-urgency.js";
 import type { AlarmEvent } from "#lib/websocket/types.js";
-import { getEffectiveAlarm } from "#lib/api/generated/uiSettings.generated.remote.js";
 import {
   AlarmUrgency,
   type AlarmProfileConfiguration,
@@ -44,7 +48,6 @@ export interface EmergencyView {
   contacts: EmergencyContactConfig[];
 }
 
-const FAILED_READ_VOLUME = 100;
 const FAILED_READ_SNOOZE_MINUTES = 15;
 
 let activeAlarm = $state<ActiveAlarm | null>(null);
@@ -84,30 +87,6 @@ function returnBanner() {
  * rather than flashing up and going away.
  */
 let alarmsOff = false;
-
-/**
- * How long an alarm waits for its profile before it treats the read as failed, so a stalled read
- * cannot leave an alarm silent.
- */
-const PROFILE_READ_DEADLINE_MS = 5000;
-
-async function readAlarm(urgency: AlarmUrgency): Promise<EffectiveAlarm | null> {
-  // The answer depends on the time of day and on settings saved since, so a cached one is stale.
-  const query = getEffectiveAlarm({ urgency });
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    deadline = setTimeout(
-      () => reject(new Error("The alarm profile read timed out")),
-      PROFILE_READ_DEADLINE_MS
-    );
-  });
-  try {
-    await Promise.race([query.refresh(), timeout]);
-    return query.current ?? null;
-  } finally {
-    clearTimeout(deadline);
-  }
-}
 
 /** The urgency the bridge's level string stands for; the one place the web translates it. */
 export function urgencyOf(event: AlarmEvent): AlarmUrgency {
@@ -177,7 +156,7 @@ export async function trigger(event: AlarmEvent) {
  */
 async function stillFires(urgency: AlarmUrgency): Promise<boolean> {
   try {
-    const answer = await readAlarm(urgency);
+    const answer = await readEffectiveAlarm(urgency);
     if (answer?.profile) alarmsOff = answer.fire === false;
   } catch (error) {
     console.error("The alarm could not be read", error);
@@ -208,7 +187,7 @@ async function show(event: AlarmEvent) {
 
   let answer: EffectiveAlarm | null = null;
   try {
-    answer = await readAlarm(urgency);
+    answer = await readEffectiveAlarm(urgency);
   } catch (error) {
     console.error("The alarm could not be read", error);
   }
@@ -218,13 +197,10 @@ async function show(event: AlarmEvent) {
     activeAlarm = carried;
     const profile = carried.profile;
     if (!profile) {
-      playSound(null, {
-        urgency,
-        volume: FAILED_READ_VOLUME,
-      });
+      own(playUnreadAlarm(screenAlarm, urgency), urgency);
       return;
     }
-    playProfileSound(profile, urgency, carried.vibrationPattern);
+    own(playProfile(screenAlarm, urgency, profile, carried.vibrationPattern), urgency);
     startFlashing(profile);
     return;
   }
@@ -245,41 +221,8 @@ async function show(event: AlarmEvent) {
     triggeredAt,
   };
   screenAlarm.renew(urgency);
-  if (answer.playSound !== false)
-    playProfileSound(answer.profile, urgency, answer.vibrationPattern, answer);
-  else if (answer.vibrate) vibrateWithoutSound(urgency, answer.vibrationPattern);
-  else screenAlarm.stopUpTo(urgency);
+  own(playAnswer(screenAlarm, urgency, { ...answer, profile: answer.profile }), urgency);
   startFlashing(answer.profile);
-}
-
-/**
- * The sound, the volumes and the vibration are the server's to give once it has answered; a profile
- * carried over from an earlier alarm has no answer of its own, so it plays as it is stored.
- */
-function playProfileSound(
-  profile: AlarmProfileConfiguration,
-  urgency: AlarmUrgency,
-  vibrationPattern: number[] | undefined,
-  served?: Pick<EffectiveAlarm, "soundId" | "maxVolume" | "startVolume" | "vibrate">
-) {
-  playSound(served?.soundId ?? profile.audio?.soundId ?? null, {
-    urgency,
-    volume: served ? served.maxVolume : profile.audio?.maxVolume,
-    ascending: profile.audio?.ascendingVolume,
-    startVolume: served ? served.startVolume : profile.audio?.startVolume,
-    ascendDurationSeconds: profile.audio?.ascendDurationSeconds,
-    vibrate: served ? served.vibrate : profile.vibration?.enabled,
-    vibrationPattern,
-  });
-}
-
-/** The server's answer can ask for vibration with the sound off. */
-function vibrateWithoutSound(urgency: AlarmUrgency, vibrationPattern: number[] | undefined) {
-  own(screenAlarm.vibrate({ urgency, vibrationPattern }), urgency, "The alarm could not vibrate");
-}
-
-function playSound(soundId: string | null, options: AlarmSoundOptions) {
-  own(screenAlarm.play(soundId, options), options.urgency, "The alarm sound could not be played");
 }
 
 /**
@@ -287,12 +230,12 @@ function playSound(soundId: string | null, options: AlarmSoundOptions) {
  * or never started ends the screen alarm's earlier one only up to its own urgency, as a playback
  * that replaced it would ({@link AlarmPlayback.stopUpTo}).
  */
-function own(playback: AlarmPlayback | null, urgency: AlarmUrgency, failure: string) {
+function own(playback: AlarmPlayback | null, urgency: AlarmUrgency) {
   if (!playback) {
     screenAlarm.stopUpTo(urgency);
     return;
   }
-  playback.done.catch((error: unknown) => console.error(failure, error));
+  playback.done.catch((error: unknown) => console.error("The alarm could not play", error));
 }
 
 /**

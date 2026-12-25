@@ -22,6 +22,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -1008,7 +1009,22 @@ public class AlertRulesController : ControllerBase
             new(
                 conditionParams is not null ? JsonSerializer.Serialize(conditionParams) : "{}",
                 autoResolveParams is not null ? JsonSerializer.Serialize(autoResolveParams) : null,
-                clientConfiguration is not null ? JsonSerializer.Serialize(clientConfiguration) : null);
+                clientConfiguration is not null ? WithoutAudio(JsonSerializer.SerializeToElement(clientConfiguration)) : null);
+
+        /// <summary>
+        /// An alert sounds as the alarm profile of its urgency says (<see cref="AlarmProfileSelection"/>), so
+        /// a sound setting an older client sends with a rule is dropped rather than stored for nothing to play.
+        /// </summary>
+        private static string WithoutAudio(JsonElement configuration)
+        {
+            if (configuration.ValueKind != JsonValueKind.Object || !configuration.TryGetProperty("audio", out _))
+                return JsonSerializer.Serialize(configuration);
+
+            var kept = new Dictionary<string, JsonElement>();
+            foreach (var property in configuration.EnumerateObject().Where(p => p.Name != "audio"))
+                kept[property.Name] = property.Value;
+            return JsonSerializer.Serialize(kept);
+        }
     }
 
     #endregion

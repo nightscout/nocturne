@@ -117,7 +117,8 @@
         <BellRing class="h-5 w-5" /> In-app alarm
       </h1>
       <p class="text-sm text-muted-foreground">
-        The alarm that shows in Nocturne when a glucose alert is raised.
+        The alarm that shows in Nocturne when a glucose alert is raised, and the sound of your alert
+        rules.
       </p>
     </div>
   </div>
@@ -168,17 +169,29 @@
         </div>
         {#if config.enabled === false}
           <p class="text-sm text-muted-foreground">
-            The alarm is off. The in-app alarm does not show at all.
+            The alarm is off. The in-app alarm does not show at all. Alert rules make no sound and do
+            not vibrate, but a critical alert still fills the screen.
           </p>
         {/if}
-        <div class="flex items-center justify-between gap-3">
-          <Label for="alarm-sound">Sound</Label>
-          <Switch
-            id="alarm-sound"
-            checked={config.soundEnabled ?? true}
-            disabled={!canWrite || saving}
-            onCheckedChange={(on: boolean) => saveConfig(config, { soundEnabled: on })}
-          />
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-3">
+            <Label for="alarm-sound">Sound</Label>
+            <Switch
+              id="alarm-sound"
+              checked={config.soundEnabled ?? true}
+              disabled={!canWrite || saving}
+              onCheckedChange={(on: boolean) => saveConfig(config, { soundEnabled: on })}
+            />
+          </div>
+          <p class="text-xs text-muted-foreground">
+            This switch is also for the alerts of your rules, critical alerts included. When it is
+            off, they are silent in each browser that has this site open. A critical alert still
+            fills the screen.
+          </p>
+          <p class="text-xs text-muted-foreground">
+            A person who opens a share link without an account hears the default sound for a critical
+            alert, also when this switch is off.
+          </p>
         </div>
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-3">
@@ -211,7 +224,8 @@
           />
           <p class="text-xs text-muted-foreground">
             A number from {volumeMin} to {volumeMax}. Each profile plays at its own volume
-            multiplied by this number as a percentage. 0 makes the alarm silent, as Sound off does.
+            multiplied by this number as a percentage. 0 makes the alarm and your alert rules silent,
+            as Sound off does.
           </p>
         </div>
       </CardContent>

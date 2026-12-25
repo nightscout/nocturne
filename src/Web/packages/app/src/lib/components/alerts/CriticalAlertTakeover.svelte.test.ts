@@ -7,6 +7,7 @@ import {
   AlarmUrgency,
   AlertRuleSeverity,
   type ActiveExcursionResponse,
+  type EffectiveAlarm,
 } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { fakeTrackedAlarms } from "#lib/test-stubs/tracked-alarms.js";
@@ -20,6 +21,9 @@ const calls = vi.hoisted(() => ({
   options: [] as { urgency: unknown }[],
   stops: 0,
   dropped: false,
+  vibrations: 0,
+  reads: [] as unknown[],
+  read: (): Promise<EffectiveAlarm | undefined> => Promise.resolve(undefined),
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -42,18 +46,23 @@ const channel = vi.hoisted(() => ({}) as { tracked: ReturnType<typeof fakeTracke
 
 vi.mock("#lib/audio/alarm-sounds.js", async () => {
   const { fakeTrackedAlarms } = await import("#lib/test-stubs/tracked-alarms.js");
-  channel.tracked = fakeTrackedAlarms((id, options) => {
-    calls.sounds.push(id);
-    calls.options.push(options);
-    if (calls.dropped) return null;
-    return {
-      done: Promise.resolve(),
-      stop: () => {
-        calls.stops++;
-      },
-      stopUpTo: () => {},
+  const playback = () => {
+    const stop = () => {
+      calls.stops++;
     };
-  });
+    return { done: Promise.resolve(), stop, stopUpTo: stop };
+  };
+  channel.tracked = fakeTrackedAlarms(
+    (id, options) => {
+      calls.sounds.push(id);
+      calls.options.push(options);
+      return calls.dropped ? null : playback();
+    },
+    () => {
+      calls.vibrations++;
+      return playback();
+    }
+  );
   return {
     trackAlarm: channel.tracked.trackAlarm,
     isOutrankedByAlarm: channel.tracked.isOutrankedByAlarm,
@@ -61,7 +70,15 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
-  getEffectiveAlarm: () => remoteQuery(() => undefined, { refresh: () => new Promise(() => {}) }),
+  getEffectiveAlarm: (args: unknown) => {
+    let current: EffectiveAlarm | undefined;
+    return remoteQuery(() => current, {
+      refresh: async () => {
+        calls.reads.push(args);
+        current = await calls.read();
+      },
+    });
+  },
 }));
 
 import CriticalAlertTakeover from "./CriticalAlertTakeover.svelte";
@@ -86,6 +103,22 @@ function excursion(
   };
 }
 
+/** What the server answers for a profile that names the siren. */
+const answer = (overrides: Partial<EffectiveAlarm> = {}): EffectiveAlarm => ({
+  profile: { id: "urgent", name: "Urgent Low", audio: { soundId: "siren" } },
+  fire: true,
+  playSound: true,
+  soundId: "siren",
+  vibrate: true,
+  vibrationPattern: [500, 100],
+  maxVolume: 40,
+  startVolume: 10,
+  emergencyContacts: [],
+  ...overrides,
+});
+
+const soundCount = (count: number) => expect.poll(() => calls.sounds).toHaveLength(count);
+
 describe("CriticalAlertTakeover", () => {
   afterEach(() => alarmState.clear());
 
@@ -102,19 +135,114 @@ describe("CriticalAlertTakeover", () => {
     calls.options = [];
     calls.stops = 0;
     calls.dropped = false;
+    calls.vibrations = 0;
+    calls.reads = [];
+    calls.read = () => Promise.resolve(answer());
   });
 
-  it("covers the app for a critical alert and plays the urgent sound", async () => {
+  it("covers the app for a critical alert and plays the sound of the urgent profile", async () => {
     activeAlerts = [excursion("a")];
 
     await render(CriticalAlertTakeover);
 
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
-    expect(calls.sounds).toEqual([null]);
-    expect(calls.options.map((o) => o.urgency)).toEqual([AlarmUrgency.Urgent]);
+    await expect.poll(() => calls.sounds).toEqual(["siren"]);
+    expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Urgent }]);
+    expect(calls.options).toMatchObject([
+      {
+        urgency: AlarmUrgency.Urgent,
+        volume: 40,
+        startVolume: 10,
+        vibrate: true,
+        vibrationPattern: [500, 100],
+        minDurationSeconds: 60,
+      },
+    ]);
     expect(takeoverAlarm().up).toBe(true);
     expect(takeoverAlarm().urgency).toBe(AlarmUrgency.Urgent);
+  });
+
+  it.each([
+    ["the in-app alarm is off", { fire: false }],
+    ["its sound and vibration are off", { playSound: false, vibrate: false }],
+  ])("still covers the app, in silence, when %s", async (_name, overrides) => {
+    calls.read = () => Promise.resolve(answer(overrides));
+    activeAlerts = [excursion("a")];
+
+    await render(CriticalAlertTakeover);
+
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await expect.poll(() => calls.reads).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(calls.sounds).toEqual([]);
+    expect(calls.vibrations).toBe(0);
+    expect(takeoverAlarm().up).toBe(true);
+  });
+
+  it("vibrates without a sound when only the sound is off", async () => {
+    calls.read = () => Promise.resolve(answer({ playSound: false }));
+    activeAlerts = [excursion("a")];
+
+    await render(CriticalAlertTakeover);
+
+    await expect.poll(() => calls.vibrations).toBe(1);
+    expect(calls.sounds).toEqual([]);
+  });
+
+  it.each([
+    ["fails", () => Promise.reject(new Error("offline"))],
+    ["has no profile", () => Promise.resolve(undefined)],
+  ])("plays the urgent default at full volume when the read %s", async (_name, read) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    calls.read = read;
+    activeAlerts = [excursion("a")];
+
+    await render(CriticalAlertTakeover);
+
+    await expect.poll(() => calls.sounds).toEqual([null]);
+    expect(calls.options).toMatchObject([
+      { urgency: AlarmUrgency.Urgent, volume: 100, minDurationSeconds: 60 },
+    ]);
+  });
+
+  it("plays the default sound without a read for a viewer without an account", async () => {
+    pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
+    activeAlerts = [excursion("a")];
+
+    await render(CriticalAlertTakeover);
+
+    await expect.poll(() => calls.sounds).toEqual([null]);
+    expect(calls.options).toMatchObject([{ urgency: AlarmUrgency.Urgent, minDurationSeconds: 60 }]);
+    expect(calls.reads).toEqual([]);
+  });
+
+  it("plays nothing for an alert that went before its profile was read", async () => {
+    let serve = (_: EffectiveAlarm) => {};
+    calls.read = () => new Promise((resolve) => (serve = resolve));
+    activeAlerts = [excursion("a")];
+    await render(CriticalAlertTakeover);
+    await expect.poll(() => calls.reads).toHaveLength(1);
+
+    activeAlerts = [];
+    flushSync();
+    serve(answer());
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(calls.sounds).toEqual([]);
+  });
+
+  it("stops the sound of the alert it replaced when the sound was switched off since", async () => {
+    activeAlerts = [excursion("a")];
+    await render(CriticalAlertTakeover);
+    await soundCount(1);
+
+    calls.read = () => Promise.resolve(answer({ playSound: false, vibrate: false }));
+    activeAlerts = [excursion("b")];
+    flushSync();
+
+    await expect.poll(() => calls.stops).toBe(1);
+    expect(calls.sounds).toEqual(["siren"]);
   });
 
   it("plays its sound again from the beginning when it comes back after the in-app alarm that silenced it is dismissed", async () => {
@@ -122,9 +250,11 @@ describe("CriticalAlertTakeover", () => {
     await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
+    await soundCount(1);
+
     takeoverAlarm().comeBack();
 
-    expect(calls.sounds).toEqual([null, null]);
+    expect(calls.sounds).toEqual(["siren", "siren"]);
     expect(calls.options[1]).toEqual(calls.options[0]);
     expect(calls.options[1]).toMatchObject({ minDurationSeconds: 60 });
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
@@ -146,6 +276,8 @@ describe("CriticalAlertTakeover", () => {
     await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
+    await soundCount(1);
+
     await alarmState.trigger({ level: "warn", title: "High" });
 
     await expect
@@ -153,7 +285,7 @@ describe("CriticalAlertTakeover", () => {
       .toMatchTextContent("Other alarm: High");
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
     expect(alarmState.getActiveAlarm()).toBeNull();
-    expect(calls.sounds).toEqual([null]);
+    expect(calls.sounds).toEqual(["siren"]);
 
     await page.getByRole("button", { name: "Dismiss High" }).click();
 
@@ -239,6 +371,7 @@ describe("CriticalAlertTakeover", () => {
 
     await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await soundCount(1);
 
     activeAlerts = [];
     flushSync();
@@ -253,6 +386,7 @@ describe("CriticalAlertTakeover", () => {
 
     await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await soundCount(1);
 
     activeAlerts = [];
     flushSync();
@@ -265,12 +399,14 @@ describe("CriticalAlertTakeover", () => {
     activeAlerts = [excursion("a")];
 
     await render(CriticalAlertTakeover);
-    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await soundCount(1);
 
     activeAlerts = [excursion("a")];
     flushSync();
+    await new Promise((resolve) => setTimeout(resolve));
 
-    expect(calls.sounds).toEqual([null]);
+    expect(calls.sounds).toEqual(["siren"]);
+    expect(calls.reads).toHaveLength(1);
   });
 
   it("names how many other critical alerts wait behind the one shown", async () => {

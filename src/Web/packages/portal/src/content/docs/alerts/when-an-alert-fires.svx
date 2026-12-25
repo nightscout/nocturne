@@ -21,7 +21,8 @@ acknowledging, snoozing and Do not disturb each do.
    rule that start at level 0. Without levels, that is **every channel**. If
    no channel at level 0 sends, the alert goes to the lowest level with a
    channel that sends. See [Repeat](/docs/alerts/building-rules#repeat).
-3. In the Nocturne app, it shows as an active alert until it ends.
+3. In the Nocturne app, it shows as an active alert until it ends. See
+   [Sound in the app](#sound-in-the-app).
 
 If the rule has no repeat, Nocturne sends the alert **once**, when it fires. If
 the rule has a repeat, Nocturne sends the alert again at its interval until
@@ -30,6 +31,36 @@ continues. See [Repeat](/docs/alerts/building-rules#repeat). Nocturne also sends
 again when a snooze runs out and the alert is still there. To tell someone else
 when nobody responds, you can also build that as its own rule. See
 [Example rules](/docs/alerts/recipes#tell-someone-else-if-nobody-responds).
+
+## Sound in the app
+
+An alert makes a sound in each browser tab that shows Nocturne:
+
+- A **Critical** alert fills the screen and plays the sound of an urgent alarm
+  profile.
+- A **Warning** alert plays the sound of a warning alarm profile one time.
+- An **Info** alert makes no sound.
+
+Choose the sounds in **Alerts > In-app alarm**. The settings there are for all
+people who sign in to the site. If you set **Sound** or **In-app alarm** to off,
+alerts are silent in each browser. A critical alert still fills the screen.
+
+During Do not disturb, an alert that still reaches you is silent in the browser
+if **Sound and vibration during Do not disturb** is off in its profile.
+
+You can add your own sounds. They stay in the browser that you add them in. In
+other browsers, the alert plays the default sound.
+
+A person who opens a share link without an account hears the default sound for a
+critical alert, and no sound for a warning. The settings do not change this.
+
+<Callout type="warning" title="The sound needs an open tab">
+
+  A tab that is hidden or closed does not play the sound of a new alert. Some
+  browsers also block sound until you select something on the page. For alerts
+  that must reach you, add a channel to the rule.
+
+</Callout>
 
 ## How an alert ends
 

@@ -29,6 +29,11 @@ export function createAlertActions() {
   const hasAccount = $derived(!!page.data.hasAccount);
   const viewer = $derived({ hasAccount, isShareHost: !!page.data.isShareHost });
 
+  /** Not yet acknowledged, muted by the caller or seen on this device. */
+  function isOutstanding(a: ActiveExcursionResponse): boolean {
+    return !a.acknowledgedAt && !a.mutedByCaller && !seenHere(a, viewer);
+  }
+
   async function run(id: string, action: () => Promise<unknown>): Promise<void> {
     busyId = id;
     try {
@@ -52,9 +57,11 @@ export function createAlertActions() {
       return hasAccount;
     },
 
-    /** Not yet acknowledged, muted by the caller or seen on this device. */
-    isOutstanding(a: ActiveExcursionResponse): boolean {
-      return !a.acknowledgedAt && !a.mutedByCaller && !seenHere(a, viewer);
+    isOutstanding,
+
+    /** Outstanding, and neither snoozed nor silent while a higher alert is active. */
+    isAlarming(a: ActiveExcursionResponse): boolean {
+      return !a.snoozedUntil && !a.silencedAt && isOutstanding(a);
     },
 
     /** Snooze targets the excursion's instance; an excursion with none cannot be snoozed. */
