@@ -78,9 +78,17 @@
   });
 
   const firings = $derived(
-    (search?.firings ?? []).flatMap((f) => (f.at
-        ? [{ at: new Date(f.at), endedAt: f.endedAt ? new Date(f.endedAt) : undefined, kind: f.kind }]
-        : []))
+    (search?.firings ?? []).flatMap((f) =>
+      f.at
+        ? [
+            {
+              at: new Date(f.at),
+              endedAt: f.endedAt ? new Date(f.endedAt) : undefined,
+              kind: f.kind,
+            },
+          ]
+        : []
+    )
   );
   const total = $derived(search?.total ?? firings.length);
   const selected = $derived(firings[selectedIndex]);
@@ -150,8 +158,8 @@
         {condition}
       />
       <p class="text-sm text-muted-foreground">
-        The vertical line shows when the alert would have started. The bar at the bottom shows how
-        long it would have been active.
+        The vertical line shows when the alert would have started. The bar at the bottom runs from
+        the start of the alert to its end.
       </p>
 
       {#if firings.length > 1}

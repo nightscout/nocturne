@@ -20,7 +20,10 @@ import {
 } from "./wire";
 import { carbsOnBoard, insulinOnBoard, tickTimes, type Scenario } from "./fixtures";
 
-/** The engine's own event kinds the app's replay reports: each opening and close, not the hysteresis transitions. */
+/**
+ * The engine's own event kinds the app's replay reports: each opening and close, not the hysteresis
+ * transitions.
+ */
 const EVENT_KINDS: Partial<Record<ReplayResult["events"][number]["kind"], AlertReplayEventKind>> = {
   fired: AlertReplayEventKind.Fired,
   suppressed_by_dnd: AlertReplayEventKind.SuppressedByDnd,
@@ -93,7 +96,10 @@ function factTimelines(ticks: ReplayTick[]): Record<string, FactSnapshotPoint[]>
   return timelines;
 }
 
-/** When the alert the event at `index` opened ended, as the app's API states it; undefined on a close. */
+/**
+ * When the alert the event at `index` opened ended, as the app's API states it; undefined on a
+ * close.
+ */
 function endedAt(events: ReplayResult["events"], index: number): string | undefined {
   const opening = events[index];
   if (isClose(opening.kind)) return undefined;

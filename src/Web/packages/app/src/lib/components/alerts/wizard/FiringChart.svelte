@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { AlertReplayEventKind, type AlertReplayEvent, type AlertRuleSeverity } from "@nocturne/api-client";
+  import {
+    AlertReplayEventKind,
+    type AlertReplayEvent,
+    type AlertRuleSeverity,
+  } from "@nocturne/api-client";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import ReplayChartPlot from "../ReplayChartPlot.svelte";
   import { alertSpans } from "../replaySpans";

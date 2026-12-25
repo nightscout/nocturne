@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -221,17 +222,28 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         });
         var apart = await WithTenantScopeAsync(sp => ContextsAsync(sp, rules, steps));
 
-        for (var i = 0; i < steps.Count; i++)
-            together[i].Should().Be(apart[i], "the step at {0:O} reads the same facts", steps[i]);
-        apart.Distinct().Should().HaveCountGreaterThan(80, "the facts move from step to step");
+        steps.Zip(together, apart).SelectMany(step => Differences(step.First, step.Second, step.Third)).Should().BeEmpty();
+        apart.Select(facts => facts.GetRawText()).Distinct().Should().HaveCountGreaterThan(80, "the facts move from step to step");
     }
 
-    private static async Task<List<string>> ContextsAsync(IServiceProvider sp, AlertRuleSnapshot[] rules, List<DateTime> steps)
+    private static IEnumerable<string> Differences(DateTime at, JsonElement together, JsonElement apart)
+    {
+        var (held, own) = (together.EnumerateObject().ToDictionary(p => p.Name), apart.EnumerateObject().ToDictionary(p => p.Name));
+        return held.Keys.Union(own.Keys)
+            .Select(name => (Name: name, Held: Text(held, name), Own: Text(own, name)))
+            .Where(fact => fact.Held != fact.Own)
+            .Select(fact => $"{at:O} {fact.Name}: {fact.Held} in place of {fact.Own}");
+
+        static string? Text(Dictionary<string, JsonProperty> facts, string name) =>
+            facts.TryGetValue(name, out var fact) ? fact.Value.GetRawText() : null;
+    }
+
+    private static async Task<List<JsonElement>> ContextsAsync(IServiceProvider sp, AlertRuleSnapshot[] rules, List<DateTime> steps)
     {
         var enricher = sp.GetRequiredService<ISensorContextEnricher>();
-        var contexts = new List<string>();
+        var contexts = new List<JsonElement>();
         foreach (var at in steps)
-            contexts.Add(RustEnvelopeMapper.BuildContext(await enricher.EnrichAsOfAsync(Reading(at), rules, at, [], default)).GetRawText());
+            contexts.Add(RustEnvelopeMapper.BuildContext(await enricher.EnrichAsOfAsync(Reading(at), rules, at, [], default)));
         return contexts;
     }
 

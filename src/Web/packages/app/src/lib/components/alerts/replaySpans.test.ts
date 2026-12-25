@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { AlertReplayEventKind, AlertRuleSeverity, type AlertReplayEvent } from "@nocturne/api-client";
+import {
+  AlertReplayEventKind,
+  AlertRuleSeverity,
+  type AlertReplayEvent,
+} from "@nocturne/api-client";
 import { alertSpans } from "./replaySpans";
 
 const at = (hour: number) => new Date(Date.UTC(2026, 3, 28, hour)).toISOString();
 const ms = (hour: number) => Date.UTC(2026, 3, 28, hour);
 
-const event = (
-  kind: AlertReplayEventKind,
-  hour: number,
-  endedHour?: number
-): AlertReplayEvent => ({
+const event = (kind: AlertReplayEventKind, hour: number, endedHour?: number): AlertReplayEvent => ({
   ruleId: "R1",
   severity: AlertRuleSeverity.Warning,
   kind,
@@ -56,7 +56,10 @@ describe("alertSpans", () => {
   });
 
   it("makes no span of an end", () => {
-    const ends = [event(AlertReplayEventKind.Closed, 4), event(AlertReplayEventKind.AutoResolved, 5)];
+    const ends = [
+      event(AlertReplayEventKind.Closed, 4),
+      event(AlertReplayEventKind.AutoResolved, 5),
+    ];
 
     expect(alertSpans(ends, ms(8))).toEqual([]);
   });

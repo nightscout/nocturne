@@ -235,9 +235,7 @@
   );
 
   const events = $derived(markers.map((m) => m.ev));
-  const reachedSpans = $derived(
-    currentTimeMs != null ? alertSpans(events, currentTimeMs) : []
-  );
+  const reachedSpans = $derived(currentTimeMs != null ? alertSpans(events, currentTimeMs) : []);
   const windowSpans = $derived(xDomain ? alertSpans(events, xDomain[1].getTime()) : []);
 
   // The list grows as the playhead passes each event. Once it is taller than its space it
@@ -296,7 +294,12 @@
             }}
             {legend}
             {onSelectionChange}
-            overlay={{ firedMarkers, spans: reachedSpans, currentDate, highlightRuleId: editingRuleId }}
+            overlay={{
+              firedMarkers,
+              spans: reachedSpans,
+              currentDate,
+              highlightRuleId: editingRuleId,
+            }}
             tooltip={{ tooltipExtras: replayTooltipExtras, timeHref }}
           />
         {/key}

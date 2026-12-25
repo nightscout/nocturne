@@ -127,8 +127,7 @@ describe("ReplayView chart", () => {
 describe("ReplayView ends", () => {
   const event = (kind: AlertReplayEventKind, hour: number, endedHour?: number) => ({
     at: new Date(start + hour * HOUR).toISOString(),
-    endedAt:
-      endedHour === undefined ? undefined : new Date(start + endedHour * HOUR).toISOString(),
+    endedAt: endedHour === undefined ? undefined : new Date(start + endedHour * HOUR).toISOString(),
     ruleId: "R1",
     ruleName: "Night low",
     severity: AlertRuleSeverity.Warning,
