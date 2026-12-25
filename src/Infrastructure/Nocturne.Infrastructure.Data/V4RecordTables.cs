@@ -917,21 +917,22 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return (deleted.Count, await LoopRecords.WithholdAsync<T>(db, deleted.Entities, ct));
     }
 
-    public override Task<List<Guid>> CurrentAsync(NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
+    public override async Task<List<Guid>> CurrentAsync(
+        NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
     {
         var rows = Selected(db, selector);
         if (rows is IQueryable<StateSpanEntity> spans)
-            return spans.Where(s => s.StartTimestamp >= since || s.EndTimestamp == null || s.EndTimestamp > now).Select(s => s.Id).ToListAsync(ct);
+            return await spans.Where(s => s.StartTimestamp >= since || s.EndTimestamp == null || s.EndTimestamp > now).Select(s => s.Id).ToListAsync(ct);
         if (rows is IQueryable<TempBasalEntity> temps)
-            return temps.Where(t => t.Timestamp >= since || t.EndTimestamp > now).Select(t => t.Id).ToListAsync(ct);
-        if (rows is IQueryable<ProfileActivationEntity> switches)
-        {
-            return switches.Where(a => a.Timestamp >= since
-                    || (a.RequestedDurationMs != null && a.Timestamp.AddMilliseconds((double)a.RequestedDurationMs) > now))
-                .Select(a => a.Id).ToListAsync(ct);
-        }
+            return await temps.Where(t => t.Timestamp >= since || t.EndTimestamp > now).Select(t => t.Id).ToListAsync(ct);
 
-        return Since(rows, since).Select(e => EF.Property<Guid>(e, "Id")).ToListAsync(ct);
+        var recent = await Since(rows, since).Select(e => EF.Property<Guid>(e, "Id")).ToListAsync(ct);
+        if (rows is not IQueryable<ProfileActivationEntity> switches)
+            return recent;
+
+        var temporary = await switches.Where(a => a.Timestamp < since && a.RequestedDurationMs > 0)
+            .Select(a => new { a.Id, a.Timestamp, a.RequestedDurationMs }).ToListAsync(ct);
+        return [.. recent, .. temporary.Where(a => a.RequestedDurationMs > (now - a.Timestamp).TotalMilliseconds).Select(a => a.Id)];
     }
 
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
