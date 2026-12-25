@@ -559,6 +559,9 @@ async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
         Ok(pair) => pair,
         Err(e) => {
             eprintln!("glucose poller: {e}");
+            if matches!(e, auth::TokenError::NotLinked(_)) {
+                tray::update_tray(app, None);
+            }
             return;
         }
     };
