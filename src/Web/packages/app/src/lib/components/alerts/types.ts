@@ -906,7 +906,7 @@ function adoptTree(node: ConditionNode): void {
  * The nodes directly under `node`. A stored group can lack its list or child, and a list can hold
  * `null` slots; those contribute nothing.
  */
-function childrenOf(node: ConditionNode): ConditionNode[] {
+export function childrenOf(node: ConditionNode): ConditionNode[] {
   const children: unknown[] =
     node.type === "composite"
       ? (node.composite?.conditions ?? [])
