@@ -14,9 +14,9 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class RemoveAudioSettingsFromAlertRulesFixture : IAsyncLifetime
 {
     /// <summary>The migration under test, and no later one, which could change the rest of a row.</summary>
-    private const string Migration = "20261225032105_RemoveAudioSettingsFromAlertRules";
+    private const string Migration = "20261225155920_RemoveAudioSettingsFromAlertRules";
 
-    private const string Previous = "20261224080000_StopMappingDiscrepancyTables";
+    private const string Previous = "20261225080825_RetireScopeClassBackfillJobV3";
 
     private static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111115432");
     private static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222225432");

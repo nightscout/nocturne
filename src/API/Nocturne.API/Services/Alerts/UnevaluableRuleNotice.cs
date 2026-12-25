@@ -26,15 +26,15 @@ namespace Nocturne.API.Services.Alerts;
 /// of its condition, by whichever of <see cref="Report"/> and <see cref="CheckAsync"/> sees the
 /// version first. A body that cannot be evaluated skips the rule, and is sent as
 /// <see cref="AlertPayloadKind.Unevaluable"/> for the version of the body
-/// (<see cref="VersionOf(AlertRuleSnapshot)"/>). An auto-resolve tree, snooze conditions or a
+/// (<see cref="UnevaluableRuleNotice.VersionOf(AlertRuleSnapshot)"/>). An auto-resolve tree, snooze conditions or a
 /// repeat policy that cannot be evaluated leave the rule firing, so with a body that can be they
 /// are sent as <see cref="AlertPayloadKind.PartlyUnevaluable"/>, or as
 /// <see cref="AlertPayloadKind.RepeatUnevaluable"/> when the repeat policy is the only part that
-/// cannot, for the version of the parts that cannot (<see cref="PartsVersionOf"/>); with a body
+/// cannot, for the version of the parts that cannot (<see cref="UnevaluableRuleNotice.PartsVersionOf"/>); with a body
 /// that cannot, the body's notice stands for all of them. Since
 /// such a rule still fires, its notice must wake no one: it is sent at
 /// <see cref="AlertRuleSeverity.Info"/> and never through Do Not Disturb, whatever the rule's own
-/// severity and <see cref="AlertRuleSnapshot.AllowThroughDnd"/> (<see cref="PartlyNoticeRule"/>). A rule
+/// severity and <see cref="AlertRuleSnapshot.AllowThroughDnd"/> (<see cref="UnevaluableRuleNotice.PartlyNoticeRule"/>). A rule
 /// whose stored condition type, severity or scope class no engine member has (<see cref="UnreadableAlertRule"/>)
 /// is skipped too, and is sent the same notice through its channels with no condition type, at
 /// critical severity when the severity is the unreadable part. So is a rule whose body reads, through
@@ -66,8 +66,7 @@ namespace Nocturne.API.Services.Alerts;
 /// rule, category and effect (<see cref="UnevaluableRuleNotice.OpenStateVersion"/>). It does not wait for a hold to
 /// reach its bound: a rule that joins the state with a condition that is often false is known to be false in
 /// between, which ends each hold. It is sent at the rule's severity when the rule cannot alert
-/// (<see cref="RuleOpenStates.Silence"/>), else as a partly notice is, but one that Do Not Disturb silences is
-/// sent when the scope ends, since the rule itself stays silent. It is taken back once the state is known
+/// (<see cref="RuleOpenStates.Silence"/>), else as a partly notice is. It is taken back once the state is known
 /// or the rule no longer reads it.
 /// </para>
 /// <para>
@@ -669,8 +668,7 @@ internal sealed class UnevaluableRuleNotice(
             (tenant, activeExcursionCount) => AlertPayloads.Unevaluable(
                 rule.Name, rule.ConditionType, rule.Severity, tenantId, notice.ExcursionId, notice.InstanceId,
                 tenant, activeExcursionCount, now, kind, missingSetting) with { OpenState = openState },
-            tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct,
-            owedWhileSilenced: openState is not null);
+            tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct);
 
         if (sent)
             logger.LogInformation(

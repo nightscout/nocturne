@@ -1,6 +1,8 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import type { UnreadableBasalProgram } from "@nocturne/api-client";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -26,6 +28,8 @@
      * does not read.
      */
     dosesUnreadable?: number;
+    /** Carbs a sync did not add because the source holds them in exchanges. */
+    carbsInExchanges?: number;
     /** Basal programs left out because Nocturne could not read a rate in them. */
     unreadableBasalPrograms?: UnreadableBasalProgram[];
     /** Records not added because a record from another source uses their ID. */
@@ -42,10 +46,15 @@
     refused = 0,
     unreadable = 0,
     dosesUnreadable = 0,
+    carbsInExchanges = 0,
     unreadableBasalPrograms = [],
     heldByAnotherSource = 0,
     class: className = "",
   }: Props = $props();
+
+  const listed = $derived(
+    canOpenReport("/reports/data-quality/rejected-uploads", reportViewer(page.data))
+  );
 </script>
 
 {#if deleted > 0}
@@ -104,6 +113,14 @@
     ])}
   </p>
 {/if}
+{#if carbsInExchanges > 0}
+  <p class={className}>
+    {plural(carbsInExchanges, [
+      "The carbs of # bolus were not added because they are in exchanges. Nocturne reads carbs in grams only.",
+      "The carbs of # boluses were not added because they are in exchanges. Nocturne reads carbs in grams only.",
+    ])}
+  </p>
+{/if}
 {#each unreadableBasalPrograms as program, i (i)}
   <p class={className}>
     {#if program.keepsEarlierVersion}
@@ -123,7 +140,11 @@
     ])}
   </p>
 {/if}
-{#if refused > 0}
+{#if refused > 0 && !listed}
+  <p class={className}>
+    {plural(refused, ["# record could not be stored.", "# records could not be stored."])}
+  </p>
+{:else if refused > 0}
   <p class={className}>
     {plural(refused, [
       "# record could not be stored. It is listed under",

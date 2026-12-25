@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261225032105_RemoveAudioSettingsFromAlertRules")]
-    partial class RemoveAudioSettingsFromAlertRules
+    [Migration("20261224204029_StoreTheWholeRecommendation")]
+    partial class StoreTheWholeRecommendation
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

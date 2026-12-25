@@ -183,7 +183,10 @@ public record SensorContext
     [ReplayFact("temp_basal_rate", Scope.TreatmentsRead, decimals: 2)]
     public decimal? TempBasalRate => ActiveTempBasal?.Rate;
 
-    /// <summary>Latest uploader (phone) battery level in percent, when available.</summary>
+    /// <summary>
+    /// The lowest of the newest battery level (percent) of each uploader (phone) that reported one within
+    /// <see cref="Battery.UploaderBatterySelection.RecentWindowMinutes"/>, null when none did.
+    /// </summary>
     [ReplayFact("uploader_battery_percent", Scope.DevicesRead, decimals: 0)]
     public decimal? UploaderBatteryPercent { get; init; }
 
@@ -270,7 +273,7 @@ public record SensorContext
     /// <summary>True when the tenant has at least one PumpSnapshot recorded.</summary>
     public bool HasEverPumpSnapshot { get; init; }
 
-    /// <summary>True when the tenant has at least one UploaderSnapshot recorded.</summary>
+    /// <summary>True when <see cref="UploaderBatteryPercent"/> has a level; the engine reads no level without it.</summary>
     public bool HasEverUploaderSnapshot { get; init; }
 
     /// <summary>True when the tenant has at least one ApsSnapshot with a non-null sensitivity ratio.</summary>
@@ -447,9 +450,9 @@ public sealed record SpansRead(DateTime At, DateTime? NewestStart);
 public sealed record ActiveTrackerReference(DateTime ReferenceAt, DateTime? RecordedAt, bool IsScheduled = false);
 
 /// <summary>
-/// A single predicted glucose value at a future offset from "now".
+/// A single predicted glucose value.
 /// </summary>
-/// <param name="OffsetMinutes">Minutes ahead of the most recent reading.</param>
+/// <param name="OffsetMinutes">Minutes from now; 0 is the current minute.</param>
 /// <param name="Mgdl">Predicted glucose in mg/dL.</param>
 public record PredictedGlucosePoint(int OffsetMinutes, decimal Mgdl);
 
@@ -477,14 +480,19 @@ public enum TrendBucket
 /// <summary>
 /// Snapshot of another live alert's state, used for cross-alert evaluation.
 /// </summary>
-/// <param name="State">One of "firing", "unacknowledged", "acknowledged".</param>
+/// <param name="State">"firing" while the alert is open.</param>
 /// <param name="TriggeredAt">When the referenced alert first fired.</param>
 /// <param name="AcknowledgedAt">When the referenced alert was acknowledged, or null.</param>
 /// <param name="UnacknowledgedSince">
 /// When a long gap ended its last acknowledgement (docs/alerts/engine-semantics.md §6.5.8), or null.
 /// </param>
+/// <param name="DeliveredAt">
+/// Since when somebody knows of it: it reached somebody outside the app
+/// (<see cref="ChannelDestinations.ReachesOutsideApp"/>), or a person acknowledged it. Null while neither.
+/// </param>
 public record ActiveAlertSnapshot(
-    string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null);
+    string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null,
+    DateTime? DeliveredAt = null);
 
 // ----- Condition parameter records (deserialized from JSONB) -----
 
@@ -713,8 +721,8 @@ public record SensorAgeCondition(string Operator, int Minutes);
 /// Cross-alert state condition. True when the referenced alert is in the given state, optionally for at least <paramref name="ForMinutes"/>.
 /// </summary>
 /// <param name="AlertId">The alert (rule) id to inspect.</param>
-/// <param name="State">One of "firing", "unacknowledged", "acknowledged".</param>
-/// <param name="ForMinutes">When non-null, the condition is true only if the referenced alert has been in the matching state for at least this many minutes — i.e. now - TriggeredAt &gt;= ForMinutes for "firing"/"unacknowledged", or now - AcknowledgedAt &gt;= ForMinutes for "acknowledged".</param>
+/// <param name="State">One of "firing", "delivered", "unacknowledged", "acknowledged".</param>
+/// <param name="ForMinutes">When non-null, the condition is true only if the referenced alert has been in the matching state for at least this many minutes — i.e. now - TriggeredAt &gt;= ForMinutes for "firing"/"unacknowledged", now - DeliveredAt &gt;= ForMinutes for "delivered", or now - AcknowledgedAt &gt;= ForMinutes for "acknowledged".</param>
 public record AlertStateCondition(
     [property: JsonPropertyName("alert_id")] Guid AlertId,
     string State,

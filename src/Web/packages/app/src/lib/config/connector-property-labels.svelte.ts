@@ -231,7 +231,7 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     UseSsv2Sync: {
       label: "Use Granular Sync (Experimental)",
       description:
-        "Sync each kind of data from its own Glooko feed, resuming where the last sync stopped instead of re-reading a date window. Imports pen injections, app-logged doses, extended boluses and more. Replaces the V3 API setting when on.",
+        "Sync each kind of data from its own Glooko feed, resuming where the last sync stopped instead of re-reading a date window. Imports pen injections, app-logged doses, extended boluses and more. It also imports daily steps and resting heart rate. If another source sends steps too, the same steps count two times. To stop the steps and heart rate from Glooko, turn off Sync activity. This also stops exercise and weight. Replaces the V3 API setting when on.",
     },
     V3IncludeCgmBackfill: {
       label: "Include CGM backfill",
@@ -248,7 +248,8 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     },
     EnableMealCarbConsolidation: {
       label: "Consolidate meal carbs",
-      description: "Combine multiple carb entries from the same meal",
+      description:
+        "Join a carb entry to the bolus of the same meal. If this is off, Nocturne can count the carbs of one meal twice.",
     },
     AppPlatform: {
       label: "App platform",

@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -48,9 +49,30 @@ function makeDevice(id: string, over: Record<string, unknown> = {}) {
 describe("PatientDeviceManager", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pageState.data = { effectivePermissions: ["devices.readwrite"] };
     devicesCurrent = [];
     discoveredCurrent = [];
     catalogCurrent = [];
+  });
+
+  it("shows the list to a reader who cannot change it, with no action", async () => {
+    pageState.data = { effectivePermissions: ["devices.read"] };
+    devicesCurrent = [makeDevice("d1"), makeDevice("d2", { model: "G6" })];
+    discoveredCurrent = [{ dataSource: "dexcom-connector", device: "G7-ABC", readingCount: 42 }];
+    await render(PatientDeviceManager, { variant: "dialog" });
+
+    await expect.element(page.getByText("G7-ABC", { exact: true })).toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
+    expect(page.getByText(/Register one/).elements()).toHaveLength(0);
+  });
+
+  it("does not ask a reader who cannot change it to add the first device", async () => {
+    pageState.data = { effectivePermissions: ["devices.read"] };
+    await render(PatientDeviceManager, { variant: "dialog" });
+
+    await expect.element(page.getByText("No devices added yet")).toBeVisible();
+    expect(page.getByText(/to get started/).elements()).toHaveLength(0);
+    expect(page.getByRole("button").elements()).toHaveLength(0);
   });
 
   it("lists discovered sources with reading count and last-seen", async () => {

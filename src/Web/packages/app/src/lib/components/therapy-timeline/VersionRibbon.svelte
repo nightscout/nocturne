@@ -8,9 +8,17 @@
   import { scaleLinear } from "d3-scale";
   import { curveLinear } from "d3";
   import type { GlucoseTrace, ProfileChange, ProfileVersion } from "#lib/api/index.js";
-  import { glucoseAxisMax, glucoseMarks, highestGlucose, isDrawn } from "@nocturne/charts/core";
+  import {
+    dotScale,
+    glucoseAxisMax,
+    highestGlucose,
+    isDrawn,
+    loneRunPoints,
+    withRunBreaks,
+  } from "@nocturne/charts/core";
   import { Button } from "#lib/components/ui/button/index.js";
   import { formatDateTimeCompact, formatShortDate } from "#lib/utils/formatting.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
   import GapNote from "./GapNote.svelte";
   import { fractionOf, isSwitch, versionLabel } from "./timeline-format.js";
   import { DOT_RADIUS, tracePoints, type TracePoint } from "./trace-runs.js";
@@ -53,7 +61,11 @@
   });
 
   const trace = $derived(tracePoints(glucose?.points ?? null));
-  const marks = $derived(glucoseMarks(trace, false));
+  const drawnTrace = $derived(withRunBreaks(trace));
+  let trackWidth = $state(0);
+  const loneBuckets = $derived(
+    loneRunPoints(trace, (p) => p.v, dotScale(range[0], range[1], trackWidth, DOT_RADIUS))
+  );
 
   const glucoseYMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
@@ -109,7 +121,7 @@
           size="icon-2xs"
           aria-label="{isSwitch(change)
             ? 'Profile switch'
-            : 'Profile edit'}, {formatDateTimeCompact(new Date(change.mills ?? 0))}"
+            : 'Profile edit'}, {formatDateTimeCompact(change.mills ?? 0, reportTimeZone())}"
           aria-pressed={selected}
           onclick={() => onSelectChange?.(change.mills ?? 0)}
         >
@@ -127,6 +139,7 @@
 
   <div
     bind:this={track}
+    bind:clientWidth={trackWidth}
     class="relative touch-none select-none {stageWindow
       ? 'cursor-grab active:cursor-grabbing'
       : ''}"
@@ -146,8 +159,9 @@
           style:--block-left="{left * 100}%"
           style:--block-width="{(right - left) * 100}%"
           title="{versionLabel(version)}, {formatDateTimeCompact(
-            new Date(version.startMills ?? 0)
-          )} – {formatDateTimeCompact(new Date(version.endMills ?? 0))}"
+            version.startMills ?? 0,
+            reportTimeZone()
+          )} – {formatDateTimeCompact(version.endMills ?? 0, reportTimeZone())}"
         >
           {versionLabel(version)}
         </div>
@@ -166,7 +180,7 @@
         >
           <Svg>
             <Area
-              data={marks.line}
+              data={drawnTrace}
               x={(d: TracePoint) => d.t}
               defined={isDrawn}
               y0={(d: TracePoint) => d.low}
@@ -175,16 +189,16 @@
               class="fill-glucose-in-range/20"
             />
             <Spline
-              data={marks.line}
+              data={drawnTrace}
               x={(d: TracePoint) => d.t}
               defined={isDrawn}
               y={(d: TracePoint) => d.v}
               curve={curveLinear}
               class="fill-none stroke-glucose-in-range stroke-1"
             />
-            {#if marks.dots.length > 0}
+            {#if loneBuckets.length > 0}
               <Circle
-                data={marks.dots}
+                data={loneBuckets}
                 key={(d: TracePoint) => d.t}
                 cx={(d: TracePoint) => d.t}
                 cy={(d: TracePoint) => d.v}
@@ -214,7 +228,7 @@
           : ''} {i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2'}"
         style:--tick-left="{(i / (ticks.length - 1)) * 100}%"
       >
-        {formatShortDate(new Date(tick))}
+        {formatShortDate(tick, false, reportTimeZone())}
       </span>
     {/each}
   </div>
