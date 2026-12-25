@@ -89,7 +89,12 @@ describe("createStaticChartView", () => {
           startMills: at(-60),
           endMills: at(30),
           state: "fallback",
-          profileActivation: { baseProfileName: "Weekday", percentage: 110, timeshiftHours: 1 },
+          profileActivation: {
+            baseProfileName: "Weekday@@@@@1700000000000",
+            displayName: "Weekday",
+            percentage: 110,
+            timeshiftHours: 1,
+          },
         },
         { startMills: at(30), state: "Weekend" },
         { startMills: at(-120), endMills: at(-60), state: "Gone" },
