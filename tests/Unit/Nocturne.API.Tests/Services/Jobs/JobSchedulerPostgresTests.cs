@@ -767,6 +767,106 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         await scheduler.DrainAsync();
     }
 
+    [Fact]
+    public async Task Finishing_a_job_runs_every_tenants_row_to_its_end_whenever_it_is_due_and_no_finished_row()
+    {
+        var (fresh, waiting, inactive, done) = (
+            await SeedTenantAsync(), await SeedTenantAsync(), await SeedTenantAsync(active: false), await SeedTenantAsync());
+        var ledger = Ledger();
+        await ledger.RequestAsync(PagingJob.JobName, waiting, TimeSpan.FromHours(1), default);
+        await ledger.RequestAsync(PagingJob.JobName, done, default);
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        await ledger.CompleteAsync(lease, Start, null, nextDueAt: null, default);
+        var job = new PagingJob();
+
+        (await FinishAsync(Scheduler(job), job.Name)).Should().BeEmpty();
+
+        foreach (var tenant in new[] { fresh, waiting, inactive })
+        {
+            job.Pages.Where(p => p.Tenant == tenant).Select(p => p.Page).Should().Equal(null, 2, 3, 4);
+            (await RowAsync(PagingJob.JobName, tenant)).NextDueAt.Should().BeNull();
+        }
+
+        job.Pages.Should().NotContain(p => p.Tenant == done);
+        var again = new PagingJob();
+        (await FinishAsync(Scheduler(again), again.Name)).Should().BeEmpty();
+        again.Pages.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Finishing_a_job_waits_for_a_row_another_process_holds_and_runs_what_it_left()
+    {
+        var tenant = await SeedTenantAsync();
+        var ledger = Ledger();
+        await ledger.RequestAsync(PagingJob.JobName, tenant, default);
+        var held = (await ledger.ClaimDueAsync("other", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + TimeSpan.FromDays(1), default)).Single();
+        var job = new PagingJob();
+
+        var finishing = Scheduler(job).FinishAsync([PagingJob.JobName], default);
+        for (var i = 0; i < 20; i++)
+        {
+            _clock.Advance(JobScheduler.FinishWait);
+            await Task.Delay(10);
+        }
+
+        finishing.IsCompleted.Should().BeFalse();
+        job.Pages.Should().BeEmpty();
+        await ledger.CompleteAsync(held, Start, new JobCursor(Page: 3), Start, default);
+
+        (await PumpAsync(finishing)).Should().BeEmpty();
+        job.Pages.Select(p => p.Page).Should().Equal(3, 4);
+    }
+
+    [Fact]
+    public async Task Finishing_a_job_that_keeps_failing_for_a_tenant_names_its_row_and_leaves_it_due()
+    {
+        var (failing, other) = (await SeedTenantAsync(), await SeedTenantAsync());
+        var job = new FailingForOneJob(failing);
+
+        (await FinishAsync(Scheduler(job), job.Name)).Should().Equal((FailingForOneJob.JobName, failing));
+
+        job.Runs.Count(t => t == failing).Should().Be(JobScheduler.FinishAttempts);
+        (await RowAsync(FailingForOneJob.JobName, failing)).NextDueAt.Should().NotBeNull();
+        (await RowAsync(FailingForOneJob.JobName, other)).NextDueAt.Should().BeNull();
+    }
+
+    private Task<IReadOnlyList<(string Job, Guid TenantId)>> FinishAsync(JobScheduler scheduler, params string[] jobs) =>
+        PumpAsync(scheduler.FinishAsync(jobs, default));
+
+    /// <summary>Moves the clock on until <paramref name="finishing"/>, whose waits run on it, ends.</summary>
+    private async Task<T> PumpAsync<T>(Task<T> finishing)
+    {
+        await Eventually.UntilAsync(
+            "the jobs to finish",
+            () =>
+            {
+                if (!finishing.IsCompleted)
+                    _clock.Advance(JobScheduler.FinishWait);
+                return finishing.IsCompleted;
+            },
+            step: TimeSpan.FromMilliseconds(20));
+        return await finishing;
+    }
+
+    private sealed class FailingForOneJob(Guid failing) : IScheduledJob
+    {
+        public const string JobName = "test-failing-for-one";
+
+        public ConcurrentQueue<Guid> Runs { get; } = new();
+
+        public string Name => JobName;
+
+        public JobEnrolment Enrolment => JobEnrolment.PerTenant;
+
+        public Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
+        {
+            Runs.Enqueue(run.RequiredTenant.TenantId);
+            return run.RequiredTenant.TenantId == failing
+                ? throw new InvalidOperationException("refused")
+                : Task.FromResult(JobOutcome.Done);
+        }
+    }
+
     private static IReadOnlyDictionary<string, int> Only(string job, int room = int.MaxValue) => new Dictionary<string, int> { [job] = room };
 
     private static readonly IReadOnlyDictionary<string, string> NoGroups = new Dictionary<string, string>();

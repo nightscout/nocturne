@@ -7,8 +7,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// A span stored under the upper case of a uuid before the legacy id backfill reached it is found by either
-/// case of the uuid, and two live spans holding one uuid in two cases resolve to the one that arrived first.
+/// A span stored under a uuid is found, and written over, by either case of the uuid.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Repository")]
@@ -37,42 +36,29 @@ public class StateSpanRepositoryLegacyIdCaseTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private int _stored;
-
-    /// <summary>The id of the nth span stored: later spans sort after earlier ones in text and in byte order.</summary>
-    private Guid NextId() => new($"01950000-0000-7000-8000-{++_stored:D12}");
-
-    private async Task<Guid> StoreAsync(string legacyId, string state, bool storedUpper = false, Guid? id = null)
+    private async Task StoreAsync(string legacyId, string state)
     {
-        var span = new StateSpanEntity
+        _context.StateSpans.Add(new StateSpanEntity
         {
-            Id = id ?? NextId(),
+            Id = Guid.CreateVersion7(),
             TenantId = TenantId,
             Category = nameof(StateSpanCategory.Override),
             State = state,
             StartTimestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
             Source = "loop",
-            LegacyId = storedUpper ? "pending-" + Guid.NewGuid() : legacyId,
-        };
-        _context.StateSpans.Add(span);
+            LegacyId = legacyId,
+        });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
-        if (storedUpper)
-            await _context.Database.ExecuteSqlRawAsync(
-                "UPDATE state_spans SET original_id = {0} WHERE id = {1}", legacyId.ToUpperInvariant(), span.Id);
-        return span.Id;
     }
-
-    private Task<int> ArriveTogetherAsync() => _context.Database.ExecuteSqlRawAsync(
-        "UPDATE state_spans SET sys_created_at = (SELECT min(sys_created_at) FROM state_spans)");
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ASpanStoredUnderTheUpperCaseOfAUuidIsFoundBesideAnUnrelatedSpan(bool sentUpper)
+    public async Task ASpanStoredUnderAUuidIsFoundByEitherCaseBesideAnUnrelatedSpan(bool sentUpper)
     {
         await StoreAsync("1c9f0a8b-2d3e-4f5a-9b0c-1d2e3f4a5b6c", "Unrelated");
-        await StoreAsync(Uuid, "Wanted", storedUpper: true);
+        await StoreAsync(Uuid, "Wanted");
 
         var found = await _spans.GetStateSpanByIdAsync(sentUpper ? Uuid.ToUpperInvariant() : Uuid);
 
@@ -80,68 +66,23 @@ public class StateSpanRepositoryLegacyIdCaseTests : IDisposable
         found.OriginalId.Should().Be(Uuid);
     }
 
-    [Fact]
-    public async Task TwoLiveSpansUnderOneUuidInTwoCasesAreUpdatedThroughTheOneThatArrivedFirst()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUpsertOfAUuidInEitherCaseWritesTheSpanStoredUnderIt(bool sentUpper)
     {
-        await StoreAsync(Uuid, "First", storedUpper: true);
-        await StoreAsync(Uuid, "Second");
-        await ArriveTogetherAsync();
-
-        var updated = await _spans.UpdateStateSpansAsync([new StateSpan
-        {
-            Id = Uuid.ToUpperInvariant(),
-            Category = StateSpanCategory.Override,
-            State = "Edited",
-            StartTimestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
-            Source = "loop",
-        }], WriteOrigin.Live);
-
-        updated.Should().ContainSingle().Which.Should().NotBeNull();
-        (await _context.StateSpans.AsNoTracking().OrderBy(s => s.Id).Select(s => s.State).ToListAsync())
-            .Should().Equal(["Edited", "Second"], "spans that arrived together are told apart by id");
-    }
-
-    [Fact]
-    public async Task TwoLiveSpansUnderOneUuidAreUpdatedThroughTheOneThatArrivedFirstWhicheverIdItHas()
-    {
-        await StoreAsync(Uuid, "First", storedUpper: true, id: new Guid("ffffffff-0000-7000-8000-000000000001"));
-        await StoreAsync(Uuid, "Second", id: new Guid("00000000-0000-7000-8000-000000000001"));
-        await _context.Database.ExecuteSqlRawAsync(
-            "UPDATE state_spans SET sys_created_at = '2026-03-01 12:00:00' WHERE state = 'First'");
-        await _context.Database.ExecuteSqlRawAsync(
-            "UPDATE state_spans SET sys_created_at = '2026-03-01 12:00:05' WHERE state = 'Second'");
-
-        await _spans.UpdateStateSpansAsync([new StateSpan
-        {
-            Id = Uuid.ToUpperInvariant(),
-            Category = StateSpanCategory.Override,
-            State = "Edited",
-            StartTimestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
-            Source = "loop",
-        }], WriteOrigin.Live);
-
-        (await _context.StateSpans.AsNoTracking().OrderBy(s => s.Id).Select(s => s.State).ToListAsync())
-            .Should().Equal("Second", "Edited");
-    }
-
-    [Fact]
-    public async Task AnUpsertOfAUuidHeldInTwoCasesWritesTheSpanThatArrivedFirst()
-    {
-        await StoreAsync(Uuid, "First", storedUpper: true);
-        await StoreAsync(Uuid, "Second");
-        await ArriveTogetherAsync();
+        await StoreAsync(Uuid, "First");
 
         var written = await _spans.BulkUpsertAsync([new StateSpan
         {
             Category = StateSpanCategory.Override,
             State = "Edited",
             StartTimestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
-            OriginalId = Uuid,
+            OriginalId = sentUpper ? Uuid.ToUpperInvariant() : Uuid,
             Source = "loop",
         }], WriteOrigin.Live);
 
         written.Should().ContainSingle();
-        (await _context.StateSpans.AsNoTracking().OrderBy(s => s.Id).Select(s => s.State).ToListAsync())
-            .Should().Equal("Edited", "Second");
+        (await _context.StateSpans.AsNoTracking().Select(s => s.State).ToListAsync()).Should().Equal("Edited");
     }
 }

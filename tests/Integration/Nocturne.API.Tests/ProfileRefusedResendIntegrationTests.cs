@@ -632,7 +632,7 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
             new Dictionary<string, string[]> { [UuidId] = ["Default", "Weekday-ABC"] });
     }
 
-    /// <summary>A therapy settings row a build before the document id was stored in lower case wrote, which the backfill has not reached.</summary>
+    /// <summary>A therapy settings row a build before the document id was stored in lower case wrote.</summary>
     private async Task InsertUpperCaseRowAsync(string key, bool deletedByUser)
     {
         await using var conn = await OpenPostgresAsync();
@@ -679,49 +679,11 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
         return live;
     }
 
-    private async Task InsertSettingsRowAsync(string key, int hoursAgo)
-    {
-        await using var conn = await OpenPostgresAsync();
-        await conn.ExecuteAsync(
-            """
-            INSERT INTO therapy_settings (id, tenant_id, timestamp, profile_name, legacy_id, dia, delay, is_default, is_externally_managed)
-            VALUES (gen_random_uuid(), @tenant, now() - make_interval(hours => @hours), split_part(@key, ':', 2), @key, 3, 0, false, false)
-            """,
-            ("tenant", Fixture.TenantId), ("key", key), ("hours", hoursAgo));
-    }
-
     [Fact]
-    public async Task DocumentsHeldInUpperLowerAndMixedCase_AreListedPagedAndCountedAsOneEach_BeforeTheBackfillRuns()
-    {
-        const string objectId = "507F1F77BCF86CD799439011";
-        var (a, b) = (UuidId, "0192f3a4-5b6c-7d8e-9fa0-b1c2d3e4f5a7");
-        await InsertSettingsRowAsync(a.ToUpperInvariant() + ":Default", 1);
-        await InsertSettingsRowAsync(a + ":Night", 2);
-        await InsertSettingsRowAsync("0192F3a4-5B6c-7d8E-9fA0-b1C2d3E4f5A7:Default", 3);
-        await InsertSettingsRowAsync(b.ToUpperInvariant() + ":Night", 3);
-        await InsertSettingsRowAsync(objectId + ":Default", 4);
-
-        var (ids, count, pages) = await WithTenantScopeAsync(async services =>
-        {
-            var repository = services.GetRequiredService<ITherapySettingsRepository>();
-            var pages = new List<IReadOnlyList<IReadOnlyList<Nocturne.Core.Models.V4.TherapySettings>>>();
-            for (var offset = 0; offset < 4; offset++)
-                pages.Add(await repository.GetDocumentsAsync(limit: 1, offset, descending: true));
-            return (await repository.GetDocumentIdsAsync(), await repository.CountDocumentsAsync(), pages);
-        });
-
-        ids.Should().Equal(a, b, objectId);
-        count.Should().Be(3);
-        pages[0].Single().Should().HaveCount(2, "the upper-case and the lower-case copy of one document list together");
-        pages[1].Single().Should().HaveCount(2, "so do the mixed-case and the upper-case copy of the next");
-        pages[2].Single().Should().ContainSingle().Which.LegacyId.Should().Be(objectId + ":Default");
-        pages[3].Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ADocumentUnderUpperCaseKeysTheBackfillHasNotLowered_IsReadByTheObjectIdFormItWasServedUnder()
+    public async Task ADocumentAnOlderBuildStoredInUpperCase_IsReadAfterAStart_ByTheObjectIdFormItWasServedUnder()
     {
         await InsertUpperCaseDocumentAsync(UuidId);
+        await LegacyIdCaseStart.RunAsync(Fixture.Services, Fixture.TenantId);
 
         var read = await WithTenantScopeAsync(async services =>
             await services.GetRequiredService<IProfileProjectionService>().GetStoredProfilesByIdAsync([ServedAs(UuidId)]));
@@ -733,10 +695,11 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ADocumentUnderUpperCaseKeysTheBackfillHasNotLowered_IsDeletedInEveryTable_ByItsLowerCaseId(bool viaSocket)
+    public async Task ADocumentAnOlderBuildStoredInUpperCase_IsDeletedAfterAStart_InEveryTable_ByItsLowerCaseId(bool viaSocket)
     {
         var client = CreateAuthenticatedClient();
         await InsertUpperCaseDocumentAsync(UuidId);
+        await LegacyIdCaseStart.RunAsync(Fixture.Services, Fixture.TenantId);
         (await LiveProfileRowsAsync()).Should().Be(ProfileTableNames.Length, "precondition: one live row in each profile table");
 
         if (!viaSocket)
@@ -749,17 +712,18 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
                 return true;
             });
 
-        (await LiveProfileRowsAsync()).Should().Be(0, "a delete by the lower-case id reaches rows stored in upper case");
+        (await LiveProfileRowsAsync()).Should().Be(0, "the start gave every table the id the delete asks for");
     }
 
     [Theory]
     [InlineData(CreatePath.V1Post)]
     [InlineData(CreatePath.SocketDbAdd)]
     [InlineData(CreatePath.V3Array)]
-    public async Task ADocumentDeletedByItsUser_UnderAnUpperCaseKeyTheBackfillHasNotLowered_IsNotWrittenAgainInLowerCase(CreatePath path)
+    public async Task ADocumentItsUserDeletedUnderAnUpperCaseKey_IsNotWrittenAgainAfterAStart(CreatePath path)
     {
         var client = CreateAuthenticatedClient();
         await InsertUpperCaseRowAsync(UuidId.ToUpperInvariant() + ":Default", deletedByUser: true);
+        await LegacyIdCaseStart.RunAsync(Fixture.Services, Fixture.TenantId);
 
         await SendAsync(path, client, Document(UuidId, TimeSpan.FromHours(1), "Default"));
 
@@ -770,10 +734,11 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     [InlineData(CreatePath.V1Post)]
     [InlineData(CreatePath.SocketDbAdd)]
     [InlineData(CreatePath.V3Array)]
-    public async Task ALiveDocument_UnderAnUpperCaseKeyTheBackfillHasNotLowered_IsReplacedInLowerCase_NotWrittenBesideIt(CreatePath path)
+    public async Task ALiveDocumentAnOlderBuildStoredInUpperCase_IsReplacedAfterAStart_NotWrittenBesideIt(CreatePath path)
     {
         var client = CreateAuthenticatedClient();
         await InsertUpperCaseRowAsync(UuidId.ToUpperInvariant() + ":Default", deletedByUser: false);
+        await LegacyIdCaseStart.RunAsync(Fixture.Services, Fixture.TenantId);
         (await StoredStoresAsync()).Should().ContainKey(UuidId, "a read finds the document under its stored form");
 
         await SendAsync(path, client, Document(UuidId, TimeSpan.FromHours(1), "Default"));

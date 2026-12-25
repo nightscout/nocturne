@@ -797,14 +797,13 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
 
     /// <summary>
     /// The carry of a window finds the span of a record under each form its key takes: a snapshot's suspension and loop
-    /// mode, and a treatment's under its id as it is, and under a uuid the event holds in upper case and the span in
-    /// lower case, or the reverse. The span of a record dated before the window is left as it is.
+    /// mode, and a treatment's under its id as it is, and under a uuid. The span of a record dated before the window is left as it is.
     /// </summary>
     [Fact]
     public async Task The_carry_of_a_window_finds_a_span_under_every_form_of_its_key()
     {
         var tenant = await NewTenantAsync();
-        var (upperEvent, upperSpan) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        var uuid = Guid.NewGuid().ToString();
         DateTime At(int minutes) => Cut0.AddMinutes(minutes);
         await StoreStatusesAsync(tenant, Status("before", At(-60), suspended: true));
         await StoreStatusesAsync(tenant, Status("inside", At(0), suspended: true));
@@ -812,9 +811,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         var plainId = plain.Id!;
         await StoreTreatmentsAsync(tenant, plain);
         await StoreTreatmentsAsync(tenant, PumpEvent("event", "Pump Suspend", At(60)));
-        await StoreTreatmentsAsync(tenant, PumpEvent("span", "Pump Suspend", At(80)));
-        await SetLegacyIdAsync("event", upperEvent.ToUpperInvariant());
-        await SetLegacyIdAsync("span", upperSpan);
+        await SetLegacyIdAsync("event", uuid);
 
         List<Guid> snapshots;
         await using (var conn = await OpenPostgresAsync())
@@ -839,8 +836,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
             (PumpSuspensionSpanKeys.OfStatus(snapshots[1]), Suspended, 0),
             (PumpModeSpanKeys.Of(snapshots[1]), nameof(PumpModeState.Manual), 20),
             (PumpSuspensionSpanKeys.OfDeviceEvent(plainId), Suspended, 40),
-            (PumpSuspensionSpanKeys.OfDeviceEvent(upperEvent), Suspended, 60),
-            (PumpSuspensionSpanKeys.OfDeviceEvent(upperSpan), Suspended, 80),
+            (PumpSuspensionSpanKeys.OfDeviceEvent(uuid), Suspended, 60),
         ];
         await StoreSpansAsync();
         await using (var conn = await OpenPostgresAsync())
@@ -851,13 +847,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         }
 
         await StoreSpansAsync();
-        await using (var conn = await OpenPostgresAsync())
-        {
-            (await conn.ExecuteAsync(
-                "UPDATE state_spans SET original_id = @upper WHERE tenant_id = @tenant AND original_id = @key AND deleted_at IS NULL",
-                ("tenant", tenant.TenantId), ("key", PumpSuspensionSpanKeys.OfDeviceEvent(upperSpan)),
-                ("upper", PumpSuspensionSpanKeys.DeviceEventPrefix + upperSpan.ToUpperInvariant()))).Should().Be(1);
-        }
 
         var outside = (await CarriedAsync(tenant))[0];
         outside.Note.Should().BeNull();
@@ -865,13 +854,13 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName)))
         {
             (await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>().CarryPumpModeSpansFromAsync(
-                At(-30), WriteOrigin.Backfill, PumpFoldSpans.SuspensionsAndLoopModes)).Should().Be(5);
+                At(-30), WriteOrigin.Backfill, PumpFoldSpans.SuspensionsAndLoopModes)).Should().Be(4);
         }
 
         CarriedRow Carried(int minutes, int arrivedWith) => new(
             At(minutes), At(minutes + 1), At(arrivedWith).AddSeconds(30), "site change", "left");
         (await CarriedAsync(tenant)).Should().Equal(
-            outside, Carried(0, 0), Carried(20, 0), Carried(40, 40), Carried(60, 60), Carried(80, 80));
+            outside, Carried(0, 0), Carried(20, 0), Carried(40, 40), Carried(60, 60));
 
         async Task SetLegacyIdAsync(string prefix, string legacyId)
         {

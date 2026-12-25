@@ -1,7 +1,6 @@
 using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -482,7 +481,7 @@ public class StateSpanRepository : IStateSpanRepository
         // A mark one kept from when the window showed it does not say that this write reopens it.
         foreach (var span in hidden)
             span.ReopenedIntoWindow = false;
-        var byOriginalId = FirstArrivedByKey(entities.Where(e => e.LegacyId != null));
+        var byOriginalId = entities.Where(e => e.LegacyId != null).ToDictionary(e => e.LegacyId!, StringComparer.Ordinal);
         var byId = entities.ToDictionary(e => e.Id.ToString(), StringComparer.OrdinalIgnoreCase);
         var superseders = await SupersedersOfAsync(db, entities, hidden, cancellationToken);
         var settlement = new StateSpanSettlement(db, entities, superseders);
@@ -1088,9 +1087,10 @@ public class StateSpanRepository : IStateSpanRepository
             return new Dictionary<string, StateSpanEntity>(StringComparer.Ordinal);
 
         var forms = LegacyIdCase.StoredAll(originalIds);
-        var governing = FirstArrivedByKey(await db.StateSpans
-            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
-            .ToListAsync(cancellationToken));
+        var governing = (await db.StateSpans
+                .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+                .ToListAsync(cancellationToken))
+            .ToDictionary(s => s.LegacyId!, StringComparer.Ordinal);
 
         var unheld = forms.Where(form => !governing.ContainsKey(form)).ToList();
         if (unheld.Count == 0)
@@ -1202,18 +1202,6 @@ public class StateSpanRepository : IStateSpanRepository
         written.StartTimestamp = span.StartTimestamp;
         written.EndTimestamp = span.EndTimestamp;
         return written;
-    }
-
-    /// <summary>
-    /// Each of <paramref name="spans"/> by its original id. Two live spans read under one key hold one uuid in
-    /// two cases, which the legacy id backfill job resolves to the one that arrived first, so that one is kept.
-    /// </summary>
-    private static Dictionary<string, StateSpanEntity> FirstArrivedByKey(IEnumerable<StateSpanEntity> spans)
-    {
-        var byKey = new Dictionary<string, StateSpanEntity>(StringComparer.Ordinal);
-        foreach (var span in spans.OrderBy(s => s.SysCreatedAt).ThenBy(s => s.Id))
-            byKey.TryAdd(span.LegacyId!, span);
-        return byKey;
     }
 
     /// <summary>
@@ -1839,12 +1827,8 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <summary>
     /// The keys of the <see cref="KeyedToRecordsFrom"/> spans dated later than their record arrived, each with that
-    /// arrival. One join for each form a key takes, so that each compares two columns.
+    /// arrival. One join for each kind of key, so that each compares two columns.
     /// </summary>
-    /// <remarks>
-    /// Two events that hold one uuid in two cases, which the legacy id backfill job resolves, both match its span, and
-    /// the earlier arrival is taken even when the later event opened the span.
-    /// </remarks>
     private static async Task<Dictionary<string, DateTime>> UncarriedFromAsync(
         NocturneDbContext db, DateTime from, PumpFoldSpans which, CancellationToken ct)
     {
@@ -1854,16 +1838,11 @@ public class StateSpanRepository : IStateSpanRepository
         var suspends = db.DeviceEvents.AsNoTracking()
             .Where(e => e.Timestamp >= from && e.EventType == suspend)
             .Where(DeviceEventRepository.ReadByTheSuspensionFold);
-        var uuids = suspends.Where(e => Regex.IsMatch(e.LegacyId!, LegacyIdCase.UuidShapedPattern));
         var arrivals = new Dictionary<string, DateTime>(StringComparer.Ordinal);
 
         await AddAsync(live.Join(snapshots, s => s.LegacyId!, p => PumpSuspensionSpanKeys.StatusPrefix + p.Id.ToString(),
             (s, p) => new SpanArrival { Key = s.LegacyId!, StoredAt = s.CreatedAt, ArrivedAt = p.SysCreatedAt }));
         await AddAsync(live.Join(suspends, s => s.LegacyId!, e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId,
-            (s, e) => new SpanArrival { Key = s.LegacyId!, StoredAt = s.CreatedAt, ArrivedAt = e.SysCreatedAt }));
-        await AddAsync(live.Join(uuids, s => s.LegacyId!, e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToLower(),
-            (s, e) => new SpanArrival { Key = s.LegacyId!, StoredAt = s.CreatedAt, ArrivedAt = e.SysCreatedAt }));
-        await AddAsync(live.Join(uuids, s => s.LegacyId!, e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToUpper(),
             (s, e) => new SpanArrival { Key = s.LegacyId!, StoredAt = s.CreatedAt, ArrivedAt = e.SysCreatedAt }));
         if (which == PumpFoldSpans.SuspensionsAndLoopModes)
         {

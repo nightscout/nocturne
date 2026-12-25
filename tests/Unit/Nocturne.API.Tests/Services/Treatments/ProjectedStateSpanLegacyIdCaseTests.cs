@@ -12,8 +12,8 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>
-/// A treatment's state span stored under the upper case of a uuid, before the legacy id backfill reached
-/// it, is found by either case of that uuid and not mistaken for another span stored beside it.
+/// A treatment's state span stored under a uuid is found by either case of it and not mistaken for another
+/// span stored beside it.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ProjectedStateSpanLegacyIdCaseTests : IDisposable
@@ -42,7 +42,7 @@ public class ProjectedStateSpanLegacyIdCaseTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private async Task StoreUpperAsync(string legacyId, string state)
+    private async Task StoreAsync(string legacyId, string state)
     {
         var span = new StateSpanEntity
         {
@@ -58,8 +58,6 @@ public class ProjectedStateSpanLegacyIdCaseTests : IDisposable
         _context.StateSpans.Add(span);
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
-        await _context.Database.ExecuteSqlRawAsync(
-            "UPDATE state_spans SET original_id = upper(original_id) WHERE id = {0}", span.Id);
     }
 
     [Theory]
@@ -67,10 +65,10 @@ public class ProjectedStateSpanLegacyIdCaseTests : IDisposable
     [InlineData("0b8e9f7a1c2d4e3f8a9b0c1d2e3f4a5b", true)]
     [InlineData("0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b", false)]
     [InlineData("0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b", true)]
-    public async Task ASpanStoredUnderTheUpperCaseOfAUuidIsFoundByEitherCase(string uuid, bool sentUpper)
+    public async Task ASpanStoredUnderAUuidIsFoundByEitherCase(string uuid, bool sentUpper)
     {
-        await StoreUpperAsync("1c9f0a8b2d3e4f5a9b0c1d2e3f4a5b6c", "Unrelated");
-        await StoreUpperAsync(uuid, "Wanted");
+        await StoreAsync("1c9f0a8b2d3e4f5a9b0c1d2e3f4a5b6c", "Unrelated");
+        await StoreAsync(uuid, "Wanted");
         var sent = sentUpper ? uuid.ToUpperInvariant() : uuid;
 
         (await _projection.GetStateSpanTreatmentIdAsync(sent)).Should().Be(uuid);

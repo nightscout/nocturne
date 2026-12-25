@@ -87,7 +87,7 @@ public class ActivityRecordRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AnActivityTheUserDeletedIsRecognizedWhenItsUuidIsStillStoredInUpperCase()
+    public async Task AnActivityTheUserDeletedIsRecognizedWhenItsUuidIsSentInUpperCase()
     {
         const string uuid = "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
         await StoreAsync(_tenant, new StateSpanEntity
@@ -95,15 +95,9 @@ public class ActivityRecordRepositoryTests : IDisposable
             Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Exercise), State = "Running",
             StartTimestamp = Stamp, LegacyId = uuid,
         }, deletedByUser: true);
-        await using (var db = _db.CreateContext(_tenant))
-        {
-            var entity = db.Model.FindEntityType(typeof(StateSpanEntity))!;
-            var column = entity.FindProperty(nameof(StateSpanEntity.LegacyId))!.GetColumnName();
-            await db.Database.ExecuteSqlRawAsync($"UPDATE {entity.GetTableName()} SET {column} = upper({column})");
-        }
 
-        (await Repository(_tenant).IsDeletedByUserAsync(uuid)).Should().BeTrue();
-        (await Repository(_otherTenant).IsDeletedByUserAsync(uuid)).Should().BeFalse();
+        (await Repository(_tenant).IsDeletedByUserAsync(uuid.ToUpperInvariant())).Should().BeTrue();
+        (await Repository(_otherTenant).IsDeletedByUserAsync(uuid.ToUpperInvariant())).Should().BeFalse();
     }
 
     [Fact]

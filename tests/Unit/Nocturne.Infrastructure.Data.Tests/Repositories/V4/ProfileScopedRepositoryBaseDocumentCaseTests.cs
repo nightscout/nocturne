@@ -12,15 +12,14 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 public class ProfileScopedRepositoryBaseDocumentCaseTests : ProfileDocumentCaseFixture
 {
     [Fact]
-    public async Task ADeleteByPrefixTakesTheRowsOfADocumentWhicheverCaseTheyAreStoredIn_AndNoOtherDocument()
+    public async Task ADeleteByPrefixTakesTheRowsOfADocumentWhicheverCaseItIsAskedIn_AndNoOtherDocument()
     {
         _context.TherapySettings.AddRange(
             Settings(Uuid + ":Default"), Settings(Uuid + ":Night"), Settings(Upper + ":Weekday"), Settings("other:Default"));
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
-        await _context.Database.ExecuteSqlRawAsync("UPDATE therapy_settings SET legacy_id = {0} WHERE legacy_id = {1}", Upper + ":Night", Uuid + ":Night");
 
-        (await _repository.DeleteByLegacyIdPrefixAsync(Uuid + ":", WriteOrigin.Live)).Should().Be(3);
+        (await _repository.DeleteByLegacyIdPrefixAsync(Upper + ":", WriteOrigin.Live)).Should().Be(3);
 
         (await _context.TherapySettings.AsNoTracking().Select(e => e.LegacyId).ToListAsync()).Should().Equal("other:Default");
     }

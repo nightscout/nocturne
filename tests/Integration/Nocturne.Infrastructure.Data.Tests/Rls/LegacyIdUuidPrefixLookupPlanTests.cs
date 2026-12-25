@@ -26,7 +26,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
     private const int DeletedLookups = 20;
 
     private static readonly string SeedLegacyId =
-        $"CASE WHEN g <= {LiveRows} THEN gen_random_uuid()::text ELSE upper(replace(gen_random_uuid()::text, '-', '')) END";
+        $"CASE WHEN g <= {LiveRows} THEN gen_random_uuid()::text ELSE replace(gen_random_uuid()::text, '-', '') END";
 
     private static readonly string SeedDeletion =
         $"CASE WHEN g > {LiveRows} THEN now() END, g > {LiveRows} AND g % 2 = 0";

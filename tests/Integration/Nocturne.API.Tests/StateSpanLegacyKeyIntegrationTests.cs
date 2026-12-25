@@ -29,15 +29,13 @@ public class StateSpanLegacyKeyIntegrationTests(ApiIntegrationTestFixture fixtur
     private static readonly DateTime Start = new(2026, 6, 10, 10, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime End = Start.AddHours(1);
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_keyed_read_finds_a_span_whose_uuid_key_is_held_in_the_other_case(bool storedUpper)
+    [Fact]
+    public async Task A_keyed_read_finds_a_span_whose_uuid_key_is_asked_for_in_upper_case()
     {
         var key = Guid.CreateVersion7().ToString();
-        await InsertAsync(storedUpper ? key.ToUpperInvariant() : key, DataSources.TConnectSyncConnector, Start);
+        await InsertAsync(key, DataSources.TConnectSyncConnector, Start);
 
-        var read = await KeyedAsync(storedUpper ? key : key.ToUpperInvariant());
+        var read = await KeyedAsync(key.ToUpperInvariant());
 
         read.Should().ContainSingle().Which.StartTimestamp.Should().Be(Start);
     }
