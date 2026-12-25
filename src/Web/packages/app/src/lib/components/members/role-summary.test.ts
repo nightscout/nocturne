@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RoleAccessLevel, type TenantRoleDto } from "@nocturne/api-client";
-import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
+import { followerRole } from "#lib/test-stubs/follower-role.js";
 import { roleSummary } from "./role-summary.svelte.js";
 
 const without = (permission: string) => followerRole.permissions?.filter((p) => p !== permission);

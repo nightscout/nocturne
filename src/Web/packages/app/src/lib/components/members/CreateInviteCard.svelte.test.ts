@@ -53,10 +53,7 @@ describe("CreateInviteCard", () => {
 
   it("says what the built-in Follower role can see and do, beside its box", async () => {
     await render(CreateInviteCard, {
-      roles: [
-        ...administratorRoles,
-        followerRole,
-      ],
+      roles: [...administratorRoles, followerRole],
       onCancel: () => {},
     });
 
