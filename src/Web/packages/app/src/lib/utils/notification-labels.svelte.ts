@@ -172,7 +172,9 @@ function refusedKeysText({ metadata, format }: LabelValues): string | undefined 
     "Nocturne refused # request, because the key was wrong, revoked or expired. Set a correct key in the app.",
     "Nocturne refused # requests, because the key was wrong, revoked or expired. Set a correct key in the app.",
   ]);
-  return [total, ...lines.map((line) => refusedKeyLine(line, format.locale))].filter(Boolean).join("\n");
+  return [total, ...lines.map((line) => refusedKeyLine(line, format.locale))]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**
