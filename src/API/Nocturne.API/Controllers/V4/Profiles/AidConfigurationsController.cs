@@ -34,8 +34,8 @@ public class AidConfigurationsController : ControllerBase
     /// <param name="from">Window start; 30 days before <paramref name="to"/> when omitted.</param>
     /// <param name="to">Window end; now when omitted.</param>
     /// <param name="limit">
-    /// The most configurations to return, 1 to 1000. With more, the newest are returned and the answer's <c>from</c>
-    /// says where they start.
+    /// The most periods to read, 1 to 1000. A configuration has one, and another after each silence of more than a day.
+    /// With more, the newest are read and the answer's <c>from</c> says where they start.
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
     [HttpGet]

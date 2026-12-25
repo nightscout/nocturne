@@ -50,6 +50,19 @@ internal static class AapsConfigurationReader
     /// </remarks>
     public static AidConfigurationObservation? OfDocument(Settings document, DateTime receivedAt)
     {
+        try
+        {
+            return ReadDocument(document, receivedAt);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // Not JSON, or a name or text of it that no string can hold.
+            return null;
+        }
+    }
+
+    private static AidConfigurationObservation? ReadDocument(Settings document, DateTime receivedAt)
+    {
         if (document.Key != DocumentKey || Signed(document) is not { } signed
             || Member(signed, "runningConfig") is not { ValueKind: JsonValueKind.Object } running)
             return null;
@@ -79,15 +92,8 @@ internal static class AapsConfigurationReader
             || signed.ValueKind != JsonValueKind.String)
             return null;
 
-        try
-        {
-            using var parsed = JsonDocument.Parse(StorableText.RepairJsonEscapes(signed.GetString()!));
-            return parsed.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        using var parsed = JsonDocument.Parse(StorableText.RepairJsonEscapes(signed.GetString()!));
+        return parsed.RootElement.Clone();
     }
 
     private static DateTime? SignedAt(JsonElement signed) => Member(signed, "signedAt") switch

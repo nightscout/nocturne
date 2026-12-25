@@ -22,7 +22,10 @@ public sealed record UnknownAidConfiguration(long From, long To);
 /// </remarks>
 public sealed record AidConfigurationDto
 {
-    /// <summary>The first report of this configuration.</summary>
+    /// <summary>
+    /// The first report of this configuration, or the first after a silence of more than a day when the reports before
+    /// that lie outside the answer.
+    /// </summary>
     public required long Mills { get; init; }
 
     /// <summary>The last report of this configuration.</summary>

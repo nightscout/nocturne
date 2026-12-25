@@ -122,6 +122,12 @@ public class AapsConfigurationReaderTests
         OfDocument("""{"\ud800\ud800\ud800":1,"runningConfig":{"\ud800\ud800":1,"version":"4","syncedPrefs":{"\udc00":1}}}""")!
             .Configuration.Version.Should().Be("4");
 
+    [Theory]
+    [InlineData("""{"runningConfig":{"version":"4","pump":"\\ud83d\ude00"}}""")]
+    [InlineData("""{"\\ud83d\ude00\ude00\ude00":1,"runningConfig":{"version":"4"}}""")]
+    public void A_lone_half_after_an_escaped_backslash_does_not_stop_the_read(string signed) =>
+        OfDocument(signed)!.Configuration.Version.Should().Be("4");
+
     [Fact]
     public void A_number_the_store_cannot_hold_is_left_out() =>
         OfDocument("""{"runningConfig":{"syncedPrefs":{"openapsmb_max_iob":1e999999,"autosens_max":-1e999999,"autosens_min":7e-1}}}""")!

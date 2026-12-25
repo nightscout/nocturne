@@ -35,6 +35,10 @@ internal sealed class AidConfigurationBackfillJob(
         var history = run.Services.GetRequiredService<IAidConfigurationRepository>();
         var after = run.Cursor is { At: { } at, Id: { } id } ? (At: at.UtcDateTime, Id: id) : default;
 
+        // First and last: AAPS can replace the document while the job runs, or an older version of the API can store one.
+        if (run.Cursor is null)
+            await RecordDocumentAsync(run, history, ct);
+
         for (var page = 0; page < pagesPerRun; page++)
         {
             var rows = await ReadPageAsync(run, after, ct);
