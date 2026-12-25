@@ -86,8 +86,8 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
     }
 
     /// <inheritdoc />
-    public async Task<UploaderSnapshot?> GetLatestOfTypeAsync(string type, DateTime? asOf, CancellationToken ct = default)
-        => await NewestAsync(
+    public async Task<UploaderSnapshot?> GetLatestOfTypeAsync(string type, DateTime? asOf, CancellationToken ct = default) =>
+        await NewestAsync(
             $"type {type}", asOf, rows => rows.Where(e => e.Type == type), e => e, e => e.Timestamp, ct) is { } entity
             ? UploaderSnapshotMapper.ToDomainModel(entity)
             : null;

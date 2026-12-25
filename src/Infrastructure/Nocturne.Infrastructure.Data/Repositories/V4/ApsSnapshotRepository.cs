@@ -493,16 +493,16 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     private static readonly TimeSpan StampBatch = TimeSpan.FromDays(7);
 
     /// <inheritdoc />
-    public async Task<DateTime?> GetLatestTimestampAsOfAsync(DateTime? asOf, CancellationToken ct = default)
-        => (await NewestAsync("times", asOf, of: null, e => new RowTime(e.Timestamp), r => r.At, ct))?.At;
+    public async Task<DateTime?> GetLatestTimestampAsOfAsync(DateTime? asOf, CancellationToken ct = default) =>
+        (await NewestAsync("times", asOf, of: null, e => new RowTime(e.Timestamp), r => r.At, ct))?.At;
 
     private sealed record RowTime(DateTime At);
 
     private sealed record RatioAt(DateTime At, double? Ratio);
 
     /// <inheritdoc />
-    public async Task<DateTime?> GetLatestEnactedTimestampAsync(DateTime? asOf, CancellationToken ct = default)
-        => (await NewestAsync(
+    public async Task<DateTime?> GetLatestEnactedTimestampAsync(DateTime? asOf, CancellationToken ct = default) =>
+        (await NewestAsync(
             "enacted times", asOf, rows => rows.Where(e => e.Enacted), e => new RowTime(e.Timestamp), r => r.At, ct))?.At;
 
     /// <inheritdoc />

@@ -91,8 +91,14 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
             _edges.Add(at);
         return new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, Category = category.ToString(), State = state,
-            StartTimestamp = start, EndTimestamp = end, Source = "loop", MetadataJson = metadata,
+            Id = Guid.CreateVersion7(),
+            TenantId = Fixture.TenantId,
+            Category = category.ToString(),
+            State = state,
+            StartTimestamp = start,
+            EndTimestamp = end,
+            Source = "loop",
+            MetadataJson = metadata,
         };
     }
 
@@ -101,13 +107,20 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         TimeValueRow[] Schedule(double night, double day) => [new("00:00", night), new("06:30", day), new("21:15", night)];
         object Store(double night, double day) => new
         {
-            dia = 6, timezone = "UTC", units = "mg/dl",
-            basal = Schedule(night, day), sens = Schedule(50, 40), carbratio = Schedule(10, 8),
-            target_low = Schedule(90, 80), target_high = Schedule(130, 120),
+            dia = 6,
+            timezone = "UTC",
+            units = "mg/dl",
+            basal = Schedule(night, day),
+            sens = Schedule(50, 40),
+            carbratio = Schedule(10, 8),
+            target_low = Schedule(90, 80),
+            target_high = Schedule(130, 120),
         };
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/profile", new
         {
-            defaultProfile = "Default", startDate = End.AddDays(-30).ToString("O"), mills = End.AddDays(-30).ToMills(),
+            defaultProfile = "Default",
+            startDate = End.AddDays(-30).ToString("O"),
+            mills = End.AddDays(-30).ToMills(),
             store = new Dictionary<string, object> { ["Default"] = Store(0.6, 1.1), ["Sport"] = Store(0.3, 0.5) },
         })).EnsureSuccessStatusCode();
         foreach (var (hour, profile, minutes) in new[] { (-20.0, "Sport", 90), (-9.0, "Sport", 0), (-4.0, "Default", 0) })
@@ -116,7 +129,10 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
             _edges.Add(End.AddHours(hour).AddMinutes(minutes));
             (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new
             {
-                eventType = "Profile Switch", profile, duration = minutes, created_at = End.AddHours(hour).ToString("O"),
+                eventType = "Profile Switch",
+                profile,
+                duration = minutes,
+                created_at = End.AddHours(hour).ToString("O"),
                 enteredBy = "test",
             })).EnsureSuccessStatusCode();
         }
@@ -207,7 +223,11 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
 
     private static SensorContext Reading(DateTime at) => new()
     {
-        LatestValue = 75, TrendRate = null, LatestTimestamp = at, LastReadingAt = at, ActiveAlerts = new Dictionary<Guid, ActiveAlertSnapshot>(),
+        LatestValue = 75,
+        TrendRate = null,
+        LatestTimestamp = at,
+        LastReadingAt = at,
+        ActiveAlerts = new Dictionary<Guid, ActiveAlertSnapshot>(),
     };
 
     [Fact]
