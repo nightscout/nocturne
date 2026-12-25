@@ -32,9 +32,10 @@ public interface IHealthSeriesRepository<T>
         DateTime from, DateTime to, int count, CancellationToken ct = default);
 
     /// <summary>
-    /// Stores <paramref name="records"/> and returns what was stored. A record whose
-    /// (DataSource, SyncIdentifier) or id is held by a live row updates it in place; one held by a
-    /// row the user deleted is dropped. A batch that repeats a sync key keeps its last occurrence.
+    /// Stores <paramref name="records"/> and returns what was stored, in their order. A record whose
+    /// (DataSource, SyncIdentifier), or else whose id, is held by a live row updates it in place; one
+    /// with either key held only by a row the user deleted is dropped; one whose id names a row the
+    /// system deleted revives it. Of the records that share a key or a row, the last that is not dropped is stored.
     /// </summary>
     Task<IReadOnlyList<T>> UpsertAsync(IReadOnlyCollection<T> records, CancellationToken ct = default);
 
