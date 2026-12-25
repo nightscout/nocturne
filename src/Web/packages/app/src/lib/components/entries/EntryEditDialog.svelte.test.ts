@@ -1512,8 +1512,12 @@ describe("EntryEditDialog saves", () => {
     it.each([
       { what: "a programmed amount", enter: () => typeAdvanced("Programmed (U)") },
       { what: "a delivered amount", enter: () => typeAdvanced("Delivered (U)") },
-      { what: "another bolus type", enter: () => chooseBolusType("Square wave") },
-    ])("holds the save and says why when it has $what", async ({ enter }) => {
+      {
+        what: "another bolus type",
+        enter: () => chooseBolusType("Square wave"),
+        complete: () => page.getByLabelText("Duration (min)").fill("60"),
+      },
+    ])("holds the save and says why when it has $what", async ({ enter, complete }) => {
       await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
       const reason = page.getByText(
         "Enter the insulin for this bolus. You cannot save it without an amount."
@@ -1527,6 +1531,7 @@ describe("EntryEditDialog saves", () => {
       await expect.element(saveButton()).toBeDisabled();
 
       await page.getByLabelText("Insulin (U)").fill("2");
+      await complete?.();
       await expect.element(reason).not.toBeInTheDocument();
       await expect.element(saveButton()).toBeEnabled();
     });
