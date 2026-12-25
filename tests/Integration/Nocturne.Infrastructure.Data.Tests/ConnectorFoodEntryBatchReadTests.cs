@@ -191,7 +191,11 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
 
         await repository.PurgeSourceAsync(Source, keepOut: false);
         (await repository.GetLinkedCarbIntakesAsync(Source, [.. ids.Keys])).Keys
-            .Should().BeEquivalentTo(["entry-0", "entry-1"], "the next sync matches a purged entry to its meal again");
+            .Should().BeEquivalentTo(["entry-0", "entry-1"], "a purge leaves the food line in the meal");
+
+        (await repository.UpsertAsync(Imports(5, carbs: 12))).Entries.Should().OnlyContain(e => e.Status == ConnectorFoodEntryStatus.Pending);
+        (await repository.GetLinkedCarbIntakesAsync(Source, [.. ids.Keys])).Keys
+            .Should().BeEquivalentTo(["entry-0", "entry-1"], "an entry with another amount waits for a match, and the meal still has its line");
     }
 
     private async Task<Guid> SeedTenantAsync()

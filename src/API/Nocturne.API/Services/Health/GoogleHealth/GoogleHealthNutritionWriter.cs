@@ -342,6 +342,10 @@ public sealed class GoogleHealthNutritionWriter(
         if (entry.Carbs is not > 0)
             return false;
 
+        // After a purge an entry with another amount waits for a match while the meal it was linked to still has it.
+        if ((await entries.GetLinkedCarbIntakesAsync(Source, [entry.ExternalEntryId], ct)).Count > 0)
+            return false;
+
         if (await carbIntakes.IsRecreationBlockedAsync(Source, FoodLogCarbs.Live(entry.Id), ct) ||
             await carbIntakes.IsRecreationBlockedAsync(Source, FoodLogCarbs.Held(entry.Id), ct))
         {

@@ -447,6 +447,38 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         (await _db.TreatmentFoods.AsNoTracking().SingleAsync()).Carbs.Should().Be(12);
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task A_log_that_waits_for_a_match_gets_no_carb_entry_while_a_meal_still_has_its_food(bool stillInTheMeal, int intakes)
+    {
+        var writer = Writer();
+        await writer.WriteAsync([Unmeasured("soup", Morning, "Soup")], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var pump = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _db.TenantId,
+            Timestamp = Morning.UtcDateTime,
+            Carbs = 48,
+            DataSource = "loop",
+        };
+        _db.CarbIntakes.Add(pump);
+        if (stillInTheMeal)
+            _db.TreatmentFoods.Add(new TreatmentFoodEntity
+            {
+                Id = (await EntriesAsync()).Single().Id,
+                TenantId = _db.TenantId,
+                CarbIntakeId = pump.Id,
+                CarbsUnknown = true,
+            });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        await writer.WriteAsync([Log("soup", Morning, "LUNCH", "Soup", 12)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Should().HaveCount(intakes);
+    }
+
     [Fact]
     public async Task A_log_linked_to_the_carb_entry_of_another_log_never_changes_or_removes_it()
     {
