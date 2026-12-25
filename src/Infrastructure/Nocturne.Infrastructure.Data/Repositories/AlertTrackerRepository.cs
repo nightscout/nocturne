@@ -13,9 +13,10 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 
 /// <summary>
 /// An excursion that is open, or whose opening or close owes work: <see cref="CloseOwedAt"/> is the
-/// stamp of a close that does, and an excursion that is neither open nor owes its close owes its opening.
+/// stamp of a close that does. One that is open and not <see cref="IsTracked"/> is not the active
+/// excursion of its rule's tracker state, so no close of the rule ends it.
 /// </summary>
-public sealed record UnfinishedExcursion(Guid Id, bool IsOpen, DateTime? CloseOwedAt);
+public sealed record UnfinishedExcursion(Guid Id, bool IsOpen, bool IsTracked, bool OpeningOwed, DateTime? CloseOwedAt);
 
 /// <summary>
 /// Repository for alert tracker state and excursion persistence. Each call runs on its own context,
@@ -381,12 +382,15 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         IReadOnlyCollection<Guid> alertRuleIds, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.AlertExcursions
+        var db = lease.Context;
+        return await db.AlertExcursions
             .AsNoTracking()
             .OfCondition()
             .Where(e => alertRuleIds.Contains(e.AlertRuleId)
                         && (e.EndedAt == null || e.OpenedOwedAt != null || e.ClosedOwedAt != null))
-            .Select(e => new UnfinishedExcursion(e.Id, e.EndedAt == null, e.ClosedOwedAt))
+            .Select(e => new UnfinishedExcursion(
+                e.Id, e.EndedAt == null, db.AlertTrackerState.Any(s => s.ActiveExcursionId == e.Id),
+                e.OpenedOwedAt != null, e.ClosedOwedAt))
             .ToListAsync(ct);
     }
 

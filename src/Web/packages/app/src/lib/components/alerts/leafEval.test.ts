@@ -558,6 +558,32 @@ describe("RuleTruths", () => {
       });
     });
 
+    it("waits for an evaluation of its own rule when another part of the alert it reads changes", () => {
+      // X reads an alert that is switched off, so its state is worked out here.
+      const x = rule("X", and(or(leaf(), leaf()), not(alertState("Z"))));
+      const off = rule("Z", and(leaf()));
+      const r = rule("R", and(alertState("X", "firing", 15)));
+      const log = logFrom(
+        [
+          { ruleId: "X", leafId: 0, points: [[0, true]] },
+          {
+            ruleId: "X",
+            leafId: 1,
+            points: [
+              [0, false],
+              [20 * minute, true],
+              [40 * minute, false],
+            ],
+          },
+        ],
+        { X: [0, 20 * minute, 40 * minute], R: [0, 30 * minute] }
+      );
+      const only = { rules: [x, off], disabled: new Set(["Z"]) };
+      expect(compose(r, log, 29 * minute, only)).toBe(false);
+      expect(compose(r, log, 30 * minute, only)).toBe(true);
+      expect(compose(r, log, 41 * minute, only)).toBe(true);
+    });
+
     it("carries on while one part of a group takes over from the other", () => {
       const r = rule("R", and(sustained(15, or(leaf(), leaf("iob")))));
       const log = logFrom([

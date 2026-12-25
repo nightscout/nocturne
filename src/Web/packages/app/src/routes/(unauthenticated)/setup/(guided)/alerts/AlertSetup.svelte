@@ -32,6 +32,7 @@
     StarterAlertKind,
     type AlertSetupStatus,
     type AlertSetupTest,
+    type StarterAlertRule,
   } from "#lib/api/index.js";
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
@@ -158,6 +159,10 @@
   const withOwnChannels = $derived(
     (status.rules ?? []).filter((r) => r.hasOwnChannels && !r.onlyToMembers)
   );
+  const withoutChannel = $derived(
+    (status.rules ?? []).filter((r) => r.hasNoChannel && r.isEnabled)
+  );
+  const canShare = $derived(!elsewhere || channels.length > 0);
   const onlyToMembers = $derived(
     (status.rules ?? []).filter((r) => r.onlyToMembers && r.isEnabled && r.ruleId)
   );
@@ -252,6 +257,15 @@
       status = await setUrgentLowRecipient({ subjectId, request: { alerted } });
     }, "We could not change that.");
 </script>
+
+{#snippet alertLink(rule: StarterAlertRule)}
+  <a
+    class="text-primary underline underline-offset-4"
+    href={resolve("/(authenticated)/alerts/[id]", { id: rule.ruleId! })}
+  >
+    {label(rule.kind!)}
+  </a>
+{/snippet}
 
 {#if status.routing === AlertRouting.LeftForRecipient}
   <Alert.Root data-testid="alerts-left-for-recipient">
@@ -363,15 +377,48 @@
               {:else}
                 When you save, these alerts lose their own channels and use the channels shown here:
               {/if}
-              {withOwnChannels.map((r) => label(r.kind!)).join(", ")}
             </p>
-            {#if keepsChannels}
-              <Button variant="link-underlined" size="inline" onclick={() => (sameForEvery = true)}>
-                Use these channels for every alert
-              </Button>
-            {/if}
+            <ul class="flex flex-wrap gap-x-4">
+              {#each withOwnChannels as rule (rule.kind)}
+                <li>{@render alertLink(rule)}</li>
+              {/each}
+            </ul>
           </Alert.Description>
         </Alert.Root>
+      {/if}
+      {#each withoutChannel as rule (rule.kind)}
+        <Alert.Root variant="warning" data-testid="alerts-no-channel-{rule.kind}">
+          <TriangleAlert />
+          <Alert.Description>
+            <p>
+              {#if keepsChannels}
+                This alert has no channel, so it alerts nobody:
+              {:else}
+                This alert has no channel. When you save, it gets the channels shown here:
+              {/if}
+            </p>
+            {@render alertLink(rule)}
+          </Alert.Description>
+        </Alert.Root>
+      {/each}
+      {#if sameForEvery}
+        <Button
+          variant="link-underlined"
+          size="inline"
+          class="self-start"
+          onclick={() => (sameForEvery = false)}
+        >
+          Do not change the channels of the other alerts
+        </Button>
+      {:else if keepsChannels && canShare && withOwnChannels.length + withoutChannel.length > 0}
+        <Button
+          variant="link-underlined"
+          size="inline"
+          class="self-start"
+          onclick={() => (sameForEvery = true)}
+        >
+          Use these channels for every alert
+        </Button>
       {/if}
       {#each onlyToMembers as rule (rule.kind)}
         <Alert.Root variant="warning" data-testid="alerts-only-to-members-{rule.kind}">
@@ -381,12 +428,7 @@
               {label(rule.kind!)} goes only to other members in Nocturne, and a test alert does not
               go to them. To finish the setup, add a channel that sends to you.
             </p>
-            <a
-              class="text-primary underline underline-offset-4"
-              href={resolve("/(authenticated)/alerts/[id]", { id: rule.ruleId! })}
-            >
-              Open this alert
-            </a>
+            {@render alertLink(rule)}
           </Alert.Description>
         </Alert.Root>
       {/each}

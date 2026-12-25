@@ -278,6 +278,49 @@ public class AlertRuleDeletePostgresTests(AlertRuleDeletePostgresTests.Database 
         (await site.ExistsAsync(rule)).Should().BeFalse();
     }
 
+    /// <summary>The process that opened and closed the alert in one evaluation runs the close after the send.</summary>
+    [Fact]
+    public async Task An_alert_closed_while_it_is_being_sent_ends_only_after_the_send()
+    {
+        var site = await SeedAsync();
+        var rule = await site.RuleAsync();
+        var opened = await site.OpenAsync(rule, sending: true);
+        await site.Process().ForceCloseAsync(rule, ExcursionCloseReason.AutoResolve, CancellationToken.None);
+
+        var delete = site.DeleteAsync(rule);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        site.Broadcasts.Verify(b => b.BroadcastAlertResolvedAsync(It.IsAny<AlertResolvedEvent>()), Times.Never);
+        await site.SettleOpeningAsync(opened);
+        await delete;
+
+        site.VerifyEnded(opened);
+        (await site.ExistsAsync(rule)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_open_alert_that_the_tracker_state_does_not_name_ends_with_the_rule(bool hasState)
+    {
+        var site = await SeedAsync();
+        var rule = await site.RuleAsync();
+        var opened = await site.OpenAsync(rule);
+        await using (var db = await site.Contexts.CreateAsync())
+        {
+            var state = db.AlertTrackerState.Where(s => s.AlertRuleId == rule);
+            if (hasState)
+                await state.ExecuteUpdateAsync(u => u
+                    .SetProperty(s => s.State, "idle").SetProperty(s => s.ActiveExcursionId, (Guid?)null));
+            else
+                await state.ExecuteDeleteAsync();
+        }
+
+        await site.DeleteAsync(rule);
+
+        site.VerifyEnded(opened);
+        (await site.ExistsAsync(rule)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_send_that_died_does_not_keep_the_rule()
     {

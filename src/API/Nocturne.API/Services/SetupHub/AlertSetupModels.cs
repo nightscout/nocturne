@@ -46,16 +46,17 @@ public enum AlertThresholdSource
 /// ignored, and a save leaves its conditions and resolve condition as they are.
 /// </param>
 /// <param name="HasOwnChannels">
-/// Whether the saved rule sends elsewhere than the item shows: to other channels, or to them at other levels.
+/// Whether the saved rule has channels and sends elsewhere than the item shows: to other channels, or to them at other levels.
 /// A save that does not <see cref="SaveAlertSetupRequest.KeepChannels"/> replaces them.
 /// </param>
 /// <param name="OnlyToMembers">
 /// Whether the saved rule sends only to other members in the app. No test alert goes to them, so the rule needs
 /// another channel before the item can be done.
 /// </param>
+/// <param name="HasNoChannel">Whether the saved rule has no channel, so alerts no one.</param>
 public record StarterAlertRule(
     StarterAlertKind Kind, Guid? RuleId, bool IsEnabled, decimal? Threshold, bool SetInRuleEditor = false,
-    bool HasOwnChannels = false, bool OnlyToMembers = false);
+    bool HasOwnChannels = false, bool OnlyToMembers = false, bool HasNoChannel = false);
 
 /// <summary>A member of the tenant other than the caller, who can also be sent urgent low alerts.</summary>
 public record AlertSetupMember(Guid SubjectId, string Name, bool AlertedToUrgentLows);
@@ -78,7 +79,7 @@ public record AlertSetupMember(Guid SubjectId, string Name, bool AlertedToUrgent
 /// <param name="Members">The people who can also be sent urgent low alerts; only listed for <see cref="AlertRouting.ToYou"/>.</param>
 /// <param name="RelayRequirement">
 /// What the rules turned on need of the channels when some go through Nocturne Relay: the strictest
-/// of theirs, since every rule gets the same channels.
+/// of theirs, since a change of the channels here gives every rule the same ones.
 /// </param>
 public record AlertSetupStatus(
     AlertRouting Routing,

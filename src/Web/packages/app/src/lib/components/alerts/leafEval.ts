@@ -275,12 +275,9 @@ function heldFor(steps: TruthSteps, minutes: number, evaluations: readonly numbe
       continue;
     }
     since ??= atMs;
-    const fullAt = since + minutes * 60_000;
-    if (fullAt <= atMs) {
-      held.push({ atMs, truth: true });
-      continue;
-    }
+    if (held.at(-1)?.truth === true) continue;
     held.push({ atMs, truth: false });
+    const fullAt = Math.max(since + minutes * 60_000, atMs);
     const next = steps[i + 1]?.atMs ?? Number.POSITIVE_INFINITY;
     const reached = evaluations.find((at) => at >= fullAt);
     if (reached !== undefined && reached < next) held.push({ atMs: reached, truth: true });

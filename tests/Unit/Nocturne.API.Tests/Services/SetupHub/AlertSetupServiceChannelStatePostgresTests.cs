@@ -398,7 +398,8 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         await GiveAsync(setup, StarterAlertKind.NoReadings);
 
         (await KindsAsync(setup, r => r.OnlyToMembers)).Should().Equal(StarterAlertKind.UrgentLow);
-        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.UrgentLow, StarterAlertKind.NoReadings);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.UrgentLow);
+        (await KindsAsync(setup, r => r.HasNoChannel)).Should().Equal(StarterAlertKind.NoReadings);
         (await ShownAsync(setup)).Destination.Should().Be(DiscordChannelId);
     }
 

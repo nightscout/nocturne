@@ -88,8 +88,9 @@ public class AlertSetupService(
                 kind, rule?.Rule.Id, rule?.IsEnabled ?? (starters.Count == 0 && start.IsEnabled),
                 threshold && mgdl is { } shown ? Display(shown, units) : null,
                 SetInRuleEditor: threshold && mgdl is null,
-                HasOwnChannels: rule is not null && !SameChannels(PrimaryChannels(rule, callerId), primary),
-                OnlyToMembers: rule is { Channels.Count: > 0 } && !PrimaryChannels(rule, callerId).Any());
+                HasOwnChannels: rule is { Channels.Count: > 0 } && !SameChannels(PrimaryChannels(rule, callerId), primary),
+                OnlyToMembers: rule is { Channels.Count: > 0 } && !PrimaryChannels(rule, callerId).Any(),
+                HasNoChannel: rule is { Channels.Count: 0 });
         }).ToList();
         var thresholdsFrom = startingPoints.Values.Any(p => p.FromNightscout)
             ? AlertThresholdSource.Nightscout
@@ -121,7 +122,7 @@ public class AlertSetupService(
     }
 
     /// <summary>
-    /// The channels shown for every starter rule, each with its state (<see cref="AlertChannelStates"/>).
+    /// The channels the item shows, each with its state (<see cref="AlertChannelStates"/>).
     /// </summary>
     /// <remarks>
     /// Each rule holds its own copy of a channel, and only a copy whose destination was typed in can

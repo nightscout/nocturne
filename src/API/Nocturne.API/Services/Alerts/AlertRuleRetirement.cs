@@ -68,18 +68,24 @@ public sealed class AlertRuleRetirement(
 
         await CloseAsync(ordered, tenantId, ct);
         var waiting = Stopwatch.StartNew();
+        var ended = new HashSet<Guid>();
         for (var closes = 1; ;)
         {
             foreach (var ruleId in ordered)
                 await tracker.LockRuleAsync(ruleId, ct);
             var unfinished = await tracker.GetUnfinishedExcursionsAsync(ordered, ct);
-            var toClose = unfinished.Where(e => e.IsOpen || e.CloseOwedAt is not null).ToList();
-            if (toClose.Count == 0 && (unfinished.Count == 0 || waiting.Elapsed >= SendWait))
+            bool Sending(UnfinishedExcursion e) => e.OpeningOwed && waiting.Elapsed < SendWait;
+            // The close of an alert that is being sent waits for the send: clients told first would be alerted after.
+            var toFinish = unfinished
+                .Where(e => (e.CloseOwedAt is not null || (e.IsOpen && !e.IsTracked)) && !Sending(e) && !ended.Contains(e.Id))
+                .ToList();
+            var opened = unfinished.Any(e => e is { IsOpen: true, IsTracked: true });
+            if (!opened && toFinish.Count == 0 && !unfinished.Any(Sending))
                 return;
 
             if (transaction is not null)
                 await transaction.RollbackToSavepointAsync(BeforeLocks, ct);
-            if (toClose.Count == 0)
+            if (!opened && toFinish.Count == 0)
             {
                 await Task.Delay(SendPoll, ct);
                 continue;
@@ -88,10 +94,15 @@ public sealed class AlertRuleRetirement(
             if (closes++ >= MaxCloses)
                 throw new InvalidOperationException(
                     $"An alert of a rule being deleted opened or closed after each of {MaxCloses} closes");
-            foreach (var closed in toClose.Where(e => e.CloseOwedAt is not null))
+            foreach (var excursion in toFinish)
+            {
                 await resolutionHandler.HandleClosedAsync(
-                    new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, closed.Id, OwedAt: closed.CloseOwedAt),
+                    new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, excursion.Id, OwedAt: excursion.CloseOwedAt),
                     tenantId, ct);
+                // No tracker state names it, so no close ends it. The delete does.
+                if (excursion.IsOpen)
+                    ended.Add(excursion.Id);
+            }
             await CloseAsync(ordered, tenantId, ct);
         }
     }

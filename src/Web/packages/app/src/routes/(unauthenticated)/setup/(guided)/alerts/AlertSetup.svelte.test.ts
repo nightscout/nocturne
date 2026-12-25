@@ -760,11 +760,14 @@ describe("alerts guided page", () => {
     const lastSave = () => api.save.mock.lastCall![0];
 
     beforeEach(() => {
-      api.save.mockImplementation(() => withRules({ hasOwnChannels: true }));
+      api.save.mockImplementation(() => withRules({ ruleId, hasOwnChannels: true }));
     });
 
     it("says which alerts they are, and keeps every channel in a save of a switch", async () => {
-      await render(AlertSetup, { status: withRules({ hasOwnChannels: true }), voice: self });
+      await render(AlertSetup, {
+        status: withRules({ ruleId, hasOwnChannels: true }),
+        voice: self,
+      });
       await expect.element(own()).toMatchTextContent(/have their own channels.*: High/);
 
       await urgentLowSwitch().click();
@@ -774,7 +777,10 @@ describe("alerts guided page", () => {
     });
 
     it("says that they are replaced before a save with other channels does it", async () => {
-      await render(AlertSetup, { status: withRules({ hasOwnChannels: true }), voice: self });
+      await render(AlertSetup, {
+        status: withRules({ ruleId, hasOwnChannels: true }),
+        voice: self,
+      });
 
       await page.getByRole("button", { name: "Send to this device instead" }).click();
       await expect.element(own()).toMatchTextContent(/lose their own channels.*: High/);
@@ -786,7 +792,10 @@ describe("alerts guided page", () => {
     });
 
     it("gives every alert the channels shown when the owner asks for it", async () => {
-      await render(AlertSetup, { status: withRules({ hasOwnChannels: true }), voice: self });
+      await render(AlertSetup, {
+        status: withRules({ ruleId, hasOwnChannels: true }),
+        voice: self,
+      });
 
       await page.getByRole("button", { name: "Use these channels for every alert" }).click();
       await expect.element(own()).toMatchTextContent(/lose their own channels/);
@@ -808,9 +817,37 @@ describe("alerts guided page", () => {
       const note = page.getByTestId("alerts-only-to-members-High");
       await expect.element(note).toMatchTextContent(/High goes only to other members/);
       await expect
-        .element(note.getByRole("link", { name: "Open this alert" }))
+        .element(note.getByRole("link", { name: "High" }))
         .toHaveAttribute("href", expect.stringContaining(ruleId));
       await expect.element(own()).not.toBeInTheDocument();
+    });
+
+    it("says that an alert with no channel alerts nobody, and gives it the channels when asked", async () => {
+      await render(AlertSetup, { status: withRules({ ruleId, hasNoChannel: true }), voice: self });
+      const note = page.getByTestId("alerts-no-channel-High");
+      await expect.element(note).toMatchTextContent(/alerts nobody/);
+      await expect.element(own()).not.toBeInTheDocument();
+
+      await page.getByRole("button", { name: "Use these channels for every alert" }).click();
+      await expect.element(note).toMatchTextContent(/it gets the channels shown here/);
+      await saveChanges().click();
+
+      await vi.waitFor(() => expect(lastSave().keepChannels).toBe(false));
+    });
+
+    it("lets the owner take back the same channels for every alert", async () => {
+      await render(AlertSetup, {
+        status: withRules({ ruleId, hasOwnChannels: true }),
+        voice: self,
+      });
+
+      await page.getByRole("button", { name: "Use these channels for every alert" }).click();
+      await page
+        .getByRole("button", { name: "Do not change the channels of the other alerts" })
+        .click();
+      await saveChanges().click();
+
+      await vi.waitFor(() => expect(lastSave().keepChannels).toBe(true));
     });
 
     it("says nothing when all alerts have the same channels or the alert is off", async () => {
