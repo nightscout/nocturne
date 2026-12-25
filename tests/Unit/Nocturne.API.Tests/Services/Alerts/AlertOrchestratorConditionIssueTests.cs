@@ -245,6 +245,30 @@ public class AlertOrchestratorConditionIssueTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>The notice stands until the clock has passed what is ahead, so it needs the largest of them.</summary>
+    [Theory]
+    [InlineData(10, 60)]
+    [InlineData(60, 10)]
+    public async Task Of_two_rules_that_read_one_fact_ahead_of_the_clock_the_one_further_ahead_is_reported(int first, int second)
+    {
+        var harness = new Harness();
+        static AlertEngineEvaluation Ahead(int minutes) =>
+            new() { ConditionUnknown = true, ClockAnomalies = [new("state_span", TimeSpan.FromMinutes(minutes))] };
+        harness.Engine
+            .SetupSequence(e => e.EvaluateRuleAsync(It.IsAny<AlertRuleSnapshot>(), It.IsAny<SensorContext>(),
+                It.IsAny<AlertEngineOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Ahead(first))
+            .ReturnsAsync(Ahead(second));
+        var rule = Rule("""{"schema_version":2,"timeout_minutes":20}""", AlertConditionType.SignalLoss);
+
+        await harness.EvaluateAsync(CancellationToken.None, rule, rule with { Id = Guid.NewGuid() });
+
+        harness.ClockNotice.Verify(n => n.ReportAsync(
+            It.IsAny<SensorContext>(),
+            It.Is<IReadOnlyCollection<ClockAnomaly>>(a => a.Single().Ahead == TimeSpan.FromMinutes(60)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task A_failing_clock_notice_does_not_fail_the_pass()
     {
