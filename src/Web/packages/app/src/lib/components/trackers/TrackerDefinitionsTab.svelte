@@ -45,10 +45,7 @@
         <CardTitle>Tracker definitions</CardTitle>
         <CardDescription>Reusable tracker templates with notification thresholds</CardDescription>
       </div>
-      <Button
-        class="w-full @md:w-auto"
-        href={resolve("/(authenticated)/trackers/new")}
-      >
+      <Button class="w-full @md:w-auto" href={resolve("/(authenticated)/trackers/new")}>
         <Plus class="h-4 w-4 mr-2" />
         New tracker
       </Button>

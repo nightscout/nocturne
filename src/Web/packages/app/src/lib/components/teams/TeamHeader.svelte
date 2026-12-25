@@ -188,12 +188,7 @@
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button
-            {...props}
-            variant="ghost"
-            size="icon"
-            aria-label="More actions for the team"
-          >
+          <Button {...props} variant="ghost" size="icon" aria-label="More actions for the team">
             <Ellipsis aria-hidden="true" />
           </Button>
         {/snippet}

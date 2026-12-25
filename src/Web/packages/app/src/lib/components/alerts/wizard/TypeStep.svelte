@@ -89,13 +89,7 @@
   <Collapsible.Root bind:open={moreOpen}>
     <Collapsible.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
-        <Button
-          {...props}
-          variant="subtle"
-          size="sm"
-          class="group"
-          data-testid="alert-type-more"
-        >
+        <Button {...props} variant="subtle" size="sm" class="group" data-testid="alert-type-more">
           <ChevronDown
             class="transition-transform duration-200 group-data-[state=open]:rotate-180"
             aria-hidden="true"

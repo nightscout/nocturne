@@ -442,10 +442,7 @@
           Create alert
         </Button>
       {:else}
-        <Button
-          onclick={() => open(step + 1)}
-          disabled={step > TYPE && blocked !== null}
-        >
+        <Button onclick={() => open(step + 1)} disabled={step > TYPE && blocked !== null}>
           Next
           <ArrowRight aria-hidden="true" />
         </Button>
