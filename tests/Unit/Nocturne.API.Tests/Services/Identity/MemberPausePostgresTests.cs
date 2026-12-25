@@ -334,6 +334,35 @@ public class MemberPausePostgresTests(MemberPausePostgresTests.Database database
         (await Grants(s.Tenant).ActivateGuestAsync(theirs, UtcNow, presentation, Ct)).Should().NotBeNull("the pause spent no code");
     }
 
+    [Fact]
+    public async Task A_person_paused_while_they_wait_makes_and_keeps_no_credential_and_their_invites_stop()
+    {
+        var s = await SeedAsync("maker");
+        var maker = new CredentialMaker(s.Sam, null, ReadAsMember: true);
+        async Task InUnitAsync(Func<DbUnitOfWork, Task> work)
+        {
+            await using var unit = await DbUnitOfWork.OpenForTenantAsync(Contexts(s.Tenant), s.Tenant, Ct);
+            await unit.CommitAsync(async _ => { await work(unit); return true; }, ct: Ct);
+        }
+
+        Task MakeAsync() => InUnitAsync(unit => MemberCreations.LockMakerAsync(unit, maker, Ct));
+        Task KeepAsync() => InUnitAsync(unit => MemberCreations.LockKeeperAsync(unit, s.Sam, readAsMember: true, UtcNow, Ct));
+        var invites = new MemberInviteRepository(Contexts(s.Tenant));
+        await Contexts(s.Tenant).StoreMemberInviteAsync(
+            new NewMemberInvite(s.Tenant, s.Sam, Guid.NewGuid().ToString("N"), [s.Viewer], null, "Family", false, UtcNow.AddDays(7), null, UtcNow, null), Ct);
+        await MakeAsync();
+        await KeepAsync();
+        (await invites.GetMakersInForceAsync(s.Tenant, UtcNow, Ct)).Should().Contain(s.Sam);
+
+        await PauseAsync(s);
+
+        await FluentActions.Awaiting(MakeAsync).Should().ThrowAsync<MemberAccessChangedException>();
+        await FluentActions.Awaiting(KeepAsync).Should().ThrowAsync<MemberAccessChangedException>();
+        (await invites.GetMakersInForceAsync(s.Tenant, UtcNow, Ct)).Should().NotContain(s.Sam);
+        await FluentActions.Awaiting(() => InUnitAsync(async unit => await MemberCreations.LockMakerAsync(unit.Context, maker, forImport: true, Ct)))
+            .Should().NotThrowAsync("an import belongs to the site");
+    }
+
     private async Task<MemberInviteController> ActionsAsync(Site s, Guid caller)
     {
         var (read, _) = await RequestMembership.ReadAsync(Members(s.Tenant), caller, s.Tenant, UtcNow, Ct);

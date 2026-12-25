@@ -212,4 +212,59 @@ public partial class TeamAccessEndPostgresTests
         (await HasAccessAsync(other, teamOnly)).Should().BeFalse();
         (await StopsNamedAsync(other, teamOnly)).Should().BeEmpty("the direct access keeps the membership");
     }
+
+    private Task<bool> AddDirectlyAsync(Site site, Guid subject) =>
+        Tenants(site, site.Owner).AddMemberAsync(site.Tenant, subject, [site.ViewerRole], Standing(site.Owner), ct: Ct);
+
+    [Fact]
+    public async Task A_paused_person_who_leaves_the_team_and_then_joins_directly_is_still_paused_until_the_resume()
+    {
+        var (site, team, _, staff) = await StaffWithReasonAsync("pause-leave");
+        await PauseAsync(site, staff, site.Owner);
+        (await Service(Guid.Empty, staff).RemoveStaffAsync(team.Id, staff, staff, Ct)).Should().BeTrue();
+
+        (await AddDirectlyAsync(site, staff)).Should().BeTrue();
+
+        (await HasAccessAsync(site, staff)).Should().BeFalse();
+        (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct))!.Pause.Should().Be(new MembershipPause(Now, site.Owner));
+
+        (await PauseAsync(site, staff, site.Owner, paused: false)).Should().Be(MemberPauseOutcome.Done);
+        (await HasAccessAsync(site, staff)).Should().BeTrue();
+        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, staff, allows: null, Standing(site.Owner), Ct)).Ok.Should().BeTrue();
+        (await AddDirectlyAsync(site, staff)).Should().BeTrue();
+        (await HasAccessAsync(site, staff)).Should().BeTrue("the stop gave the pause to the membership, which was resumed");
+    }
+
+    [Fact]
+    public async Task An_owners_own_stop_does_not_pause_a_direct_membership()
+    {
+        var (site, _, _, staff) = await StaffWithReasonAsync("stop-then-direct");
+        (await BlockAsync(site, site.Owner, staff)).Should().Be(OwnerDecision.Decided);
+
+        (await AddDirectlyAsync(site, staff)).Should().BeTrue();
+
+        (await HasAccessAsync(site, staff)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(Path.Stop)]
+    [InlineData(Path.DeleteTeam)]
+    public async Task An_end_that_meets_a_person_who_joined_while_it_waited_runs_again_and_ends_them_too(Path path)
+    {
+        var (site, team, access, staff) = await SiteAndTeamAsync($"pause-race-{path}");
+        var token = await StaffInviteAsync(team, new TeamStaffNarrowing(null, false, null));
+        await using var holder = Context(Guid.Empty, null);
+        await using var held = await holder.Database.BeginTransactionAsync(Ct);
+        await holder.LockTeamManagersAsync(team.Id, Ct);
+
+        var join = Service(Guid.Empty, staff).JoinStaffAsync(token, staff, Ct);
+        await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, join);
+        var end = EndAsync(path, site, team, staff);
+        await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, join, end);
+        await held.RollbackAsync(Ct);
+        await Task.WhenAll(join, end).WaitAsync(Eventually.DefaultPatience);
+
+        (await KindsAsync(site, staff)).Should().BeEmpty();
+        (await AccessExistsAsync(access)).Should().BeFalse();
+    }
 }
